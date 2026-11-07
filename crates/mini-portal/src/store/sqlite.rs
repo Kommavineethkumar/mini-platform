@@ -96,6 +96,11 @@ CREATE TABLE audit(
   target_kind TEXT NOT NULL, target_id TEXT NOT NULL, detail_json TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX audit_org_at ON audit(org_id, at);
 CREATE INDEX audit_actor ON audit(actor_user_id);
+"#,
+// 2: operator-wide block of a package version (scoped blocks stay on the listing)
+r#"
+ALTER TABLE package_versions ADD COLUMN blocked_at INTEGER NULL;
+ALTER TABLE package_versions ADD COLUMN blocked_by TEXT NULL;
 "#];
 
 pub struct SqliteBackend {
@@ -315,7 +320,7 @@ fn package_row(r: &Row) -> rusqlite::Result<Package> {
     })
 }
 const VERSION_COLS: &str =
-    "package_id, version, manifest_json, sha256, size, blob_key, scan_json, created_by, created_at";
+    "package_id, version, manifest_json, sha256, size, blob_key, scan_json, created_by, created_at, blocked_at, blocked_by";
 fn version_row(r: &Row) -> rusqlite::Result<PackageVersion> {
     Ok(PackageVersion {
         package_id: r.get(0)?,
@@ -327,6 +332,8 @@ fn version_row(r: &Row) -> rusqlite::Result<PackageVersion> {
         scan: json_col(r, 6)?,
         created_by: r.get(7)?,
         created_at: r.get(8)?,
+        blocked_at: r.get(9)?,
+        blocked_by: r.get(10)?,
     })
 }
 const LISTING_COLS: &str = "id, package_id, version, scope_kind, scope_id, org_id, availability, status, \
@@ -793,6 +800,17 @@ impl Tx for SqliteTx<'_> {
             [package_id],
             version_row,
         )
+    }
+    fn set_version_block(&mut self, package_id: &str, version: &str, block: Option<(i64, &str)>) -> MiniResult<()> {
+        let (at, by) = match block {
+            Some((at, by)) => (Some(at), Some(by.to_string())),
+            None => (None, None),
+        };
+        self.exec(
+            "UPDATE package_versions SET blocked_at = ?3, blocked_by = ?4 WHERE package_id = ?1 AND version = ?2",
+            params![package_id, version, at, by],
+        )?;
+        Ok(())
     }
     fn version_count(&mut self) -> MiniResult<(i64, i64)> {
         self.tx

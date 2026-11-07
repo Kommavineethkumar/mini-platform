@@ -176,6 +176,21 @@ fn caller_is_owner(tx: &mut dyn Tx, user: &User, org_id: &str) -> MiniResult<boo
             .unwrap_or(false))
 }
 
+/// Rules for taking an owner out of an org (offboarding, removal): only an owner (or the portal
+/// operator) may do it, and the last active owner can never go.
+fn guard_owner_removal(tx: &mut dyn Tx, user: &User, org_id: &str, m: &OrgMember, verb: &str) -> MiniResult<()> {
+    if m.role != OrgRole::Owner {
+        return Ok(());
+    }
+    if !caller_is_owner(tx, user, org_id)? {
+        return Err(MiniError::forbidden(format!("Only an owner can {verb} an owner.")));
+    }
+    if m.status == MemberStatus::Active && active_owner_count(tx, org_id)? <= 1 {
+        return Err(conflict(format!("Make someone else an owner before you {verb} the last owner.")));
+    }
+    Ok(())
+}
+
 pub fn set_member_role(tx: &mut dyn Tx, user: &User, key: &str, member_id: &str, role: &str) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
@@ -187,7 +202,11 @@ pub fn set_member_role(tx: &mut dyn Tx, user: &User, key: &str, member_id: &str,
     if (role == OrgRole::Owner || m.role == OrgRole::Owner) && !caller_is_owner(tx, user, &org.id)? {
         return Err(MiniError::forbidden("Only an owner can grant or change the owner role."));
     }
-    if m.role == OrgRole::Owner && role != OrgRole::Owner && active_owner_count(tx, &org.id)? <= 1 {
+    if m.role == OrgRole::Owner
+        && role != OrgRole::Owner
+        && m.status == MemberStatus::Active
+        && active_owner_count(tx, &org.id)? <= 1
+    {
         return Err(conflict("An organization needs at least one owner."));
     }
     let old = m.role;
@@ -213,9 +232,7 @@ pub fn offboard(
         .org_member(&org.id, member_id)?
         .filter(|m| m.status != MemberStatus::Removed)
         .ok_or_else(|| MiniError::not_found("Member not found."))?;
-    if m.role == OrgRole::Owner && active_owner_count(tx, &org.id)? <= 1 {
-        return Err(conflict("Make someone else an owner before offboarding the last owner."));
-    }
+    guard_owner_removal(tx, user, &org.id, &m, "offboard")?;
     if let Some(t) = transfer_to {
         if t == member_id {
             return Err(MiniError::invalid("Transfer to someone other than the person leaving."));
@@ -254,9 +271,7 @@ pub fn remove_member(tx: &mut dyn Tx, user: &User, key: &str, member_id: &str) -
         .org_member(&org.id, member_id)?
         .filter(|m| m.status != MemberStatus::Removed)
         .ok_or_else(|| MiniError::not_found("Member not found."))?;
-    if m.role == OrgRole::Owner && active_owner_count(tx, &org.id)? <= 1 && m.status == MemberStatus::Active {
-        return Err(conflict("An organization needs at least one owner."));
-    }
+    guard_owner_removal(tx, user, &org.id, &m, "remove")?;
     let m = finalize_removal(tx, Some(user), m)?;
     let u = find_user(tx, member_id)?;
     Ok(json!({"member": member_json(&m, &u)}))

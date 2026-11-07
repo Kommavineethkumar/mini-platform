@@ -234,6 +234,12 @@ pub struct PackageVersion {
     pub scan: Value,
     pub created_by: String,
     pub created_at: i64,
+    /// Set by the portal operator only: the version is blocked in every scope (`blockedAt` is
+    /// public; who did it is in the audit log). Scoped blocks live on the listing instead.
+    #[serde(default)]
+    pub blocked_at: Option<i64>,
+    #[serde(skip)]
+    pub blocked_by: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

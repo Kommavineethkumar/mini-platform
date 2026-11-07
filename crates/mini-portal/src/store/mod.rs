@@ -80,6 +80,8 @@ pub trait Tx {
     fn insert_version(&mut self, v: &PackageVersion) -> MiniResult<()>;
     fn version(&mut self, package_id: &str, version: &str) -> MiniResult<Option<PackageVersion>>;
     fn versions(&mut self, package_id: &str) -> MiniResult<Vec<PackageVersion>>;
+    /// Operator-wide block of one version: `Some((at, by))` blocks it, `None` lifts the block.
+    fn set_version_block(&mut self, package_id: &str, version: &str, block: Option<(i64, &str)>) -> MiniResult<()>;
     fn version_count(&mut self) -> MiniResult<(i64, i64)>;
     fn insert_listing(&mut self, l: &Listing) -> MiniResult<()>;
     fn listing_by_id(&mut self, id: &str) -> MiniResult<Option<Listing>>;

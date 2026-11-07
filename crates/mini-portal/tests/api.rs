@@ -49,7 +49,7 @@ impl TestPortal {
     fn call(&self, method: &str, path: &str, token: Option<&str>, body: Option<Value>) -> Resp {
         let url = format!("{}{}", self.base, path);
         let auth = token.map(|t| format!("Bearer {t}"));
-        let res = match method {
+        let send = || match method {
             "GET" | "DELETE" => {
                 let mut r = if method == "GET" { self.agent.get(&url) } else { self.agent.delete(&url) };
                 if let Some(a) = &auth {
@@ -66,10 +66,19 @@ impl TestPortal {
                 if let Some(a) = &auth {
                     r = r.header("Authorization", a);
                 }
-                r.send_json(body.unwrap_or(json!({})))
+                r.send_json(body.clone().unwrap_or(json!({})))
+            }
+        };
+        // The server may close a kept-alive connection after answering a request whose body it
+        // never read (every early 401/403). The request that hit the closed connection was never
+        // processed, so trying again is safe.
+        let mut res = send();
+        for _ in 0..3 {
+            if matches!(&res, Err(ureq::Error::Io(_))) {
+                res = send();
             }
         }
-        .expect("request");
+        let res = res.expect("request");
         let status = res.status().as_u16();
         let bytes = res.into_body().read_to_vec().unwrap();
         let v = if bytes.is_empty() { Value::Null } else { serde_json::from_slice(&bytes).unwrap_or(Value::Null) };
@@ -123,8 +132,10 @@ impl TestPortal {
         .unwrap();
         body.extend_from_slice(pkg);
         write!(body, "\r\n--{boundary}--\r\n").unwrap();
-        let res = self
-            .agent
+        // A one-off agent: when the server refuses the request before reading the body (e.g. a
+        // pending device) it closes the connection, which must not poison the shared pool.
+        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).proxy(None).build().into();
+        let res = agent
             .post(&format!("{}/packages", self.base))
             .header("Authorization", &format!("Bearer {token}"))
             .content_type(format!("multipart/form-data; boundary={boundary}"))
@@ -144,6 +155,16 @@ impl TestPortal {
             .unwrap();
         let sha = res.headers().get("x-mini-sha256").and_then(|h| h.to_str().ok()).map(String::from);
         (res.status().as_u16(), res.into_body().read_to_vec().unwrap(), sha)
+    }
+
+    fn download_status(&self, token: &str, id: &str, v: &str) -> u16 {
+        self.agent
+            .get(&format!("{}/packages/{id}/versions/{v}/download", self.base))
+            .header("Authorization", &format!("Bearer {token}"))
+            .call()
+            .unwrap()
+            .status()
+            .as_u16()
     }
 
     fn catalog_ids(&self, token: &str, query: &str) -> Vec<String> {
@@ -794,4 +815,297 @@ fn demo_seed_is_complete_and_idempotent() {
         assert_eq!(stats_before[k], stats_after[k], "{k} changed on reseed");
     }
     assert_eq!(stats_before["listings"], stats_after["listings"]);
+}
+
+// ---------------------------------------------------------------- regression tests (security review)
+
+fn member_status(p: &TestPortal, op: &str, org: &str, user_id: &str) -> String {
+    let all = p.ok(p.get(&format!("/orgs/{org}/members"), op));
+    all["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["userId"] == user_id)
+        .map(|m| m["status"].as_str().unwrap().to_string())
+        .unwrap_or_else(|| "gone".into())
+}
+
+/// Finding 7: an admin must not be able to remove or offboard an owner; the last owner is untouchable.
+#[test]
+fn admin_cannot_remove_or_offboard_owner_and_last_owner_stays() {
+    let p = start();
+    let w = world(&p);
+    let op_id = p.ok(p.get("/me", &w.op))["user"]["id"].as_str().unwrap().to_string();
+    let (priya, _) = p.join(&w.op, &w.org, "priya@acme.test", "admin", &[]);
+    let (olga, olga_id) = p.join(&w.op, &w.org, "olga@acme.test", "owner", &[]);
+    let (_, omar_id) = p.join(&w.op, &w.org, "omar@acme.test", "owner", &[]);
+    let org = &w.org;
+
+    // the admin is refused on every owner, through both endpoints, and nothing changes
+    for owner in [&op_id, &olga_id, &omar_id] {
+        let r = p.call("DELETE", &format!("/orgs/{org}/members/{owner}"), Some(&priya), None);
+        assert_eq!(r.0, 403, "admin DELETE owner: {}", r.1);
+        assert_eq!(r.1["error"]["code"], "forbidden");
+        let r = p.post(&format!("/orgs/{org}/members/{owner}/offboard"), &priya, json!({}));
+        assert_eq!(r.0, 403, "admin offboard owner: {}", r.1);
+        let r = p.call("PATCH", &format!("/orgs/{org}/members/{owner}"), Some(&priya), Some(json!({"role": "member"})));
+        assert_eq!(r.0, 403, "admin downgrades owner: {}", r.1);
+        assert_eq!(member_status(&p, &w.op, org, owner), "active");
+    }
+    // the owner's own tokens still work (nothing was revoked by the refused calls)
+    p.ok(p.get("/me", &olga));
+
+    // an owner may remove or offboard another owner while one remains
+    let r = p.ok(p.call("DELETE", &format!("/orgs/{org}/members/{omar_id}"), Some(&olga), None));
+    assert_eq!(r["member"]["status"], "removed");
+    let r = p.ok(p.post(&format!("/orgs/{org}/members/{op_id}/offboard"), &olga, json!({})));
+    assert_eq!(r["member"]["status"], "removed");
+
+    // olga is now the last owner: neither route, nor a downgrade, may remove her
+    let r = p.call("DELETE", &format!("/orgs/{org}/members/{olga_id}"), Some(&olga), None);
+    assert_eq!(r.0, 409, "{}", r.1);
+    let r = p.post(&format!("/orgs/{org}/members/{olga_id}/offboard"), &olga, json!({}));
+    assert_eq!(r.0, 409, "{}", r.1);
+    let r = p.call("PATCH", &format!("/orgs/{org}/members/{olga_id}"), Some(&olga), Some(json!({"role": "admin"})));
+    assert_eq!(r.0, 409, "{}", r.1);
+    let r = p.post(&format!("/orgs/{org}/members/{olga_id}/offboard"), &priya, json!({}));
+    assert_eq!(r.0, 403, "{}", r.1);
+    // a scheduled offboarding counts too: with two owners, only one of them can be scheduled out
+    let (_, pat_id) = p.join(&olga, org, "pat@acme.test", "owner", &[]);
+    let future = mini_portal::mini_contract::now_ms() + 3_600_000;
+    p.ok(p.post(&format!("/orgs/{org}/members/{pat_id}/offboard"), &olga, json!({"at": future})));
+    let r = p.post(&format!("/orgs/{org}/members/{olga_id}/offboard"), &olga, json!({"at": future}));
+    assert_eq!(r.0, 409, "{}", r.1);
+    assert_eq!(member_status(&p, &olga, org, &olga_id), "active");
+}
+
+fn publish_devices_policy(p: &TestPortal, op: &str, org: &str) {
+    p.ok(p.put(&format!("/orgs/{org}/policies/devices"), op, json!({"requireApproval": true})));
+    p.ok(p.post(&format!("/orgs/{org}/policies/devices/publish"), op, json!({})));
+}
+
+fn device_login(p: &TestPortal, email: &str, name: &str) -> (String, String) {
+    let v = p.ok(p.call(
+        "POST",
+        "/auth/login",
+        None,
+        Some(json!({"email": email, "password": "correct horse", "device": {"name": name, "os": "macos"}})),
+    ));
+    (v["token"].as_str().unwrap().to_string(), v["device"]["id"].as_str().unwrap().to_string())
+}
+
+/// Finding 8: a token bound to a pending device can only reach /me, /me/devices and logout.
+#[test]
+fn pending_device_token_is_limited_until_approved_and_revoked_is_dead() {
+    let p = start();
+    let w = world(&p);
+    let org = w.org.clone();
+    let (_priya, _) = p.join(&w.op, &org, "priya@acme.test", "admin", &[&w.eng]);
+    let (_rahul, _) = p.join(&w.op, &org, "rahul@acme.test", "member", &[&w.eng]);
+    // a device registered before the policy exists is approved and unaffected
+    let (early, _) = device_login(&p, "rahul@acme.test", "Old laptop");
+    publish_devices_policy(&p, &w.op, &org);
+
+    let (tok, dev_id) = device_login(&p, "rahul@acme.test", "New laptop");
+    // what "waiting for approval" needs works
+    let me = p.ok(p.get("/me", &tok));
+    assert_eq!(me["user"]["email"], "rahul@acme.test");
+    let devs = p.ok(p.get("/me/devices", &tok));
+    let mine = devs["devices"].as_array().unwrap().iter().find(|d| d["id"] == dev_id.as_str()).unwrap().clone();
+    assert_eq!(mine["status"], "pending");
+    // everything else is 403 device_pending, reads and writes alike
+    let png = package("dev.r.sneak", "1.0.0", &[]);
+    let blocked: Vec<Resp> = vec![
+        p.get("/orgs", &tok),
+        p.get(&format!("/orgs/{org}"), &tok),
+        p.get(&format!("/orgs/{org}/members"), &tok),
+        p.get(&format!("/orgs/{org}/workspaces"), &tok),
+        p.get(&format!("/catalog?org={org}"), &tok),
+        p.get(&format!("/orgs/{org}/templates/effective"), &tok),
+        p.get(&format!("/orgs/{org}/policies"), &tok),
+        p.get("/listings/pending", &tok),
+        p.post(&format!("/orgs/{org}/agent-requests"), &tok, json!({"summary": "push"})),
+        p.post(&format!("/orgs/{org}/devices/{dev_id}/approve"), &tok, json!({})),
+        p.upload(&tok, &png, &[("scopeKind", "user")]),
+        p.post("/invites/accept", &tok, json!({"token": "x"})),
+    ];
+    for (status, body) in &blocked {
+        assert_eq!(*status, 403, "pending device must be refused: {body}");
+        assert_eq!(body["error"]["code"], "forbidden");
+        assert_eq!(body["error"]["detail"]["code"], "device_pending", "{body}");
+    }
+    // the unaffected, approved device of the same user keeps working
+    p.ok(p.get("/orgs", &early));
+    // an admin on a pending device cannot approve devices (not even their own)
+    let (padm, padm_dev) = device_login(&p, "priya@acme.test", "Priya pending");
+    let r = p.post(&format!("/orgs/{org}/devices/{padm_dev}/approve"), &padm, json!({}));
+    assert_eq!((r.0, r.1["error"]["detail"]["code"].as_str()), (403, Some("device_pending")));
+    assert_eq!(p.get(&format!("/orgs/{org}/devices"), &padm).0, 403);
+
+    // an administrator approving the device unlocks the token it already holds
+    let a = p.ok(p.post(&format!("/orgs/{org}/devices/{dev_id}/approve"), &w.op, json!({})));
+    assert_eq!(a["device"]["status"], "approved");
+    p.ok(p.get("/orgs", &tok));
+    p.ok(p.get(&format!("/catalog?org={org}"), &tok));
+
+    // logout is allowed for a pending device
+    let (t3, _) = device_login(&p, "rahul@acme.test", "Third");
+    p.ok(p.post("/auth/logout", &t3, json!({})));
+    assert_eq!(p.get("/me", &t3).0, 401);
+
+    // a revoked device's token is rejected with 401, even if its token row somehow survived
+    let (t4, d4) = device_login(&p, "rahul@acme.test", "Fourth");
+    p.ok(p.get("/me", &t4));
+    let state = p.portal.as_ref().unwrap().state().clone();
+    let d4c = d4.clone();
+    p.rt.block_on(state.store.write(move |tx| {
+        let mut d = tx.device_by_id(&d4c)?.unwrap();
+        d.status = mini_portal::model::DeviceStatus::Revoked;
+        tx.update_device(&d)
+    }))
+    .unwrap();
+    let r = p.get("/me", &t4);
+    assert_eq!(r.0, 401, "{}", r.1);
+    assert_eq!(p.get("/orgs", &t4).0, 401);
+    // and revoking through the API kills an approved token too
+    p.ok(p.post(&format!("/orgs/{org}/devices/{dev_id}/revoke"), &w.op, json!({})));
+    assert_eq!(p.get("/orgs", &tok).0, 401);
+}
+
+/// Finding 9: a block applies to the listing's own scope only; the global block is the operator's.
+#[test]
+fn scoped_block_affects_only_its_listing_and_global_block_is_operator_only() {
+    let p = start();
+    let w = world(&p); // op = operator + owner of Acme
+    let acme = w.org.clone();
+    let beta = p.ok(p.post("/orgs", &w.op, json!({"name": "Beta", "slug": "beta"})))["org"]["id"].as_str().unwrap().to_string();
+    let (priya, _) = p.join(&w.op, &acme, "priya@acme.test", "admin", &[]);
+    let (rahul, _) = p.join(&w.op, &acme, "rahul@acme.test", "member", &[]);
+    let (bea, _) = p.join(&w.op, &beta, "bea@beta.test", "member", &[]);
+    let (vinny, _) = p.join(&w.op, &acme, "vinny@acme.test", "developer", &[]);
+    // vinny is in both orgs and lists the same version in Acme, Beta and the public catalog
+    let inv = p.ok(p.post(&format!("/orgs/{beta}/invites"), &w.op, json!({"email": "vinny@acme.test", "role": "developer"})));
+    p.ok(p.post("/invites/accept", &vinny, json!({"token": inv["token"]})));
+
+    let id = "dev.vinny.shared";
+    let r = p.ok(p.upload(&vinny, &package(id, "1.0.0", &[]), &[("scopeKind", "org"), ("scopeId", &acme)]));
+    let acme_l = r["listing"]["id"].as_str().unwrap().to_string();
+    let mk = |scope: &str, sid: Option<&str>| {
+        let mut b = json!({"scopeKind": scope});
+        if let Some(s) = sid {
+            b["scopeId"] = json!(s);
+        }
+        p.ok(p.post(&format!("/packages/{id}/versions/1.0.0/listings"), &vinny, b))["listing"]["id"].as_str().unwrap().to_string()
+    };
+    let beta_l = mk("org", Some(&beta));
+    let pub_l = mk("public", None);
+    for l in [&acme_l, &beta_l, &pub_l] {
+        p.ok(p.post(&format!("/listings/{l}/decide"), &w.op, json!({"decision": "approve"})));
+    }
+    for t in [&rahul, &bea] {
+        assert_eq!(p.download(t, id, "1.0.0").0, 200);
+    }
+
+    // priya, an Acme admin, has no authority over the Beta or public listings
+    for other in [&beta_l, &pub_l] {
+        let r = p.post(&format!("/listings/{other}/decide"), &priya, json!({"decision": "block"}));
+        assert!(matches!(r.0, 403 | 404), "priya must not block {other}: {} {}", r.0, r.1);
+    }
+    // ... but she can block the Acme listing
+    let r = p.ok(p.post(&format!("/listings/{acme_l}/decide"), &priya, json!({"decision": "block", "note": "not for us"})));
+    assert_eq!(r["listing"]["status"], "blocked");
+    let status_of = |tok: &str, org: &str, l: &str| {
+        let v = p.ok(p.get(&format!("/orgs/{org}/listings"), tok));
+        v["listings"].as_array().unwrap().iter().find(|x| x["id"] == l).unwrap()["status"].as_str().unwrap().to_string()
+    };
+    assert_eq!(status_of(&w.op, &acme, &acme_l), "blocked");
+    assert_eq!(status_of(&w.op, &beta, &beta_l), "approved", "Beta's listing is untouched");
+    let public_v = p.ok(p.get(&format!("/packages/{id}/versions"), &bea));
+    let pubs: Vec<_> = public_v["versions"][0]["listings"].as_array().unwrap().iter().filter(|l| l["scopeKind"] == "public").collect();
+    assert_eq!(pubs[0]["status"], "approved", "the public listing is untouched");
+    // downloads and catalogs keep working through the other listings
+    assert_eq!(p.download(&bea, id, "1.0.0").0, 200);
+    assert_eq!(p.download(&rahul, id, "1.0.0").0, 200, "still reachable through the public listing");
+    assert_eq!(p.catalog_ids(&bea, &format!("?org={beta}")), vec![id.to_string()]);
+    let cat = p.ok(p.get(&format!("/catalog?org={acme}"), &rahul));
+    assert_eq!(cat["items"][0]["scope"]["kind"], "public", "Acme sees it via the public listing only");
+    // re-listing in the blocked scope is refused, other scopes are not affected
+    assert_eq!(p.post(&format!("/packages/{id}/versions/1.0.0/listings"), &vinny, json!({"scopeKind": "org", "scopeId": acme})).0, 409);
+
+    // the global block is a separate operator action
+    let url = format!("/admin/packages/{id}/versions/1.0.0");
+    for t in [&priya, &vinny, &bea] {
+        assert_eq!(p.post(&format!("{url}/block"), t, json!({})).0, 403);
+    }
+    assert_eq!(p.download(&bea, id, "1.0.0").0, 200);
+    let b = p.ok(p.post(&format!("{url}/block"), &w.op, json!({"note": "malware"})));
+    assert!(b["version"]["blockedAt"].is_number());
+    for t in [&bea, &rahul, &vinny] {
+        assert_eq!(p.download_status(t, id, "1.0.0"), 403, "operator block stops every download");
+    }
+    assert!(p.catalog_ids(&bea, &format!("?org={beta}")).is_empty());
+    assert_eq!(
+        p.post(&format!("/packages/{id}/versions/1.0.0/listings"), &vinny, json!({"scopeKind": "user"})).0,
+        403,
+        "a globally blocked version cannot be listed again"
+    );
+    p.ok(p.post(&format!("{url}/unblock"), &w.op, json!({})));
+    assert_eq!(p.download(&bea, id, "1.0.0").0, 200);
+    assert_eq!(p.catalog_ids(&bea, &format!("?org={beta}")), vec![id.to_string()]);
+}
+
+/// "Also check": package ids belong to their first publisher; org-owned packages to the org.
+#[test]
+fn package_ids_cannot_be_taken_over_but_org_members_may_continue_org_packages() {
+    let p = start();
+    let w = world(&p);
+    let acme = w.org.clone();
+    let beta = p.ok(p.post("/orgs", &w.op, json!({"name": "Beta", "slug": "beta"})))["org"]["id"].as_str().unwrap().to_string();
+    let (vinny, vinny_id) = p.join(&w.op, &acme, "vinny@acme.test", "developer", &[]);
+    let (rahul, rahul_id) = p.join(&w.op, &acme, "rahul@acme.test", "member", &[]);
+    let (bea, _) = p.join(&w.op, &beta, "bea@beta.test", "developer", &[]);
+    let (stranger, _) = p.register("stranger@x.test", "Stranger", None);
+    let _ = vinny_id;
+
+    // personal package: nobody else can add a version, in any scope, or list the existing one
+    let mine = "dev.stranger.personal";
+    p.ok(p.upload(&stranger, &package(mine, "1.0.0", &[]), &[("scopeKind", "user")]));
+    for (who, fields) in [
+        (&vinny, vec![("scopeKind", "user")]),
+        (&vinny, vec![("scopeKind", "public")]),
+        (&vinny, vec![("scopeKind", "org"), ("scopeId", acme.as_str())]),
+    ] {
+        let r = p.upload(who, &package(mine, "1.1.0", &[]), &fields);
+        assert_eq!(r.0, 409, "{}", r.1);
+    }
+    assert_eq!(p.post(&format!("/packages/{mine}/versions/1.0.0/listings"), &vinny, json!({"scopeKind": "user"})).0, 403);
+    assert_eq!(p.ok(p.get(&format!("/packages/{mine}/versions"), &stranger))["versions"].as_array().unwrap().len(), 1);
+
+    // org-owned package: vinny publishes first into Acme
+    let id = "dev.acme.board";
+    p.ok(p.upload(&vinny, &package(id, "1.0.0", &[]), &[("scopeKind", "org"), ("scopeId", &acme)]));
+    assert_eq!(p.ok(p.get(&format!("/packages/{id}"), &vinny))["package"]["publisherOrgId"], acme.as_str());
+    // a same-org member with publish rights may publish a new version into an Acme scope
+    let r = p.ok(p.upload(&rahul, &package(id, "1.1.0", &[]), &[("scopeKind", "org"), ("scopeId", &acme)]));
+    assert_eq!(r["listing"]["status"], "pending", "still goes through approval");
+    // ... but not outside the org's scopes, and nobody outside the org at all
+    assert_eq!(p.upload(&rahul, &package(id, "1.2.0", &[]), &[("scopeKind", "user")]).0, 409);
+    assert_eq!(p.upload(&rahul, &package(id, "1.2.0", &[]), &[("scopeKind", "public")]).0, 409);
+    assert_eq!(p.upload(&stranger, &package(id, "1.2.0", &[]), &[("scopeKind", "public")]).0, 409);
+    assert_eq!(p.upload(&stranger, &package(id, "1.2.0", &[]), &[("scopeKind", "user")]).0, 409);
+    assert_eq!(p.upload(&bea, &package(id, "1.2.0", &[]), &[("scopeKind", "org"), ("scopeId", &beta)]).0, 409);
+    // listing existing versions elsewhere stays with the publisher
+    assert_eq!(p.post(&format!("/packages/{id}/versions/1.0.0/listings"), &rahul, json!({"scopeKind": "user"})).0, 403);
+    assert_eq!(p.get(&format!("/packages/{id}/versions"), &bea).0, 404, "Beta cannot even see it");
+
+    // someone who left the org loses the right, the original publisher included
+    p.ok(p.call("DELETE", &format!("/orgs/{acme}/members/{rahul_id}"), Some(&w.op), None));
+    let again = p.ok(p.call("POST", "/auth/login", None, Some(json!({"email": "rahul@acme.test", "password": "correct horse"}))));
+    let rahul2 = again["token"].as_str().unwrap();
+    assert_eq!(p.upload(rahul2, &package(id, "1.3.0", &[]), &[("scopeKind", "user")]).0, 409);
+    p.ok(p.call("DELETE", &format!("/orgs/{acme}/members/{vinny_id}"), Some(&w.op), None));
+    let v2 = p.ok(p.call("POST", "/auth/login", None, Some(json!({"email": "vinny@acme.test", "password": "correct horse"}))));
+    let v2 = v2["token"].as_str().unwrap();
+    assert_eq!(p.upload(v2, &package(id, "1.3.0", &[]), &[("scopeKind", "public")]).0, 409);
+    let _ = vinny;
 }

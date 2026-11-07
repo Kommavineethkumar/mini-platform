@@ -90,25 +90,45 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequestParts<S> for Q<T> {
     }
 }
 
-/// The authenticated caller (`Authorization: Bearer <token>`).
+/// The authenticated caller (`Authorization: Bearer <token>`). A token bound to a device that is
+/// still `pending` is refused with `403 device_pending`; only [`AuthAllowPending`] lets it through.
 pub struct Auth(pub Caller);
+
+/// Like [`Auth`] but also accepts tokens of pending devices. Only for `GET /me`, `GET /me/devices`
+/// and `POST /auth/logout`: what a device needs to show "waiting for approval" and to sign out.
+pub struct AuthAllowPending(pub Caller);
+
+async fn authenticate_parts(parts: &Parts, state: &PortalState) -> Result<Caller, ApiError> {
+    let raw = parts
+        .headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
+        .map(|s| s.trim().to_string())
+        .ok_or_else(|| MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue."))?;
+    let (caller, stale) = state.store.read(move |tx| service::authenticate(tx, &raw)).await?;
+    if stale {
+        let c = caller.clone();
+        state.store.write(move |tx| service::touch(tx, &c)).await?;
+    }
+    Ok(caller)
+}
 
 impl FromRequestParts<PortalState> for Auth {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, state: &PortalState) -> Result<Self, Self::Rejection> {
-        let raw = parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
-            .map(|s| s.trim().to_string())
-            .ok_or_else(|| MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue."))?;
-        let (caller, stale) = state.store.read(move |tx| service::authenticate(tx, &raw)).await?;
-        if stale {
-            let c = caller.clone();
-            state.store.write(move |tx| service::touch(tx, &c)).await?;
+        let caller = authenticate_parts(parts, state).await?;
+        if caller.device_pending() {
+            return Err(ApiError(caller.pending_error()));
         }
         Ok(Auth(caller))
+    }
+}
+
+impl FromRequestParts<PortalState> for AuthAllowPending {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, state: &PortalState) -> Result<Self, Self::Rejection> {
+        Ok(AuthAllowPending(authenticate_parts(parts, state).await?))
     }
 }
 
@@ -207,6 +227,8 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/overview", get(overview))
         .route("/admin/orgs", get(admin_orgs))
         .route("/admin/stats", get(admin_stats))
+        .route("/admin/packages/{id}/versions/{v}/block", post(admin_block_version))
+        .route("/admin/packages/{id}/versions/{v}/unblock", post(admin_unblock_version))
         .fallback(not_found);
 
     Router::new().nest("/portal/v1", api).fallback(not_found).layer(cors).with_state(state)
@@ -308,16 +330,16 @@ async fn login(State(s): State<PortalState>, JsonIn(b): JsonIn<LoginIn>) -> ApiR
     Ok(Json(json!({"token": token, "user": user, "device": device})))
 }
 
-async fn logout(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+async fn logout(State(s): State<PortalState>, AuthAllowPending(c): AuthAllowPending) -> ApiResult {
     let v = s.store.write(move |tx| service::logout(tx, &c)).await?;
     Ok(Json(v))
 }
 
-async fn me(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+async fn me(State(s): State<PortalState>, AuthAllowPending(c): AuthAllowPending) -> ApiResult {
     read!(s, c, |tx, u| service::me(tx, u))
 }
 
-async fn me_devices(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+async fn me_devices(State(s): State<PortalState>, AuthAllowPending(c): AuthAllowPending) -> ApiResult {
     read!(s, c, |tx, u| service::my_devices(tx, u))
 }
 
@@ -829,4 +851,28 @@ async fn admin_orgs(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
 
 async fn admin_stats(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
     read!(s, c, |tx, u| admin::admin_stats(tx, u))
+}
+
+#[derive(Deserialize, Default)]
+struct BlockIn {
+    #[serde(default)]
+    note: Option<String>,
+}
+
+async fn admin_block_version(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, v)): Path<(String, String)>,
+    JsonIn(b): JsonIn<BlockIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::set_version_block(tx, u, &id, &v, true, b.note.as_deref()))
+}
+
+async fn admin_unblock_version(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, v)): Path<(String, String)>,
+    JsonIn(b): JsonIn<BlockIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::set_version_block(tx, u, &id, &v, false, b.note.as_deref()))
 }

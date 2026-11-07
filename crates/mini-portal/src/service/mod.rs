@@ -24,6 +24,22 @@ pub struct Caller {
     pub user: User,
     pub token_id: String,
     pub device_id: Option<String>,
+    /// Status of the device the token is bound to (`None` for plain session tokens).
+    pub device_status: Option<DeviceStatus>,
+}
+
+impl Caller {
+    /// The token is bound to a device an administrator has not approved yet.
+    pub fn device_pending(&self) -> bool {
+        self.device_status == Some(DeviceStatus::Pending)
+    }
+
+    /// `403 forbidden` with `detail.code = "device_pending"`: what a pending device gets from every
+    /// endpoint except the ones that let it show "waiting for approval".
+    pub fn pending_error(&self) -> MiniError {
+        MiniError::forbidden("This device is waiting for approval by an administrator of your organization.")
+            .with_detail(json!({"code": "device_pending", "reason": "device_pending", "deviceId": self.device_id}))
+    }
 }
 
 // ---------------------------------------------------------------- helpers
@@ -275,8 +291,17 @@ pub fn authenticate(tx: &mut dyn Tx, raw: &str) -> MiniResult<(Caller, bool)> {
         return Err(unauth());
     }
     let user = tx.user_by_id(&t.user_id)?.ok_or_else(unauth)?;
+    // A token bound to a device is only as good as the device: revoked → dead (401), pending →
+    // limited (see `Caller::device_pending`), approved → normal.
+    let device_status = match &t.device_id {
+        None => None,
+        Some(id) => match tx.device_by_id(id)? {
+            Some(d) if d.status != DeviceStatus::Revoked => Some(d.status),
+            _ => return Err(unauth()),
+        },
+    };
     let stale = now - t.last_used_at > TOKEN_TOUCH_MS;
-    Ok((Caller { user, token_id: t.id, device_id: t.device_id }, stale))
+    Ok((Caller { user, token_id: t.id, device_id: t.device_id, device_status }, stale))
 }
 
 pub fn touch(tx: &mut dyn Tx, caller: &Caller) -> MiniResult<()> {

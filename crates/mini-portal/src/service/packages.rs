@@ -47,11 +47,24 @@ pub struct PublishIn {
     pub availability: Availability,
 }
 
+/// Package ids are claimed by their first publisher. May `user` add a version to (or list) the
+/// existing package `p`? A personal package: only its publisher. A package first published into an
+/// org (`publisher_org_id`) belongs to that org: its publisher and any other active member of the
+/// org may publish new versions into a scope of that org (`target_org`), provided they also pass
+/// the usual publish permission for that scope. Nobody else, and nobody who left the org.
+fn may_publish_version(tx: &mut dyn Tx, user: &User, p: &Package, target_org: Option<&str>) -> MiniResult<bool> {
+    let Some(org) = p.publisher_org_id.as_deref() else {
+        return Ok(p.publisher_user_id == user.id);
+    };
+    let active = tx.org_member(org, &user.id)?.map(|m| m.status == MemberStatus::Active).unwrap_or(false);
+    Ok(active && (p.publisher_user_id == user.id || target_org == Some(org)))
+}
+
 /// Checks done before the blob is written: permission, ownership, new version.
 pub fn check_publish(tx: &mut dyn Tx, user: &User, scan: &ScanResult, input: &PublishIn) -> MiniResult<()> {
     let m = scan.manifest.as_ref().ok_or_else(|| MiniError::invalid("Package has no valid manifest."))?;
     let scope_id = normalized_scope_id(user, input)?;
-    scope_org(tx, input.scope_kind, scope_id.as_deref())?;
+    let target_org = scope_org(tx, input.scope_kind, scope_id.as_deref())?;
     perm::require(tx, user, Perm::Publish, &Target::Scope(input.scope_kind, scope_id.clone()))?;
     if input.availability == Availability::Required {
         if !matches!(input.scope_kind, ScopeKind::Org | ScopeKind::Workspace) {
@@ -60,7 +73,7 @@ pub fn check_publish(tx: &mut dyn Tx, user: &User, scan: &ScanResult, input: &Pu
         perm::require(tx, user, Perm::RequireListing, &Target::Scope(input.scope_kind, scope_id))?;
     }
     if let Some(p) = tx.package_by_id(&m.id)? {
-        if p.publisher_user_id != user.id {
+        if !may_publish_version(tx, user, &p, target_org.as_deref())? {
             return Err(conflict(format!("{} is owned by another publisher.", m.id)));
         }
     }
@@ -91,6 +104,8 @@ pub fn publish(tx: &mut dyn Tx, user: &User, scan: &ScanResult, input: PublishIn
     let m = scan.manifest.clone().ok_or_else(|| MiniError::invalid("Package has no valid manifest."))?;
     let now = now_ms();
     let manifest_json = serde_json::to_value(&m).map_err(|e| MiniError::internal(e.to_string()))?;
+    // A package first published into an org scope is owned by that org (see `may_publish_version`).
+    let owner_org = scope_org(tx, input.scope_kind, normalized_scope_id(user, &input)?.as_deref())?;
     match tx.package_by_id(&m.id)? {
         None => tx.insert_package(&Package {
             id: m.id.clone(),
@@ -99,7 +114,7 @@ pub fn publish(tx: &mut dyn Tx, user: &User, scan: &ScanResult, input: PublishIn
             category: m.category.clone(),
             icon_svg: scan.icon_svg.clone(),
             publisher_user_id: user.id.clone(),
-            publisher_org_id: None,
+            publisher_org_id: owner_org,
             created_at: now,
             updated_at: now,
         })?,
@@ -125,6 +140,8 @@ pub fn publish(tx: &mut dyn Tx, user: &User, scan: &ScanResult, input: PublishIn
         scan: scan.to_json(),
         created_by: user.id.clone(),
         created_at: now,
+        blocked_at: None,
+        blocked_by: None,
     })?;
     audit(
         tx,
@@ -144,7 +161,7 @@ pub fn publish(tx: &mut dyn Tx, user: &User, scan: &ScanResult, input: PublishIn
 /// Asks for an existing version to be listed in another scope (publisher only).
 pub fn request_listing(tx: &mut dyn Tx, user: &User, package_id: &str, version: &str, input: PublishIn) -> MiniResult<Value> {
     let p = tx.package_by_id(package_id)?.ok_or_else(|| MiniError::not_found("Package not found."))?;
-    if p.publisher_user_id != user.id {
+    if !may_publish_version(tx, user, &p, None)? {
         return Err(MiniError::forbidden("Only the publisher can list this package."));
     }
     tx.version(package_id, version)?.ok_or_else(|| MiniError::not_found("Version not found."))?;
@@ -173,12 +190,18 @@ fn request_listing_inner(tx: &mut dyn Tx, user: &User, package_id: &str, version
     let scope_id = normalized_scope_id(user, &input)?;
     let org_id = scope_org(tx, input.scope_kind, scope_id.as_deref())?;
     let target = Target::Scope(input.scope_kind, scope_id.clone());
-    let blocked = tx
-        .listings_for_package(package_id)?
-        .iter()
-        .any(|l| l.version == version && l.status == ListingStatus::Blocked);
-    if blocked {
-        return Err(MiniError::forbidden("This version was blocked by an approver."));
+    if tx.version(package_id, version)?.map(|v| v.blocked_at.is_some()).unwrap_or(false) {
+        return Err(MiniError::forbidden("This version was blocked by the portal operator."));
+    }
+    // A block belongs to the scope it was made in: it only stops listing it there again.
+    let blocked_here = tx.listings_for_package(package_id)?.iter().any(|l| {
+        l.version == version
+            && l.scope_kind == input.scope_kind
+            && l.scope_id == scope_id
+            && l.status == ListingStatus::Blocked
+    });
+    if blocked_here {
+        return Err(MiniError::forbidden("This version was blocked by an approver for that scope."));
     }
     let auto = perm::can(tx, user, Perm::Approve, &target)?;
     let now = now_ms();
@@ -233,6 +256,7 @@ pub fn listing_json(tx: &mut dyn Tx, l: &Listing) -> MiniResult<Value> {
         "decidedBy": match &l.decided_by { Some(d) => user_brief(tx, d)?, None => Value::Null },
         "decidedAt": l.decided_at, "note": l.note,
         "sha256": ver.as_ref().map(|v| v.sha256.clone()), "size": ver.as_ref().map(|v| v.size),
+        "versionBlockedAt": ver.as_ref().and_then(|v| v.blocked_at),
         "scan": ver.as_ref().map(|v| v.scan.clone()),
         "capabilities": ver.as_ref().map(|v| v.manifest.get("capabilities").cloned().unwrap_or(json!([]))),
     }))
@@ -325,6 +349,10 @@ pub fn catalog_items(
     };
     let mut best: HashMap<String, Listing> = HashMap::new();
     for l in listings {
+        // versions the portal operator blocked everywhere are not offered at all
+        if tx.version(&l.package_id, &l.version)?.map(|v| v.blocked_at.is_some()).unwrap_or(true) {
+            continue;
+        }
         let replace = match best.get(&l.package_id) {
             None => true,
             Some(b) => {
@@ -382,8 +410,10 @@ pub fn authorize_download(tx: &mut dyn Tx, user: &User, package_id: &str, versio
     let v = tx.version(package_id, version)?.ok_or_else(nf)?;
     let listings: Vec<Listing> =
         tx.listings_for_package(package_id)?.into_iter().filter(|l| l.version == version).collect();
-    if listings.iter().any(|l| l.status == ListingStatus::Blocked) && p.publisher_user_id != user.id {
-        return Err(MiniError::forbidden("This version was blocked by an approver."));
+    // Only an operator-wide block stops every download. A block made by an approver applies to
+    // that listing alone (it is no longer visible), so the other listings keep working.
+    if v.blocked_at.is_some() {
+        return Err(MiniError::forbidden("This version was blocked by the portal operator."));
     }
     let mut ok = p.publisher_user_id == user.id;
     for l in &listings {
@@ -424,7 +454,9 @@ pub fn get_package(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> 
     if versions.is_empty() {
         return Err(MiniError::not_found("Package not found."));
     }
-    let latest = versions.iter().find(|(_, ls)| ls.iter().any(|l| l.status == ListingStatus::Approved));
+    let latest = versions
+        .iter()
+        .find(|(v, ls)| v.blocked_at.is_none() && ls.iter().any(|l| l.status == ListingStatus::Approved));
     let latest_version = latest.map(|(v, _)| v.version.clone());
     let publisher = user_brief(tx, &p.publisher_user_id)?;
     Ok(json!({
@@ -447,7 +479,7 @@ pub fn list_versions(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value
         }
         out.push(json!({
             "version": v.version, "sha256": v.sha256, "size": v.size, "manifest": v.manifest, "scan": v.scan,
-            "createdAt": v.created_at, "createdBy": v.created_by, "listings": listings,
+            "blockedAt": v.blocked_at, "createdAt": v.created_at, "createdBy": v.created_by, "listings": listings,
         }));
     }
     Ok(json!({"versions": out}))
@@ -516,17 +548,10 @@ pub fn decide(tx: &mut dyn Tx, user: &User, id: &str, input: DecideIn) -> MiniRe
             if !matches!(l.status, ListingStatus::Pending | ListingStatus::Approved) {
                 return Err(conflict(format!("This listing is already {}.", l.status)));
             }
+            // The block applies to this listing, i.e. to the scope the approver has authority
+            // over (checked above). Other listings of the same version are untouched; blocking
+            // a version everywhere is the operator's separate action (`admin::block_version`).
             l.status = ListingStatus::Blocked;
-            // A blocked version is blocked everywhere it is listed.
-            for mut other in tx.listings_for_package(&l.package_id)? {
-                if other.version == l.version && other.id != l.id && other.status != ListingStatus::Blocked {
-                    other.status = ListingStatus::Blocked;
-                    other.decided_by = Some(user.id.clone());
-                    other.decided_at = Some(now);
-                    other.note = Some(format!("Blocked with listing {}", l.id));
-                    tx.update_listing(&other)?;
-                }
-            }
         }
         other => return Err(MiniError::invalid(format!("decision must be approve, reject or block (got '{other}')"))),
     }

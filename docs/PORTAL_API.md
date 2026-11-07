@@ -14,13 +14,15 @@ Effective permissions (subset enforced in v1):
 
 | permission | who |
 | --- | --- |
-| manage members, invites, roles | org owner/admin |
+| manage members, invites, roles | org owner/admin (only an owner, or the operator, may grant, change, remove or offboard an owner; the last active owner can never be removed, offboarded or demoted) |
 | create workspaces | org owner/admin |
 | create projects | workspace admin, org owner/admin |
 | approve listing for project | project manager, workspace admin, org owner/admin |
 | approve listing for workspace | workspace admin, org owner/admin |
 | approve listing for org | org owner/admin (approver role may approve if policy allows) |
 | approve public listing | portal operator |
+| block a listing | whoever can approve that listing's scope; the block applies to that listing only |
+| block a version everywhere | portal operator only (`POST /admin/packages/{id}/versions/{v}/block`) |
 | publish (submit) | any member except guest (org policy can restrict to developer+) |
 | edit templates, policies | org owner/admin |
 | read audit | org owner/admin/approver |
@@ -109,6 +111,8 @@ Workspaces and projects
 Packages and catalog
 * `POST /packages` — multipart: `file` (.minipkg), `scopeKind`, `scopeId?`, `availability?` → creates package (if new; publisher = caller), version, scan, and a listing with status `approved` for `user` scope, else `pending` (auto-approved if the caller can approve that scope).
 * `GET /packages/{id}`, `GET /packages/{id}/versions`, `GET /packages/{id}/versions/{v}/download` → bytes (auth: caller can see a listing of it or is publisher)
+* Block semantics: `decide {decision: "block"}` marks **that listing** `blocked` and nothing else. The same version stays listed and downloadable through listings in other scopes (other orgs, public); the blocked scope cannot list it again. Only the portal operator can block a version everywhere (see Operator).
+* Package ids are claimed by their first publisher. Nobody else can publish a new version of that id (`409 conflict`) or list its versions elsewhere. A package whose first listing was in an org, workspace or project scope is **org-owned** (`packages.publisher_org_id`): its publisher and any other *active* member of that org with publish rights can publish new versions into scopes of that org (the usual approval routing still applies). A member who left the org (including the original publisher) loses that right; user and public scope releases of an org-owned package stay with the publisher.
 * `GET /catalog?org=&workspace=&project=&q=` → approved listings visible in that context (public + org + workspace + project + the caller's own `user` listings), latest approved version per package, with `availability` and `scope`.
 * `GET /listings/pending?org=` → listings the caller can decide (PA6, UF8); `POST /listings/{id}/decide {decision: approve|reject|block, note?, availability?}`; `POST /listings/{id}/withdraw` (requester)
 * `GET /orgs/{org}/listings?status=`
@@ -117,12 +121,25 @@ Templates, policies, audit, devices, agent requests
 * `GET/POST /orgs/{org}/templates`, `PUT/DELETE /templates/{id}`; `GET /orgs/{org}/templates/effective?workspace=` → apps to install for a member on join/switch
 * `GET /orgs/{org}/policies`, `PUT /orgs/{org}/policies/{area}` (draft), `POST /orgs/{org}/policies/{area}/publish`
 * `GET /orgs/{org}/audit?actor=&action=&since=&limit=`
-* `GET /orgs/{org}/devices`, `POST /orgs/{org}/devices/{id}/approve|revoke`
+* `GET /orgs/{org}/devices`, `POST /orgs/{org}/devices/{id}/approve|revoke`. Device status is enforced on every request (see "Device approval" below).
 * `POST /orgs/{org}/agent-requests` (from a member's host when policy routes to admins), `GET /orgs/{org}/agent-requests?status=`, `POST /agent-requests/{id}/decide`
 * `GET /orgs/{org}/overview` → counts for PA1 (members, invited, devices, pending approvals, listings by status, activity per day)
 
 Operator
 * `GET /admin/orgs`, `GET /admin/stats`, `GET /listings/pending?scope=public`
+* `POST /admin/packages/{id}/versions/{v}/block {note?}` / `…/unblock` → `{version}` (`blockedAt` set or null). The one way to block a version in every scope at once: it disappears from all catalogs, every download (publisher included) gets `403`, and it cannot be listed again until unblocked. Audit rows `package.block` / `package.unblock`.
+
+## Device approval
+
+A token created by `POST /auth/login` with a `device` is bound to that device. With the devices policy `requireApproval` published, a new device starts `pending`. Enforcement is in authentication, on every request:
+
+| device status | what its token can do |
+| --- | --- |
+| `approved` | everything its user can |
+| `pending` | only `GET /me`, `GET /me/devices` and `POST /auth/logout`. Anything else: `403` `{error: {code: "forbidden", detail: {code: "device_pending", reason: "device_pending", deviceId}}}` |
+| `revoked` | `401 unauthenticated` (revoking also deletes the device's tokens) |
+
+An administrator approving the device (`POST /orgs/{org}/devices/{id}/approve`) unlocks tokens it already holds, with no new sign-in. A pending device cannot approve devices, its own included. Tokens without a device (plain `session` tokens, as the Portal web app uses) are not device-bound and are not affected.
 
 ## Extensions implemented beyond v1 spec
 
@@ -130,7 +147,7 @@ Operator
 * `POST /packages/{id}/versions/{v}/listings {scopeKind, scopeId?, availability?}` — list an existing version in another scope (publisher only).
 * `GET /agent-requests/{id}` — requester or deciders (hosts poll it). `GET /health` — open.
 * Env `MINI_PORTAL_CLOSED=1` disables self-service registration and org creation (invites only).
-* Extra columns: `org_members.offboard_at`, `org_members.transfer_to`, `invites.accepted_by`, `packages.updated_at`, `listings.org_id` (owning org for queues and counts).
+* Extra columns: `package_versions.blocked_at`, `package_versions.blocked_by` (operator-wide block), `org_members.offboard_at`, `org_members.transfer_to`, `invites.accepted_by`, `packages.updated_at`, `listings.org_id` (owning org for queues and counts).
 * `require` returns `not_found` (not `forbidden`) when the caller cannot see the org/workspace/project at all.
 
 ## Seeding (`--seed-demo`)

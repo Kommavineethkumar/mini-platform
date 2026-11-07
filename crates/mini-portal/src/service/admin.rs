@@ -537,6 +537,39 @@ pub fn admin_orgs(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
     Ok(json!({"orgs": out}))
 }
 
+/// Operator-only: block (or unblock) one package version in every scope at once. Approvers can only
+/// block the listing of their own scope (`packages::decide`); this is the separate, explicit action
+/// for pulling a version from the whole portal. A blocked version is not offered in any catalog,
+/// cannot be downloaded by anyone, and cannot be listed again until the operator unblocks it.
+pub fn set_version_block(
+    tx: &mut dyn Tx,
+    user: &User,
+    package_id: &str,
+    version: &str,
+    block: bool,
+    note: Option<&str>,
+) -> MiniResult<Value> {
+    perm::require(tx, user, Perm::Operate, &Target::Portal)?;
+    let mut v = tx
+        .version(package_id, version)?
+        .ok_or_else(|| MiniError::not_found("Package version not found."))?;
+    let now = now_ms();
+    tx.set_version_block(package_id, version, block.then_some((now, user.id.as_str())))?;
+    v.blocked_at = block.then_some(now);
+    v.blocked_by = block.then(|| user.id.clone());
+    let note: Option<String> = note.map(|n| n.trim().chars().take(2000).collect()).filter(|n: &String| !n.is_empty());
+    audit(
+        tx,
+        None,
+        Some(user),
+        if block { "package.block" } else { "package.unblock" },
+        "package",
+        package_id,
+        json!({"version": version, "note": note}),
+    )?;
+    Ok(json!({"version": v}))
+}
+
 pub fn admin_stats(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
     perm::require(tx, user, Perm::Operate, &Target::Portal)?;
     let (versions, bytes) = tx.version_count()?;
