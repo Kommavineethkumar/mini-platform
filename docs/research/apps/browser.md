@@ -1,0 +1,146 @@
+# Browser: maturity research
+
+Scope: `apps/browser` (the Browser app) and `apps/browser-chromium` (the Chromium engine pack).
+Researched 2026-11-07. Read-only: no code, config or test was changed, and the test suites were not run.
+Priority: **P0** blocks daily use, or is a visible control that does nothing. **P1** expected by users of the category. **P2** delight.
+
+## 1. Current state
+
+### 1.1 Surface
+- `apps/browser/manifest.json`: id `dev.mini.browser` 1.2.0. One view `main` (full-page or pane). Roles: `desktop` only.
+- Actions: `browser.navigate.v1`, `browser.read.v1`, `browser.click.v1`, `browser.type.v1` (UI handler; they drive agent tabs), `browser.screenshot.v1` (returns `unsupported_role` on desktop), and worker actions `browser.tabs.list.v1`, `browser.history.search.v1`, `browser.bookmarks.list.v1`, `browser.bookmark.add.v1`, `browser.snooze.wake.v1`.
+- Intent `open.url` (http, https). Capabilities: `host.webview`, `shell.views`, `storage.kv`, `notify`, `vault`, `shell.sidebar`, `schedule`.
+- Settings: `searchEngine`, `homePage`, `sleepAfterMinutes` (30), `blockThirdPartyCookies` (true), `tabStrip`, `askBeforeEngineSwitch`.
+
+### 1.2 What works today
+
+| Area | Behaviour | Where |
+| --- | --- | --- |
+| Tabs | open, close, activate, pin, group, move, sleep, snooze, private, agent tabs with a control state | `src/core/tabs.ts` (reducer), `src/core/types.ts` |
+| Sleep | idle tabs sleep after the setting; click wakes them | `tabsToSleep` in `src/core/tabs.ts`; `sleepTab` in `src/pages.ts` |
+| Snooze | Tonight, Tomorrow, Next week; a per-minute schedule wakes tabs even with the view closed | `src/core/snooze.ts`, `src/worker.ts` |
+| Omnibox | suggestions from open tabs, bookmarks, history, search; Enter opens, Alt+Enter opens beside, Cmd/Ctrl+Enter asks the Agent | `src/ui/Omnibox.tsx`, `src/core/suggest.ts` |
+| Ask the Agent | opens the Agent panel with the page or article as params (a view open, not an intent) | `src/ui/Main.tsx` (`ask`) |
+| Find | Cmd+F with count and next/previous | `src/pages.ts` (`findIn`), `src/ui/Main.tsx` |
+| Zoom | Cmd+ / Cmd- / Cmd0, per tab | `src/pages.ts` (`setZoom`), `Tab.zoom` |
+| Reader | article extraction from stripped HTML, text-size controls | `src/core/reader.ts`, `src/ui/Reader.tsx` |
+| Bookmarks | folders, Cmd+D toggle, bookmarks page | `src/core/bookmarks.ts`, `src/ui/Pages.tsx` |
+| History | 5,000-entry cap, search, per-entry delete, delete-all with confirm; agent visits tagged | `src/core/history.ts`, `clearHistory` in `src/state.ts` |
+| Downloads | list of up to 30 with status; never stored for private tabs | `src/core/downloads.ts`, `src/ui/Downloads.tsx` |
+| Engines | per-tab "Reopen in ...", site rules, ask-before-switch | `src/engines/registry.ts`, `src/engines/model.ts`, `src/ui/Main.tsx` |
+| Sidebar | tab entries with duplicate, copy link, sleep, take over, resume, reopen, site rule, snooze actions | `src/sidebar.ts`, `src/core/sidebar.ts` |
+| Share | "Share page..." sends a `share.url` intent | `src/core/share.ts` |
+| Agent control | take over, resume, Stop (refuses agent actions for 60 s); Guard refuses password and payment fields | `src/agent.ts`, `src/core/scripts.ts` |
+| Vault | fills a saved login into the page from a menu, bound to the site | `src/ui/Main.tsx` (`fill`) |
+| Page ownership | one view places each page; others show "open in another view" | `src/core/ownership.ts`, `src/pages.ts` |
+| Private tabs | separate storage key, never recorded, never read by the worker | `KV.private` in `src/core/types.ts` |
+
+### 1.3 Gaps confirmed in code
+- No reopen-closed-tab stack. The shortcut handler in `src/ui/Main.tsx` (`shortcut()`) has no Shift+Cmd+T case.
+- No numbered tab switching (Cmd+1 to 9) and no Ctrl+Tab cycling in `shortcut()`.
+- No split view of two tabs inside the Browser. The "beside" action opens another view.
+- No save-password offer. CONTRACT section 3 `vault` offers `list`, `fill` and `use` only.
+- No print, PDF export, fullscreen, content blocking, or Inspect Element.
+- `blockThirdPartyCookies` is read and shown, but nothing applies it. It appears only in `src/state.ts`, `src/ui/Main.tsx` and `src/core/types.ts`, and CONTRACT section 3.1 `create` has no such option.
+- Permission and HTTP-auth prompts: the Browser handles `permission` and `authRequest` events and calls `permissionDecision` (`src/webview.ts`, `src/pages.ts` around line 606). The desktop does not emit those events yet: CR B6 is open, and CONTRACT section 3.1 lists no such events.
+- `browser.screenshot.v1`: `screenshotAction` in `src/agent.ts` tries native capture only. Off-screen (Chromium) pages fall through to `unsupported_role`, although CONTRACT section 3.6 defines `capture` for off-screen pages. Native capture is missing from section 3.1 (CR B3a).
+- The browser declares `roles: ["desktop"]`; the Chromium pack declares desktop and server.
+
+### 1.4 Chromium engine pack (`apps/browser-chromium`)
+- `manifest.json`: id `dev.mini.engine.chromium` 0.2.0, Chrome for Testing 157.0.8103.38, artifacts for mac-arm64, mac-x64, linux64 and win64 with pinned sha256 and size. `features`: extensions null, widevine false, devtools `cdp`, codecs vp9, av1, opus.
+- `src/main.tsx` is a status and download view. `src/input.ts` converts DOM mouse, wheel, key and IME events into the contract's input shapes.
+- Downloads are denied in phase 1 (CONTRACT section 3.6). No extensions.
+
+### 1.5 Tests (not run for this research)
+- `apps/browser`: about 283 cases in 22 files. Largest: `src/pages.test.ts` (422 lines), `src/pages.engines.test.ts` (321), `src/core/tabs.test.ts` (202), `src/sidebar.test.ts` (186).
+- `apps/browser-chromium`: 7 cases in `test/input.test.ts`.
+
+## 2. Mature references
+
+| Product | What makes it feel mature | Source |
+| --- | --- | --- |
+| Dia (The Browser Company) | AI chat that draws on open tabs and connected tools; Profiles that keep logins and AI apart for work and personal use; Splits that remember layout; named groups for related tabs; toggles for ad and tracker blocking; memory on or off; end-to-end encrypted sync | [diabrowser.com](https://www.diabrowser.com/) |
+| Zen | Workspaces that separate tabs by project; Compact Mode hides the tab bar; Split View to compare two tabs; Glance to switch quickly between most-used tabs | [zen-browser.app](https://zen-browser.app/) |
+| Safari (macOS Tahoe) | Tab Groups that can be named and shared; Profiles with separate history, extensions and cookies; a per-site Privacy Report; iCloud Keychain passwords and passkeys across devices | [apple.com/safari](https://www.apple.com/safari/) |
+| Aside (owner's target) | Cmd/Ctrl+E opens Ask Aside; Cmd/Ctrl+Shift+T reopens; Cmd/Ctrl+Shift+backslash splits; Cmd/Ctrl+S toggles the sidebar; selection and lasso actions (Summarize, Translate, Copy code, Search image) are on by default and editable; side-panel drafts stay with their page | [browser basics](https://docs.aside.com/help/browser-basics), [side panel](https://docs.aside.com/help/side-panel) |
+
+What to copy:
+- Keyboard-first. Every reference has keys for reopen, split, zoom, sidebar and ask.
+- One keystroke to ask about the page (Aside, Dia).
+- Profiles and per-project separation (Dia, Zen, Safari).
+- Layout survives restarts (Dia splits, Zen workspaces).
+- Blocking controls that the user can see per site (Dia, Safari Privacy Report).
+
+## 3. Original Mini and Aside equivalents
+
+| Feature | Original Mini (source) | Aside (docs) | Mini today |
+| --- | --- | --- | --- |
+| Reopen closed tab | Shift+Cmd+T; `RecentlyClosedTabStore.swift` (PARITY B1) | Cmd/Ctrl+Shift+T | missing |
+| Tab switching | Ctrl+Tab, Shift+Cmd+[ and ], Cmd+1 to 9 (README shortcuts) | not documented | missing |
+| Split view | Cmd+Shift+backslash, drag to an edge; restored after relaunch (`SplitRestoration.swift`) | Cmd/Ctrl+Shift+backslash | missing inside the view; shell panes partial |
+| Sleep | 30 min idle sleep | not documented | done |
+| Snooze | none | not documented | done (ahead of original) |
+| Passwords | Keychain; Touch ID; save offer; per-item agent rule (B16) | hidden autofill; the agent triggers login without seeing the password; Always / While unlocked / Never | fill yes; save no; per-item rule no |
+| Permissions | camera, mic and location prompts remembered per site (B15) | not documented | UI only; desktop not wired (CR B6) |
+| Third-party cookies | WebKit default | not documented | shown, not applied |
+| Downloads | WKDownload with progress, quarantine, staging; agent downloads into the task folder (B11) | not documented | list only; no name (CR B3d) |
+| Ad and tracker blocking | WKContentRuleList, per-site toggle (B20) | not documented | missing |
+| Reader | Shift+Cmd+R | not documented | Opt+Cmd+R |
+| Picture in Picture, print, PDF | Ctrl+Cmd+P; Cmd+P; export PDF (B9, B22) | not documented | missing |
+| Import | Chrome, Brave, Edge, Arc, Vivaldi, Firefox, Safari; passwords from CSV (B13) | not documented | missing |
+| Data controls | time range and site (B17) | six time ranges and six data types (privacy help) | history only |
+| Selection and lasso | right-click Ask, Summarize, Translate, Explain; lasso to Ask, OCR copy (B23) | Summarize and Translate; lasso Copy code and Search image | missing |
+| Find | Cmd+F | not documented | done |
+| Developer tools | Inspect Element; opt-in CDP subset (B19) | CLI, MCP, browser REPL (developers page) | missing in page views |
+| Agent screenshots | page tools (26 tools, H4) | REPL with screenshots | unsupported on desktop |
+
+Aside's developer surface sits outside the Browser UI, so only the agent-facing parts apply here.
+
+## 4. Gap list
+
+| # | Gap | Why it matters | Pri | Size | Acceptance criterion | Host or contract dependency |
+| --- | --- | --- | --- | --- | --- | --- |
+| G1 | Third-party cookie setting does nothing | A visible privacy control that is not applied | P0 | S | With the setting on, a cross-site iframe fixture cannot read or set cookies in the page's engine store (desktop test); off restores them | `host.webview` `create` needs `blockThirdPartyCookies` (CR PAR3); not in CONTRACT 3.1 |
+| G2 | Permission and HTTP-auth prompts never appear | Sites get camera, mic and location with no prompt; HTTP-auth sign-in cannot be answered | P0 | M | A fixture calling `getUserMedia` shows the prompt once; "allow for this site" is remembered and not asked again | Desktop emits `permission` and `authRequest` and accepts `permissionDecision` and `authRespond` (CR B6, PAR3) |
+| G3 | Agent-read page text is not flagged for injection | Pages can steer the Agent; Full mode would act on it | P0 | M | `browser.read.v1` returns `injection: {flagged, rules}`; a fixture with "ignore previous instructions" is flagged | Scanner ported from original `Guard.swift`; the Agent consumes the flag (agent file G1) |
+| G4 | No reopen closed tab | Every reference has it; the original and Aside both do | P1 | S | Shift+Cmd+T reopens the last closed non-private tab with URL and group; the last 20 are kept in kv; private tabs never stored | none |
+| G5 | No tab cycling or numbered switching | Keyboard flow for heavy tab users | P1 | S | Ctrl+Tab cycles sidebar order; Cmd+1 to 9 selects tab n; both covered in a `shortcut()` test | none |
+| G6 | No split view of two pages | Comparing pages is core to Zen, Dia, Aside and the original | P1 | M | Shift+Cmd+backslash shows two tabs side by side with a divider; layout survives relaunch | Two `host.webview` views with `setBounds` and `show` (CONTRACT 3.1), or a shell-level split (core: shell-frame) |
+| G7 | Agent cannot screenshot pages | Agents verify visual results; original and Aside can | P1 | S-M | `browser.screenshot.v1` returns PNG on native and off-screen pages (fixture) | Native `capture` (CR B3a); off-screen `capture` already in CONTRACT 3.6 |
+| G8 | Downloads show no name or open action; Chromium pack denies downloads | Downloads break when the Chromium engine is chosen | P1 | S | Downloads row shows the file name and "Show in folder" on the system engine; on the pack a clear "not supported in this engine" message | `download` events with `{url, name}` (CR B3d); engine phase 2 |
+| G9 | No save-password offer | Users retype logins the vault could hold | P1 | M | After a sign-in form submit, a card offers "Save login" for that site; the item appears in vault list | Vault needs a `save` op (CONTRACT 3 vault has list, fill, use) |
+| G10 | No selection or lasso actions on pages | Core interaction in Aside and the original (B23) | P1 | M | Selecting text shows Summarize, Translate and Ask; the choice opens the Agent with the selection attached; templates support `{text}` | Selection via `eval` works now; lasso needs capture (CR B3a) |
+| G11 | No visible agent pause or hand-back | Trust: the person sees and steers the Agent (original H8) | P1 | M | While an agent tab is driven, a bar shows Pause, Take over, Hand back, Stop; Pause stops the next browser action (test in `src/agent.test.ts`) | App-only; highlight overlay already in `src/core/scripts.ts` |
+| G12 | Browsing-data clearing is history-only | Expected privacy controls (Aside six ranges; original B17) | P1 | M | "Clear history" offers Last hour, Today, All, with a count before confirm | History: app-only (`clearHistory` predicate). Cookies and cache need a `data.clear` op (PARITY PAR10) |
+| G13 | No ad or tracker blocking | Expected by Dia and the original | P1 | L | With blocking on, a fixture's known tracker request is blocked (network log); toggle per site | Desktop content rules; not in CONTRACT 3.1 |
+| G14 | No browser import | Switching users lose bookmarks (original B13) | P1 | M | A Chromium `Bookmarks` file imports into folders; the dialog shows the count | `host.fs` read outside workspace roots (install review), or a host import op |
+| G15 | No inspector for page views | Developers debug pages (original B19) | P1 | S | Inspect Element opens the engine's inspector for the tab in dev builds | `devtools` option on `host.webview` (not in CONTRACT) |
+| G16 | Find has no desktop count or index | Avoids an eval fallback | P2 | S | `find` returns `{found, count, index}` from the desktop | CR B3b |
+| G17 | No print or PDF | Expected by the original (B22) | P2 | M | Cmd+P opens print for the page; "Save as PDF" writes a file in Downloads | New `print` op on `host.webview` |
+| G18 | No picture in picture | Original B9 | P2 | M | Ctrl+Cmd+P floats the page's video | Desktop |
+| G19 | Zoom is per tab only | Users expect per-site zoom | P2 | S | Zoom persists per host and applies on the next visit | none (kv map) |
+| G20 | Agent cannot organise tabs | Original `tab_groups` tool | P2 | S | `browser.tabs.group.v1` adds tabs to a named group | none |
+| G21 | Omnibox has no background task | Original "Do it in the background" (Opt+Return) | P2 | S | Opt+Return starts `agent.ask.v1` headless; a toast says when done | Agent app (exists) |
+| G22 | Multi-window | Original B5 | P2 | L | Drag a tab out to a new window; both windows restore | core: mini-desktop (decision) |
+| G23 | Sidebar drag to group, reorder and split | Original B2 | P2 | M | Drag a tab onto another to group it | core: shell-frame |
+| G24 | Chromium pack has no extensions or DRM | Limits the advanced engine | P2 | L | Decision only | CONTRACT 3.6; engine pack |
+
+## 5. Quick wins (each under a day)
+1. Reopen closed tab (G4): keep the last 20 closed non-private tabs in kv and bind Shift+Cmd+T.
+2. Tab cycling and numbered switching (G5): add Ctrl+Tab and Cmd+1 to 9 to `shortcut()`.
+3. Cmd/Ctrl+E asks about the current page, reusing `ask()`. Aside uses the same key. Keep Cmd+Enter in the omnibox.
+4. Shift+Cmd+D (duplicate) and Shift+Cmd+C (copy URL): the sidebar actions `duplicate` and `copyLink` already exist; bind keys.
+5. Off-screen screenshot (G7, part): in `screenshotAction`, try `capture` for off-screen pages before throwing.
+6. History clear by range (G12, part): add Last hour, Today, All on top of the existing predicate.
+7. Per-site zoom (G19): store zoom by host in kv and apply it when a tab opens.
+8. Cmd/Ctrl+Shift+E starts an empty Agent task (Aside binding), using the panel's `ask` path.
+
+## 6. Open questions for the owner
+1. Is the desktop work in CR B6 and PAR3 (permissions, auth, third-party cookies) in the next wave? Three P0 items depend on it.
+2. Split view: inside the Browser (two native views) or as a shell pane feature?
+3. Save-password: store new logins without a separate unlock, or require Touch ID or a master password?
+4. Ad and tracker blocking: in v1? On which engines?
+5. Import: which browsers first, and is reading another browser's profile folder acceptable under install review?
+6. Agent visits: keep them in personal history (tagged), or exclude them as the original does (PARITY B10 / decision 9)?
+7. Page automation: keep `eval`-based click and type (synthetic events), or add trusted native input per platform (PARITY decision 1)?
+8. Chromium pack: keep as a developer preview, or offer it as an everyday engine without extensions or DRM?

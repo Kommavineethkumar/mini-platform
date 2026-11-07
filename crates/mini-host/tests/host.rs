@@ -941,6 +941,8 @@ async fn response_header(url: String, name: &'static str) -> (u16, Option<String
     .unwrap()
 }
 
+// Starts a terminal on /bin/sh, so it only runs on Unix.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn settings_csp_sessions_stop_and_live_events() {
     let dir = tempfile::tempdir().unwrap();

@@ -2,6 +2,10 @@
 //! pages on a real headless Chrome (`/usr/bin/google-chrome` stands in for a downloaded pack via
 //! `MINI_ENGINE_LOCAL_<ID>`). Real host on port 0, real processes, a local test web server.
 
+// The engine tests drive a real Chrome at a fixed Linux path through a /bin/sh shim, so they only build on Linux
+// (macOS and Windows runners have neither). They skip themselves when that Chrome is not installed.
+#![cfg(target_os = "linux")]
+
 use futures_util::StreamExt;
 use mini_host::{HostBuilder, RunningHost};
 use serde_json::{json, Value};
@@ -14,6 +18,14 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
 const CHROME: &str = "/usr/bin/google-chrome";
+
+fn have_chrome() -> bool {
+    let ok = Path::new(CHROME).exists();
+    if !ok {
+        eprintln!("skipped: {CHROME} is not installed");
+    }
+    ok
+}
 const PACK_A: &str = "dev.test.cr.a";
 const PACK_B: &str = "dev.test.cr.b";
 const PACK_BAD: &str = "dev.test.dl.bad";
@@ -299,6 +311,9 @@ async fn wait_loaded(rx: &mut mpsc::UnboundedReceiver<Value>, id: &str, url_part
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pages_stream_frames_take_input_and_stay_owned() {
+    if !have_chrome() {
+        return;
+    }
     let t = start().await;
     t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
     t.install(app_manifest(BROWSER)).await;
@@ -495,6 +510,9 @@ async fn pages_stream_frames_take_input_and_stay_owned() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn switch_carries_cookies_across_engines() {
+    if !have_chrome() {
+        return;
+    }
     let t = start().await;
     t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
     t.install(pack_manifest(PACK_B, &"0".repeat(64), 1)).await;
@@ -555,6 +573,9 @@ async fn switch_carries_cookies_across_engines() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn downloads_verify_resume_unpack_and_free_disk() {
+    if !have_chrome() {
+        return;
+    }
     let t = start().await;
     let (zip, sha, size) = {
         init();

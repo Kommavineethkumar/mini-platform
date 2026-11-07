@@ -1,0 +1,27 @@
+# Same bytes on every OS: Git for Windows (core.autocrlf=true) must not turn sources, scripts or embedded
+# assets into CRLF (shell scripts break on \r, include_dir content and package hashes change).
+* text=auto eol=lf
+
+# Windows batch files keep their CRLF bytes exactly as committed.
+*.cmd -text
+*.bat -text
+
+# Never touch binary files.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.rgba binary
+*.minipkg binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.wav binary
+*.mp3 binary
+*.zip binary
+*.gz binary
+*.pdf binary

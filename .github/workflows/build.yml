@@ -65,12 +65,22 @@ jobs:
             libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
             xvfb xdotool imagemagick
 
+      # Ubuntu 24.04 can block the user namespaces Chrome's sandbox needs; the engine tests and the desktop check
+      # start a real Chrome as the (non-root) runner user.
+      - name: Allow Chrome's sandbox
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
       - name: JavaScript dependencies
         run: pnpm install --frozen-lockfile
 
       # The UI kit, SDK, shell and apps are embedded in the binary, so they are built first.
       - name: Build the UI, SDK and apps
         run: pnpm build
+
+      # vitest: SDK, UI kit, shell state and every app's core and worker (about a minute).
+      - name: TypeScript tests
+        run: pnpm test
 
       - name: Rust tests (every crate but the window)
         run: cargo test --workspace --exclude mini-desktop

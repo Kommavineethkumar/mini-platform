@@ -2,6 +2,9 @@
 //! auth, and lifecycle (stop, app stop, uninstall with purge). Real host on port 0, real processes
 //! (`python3` as the helper).
 
+// Helpers are `python3` and `sh` processes and are stopped by process group: Unix only.
+#![cfg(unix)]
+
 use futures_util::{SinkExt, StreamExt};
 use mini_host::{HostBuilder, RunningHost};
 use serde_json::{json, Value};

@@ -872,6 +872,7 @@ mod tests {
         assert_eq!(expand("--user-data-dir=${dataDir}/x", d, None), "--user-data-dir=/p/services/app/x");
     }
 
+    #[cfg(unix)] // looks up `sh` and /bin/sh
     #[test]
     fn resolves_commands() {
         let d = Path::new("/nonexistent");
