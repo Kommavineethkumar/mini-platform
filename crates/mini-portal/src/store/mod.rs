@@ -4,6 +4,7 @@
 pub mod sqlite;
 
 use crate::model::*;
+use crate::tasks::{Board, TaskComment, TaskRow};
 use mini_contract::{MiniError, MiniResult, ScopeKind};
 use std::sync::Arc;
 
@@ -117,6 +118,24 @@ pub trait Tx {
     // audit
     fn insert_audit(&mut self, a: &AuditRow) -> MiniResult<()>;
     fn audit(&mut self, q: &AuditQuery) -> MiniResult<Vec<AuditRow>>;
+
+    // Team board
+    fn board_by_key(&mut self, key: &str) -> MiniResult<Option<Board>>;
+    fn insert_board(&mut self, b: &Board) -> MiniResult<()>;
+    fn update_board(&mut self, b: &Board) -> MiniResult<()>;
+    fn tasks_for_board(&mut self, board_id: &str) -> MiniResult<Vec<TaskRow>>;
+    /// Every task of the org; `assignee` is `(kind, id-or-agent-name)`.
+    fn tasks_for_org(&mut self, org_id: &str, assignee: Option<(&str, &str)>) -> MiniResult<Vec<TaskRow>>;
+    fn task_by_id(&mut self, id: &str) -> MiniResult<Option<TaskRow>>;
+    fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()>;
+    fn update_task(&mut self, t: &TaskRow) -> MiniResult<()>;
+    /// Moves a task to `(column, position)` without touching its other fields.
+    fn set_task_position(&mut self, id: &str, column: &str, position: i64) -> MiniResult<()>;
+    fn delete_task(&mut self, id: &str) -> MiniResult<()>;
+    fn task_comments(&mut self, task_id: &str) -> MiniResult<Vec<TaskComment>>;
+    fn insert_task_comment(&mut self, c: &TaskComment) -> MiniResult<()>;
+    /// `(task id, comment count)` for the tasks of a board and/or an org.
+    fn task_comment_counts(&mut self, board_id: Option<&str>, org_id: Option<&str>) -> MiniResult<Vec<(String, i64)>>;
 
     // stats
     fn table_count(&mut self, table: CountTable) -> MiniResult<i64>;

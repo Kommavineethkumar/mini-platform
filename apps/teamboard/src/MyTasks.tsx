@@ -1,0 +1,108 @@
+import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton } from "@mini/kit";
+import { dayString, dueInfo, explain } from "./core";
+import type { Ctx, MyTask } from "./core";
+import { apiFor, whoAmI } from "./api";
+import { AssigneeMark } from "./parts";
+
+const POLL_MS = 15_000;
+
+/** The sidebar panel: what is assigned to me, across every board in the organisation that I can read. */
+export function MyTasks({ ctx }: { ctx: Ctx }) {
+  const api = useMemo(() => apiFor(ctx), [ctx.account, ctx.org, ctx.workspace, ctx.project]);
+  const [tasks, setTasks] = useState<MyTask[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [canWrite, setCanWrite] = useState(false);
+  const [meId, setMeId] = useState("");
+  const [text, setText] = useState("");
+  const [adding, setAdding] = useState(false);
+
+  const load = useCallback(async (silent = false) => {
+    try { setTasks(await api.orgTasks({ assignee: "me" })); setError(null); }
+    catch (e) { if (!silent) { setError(explain(e)); setTasks((t) => t ?? []); } }
+  }, [api]);
+
+  useEffect(() => {
+    void load();
+    whoAmI(ctx.account ?? "").then((u) => setMeId(u.id)).catch(() => {});
+    api.board({ assignee: "me" }).then((b) => setCanWrite(b.can.write)).catch(() => {});
+    const poll = window.setInterval(() => { if (document.visibilityState === "visible") void load(true); }, POLL_MS);
+    const onFocus = () => void load(true);
+    window.addEventListener("focus", onFocus);
+    const offVis = mini.on("visibility", (v) => { if (v) void load(true); });
+    return () => { window.clearInterval(poll); window.removeEventListener("focus", onFocus); offVis(); };
+  }, [load]);
+
+  const today = dayString(new Date());
+  const open = (tasks ?? []).filter((t) => !t.done);
+  const groups = useMemo(() => {
+    const g: { key: string; label: string; items: MyTask[] }[] = [
+      { key: "overdue", label: "Overdue", items: [] }, { key: "today", label: "Today", items: [] },
+      { key: "soon", label: "Upcoming", items: [] }, { key: "none", label: "No date", items: [] },
+    ];
+    for (const t of open) {
+      const d = dueInfo(t.due, today);
+      g[d ? (d.tone === "overdue" ? 0 : d.tone === "today" ? 1 : 2) : 3]!.items.push(t);
+    }
+    for (const x of g) if (x.key !== "none") x.items.sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
+    return g.filter((x) => x.items.length);
+  }, [tasks, today]);
+
+  useEffect(() => { if (tasks) mini.ui.setTitle("My tasks", `${open.length} open`); }, [open.length, !!tasks]);
+
+  const add = async () => {
+    const title = text.trim();
+    if (!title || adding || !meId) return;
+    setAdding(true);
+    try {
+      await api.createTask({ title, assignee: { kind: "user", id: meId } });
+      setText("");
+      await load(true);
+    } catch (e) { mini.ui.toast(explain(e)); }
+    finally { setAdding(false); }
+  };
+
+  const openTask = (t: MyTask) => mini.ui.openView({ view: "main", params: { task: t.id } });
+
+  return (
+    <div class="tb mini-root panel">
+      <div class="panel-head">
+        <span class="panel-title">My tasks</span>
+        {tasks && <Badge>{open.length}</Badge>}
+        <span class="grow" />
+        <IconButton icon="refresh" label="Refresh my tasks" onClick={() => void load()} />
+        <IconButton icon="kanban" label="Open the team board" onClick={() => mini.ui.openView({ view: "main" })} />
+      </div>
+      {canWrite && (
+        <div class="panel-add">
+          <input class="inp" aria-label="Add a task for yourself" placeholder="Add a task for yourself" value={text} maxLength={200} disabled={adding}
+            onInput={(e) => setText((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void add(); } }} />
+        </div>
+      )}
+      <div class="panel-scroll">
+        {error && <div class="tb-pad"><ErrorNote error={error} /><div style={{ marginTop: 8 }}><Button size="sm" icon="refresh" onClick={() => void load()}>Try again</Button></div></div>}
+        {tasks === null && <div class="panel-skel" aria-busy="true" aria-label="Loading your tasks">{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "85%"} height={11} /><div style={{ height: 6 }} /><Skeleton width="40%" height={9} /></div>)}</div>}
+        {tasks && !error && open.length === 0 && <Empty icon="check" title="Nothing assigned to you" sub="Tasks assigned to you on any board in this organisation show up here." />}
+        {groups.map((g) => (
+          <div key={g.key}>
+            <div class="sec">{g.label}<Badge>{g.items.length}</Badge></div>
+            {g.items.map((t) => {
+              const d = dueInfo(t.due, today);
+              return (
+                <button key={t.id} type="button" class="mine" onClick={() => openTask(t)}>
+                  <AssigneeMark task={t} size={18} />
+                  <span class="mine-main">
+                    <span class="mine-title">{t.title}</span>
+                    <span class="mine-meta">{t.scope.project?.name ?? t.scope.workspace.name} · {t.columnName}{d && <> · <span class={`due ${d.tone}`}>{d.label}</span></>}</span>
+                  </span>
+                  <Icon name="right" size={12} />
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

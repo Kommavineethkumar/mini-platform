@@ -22,6 +22,7 @@ pub mod scan;
 pub mod seed;
 pub mod service;
 pub mod store;
+pub mod tasks;
 
 pub use http::{router, PortalState};
 pub use mini_contract;

@@ -3,6 +3,7 @@
 
 use super::{Backend, CountTable, Tx};
 use crate::model::*;
+use crate::tasks::{Board, Column, TaskComment, TaskRow};
 use mini_contract::{ErrorCode, MiniError, MiniResult, ScopeKind};
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 use serde_json::Value;
@@ -101,6 +102,29 @@ CREATE INDEX audit_actor ON audit(actor_user_id);
 r#"
 ALTER TABLE package_versions ADD COLUMN blocked_at INTEGER NULL;
 ALTER TABLE package_versions ADD COLUMN blocked_by TEXT NULL;
+"#,
+// 3: Team board (boards per workspace or project, tasks, comments)
+r#"
+CREATE TABLE task_boards(
+  id TEXT PRIMARY KEY, scope_key TEXT NOT NULL UNIQUE,
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  project_id TEXT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  columns_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX task_boards_org ON task_boards(org_id);
+CREATE TABLE tasks(
+  id TEXT PRIMARY KEY, board_id TEXT NOT NULL REFERENCES task_boards(id) ON DELETE CASCADE,
+  org_id TEXT NOT NULL, workspace_id TEXT NOT NULL, project_id TEXT NULL,
+  title TEXT NOT NULL, notes TEXT NOT NULL, column_id TEXT NOT NULL, position INTEGER NOT NULL,
+  assignee_kind TEXT NULL, assignee_id TEXT NULL, due TEXT NULL, labels_json TEXT NOT NULL,
+  created_by TEXT NOT NULL, via TEXT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  updated_by TEXT NOT NULL);
+CREATE INDEX tasks_board ON tasks(board_id, column_id, position);
+CREATE INDEX tasks_assignee ON tasks(org_id, assignee_kind, assignee_id);
+CREATE TABLE task_comments(
+  id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  author_id TEXT NOT NULL, via TEXT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX task_comments_task ON task_comments(task_id, created_at);
 "#];
 
 pub struct SqliteBackend {
@@ -414,6 +438,49 @@ fn audit_row(r: &Row) -> rusqlite::Result<AuditRow> {
         detail: json_col(r, 7)?,
         at: r.get(8)?,
     })
+}
+
+const BOARD_COLS: &str = "id, scope_key, org_id, workspace_id, project_id, columns_json, created_at, updated_at";
+fn board_row(r: &Row) -> rusqlite::Result<Board> {
+    let cols: Value = json_col(r, 5)?;
+    Ok(Board {
+        id: r.get(0)?,
+        key: r.get(1)?,
+        org_id: r.get(2)?,
+        workspace_id: r.get(3)?,
+        project_id: r.get(4)?,
+        columns: serde_json::from_value::<Vec<Column>>(cols).unwrap_or_default(),
+        created_at: r.get(6)?,
+        updated_at: r.get(7)?,
+    })
+}
+const TASK_COLS: &str = "id, board_id, org_id, workspace_id, project_id, title, notes, column_id, position, assignee_kind, \
+    assignee_id, due, labels_json, created_by, via, created_at, updated_at, updated_by";
+fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
+    let labels: Value = json_col(r, 12)?;
+    Ok(TaskRow {
+        id: r.get(0)?,
+        board_id: r.get(1)?,
+        org_id: r.get(2)?,
+        workspace_id: r.get(3)?,
+        project_id: r.get(4)?,
+        title: r.get(5)?,
+        notes: r.get(6)?,
+        column_id: r.get(7)?,
+        position: r.get(8)?,
+        assignee_kind: r.get(9)?,
+        assignee_id: r.get(10)?,
+        due: r.get(11)?,
+        labels: serde_json::from_value(labels).unwrap_or_default(),
+        created_by: r.get(13)?,
+        via: r.get(14)?,
+        created_at: r.get(15)?,
+        updated_at: r.get(16)?,
+        updated_by: r.get(17)?,
+    })
+}
+fn comment_row(r: &Row) -> rusqlite::Result<TaskComment> {
+    Ok(TaskComment { id: r.get(0)?, task_id: r.get(1)?, author_id: r.get(2)?, via: r.get(3)?, body: r.get(4)?, created_at: r.get(5)? })
 }
 
 fn member_table(s: MemberScope) -> (&'static str, &'static str) {
@@ -1034,6 +1101,90 @@ impl Tx for SqliteTx<'_> {
             ),
             params![q.org_id, q.actor, q.action, q.since, q.limit],
             audit_row,
+        )
+    }
+
+    fn board_by_key(&mut self, key: &str) -> MiniResult<Option<Board>> {
+        self.one(&format!("SELECT {BOARD_COLS} FROM task_boards WHERE scope_key = ?1"), [key], board_row)
+    }
+    fn insert_board(&mut self, b: &Board) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO task_boards(id, scope_key, org_id, workspace_id, project_id, columns_json, created_at, updated_at) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![b.id, b.key, b.org_id, b.workspace_id, b.project_id, js(&b.columns), b.created_at, b.updated_at],
+        )?;
+        Ok(())
+    }
+    fn update_board(&mut self, b: &Board) -> MiniResult<()> {
+        self.exec("UPDATE task_boards SET columns_json = ?2, updated_at = ?3 WHERE id = ?1", params![b.id, js(&b.columns), b.updated_at])?;
+        Ok(())
+    }
+    fn tasks_for_board(&mut self, board_id: &str) -> MiniResult<Vec<TaskRow>> {
+        self.many(&format!("SELECT {TASK_COLS} FROM tasks WHERE board_id = ?1 ORDER BY position, created_at, id"), [board_id], task_row)
+    }
+    fn tasks_for_org(&mut self, org_id: &str, assignee: Option<(&str, &str)>) -> MiniResult<Vec<TaskRow>> {
+        let (kind, id) = match assignee {
+            Some((k, i)) => (Some(k), Some(i)),
+            None => (None, None),
+        };
+        self.many(
+            &format!(
+                "SELECT {TASK_COLS} FROM tasks WHERE org_id = ?1 AND (?2 IS NULL OR assignee_kind = ?2) \
+                 AND (?3 IS NULL OR assignee_id = ?3) ORDER BY created_at DESC, id"
+            ),
+            params![org_id, kind, id],
+            task_row,
+        )
+    }
+    fn task_by_id(&mut self, id: &str) -> MiniResult<Option<TaskRow>> {
+        self.one(&format!("SELECT {TASK_COLS} FROM tasks WHERE id = ?1"), [id], task_row)
+    }
+    fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()> {
+        self.exec(
+            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)"),
+            params![
+                t.id, t.board_id, t.org_id, t.workspace_id, t.project_id, t.title, t.notes, t.column_id, t.position,
+                t.assignee_kind, t.assignee_id, t.due, js(&t.labels), t.created_by, t.via, t.created_at, t.updated_at, t.updated_by
+            ],
+        )?;
+        Ok(())
+    }
+    fn update_task(&mut self, t: &TaskRow) -> MiniResult<()> {
+        self.exec(
+            "UPDATE tasks SET title = ?2, notes = ?3, column_id = ?4, position = ?5, assignee_kind = ?6, assignee_id = ?7, \
+             due = ?8, labels_json = ?9, updated_at = ?10, updated_by = ?11 WHERE id = ?1",
+            params![t.id, t.title, t.notes, t.column_id, t.position, t.assignee_kind, t.assignee_id, t.due, js(&t.labels), t.updated_at, t.updated_by],
+        )?;
+        Ok(())
+    }
+    fn set_task_position(&mut self, id: &str, column: &str, position: i64) -> MiniResult<()> {
+        self.exec("UPDATE tasks SET column_id = ?2, position = ?3 WHERE id = ?1", params![id, column, position])?;
+        Ok(())
+    }
+    fn delete_task(&mut self, id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM tasks WHERE id = ?1", [id])?;
+        Ok(())
+    }
+    fn task_comments(&mut self, task_id: &str) -> MiniResult<Vec<TaskComment>> {
+        self.many(
+            "SELECT id, task_id, author_id, via, body, created_at FROM task_comments WHERE task_id = ?1 ORDER BY created_at, id",
+            [task_id],
+            comment_row,
+        )
+    }
+    fn insert_task_comment(&mut self, c: &TaskComment) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO task_comments(id, task_id, author_id, via, body, created_at) VALUES (?1,?2,?3,?4,?5,?6)",
+            params![c.id, c.task_id, c.author_id, c.via, c.body, c.created_at],
+        )?;
+        Ok(())
+    }
+    fn task_comment_counts(&mut self, board_id: Option<&str>, org_id: Option<&str>) -> MiniResult<Vec<(String, i64)>> {
+        self.many(
+            "SELECT c.task_id, COUNT(*) FROM task_comments c JOIN tasks t ON t.id = c.task_id \
+             WHERE (?1 IS NULL OR t.board_id = ?1) AND (?2 IS NULL OR t.org_id = ?2) GROUP BY c.task_id",
+            params![board_id, org_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
     }
 

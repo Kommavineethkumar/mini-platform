@@ -1,0 +1,104 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.teamboard",
+  "name": "Team board",
+  "version": "1.0.0",
+  "publisher": { "id": "mini", "name": "Mini" },
+  "description": "Your organisation's shared task board. Tasks belong to a workspace or project and are assigned to people or to agents, who can add, update and comment on them too.",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+  "views": [
+    { "id": "main", "title": "Team board", "slots": ["full-page", "pane"], "default": "full-page" },
+    { "id": "mine", "title": "My tasks", "slots": ["sidebar-panel"], "default": "sidebar-panel" }
+  ],
+  "actions": [
+    {
+      "id": "teamboard.tasks.list.v1",
+      "title": "List team board tasks",
+      "description": "Lists the tasks on the board of the current workspace (or project), grouped by column order. Filter by assignee, column, label or words in the title or notes. Returns the board's columns too.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "assignee": { "type": "string", "description": "\"me\", \"unassigned\", \"agents\" (any agent), a person's name or email, or \"agent:<name>\"" },
+          "column": { "type": "string", "description": "Column name or id, e.g. \"Doing\"" },
+          "label": { "type": "string" },
+          "query": { "type": "string", "description": "Words that must appear in the title or notes" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 500 }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "board": { "type": "object", "description": "{workspace, project, columns:[{id,name}]}" },
+          "tasks": { "type": "array", "items": { "type": "object" } }
+        },
+        "required": ["board", "tasks"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "teamboard.task.create.v1",
+      "title": "Create a team board task",
+      "description": "Adds a task to the board of the current workspace (or project). It is shared with everyone in the workspace. Assign it to a person (name or email, or \"me\") or to an agent (\"agent:<name>\").",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "description": "What needs doing (up to 200 characters)" },
+          "notes": { "type": "string" },
+          "column": { "type": "string", "description": "Column name or id (default: the first column, To do)" },
+          "assignee": { "type": "string", "description": "\"me\", a person's name or email, or \"agent:<name>\"" },
+          "due": { "type": "string", "description": "Due date, YYYY-MM-DD" },
+          "labels": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["title"]
+      },
+      "output": { "type": "object", "properties": { "task": { "type": "object" } }, "required": ["task"] },
+      "sideEffect": "external",
+      "handler": "worker"
+    },
+    {
+      "id": "teamboard.task.update.v1",
+      "title": "Update a team board task",
+      "description": "Changes a task: title, notes, column (moving it), assignee, due date or labels. Only the fields you pass change; pass null for assignee or due to clear them.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "Task id from the list action" },
+          "title": { "type": "string" },
+          "notes": { "type": "string" },
+          "column": { "type": "string", "description": "Move the task to this column (name or id)" },
+          "assignee": { "type": ["string", "null"], "description": "\"me\", a person's name or email, \"agent:<name>\", or null to unassign" },
+          "due": { "type": ["string", "null"], "description": "YYYY-MM-DD, or null to clear" },
+          "labels": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["id"]
+      },
+      "output": { "type": "object", "properties": { "task": { "type": "object" } }, "required": ["task"] },
+      "sideEffect": "external",
+      "handler": "worker"
+    },
+    {
+      "id": "teamboard.task.comment.v1",
+      "title": "Comment on a team board task",
+      "description": "Adds a comment to a task. Everyone who can see the board reads it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "Task id from the list action" },
+          "body": { "type": "string", "description": "The comment (up to 4000 characters)" }
+        },
+        "required": ["id", "body"]
+      },
+      "output": { "type": "object", "properties": { "comment": { "type": "object" } }, "required": ["comment"] },
+      "sideEffect": "external",
+      "handler": "worker"
+    }
+  ],
+  "capabilities": [
+    { "id": "portal.api", "reason": "Read and change your team's tasks on your organisation's portal" }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}

@@ -4,6 +4,7 @@
 use crate::http::{hash_password, publish_bytes, PortalState};
 use crate::model::*;
 use crate::service::{self, admin, orgs, packages};
+use crate::tasks::{self, AssigneeIn, CommentIn, ScopeRef, TaskIn};
 use crate::scan;
 use mini_contract::{MiniError, MiniResult, ScopeKind};
 use serde::Serialize;
@@ -252,6 +253,8 @@ pub async fn seed(s: &PortalState, seed_packages: &[Vec<u8>]) -> MiniResult<Demo
         })
         .await?;
 
+    seed_team_board(s, &eng.id, &users).await?;
+
     // vinny submits a small app for the Mini 1.4 project → pending for the project manager
     if let Some(vinny) = users.get("vinny") {
         let exists = s.store.read(|tx| tx.version("dev.vinny.standup", "0.1.0")).await?.is_some();
@@ -272,6 +275,80 @@ pub async fn seed(s: &PortalState, seed_packages: &[Vec<u8>]) -> MiniResult<Demo
     }
 
     Ok(DemoCredentials { org_id: org.id, accounts })
+}
+
+/// A few realistic Team board tasks for Engineering / Mini 1.4, created through the service layer as
+/// the people who would create them. Runs only while that project has no board: once anyone has
+/// used the board (even to delete every task) a second seed leaves it alone.
+async fn seed_team_board(s: &PortalState, eng_id: &str, users: &std::collections::HashMap<&'static str, User>) -> MiniResult<()> {
+    let (eng_id, users) = (eng_id.to_string(), users.clone());
+    s.store
+        .write(move |tx| {
+            let Some(project) = tx.projects_for_workspace(&eng_id)?.into_iter().find(|p| p.slug == "mini-1-4") else {
+                return Ok(());
+            };
+            if tx.board_by_key(&project.id)?.is_some() {
+                return Ok(());
+            }
+            let scope = ScopeRef::Project(project.id.clone());
+            let now = mini_contract::now_ms();
+            let who = |k: &str| users.get(k).cloned().ok_or_else(|| MiniError::internal(format!("seed user {k} missing")));
+            let person = |k: &str| -> MiniResult<Option<AssigneeIn>> { Ok(Some(AssigneeIn::User { id: who(k)?.id })) };
+            let agent = |n: &str| Some(AssigneeIn::Agent { name: n.into() });
+            let labels = |l: &[&str]| Some(l.iter().map(|x| x.to_string()).collect::<Vec<_>>());
+            let due = |d: i64| Some(tasks::date_after(now, d));
+            // (creator, task, comments as (author, text))
+            let mut add = |creator: &str, t: TaskIn, comments: &[(&str, &str)]| -> MiniResult<()> {
+                let made = tasks::create_task(tx, &who(creator)?, &scope, t)?;
+                let id = made["task"]["id"].as_str().unwrap_or_default().to_string();
+                for (author, body) in comments {
+                    tasks::add_comment(tx, &who(author)?, &id, CommentIn { body: (*body).into(), via: None })?;
+                }
+                Ok(())
+            };
+            add("rahul", TaskIn {
+                title: "Port reader mode to the new host".into(),
+                notes: Some("Reader view still lives in the old WebKit shell. Move the extraction into the host so every tab can use it.".into()),
+                column: Some("todo".into()), assignee: person("rahul")?, due: due(6), labels: labels(&["Browser"]), ..Default::default()
+            }, &[])?;
+            add("sara", TaskIn {
+                title: "Release notes for 1.4".into(),
+                notes: Some("Highlights, upgrade steps and the known issues list. Ask Rahul for the browser section.".into()),
+                column: Some("todo".into()), assignee: person("priya")?, due: due(2), labels: labels(&["Docs"]), ..Default::default()
+            }, &[])?;
+            add("priya", TaskIn {
+                title: "Migration guide for portal accounts".into(),
+                column: Some("todo".into()), due: due(9), labels: labels(&["Docs", "Portal"]), ..Default::default()
+            }, &[])?;
+            add("vinny", TaskIn {
+                title: "Triage parity rows 40–60".into(),
+                notes: Some("Work through the parity sheet: reproduce each row in Mini and file a one-line note. 12 of 20 done.".into()),
+                column: Some("doing".into()), assignee: agent("Parity agent"), due: due(1), labels: labels(&["Parity", "Agent"]), ..Default::default()
+            }, &[("vinny", "Rows 40–51 are done; 52 needs a Windows machine.")])?;
+            add("vinny", TaskIn {
+                title: "Vault import from 1Password".into(),
+                column: Some("doing".into()), assignee: person("vinny")?, due: due(4), labels: labels(&["Vault"]), ..Default::default()
+            }, &[])?;
+            add("sara", TaskIn {
+                title: "Fix focus ring in the context switcher".into(),
+                column: Some("doing".into()), assignee: person("sara")?, due: due(0), labels: labels(&["Shell", "Bug"]), ..Default::default()
+            }, &[])?;
+            add("vinny", TaskIn {
+                title: "Push release branch".into(),
+                notes: Some("Build release/1.4, run the tests and push the branch. Pushes from agents go to Acme admins for approval.".into()),
+                column: Some("review".into()), assignee: agent("Release agent"), due: due(0), labels: labels(&["High risk", "Waiting"]), ..Default::default()
+            }, &[("priya", "I'll check the tag first."), ("vinny", "The agent will wait for the approval before it pushes.")])?;
+            add("rahul", TaskIn {
+                title: "Tab sleeping".into(),
+                column: Some("done".into()), assignee: person("rahul")?, labels: labels(&["Verified"]), ..Default::default()
+            }, &[])?;
+            add("sara", TaskIn {
+                title: "Require Team board in the Acme template".into(),
+                column: Some("done".into()), assignee: person("priya")?, labels: labels(&["Portal"]), ..Default::default()
+            }, &[])?;
+            Ok(())
+        })
+        .await
 }
 
 /// A tiny real package used for the demo approval queue.

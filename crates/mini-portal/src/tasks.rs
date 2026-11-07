@@ -1,0 +1,995 @@
+//! Team board: shared tasks per workspace (optionally per project), assigned to people or agents.
+//!
+//! Every function takes a [`Tx`] and the calling user; the HTTP handlers and the demo seed both go
+//! through here. Permissions (docs/PORTAL_API.md § Team board):
+//!
+//! * read: anyone who can see the workspace or project, guests included (`Perm::ReadTasks`);
+//! * create, edit, move, comment: org members who are not guests (`Perm::WriteTasks`);
+//! * delete: the task's creator, or a workspace admin (org owners and admins count as such).
+//!
+//! Boards are created on first write. A board nobody has written to yet is returned with the
+//! default columns and no tasks. Every change writes an audit row (`task.*`, `board.columns`).
+
+use crate::model::*;
+use crate::perm::{self, Perm, Target};
+use crate::service::conflict;
+use crate::store::Tx;
+use mini_contract::{new_id, now_ms, MiniError, MiniResult};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+pub const MAX_COLUMNS: usize = 8;
+pub const MAX_LABELS: usize = 8;
+pub const MAX_TITLE: usize = 200;
+pub const MAX_NOTES: usize = 10_000;
+pub const MAX_COMMENT: usize = 4_000;
+pub const MAX_TASKS_PER_BOARD: usize = 2_000;
+
+// ---------------------------------------------------------------- rows
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Column {
+    pub id: String,
+    pub name: String,
+}
+
+pub fn default_columns() -> Vec<Column> {
+    [("todo", "To do"), ("doing", "Doing"), ("review", "Review"), ("done", "Done")]
+        .into_iter()
+        .map(|(id, name)| Column { id: id.into(), name: name.into() })
+        .collect()
+}
+
+#[derive(Debug, Clone)]
+pub struct Board {
+    pub id: String,
+    /// The workspace id, or the project id for a project board (unique per board).
+    pub key: String,
+    pub org_id: String,
+    pub workspace_id: String,
+    pub project_id: Option<String>,
+    pub columns: Vec<Column>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct TaskRow {
+    pub id: String,
+    pub board_id: String,
+    pub org_id: String,
+    pub workspace_id: String,
+    pub project_id: Option<String>,
+    pub title: String,
+    pub notes: String,
+    pub column_id: String,
+    pub position: i64,
+    /// `user` (then `assignee_id` is the user id) or `agent` (then it is the agent's name).
+    pub assignee_kind: Option<String>,
+    pub assignee_id: Option<String>,
+    /// `YYYY-MM-DD`.
+    pub due: Option<String>,
+    pub labels: Vec<String>,
+    pub created_by: String,
+    /// Set when an agent created the task on a person's behalf.
+    pub via: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub updated_by: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct TaskComment {
+    pub id: String,
+    pub task_id: String,
+    pub author_id: String,
+    pub via: Option<String>,
+    pub body: String,
+    pub created_at: i64,
+}
+
+// ---------------------------------------------------------------- input
+
+/// Where a board lives.
+#[derive(Debug, Clone)]
+pub enum ScopeRef {
+    Workspace(String),
+    Project(String),
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum AssigneeIn {
+    User { id: String },
+    Agent { name: String },
+}
+
+fn double_option<'de, T, D>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Ok(Some(Option::deserialize(d)?))
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskIn {
+    pub title: String,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub column: Option<String>,
+    #[serde(default)]
+    pub assignee: Option<AssigneeIn>,
+    #[serde(default)]
+    pub due: Option<String>,
+    #[serde(default)]
+    pub labels: Option<Vec<String>>,
+    /// Name of the agent acting for the caller (shown on the task and in the audit).
+    #[serde(default)]
+    pub via: Option<String>,
+}
+
+/// `null` clears `assignee` and `due`; an absent key leaves them alone.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskPatch {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub column: Option<String>,
+    /// Position inside the target column (default: the end).
+    #[serde(default)]
+    pub index: Option<usize>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub assignee: Option<Option<AssigneeIn>>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub due: Option<Option<String>>,
+    #[serde(default)]
+    pub labels: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MoveIn {
+    pub column: String,
+    #[serde(default)]
+    pub index: Option<usize>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CommentIn {
+    pub body: String,
+    #[serde(default)]
+    pub via: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ColumnIn {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ColumnsIn {
+    pub columns: Vec<ColumnIn>,
+}
+
+/// Query string of the list endpoints.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct TaskFilter {
+    /// `me`, `unassigned`, `agents`, `user:<id>` or `agent:<name>`.
+    pub assignee: Option<String>,
+    pub column: Option<String>,
+    pub label: Option<String>,
+    pub q: Option<String>,
+}
+
+enum AssigneeFilter {
+    Me,
+    Unassigned,
+    AnyAgent,
+    User(String),
+    Agent(String),
+}
+
+impl TaskFilter {
+    fn assignee(&self) -> MiniResult<Option<AssigneeFilter>> {
+        let Some(a) = self.assignee.as_deref().map(str::trim).filter(|a| !a.is_empty()) else { return Ok(None) };
+        Ok(Some(match a {
+            "me" => AssigneeFilter::Me,
+            "unassigned" => AssigneeFilter::Unassigned,
+            "agents" => AssigneeFilter::AnyAgent,
+            _ => match a.split_once(':') {
+                Some(("user", id)) if !id.is_empty() => AssigneeFilter::User(id.into()),
+                Some(("agent", name)) if !name.is_empty() => AssigneeFilter::Agent(name.into()),
+                _ => return Err(MiniError::invalid("assignee must be me, unassigned, agents, user:<id> or agent:<name>.")),
+            },
+        }))
+    }
+
+    fn matches(&self, t: &TaskRow, me: &str, assignee: &Option<AssigneeFilter>) -> bool {
+        let ok_assignee = match assignee {
+            None => true,
+            Some(AssigneeFilter::Me) => t.assignee_kind.as_deref() == Some("user") && t.assignee_id.as_deref() == Some(me),
+            Some(AssigneeFilter::Unassigned) => t.assignee_kind.is_none(),
+            Some(AssigneeFilter::AnyAgent) => t.assignee_kind.as_deref() == Some("agent"),
+            Some(AssigneeFilter::User(id)) => t.assignee_kind.as_deref() == Some("user") && t.assignee_id.as_deref() == Some(id),
+            Some(AssigneeFilter::Agent(n)) => t.assignee_kind.as_deref() == Some("agent") && t.assignee_id.as_deref() == Some(n),
+        };
+        let ok_col = self.column.as_deref().filter(|c| !c.is_empty()).map(|c| t.column_id == c).unwrap_or(true);
+        let ok_label = self
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(|l| t.labels.iter().any(|x| x.eq_ignore_ascii_case(l)))
+            .unwrap_or(true);
+        let ok_q = self
+            .q
+            .as_deref()
+            .map(|q| q.trim().to_lowercase())
+            .filter(|q| !q.is_empty())
+            .map(|q| q.split_whitespace().all(|w| t.title.to_lowercase().contains(w) || t.notes.to_lowercase().contains(w)))
+            .unwrap_or(true);
+        ok_assignee && ok_col && ok_label && ok_q
+    }
+}
+
+// ---------------------------------------------------------------- scope and permissions
+
+struct Scope {
+    org_id: String,
+    workspace_id: String,
+    project_id: Option<String>,
+    key: String,
+}
+
+impl Scope {
+    fn target(&self) -> Target {
+        match &self.project_id {
+            Some(p) => Target::Project(p.clone()),
+            None => Target::Workspace(self.workspace_id.clone()),
+        }
+    }
+    fn of_task(t: &TaskRow) -> Scope {
+        Scope {
+            org_id: t.org_id.clone(),
+            workspace_id: t.workspace_id.clone(),
+            project_id: t.project_id.clone(),
+            key: t.project_id.clone().unwrap_or_else(|| t.workspace_id.clone()),
+        }
+    }
+}
+
+fn resolve(tx: &mut dyn Tx, s: &ScopeRef) -> MiniResult<Scope> {
+    match s {
+        ScopeRef::Workspace(id) => {
+            let w = tx.workspace_by_id(id)?.ok_or_else(|| MiniError::not_found("Workspace not found."))?;
+            Ok(Scope { org_id: w.org_id, key: w.id.clone(), workspace_id: w.id, project_id: None })
+        }
+        ScopeRef::Project(id) => {
+            let p = tx.project_by_id(id)?.ok_or_else(|| MiniError::not_found("Project not found."))?;
+            Ok(Scope { org_id: p.org_id, workspace_id: p.workspace_id, key: p.id.clone(), project_id: Some(p.id) })
+        }
+    }
+}
+
+fn require(tx: &mut dyn Tx, user: &User, p: Perm, sc: &Scope) -> MiniResult<()> {
+    perm::require(tx, user, p, &sc.target())
+}
+
+fn can_manage_workspace(tx: &mut dyn Tx, user: &User, sc: &Scope) -> MiniResult<bool> {
+    perm::can(tx, user, Perm::ManageWorkspace, &Target::Workspace(sc.workspace_id.clone()))
+}
+
+fn find_task(tx: &mut dyn Tx, id: &str) -> MiniResult<TaskRow> {
+    tx.task_by_id(id)?.ok_or_else(|| MiniError::not_found("Task not found."))
+}
+
+// ---------------------------------------------------------------- boards
+
+fn board_id_for(key: &str) -> String {
+    format!("brd_{key}")
+}
+
+fn board_or_default(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<Board> {
+    if let Some(b) = tx.board_by_key(&sc.key)? {
+        return Ok(b);
+    }
+    let now = now_ms();
+    Ok(Board {
+        id: board_id_for(&sc.key),
+        key: sc.key.clone(),
+        org_id: sc.org_id.clone(),
+        workspace_id: sc.workspace_id.clone(),
+        project_id: sc.project_id.clone(),
+        columns: default_columns(),
+        created_at: now,
+        updated_at: now,
+    })
+}
+
+/// The stored board, created with the default columns on first use.
+fn ensure_board(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<Board> {
+    if let Some(b) = tx.board_by_key(&sc.key)? {
+        return Ok(b);
+    }
+    let b = board_or_default(tx, sc)?;
+    tx.insert_board(&b)?;
+    Ok(b)
+}
+
+fn board_json(tx: &mut dyn Tx, b: &Board) -> MiniResult<Value> {
+    let ws = tx.workspace_by_id(&b.workspace_id)?;
+    let project = match &b.project_id {
+        Some(p) => tx.project_by_id(p)?,
+        None => None,
+    };
+    Ok(json!({
+        "id": b.id,
+        "orgId": b.org_id,
+        "workspace": ws.map(|w| json!({"id": w.id, "name": w.name})),
+        "project": project.map(|p| json!({"id": p.id, "name": p.name})),
+        "workspaceId": b.workspace_id,
+        "projectId": b.project_id,
+        "columns": b.columns,
+        "createdAt": b.created_at,
+        "updatedAt": b.updated_at,
+    }))
+}
+
+/// Active org members who can work on the board (the people tasks can be assigned to).
+fn people(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<Vec<Value>> {
+    let target = sc.target();
+    let mut out = Vec::new();
+    for (m, u) in tx.org_members(&sc.org_id)? {
+        if m.status != MemberStatus::Active || !perm::can(tx, &u, Perm::WriteTasks, &target)? {
+            continue;
+        }
+        out.push(json!({"id": u.id, "name": u.name, "email": u.email, "role": m.role}));
+    }
+    out.sort_by(|a, b| a["name"].as_str().map(str::to_lowercase).cmp(&b["name"].as_str().map(str::to_lowercase)));
+    Ok(out)
+}
+
+pub fn get_board(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, f: &TaskFilter) -> MiniResult<Value> {
+    let sc = resolve(tx, scope)?;
+    require(tx, user, Perm::ReadTasks, &sc)?;
+    let board = board_or_default(tx, &sc)?;
+    let assignee = f.assignee()?;
+    let mut rows: Vec<TaskRow> = tx.tasks_for_board(&board.id)?.into_iter().filter(|t| f.matches(t, &user.id, &assignee)).collect();
+    sort_rows(&mut rows, &board.columns);
+    let counts: HashMap<String, i64> = tx.task_comment_counts(Some(&board.id), None)?.into_iter().collect();
+    let mut names = Names::default();
+    let mut tasks = Vec::with_capacity(rows.len());
+    for t in &rows {
+        tasks.push(task_json(tx, &mut names, t, counts.get(&t.id).copied().unwrap_or(0))?);
+    }
+    let can_write = perm::can(tx, user, Perm::WriteTasks, &sc.target())?;
+    let can_manage = can_manage_workspace(tx, user, &sc)?;
+    let can_columns = if sc.project_id.is_some() {
+        perm::can(tx, user, Perm::ManageProject, &sc.target())?
+    } else {
+        can_manage
+    };
+    Ok(json!({
+        "board": board_json(tx, &board)?,
+        "tasks": tasks,
+        "people": people(tx, &sc)?,
+        "can": {"write": can_write, "delete": can_write && can_manage, "columns": can_columns},
+    }))
+}
+
+/// Replaces the board's columns (ids that already exist keep their tasks). Workspace admins for a
+/// workspace board; project managers and workspace admins for a project board.
+pub fn put_columns(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: ColumnsIn) -> MiniResult<Value> {
+    let sc = resolve(tx, scope)?;
+    let needed = if sc.project_id.is_some() { Perm::ManageProject } else { Perm::ManageWorkspace };
+    require(tx, user, needed, &sc)?;
+    if input.columns.is_empty() || input.columns.len() > MAX_COLUMNS {
+        return Err(MiniError::invalid(format!("A board has 1–{MAX_COLUMNS} columns.")));
+    }
+    let mut board = ensure_board(tx, &sc)?;
+    let mut next: Vec<Column> = Vec::new();
+    for c in &input.columns {
+        let name = clean_short(&c.name, 40, "Column name")?;
+        if next.iter().any(|x| x.name.eq_ignore_ascii_case(&name)) {
+            return Err(MiniError::invalid(format!("There are two columns called '{name}'.")));
+        }
+        let id = match c.id.as_deref().filter(|i| !i.is_empty()) {
+            Some(id) => {
+                if !board.columns.iter().any(|b| b.id == id) {
+                    return Err(MiniError::invalid(format!("Unknown column '{id}'.")));
+                }
+                if next.iter().any(|x| x.id == id) {
+                    return Err(MiniError::invalid("A column appears twice."));
+                }
+                id.to_string()
+            }
+            None => {
+                let base = crate::service::slugify(&name);
+                let mut id = base.clone();
+                let mut n = 2;
+                while next.iter().any(|x| x.id == id) || board.columns.iter().any(|x| x.id == id) {
+                    id = format!("{base}-{n}");
+                    n += 1;
+                }
+                id
+            }
+        };
+        next.push(Column { id, name });
+    }
+    let tasks = tx.tasks_for_board(&board.id)?;
+    for old in &board.columns {
+        if !next.iter().any(|c| c.id == old.id) && tasks.iter().any(|t| t.column_id == old.id) {
+            return Err(conflict(format!("Move or delete the tasks in '{}' before removing that column.", old.name)));
+        }
+    }
+    board.columns = next;
+    board.updated_at = now_ms();
+    tx.update_board(&board)?;
+    audit(tx, &board.org_id, user, None, "board.columns", "board", &board.id, json!({"columns": board.columns.iter().map(|c| c.name.clone()).collect::<Vec<_>>(), "workspaceId": board.workspace_id, "projectId": board.project_id}))?;
+    Ok(json!({"board": board_json(tx, &board)?}))
+}
+
+// ---------------------------------------------------------------- tasks
+
+pub fn create_task(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: TaskIn) -> MiniResult<Value> {
+    let sc = resolve(tx, scope)?;
+    require(tx, user, Perm::WriteTasks, &sc)?;
+    let title = clean_title(&input.title)?;
+    let notes = clean_notes(input.notes.as_deref().unwrap_or(""))?;
+    let board = ensure_board(tx, &sc)?;
+    let column = match input.column.as_deref().filter(|c| !c.is_empty()) {
+        Some(c) => valid_column(&board, c)?,
+        None => board.columns.first().map(|c| c.id.clone()).ok_or_else(|| MiniError::internal("board without columns"))?,
+    };
+    let (assignee_kind, assignee_id) = validate_assignee(tx, &sc, input.assignee)?;
+    let due = input.due.as_deref().map(clean_due).transpose()?.flatten();
+    let labels = clean_labels(input.labels.unwrap_or_default())?;
+    let via = clean_via(input.via.as_deref())?;
+    let existing = tx.tasks_for_board(&board.id)?;
+    if existing.len() >= MAX_TASKS_PER_BOARD {
+        return Err(conflict(format!("This board is full ({MAX_TASKS_PER_BOARD} tasks). Delete finished tasks first.")));
+    }
+    let position = existing.iter().filter(|t| t.column_id == column).map(|t| t.position + 1).max().unwrap_or(0);
+    let now = now_ms();
+    let t = TaskRow {
+        id: new_id("tsk"),
+        board_id: board.id.clone(),
+        org_id: sc.org_id.clone(),
+        workspace_id: sc.workspace_id.clone(),
+        project_id: sc.project_id.clone(),
+        title,
+        notes,
+        column_id: column,
+        position,
+        assignee_kind,
+        assignee_id,
+        due,
+        labels,
+        created_by: user.id.clone(),
+        via,
+        created_at: now,
+        updated_at: now,
+        updated_by: user.id.clone(),
+    };
+    tx.insert_task(&t)?;
+    let detail = json!({
+        "title": t.title, "column": column_name(&board, &t.column_id), "workspaceId": t.workspace_id, "projectId": t.project_id,
+        "assignee": assignee_label(tx, &t)?,
+    });
+    audit(tx, &t.org_id, user, t.via.as_deref(), "task.create", "task", &t.id, detail)?;
+    let mut names = Names::default();
+    Ok(json!({"task": task_json(tx, &mut names, &t, 0)?}))
+}
+
+pub fn get_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+    let t = find_task(tx, id)?;
+    require(tx, user, Perm::ReadTasks, &Scope::of_task(&t))?;
+    let comments = comments_json(tx, &t.id)?;
+    let mut names = Names::default();
+    let count = comments.len() as i64;
+    Ok(json!({"task": task_json(tx, &mut names, &t, count)?, "comments": comments}))
+}
+
+pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> MiniResult<Value> {
+    let mut t = find_task(tx, id)?;
+    let sc = Scope::of_task(&t);
+    require(tx, user, Perm::WriteTasks, &sc)?;
+    let board = board_or_default(tx, &sc)?;
+    let from_column = t.column_id.clone();
+    let mut fields: Vec<&str> = Vec::new();
+
+    if let Some(title) = &p.title {
+        let title = clean_title(title)?;
+        if title != t.title {
+            t.title = title;
+            fields.push("title");
+        }
+    }
+    if let Some(notes) = &p.notes {
+        let notes = clean_notes(notes)?;
+        if notes != t.notes {
+            t.notes = notes;
+            fields.push("notes");
+        }
+    }
+    if let Some(a) = p.assignee {
+        let (kind, aid) = validate_assignee(tx, &sc, a)?;
+        if kind != t.assignee_kind || aid != t.assignee_id {
+            t.assignee_kind = kind;
+            t.assignee_id = aid;
+            fields.push("assignee");
+        }
+    }
+    if let Some(d) = &p.due {
+        let due = match d {
+            Some(d) => clean_due(d)?,
+            None => None,
+        };
+        if due != t.due {
+            t.due = due;
+            fields.push("due");
+        }
+    }
+    if let Some(l) = p.labels {
+        let labels = clean_labels(l)?;
+        if labels != t.labels {
+            t.labels = labels;
+            fields.push("labels");
+        }
+    }
+    let target_column = match p.column.as_deref().filter(|c| !c.is_empty()) {
+        Some(c) => valid_column(&board, c)?,
+        None => t.column_id.clone(),
+    };
+    let moved = target_column != t.column_id || p.index.is_some();
+    if target_column != t.column_id {
+        fields.push("column");
+    } else if p.index.is_some() {
+        fields.push("order");
+    }
+
+    if !fields.is_empty() {
+        t.updated_at = now_ms();
+        t.updated_by = user.id.clone();
+        tx.update_task(&t)?;
+    }
+    if moved {
+        reposition(tx, &board, &t.id, &target_column, p.index)?;
+        t.column_id = target_column.clone();
+    }
+    if !fields.is_empty() {
+        let only_move = fields.iter().all(|f| *f == "column" || *f == "order");
+        let (action, detail) = if only_move {
+            ("task.move", json!({"title": t.title, "from": column_name(&board, &from_column), "to": column_name(&board, &t.column_id)}))
+        } else {
+            ("task.update", json!({"title": t.title, "fields": fields, "from": column_name(&board, &from_column), "to": column_name(&board, &t.column_id)}))
+        };
+        audit(tx, &t.org_id, user, None, action, "task", &t.id, detail)?;
+    }
+    let t = find_task(tx, &t.id)?;
+    let count = tx.task_comments(&t.id)?.len() as i64;
+    let mut names = Names::default();
+    Ok(json!({"task": task_json(tx, &mut names, &t, count)?}))
+}
+
+pub fn move_task(tx: &mut dyn Tx, user: &User, id: &str, m: MoveIn) -> MiniResult<Value> {
+    update_task(tx, user, id, TaskPatch { column: Some(m.column), index: m.index, ..Default::default() })
+}
+
+/// Creator or workspace admin (org owners/admins included), and never a guest.
+pub fn delete_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+    let t = find_task(tx, id)?;
+    let sc = Scope::of_task(&t);
+    require(tx, user, Perm::WriteTasks, &sc)?;
+    if t.created_by != user.id && !can_manage_workspace(tx, user, &sc)? {
+        return Err(MiniError::forbidden("Only the person who created this task or a workspace admin can delete it."));
+    }
+    let board = board_or_default(tx, &sc)?;
+    tx.delete_task(&t.id)?;
+    compact(tx, &board, &t.column_id)?;
+    audit(tx, &t.org_id, user, None, "task.delete", "task", &t.id, json!({"title": t.title, "column": column_name(&board, &t.column_id), "createdBy": t.created_by}))?;
+    Ok(json!({"ok": true}))
+}
+
+pub fn list_comments(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+    let t = find_task(tx, id)?;
+    require(tx, user, Perm::ReadTasks, &Scope::of_task(&t))?;
+    Ok(json!({"comments": comments_json(tx, &t.id)?}))
+}
+
+pub fn add_comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> MiniResult<Value> {
+    let t = find_task(tx, id)?;
+    require(tx, user, Perm::WriteTasks, &Scope::of_task(&t))?;
+    let body = input.body.trim().to_string();
+    if body.is_empty() || body.chars().count() > MAX_COMMENT {
+        return Err(MiniError::invalid(format!("A comment is 1–{MAX_COMMENT} characters.")));
+    }
+    let via = clean_via(input.via.as_deref())?;
+    let c = TaskComment { id: new_id("tcm"), task_id: t.id.clone(), author_id: user.id.clone(), via, body, created_at: now_ms() };
+    tx.insert_task_comment(&c)?;
+    audit(tx, &t.org_id, user, c.via.as_deref(), "task.comment", "task", &t.id, json!({"title": t.title, "commentId": c.id}))?;
+    let mut names = Names::default();
+    Ok(json!({"comment": comment_json(tx, &mut names, &c)?}))
+}
+
+/// Tasks across every board in an org that the caller can read (the "My tasks" view).
+pub fn org_tasks(tx: &mut dyn Tx, user: &User, org: &str, f: &TaskFilter) -> MiniResult<Value> {
+    let org = crate::service::find_org(tx, org)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let assignee = f.assignee()?;
+    let sql_filter: Option<(String, String)> = match &assignee {
+        Some(AssigneeFilter::Me) => Some(("user".into(), user.id.clone())),
+        Some(AssigneeFilter::User(id)) => Some(("user".into(), id.clone())),
+        Some(AssigneeFilter::Agent(n)) => Some(("agent".into(), n.clone())),
+        _ => None,
+    };
+    let rows = tx.tasks_for_org(&org.id, sql_filter.as_ref().map(|(k, i)| (k.as_str(), i.as_str())))?;
+    let counts: HashMap<String, i64> = tx.task_comment_counts(None, Some(&org.id))?.into_iter().collect();
+    let mut readable: HashMap<String, bool> = HashMap::new();
+    let mut boards: HashMap<String, Board> = HashMap::new();
+    let mut names = Names::default();
+    let mut ws_names: HashMap<String, String> = HashMap::new();
+    let mut project_names: HashMap<String, String> = HashMap::new();
+    let mut out: Vec<(i64, usize, Value)> = Vec::new();
+    for t in rows.iter().filter(|t| f.matches(t, &user.id, &assignee)) {
+        let sc = Scope::of_task(t);
+        let ok = match readable.get(&sc.key) {
+            Some(v) => *v,
+            None => {
+                let v = perm::can(tx, user, Perm::ReadTasks, &sc.target())?;
+                readable.insert(sc.key.clone(), v);
+                v
+            }
+        };
+        if !ok {
+            continue;
+        }
+        if !boards.contains_key(&t.board_id) {
+            let b = board_or_default(tx, &sc)?;
+            boards.insert(t.board_id.clone(), b);
+        }
+        let board = &boards[&t.board_id];
+        let col_idx = board.columns.iter().position(|c| c.id == t.column_id).unwrap_or(usize::MAX);
+        let mut v = task_json(tx, &mut names, t, counts.get(&t.id).copied().unwrap_or(0))?;
+        if !ws_names.contains_key(&t.workspace_id) {
+            let n = tx.workspace_by_id(&t.workspace_id)?.map(|w| w.name).unwrap_or_default();
+            ws_names.insert(t.workspace_id.clone(), n);
+        }
+        let project = match &t.project_id {
+            Some(p) => {
+                if !project_names.contains_key(p) {
+                    let n = tx.project_by_id(p)?.map(|x| x.name).unwrap_or_default();
+                    project_names.insert(p.clone(), n);
+                }
+                Some(json!({"id": p, "name": project_names[p]}))
+            }
+            None => None,
+        };
+        v["scope"] = json!({"workspace": {"id": t.workspace_id, "name": ws_names[&t.workspace_id]}, "project": project});
+        v["columnName"] = json!(column_name(board, &t.column_id));
+        // the last column of a board is its "done" column
+        v["done"] = json!(board.columns.last().map(|c| c.id == t.column_id).unwrap_or(false));
+        out.push((t.created_at, col_idx, v));
+    }
+    out.sort_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)));
+    Ok(json!({"tasks": out.into_iter().map(|(_, _, v)| v).collect::<Vec<_>>()}))
+}
+
+// ---------------------------------------------------------------- ordering
+
+fn sort_rows(rows: &mut [TaskRow], columns: &[Column]) {
+    let idx = |id: &str| columns.iter().position(|c| c.id == id).unwrap_or(usize::MAX);
+    rows.sort_by(|a, b| idx(&a.column_id).cmp(&idx(&b.column_id)).then(a.position.cmp(&b.position)).then(a.created_at.cmp(&b.created_at)));
+}
+
+/// New order of `ids` once `id` is placed at `index` (clamped; `None` = the end).
+pub fn place(ids: &[String], id: &str, index: Option<usize>) -> Vec<String> {
+    let mut out: Vec<String> = ids.iter().filter(|i| i.as_str() != id).cloned().collect();
+    let at = index.map(|i| i.min(out.len())).unwrap_or(out.len());
+    out.insert(at, id.to_string());
+    out
+}
+
+/// Puts `id` into `column` at `index` and renumbers the columns it touches 0..n.
+fn reposition(tx: &mut dyn Tx, board: &Board, id: &str, column: &str, index: Option<usize>) -> MiniResult<()> {
+    let mut rows = tx.tasks_for_board(&board.id)?;
+    sort_rows(&mut rows, &board.columns);
+    let moving = rows.iter().find(|t| t.id == id).cloned().ok_or_else(|| MiniError::not_found("Task not found."))?;
+    let dest: Vec<String> = rows.iter().filter(|t| t.column_id == column).map(|t| t.id.clone()).collect();
+    for (i, tid) in place(&dest, id, index).iter().enumerate() {
+        let cur = rows.iter().find(|t| &t.id == tid);
+        if cur.map(|t| t.position != i as i64 || t.column_id != column).unwrap_or(true) {
+            tx.set_task_position(tid, column, i as i64)?;
+        }
+    }
+    if moving.column_id != column {
+        compact(tx, board, &moving.column_id)?;
+    }
+    Ok(())
+}
+
+/// Renumbers a column 0..n after a task left it.
+fn compact(tx: &mut dyn Tx, board: &Board, column: &str) -> MiniResult<()> {
+    let mut rows: Vec<TaskRow> = tx.tasks_for_board(&board.id)?.into_iter().filter(|t| t.column_id == column).collect();
+    rows.sort_by(|a, b| a.position.cmp(&b.position).then(a.created_at.cmp(&b.created_at)));
+    for (i, t) in rows.iter().enumerate() {
+        if t.position != i as i64 {
+            tx.set_task_position(&t.id, column, i as i64)?;
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- validation
+
+fn clean_short(s: &str, max: usize, what: &str) -> MiniResult<String> {
+    let s = s.trim();
+    if s.is_empty() || s.chars().count() > max || s.chars().any(|c| c.is_control()) {
+        return Err(MiniError::invalid(format!("{what} must be 1–{max} characters.")));
+    }
+    Ok(s.to_string())
+}
+
+pub fn clean_title(s: &str) -> MiniResult<String> {
+    clean_short(s, MAX_TITLE, "A task title")
+}
+
+fn clean_notes(s: &str) -> MiniResult<String> {
+    let s = s.trim_end();
+    if s.chars().count() > MAX_NOTES || s.chars().any(|c| c.is_control() && c != '\n' && c != '\t' && c != '\r') {
+        return Err(MiniError::invalid(format!("Notes can be up to {MAX_NOTES} characters.")));
+    }
+    Ok(s.to_string())
+}
+
+pub fn clean_labels(labels: Vec<String>) -> MiniResult<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    for l in labels {
+        let l = clean_short(&l, 24, "A label")?;
+        if !out.iter().any(|x| x.eq_ignore_ascii_case(&l)) {
+            out.push(l);
+        }
+    }
+    if out.len() > MAX_LABELS {
+        return Err(MiniError::invalid(format!("A task can have up to {MAX_LABELS} labels.")));
+    }
+    Ok(out)
+}
+
+fn clean_via(via: Option<&str>) -> MiniResult<Option<String>> {
+    match via.map(str::trim).filter(|v| !v.is_empty()) {
+        None => Ok(None),
+        Some(v) => clean_short(v, 60, "The agent name").map(Some),
+    }
+}
+
+fn days_in_month(y: i64, m: i64) -> i64 {
+    match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        _ => {
+            if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 {
+                29
+            } else {
+                28
+            }
+        }
+    }
+}
+
+/// `YYYY-MM-DD` of a real calendar date; an empty string clears the date.
+pub fn clean_due(s: &str) -> MiniResult<Option<String>> {
+    let s = s.trim();
+    if s.is_empty() {
+        return Ok(None);
+    }
+    let bad = || MiniError::invalid("A due date looks like 2026-11-30.");
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' || !s.chars().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit()) {
+        return Err(bad());
+    }
+    let (y, m, d): (i64, i64, i64) = (s[0..4].parse().map_err(|_| bad())?, s[5..7].parse().map_err(|_| bad())?, s[8..10].parse().map_err(|_| bad())?);
+    if !(1970..=2200).contains(&y) || !(1..=12).contains(&m) || d < 1 || d > days_in_month(y, m) {
+        return Err(bad());
+    }
+    Ok(Some(s.to_string()))
+}
+
+/// `YYYY-MM-DD` (UTC) for a unix-ms timestamp, shifted by `days`.
+pub fn date_after(now: i64, days: i64) -> String {
+    let z = now.div_euclid(86_400_000) + days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    format!("{:04}-{:02}-{:02}", if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+fn valid_column(board: &Board, id: &str) -> MiniResult<String> {
+    board
+        .columns
+        .iter()
+        .find(|c| c.id == id)
+        .map(|c| c.id.clone())
+        .ok_or_else(|| MiniError::invalid(format!("This board has no column '{id}'. Columns: {}.", board.columns.iter().map(|c| c.id.as_str()).collect::<Vec<_>>().join(", "))))
+}
+
+fn column_name(board: &Board, id: &str) -> String {
+    board.columns.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_else(|| id.to_string())
+}
+
+/// A person must be an active member who can work on the board; an agent is just a name.
+fn validate_assignee(tx: &mut dyn Tx, sc: &Scope, a: Option<AssigneeIn>) -> MiniResult<(Option<String>, Option<String>)> {
+    match a {
+        None => Ok((None, None)),
+        Some(AssigneeIn::Agent { name }) => Ok((Some("agent".into()), Some(clean_short(&name, 60, "The agent name")?))),
+        Some(AssigneeIn::User { id }) => {
+            let u = tx.user_by_id(&id)?.ok_or_else(|| MiniError::invalid("That person does not exist."))?;
+            let active = tx.org_member(&sc.org_id, &u.id)?.map(|m| m.status == MemberStatus::Active).unwrap_or(false);
+            if !active || !perm::can(tx, &u, Perm::WriteTasks, &sc.target())? {
+                return Err(MiniError::invalid(format!("{} cannot work on this board: they are not a member of it.", u.name)));
+            }
+            Ok((Some("user".into()), Some(u.id)))
+        }
+    }
+}
+
+// ---------------------------------------------------------------- json and audit
+
+#[derive(Default)]
+struct Names {
+    users: HashMap<String, Value>,
+}
+
+impl Names {
+    fn user(&mut self, tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
+        if let Some(v) = self.users.get(id) {
+            return Ok(v.clone());
+        }
+        let v = crate::service::user_brief(tx, id)?;
+        self.users.insert(id.to_string(), v.clone());
+        Ok(v)
+    }
+}
+
+fn assignee_json(tx: &mut dyn Tx, names: &mut Names, t: &TaskRow) -> MiniResult<Value> {
+    Ok(match (t.assignee_kind.as_deref(), t.assignee_id.as_deref()) {
+        (Some("user"), Some(id)) => {
+            let u = names.user(tx, id)?;
+            json!({"kind": "user", "id": id, "name": u["name"], "email": u["email"]})
+        }
+        (Some("agent"), Some(name)) => json!({"kind": "agent", "name": name}),
+        _ => Value::Null,
+    })
+}
+
+fn assignee_label(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<Value> {
+    let mut names = Names::default();
+    assignee_json(tx, &mut names, t)
+}
+
+fn task_json(tx: &mut dyn Tx, names: &mut Names, t: &TaskRow, comments: i64) -> MiniResult<Value> {
+    let created_by = names.user(tx, &t.created_by)?;
+    let assignee = assignee_json(tx, names, t)?;
+    Ok(json!({
+        "id": t.id,
+        "boardId": t.board_id,
+        "orgId": t.org_id,
+        "workspaceId": t.workspace_id,
+        "projectId": t.project_id,
+        "title": t.title,
+        "notes": t.notes,
+        "column": t.column_id,
+        "order": t.position,
+        "assignee": assignee,
+        "due": t.due,
+        "labels": t.labels,
+        "createdBy": {"id": created_by["id"], "name": created_by["name"]},
+        "via": t.via,
+        "createdAt": t.created_at,
+        "updatedAt": t.updated_at,
+        "commentCount": comments,
+    }))
+}
+
+fn comment_json(tx: &mut dyn Tx, names: &mut Names, c: &TaskComment) -> MiniResult<Value> {
+    let a = names.user(tx, &c.author_id)?;
+    Ok(json!({"id": c.id, "taskId": c.task_id, "author": {"id": a["id"], "name": a["name"]}, "via": c.via, "body": c.body, "createdAt": c.created_at}))
+}
+
+fn comments_json(tx: &mut dyn Tx, task_id: &str) -> MiniResult<Vec<Value>> {
+    let mut names = Names::default();
+    let mut out = Vec::new();
+    for c in tx.task_comments(task_id)? {
+        out.push(comment_json(tx, &mut names, &c)?);
+    }
+    Ok(out)
+}
+
+/// One audit row per change. `via` (an agent acting for the person) goes into the detail; the actor
+/// stays the person, who is accountable for what their agent does.
+#[allow(clippy::too_many_arguments)]
+fn audit(tx: &mut dyn Tx, org_id: &str, user: &User, via: Option<&str>, action: &str, target_kind: &str, target_id: &str, mut detail: Value) -> MiniResult<()> {
+    if let (Some(v), Some(o)) = (via, detail.as_object_mut()) {
+        o.insert("via".into(), json!(v));
+    }
+    tx.insert_audit(&AuditRow {
+        id: new_id("aud"),
+        org_id: Some(org_id.into()),
+        actor_user_id: Some(user.id.clone()),
+        actor_kind: "user".into(),
+        action: action.into(),
+        target_kind: target_kind.into(),
+        target_id: target_id.into(),
+        detail,
+        at: now_ms(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn place_inserts_and_clamps() {
+        assert_eq!(place(&ids(&["a", "b", "c"]), "x", Some(1)), ids(&["a", "x", "b", "c"]));
+        assert_eq!(place(&ids(&["a", "b", "c"]), "x", None), ids(&["a", "b", "c", "x"]));
+        assert_eq!(place(&ids(&["a", "b", "c"]), "x", Some(99)), ids(&["a", "b", "c", "x"]));
+        // moving inside the column: the task is removed first, then inserted
+        assert_eq!(place(&ids(&["a", "b", "c"]), "a", Some(2)), ids(&["b", "c", "a"]));
+        assert_eq!(place(&ids(&["a", "b", "c"]), "c", Some(0)), ids(&["c", "a", "b"]));
+    }
+
+    #[test]
+    fn due_dates_are_real_dates() {
+        assert_eq!(clean_due("2026-11-30").unwrap().as_deref(), Some("2026-11-30"));
+        assert_eq!(clean_due("  ").unwrap(), None);
+        assert!(clean_due("2026-02-30").is_err());
+        assert!(clean_due("2024-02-29").is_ok());
+        assert!(clean_due("2025-02-29").is_err());
+        assert!(clean_due("11/30/2026").is_err());
+        assert!(clean_due("2026-13-01").is_err());
+        assert!(clean_due("2026-1-01").is_err());
+    }
+
+    #[test]
+    fn dates_from_unix_ms() {
+        assert_eq!(date_after(0, 0), "1970-01-01");
+        assert_eq!(date_after(0, 59), "1970-03-01");
+        assert_eq!(date_after(1_782_864_000_000, 0), "2026-07-01");
+        assert_eq!(date_after(1_782_864_000_000, 30), "2026-07-31");
+        assert_eq!(date_after(1_798_675_200_000, 2), "2027-01-02");
+    }
+
+    #[test]
+    fn labels_are_trimmed_deduped_and_capped() {
+        assert_eq!(clean_labels(vec![" Docs ".into(), "docs".into(), "Agent".into()]).unwrap(), ids(&["Docs", "Agent"]));
+        assert!(clean_labels(vec!["".into()]).is_err());
+        assert!(clean_labels((0..9).map(|i| format!("l{i}")).collect()).is_err());
+    }
+
+    #[test]
+    fn filter_parses_assignees() {
+        let f = |a: &str| TaskFilter { assignee: Some(a.into()), ..Default::default() }.assignee();
+        assert!(matches!(f("me").unwrap(), Some(AssigneeFilter::Me)));
+        assert!(matches!(f("agent:Release bot").unwrap(), Some(AssigneeFilter::Agent(n)) if n == "Release bot"));
+        assert!(f("everyone").is_err());
+        assert!(TaskFilter::default().assignee().unwrap().is_none());
+    }
+}

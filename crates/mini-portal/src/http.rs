@@ -4,6 +4,7 @@
 use crate::model::*;
 use crate::scan;
 use crate::service::{self, admin, orgs, packages, Caller, DeviceIn};
+use crate::tasks::{self, ScopeRef};
 use crate::store::Store;
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Multipart, Path, Query, Request};
@@ -225,6 +226,14 @@ pub fn router(state: PortalState) -> Router {
         .route("/agent-requests/{id}", get(get_agent_request))
         .route("/agent-requests/{id}/decide", post(decide_agent_request))
         .route("/orgs/{org}/overview", get(overview))
+        .route("/workspaces/{ws}/board", get(ws_board).put(put_ws_board))
+        .route("/workspaces/{ws}/tasks", post(create_ws_task))
+        .route("/projects/{p}/board", get(project_board).put(put_project_board))
+        .route("/projects/{p}/tasks", post(create_project_task))
+        .route("/orgs/{org}/tasks", get(org_tasks))
+        .route("/tasks/{id}", get(get_task).patch(patch_task).delete(delete_task))
+        .route("/tasks/{id}/move", post(move_task))
+        .route("/tasks/{id}/comments", get(list_task_comments).post(add_task_comment))
         .route("/admin/orgs", get(admin_orgs))
         .route("/admin/stats", get(admin_stats))
         .route("/admin/packages/{id}/versions/{v}/block", post(admin_block_version))
@@ -875,4 +884,58 @@ async fn admin_unblock_version(
     JsonIn(b): JsonIn<BlockIn>,
 ) -> ApiResult {
     write!(s, c, |tx, u| admin::set_version_block(tx, u, &id, &v, false, b.note.as_deref()))
+}
+
+// ---------------------------------------------------------------- team board
+
+async fn ws_board(State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>, Q(f): Q<tasks::TaskFilter>) -> ApiResult {
+    read!(s, c, |tx, u| tasks::get_board(tx, u, &ScopeRef::Workspace(ws), &f))
+}
+
+async fn put_ws_board(State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>, JsonIn(b): JsonIn<tasks::ColumnsIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::put_columns(tx, u, &ScopeRef::Workspace(ws), b))
+}
+
+async fn create_ws_task(State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>, JsonIn(b): JsonIn<tasks::TaskIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::create_task(tx, u, &ScopeRef::Workspace(ws), b))
+}
+
+async fn project_board(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>, Q(f): Q<tasks::TaskFilter>) -> ApiResult {
+    read!(s, c, |tx, u| tasks::get_board(tx, u, &ScopeRef::Project(p), &f))
+}
+
+async fn put_project_board(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>, JsonIn(b): JsonIn<tasks::ColumnsIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::put_columns(tx, u, &ScopeRef::Project(p), b))
+}
+
+async fn create_project_task(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>, JsonIn(b): JsonIn<tasks::TaskIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::create_task(tx, u, &ScopeRef::Project(p), b))
+}
+
+async fn org_tasks(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(f): Q<tasks::TaskFilter>) -> ApiResult {
+    read!(s, c, |tx, u| tasks::org_tasks(tx, u, &org, &f))
+}
+
+async fn get_task(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| tasks::get_task(tx, u, &id))
+}
+
+async fn patch_task(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::TaskPatch>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::update_task(tx, u, &id, b))
+}
+
+async fn delete_task(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::delete_task(tx, u, &id))
+}
+
+async fn move_task(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::MoveIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::move_task(tx, u, &id, b))
+}
+
+async fn list_task_comments(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| tasks::list_comments(tx, u, &id))
+}
+
+async fn add_task_comment(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::CommentIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::add_comment(tx, u, &id, b))
 }

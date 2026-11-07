@@ -1,0 +1,146 @@
+// Headless actions: the agent, the CLI and external agents read and change the shared board through these.
+// They reach the portal with the `portal.api` capability (the worker has no network of its own), as the
+// signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
+import { defineWorker } from "@mini/sdk/worker";
+import type { Actor, WorkerCtx } from "@mini/sdk/worker";
+import { resolveAssignee, resolveColumn, serverAssignee, slimTask } from "./core";
+import type { Comment, Ctx, SlimTask, Task } from "./core";
+import { boardApi } from "./portal";
+import type { PortalClient } from "./portal";
+
+export type Actions = {
+  "teamboard.tasks.list.v1": {
+    input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number };
+    output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[] }; tasks: SlimTask[] };
+  };
+  "teamboard.task.create.v1": {
+    input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[] };
+    output: { task: SlimTask };
+  };
+  "teamboard.task.update.v1": {
+    input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[] };
+    output: { task: SlimTask };
+  };
+  "teamboard.task.comment.v1": { input: { id: string; body: string }; output: { comment: Comment } };
+};
+
+/** The `portal.api` capability as a PortalClient: non-2xx answers become errors with the portal's code and words. */
+export function capClient(ctx: Pick<WorkerCtx, "cap" | "context">): PortalClient {
+  return {
+    async request(method, path, body) {
+      const r = await ctx.cap<{ status: number; body: any }>("portal.api", "request", { account: ctx.context.account, method, path: path.replace(/^\/+/, ""), body });
+      if (r.status >= 200 && r.status < 300) return r.body;
+      const err = r.body?.error;
+      const code = err?.code ?? (r.status === 403 ? "forbidden" : r.status === 404 ? "not_found" : r.status === 401 ? "unauthenticated" : r.status === 400 ? "invalid_input" : "upstream_error");
+      throw Object.assign(new Error(String(err?.message ?? `The portal answered ${r.status}.`)), { code });
+    },
+  };
+}
+
+/** Which agent is acting, for the "by <agent>" note on tasks and comments. People get no note. */
+export function viaOf(actor: Actor): string | undefined {
+  if (actor.kind === "external") return actor.name || actor.agentId;
+  if (actor.kind === "agent") return "Mini agent";
+  return undefined;
+}
+
+const need = (ctx: WorkerCtx) => boardApi(capClient(ctx), ctx.context as Ctx);
+
+/** The caller's own portal user id, fetched only when the assignee says "me". */
+async function meFor(ctx: WorkerCtx, assignee: unknown): Promise<string> {
+  if (typeof assignee !== "string" || !/^(me|myself)$/i.test(assignee.trim())) return "";
+  const r = await capClient(ctx).request<{ user: { id: string } }>("GET", "/me");
+  return r.user.id;
+}
+
+function requireText(v: unknown, what: string, max: number): string {
+  if (typeof v !== "string" || !v.trim()) throw new Error(`"${what}" is required.`);
+  if (v.trim().length > max) throw new Error(`"${what}" is too long (up to ${max} characters).`);
+  return v.trim();
+}
+
+function requireId(v: unknown): string {
+  if (typeof v !== "string" || !/^tsk_[a-z0-9]+$/i.test(v.trim())) throw new Error('"id" must be a task id from teamboard.tasks.list.v1.');
+  return v.trim();
+}
+
+function labelsOf(v: unknown): string[] | undefined {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) throw new Error('"labels" must be a list of strings.');
+  return v as string[];
+}
+
+function dueOf(v: unknown): string | null | undefined {
+  if (v === undefined || v === null) return v as undefined | null;
+  if (typeof v !== "string") throw new Error('"due" must be a date like 2026-12-01.');
+  return v.trim() === "" ? null : v.trim();
+}
+
+export default defineWorker<Actions>({
+  async "teamboard.tasks.list.v1"(input, ctx) {
+    const api = boardApi(capClient(ctx), ctx.context as Ctx);
+    const raw = typeof input?.assignee === "string" ? input.assignee.trim() : "";
+    const direct = serverAssignee(raw);
+    const filter = { label: input?.label, q: input?.query };
+    let data = await api.board({ ...filter, assignee: direct });
+    if (raw && direct === undefined) {
+      // a person's name or email: find who that is on this board, then ask the portal for their tasks
+      const who = resolveAssignee(raw, data.people, "");
+      if (who?.kind === "user") data = await api.board({ ...filter, assignee: `user:${who.id}` });
+    }
+    const col = resolveColumn(data.board.columns, input?.column);
+    const limit = Math.max(1, Math.min(Number(input?.limit) || 200, 500));
+    const tasks = data.tasks.filter((t: Task) => !col || t.column === col).slice(0, limit).map((t: Task) => slimTask(t, data.board.columns));
+    return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns }, tasks };
+  },
+
+  async "teamboard.task.create.v1"(input, ctx) {
+    const api = need(ctx);
+    const title = requireText(input?.title, "title", 200);
+    const needsBoard = input?.column !== undefined || input?.assignee !== undefined;
+    const data = needsBoard ? await api.board() : null;
+    const column = data ? resolveColumn(data.board.columns, input.column) : undefined;
+    const assignee = data ? resolveAssignee(input.assignee, data.people, await meFor(ctx, input.assignee)) : undefined;
+    const task = await api.createTask({
+      title,
+      notes: typeof input.notes === "string" ? input.notes : undefined,
+      column,
+      assignee: assignee ?? undefined,
+      due: dueOf(input.due) ?? undefined,
+      labels: labelsOf(input.labels),
+      via: viaOf(ctx.actor),
+    });
+    ctx.log("created task", task.id);
+    const columns = (data ?? (await api.board())).board.columns;
+    return { task: slimTask(task, columns) };
+  },
+
+  async "teamboard.task.update.v1"(input, ctx) {
+    const api = need(ctx);
+    const id = requireId(input?.id);
+    const data = await api.board();
+    const column = resolveColumn(data.board.columns, input.column);
+    const assignee = resolveAssignee(input.assignee, data.people, await meFor(ctx, input.assignee));
+    const patch = {
+      title: input.title === undefined ? undefined : requireText(input.title, "title", 200),
+      notes: input.notes === undefined ? undefined : typeof input.notes === "string" ? input.notes : (() => { throw new Error('"notes" must be a string.'); })(),
+      column,
+      assignee,
+      due: dueOf(input.due),
+      labels: labelsOf(input.labels),
+    };
+    if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due or labels.");
+    const task = await api.updateTask(id, patch);
+    ctx.log("updated task", id);
+    return { task: slimTask(task, data.board.columns) };
+  },
+
+  async "teamboard.task.comment.v1"(input, ctx) {
+    const api = need(ctx);
+    const id = requireId(input?.id);
+    const body = requireText(input?.body, "body", 4000);
+    const comment = await api.addComment(id, body, viaOf(ctx.actor));
+    ctx.log("commented on task", id);
+    return { comment };
+  },
+});

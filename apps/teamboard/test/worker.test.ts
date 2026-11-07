@@ -1,0 +1,171 @@
+import { describe, expect, it } from "vitest";
+import worker, { capClient, viaOf } from "../src/worker";
+import manifest from "../manifest.json";
+import { PRIYA, fakePortal } from "./fake-portal";
+
+const create = worker["teamboard.task.create.v1"];
+const list = worker["teamboard.tasks.list.v1"];
+const update = worker["teamboard.task.update.v1"];
+const comment = worker["teamboard.task.comment.v1"];
+
+describe("manifest", () => {
+  it("declares exactly the worker's actions, with the right side effects, and the portal capability", () => {
+    const declared = Object.fromEntries(manifest.actions.map((a) => [a.id, a]));
+    expect(Object.keys(declared).sort()).toEqual(Object.keys(worker).sort());
+    expect(declared["teamboard.tasks.list.v1"]!.sideEffect).toBe("none");
+    for (const id of ["teamboard.task.create.v1", "teamboard.task.update.v1", "teamboard.task.comment.v1"]) expect(declared[id]!.sideEffect).toBe("external");
+    for (const a of manifest.actions) expect(a.handler).toBe("worker");
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["portal.api"]);
+    expect(manifest.views.find((v) => v.id === "mine")!.slots).toEqual(["sidebar-panel"]);
+  });
+});
+
+describe("teamboard.task.create.v1", () => {
+  it("creates on the project board of the context, going through portal.api with bare ids", async () => {
+    const p = fakePortal();
+    const { task } = await create({ title: "  Fix the focus ring  " }, p.ctxFor());
+    expect(task).toMatchObject({ title: "Fix the focus ring", column: "To do", columnId: "todo", assignee: null, due: null, labels: [] });
+    expect(p.calls).toEqual([
+      { method: "POST", path: "projects/prj_1/tasks", body: expect.objectContaining({ title: "Fix the focus ring" }) },
+      { method: "GET", path: "projects/prj_1/board", body: undefined },
+    ]);
+    expect(p.tasks).toHaveLength(1);
+  });
+
+  it("falls back to the workspace board when the context has no project", async () => {
+    const p = fakePortal();
+    await create({ title: "x" }, p.ctxFor({ kind: "user" }, { account: "acct_1", org: "org_1", workspace: "acct_1/ws_1" }));
+    expect(p.calls[0]!.path).toBe("workspaces/ws_1/tasks");
+  });
+
+  it("resolves column names, assignees by name, email, 'me' and agent:<name>, and passes due and labels", async () => {
+    const p = fakePortal();
+    const a = await create({ title: "A", column: "doing", assignee: "priya", due: "2026-12-01", labels: ["Docs"] }, p.ctxFor());
+    expect(a.task).toMatchObject({ column: "Doing", assignee: PRIYA.name, due: "2026-12-01", labels: ["Docs"] });
+    expect(p.tasks[0]!.assignee).toEqual({ kind: "user", id: PRIYA.id, name: PRIYA.name });
+    const b = await create({ title: "B", assignee: "rahul@acme.test", column: "Review" }, p.ctxFor());
+    expect(b.task.assignee).toBe("Rahul Mehta");
+    const c = await create({ title: "C", assignee: "me" }, p.ctxFor());
+    expect(c.task.assignee).toBe("Vinny Kumar");
+    const d = await create({ title: "D", assignee: "agent:Release agent" }, p.ctxFor());
+    expect(d.task.assignee).toBe("agent:Release agent");
+    expect(p.tasks[3]!.assignee).toEqual({ kind: "agent", name: "Release agent" });
+  });
+
+  it("explains unknown people and columns in words an agent can act on", async () => {
+    const p = fakePortal();
+    await expect(create({ title: "A", assignee: "Zed" }, p.ctxFor())).rejects.toThrow(/nobody called "Zed".*Priya Raman.*agent:<name>/);
+    await expect(create({ title: "A", column: "Backlog" }, p.ctxFor())).rejects.toThrow(/no column "Backlog".*To do, Doing, Review, Done/);
+    await expect(create({ title: "   " }, p.ctxFor())).rejects.toThrow(/"title" is required/);
+    expect(p.tasks).toHaveLength(0);
+  });
+
+  it("says who acted: external agents and the built-in agent are recorded, people are not", async () => {
+    const p = fakePortal();
+    await create({ title: "From Claude" }, p.ctxFor({ kind: "external", agentId: "ag_1", name: "Claude Code" }));
+    await create({ title: "From the agent app" }, p.ctxFor({ kind: "agent", runId: "run_1", appId: "dev.mini.agent" }));
+    await create({ title: "From a person" }, p.ctxFor());
+    expect(p.tasks.map((t) => t.via)).toEqual(["Claude Code", "Mini agent", null]);
+    expect(viaOf({ kind: "user" })).toBeUndefined();
+    expect(viaOf({ kind: "external", agentId: "ag_1", name: "" })).toBe("ag_1");
+  });
+
+  it("surfaces the portal's refusal (a guest cannot create) with its code and message", async () => {
+    const p = fakePortal({ canWrite: false });
+    await expect(create({ title: "x" }, p.ctxFor())).rejects.toMatchObject({ code: "forbidden", message: "You don't have permission to do that here." });
+  });
+
+  it("refuses to run outside an organisation workspace", async () => {
+    const p = fakePortal();
+    await expect(create({ title: "x" }, p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as any))).rejects.toThrow(/organisation workspace/);
+    expect(p.calls).toHaveLength(0);
+  });
+});
+
+describe("teamboard.tasks.list.v1", () => {
+  async function seeded() {
+    const p = fakePortal();
+    const ctx = p.ctxFor();
+    await create({ title: "Port reader mode", column: "todo", assignee: "rahul", labels: ["Browser"] }, ctx);
+    await create({ title: "Release notes", column: "todo", assignee: "me", notes: "n".repeat(900) }, ctx);
+    await create({ title: "Triage parity rows", column: "doing", assignee: "agent:Parity agent" }, ctx);
+    await create({ title: "Tab sleeping", column: "done" }, ctx);
+    p.calls.length = 0;
+    return { p, ctx };
+  }
+
+  it("lists everything with names, columns and the board's columns", async () => {
+    const { ctx } = await seeded();
+    const r = await list({}, ctx);
+    expect(r.board).toEqual({ workspace: "Engineering", project: "Mini 1.4", columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }] });
+    expect(r.tasks.map((t) => t.title)).toEqual(["Port reader mode", "Release notes", "Triage parity rows", "Tab sleeping"]);
+    expect(r.tasks[1]!.notes!.endsWith("…")).toBe(true);
+    expect(r.tasks[2]!.assignee).toBe("agent:Parity agent");
+  });
+
+  it("filters by assignee words, by name, by column and label", async () => {
+    const { p, ctx } = await seeded();
+    expect((await list({ assignee: "me" }, ctx)).tasks.map((t) => t.title)).toEqual(["Release notes"]);
+    expect((await list({ assignee: "agents" }, ctx)).tasks.map((t) => t.title)).toEqual(["Triage parity rows"]);
+    expect((await list({ assignee: "unassigned" }, ctx)).tasks.map((t) => t.title)).toEqual(["Tab sleeping"]);
+    expect((await list({ assignee: "Rahul" }, ctx)).tasks.map((t) => t.title)).toEqual(["Port reader mode"]);
+    expect((await list({ column: "doing" }, ctx)).tasks.map((t) => t.title)).toEqual(["Triage parity rows"]);
+    expect((await list({ column: "Done" }, ctx)).tasks.map((t) => t.title)).toEqual(["Tab sleeping"]);
+    expect((await list({ label: "browser" }, ctx)).tasks).toHaveLength(1);
+    expect((await list({ query: "parity" }, ctx)).tasks).toHaveLength(1);
+    expect((await list({ limit: 2 }, ctx)).tasks).toHaveLength(2);
+    expect(p.calls.every((c) => c.method === "GET")).toBe(true);
+    await expect(list({ assignee: "Zed" }, ctx)).rejects.toThrow(/nobody called "Zed"/);
+  });
+});
+
+describe("teamboard.task.update.v1", () => {
+  it("moves, reassigns, clears and relabels only what is passed", async () => {
+    const p = fakePortal();
+    const ctx = p.ctxFor();
+    const { task } = await create({ title: "Push release", assignee: "priya", due: "2026-12-01", labels: ["High risk"] }, ctx);
+    p.calls.length = 0;
+    const moved = await update({ id: task.id, column: "Review" }, ctx);
+    expect(moved.task).toMatchObject({ column: "Review", assignee: PRIYA.name, due: "2026-12-01" });
+    expect(p.calls.find((c) => c.method === "PATCH")).toEqual({ method: "PATCH", path: `tasks/${task.id}`, body: { column: "review" } });
+    const cleared = await update({ id: task.id, assignee: null, due: null }, ctx);
+    expect(cleared.task).toMatchObject({ assignee: null, due: null, column: "Review" });
+    expect((await update({ id: task.id, assignee: "agent:Release agent", labels: ["Agent"], title: "Push the release branch", notes: "wait for approval" }, ctx)).task)
+      .toMatchObject({ assignee: "agent:Release agent", labels: ["Agent"], title: "Push the release branch", notes: "wait for approval" });
+  });
+
+  it("rejects bad input before calling the portal", async () => {
+    const p = fakePortal();
+    const ctx = p.ctxFor();
+    await expect(update({ id: "nope" } as any, ctx)).rejects.toThrow(/task id/);
+    const { task } = await create({ title: "x" }, ctx);
+    await expect(update({ id: task.id }, ctx)).rejects.toThrow(/Nothing to change/);
+    await expect(update({ id: task.id, column: "Nope" }, ctx)).rejects.toThrow(/no column/);
+    await expect(update({ id: task.id, title: " " }, ctx)).rejects.toThrow(/"title" is required/);
+    expect(p.calls.filter((c) => c.method === "PATCH")).toHaveLength(0);
+    await expect(update({ id: "tsk_999", title: "y" }, ctx)).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("teamboard.task.comment.v1", () => {
+  it("comments, noting the agent", async () => {
+    const p = fakePortal();
+    const { task } = await create({ title: "x" }, p.ctxFor());
+    const r = await comment({ id: task.id, body: "  Done on my side  " }, p.ctxFor({ kind: "external", agentId: "a", name: "Claude Code" }));
+    expect(r.comment).toMatchObject({ body: "Done on my side", via: "Claude Code" });
+    expect(p.tasks[0]!.commentCount).toBe(1);
+    await expect(comment({ id: task.id, body: "" }, p.ctxFor())).rejects.toThrow(/"body" is required/);
+    await expect(comment({ id: "tsk_404", body: "hi" }, p.ctxFor())).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("capClient", () => {
+  it("strips the leading slash and turns non-2xx answers into coded errors", async () => {
+    const seen: any[] = [];
+    const c = capClient({ context: { account: "acct_9", workspace: "acct_9/ws" } as any, cap: (async (cap: string, op: string, args: any) => { seen.push([cap, op, args]); return { status: 409, body: { error: { code: "conflict", message: "Move the tasks first." } } }; }) as any });
+    await expect(c.request("PUT", "/workspaces/w/board", { columns: [] })).rejects.toMatchObject({ code: "conflict", message: "Move the tasks first." });
+    expect(seen[0]).toEqual(["portal.api", "request", { account: "acct_9", method: "PUT", path: "workspaces/w/board", body: { columns: [] } }]);
+    const bare = capClient({ context: { workspace: "x" } as any, cap: (async () => ({ status: 502, body: "bad gateway" })) as any });
+    await expect(bare.request("GET", "me")).rejects.toMatchObject({ code: "upstream_error" });
+  });
+});

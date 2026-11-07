@@ -57,6 +57,13 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /orgs/{o}/devices` · `POST …/approve` · `…/revoke` | `{devices}` · `{device}` |
 | `GET/POST /orgs/{o}/agent-requests` · `GET /agent-requests/{id}` · `POST …/decide` | `{requests}` · `{request}` |
 | `GET /orgs/{o}/overview` | `{orgId, members:{total, active, offboarding, byRole}, invited, devices:{total, byStatus}, pendingApprovals:{listings, agentRequests, total}, listings, activity:[{day, count}]}` |
+| `GET /workspaces/{ws}/board` · `GET /projects/{p}/board` | `{board, tasks, people, can}` (§ Team board) |
+| `PUT /workspaces/{ws}/board` · `PUT /projects/{p}/board` | `{board}` |
+| `POST /workspaces/{ws}/tasks` · `POST /projects/{p}/tasks` · `PATCH /tasks/{id}` · `POST /tasks/{id}/move` | `{task}` |
+| `GET /tasks/{id}` | `{task, comments}` |
+| `DELETE /tasks/{id}` | `{ok: true}` |
+| `GET /tasks/{id}/comments` · `POST /tasks/{id}/comments` | `{comments}` · `{comment}` |
+| `GET /orgs/{o}/tasks` | `{tasks}` |
 | `GET /admin/orgs` · `GET /admin/stats` | `{orgs}` · counts object |
 
 The invite `token` and `url` are returned **once**, by `POST /orgs/{o}/invites`; later reads (`GET …/invites`) never include them.
@@ -84,6 +91,10 @@ templates(id, org_id, scope_kind: org|workspace, scope_id, name, items_json [{pa
 policies(id, org_id, area: agent|browser|data|models|devices, version, json, published_by, published_at, is_draft)
 agent_requests(id, org_id, user_id, summary, detail_json, risk, status, routed_to_role, decided_by, decided_at, note, created_at, expires_at)
 audit(id, org_id NULL, actor_user_id NULL, actor_kind: user|agent|system, action, target_kind, target_id, detail_json, at)
+task_boards(id, scope_key UNIQUE (workspace id, or project id for a project board), org_id, workspace_id, project_id NULL, columns_json, created_at, updated_at)
+tasks(id, board_id, org_id, workspace_id, project_id NULL, title, notes, column_id, position, assignee_kind NULL: user|agent, assignee_id NULL (user id, or the agent's name),
+      due NULL (YYYY-MM-DD), labels_json, created_by, via NULL, created_at, updated_at, updated_by)
+task_comments(id, task_id, author_id, via NULL, body, created_at)
 ```
 
 ## Scan
@@ -129,6 +140,36 @@ Operator
 * `GET /admin/orgs`, `GET /admin/stats`, `GET /listings/pending?scope=public`
 * `POST /admin/packages/{id}/versions/{v}/block {note?}` / `…/unblock` → `{version}` (`blockedAt` set or null). The one way to block a version in every scope at once: it disappears from all catalogs, every download (publisher included) gets `403`, and it cannot be listed again until unblocked. Audit rows `package.block` / `package.unblock`.
 
+## Team board
+
+Shared tasks for a workspace, or for one project of it (the `dev.mini.teamboard` app). A board exists for every workspace and project; its row is created with the default columns **To do, Doing, Review, Done** (ids `todo`, `doing`, `review`, `done`) on the first write, and a board nobody has written to is returned with those columns and no tasks. Deleting a workspace or project deletes its board, tasks and comments.
+
+| permission | who |
+| --- | --- |
+| read board, tasks, comments (`GET`) | anyone who can see the workspace or project, **guests included** |
+| create, edit, move, comment | org members who are not guests and can see the workspace or project (`403` for guests, `404` when the caller cannot see the workspace or project at all) |
+| delete a task | the task's creator, or a workspace admin (org owners and admins count); never a guest |
+| change columns | workspace admin for a workspace board; project manager or workspace admin for a project board |
+| assignee | an active org member who can create tasks on that board, or an agent (any name, 1–60 characters) |
+
+Endpoints (base `/portal/v1`, `Authorization: Bearer`):
+
+* `GET /workspaces/{ws}/board` · `GET /projects/{p}/board` → `{board, tasks, people, can}`. Query filters: `assignee` (`me`, `unassigned`, `agents`, `user:<id>`, `agent:<name>`), `column` (column id), `label`, `q` (words in title or notes). `board` is `{id, orgId, workspace:{id,name}, project:{id,name}|null, workspaceId, projectId, columns:[{id,name}], createdAt, updatedAt}`; `tasks` are ordered by column, then `order`; `people` is `[{id, name, email, role}]`, the people tasks can be assigned to; `can` is `{write, delete, columns}` for the caller (`delete` means "may delete any task", i.e. workspace admin; the creator may always delete their own when `write`).
+* `PUT /workspaces/{ws}/board` · `PUT /projects/{p}/board` `{columns:[{id?, name}]}` → `{board}`. 1–8 columns, names 1–40 characters and unique; a column with an `id` keeps its tasks (rename or reorder), one without gets a new id. Removing a column that still has tasks is `409 conflict`.
+* `POST /workspaces/{ws}/tasks` · `POST /projects/{p}/tasks` `{title, notes?, column?, assignee?, due?, labels?, via?}` → `{task}`. The task goes to the end of `column` (default: the first column).
+* `GET /tasks/{id}` → `{task, comments}`.
+* `PATCH /tasks/{id}` `{title?, notes?, column?, index?, assignee?, due?, labels?}` → `{task}`. An absent key is left alone; `assignee: null` and `due: null` clear them; `column` and `index` move the task (default: end of the column).
+* `POST /tasks/{id}/move` `{column, index?}` → `{task}`. `index` is the position inside the target column (clamped); the columns it touches are renumbered 0..n.
+* `DELETE /tasks/{id}` → `{ok: true}`.
+* `GET /tasks/{id}/comments` → `{comments}`; `POST /tasks/{id}/comments` `{body, via?}` (1–4000 characters) → `{comment}`.
+* `GET /orgs/{o}/tasks?assignee=&column=&label=&q=` → `{tasks}`: tasks across every board in the org that the caller can read (the "My tasks" view); each task also has `scope:{workspace:{id,name}, project:{id,name}|null}`, `columnName` and `done` (it sits in its board's last column).
+
+A task is `{id, boardId, orgId, workspaceId, projectId, title (1–200), notes (≤ 10 000), column, order, assignee, due, labels, createdBy:{id,name}, via, createdAt, updatedAt, commentCount}`. `assignee` is `{kind:"user", id, name, email}`, `{kind:"agent", name}` or `null`; in requests it is `{kind:"user", id}` or `{kind:"agent", name}`. `due` is a real calendar date `YYYY-MM-DD`; `labels` are up to 8 distinct (case-insensitive) strings of 1–24 characters. `via` is the name of an agent that acted for the person (an agent that creates a task or comment through the person's connection says so); it is shown on the task and recorded in the audit detail, and the actor stays the person.
+
+Audit (`GET /orgs/{o}/audit`): `task.create`, `task.update` (`detail.fields` lists what changed), `task.move` (`detail.from`/`to` are column names; also written for a reorder inside a column), `task.delete`, `task.comment` (target kind `task`) and `board.columns` (target kind `board`). A request that changes nothing writes no row.
+
+Not implemented: attachments, task history beyond the audit, per-person notifications, and moving a task between boards.
+
 ## Device approval
 
 A token created by `POST /auth/login` with a `device` is bound to that device. With the devices policy `requireApproval` published, a new device starts `pending`. Enforcement is in authentication, on every request:
@@ -152,4 +193,4 @@ An administrator approving the device (`POST /orgs/{org}/devices/{id}/approve`) 
 
 ## Seeding (`--seed-demo`)
 
-Creates operator `admin@acme.test` (password printed once), org **Acme** with workspaces *Engineering* (projects *Mini 1.4*, *Parity*) and *Support*, members with each role, an org template (Team board and Agent required; Notes, Terminal, Editor and Browser suggested), and publishes every first-party package from the embedded `packages/` set to the public catalog, all through the same code paths as the API (no fixtures written straight into tables). Demo accounts (`admin`, `priya`, `sara`, `rahul`, `lena`, `vinny` `@acme.test`) and their passwords are printed once on first seed; a second run leaves existing accounts unchanged.
+Creates operator `admin@acme.test` (password printed once), org **Acme** with workspaces *Engineering* (projects *Mini 1.4*, *Parity*) and *Support*, members with each role, nine Team board tasks for Engineering / Mini 1.4 (created as the people involved through the task service; written only while that project has no board, so a re-run never brings back deleted tasks), an org template (Team board and Agent required; Notes, Terminal, Editor and Browser suggested), and publishes every first-party package from the embedded `packages/` set to the public catalog, all through the same code paths as the API (no fixtures written straight into tables). Demo accounts (`admin`, `priya`, `sara`, `rahul`, `lena`, `vinny` `@acme.test`) and their passwords are printed once on first seed; a second run leaves existing accounts unchanged.

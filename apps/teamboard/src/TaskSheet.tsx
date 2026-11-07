@@ -1,0 +1,181 @@
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
+import { assigneeFromValue, assigneeValue, explain, labelKind, parseLabels } from "./core";
+import type { BoardData, Comment, Task } from "./core";
+import type { BoardApi, TaskPatch } from "./portal";
+import { AssigneeMark } from "./parts";
+
+const NEW_AGENT = "agent:+new";
+
+export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSaved, onCommented, onDeleted }: {
+  task: Task; data: BoardData; meId: string; api: BoardApi; today: string; agents: string[];
+  onClose: () => void; onSaved: (t: Task) => void; onCommented: (id: string) => void; onDeleted: (id: string) => void;
+}) {
+  const canEdit = data.can.write;
+  const canDelete = canEdit && (task.createdBy.id === meId || data.can.delete);
+  const [title, setTitle] = useState(task.title);
+  const [notes, setNotes] = useState(task.notes);
+  const [column, setColumn] = useState(task.column);
+  const [assignee, setAssignee] = useState(assigneeValue(task.assignee));
+  const [agentName, setAgentName] = useState("");
+  const [due, setDue] = useState(task.due ?? "");
+  const [labels, setLabels] = useState(task.labels.join(", "));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [discard, setDiscard] = useState(false);
+  const [comments, setComments] = useState<Comment[] | null>(null);
+  const [text, setText] = useState("");
+  const [posting, setPosting] = useState(false);
+  const listEnd = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let live = true;
+    api.comments(task.id).then((c) => live && setComments(c)).catch((e) => live && (setComments([]), setError(explain(e))));
+    return () => { live = false; };
+  }, [task.id]);
+
+  // everything that is not "unchanged" goes into one patch
+  const patch = useMemo(() => {
+    const p: TaskPatch = {};
+    if (title.trim() !== task.title) p.title = title.trim();
+    if (notes.trimEnd() !== task.notes) p.notes = notes;
+    if (column !== task.column) p.column = column;
+    const wantsAgent = assignee === NEW_AGENT;
+    const a = wantsAgent ? (agentName.trim() ? ({ kind: "agent", name: agentName.trim() } as const) : undefined) : assigneeFromValue(assignee);
+    if (!(wantsAgent && !agentName.trim())) {
+      const before = assigneeValue(task.assignee);
+      const now = a ? (a.kind === "user" ? `user:${a.id}` : `agent:${a.name}`) : "";
+      if (now !== before) p.assignee = a ?? null;
+    }
+    if ((due || null) !== task.due) p.due = due || null;
+    const l = parseLabels(labels);
+    if (l.join("\u0000") !== task.labels.join("\u0000")) p.labels = l;
+    return p;
+  }, [title, notes, column, assignee, agentName, due, labels, task]);
+  const dirty = Object.keys(patch).length > 0;
+  const invalid = !title.trim() || (assignee === NEW_AGENT && !agentName.trim());
+
+  const save = async () => {
+    if (!dirty || invalid || saving) return;
+    setSaving(true); setError(null);
+    try {
+      const t = await api.updateTask(task.id, patch);
+      onSaved(t);
+      onClose();
+    } catch (e) { setError(explain(e)); setSaving(false); }
+  };
+  const close = () => { if (dirty && canEdit && !discard) setDiscard(true); else onClose(); };
+  const remove = async () => {
+    setConfirmDelete(false);
+    try { await api.deleteTask(task.id); onDeleted(task.id); } catch (e) { setError(explain(e)); }
+  };
+  const post = async () => {
+    const body = text.trim();
+    if (!body || posting) return;
+    setPosting(true);
+    try {
+      const c = await api.addComment(task.id, body);
+      setComments((cur) => [...(cur ?? []), c]);
+      setText(""); onCommented(task.id);
+      requestAnimationFrame(() => listEnd.current?.scrollIntoView({ block: "nearest" }));
+    } catch (e) { setError(explain(e)); }
+    finally { setPosting(false); }
+  };
+
+  const people = data.people;
+  const knownIds = new Set(people.map((p) => p.id));
+  const assigneeOptions = [
+    { value: "", label: "Unassigned" },
+    ...people.map((p) => ({ value: `user:${p.id}`, label: p.id === meId ? `${p.name} (you)` : p.name })),
+    // a person who left the board (or is not on it any more) stays selectable so saving does not drop them silently
+    ...(task.assignee?.kind === "user" && !knownIds.has(task.assignee.id) ? [{ value: `user:${task.assignee.id}`, label: `${task.assignee.name} (no longer on this board)` }] : []),
+    ...agents.map((a) => ({ value: `agent:${a}`, label: `Agent: ${a}` })),
+    ...(canEdit ? [{ value: NEW_AGENT, label: "Another agent…" }] : []),
+  ];
+  const colName = data.board.columns.find((c) => c.id === task.column)?.name ?? task.column;
+
+  return (
+    <>
+      <Sheet label={`Task: ${task.title}`} width={440} onClose={close}
+        title={<input class="sheet-title" aria-label="Task title" value={title} readOnly={!canEdit} maxLength={200} onInput={(e) => setTitle((e.target as HTMLInputElement).value)} />}
+        sub={<span class="sheet-sub"><AssigneeMark task={task} size={16} /> {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>}
+        footer={
+          discard ? (
+            <><span class="grow muted">Discard your changes?</span><Button onClick={() => setDiscard(false)}>Keep editing</Button><Button kind="danger" onClick={onClose}>Discard</Button></>
+          ) : canEdit ? (
+            <>
+              {canDelete && <Button kind="danger" icon="trash" onClick={() => setConfirmDelete(true)}>Delete</Button>}
+              <span class="grow" />
+              <Button onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
+              <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving}>{saving ? "Saving…" : "Save"}</Button>
+            </>
+          ) : (
+            <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span><Button onClick={onClose}>Close</Button></>
+          )
+        }>
+        <div class="sheet-body">
+          {task.labels.length > 0 && <div class="t-labels">{task.labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}</div>}
+          <div class="kv">
+            <label for="ts-col">Status</label>
+            <select id="ts-col" class="inp" value={column} disabled={!canEdit} onChange={(e) => setColumn((e.target as HTMLSelectElement).value)}>
+              {data.board.columns.map((c) => <option value={c.id}>{c.name}</option>)}
+            </select>
+            <label for="ts-who">Assignee</label>
+            <div class="stack">
+              <select id="ts-who" class="inp" value={assignee} disabled={!canEdit} onChange={(e) => setAssignee((e.target as HTMLSelectElement).value)}>
+                {assigneeOptions.map((o) => <option value={o.value}>{o.label}</option>)}
+              </select>
+              {assignee === NEW_AGENT && <input class="inp" aria-label="Agent name" placeholder="Agent name, e.g. Release agent" value={agentName} maxLength={60} autoFocus onInput={(e) => setAgentName((e.target as HTMLInputElement).value)} />}
+            </div>
+            <label for="ts-due">Due</label>
+            <div class="due-row">
+              <input id="ts-due" class="inp" type="date" value={due} disabled={!canEdit} min="1970-01-01" max="2200-12-31" onInput={(e) => setDue((e.target as HTMLInputElement).value)} />
+              {due && canEdit && <button type="button" class="btn ghost sm" onClick={() => setDue("")}>Clear</button>}
+            </div>
+            <label for="ts-labels">Labels</label>
+            <input id="ts-labels" class="inp" value={labels} disabled={!canEdit} placeholder="Docs, Bug" onInput={(e) => setLabels((e.target as HTMLInputElement).value)} />
+            <span class="k">Created by</span>
+            <span class="v">{task.createdBy.name}{task.via ? <> <Pill kind="agent" icon="agent">via {task.via}</Pill></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
+          </div>
+
+          <div>
+            <label class="lbl" for="ts-notes">Notes</label>
+            <textarea id="ts-notes" class="inp notes" rows={4} value={notes} readOnly={!canEdit} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000} onInput={(e) => setNotes((e.target as HTMLTextAreaElement).value)} />
+          </div>
+
+          <ErrorNote error={error} />
+
+          <div class="comments">
+            <div class="cap">Comments{comments && comments.length > 0 ? ` · ${comments.length}` : ""}</div>
+            {comments === null && <div class="cm"><Skeleton width="60%" height={11} /><div style={{ height: 6 }} /><Skeleton width="90%" height={10} /></div>}
+            {comments?.length === 0 && <div class="muted" style={{ fontSize: 12.5 }}>No comments yet.</div>}
+            {comments?.map((c) => (
+              <div class="cm" key={c.id}>
+                <Avatar name={c.author.name} size={22} />
+                <div class="cm-main">
+                  <div class="cm-head"><b>{c.author.name}</b>{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
+                  <div class="cm-body">{c.body}</div>
+                </div>
+              </div>
+            ))}
+            <div ref={listEnd} />
+            {canEdit && (
+              <div class="cm-new">
+                <input class="inp" aria-label="Write a comment" placeholder="Write a comment" value={text} maxLength={4000} disabled={posting}
+                  onInput={(e) => setText((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void post(); } }} />
+                <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting} />
+              </div>
+            )}
+          </div>
+        </div>
+      </Sheet>
+      {confirmDelete && (
+        <Dialog title="Delete this task?" sub={task.title} width={380} onClose={() => setConfirmDelete(false)}
+          footer={<><Button onClick={() => setConfirmDelete(false)}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove()}>Delete</Button></>}>
+          <span class="muted">It disappears from the board for everyone in the workspace, with its comments. This is recorded in your organisation's audit log.</span>
+        </Dialog>
+      )}
+    </>
+  );
+}

@@ -37,6 +37,10 @@ pub enum Perm {
     DecideAgentApprover,
     /// Portal operator functions (`/admin/*`).
     Operate,
+    /// Read a workspace or project Team board (target is the workspace or project).
+    ReadTasks,
+    /// Create, edit, move and comment on tasks: org members except guests.
+    WriteTasks,
 }
 
 #[derive(Debug, Clone)]
@@ -114,6 +118,20 @@ pub fn allowed(r: &Roles, perm: Perm) -> bool {
         Perm::ViewWorkspace => can_see_ws,
         Perm::ManageWorkspace | Perm::CreateProject => org_member && (org_admin || ws_admin),
         Perm::ViewProject => can_see_project,
+        Perm::ReadTasks => match t {
+            TargetKind::Workspace => can_see_ws,
+            TargetKind::Project => can_see_project,
+            _ => false,
+        },
+        Perm::WriteTasks => {
+            let not_guest = op || r.org.map(|o| o != Guest).unwrap_or(false);
+            not_guest
+                && match t {
+                    TargetKind::Workspace => can_see_ws,
+                    TargetKind::Project => can_see_project,
+                    _ => false,
+                }
+        }
         Perm::ManageProject => org_member && (org_admin || ws_admin || pm),
         Perm::Publish => match t {
             TargetKind::User => r.own_user_scope,
@@ -309,6 +327,30 @@ mod tests {
             &roles(TargetKind::Project, Some(OrgRole::Owner), None, Some(ProjectRole::Manager)),
             Perm::RequireListing
         ));
+    }
+
+    #[test]
+    fn team_board_read_write() {
+        let ws = |org: Option<OrgRole>, w: Option<WsRole>| roles(TargetKind::Workspace, org, w, None);
+        // members of the workspace read and write; guests only read
+        let member = ws(Some(OrgRole::Member), Some(WsRole::Member));
+        assert!(allowed(&member, Perm::ReadTasks) && allowed(&member, Perm::WriteTasks));
+        let guest = ws(Some(OrgRole::Guest), Some(WsRole::Member));
+        assert!(allowed(&guest, Perm::ReadTasks) && !allowed(&guest, Perm::WriteTasks));
+        // not in the workspace: nothing (an org member who is not a workspace member cannot see it)
+        let outsider = ws(Some(OrgRole::Member), None);
+        assert!(!allowed(&outsider, Perm::ReadTasks) && !allowed(&outsider, Perm::WriteTasks));
+        // org admins see every workspace; removed members nothing
+        assert!(allowed(&ws(Some(OrgRole::Admin), None), Perm::WriteTasks));
+        assert!(!allowed(&ws(None, Some(WsRole::Admin)), Perm::ReadTasks));
+        // a project: workspace members see it, project members see it
+        let p = |org, w, pr| roles(TargetKind::Project, org, w, pr);
+        assert!(allowed(&p(Some(OrgRole::Member), Some(WsRole::Member), None), Perm::WriteTasks));
+        assert!(allowed(&p(Some(OrgRole::Member), None, Some(ProjectRole::Member)), Perm::WriteTasks));
+        assert!(!allowed(&p(Some(OrgRole::Guest), None, Some(ProjectRole::Member)), Perm::WriteTasks));
+        assert!(allowed(&p(Some(OrgRole::Guest), None, Some(ProjectRole::Member)), Perm::ReadTasks));
+        // other targets never have boards
+        assert!(!allowed(&roles(TargetKind::Org, Some(OrgRole::Owner), None, None), Perm::ReadTasks));
     }
 
     #[test]
