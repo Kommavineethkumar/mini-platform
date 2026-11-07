@@ -553,7 +553,7 @@ async fn catalog(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<V
                 "packageId": l.package_id,
                 "version": l.version,
                 "name": l.manifest.name,
-                "publisher": l.manifest.publisher,
+                "publisher": l.manifest.publisher.name,
                 "description": l.manifest.description,
                 "icon": format!("/api/v1/apps/{}/icon", l.package_id),
                 "category": l.manifest.category,

@@ -451,7 +451,7 @@ pub async fn catalog(state: &S, ctx: &Context, q: Option<&str>) -> Vec<Value> {
                 "packageId": pid,
                 "version": it["version"].as_str().or(manifest["version"].as_str()).unwrap_or_default(),
                 "name": it["name"].as_str().or(manifest["name"].as_str()).unwrap_or(&pid),
-                "publisher": it.get("publisher").cloned().or_else(|| manifest.get("publisher").cloned()).unwrap_or(Value::Null),
+                "publisher": publisher_name(it.get("publisher")).or_else(|| publisher_name(manifest.get("publisher"))).unwrap_or_default(),
                 "description": it["description"].as_str().or(manifest["description"].as_str()).unwrap_or_default(),
                 "icon": it.get("icon").or_else(|| it.get("iconSvg")).cloned().unwrap_or(Value::Null),
                 "category": it["category"].as_str().or(manifest["category"].as_str()).unwrap_or("other"),
@@ -487,6 +487,15 @@ pub async fn download(state: &S, account_id: &str, package_id: &str, version: Op
         return Err(r.into_result().unwrap_err());
     }
     Ok(r.body)
+}
+
+/// Catalog entries carry the publisher's display name; portals may send a string or `{id, name}`.
+fn publisher_name(v: Option<&Value>) -> Option<String> {
+    match v? {
+        Value::String(s) => Some(s.clone()),
+        Value::Object(o) => o.get("name").or_else(|| o.get("id")).and_then(Value::as_str).map(String::from),
+        _ => None,
+    }
 }
 
 /// On switch to a portal workspace: install `required` template apps, remember the suggested ones.

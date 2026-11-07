@@ -266,7 +266,25 @@ fn shell_views(state: &S, app: &mini_contract::InstalledApp, call: CapCall) -> M
 }
 
 /// Validate and emit `view.open`.
+/// Core pages the shell can open for `appId: "core"` (settings may carry a sub-route, e.g. `settings/accounts`).
+const CORE_PAGES: [&str; 7] = ["settings", "library", "requests", "activity", "onboarding", "map", "vault"];
+
 pub fn open_view(state: &S, ctx: &Context, app_id: &str, args: &Value, by: &Actor) -> MiniResult<Value> {
+    if app_id == "core" {
+        let view_id = args.get("viewId").or_else(|| args.get("view")).and_then(|v| v.as_str()).unwrap_or("library").to_string();
+        let page = view_id.split('/').next().unwrap_or_default();
+        if !CORE_PAGES.contains(&page) {
+            return Err(MiniError::not_found(format!("Mini has no page {view_id}.")));
+        }
+        let payload = json!({
+            "appId": "core",
+            "viewId": view_id,
+            "params": args.get("params").cloned().unwrap_or(Value::Null),
+            "by": by,
+        });
+        state.emit(Event::new("view.open", payload.clone()));
+        return Ok(payload);
+    }
     let app = apps::visible_app(state, ctx, app_id)?.ok_or_else(|| MiniError::not_found("That app is not installed here."))?;
     if !app.enabled {
         return Err(MiniError::forbidden(format!("{} is turned off.", app.manifest.name)));

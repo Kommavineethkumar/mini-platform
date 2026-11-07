@@ -76,6 +76,8 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
           break;
         case "openView": {
           if (!msg.app || msg.app === a.id) openView({ appId: a.id, viewId: msg.view, slot: msg.slot, params: msg.params });
+          // Mini's own pages (Settings, Library, Requests …) need no grant: the person sees exactly what opened.
+          else if (msg.app === "core") openView({ appId: "core", viewId: msg.view, params: msg.params });
           else tokenP.then((t) => api.openViewAs(t, { appId: msg.app!, viewId: msg.view, slot: msg.slot, params: msg.params })).catch((e) => toast(explain(e), { icon: "warn" }));
           break;
         }

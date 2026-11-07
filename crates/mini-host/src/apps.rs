@@ -294,7 +294,7 @@ pub fn review_json(r: &PendingReview) -> Value {
         "appId": m.id,
         "name": m.name,
         "version": m.version,
-        "publisher": m.publisher,
+        "publisher": m.publisher.name,
         "description": m.description,
         "category": m.category,
         "sha256": r.sha256,
