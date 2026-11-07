@@ -50,3 +50,11 @@ body { overflow: hidden; }
 .voice .settings .h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
 .voice .settings .lead { margin: 0 0 6px; font-size: 12.5px; }
 .voice .rate { display: flex; gap: 8px; align-items: center; }
+
+.voice .recorder { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.voice .rec-row { display: flex; align-items: center; gap: 8px; }
+.voice .rec-hint { font-size: 11.5px; color: var(--muted); }
+.voice .rec-note { font-size: 11.5px; max-width: 280px; text-align: right; }
+.voice .rec-note.err { color: var(--danger-ink); }
+.voice .rec-note.warn { color: var(--warn-ink); }
+.voice .quote.faint { color: var(--faint); font-weight: 400; }

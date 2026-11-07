@@ -1,7 +1,7 @@
 // Requests (A3): one inbox for everything that needs a decision, with the who -> agent -> resource chain.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { ApprovalRequest } from "@mini/types";
-import { Badge, Button, Empty, ErrorNote, Icon, KV, Pill, Segmented, Select, Tile } from "@mini/kit";
+import { Badge, Button, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile } from "@mini/kit";
 import { api } from "../../api/client";
 import { actorLabel } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
@@ -12,7 +12,7 @@ import { connection } from "../../state/store";
 import { orgName } from "../common/scopes";
 import { ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { KIND_META, RISK_META, buildLimits, chain, decidable, decidedGroups, decisionsFor, detailView, rowTitle, siteOf, statusPill, waiting, type LimitChoice } from "./logic";
+import { KIND_META, PASSWORD_NOTE, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, decidedGroups, decisionsFor, detailView, looksSecret, questionOf, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
 
 export function RequestsPage(props: PageProps) {
   const list = useLoad(() => api.requests("all"), [pendingRequests.value]);
@@ -115,10 +115,11 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
   const canDecide = decidable(r, now);
   const routed = r.routedTo !== "user";
   const st = statusPill(r);
+  const q = questionOf(r);
 
   const decide = async (d: ReturnType<typeof decisionsFor>[number]) => {
     const res = await act.run(() => api.decide(r.id, d.decision, d.decision === "deny" ? undefined : buildLimits(limits)));
-    if (res) onDecided(d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task" ? "Allowed for this task" : d.label === "Fill once" ? "Filled once" : "Allowed once");
+    if (res) onDecided(d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : d.label === "Fill once" ? "Filled once" : "Allowed once");
   };
 
   return (
@@ -167,6 +168,11 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
           </div>
         )}
 
+        {q && r.status === "pending" && canDecide && <QuestionForm q={q} busy={act.busy} error={act.error}
+          onAnswer={(a) => void act.run(() => api.decide(r.id, "answer", undefined, undefined, a)).then((x) => { if (x) onDecided("Answered"); })}
+          onCancel={() => void act.run(() => api.decide(r.id, "deny")).then((x) => { if (x) onDecided("Cancelled"); })} />}
+        {q && r.status !== "pending" && answerText(r) && <KV keyWidth={160} rows={[["Your answer", <span style={{ fontSize: 12.5 }}>{answerText(r)}</span>]]} />}
+
         {canDecide && (r.kind === "action" || r.kind === "capability" || r.kind === "credential") && (
           <div class="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
             <div class="cap">Limits if you allow</div>
@@ -198,11 +204,52 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
       {r.status === "pending" && (
         <div style={{ position: "sticky", bottom: 0, background: "var(--ground)", borderTop: "1px solid var(--hair)", padding: "12px 24px", display: "flex", alignItems: "center", gap: 8 }}>
           <span class="muted" style={{ flex: 1, fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><Icon name="shield" size={13} />Shown by Mini, not the page. Saved to Activity.</span>
-          {canDecide
-            ? decisionsFor(r.kind).map((d) => <Button kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)
+          {canDecide && r.kind === "question" ? null : canDecide
+            ? decisionsFor(r.kind, r).map((d) => <Button kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)
             : <span class="muted" style={{ fontSize: 12.5 }}>{routed ? "An admin decides this one." : "This request expired."}</span>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Answer form for a `question` request: choices, optional free text (never for passwords), and Done / Cancel for tab hand-offs. */
+function QuestionForm({ q, busy, error, onAnswer, onCancel }: { q: NonNullable<ReturnType<typeof questionOf>>; busy: boolean; error: unknown; onAnswer: (a: NonNullable<ReturnType<typeof buildAnswer>["answer"]>) => void; onCancel: () => void }) {
+  const [choice, setChoice] = useState<string | undefined>();
+  const [text, setText] = useState("");
+  const [problem, setProblem] = useState<string | undefined>();
+  const handoff = !!q.waitFor && !q.choices.length && !q.allowText;
+  const send = () => {
+    const r = buildAnswer(q, { choiceId: choice, text });
+    if (r.problem) setProblem(r.problem); else if (r.answer) { setProblem(undefined); onAnswer(r.answer); }
+  };
+  return (
+    <div class="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }} role="group" aria-label="Answer the question">
+      <div style={{ fontSize: 14, fontWeight: 600, whiteSpace: "pre-wrap" }}>{q.prompt}</div>
+      {q.waitFor && (
+        <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: 13 }}>
+          <Icon name="globe" size={15} /><span>{q.waitFor.label} in the tab{q.waitFor.tabId ? "" : " the agent opened"}, then press Done. The agent waits until you do.</span>
+        </div>
+      )}
+      {q.choices.length > 0 && (
+        <div role="radiogroup" aria-label="Choices" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {q.choices.map((c) => (
+            <button type="button" role="radio" aria-checked={choice === c.id} onClick={() => { setChoice(c.id); setProblem(undefined); }}
+              style={{ textAlign: "left", padding: "9px 12px", border: 0, borderRadius: 10, background: "var(--raised)", fontSize: 13.5, boxShadow: choice === c.id ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)" }}>
+              {c.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {q.allowText && <Field label={q.choices.length ? "Or write an answer" : "Your answer"} value={text} onInput={(v) => { setText(v.slice(0, QUESTION_TEXT_MAX)); setProblem(undefined); }} placeholder="Type here" onEnter={send}
+        hint={looksSecret(text) ? <span style={{ color: "var(--danger)" }}>This looks like a password or code. {PASSWORD_NOTE}</span> : PASSWORD_NOTE} />}
+      {problem && <div role="alert" style={{ color: "var(--danger)", fontSize: 12.5 }}>{problem}</div>}
+      <ErrorNote error={error as any} />
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+        <Button disabled={busy} onClick={onCancel}>{handoff ? "Cancel" : "Cancel the question"}</Button>
+        <Button kind="primary" disabled={busy} onClick={send}>{handoff ? "Done" : "Send answer"}</Button>
+      </div>
+      {!q.allowText && <div class="muted" style={{ fontSize: 12 }}>{PASSWORD_NOTE} Sign in on the page itself.</div>}
     </div>
   );
 }

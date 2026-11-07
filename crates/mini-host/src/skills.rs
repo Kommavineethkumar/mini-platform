@@ -3,9 +3,8 @@
 //! Sources, in precedence order for a clashing name:
 //! 1. the person's own, `<profile>/skills/<name>/SKILL.md`;
 //! 2. enabled apps visible in the context, `<package>/<manifest.skills>/<name>/SKILL.md` (by app id);
-//! 3. TODO(PAR6, portal): team skills, versioned. The portal API has no skills resource yet. Proposed shape:
-//!    `GET /v1/orgs/{org}/skills` -> `[{name, description, version, body}]`, fetched through `portal::cap_request`
-//!    and cached per account with the version, listed here as source `team:<org>`. Nothing else here changes.
+//! 3. team skills the org published in its portal (`team:<orgId>`, versioned): fetched by `orgdata.rs` when an
+//!    account connects or refreshes, cached, and listed when the context is in that org (PORTAL_API § Team skills).
 //!
 //! A skill is a folder with one `SKILL.md`: optional `---` frontmatter with `name` and `description`, then the
 //! instructions. Callers never pass a path: they list, then read by id (`profile:<name>`, `app:<appId>:<name>`),
@@ -38,11 +37,17 @@ pub struct Skill {
     pub source: String,
     pub body: String,
     pub bytes: usize,
+    /// The portal's version of a team skill.
+    pub version: Option<i64>,
 }
 
 impl Skill {
     fn summary(&self, shadowed: bool) -> Value {
-        json!({ "id": self.id, "name": self.name, "description": self.description, "source": self.source, "bytes": self.bytes, "shadowed": shadowed })
+        let mut v = json!({ "id": self.id, "name": self.name, "description": self.description, "source": self.source, "bytes": self.bytes, "shadowed": shadowed });
+        if let Some(n) = self.version {
+            v["version"] = json!(n);
+        }
+        v
     }
 }
 
@@ -155,7 +160,7 @@ pub fn scan_root(root: &Path, confine: &Path, source: &str) -> Vec<Skill> {
             Some(app) => format!("app:{app}:{name}"),
             None => format!("{source}:{name}"),
         };
-        out.push(Skill { id, name, description, source: source.to_string(), body: body.trim().to_string(), bytes: text.len() });
+        out.push(Skill { id, name, description, source: source.to_string(), body: body.trim().to_string(), bytes: text.len(), version: None });
     }
     out
 }
@@ -174,7 +179,31 @@ pub fn collect(state: &S, ctx: &Context) -> MiniResult<Vec<Skill>> {
             break;
         }
     }
+    out.extend(team_skills(state, ctx));
+    out.truncate(MAX_TOTAL);
     Ok(out)
+}
+
+/// The org's published skills from the cache, for a context in that org.
+fn team_skills(state: &S, ctx: &Context) -> Vec<Skill> {
+    let (Some(acct), Some(org)) = (ctx.account.as_deref(), ctx.org.as_deref()) else { return vec![] };
+    let Some(entry) = crate::orgdata::get(state, acct, org) else { return vec![] };
+    let mut out = Vec::new();
+    for t in entry.skills.iter().take(MAX_PER_SOURCE) {
+        if !valid_name(&t.name) || t.body.len() as u64 > MAX_FILE_BYTES {
+            continue;
+        }
+        out.push(Skill {
+            id: format!("team:{org}:{}", t.name),
+            name: t.name.clone(),
+            description: one_line(&t.description, MAX_DESCRIPTION),
+            source: format!("team:{org}"),
+            body: t.body.trim().to_string(),
+            bytes: t.body.len(),
+            version: Some(t.version),
+        });
+    }
+    out
 }
 
 /// `{skills: [...]}` without bodies; `shadowed` marks a name an earlier source already has.
@@ -193,7 +222,13 @@ pub fn read_json(state: &S, ctx: &Context, id: &str) -> MiniResult<Value> {
     let all = collect(state, ctx)?;
     let hit = all.iter().find(|s| s.id == id).or_else(|| if id.contains(':') { None } else { all.iter().find(|s| s.name == id) });
     match hit {
-        Some(s) => Ok(json!({ "id": s.id, "name": s.name, "description": s.description, "source": s.source, "bytes": s.bytes, "body": s.body })),
+        Some(s) => {
+            let mut v = json!({ "id": s.id, "name": s.name, "description": s.description, "source": s.source, "bytes": s.bytes, "body": s.body });
+            if let Some(n) = s.version {
+                v["version"] = json!(n);
+            }
+            Ok(v)
+        }
         None => Err(MiniError::new(ErrorCode::NotFound, "No such skill.")),
     }
 }

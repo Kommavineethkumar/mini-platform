@@ -1,23 +1,26 @@
-// The Voice flow: press to talk → record (or Web Speech) → transcribe → hand to the Agent → confirm out loud.
+// The voice session: shortcut / button → listen → transcribe → hand to the Agent → say so → close.
 // Everything the browser or the host provides comes in through `Platform`, so the whole flow runs under vitest with fakes.
+// What the person sees (the island's orb and words, or Voice's own view) is somebody else's job: this class only holds the session
+// and says what changed (`subscribe`, `levelSink`); see session/provider.ts.
 import { explainMic, explainSend, explainTranscribe, NO_SPEECH, SETUP, TOO_SHORT } from "./core/errors";
-import { agentLaunch, cleanTranscript, findNewRun, SAY, toAgentStatus, type AgentLaunch, type RunInfo } from "./core/handoff";
+import { agentLaunch, cleanTranscript, findNewRun, SAY, type AgentLaunch, type RunInfo } from "./core/handoff";
 import { MAX_RECORD_MS, MIN_SPEECH_MS, SILENCE_RMS } from "./core/level";
-import { initial, reduce, type Event } from "./core/machine";
 import { chooseEngine, type Choice, type SpeechProvider } from "./core/providers";
+import { face, initial, isOpen, reduce, type Event } from "./core/session";
 import { effectiveLanguage } from "./core/settings";
 import { toSpeakable } from "./core/speechText";
-import type { AgentStatus, Snapshot, VoiceError, VoiceSettings } from "./core/types";
+import type { Face, Session, VoiceError, VoiceSettings } from "./core/types";
 import type { Clip, Meter, Recording } from "./platform/recorder";
-import type { DoneReason, Tts } from "./platform/tts";
+import type { Tts } from "./platform/tts";
 import type { RecognitionCtor, WebSession } from "./platform/webspeech";
 
 export interface Platform {
   settings(): VoiceSettings;
   now(): number;
   sleep(ms: number): Promise<void>;
+  /** Run `fn` after `ms`; returns the cancel function. */
+  after(ms: number, fn: () => void): () => void;
   navigatorLanguage(): string;
-  /** Providers that can transcribe, from `model/models`. */
   speechProviders(): Promise<SpeechProvider[]>;
   webSpeech: RecognitionCtor | null;
   canRecord(): boolean;
@@ -29,23 +32,39 @@ export interface Platform {
   listRuns(): Promise<RunInfo[]>;
   /** Open the Agent panel with the message (`openView`). */
   handOff(launch: AgentLaunch): void;
+  /** A short message to the person. */
+  notify(text: string): void;
   tts: Tts | null;
 }
 
-/** A press shorter than this is a tap (toggle); longer is push-to-talk. */
+/** A press shorter than this is a tap (keep listening); longer is push-to-talk (letting go sends). */
 export const TAP_MS = 350;
+/** Send what was said after this much silence (when the person said something and "Send after I stop talking" is on). */
+export const SILENCE_MS = 2000;
+/** Meter levels (core/level.ts `toMeter`): above SPEECH_ON it is speech; the silence clock restarts while above SPEECH_OFF. */
+export const SPEECH_ON = 0.22;
+export const SPEECH_OFF = 0.16;
 const SENDING_MIN_MS = 600;
-const RUN_POLL_MS = 1500;
+const RUN_POLL_MS = 400;
 const RUN_WAIT_MS = 8000;
-const RUN_WATCH_MS = 10 * 60_000;
+/** After Mini has spoken: how long the island stays before it folds away. Without speech it stays a little longer to be read. */
+export const CLOSE_AFTER_SPOKEN_MS = 1200;
+export const CLOSE_AFTER_SILENT_MS = 2600;
+export const LEVELS = 96;
 
 class Failure extends Error {
   constructor(readonly error: VoiceError) { super(error.message); }
 }
 
 export class VoiceController {
-  snap: Snapshot = initial();
+  s: Session = initial();
   choice: Choice = { engine: "none", label: "Checking…" };
+  /** Smoothed input level 0..1 and its recent history, newest last. Not reactive: the scene reads them every frame. */
+  level = 0;
+  levels = new Float32Array(LEVELS);
+  /** Mini is talking (speechSynthesis running). */
+  speaking = false;
+
   private listeners = new Set<() => void>();
   private session = 0;
   private speakToken = 0;
@@ -55,23 +74,28 @@ export class VoiceController {
   private rec: Recording | undefined;
   private web: WebSession | undefined;
   private meter: Meter | null = null;
-  private nextId = 1;
+  private heardSpeech = false;
+  private lastLoud = 0;
+  private cancelClose: (() => void) | null = null;
   private disposed = false;
-  private watching = 0;
+
+  /** Called with every smoothed input level (0..1) as it arrives, for the live meter. */
+  levelSink: ((v: number) => void) | null = null;
 
   constructor(private p: Platform) {}
 
-  // ---- store
+  // ---------------------------------------------------------------- store
   subscribe(fn: () => void) { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; }
   private dispatch(e: Event) {
-    const next = reduce(this.snap, e);
-    if (next === this.snap) return;
-    this.snap = next;
+    const next = reduce(this.s, e);
+    if (next === this.s) return;
+    this.s = next;
     for (const l of [...this.listeners]) l();
   }
-  get state() { return this.snap.state; }
+  get face(): Face { return face(this.s); }
+  get open() { return isOpen(this.s); }
 
-  /** Which engine would be used right now (for the "Using …" line and the set-up state). */
+  /** Which engine would be used right now (for the set-up hint and the status line). */
   async refreshChoice(): Promise<Choice> {
     const providers = await this.p.speechProviders().catch(() => []);
     this.choice = chooseEngine(this.p.settings(), providers, !!this.p.webSpeech);
@@ -79,38 +103,96 @@ export class VoiceController {
     return this.choice;
   }
 
-  // ---- input: press / release / click
-  /** Pointer or key down. Starts listening; while a tap-started recording runs, it ends it. */
-  press() {
-    const s = this.snap;
-    if (s.state === "listening") { if (s.mode === "toggle") void this.stop(); return; }
-    if (this.starting) return;
-    this.pressedAt = this.p.now();
-    void this.begin("hold");
+  // ---------------------------------------------------------------- opening and closing
+  /** A session starts (Voice button, menu, home view). With a session already open it behaves like the orb. */
+  async start(source: string): Promise<void> {
+    if (this.open && this.s.phase !== "error") { this.orbClick(); return; }
+    this.touch();
+    this.dispatch({ type: "open", source });
+    if (this.p.settings().wake === "tap") this.dispatch({ type: "ready" });
+    else await this.begin("toggle");
   }
 
-  /** Pointer or key up: a quick press leaves the microphone on (tap to talk), a long one sends (push to talk). */
+  /** The shortcut went down. Hold to talk, tap to keep listening; with a recording running in `toggle` mode it sends. */
+  async press(source: string): Promise<void> {
+    this.touch();
+    const s = this.s;
+    if (s.phase === "listening") { if (s.mode === "toggle") void this.stop(); return; }
+    if (this.starting || s.phase === "thinking") return;
+    this.pressedAt = this.p.now();
+    if (!this.open || s.phase === "error") this.dispatch({ type: "open", source });
+    if (this.s.muted) this.dispatch({ type: "unmute" }); // pressing to talk is asking to be heard
+    await this.begin("hold");
+  }
+
+  /** The shortcut went up: a quick press leaves the microphone on, a long one sends. */
   release() {
     if (this.starting) { this.releasedWhileStarting = true; return; }
     this.applyRelease();
   }
   private applyRelease() {
-    const s = this.snap;
-    if (s.state !== "listening" || s.mode !== "hold") return;
+    const s = this.s;
+    if (s.phase !== "listening" || s.mode !== "hold") return;
     if (this.p.now() - this.pressedAt < TAP_MS) this.dispatch({ type: "toggle" });
     else void this.stop();
   }
 
-  /** Keyboard activation of the button (Enter): plain toggle. */
-  toggleClick() {
-    if (this.snap.state === "listening") void this.stop();
-    else if (!this.starting) { this.pressedAt = this.p.now(); void this.begin("toggle"); }
+  /** Click on the orb: listen (from ready, an error or while Mini answers), or send what has been said. */
+  orbClick() {
+    this.touch();
+    const s = this.s;
+    if (s.phase === "listening") { void this.stop(); return; }
+    if (s.phase === "thinking" || this.starting) return;
+    if (s.phase === "off") { void this.start("orb"); return; }
+    if (s.muted) this.dispatch({ type: "unmute" });
+    this.pressedAt = this.p.now();
+    void this.begin("toggle");
   }
 
-  // ---- listening
+  /** "Done": while listening it sends what was said; in any other state it ends the session. */
+  done() {
+    this.touch();
+    if (this.s.phase === "listening" && !this.s.muted) { void this.stop(); return; }
+    this.end();
+  }
+
+  /** End the session now: stop recording and speaking. */
+  end() {
+    this.touch();
+    this.cancelAll();
+    this.dispatch({ type: "close" });
+  }
+
+  toggleMute() {
+    this.touch();
+    if (!this.open) return;
+    if (this.s.muted) {
+      this.dispatch({ type: "unmute" });
+      if (this.s.phase === "ready" || this.s.phase === "starting") { this.pressedAt = this.p.now(); void this.begin("toggle"); }
+      return;
+    }
+    // Muting throws away what the microphone had: the person asked not to be heard.
+    this.session++;
+    this.starting = false;
+    this.rec?.cancel(); this.rec = undefined;
+    this.web?.abort(); this.web = undefined;
+    this.stopMeter();
+    this.dispatch({ type: "mute" });
+  }
+
+  /** From the error face: listen again. */
+  retry() {
+    this.touch();
+    if (this.s.phase !== "error") return;
+    this.dispatch({ type: "ready" });
+    this.pressedAt = this.p.now();
+    void this.begin("toggle");
+  }
+
+  // ---------------------------------------------------------------- listening
   private async begin(mode: "hold" | "toggle") {
-    const st = this.snap.state;
-    if (st === "listening" || st === "transcribing" || st === "sending" || this.starting) return;
+    const st = this.s.phase;
+    if (st === "listening" || st === "thinking" || this.starting || this.s.muted || !this.open) return;
     this.starting = true;
     this.releasedWhileStarting = false;
     const mine = ++this.session;
@@ -122,7 +204,10 @@ export class VoiceController {
       this.choice = chooseEngine(settings, providers, !!p.webSpeech);
       if (this.choice.engine === "none") { this.fail(SETUP); return; }
       this.stopSpeechOutput();
-      const onLevel = (v: number) => this.dispatch({ type: "level", value: v });
+      this.heardSpeech = false;
+      this.lastLoud = p.now();
+      this.levels.fill(0);
+      const onLevel = (v: number) => this.onLevel(v, mine);
       if (this.choice.engine === "server") {
         if (!p.canRecord()) throw Object.assign(new Error("recording unsupported"), { name: "unsupported" });
         const rec = await p.startRecording({ deviceId: settings.inputDevice, onLevel, maxMs: MAX_RECORD_MS, onAutoStop: () => { if (mine === this.session) void this.stop(); } });
@@ -131,11 +216,11 @@ export class VoiceController {
       } else {
         this.meter = await p.startMeter(settings.inputDevice, onLevel);
         if (mine !== this.session) { this.meter?.stop(); this.meter = null; return; }
-        const web = p.startWebSpeech(p.webSpeech!, { lang: effectiveLanguage(settings, p.navigatorLanguage()), onInterim: (t) => { if (mine === this.session) this.dispatch({ type: "interim", text: t }); } });
+        const web = p.startWebSpeech(p.webSpeech!, { lang: effectiveLanguage(settings, p.navigatorLanguage()), onInterim: (t) => { if (mine === this.session) { this.lastLoud = p.now(); this.heardSpeech = true; this.dispatch({ type: "interim", text: t }); } } });
         this.web = web;
         void web.done.then((r) => this.onWebDone(mine, r));
       }
-      this.dispatch({ type: "start", engine: this.choice.engine, mode });
+      this.dispatch({ type: "listening", engine: this.choice.engine, mode });
       if (this.releasedWhileStarting) this.applyRelease();
     } catch (e) {
       if (mine === this.session) this.fail(explainMic(e));
@@ -144,13 +229,28 @@ export class VoiceController {
     }
   }
 
-  /** Stop recording and carry on to transcription (button, key release, auto-stop). */
+  private onLevel(v: number, mine: number) {
+    if (mine !== this.session) return;
+    this.level = v;
+    this.levelSink?.(v);
+    this.levels.copyWithin(0, 1);
+    this.levels[LEVELS - 1] = v;
+    const s = this.s;
+    if (s.phase !== "listening" || s.mode !== "toggle" || !this.p.settings().autoSend) return;
+    const t = this.p.now();
+    if (v > SPEECH_ON) this.heardSpeech = true;
+    if (v > SPEECH_OFF) this.lastLoud = t;
+    if (this.heardSpeech && t - this.lastLoud >= SILENCE_MS) { this.heardSpeech = false; void this.stop(); }
+  }
+
+  /** Stop recording and carry on to transcription (Done, key release, silence, the recording's own limit). */
   async stop() {
-    const s = this.snap;
-    if (s.state !== "listening") return;
+    const s = this.s;
+    if (s.phase !== "listening") return;
     const mine = this.session;
-    this.dispatch({ type: "stop" });
+    this.dispatch({ type: "stopped" });
     this.stopMeter();
+    this.level = 0;
     try {
       if (s.engine === "browser") { this.web?.stop(); return; } // the words arrive through onWebDone
       const rec = this.rec;
@@ -171,139 +271,121 @@ export class VoiceController {
   private async onWebDone(mine: number, r: { text: string; error?: VoiceError }) {
     if (mine !== this.session || this.web === undefined) return;
     this.web = undefined;
-    if (this.snap.state === "listening") { this.dispatch({ type: "stop" }); this.stopMeter(); } // it ended by itself
-    if (this.snap.state !== "transcribing") return;
+    if (this.s.phase === "listening") { this.dispatch({ type: "stopped" }); this.stopMeter(); } // it ended by itself
+    if (this.s.phase !== "thinking") return;
     if (!r.text && r.error) return this.fail(r.error);
     await this.deliver(r.text, mine);
   }
 
-  // ---- hand-off to the Agent
+  // ---------------------------------------------------------------- hand-off to the Agent
   private async deliver(raw: string, mine: number) {
     const text = cleanTranscript(raw);
     if (!text) return this.fail(NO_SPEECH);
-    this.dispatch({ type: "transcript", text });
-    const id = this.nextId++;
-    this.dispatch({ type: "history-add", item: { id, text, at: this.p.now(), agent: "starting" } });
+    this.dispatch({ type: "heard", text });
     let before: Set<string> | null = null;
     try { before = new Set((await this.p.listRuns()).map((r) => r.id)); } catch { before = null; }
+    if (mine !== this.session) return;
     try { this.p.handOff(agentLaunch(text)); } catch (e) { return this.fail(explainSend(e)); }
-    // "Sending" lasts until the Agent has started a run (or a moment, when the Agent's runs cannot be listed).
+    // "Thinking" lasts until the Agent has started a run (or a moment, when the Agent's runs cannot be listed).
     const [run] = await Promise.all([before ? this.waitForRun(before, mine) : Promise.resolve(undefined), this.p.sleep(SENDING_MIN_MS)]);
     if (mine !== this.session) return;
-    // Runs could be listed but none started: the Agent did not take the message (for example its panel was already open and the
-    // shell did not pass the new params on, CR AF1). Say so rather than claim success.
+    // Runs could be listed but none started: the Agent did not take the message. Say so rather than claim success.
     const unconfirmed = before !== null && !run;
-    this.dispatch({ type: "history", id, agent: run ? toAgentStatus(run.status) : unconfirmed ? "unconfirmed" : "unknown" });
-    this.dispatch({ type: "sent" });
-    this.say(unconfirmed ? SAY.unconfirmed : SAY.sent, "confirm");
-    if (before && run) void this.watchRun(id, run, before);
+    this.dispatch({ type: "agent", status: run ? (run.status === "done" ? "done" : "running") : unconfirmed ? "unconfirmed" : "unknown" });
+    this.reply(unconfirmed ? SAY.unconfirmed : SAY.sent, "confirm");
   }
 
   private async waitForRun(before: Set<string>, mine: number): Promise<RunInfo | undefined> {
-    for (let waited = 0; waited < RUN_WAIT_MS && mine === this.session; waited += 400) {
+    for (let waited = 0; waited < RUN_WAIT_MS && mine === this.session; waited += RUN_POLL_MS) {
       try { const run = findNewRun(before, await this.p.listRuns()); if (run) return run; } catch { return undefined; }
-      await this.p.sleep(400);
+      await this.p.sleep(RUN_POLL_MS);
     }
     return undefined;
   }
 
-  /** Follow the run until it ends, so Voice can say so. Only one run is watched at a time. */
-  private async watchRun(id: number, first: RunInfo | undefined, before: Set<string>) {
-    const mine = ++this.watching;
-    let last: AgentStatus = first ? toAgentStatus(first.status) : "unknown";
-    let toldWaiting = false;
-    const end = (status: AgentStatus) => {
-      this.dispatch({ type: "history", id, agent: status });
-      if (status === "done") this.say(SAY.done, "confirm");
-      else if (status === "error") this.say(SAY.error, "confirm");
-    };
-    if (last === "done" || last === "error" || last === "stopped") return end(last);
-    for (let waited = 0; waited < RUN_WATCH_MS && mine === this.watching && !this.disposed; waited += RUN_POLL_MS) {
-      await this.p.sleep(RUN_POLL_MS);
-      if (mine !== this.watching || this.disposed) return;
-      let run: RunInfo | undefined;
-      try { run = findNewRun(before, await this.p.listRuns()); } catch { return; }
-      if (!run) continue;
-      const status = toAgentStatus(run.status);
-      if (status !== last) { last = status; this.dispatch({ type: "history", id, agent: status }); }
-      if (status === "waiting" && !toldWaiting) { toldWaiting = true; this.say(SAY.waiting, "confirm"); }
-      if (status === "done" || status === "error" || status === "stopped") return end(status);
-    }
+  // ---------------------------------------------------------------- answering
+  /**
+   * Mini says something (a confirmation, or text from another app through `voice.say.v1`). Opens the island when it is at rest.
+   * Respects "Speak replies"; without speech the words stay on screen a little longer. Never talks over a recording.
+   */
+  async say(text: string, kind: "confirm" | "reply" = "reply"): Promise<{ spoken: boolean; reason?: string }> {
+    const st = this.s.phase;
+    if (st === "listening" || st === "thinking" || this.starting) return { spoken: false, reason: "busy" };
+    if (!toSpeakable(text)) return { spoken: false, reason: "empty" };
+    if (!this.open) this.dispatch({ type: "open", source: "action" });
+    return this.reply(text, kind);
   }
 
-  // ---- speaking
-  /** Say something. Respects "Speak replies", never talks over a recording, and reports why it did not speak. */
-  say(text: string, kind: "confirm" | "reply"): { spoken: boolean; reason?: string } {
-    const st = this.snap.state;
-    const tts = this.p.tts;
+  private reply(text: string, kind: "confirm" | "reply"): { spoken: boolean; reason?: string } {
+    this.touch();
     const settings = this.p.settings();
-    if (!tts) return { spoken: false, reason: "unsupported" };
-    if (!settings.speakReplies) return { spoken: false, reason: "replies_off" };
-    if (st === "listening" || st === "transcribing" || this.starting) return { spoken: false, reason: "busy" };
+    const tts = this.p.tts;
     const say = toSpeakable(text);
-    if (!say) return { spoken: false, reason: "empty" };
+    this.dispatch({ type: "answer", text: say || text, kind });
     const token = ++this.speakToken;
-    this.dispatch({ type: "speak", text: say, kind });
-    tts.speak(say, { voice: settings.voice, rate: settings.rate, lang: settings.language || undefined }, (reason: DoneReason) => {
-      if (token === this.speakToken && !this.disposed) this.dispatch({ type: "spoken" });
-      void reason;
+    if (!tts || !settings.speakReplies || !say) {
+      this.afterAnswer(false);
+      return { spoken: false, reason: !tts ? "unsupported" : !settings.speakReplies ? "replies_off" : "empty" };
+    }
+    this.speaking = true;
+    this.notifyListeners();
+    tts.speak(say, { voice: settings.voice, rate: settings.rate, lang: settings.language || undefined }, () => {
+      if (token !== this.speakToken || this.disposed) return;
+      this.speaking = false;
+      this.notifyListeners();
+      this.afterAnswer(true);
     });
     return { spoken: true };
   }
 
-  /** Hear the chosen voice (the Settings button). Ignores "Speak replies" because the person asked for it. */
-  test(text: string) {
-    const tts = this.p.tts;
-    if (!tts) return;
-    const settings = this.p.settings();
-    const token = ++this.speakToken;
-    this.dispatch({ type: "speak", text, kind: "confirm" });
-    tts.speak(text, { voice: settings.voice, rate: settings.rate, lang: settings.language || undefined }, () => { if (token === this.speakToken) this.dispatch({ type: "spoken" }); });
+  /** Mini has finished: listen for a follow-up, or fold the island away after a moment. */
+  private afterAnswer(spoken: boolean) {
+    if (!this.open || this.s.phase !== "answering") return;
+    if (this.p.settings().afterReply === "listen" && !this.s.muted) { this.pressedAt = this.p.now(); void this.begin("toggle"); return; }
+    this.cancelClose?.();
+    const n = this.s.n;
+    this.cancelClose = this.p.after(spoken ? CLOSE_AFTER_SPOKEN_MS : CLOSE_AFTER_SILENT_MS, () => {
+      this.cancelClose = null;
+      if (this.s.n === n && this.s.phase === "answering") this.end();
+    });
   }
 
-  stopSpeaking() {
-    this.stopSpeechOutput();
-    this.dispatch({ type: "spoken" });
-  }
+  stopSpeaking() { this.stopSpeechOutput(); }
   private stopSpeechOutput() {
     this.speakToken++;
     this.p.tts?.cancel();
+    if (this.speaking) { this.speaking = false; this.notifyListeners(); }
   }
 
-  // ---- ending
-  /** Cancel whatever is going on (Escape, the Cancel button, `voice.stop.v1`). Returns whether anything was stopped. */
-  cancel(): boolean {
-    const was = this.snap.state;
+  // ---------------------------------------------------------------- housekeeping
+  /** Anything the person does keeps the island open: the fold-away timer starts over only when Mini next finishes. */
+  private touch() { this.cancelClose?.(); this.cancelClose = null; }
+  private notifyListeners() { for (const l of [...this.listeners]) l(); }
+  private stopMeter() { this.meter?.stop(); this.meter = null; }
+
+  private cancelAll() {
     this.session++;
-    this.watching++;
     this.starting = false;
     this.rec?.cancel(); this.rec = undefined;
     this.web?.abort(); this.web = undefined;
     this.stopMeter();
     this.stopSpeechOutput();
-    this.dispatch({ type: "cancel" });
-    return was !== "idle";
+    this.level = 0;
+    this.levels.fill(0);
   }
 
-  /** Leave the error state and listen again. */
-  retry() {
-    this.dispatch({ type: "reset" });
-    this.pressedAt = this.p.now();
-    void this.begin("toggle");
-  }
-  dismissError() { this.dispatch({ type: "reset" }); }
-
-  private stopMeter() { this.meter?.stop(); this.meter = null; }
   private fail(error: VoiceError) {
     this.rec?.cancel(); this.rec = undefined;
     this.web?.abort(); this.web = undefined;
     this.stopMeter();
+    this.level = 0;
     this.dispatch({ type: "fail", error });
   }
 
   dispose() {
     this.disposed = true;
-    this.cancel();
+    this.touch();
+    this.cancelAll();
     this.listeners.clear();
   }
 }

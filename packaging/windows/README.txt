@@ -14,5 +14,8 @@ https://developer.microsoft.com/microsoft-edge/webview2/ and start Mini again.
 mini.exe is also the command line: open a terminal in this folder and run  mini --help
 (for example  mini mcp  to use Mini from an external agent, or  mini portal  to run a Portal server).
 
+Mini is licensed under the Apache License 2.0 (LICENSE.txt, NOTICE.txt). THIRD_PARTY_NOTICES.md lists the
+open-source software inside Mini and its licences.
+
 Windows may show a "Windows protected your PC" notice for a download that is not yet widely used. Choose "More info",
 then "Run anyway". Check the download against SHA256SUMS first if you want to be sure it is the file we published.

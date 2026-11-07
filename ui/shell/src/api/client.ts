@@ -1,9 +1,10 @@
 // Typed client for the host API (docs/HOST_API.md). Shared by the shell frame and pages.
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
-  ActionInfo, ActivityEvent, ApprovalRequest, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
+  ActionInfo, ActivityEvent, ApprovalRequest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
   InvokeRequest, InvokeResponse, Layout, MiniError, Rule,
 } from "@mini/types";
+import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
 
 export class HostError extends Error {
   code: string; status: number; detail?: unknown;
@@ -236,7 +237,13 @@ export const api = {
   updateRule: (id: string, p: Partial<Rule>) => req<Rule>("PATCH", `/api/v1/rules/${id}`, p),
   deleteRule: (id: string) => req("DELETE", `/api/v1/rules/${id}`),
   requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status })}`),
-  decide: (id: string, decision: Decision, limits?: unknown, note?: string) => req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note }),
+  decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer) => req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note, ...(answer ? { answer } : {}) }),
+  mcpServers: () => req<McpServersResponse>("GET", "/api/v1/mcp/servers"),
+  mcpPut: (name: string, body: Record<string, unknown>) => req<McpServer>("PUT", `/api/v1/mcp/servers/${encodeURIComponent(name)}`, body),
+  mcpDelete: (name: string) => req("DELETE", `/api/v1/mcp/servers/${encodeURIComponent(name)}`),
+  mcpAction: (name: string, action: "start" | "stop" | "enable" | "disable") => req<McpServer>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/${action}`),
+  policy: () => req<OrgPolicyInfo>("GET", "/api/v1/policy?context=current"),
+  refreshPolicy: () => req<OrgPolicyInfo>("POST", "/api/v1/policy/refresh"),
   activity: (f: { actor?: string; app?: string; q?: string; since?: number; limit?: number } = {}) => req<ActivityEvent[]>("GET", `/api/v1/activity${q(f as any)}`),
   activityStats: (weeks = 20) => req<{ days: { date: string; count: number }[]; totals: Record<string, number> }>("GET", `/api/v1/activity/stats${q({ weeks })}`),
 

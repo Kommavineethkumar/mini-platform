@@ -217,6 +217,10 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/templates", get(list_templates).post(create_template))
         .route("/orgs/{org}/templates/effective", get(effective_template))
         .route("/templates/{id}", put(update_template).delete(delete_template))
+        .route("/orgs/{org}/policy", get(effective_policy))
+        .route("/orgs/{org}/skills", get(list_skills).post(publish_skill))
+        .route("/orgs/{org}/skills/{name}", get(get_skill).delete(retract_skill))
+        .route("/orgs/{org}/skills/{name}/versions", get(skill_versions))
         .route("/orgs/{org}/policies", get(list_policies))
         .route("/orgs/{org}/policies/{area}", put(put_policy))
         .route("/orgs/{org}/policies/{area}/publish", post(publish_policy))
@@ -782,6 +786,35 @@ async fn effective_template(
     Q(q): Q<EffectiveQ>,
 ) -> ApiResult {
     read!(s, c, |tx, u| admin::effective_template(tx, u, &org, q.workspace.as_deref()))
+}
+
+async fn effective_policy(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| admin::effective_policy(tx, u, &org))
+}
+
+async fn list_skills(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::skills::list(tx, u, &org))
+}
+
+#[derive(Deserialize, Default)]
+struct SkillQ {
+    version: Option<i64>,
+}
+
+async fn get_skill(State(s): State<PortalState>, Auth(c): Auth, Path((org, name)): Path<(String, String)>, Q(q): Q<SkillQ>) -> ApiResult {
+    read!(s, c, |tx, u| service::skills::get(tx, u, &org, &name, q.version))
+}
+
+async fn skill_versions(State(s): State<PortalState>, Auth(c): Auth, Path((org, name)): Path<(String, String)>) -> ApiResult {
+    read!(s, c, |tx, u| service::skills::versions(tx, u, &org, &name))
+}
+
+async fn publish_skill(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::skills::publish(tx, u, &org, b))
+}
+
+async fn retract_skill(State(s): State<PortalState>, Auth(c): Auth, Path((org, name)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| service::skills::retract(tx, u, &org, &name))
 }
 
 async fn list_policies(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {

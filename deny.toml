@@ -1,0 +1,98 @@
+# cargo-deny policy for Mini: licences, security advisories, banned or duplicated crates, allowed sources.
+#
+#   cargo install cargo-deny --locked
+#   cargo deny check                    all four sections
+#   cargo deny check licenses           only the licence policy
+#
+# The same licence rules are applied to the JavaScript packages (and to the generated notices) by
+#   node tools/third-party-notices.mjs --check
+# Keep the allow-list below and POLICY.allow in that file identical. Why these licences: docs/LICENSING.md.
+# This is engineering policy, not legal advice.
+
+[graph]
+# The three release targets (.github/workflows/release.yml). Crates that only another platform pulls in are still checked.
+targets = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+]
+# Release builds use default features. Dev-dependencies (test tools) are not shipped, so they are not judged.
+all-features = false
+exclude-dev = true
+
+# ---------------------------------------------------------------------------------------------------------------
+[licenses]
+version = 2
+confidence-threshold = 0.9
+
+# Everything not listed here fails, which covers the licences Mini does not want in its binary or its packages:
+#   GPL-*, AGPL-*, LGPL-*   strong or network copyleft (and LGPL cannot be satisfied by a statically linked Rust crate)
+#   SSPL-*, BUSL-*, Elastic-*, Commons-Clause, CC-BY-NC-*   source-available / non-commercial terms
+#   anything unknown, missing or unparsable   a person must look at it first
+# For "A OR B" expressions one acceptable side is enough, so "MIT OR GPL-2.0-only" passes (Mini relies on the MIT side).
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "MPL-2.0",        # FILE-LEVEL COPYLEFT. Allowed because it only reaches the files themselves (today: option-ext 0.2.0, unmodified).
+                    # Obligations: keep MPL files under MPL, say where their source is (THIRD_PARTY_NOTICES.md does), do not
+                    # modify them privately without publishing the modified files. See docs/LICENSING.md.
+  "CC0-1.0",
+  "BSL-1.0",
+  "0BSD",
+]
+
+# Accepted for one crate only, with the reason:
+exceptions = [
+  # Mozilla's CA root list as data (the TLS trust anchors). Permissive, attribution only (the text is in the notices).
+  # Not a general allow: other data licences should get their own review.
+  { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+]
+
+# Mini's own crates are `publish = false` and mostly declare no licence of their own (the workspace says Apache-2.0).
+# This skips unpublished crates, so they are not judged against the allow-list.
+[licenses.private]
+ignore = true
+
+# ---------------------------------------------------------------------------------------------------------------
+[advisories]
+version = 2
+# Reads the RustSec advisory database (a git clone, fetched on the first run; set db-path for an offline copy).
+db-path = "~/.cargo/advisory-db"
+db-urls = ["https://github.com/rustsec/advisory-db"]
+# A yanked crate in Cargo.lock means the version was withdrawn by its author: do not release it.
+yanked = "deny"
+# Unmaintained crates: report those the workspace depends on directly; transitive ones are noise until they matter.
+unmaintained = "workspace"
+# Vulnerabilities and unsound code always fail. To accept one on purpose, add { id = "RUSTSEC-YYYY-NNNN", reason = "..." } here
+# with the reason and a date to look again; an ignore without a reason is a bug.
+ignore = []
+
+# ---------------------------------------------------------------------------------------------------------------
+[bans]
+multiple-versions = "warn"      # two versions of one crate is a size and audit cost, not an error
+wildcards = "deny"              # no `version = "*"`
+allow-wildcard-paths = true     # path dependencies inside the workspace have no version
+highlight = "all"
+
+# TLS is rustls (ureq with the `rustls` feature). A second TLS stack would be a second set of licences, patches and
+# system dependencies (OpenSSL's licence needs its own notice). Remove an entry here only on purpose.
+deny = [
+  { crate = "openssl", reason = "Mini uses rustls; OpenSSL would add a system library and its own licence terms" },
+  { crate = "openssl-sys", reason = "same" },
+  { crate = "native-tls", reason = "same" },
+]
+skip = []
+
+# ---------------------------------------------------------------------------------------------------------------
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

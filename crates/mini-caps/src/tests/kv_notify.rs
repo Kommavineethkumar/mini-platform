@@ -271,3 +271,84 @@ async fn notify_status_sets_and_clears_one_item_per_app() {
         assert_eq!(e.code, ErrorCode::InvalidInput, "{bad}");
     }
 }
+
+// ---------------------------------------------------------------- notify/activity (CONTRACT § 3.11)
+
+const ACTIVITY_CASES: &str = include_str!("../../../../sdk/js/contract/island-activities.cases.json");
+
+/// JSON has one number type: 1 and 1.0 are the same value (serde_json keeps them apart).
+fn canon(v: &serde_json::Value) -> serde_json::Value {
+    match v {
+        serde_json::Value::Number(n) => match n.as_f64() {
+            Some(f) if f.fract() == 0.0 && f.abs() < 9e15 => json!(f as i64),
+            _ => v.clone(),
+        },
+        serde_json::Value::Array(a) => serde_json::Value::Array(a.iter().map(canon).collect()),
+        serde_json::Value::Object(o) => serde_json::Value::Object(o.iter().map(|(k, x)| (k.clone(), canon(x))).collect()),
+        _ => v.clone(),
+    }
+}
+
+#[test]
+fn activity_cases_shared_with_the_sdk() {
+    let doc: serde_json::Value = serde_json::from_str(ACTIVITY_CASES).unwrap();
+    let cases = doc["cases"].as_array().unwrap();
+    assert!(cases.len() >= 30, "the shared case list is the contract; do not shrink it");
+    for c in cases {
+        let name = c["name"].as_str().unwrap();
+        let got = crate::notify::activity_event(&c["call"]);
+        if c["ok"].as_bool().unwrap() {
+            let (event, ignored) = got.unwrap_or_else(|e| panic!("{name}: should be accepted, got {e:?}"));
+            assert_eq!(canon(&event), canon(&c["event"]), "{name}");
+            let want: Vec<String> = c.get("ignored").and_then(|v| v.as_array()).map(|a| a.iter().map(|x| x.as_str().unwrap().to_string()).collect()).unwrap_or_default();
+            assert_eq!(ignored, want, "{name}: ignored fields");
+        } else {
+            let e = got.expect_err(&format!("{name}: should be rejected"));
+            assert_eq!(e.code, ErrorCode::InvalidInput, "{name}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn notify_activity_emits_island_activity_events_for_the_calling_app() {
+    let env = FakeEnv::temp();
+    let act = |args: serde_json::Value| {
+        let env = env.clone();
+        async move { call_cap(&env, &NotifyCap, Some("dev.t"), "w", "activity", args, json!({})).await }
+    };
+    let ok = act(json!({"op": "start", "id": "sync", "kind": "progress", "title": "Syncing", "progress": 0.1, "later": true})).await.unwrap();
+    assert_eq!(ok["ok"], true);
+    assert_eq!(ok["v"], 1);
+    assert_eq!(ok["ignored"], json!(["later"]));
+    act(json!({"op": "update", "id": "sync", "progress": 0.5})).await.unwrap();
+    act(json!({"op": "end", "id": "sync", "final": {"title": "Synced"}})).await.unwrap();
+
+    let events = env.events_of("island.activity");
+    assert_eq!(events.len(), 3);
+    assert!(events.iter().all(|e| e.app_id.as_deref() == Some("dev.t")), "app-scoped: only the shell and the app itself see them");
+    assert_eq!(events[0].payload["appId"], "dev.t");
+    assert_eq!(events[0].payload["op"], "start");
+    assert_eq!(events[0].payload["activity"]["priority"], "normal");
+    assert_eq!(events[1].payload["patch"]["progress"], 0.5);
+    assert_eq!(events[2].payload["final"]["title"], "Synced");
+    assert_eq!(events[2].payload["dismissAfterMs"], 5000);
+
+    // a rejected call emits nothing
+    let before = env.events_of("island.activity").len();
+    let e = act(json!({"op": "start", "id": "x", "kind": "nope", "title": "x"})).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+    assert_eq!(env.events_of("island.activity").len(), before);
+
+    // the old call keeps working beside it
+    call_cap(&env, &NotifyCap, Some("dev.t"), "w", "island", json!({"state": "working", "text": "Old way"}), json!({})).await.unwrap();
+    assert_eq!(env.events_of("island").len(), 1);
+}
+
+#[test]
+fn activity_at_every_field_limit_still_fits_in_4kb() {
+    let rows: Vec<serde_json::Value> = (0..4).map(|i| json!({"label": format!("row {i}"), "value": "v".repeat(80)})).collect();
+    let call = json!({"op": "start", "id": "big", "kind": "generic", "title": "x", "subtitle": "s".repeat(120),
+        "expanded": {"body": "b".repeat(300), "rows": rows}, "actions": [{"id": "a", "label": "A"}]});
+    // within every field limit and still under 4 KB: accepted
+    assert!(crate::notify::activity_event(&call).is_ok());
+}

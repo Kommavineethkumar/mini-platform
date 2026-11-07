@@ -65,8 +65,11 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.invokeOrWait(action: string, input?: unknown, opts?: InvokeOrWaitOptions): Promise<InvokeResponse>` | Like `invoke`, but waits for a pending request to be decided (default up to 10 minutes) and then runs it. |
 | `mini.call<O = unknown>(action: string, input?: unknown, opts?: InvokeOrWaitOptions): Promise<O>` | Invoke and return just the output; throws MiniApiError when denied or failed. Waits for approvals. |
 | `mini.typed<Actions>(): { invoke, call, handle }` | Typed view over your own action map: `const notes = mini.typed<NotesActions>(); await notes.call("notes.create.v1", { text })`. |
-| `mini.handle<I = any, O = any>(actionId: string, fn: (input: I) => O \| Promise<O>): () => void` | Answer a `handler: "ui"` action. Returns an unsubscribe function. |
+| `mini.handle<I = any, O = any>(actionId: string, fn: (input: I, ctx: UiHandlerCtx) => O \| Promise<O>): () => void` | Answer a `handler: "ui"` action. Returns an unsubscribe function. |
 | `mini.updateSettings(patch: Record<string, unknown>): Promise<Record<string, unknown>>` | Save app settings (validated by the host against manifest `settings`). |
+| `mini.policy(): Promise<OrgPolicyInfo>` | The effective org policy for the current context (`GET /api/v1/policy`). |
+| `mini.activities: MiniActivities` | Live-Activity-style entries in the top band: `mini.activities.start({id, kind, title})`. CONTRACT § 3.11. |
+| `mini.link: MiniLink` | Provide or consume a versioned interface of another app, through the shell: `mini.link.consume("voice.session", {range: "^1.0.0"})`. docs/INTEGRATION.md. |
 | `mini.on(event: "lifecycle", cb: (info: LifecycleInfo) => void): () => void` | Subscribe to a local event (`theme`, `context`, `visibility`, `rect`, `settings`, `command`, `intent`) or a host event such as `apps.changed`. Returns an unsubscribe function. |
 | `mini.on<K extends keyof MiniEventMap>(event: K, cb: (v: MiniEventMap[K]) => void): () => void` | (overload) |
 | `mini.on(event: string, cb: (e: MiniEvent) => void): () => void` | (overload) |
@@ -318,6 +321,9 @@ For the Voice Island app only today: other apps' `island.mode` requests are drop
 <!-- sdk:begin mini.island -->
 | Member | What it does |
 | --- | --- |
+| `mini.island.onState(listener: (e: IslandStateEvent) => void): () => void` | Presenter: every `island.state` message from the shell (the ordered activity list). Returns the unsubscribe function. |
+| `mini.island.dock(w: number, h: number): void` | Presenter: the size (CSS px) wanted in the middle of the top band while at rest; the shell clamps it. `0, 0` hides it. |
+| `mini.island.act(op: "action" \| "open" \| "dismiss", key: string, action?: string): void` | Presenter: the person pressed an action, opened an entry, or dismissed it. The shell routes it to the owning app. |
 | `mini.island.mode: IslandMode` | The mode last reported by the shell (`rest` until it says otherwise). |
 | `mini.island.info: IslandModeEvent \| null` | The last message the shell sent, with the rectangles; null before the first. |
 | `mini.island.setMode(mode: IslandMode): Promise<IslandModeEvent>` | Ask for a mode. Resolves with the shell's first answer (`start`, or `end` when nothing had to move, or `refused`). |

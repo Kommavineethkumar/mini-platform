@@ -156,6 +156,7 @@
       actor: meta.actor,
       context: meta.context,
       task: meta.task ?? null,
+      policy: Object.freeze(meta.policy ?? {}),
       settings: Object.freeze(meta.settings ?? {}),
       app: Object.freeze(meta.app),
       action,

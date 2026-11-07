@@ -41,6 +41,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+need_notices
 version=$(mini_version)
 name=$(meta display-name); name=${name:-Mini}
 base=$name-$version-windows-x64
@@ -85,6 +86,9 @@ sign_file "$stage/$name/mini.exe"
 [ -z "$loader" ] || cp "$loader" "$stage/$name/WebView2Loader.dll"
 cp "$pkgdir/Mini (portable).cmd" "$stage/$name/"
 cp "$pkgdir/README.txt" "$stage/$name/README.txt"
+cp "$NOTICES" "$stage/$name/THIRD_PARTY_NOTICES.md"
+cp "$LICENSE_FILE" "$stage/$name/LICENSE.txt"
+cp "$NOTICE_FILE" "$stage/$name/NOTICE.txt"
 need zip "install zip"
 zip_out=$OUT/$base-portable.zip
 rm -f "$zip_out"
@@ -118,6 +122,7 @@ if [ -z "$no_installer" ]; then
     nsis_args=(-V2 -DVERSION="$version" -DVERSION_NUMERIC="$numeric" -DEXE="$stage/$name/mini.exe" -DOUTFILE="$setup"
                -DICON="$ROOT/assets/brand/mini.ico" -DWELCOME_BMP="$pkgdir/welcome.bmp" -DHEADER_BMP="$pkgdir/header.bmp")
     [ -z "$loader" ] || nsis_args+=(-DLOADER_DLL="$loader")
+    nsis_args+=(-DNOTICES="$stage/$name/THIRD_PARTY_NOTICES.md" -DLICENSE_TXT="$stage/$name/LICENSE.txt" -DNOTICE_TXT="$stage/$name/NOTICE.txt")
     [ ${#wv2_define[@]} -eq 0 ] || nsis_args+=("${wv2_define[@]}")
     log "makensis"
     makensis "${nsis_args[@]}" "$pkgdir/mini.nsi"

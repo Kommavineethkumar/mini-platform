@@ -1,13 +1,13 @@
 {
   "schema": "mini.app/v1",
   "id": "dev.mini.voice-island",
-  "name": "Voice Island",
-  "version": "1.0.0",
+  "name": "Voice Island (replaced)",
+  "version": "1.0.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Talk to Mini from anywhere. While a voice session is on, the whole top bar turns into the voice island: an orb that moves with your voice, your words across the bar, Mute and Done. It opens into a full-window stage and folds back into the bar.",
+  "description": "Replaced by Voice and Island. Voice now holds the session and the microphone; Island shows it in the top bar, together with timers, downloads and runs. This app still works until you switch (Mini offers to do it and keeps your settings), then it is removed. Do not build on it.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {

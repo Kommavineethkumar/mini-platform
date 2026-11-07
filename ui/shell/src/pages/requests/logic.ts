@@ -1,5 +1,5 @@
 // Requests (A3) logic: kinds, chains, readable detail, decisions, grouping (pure, unit tested).
-import type { Actor, ApprovalRequest, Decision, RequestKind, Risk } from "@mini/types";
+import type { Actor, ApprovalRequest, Decision, QuestionAnswer, QuestionDetail, RequestKind, Risk } from "@mini/types";
 import { actorIcon, actorLabel, actorSub, type AppNames } from "../common/actors";
 import { dayHeading } from "../common/format";
 
@@ -12,6 +12,7 @@ export const KIND_META: Record<RequestKind, { label: string; icon: string; pill:
   agent_connect: { label: "New agent", icon: "link", pill: "progress" },
   install: { label: "Install", icon: "download", pill: "neutral" },
   update: { label: "Update", icon: "refresh", pill: "neutral" },
+  question: { label: "Question", icon: "hand", pill: "agent" },
 };
 
 export const RISK_META: Record<Risk, { label: string; pill: PillKind }> = {
@@ -25,6 +26,8 @@ export function decisionLabel(d: Decision | undefined, status: ApprovalRequest["
   switch (d) {
     case "allow_once": return "Allowed once";
     case "allow_task": return "Allowed for the task";
+    case "allow_task_site": return "Allowed on that site for the task";
+    case "answer": return "Answered";
     case "allow_always": return "Always allowed";
     case "deny": return "Denied";
     default: return status === "allowed" ? "Allowed" : status === "denied" ? "Denied" : "Waiting";
@@ -42,8 +45,10 @@ export function statusPill(r: ApprovalRequest): { kind: PillKind; text: string }
 export interface DecisionButton { decision: Decision; label: string; primary?: boolean }
 
 /** Deny is never primary; the safest useful option is (A3 note 7). */
-export function decisionsFor(kind: RequestKind): DecisionButton[] {
+export function decisionsFor(kind: RequestKind, r?: ApprovalRequest): DecisionButton[] {
   switch (kind) {
+    case "question":
+      return []; // answered with the question form, or cancelled with its own button
     case "credential":
       return [{ decision: "deny", label: "Deny" }, { decision: "allow_once", label: "Fill once", primary: true }, { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Always allow here" }];
     case "agent_connect":
@@ -51,9 +56,72 @@ export function decisionsFor(kind: RequestKind): DecisionButton[] {
     case "install":
     case "update":
       return [{ decision: "deny", label: "Deny" }, { decision: "allow_once", label: "Allow", primary: true }];
-    default:
-      return [{ decision: "deny", label: "Deny" }, { decision: "allow_once", label: "Allow once", primary: true }, { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Always allow" }];
+    default: {
+      const host = r ? taskSite(r) : undefined;
+      return [
+        { decision: "deny", label: "Deny" }, { decision: "allow_once", label: "Allow once", primary: true },
+        ...(host ? [{ decision: "allow_task_site" as Decision, label: `Allow on ${host} for this task` }] : []),
+        { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Always allow" },
+      ];
+    }
   }
+}
+
+/** The host an action request's "where" names, when it is a site and the request belongs to a task (H6b `allow_task_site`). */
+export function taskSite(r: ApprovalRequest): string | undefined {
+  if (r.kind !== "action" || !r.task) return undefined;
+  const d = (r.detail ?? {}) as Record<string, unknown>;
+  return d.whereKind === "site" && typeof d.where === "string" && d.where ? d.where : undefined;
+}
+
+// ---------------------------------------------------------------- questions (kind "question")
+
+export const QUESTION_TEXT_MAX = 2000;
+export const PASSWORD_NOTE = "Never type passwords here.";
+
+export interface QuestionView { prompt: string; choices: { id: string; label: string }[]; allowText: boolean; waitFor?: { kind: string; label: string; appId?: string; tabId?: string } }
+
+const WAIT_LABEL: Record<string, string> = { "sign-in": "Sign in", mfa: "Finish the verification", captcha: "Solve the check", other: "Finish what the page needs" };
+
+/** A question request's `detail`, tolerant of missing fields. `undefined` for other kinds. */
+export function questionOf(r: ApprovalRequest): QuestionView | undefined {
+  if (r.kind !== "question") return undefined;
+  const d = (r.detail ?? {}) as Partial<QuestionDetail>;
+  const choices = Array.isArray(d.choices) ? d.choices.filter((c) => c && typeof c.id === "string").map((c) => ({ id: c.id, label: String(c.label ?? c.id) })) : [];
+  const w = d.waitFor && typeof d.waitFor === "object" ? d.waitFor : undefined;
+  return {
+    prompt: String(d.prompt ?? r.summary), choices, allowText: !!d.allowText,
+    ...(w ? { waitFor: { kind: String(w.kind), label: WAIT_LABEL[String(w.kind)] ?? WAIT_LABEL.other!, appId: w.appId, tabId: w.tabId } } : {}),
+  };
+}
+
+/** What the person typed/picked -> the `answer` body, or the plain-words reason it cannot be sent yet. */
+export function buildAnswer(q: QuestionView, pick: { choiceId?: string; text?: string }): { answer?: QuestionAnswer; problem?: string } {
+  const text = (pick.text ?? "").trim();
+  if (q.waitFor && !q.choices.length && !q.allowText) return { answer: { done: true } };
+  if (pick.choiceId) {
+    if (!q.choices.some((c) => c.id === pick.choiceId)) return { problem: "Pick one of the choices." };
+    return { answer: { choiceId: pick.choiceId, ...(q.allowText && text ? { text } : {}) } };
+  }
+  if (text) {
+    if (!q.allowText) return { problem: "Pick one of the choices." };
+    if (text.length > QUESTION_TEXT_MAX) return { problem: `Keep the answer under ${QUESTION_TEXT_MAX} characters.` };
+    return { answer: { text } };
+  }
+  return { problem: q.choices.length ? (q.allowText ? "Pick a choice or write an answer." : "Pick a choice.") : "Write an answer." };
+}
+
+/** Looks like the person is about to type a secret into a free-text answer (a warning, not a block: the note says never to). */
+export const looksSecret = (text: string) => /\b(pass(word|code)?|pin|otp|2fa|secret|token)\b\s*[:=]/i.test(text);
+
+/** Text for the decided view: what was answered. Answer text is the person's own words. */
+export function answerText(r: ApprovalRequest): string | undefined {
+  const q = questionOf(r);
+  const a = ((r.detail ?? {}) as Partial<QuestionDetail>).answer;
+  if (!q || !a) return undefined;
+  if (a.done) return "Done";
+  const label = a.choiceId ? q.choices.find((c) => c.id === a.choiceId)?.label ?? a.choiceId : undefined;
+  return [label, a.text].filter(Boolean).join(": ") || undefined;
 }
 
 export interface LimitChoice { for: "default" | "15m" | "1h" | "day"; where: "default" | "site" | "any" }

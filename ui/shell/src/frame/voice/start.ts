@@ -1,27 +1,35 @@
 // Starting a voice session from the shell: the island's Voice button, the shortcut, a native menu command.
-// With Voice Island installed the session runs there; without it these fall back to the old Voice app.
+// The Voice app's session frame answers; with only the retired Voice Island app installed it answers instead; with neither, the Voice
+// app's own view is opened when there is one.
 import { apps, launchable, openView, toast } from "../../state/store";
-import { voiceIslandApp } from "../../state/island";
-import { frameById, post, waitReady } from "../bridge";
-import { VOICE_ITEM_ID } from "./hostState";
+import { voiceCommandApp, voiceSessionApp } from "../../state/island";
+import { frameById, post, waitReady, type FrameCtx } from "../bridge";
+import { ISLAND_ITEM_ID, SESSION_ITEM_ID } from "./hostState";
 
 export type StartSource = "button" | "shortcut" | "native" | "home";
 
-/** The old push-to-talk Voice app (`dev.mini.voice`), when installed. */
-export const oldVoiceApp = () => launchable.value.find((a) => a.id.split(".").pop() === "voice") ?? null;
+/** The Voice app, when installed (its own view is the fallback when the session frame is not up). */
+export const voiceApp = () => launchable.value.find((a) => a.id === "dev.mini.voice" || a.id.split(".").pop() === "voice") ?? null;
 /** True when something can answer the Voice button / shortcut. */
-export const voiceAvailable = () => !!voiceIslandApp(apps.value) || !!oldVoiceApp();
+export const voiceAvailable = () => !!voiceCommandApp(apps.value) || !!voiceApp();
 
-function fallback() {
-  const old = oldVoiceApp();
-  if (old) openView({ appId: old.id });
-  else toast("Voice is not installed. Install Voice Island from the Library.", { icon: "warn" });
+/** The frame that holds the voice session now. */
+export function voiceFrame(): FrameCtx | undefined {
+  if (voiceSessionApp(apps.value)) return frameById(SESSION_ITEM_ID);
+  if (voiceCommandApp(apps.value)) return frameById(ISLAND_ITEM_ID);
+  return undefined;
 }
 
-/** Run `go` on the island's frame once it can hear us; fall back to the old Voice app if it never comes up. */
-function toIsland(go: (ctx: NonNullable<ReturnType<typeof frameById>>) => void) {
-  if (!voiceIslandApp(apps.value)) return fallback();
-  const ctx = frameById(VOICE_ITEM_ID);
+function fallback() {
+  const v = voiceApp();
+  if (v) openView({ appId: v.id });
+  else toast("Voice is not installed. Install Voice from the Library.", { icon: "warn" });
+}
+
+/** Run `go` on the session frame once it can hear us; open the Voice app's own view if it never comes up. */
+function toSession(go: (ctx: FrameCtx) => void) {
+  if (!voiceCommandApp(apps.value)) return fallback();
+  const ctx = voiceFrame();
   if (!ctx) return fallback();
   if (ctx.ready) return go(ctx);
   void waitReady(ctx, 4000).then((ok) => { if (ok) go(ctx); else fallback(); });
@@ -29,14 +37,18 @@ function toIsland(go: (ctx: NonNullable<ReturnType<typeof frameById>>) => void) 
 
 /** Start a session (button, menu): the app begins listening. Pressing again while it listens ends the recording. */
 export function startVoice(source: StartSource) {
-  toIsland((ctx) => post(ctx, { type: "command", name: "voice.start", args: { source } }));
+  toSession((ctx) => post(ctx, { type: "command", name: "voice.start", args: { source } }));
 }
 /** Shortcut key went down / up: hold to talk, tap to keep listening (the app tells them apart). */
 export function pressVoice(source: StartSource) {
-  if (!voiceIslandApp(apps.value)) return fallback();
-  toIsland((ctx) => post(ctx, { type: "command", name: "voice.press", args: { source } }));
+  toSession((ctx) => post(ctx, { type: "command", name: "voice.press", args: { source } }));
 }
 export function releaseVoice() {
-  const ctx = frameById(VOICE_ITEM_ID);
+  const ctx = voiceFrame();
   if (ctx?.ready) post(ctx, { type: "command", name: "voice.release", args: {} });
+}
+/** End / mute the session from the keyboard (⌘. and ⇧⌘M) without going through the island. */
+export function voiceCommand(name: "voice.end" | "voice.mute") {
+  const ctx = voiceFrame();
+  if (ctx?.ready) post(ctx, { type: "command", name, args: {} });
 }

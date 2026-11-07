@@ -1,0 +1,41 @@
+[package]
+name = "mini-seal"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Sealing for Mini's personal data at rest: XChaCha20-Poly1305 fields, key slots, recovery key, OS key stores."
+
+[features]
+default = ["secret-service"]
+# Linux Secret Service (GNOME Keyring, KWallet) over D-Bus. Turn it off for a build that must not link zbus;
+# the host then reports the OS keystore as unavailable and asks for a passphrase.
+secret-service = ["dep:secret-service"]
+
+[dependencies]
+chacha20poly1305 = { workspace = true, features = ["zeroize"] }
+argon2 = { workspace = true, features = ["zeroize"] }
+rand = { workspace = true }
+sha2 = { workspace = true }
+base64 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+zeroize = "1"
+subtle = "2"
+unicode-normalization = "0.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { version = "5.2", optional = true, default-features = false, features = ["rt-async-io-crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7"
+security-framework-sys = "2.17"
+core-foundation = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+# integration tests run the migration against a real SQLite file (the store the host will use)
+rusqlite = { workspace = true }

@@ -1,0 +1,79 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.island",
+  "name": "Island",
+  "version": "1.0.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "The island in the middle of the top bar. It shows what is happening in your apps: runs, timers, downloads, calls, a voice session. Click it to see every entry, press its buttons or dismiss it. With Voice installed, a voice session turns the whole bar into an orb that moves with your voice, and opens into a full-window stage.",
+  "icon": "icon.svg",
+  "category": "agent",
+  "entry": {
+    "ui": "ui/index.html"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Island",
+      "slots": [
+        "pane",
+        "full-page",
+        "sidebar-panel"
+      ],
+      "default": "pane"
+    },
+    {
+      "id": "bar",
+      "keepAlive": true,
+      "title": "Island",
+      "slots": [
+        "topbar-island"
+      ],
+      "default": "topbar-island"
+    }
+  ],
+  "provides": [
+    {
+      "id": "island.activities",
+      "version": "1.0.0",
+      "features": [
+        "actions",
+        "compact",
+        "expanded",
+        "voice-surface",
+        "stage"
+      ]
+    }
+  ],
+  "consumes": [
+    {
+      "id": "voice.session",
+      "range": "^1.0.0",
+      "optional": true
+    }
+  ],
+  "capabilities": [],
+  "settings": [
+    {
+      "key": "maxVisible",
+      "type": "number",
+      "title": "Entries shown",
+      "description": "How many activities the island shows at once (1 to 5). The rest sit behind +n.",
+      "default": 3
+    },
+    {
+      "key": "voiceButton",
+      "type": "boolean",
+      "title": "Voice button",
+      "description": "Show a Voice button next to the island when Voice is installed.",
+      "default": true
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0"
+}

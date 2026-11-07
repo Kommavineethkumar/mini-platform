@@ -247,6 +247,8 @@ pub async fn refresh_me(state: &S, id: &str) -> MiniResult<Value> {
     let acct = account(state, id)?;
     let me = call(state, &acct, "GET", "me", None).await?.into_result()?;
     state.store.account_set_me(id, &me)?;
+    // The published policy and team skills of each org (cached; a failed fetch keeps the old copy).
+    crate::orgdata::sync(state, &acct, &me).await;
     Ok(me)
 }
 
@@ -339,6 +341,7 @@ pub async fn disconnect(state: &S, id: &str) -> MiniResult<()> {
         let _ = apps::uninstall(state, &app.id, &app.scope, false);
     }
     state.store.account_delete(id)?;
+    crate::orgdata::forget_account(state, id);
     let ctx = state.current_context()?;
     if ctx.account.as_deref() == Some(id) {
         state.store.active_set(&Context { workspace: String::new(), ..Default::default() })?;

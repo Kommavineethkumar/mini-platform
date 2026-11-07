@@ -1,0 +1,528 @@
+//! Chromium provider: automation events and prompts (CONTRACT § 3.1.1). Everything the browser reports about a
+//! page besides its pixels arrives here: console, network, dialogs, permission requests (through a page-world
+//! hook, see `autostate::HOOK`), HTTP auth, file choosers, and the sessions of out-of-process iframes.
+
+use super::*;
+use crate::engines::autolog::{console_from_api, console_from_exception, console_from_log};
+use crate::engines::autoplan::{err, Answer, WORLD_NAME};
+use crate::engines::autostate::{cdp_permission, normalize_origin, parse_binding, permission_hook_js, CtxInfo, Prompt, PromptKind, Untaken};
+use mini_contract::BoxFuture;
+
+/// The host's open-file dialog. The desktop registers one (`Engines::set_file_picker`); without it `pick` is
+/// `unsupported`. It returns the chosen paths, or `None` when the person cancelled.
+pub trait FilePicker: Send + Sync {
+    fn pick(&self, multiple: bool, accept: Vec<String>) -> BoxFuture<'static, Option<Vec<PathBuf>>>;
+}
+
+const MAX_PENDING_PERMISSIONS: usize = 8;
+
+impl Chromium {
+    pub fn set_file_picker(&self, p: Arc<dyn FilePicker>) {
+        let _ = self.picker.set(p);
+    }
+
+    pub fn has_file_picker(&self) -> bool {
+        self.picker.get().is_some()
+    }
+
+    fn browser_for(&self, pack: &str, store: Store) -> Option<Arc<Browser>> {
+        self.browsers.lock().unwrap().get(&(pack.to_string(), store)).cloned()
+    }
+
+    /// The page an event came from: its own session or the session of one of its out-of-process frames.
+    fn tab_any_session(&self, pack: &str, store: Store, session: Option<&str>) -> Option<(String, Tab)> {
+        let s = session?;
+        self.tabs.lock().unwrap().iter().find(|(_, t)| t.pack == pack && t.store == store && (t.session == s || t.auto.has_child(s))).map(|(k, t)| (k.clone(), t.clone()))
+    }
+
+    /// Whether third-party cookies are blocked for pages of `store`.
+    pub(super) fn block_third_party(&self, store: Store) -> bool {
+        if let Some(b) = self.policy.lock().unwrap().get(&store) {
+            return *b;
+        }
+        self.state
+            .get()
+            .and_then(|w| w.upgrade())
+            .and_then(|s| s.store.setting_get("browser.thirdPartyCookies").ok().flatten())
+            .and_then(|v| v.as_str().map(String::from))
+            .map(|v| v != "allow")
+            .unwrap_or(true)
+    }
+
+    // ------------------------------------------------------------------------------------------ setup
+
+    /// Turn on everything a page needs for § 3.1.1. A domain the browser refuses is skipped (the op that needs it
+    /// then reports the failure).
+    pub(super) async fn auto_setup(self: &Arc<Self>, b: &Arc<Browser>, id: &str, session: &str) {
+        let Some(tab) = self.tabs.lock().unwrap().get(id).cloned() else { return };
+        self.setup_session(b, &tab.auto, tab.store, session).await;
+    }
+
+    async fn setup_session(&self, b: &Arc<Browser>, auto: &Arc<crate::engines::autostate::PageAuto>, store: Store, session: &str) {
+        let s = Some(session);
+        let c = &b.cdp;
+        let _ = tokio::join!(
+            c.send("Page.enable", json!({}), s),
+            c.send("Runtime.enable", json!({}), s),
+            c.send("Log.enable", json!({}), s),
+            c.send("Network.enable", json!({}), s),
+            // Requests are paused at the request stage only so a 401 can reach `authRequired`; the event
+            // handler continues every one at once.
+            c.send("Fetch.enable", json!({ "handleAuthRequests": true, "patterns": [{ "urlPattern": "*" }] }), s),
+            c.send("Page.setInterceptFileChooserDialog", json!({ "enabled": true }), s),
+            c.send("Runtime.addBinding", json!({ "name": auto.bind }), s),
+        );
+        let hook = permission_hook_js(&auto.bind, &auto.done);
+        let _ = tokio::join!(
+            c.send("Page.addScriptToEvaluateOnNewDocument", json!({ "source": hook, "runImmediately": true }), s),
+            // Experimental, per target, and only effective after `Network.enable`.
+            c.send("Network.setCookieControls", json!({ "enableThirdPartyCookieRestriction": self.block_third_party(store) }), s),
+            c.send("Target.setAutoAttach", json!({ "autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true, "filter": [{ "type": "iframe" }, { "exclude": true }] }), s),
+        );
+    }
+
+    /// `setStorePolicy`: remember it and apply it to every open page of the store. Pages may need a reload
+    /// before already-loaded content behaves differently (Chrome's own note on `Network.setCookieControls`).
+    pub async fn set_store_policy(self: &Arc<Self>, store: Store, block: bool) {
+        self.policy.lock().unwrap().insert(store, block);
+        let tabs: Vec<Tab> = self.tabs.lock().unwrap().values().filter(|t| t.store == store).cloned().collect();
+        for t in tabs {
+            let Some(b) = self.browser_for(&t.pack, t.store) else { continue };
+            let mut sessions = vec![t.session.clone()];
+            sessions.extend(t.auto.children().into_iter().map(|(s, _)| s));
+            for s in sessions {
+                let _ = b.cdp.send("Network.setCookieControls", json!({ "enableThirdPartyCookieRestriction": block }), Some(&s)).await;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------ events
+
+    /// Handle an automation event. `true`: consumed (the screencast and navigation code never sees it).
+    pub(super) fn auto_event(self: &Arc<Self>, pack: &str, store: Store, ev: &CdpEvent) -> bool {
+        let p = &ev.params;
+        let sess = ev.session_id.as_deref();
+        let m = ev.method.as_str();
+        match m {
+            "Fetch.requestPaused" => {
+                if let (Some(b), Some(rid)) = (self.browser_for(pack, store), p["requestId"].as_str()) {
+                    b.cdp.post("Fetch.continueRequest", json!({ "requestId": rid }), sess);
+                }
+                true
+            }
+            "Fetch.authRequired" => {
+                self.on_auth(pack, store, sess, p);
+                true
+            }
+            "Page.javascriptDialogOpening" => {
+                self.on_dialog(pack, store, sess, p);
+                true
+            }
+            "Page.javascriptDialogClosed" => {
+                if let Some((id, t)) = self.tab_any_session(pack, store, sess) {
+                    // Closed by the page, a navigation or an answer that already took the prompt.
+                    let _ = id;
+                    if let Some(sid) = sess.and_then(|s| t.auto.take_dialog_of(s)) {
+                        tracing::debug!(request = %sid, "dialog closed without an answer");
+                    }
+                }
+                true
+            }
+            "Page.fileChooserOpened" => {
+                self.on_file_chooser(pack, store, sess, p);
+                true
+            }
+            "Runtime.consoleAPICalled" | "Runtime.exceptionThrown" | "Log.entryAdded" => {
+                if let Some((id, t)) = self.tab_any_session(pack, store, sess) {
+                    let now = now_ms();
+                    let isolated = p["executionContextId"].as_i64().and_then(|c| sess.and_then(|s| t.auto.ctx(s, c))).is_some_and(|c| c.isolated);
+                    let entry = match m {
+                        "Runtime.consoleAPICalled" if !isolated => console_from_api(p, now),
+                        "Runtime.exceptionThrown" => Some(console_from_exception(p, now)),
+                        "Log.entryAdded" => console_from_log(p, now),
+                        _ => None,
+                    };
+                    if let Some(e) = entry {
+                        let level = e.level;
+                        let (seq, emit) = t.auto.push_console(e, Instant::now());
+                        if emit {
+                            self.page_event(&t.app_id, &id, "console", json!({ "seq": seq, "level": level }));
+                        }
+                    }
+                }
+                true
+            }
+            "Network.requestWillBeSent" | "Network.responseReceived" | "Network.loadingFinished" | "Network.loadingFailed" => {
+                if let (Some((_, t)), Some(s)) = (self.tab_any_session(pack, store, sess), sess) {
+                    t.auto.network_event(s, m, p, now_ms());
+                }
+                true
+            }
+            "Runtime.executionContextCreated" => {
+                if let (Some((_, t)), Some(s)) = (self.tab_any_session(pack, store, sess), sess) {
+                    let c = &p["context"];
+                    if let Some(cid) = c["id"].as_i64() {
+                        t.auto.add_ctx(
+                            s,
+                            cid,
+                            CtxInfo {
+                                origin: c["origin"].as_str().unwrap_or("").to_string(),
+                                frame_id: c["auxData"]["frameId"].as_str().unwrap_or("").to_string(),
+                                isolated: c["name"].as_str() == Some(WORLD_NAME),
+                            },
+                        );
+                    }
+                }
+                true
+            }
+            "Runtime.executionContextDestroyed" => {
+                if let (Some((_, t)), Some(s), Some(c)) = (self.tab_any_session(pack, store, sess), sess, p["executionContextId"].as_i64()) {
+                    t.auto.forget_ctx(s, c);
+                }
+                true
+            }
+            "Runtime.executionContextsCleared" => {
+                if let (Some((_, t)), Some(s)) = (self.tab_any_session(pack, store, sess), sess) {
+                    t.auto.forget_session_ctxs(s);
+                }
+                true
+            }
+            "Runtime.bindingCalled" => {
+                self.on_binding(pack, store, sess, p);
+                true
+            }
+            "Target.attachedToTarget" => {
+                // An out-of-process iframe of a page we drive: drive it too.
+                let info = &p["targetInfo"];
+                if info["type"].as_str() != Some("iframe") {
+                    return false;
+                }
+                let (Some(child), Some(frame)) = (p["sessionId"].as_str(), info["targetId"].as_str()) else { return true };
+                let Some((_, t)) = self.tab_any_session(pack, store, sess) else { return true };
+                t.auto.add_child(child, frame, info["parentFrameId"].as_str());
+                if let Some(b) = self.browser_for(pack, store) {
+                    let (auto, child) = (t.auto.clone(), child.to_string());
+                    let me = self.clone();
+                    tokio::spawn(async move { me.setup_session(&b, &auto, store, &child).await });
+                }
+                true
+            }
+            "Target.detachedFromTarget" => {
+                if let (Some((_, t)), Some(child)) = (self.tab_any_session(pack, store, sess), p["sessionId"].as_str()) {
+                    t.auto.remove_child(child);
+                }
+                false
+            }
+            "Page.frameNavigated" => {
+                if let Some((_, t)) = self.tab_any_session(pack, store, sess) {
+                    if let Some(fid) = p["frame"]["id"].as_str() {
+                        t.auto.forget_frame(fid);
+                    }
+                    let main = p["frame"].get("parentId").is_none_or(|v| v.is_null()) && sess == Some(t.session.as_str());
+                    if main {
+                        self.revoke_once(pack, store, &t, p["frame"]["securityOrigin"].as_str().unwrap_or(""));
+                    }
+                }
+                false
+            }
+            "Page.frameStartedLoading" => {
+                if let Some((_, t)) = self.tab_any_session(pack, store, sess) {
+                    if t.main_frame.as_deref() == p["frameId"].as_str() && sess == Some(t.session.as_str()) {
+                        t.auto.bump_nav();
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------- prompts
+
+    fn arm_expiry(self: &Arc<Self>, id: &str, t: &Tab, request: &str, kind: PromptKind) {
+        let (me, id, t, request) = (self.clone(), id.to_string(), t.clone(), request.to_string());
+        tokio::spawn(async move {
+            tokio::time::sleep(kind.timeout()).await;
+            if let Some(pr) = t.auto.take_any(&request) {
+                tracing::debug!(page = %id, kind = kind.event(), "prompt timed out");
+                let _ = me.finish_prompt(&t, pr, safe_answer(kind)).await;
+            }
+        });
+    }
+
+    fn on_dialog(self: &Arc<Self>, pack: &str, store: Store, sess: Option<&str>, p: &Value) {
+        let Some((id, t)) = self.tab_any_session(pack, store, sess) else {
+            // A page we do not know: do not leave it blocked.
+            if let Some(b) = self.browser_for(pack, store) {
+                b.cdp.post("Page.handleJavaScriptDialog", json!({ "accept": false }), sess);
+            }
+            return;
+        };
+        let request = t.auto.add_prompt(PromptKind::Dialog, sess.unwrap_or(""), json!({}));
+        let mut f = json!({ "requestId": request, "kind": p["type"].as_str().unwrap_or("alert"), "message": p["message"].as_str().unwrap_or("") });
+        if p["type"].as_str() == Some("prompt") {
+            f["defaultText"] = json!(p["defaultPrompt"].as_str().unwrap_or(""));
+        }
+        self.page_event(&t.app_id, &id, "dialog", f);
+        t.auto.signal.notify_waiters();
+        self.arm_expiry(&id, &t, &request, PromptKind::Dialog);
+    }
+
+    fn on_auth(self: &Arc<Self>, pack: &str, store: Store, sess: Option<&str>, p: &Value) {
+        let fetch_id = p["requestId"].as_str().unwrap_or("").to_string();
+        let Some((id, t)) = self.tab_any_session(pack, store, sess) else {
+            if let Some(b) = self.browser_for(pack, store) {
+                b.cdp.post("Fetch.continueWithAuth", json!({ "requestId": fetch_id, "authChallengeResponse": { "response": "CancelAuth" } }), sess);
+            }
+            return;
+        };
+        let ch = &p["authChallenge"];
+        let host = ch["origin"].as_str().and_then(|o| o.split_once("://").map(|x| x.1)).unwrap_or("").trim_end_matches('/').to_string();
+        let request = t.auth_prompt(sess.unwrap_or(""), &fetch_id);
+        let mut f = json!({
+            "requestId": request, "host": host, "scheme": auth_scheme(ch["scheme"].as_str().unwrap_or("")),
+            "isProxy": ch["source"].as_str() == Some("Proxy"),
+        });
+        if let Some(r) = ch["realm"].as_str().filter(|r| !r.is_empty()) {
+            f["realm"] = json!(r);
+        }
+        self.page_event(&t.app_id, &id, "authRequest", f);
+        t.auto.signal.notify_waiters();
+        self.arm_expiry(&id, &t, &request, PromptKind::Auth);
+    }
+
+    fn on_file_chooser(self: &Arc<Self>, pack: &str, store: Store, sess: Option<&str>, p: &Value) {
+        let Some((id, t)) = self.tab_any_session(pack, store, sess) else { return };
+        let (Some(b), Some(s)) = (self.browser_for(pack, store), sess.map(String::from)) else { return };
+        let node = p["backendNodeId"].as_i64();
+        let multiple = p["mode"].as_str() == Some("selectMultiple");
+        let me = self.clone();
+        tokio::spawn(async move {
+            let mut accept: Vec<String> = Vec::new();
+            if let Some(n) = node {
+                if let Ok(d) = b.cdp.send("DOM.describeNode", json!({ "backendNodeId": n }), Some(&s)).await {
+                    accept = accept_list(&d["node"]["attributes"]);
+                }
+            }
+            let request = t.auto.add_prompt(PromptKind::FileChooser, &s, json!({ "node": node, "multiple": multiple, "accept": accept }));
+            me.page_event(&t.app_id, &id, "fileChooser", json!({ "requestId": request, "multiple": multiple, "accept": accept }));
+            me.arm_expiry(&id, &t, &request, PromptKind::FileChooser);
+        });
+    }
+
+    /// The page-world hook asked to use a powerful API.
+    fn on_binding(self: &Arc<Self>, pack: &str, store: Store, sess: Option<&str>, p: &Value) {
+        let Some((id, t)) = self.tab_any_session(pack, store, sess) else { return };
+        if p["name"].as_str() != Some(t.auto.bind.as_str()) {
+            return;
+        }
+        let (Some(b), Some(s), Some(ctx)) = (self.browser_for(pack, store), sess.map(String::from), p["executionContextId"].as_i64()) else { return };
+        let Some((hook_id, perm)) = parse_binding(p["payload"].as_str().unwrap_or("")) else { return };
+        let (cdp_name, origin, top) = match (cdp_permission(perm), t.auto.ctx(&s, ctx).and_then(|c| normalize_origin(&c.origin)), normalize_origin(&t.url)) {
+            (Some((_, n)), Some(o), Some(top)) => (n, o, top),
+            // An opaque or non-web origin cannot be asked about: let the browser say no.
+            _ => {
+                self.resolve_hook(&b, &t, &s, ctx, &hook_id);
+                return;
+            }
+        };
+        let key = (pack.to_string(), store, origin.clone(), perm.to_string());
+        let remembered = self.remembered.lock().unwrap().get(&key).copied();
+        if let Some(allow) = remembered {
+            let me = self.clone();
+            tokio::spawn(async move {
+                me.set_permission(&b, &top, &origin, cdp_name, allow).await;
+                me.resolve_hook(&b, &t, &s, ctx, &hook_id);
+            });
+            return;
+        }
+        if t.auto.pending_of(PromptKind::Permission) >= MAX_PENDING_PERMISSIONS {
+            let me = self.clone();
+            tokio::spawn(async move {
+                me.set_permission(&b, &top, &origin, cdp_name, false).await;
+                me.resolve_hook(&b, &t, &s, ctx, &hook_id);
+            });
+            return;
+        }
+        let request = t.auto.add_prompt(PromptKind::Permission, &s, json!({ "origin": origin, "top": top, "perm": perm, "cdp": cdp_name, "ctx": ctx, "hook": hook_id }));
+        self.page_event(&t.app_id, &id, "permission", json!({ "requestId": request, "origin": origin, "permission": perm }));
+        self.arm_expiry(&id, &t, &request, PromptKind::Permission);
+    }
+
+    async fn set_permission(&self, b: &Arc<Browser>, top: &str, origin: &str, cdp_name: &str, allow: bool) {
+        let r = b
+            .cdp
+            .send(
+                "Browser.setPermission",
+                json!({ "permission": { "name": cdp_name }, "setting": if allow { "granted" } else { "denied" }, "origin": top, "embeddedOrigin": origin }),
+                None,
+            )
+            .await;
+        if let Err(e) = r {
+            tracing::warn!(error = %e.message, "could not set a permission");
+        }
+    }
+
+    /// Let the waiting API call go on (it now meets the browser's own decision).
+    fn resolve_hook(&self, b: &Arc<Browser>, t: &Tab, session: &str, ctx: i64, hook_id: &str) {
+        let expr = format!("globalThis[{}]({})", json!(t.auto.done), json!(hook_id));
+        b.cdp.post("Runtime.evaluate", json!({ "expression": expr, "contextId": ctx }), Some(session));
+    }
+
+    /// One-time grants end when the page leaves the origin they were given to.
+    fn revoke_once(self: &Arc<Self>, pack: &str, store: Store, t: &Tab, new_origin: &str) {
+        let grants = t.auto.take_once();
+        if grants.is_empty() {
+            return;
+        }
+        let Some(b) = self.browser_for(pack, store) else { return };
+        let keep: Vec<_> = grants.iter().filter(|g| g.0 == new_origin).cloned().collect();
+        for g in &keep {
+            t.auto.add_once(&g.0, &g.1, &g.2);
+        }
+        let me = self.clone();
+        let stale: Vec<_> = grants.into_iter().filter(|g| g.0 != new_origin).collect();
+        tokio::spawn(async move {
+            for (origin, top, name) in stale {
+                let _ = b.cdp.send("Browser.setPermission", json!({ "permission": { "name": name }, "setting": "prompt", "origin": top, "embeddedOrigin": origin }), None).await;
+            }
+            let _ = me;
+        });
+    }
+
+    /// Carry out an answer (or the safe answer after a timeout) for a taken prompt.
+    pub(super) async fn finish_prompt(self: &Arc<Self>, t: &Tab, pr: Prompt, ans: Answer) -> MiniResult<Value> {
+        let b = self.browser_of(t)?;
+        let s = Some(pr.session.as_str());
+        match (pr.kind, ans) {
+            (PromptKind::Dialog, Answer::Dialog { accept, text }) => {
+                let mut params = json!({ "accept": accept });
+                if let Some(tx) = text {
+                    params["promptText"] = json!(tx);
+                }
+                b.cdp.send("Page.handleJavaScriptDialog", params, s).await?;
+                Ok(json!({}))
+            }
+            (PromptKind::Auth, Answer::Auth { creds }) => {
+                let resp = match creds {
+                    // The password goes to the browser and nowhere else: it is not logged or put in an event.
+                    Some((user, pass)) => json!({ "response": "ProvideCredentials", "username": user, "password": pass.0 }),
+                    None => json!({ "response": "CancelAuth" }),
+                };
+                b.cdp.send("Fetch.continueWithAuth", json!({ "requestId": pr.extra["fetchId"], "authChallengeResponse": resp }), s).await?;
+                Ok(json!({}))
+            }
+            (PromptKind::Permission, Answer::Permission { allow, remember }) => {
+                let x = &pr.extra;
+                let (origin, top, perm, name) = (x["origin"].as_str().unwrap_or(""), x["top"].as_str().unwrap_or(""), x["perm"].as_str().unwrap_or(""), x["cdp"].as_str().unwrap_or(""));
+                self.set_permission(&b, top, origin, name, allow).await;
+                if remember {
+                    self.remembered.lock().unwrap().insert((t.pack.clone(), t.store, origin.to_string(), perm.to_string()), allow);
+                } else if allow {
+                    t.auto.add_once(origin, top, name);
+                }
+                if let Some(ctx) = x["ctx"].as_i64() {
+                    self.resolve_hook(&b, t, &pr.session, ctx, x["hook"].as_str().unwrap_or(""));
+                }
+                Ok(json!({}))
+            }
+            (PromptKind::FileChooser, Answer::FileChooser { pick }) => {
+                if !pick {
+                    // Interception swallowed the chooser: not answering is cancelling.
+                    return Ok(json!({ "picked": 0 }));
+                }
+                let picker = self.picker.get().cloned().ok_or_else(no_picker)?;
+                let multiple = pr.extra["multiple"].as_bool().unwrap_or(false);
+                let accept: Vec<String> = pr.extra["accept"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
+                let Some(files) = picker.pick(multiple, accept).await.filter(|f| !f.is_empty()) else { return Ok(json!({ "picked": 0 })) };
+                let node = pr.extra["node"].as_i64().ok_or_else(|| err::unsupported("This file chooser did not come from a file input."))?;
+                let paths: Vec<String> = files.iter().take(if multiple { 1000 } else { 1 }).map(|p| p.display().to_string()).collect();
+                b.cdp.send("DOM.setFileInputFiles", json!({ "files": paths, "backendNodeId": node }), s).await?;
+                Ok(json!({ "picked": paths.len() }))
+            }
+            _ => Err(err::bad_args("That answer does not fit the request.")),
+        }
+    }
+
+    /// `answerDialog | answerPermission | answerAuth | answerFileChooser`.
+    pub async fn answer(self: &Arc<Self>, id: &str, app: &str, op: &str, args: &Value) -> MiniResult<Value> {
+        let t = self.tab_of(id, app)?;
+        let kind = PromptKind::of_op(op).ok_or_else(|| err::not_found(format!("host.webview has no operation {op}.")))?;
+        let ans = Answer::parse(op, args)?;
+        let request = crate::engines::autoplan::request_id(args)?;
+        if matches!(ans, Answer::FileChooser { pick: true }) && self.picker.get().is_none() {
+            return Err(no_picker());
+        }
+        let pr = t.auto.take_prompt(&request, kind).map_err(|e| match e {
+            Untaken::NotFound => err::not_found("That request is not waiting for an answer (answered, timed out, or from another page)."),
+            Untaken::WrongKind(k) => err::bad_args(format!("That request is a {}, not for {op}.", k.event())),
+        })?;
+        self.finish_prompt(&t, pr, ans).await
+    }
+}
+
+fn no_picker() -> MiniError {
+    err::unsupported("This Mini cannot show a file dialog for engine pages yet. Cancel the chooser instead.")
+}
+
+/// What an unanswered request gets: dismiss, deny, cancel, cancel.
+pub(super) fn safe_answer(kind: PromptKind) -> Answer {
+    match kind {
+        PromptKind::Dialog => Answer::Dialog { accept: false, text: None },
+        PromptKind::Permission => Answer::Permission { allow: false, remember: false },
+        PromptKind::Auth => Answer::Auth { creds: None },
+        PromptKind::FileChooser => Answer::FileChooser { pick: false },
+    }
+}
+
+/// `Basic`, `Digest`, `NTLM`, `Negotiate` → the event's `scheme`.
+pub(super) fn auth_scheme(s: &str) -> &'static str {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "basic" => "basic",
+        "digest" => "digest",
+        "ntlm" => "ntlm",
+        "negotiate" | "kerberos" => "negotiate",
+        _ => "other",
+    }
+}
+
+/// The `accept` attribute of a file input (`describeNode` attributes are a flat name, value list).
+pub(super) fn accept_list(attrs: &Value) -> Vec<String> {
+    let Some(a) = attrs.as_array() else { return vec![] };
+    a.chunks(2)
+        .find(|c| c.first().and_then(Value::as_str) == Some("accept"))
+        .and_then(|c| c.get(1))
+        .and_then(Value::as_str)
+        .map(|v| v.split(',').map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).take(50).collect())
+        .unwrap_or_default()
+}
+
+impl Tab {
+    fn auth_prompt(&self, session: &str, fetch_id: &str) -> String {
+        self.auto.add_prompt(PromptKind::Auth, session, json!({ "fetchId": fetch_id }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schemes_and_accept_lists() {
+        assert_eq!(auth_scheme("Basic"), "basic");
+        assert_eq!(auth_scheme("negotiate"), "negotiate");
+        assert_eq!(auth_scheme("Bearer"), "other");
+        let attrs = json!(["id", "f", "type", "file", "accept", "image/PNG, .txt,", "multiple", ""]);
+        assert_eq!(accept_list(&attrs), ["image/png", ".txt"]);
+        assert!(accept_list(&json!(["id", "f"])).is_empty());
+        assert!(accept_list(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn unanswered_requests_get_the_safe_answer() {
+        assert_eq!(safe_answer(PromptKind::Dialog), Answer::Dialog { accept: false, text: None });
+        assert_eq!(safe_answer(PromptKind::Permission), Answer::Permission { allow: false, remember: false });
+        assert_eq!(safe_answer(PromptKind::Auth), Answer::Auth { creds: None });
+        assert_eq!(safe_answer(PromptKind::FileChooser), Answer::FileChooser { pick: false });
+    }
+}

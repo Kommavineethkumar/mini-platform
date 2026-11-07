@@ -35,7 +35,7 @@ describe("shell-mediated microphone", () => {
     const { startShellRecording } = await import("../src/platform/shellmic");
     const levels: number[] = [];
     const rec = await startShellRecording({ deviceId: "mic-2", onLevel: (v) => levels.push(v), maxMs: 120000, onAutoStop: () => { throw new Error("not auto"); } });
-    expect(s.sent[0]).toMatchObject({ mini: 1, type: "mic.start", deviceId: "mic-2", maxMs: 120000 });
+    expect(s.sent[0]).toMatchObject({ mini: 1, type: "mic.start", deviceId: "mic-2", maxMs: 120000, levelHz: 60 });
     s.toApp({ mini: 1, type: "mic.level", value: 0.3 });
     s.toApp({ mini: 1, type: "mic.level", value: 0.05 });
     expect(levels).toHaveLength(2);

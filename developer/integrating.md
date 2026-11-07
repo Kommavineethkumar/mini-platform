@@ -45,11 +45,31 @@ mini.ui.island("rest", ""); // clears the entry
 
 `state` is one of `needs`, `listening`, `working`, `done`, `admin` or `rest`; the island shows the most urgent entry first (`needs` before `working` before `done`). `text` is a few words, not a sentence; the optional third argument is progress from 0 to 1. Send the state `rest` with empty text to clear your entry. The island is for the person's attention: do not use it for things that finish in under a second, and always finish what you started (`done`, or clear it).
 
-Your app can also **own an island card** by offering a view in the `topbar-island` slot, a small card (a now-playing strip, a timer) drawn in the band. Design it for a very small height and let the shell decide when it is visible.
+### Activities (typed, with actions)
+
+**New.** For work that has a title, a progress or a countdown and something the person may want to do about it (pause, cancel, open), start an **activity** instead of a bare state. The shell shows up to three at once, ordered by `priority` and then by start time, and a press on one opens its card.
+
+```ts
+const a = await mini.activities.start({
+  id: "sync", kind: "progress", title: "Syncing photos", progress: 0.1,
+  actions: [{ id: "pause", label: "Pause" }],
+});
+await a.update({ progress: 0.5 });
+mini.activities.onAction(({ action }) => action === "pause" && pause()); // a press comes back to your app only
+await a.end({ final: { title: "Synced", tint: "ok" } });          // the last words stay for a few seconds
+```
+
+`kind` is one of `progress`, `timer`, `recording`, `media`, `agent`, `download`, `call`, `generic`. Only `id`, `kind` and `title` are required; the limits are in `docs/CONTRACT.md` § 3.11. Use `endsAt` for a countdown and leave `progress` out when you do not know it (the island shows an indeterminate bar). Keep private text out of `title`: the island is visible to anyone looking at the screen.
+
+On a host that is older than your app, `mini.activities` falls back to `notify/island` (title and progress only, no actions), so the same code runs everywhere. The old `mini.ui.island` keeps working and appears as an activity too.
+
+The **Island** app (`dev.mini.island`) draws activities. It is optional: without it, the shell's built-in island shows the same ones. Apps never talk to the Island or to each other; see `docs/INTEGRATION.md` (how Mini apps work together) for the `provides` / `consumes` rules if your app offers or uses an interface.
+
+Your app can also **own an island card** by offering a view in the `topbar-island` slot, a small card (a now-playing strip, a timer) drawn in the band. Design it for a very small height and let the shell decide when it is visible. A view in this slot that must keep running while hidden (a voice session) sets `keepAlive: true`; the shell then mounts it as a one-pixel frame.
 
 ### Island takeover
 
-A view can ask for the whole band (`bar`) or the whole content area (`stage`) with `mini.island.setMode`, as the voice assistant does. Version 1 honours this **only for Voice Island** (`dev.mini.voice-island`); every other app's request is dropped. The SDK member is documented in the [SDK reference](sdk-reference.md#miniisland) so you can read how it works, but do not plan an app around it.
+A view can ask for the whole band (`bar`) or the whole content area (`stage`) with `mini.island.setMode`, as the voice assistant does. Version 1 honours this **only for the Island app** (`dev.mini.island`; until the migration finishes, also `dev.mini.voice-island`); every other app's request is dropped. The SDK member is documented in the [SDK reference](sdk-reference.md#miniisland) so you can read how it works, but do not plan an app around it. To get a voice-like moment in the island, start an activity of kind `recording` or `agent` instead.
 
 ## Status items
 

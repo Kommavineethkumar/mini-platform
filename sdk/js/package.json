@@ -2,6 +2,7 @@
   "name": "@mini/sdk",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -36,7 +37,27 @@
       "types": "./src/vite.ts",
       "default": "./src/vite.ts"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./activities": {
+      "types": "./src/activities.ts",
+      "default": "./src/activities.ts"
+    },
+    "./link": {
+      "types": "./src/link.ts",
+      "default": "./src/link.ts"
+    },
+    "./island": {
+      "types": "./src/island.ts",
+      "default": "./src/island.ts"
+    },
+    "./shortcut": {
+      "types": "./src/shortcut.ts",
+      "default": "./src/shortcut.ts"
+    },
+    "./voice-session": {
+      "types": "./src/voiceSession.ts",
+      "default": "./src/voiceSession.ts"
+    }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",
   "peerDependencies": {

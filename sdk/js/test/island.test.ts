@@ -100,3 +100,33 @@ describe("the fold curve", () => {
     expect(span(0.725, 0.45, 1)).toBeCloseTo(0.5, 5);
   });
 });
+
+describe("island presenter messages", () => {
+  const item = { key: "a/b", appId: "a", appName: "A", id: "b", kind: "timer", title: "Tea", priority: "normal", stale: false, seq: 1 };
+  it("delivers island.state to listeners and replays the last one to a late listener", () => {
+    const s = fakeShell();
+    const island = makeIsland(s.env, 200);
+    const seen: number[] = [];
+    island.onState((e) => seen.push(e.items.length));
+    s.send({ mini: 1, type: "island.state", v: 1, now: 5, items: [item], reduceMotion: true });
+    s.send({ mini: 1, type: "island.state", v: 2, now: 5, items: [], reduceMotion: false }); // unknown version: ignored
+    s.send({ mini: 1, type: "island.state", v: 1, now: 5, items: [item, { nope: 1 }], reduceMotion: false }); // malformed items dropped
+    s.send({ mini: 1, type: "island.state", v: 1, now: 5, items: [item] }, false); // not from the shell
+    expect(seen).toEqual([1, 1]);
+    const late: number[] = [];
+    island.onState((e) => late.push(e.items.length));
+    expect(late).toEqual([1]);
+  });
+  it("posts dock sizes clamped, and actions with the key", () => {
+    const s = fakeShell();
+    const island = makeIsland(s.env, 200);
+    island.dock(9999, -5);
+    island.act("action", "a/b", "stop");
+    island.act("dismiss", "a/b");
+    expect(s.sent).toEqual([
+      { mini: 1, type: "island.dock", w: 560, h: 0 },
+      { mini: 1, type: "island.act", op: "action", key: "a/b", action: "stop" },
+      { mini: 1, type: "island.act", op: "dismiss", key: "a/b" },
+    ]);
+  });
+});

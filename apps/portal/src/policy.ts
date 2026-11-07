@@ -1,7 +1,7 @@
 // Policy areas as structured forms. A policy is stored on the portal as a JSON object per area;
 // the form is declared as data (FIELDS), so the same table drives the editor, validation, defaults and diffs.
 
-export type PolicyArea = "agent" | "browser" | "data" | "models" | "devices" | "publishing";
+export type PolicyArea = "agent" | "browser" | "data" | "models" | "devices" | "publishing" | "dashboard";
 
 export const AREAS: { id: PolicyArea; label: string; blurb: string }[] = [
   { id: "agent", label: "Agent", blurb: "Which agent modes members may use, who decides high-risk actions, and where agents may act." },
@@ -10,7 +10,29 @@ export const AREAS: { id: PolicyArea; label: string; blurb: string }[] = [
   { id: "models", label: "Models", blurb: "Which model providers members may use in organisation workspaces." },
   { id: "devices", label: "Devices", blurb: "Minimum version, encryption and approval of new devices." },
   { id: "publishing", label: "Publishing", blurb: "Who may publish apps and who may approve organisation-wide listings. The portal enforces this one itself." },
+  { id: "dashboard", label: "Dashboard", blurb: "Where members land and whether the Dashboard may show approvals inline." },
 ];
+
+/** Who acts on a key. `none` is shown as "Not enforced yet". Mirrors `ENFORCEMENT` in crates/mini-host/src/policy.rs (a test compares them). */
+export type Enforcer = "host" | "app" | "portal" | "warn" | "none";
+export const ENFORCEMENT: Record<string, Enforcer> = {
+  "agent.allowAsk": "host", "agent.allowFull": "host", "agent.allowRead": "host", "agent.fullModeForGuests": "host", "agent.highRisk": "host", "agent.domains": "none",
+  "browser.allowExtensions": "none", "browser.httpsOnly": "app", "browser.downloads": "app", "browser.blockedDomains": "app",
+  "data.auditRetentionDays": "none", "data.allowExport": "none", "data.syncEnabled": "none", "data.blockSecretsInPrompts": "none",
+  "models.allowedProviders": "host", "models.allowOwnKeys": "host", "models.defaultModel": "none", "models.maxTokensPerRun": "host",
+  "devices.minVersion": "warn", "devices.blockAfterDays": "none", "devices.requireEncryption": "none", "devices.approval": "none",
+  "dashboard.startPage": "app", "dashboard.inlineApprovals": "app",
+  "publishing.publishRequires": "portal", "publishing.approverCanApproveOrg": "portal",
+};
+const ENFORCER_NOTE: Record<Enforcer, string> = {
+  host: "Enforced by Mini on members' devices.",
+  app: "Enforced by the app on members' devices.",
+  portal: "Enforced by this portal.",
+  warn: "Members are warned; nothing is blocked.",
+  none: "Not enforced yet.",
+};
+export const enforcerOf = (area: PolicyArea, key: string): Enforcer => ENFORCEMENT[`${area}.${key}`] ?? "none";
+export const enforcementNote = (area: PolicyArea, key: string): string => ENFORCER_NOTE[enforcerOf(area, key)];
 
 export interface RiskRule {
   action: string;
@@ -72,6 +94,10 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
     { kind: "number", key: "blockAfterDays", title: "Block out-of-date devices after", min: 1, max: 365, unit: "days", default: 14 },
     { kind: "toggle", key: "requireEncryption", title: "Disk encryption", sub: "Required for organisation workspaces.", default: false },
     { kind: "select", key: "approval", title: "Approve new devices", options: [{ value: "auto", label: "Automatically" }, { value: "if_compliant", label: "If compliant" }, { value: "manual", label: "An admin approves each one" }], default: "if_compliant" },
+  ],
+  dashboard: [
+    { kind: "select", key: "startPage", title: "Start page", sub: "Where Mini opens for members.", options: [{ value: "person", label: "Each person chooses" }, { value: "dashboard", label: "Dashboard" }, { value: "newtab", label: "New tab" }], default: "person" },
+    { kind: "select", key: "inlineApprovals", title: "Approvals on the Dashboard", sub: "Whether requests can be allowed or denied right on the Dashboard.", options: [{ value: "person", label: "Each person chooses" }, { value: "on", label: "Always on" }, { value: "off", label: "Off" }], default: "person" },
   ],
   // Keys read by the portal server (crates/mini-portal/src/perm.rs `org_policy`).
   publishing: [

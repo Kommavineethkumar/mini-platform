@@ -51,6 +51,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$(uname -s)" = Darwin ] || die "package-macos.sh runs on macOS (it needs codesign, hdiutil and notarytool)"
+need_notices
 case "$arch" in arm64|x86_64|universal) ;; *) die "--arch must be arm64, x86_64 or universal" ;; esac
 
 version=$(mini_version)
@@ -107,6 +108,9 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$exe" "$app/Contents/MacOS/mini"
 chmod 755 "$app/Contents/MacOS/mini"
 cp "$ROOT/assets/brand/mini.icns" "$app/Contents/Resources/Mini.icns"
+cp "$NOTICES" "$app/Contents/Resources/THIRD_PARTY_NOTICES.md"   # inside the bundle, so the signature covers it
+cp "$LICENSE_FILE" "$app/Contents/Resources/LICENSE"
+cp "$NOTICE_FILE" "$app/Contents/Resources/NOTICE"
 printf 'APPL????' > "$app/Contents/PkgInfo"
 year=$(date +%Y)
 sed -e "s|@NAME@|$name|g" -e "s|@BUNDLE_ID@|$bundle_id|g" -e "s|@VERSION@|$version|g" \

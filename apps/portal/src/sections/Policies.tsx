@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, IconButton, PageHead, Pill, Select, SettingRow, Tabs, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, run, toast, useBusy, useResource } from "../kitx";
-import { AREAS, DEFAULT_RULE, FIELDS, RULE_DECISIONS, defaultValues, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type Values } from "../policy";
+import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, defaultValues, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type Values } from "../policy";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtTime, plural } from "../util";
@@ -73,7 +73,7 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
       {initial.warnings.length > 0 && <Note icon="warn">{initial.warnings.join(" ")} Saving writes clean values.</Note>}
 
       <div style={{ display: "flex", flexDirection: "column" }}>
-        {FIELDS[area].map((f, i) => <FieldRow key={f.key} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable} />)}
+        {FIELDS[area].map((f, i) => <FieldRow key={f.key} area={area} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable} />)}
       </div>
 
       {publishing && (
@@ -107,10 +107,11 @@ function PublishDialog({ area, version, changes, first, members, onClose, onPubl
   );
 }
 
-function FieldRow({ f, first, value, onChange, error, disabled }: { f: FieldSpec; first: boolean; value: Values[string] | undefined; onChange: (v: Values[string]) => void; error?: string; disabled: boolean }) {
-  const sub = <>{f.sub}{error && <div role="alert" style={{ color: "var(--danger-ink)", marginTop: 3 }}>{error}</div>}</>;
-  if (f.kind === "rules") return <RulesEditor f={f} rules={(value as RiskRule[]) ?? []} onChange={onChange} error={error} disabled={disabled} />;
-  if (f.kind === "tags") return <TagsEditor f={f} tags={(value as string[]) ?? []} onChange={onChange} error={error} disabled={disabled} first={first} />;
+function FieldRow({ area, f, first, value, onChange, error, disabled }: { area: PolicyArea; f: FieldSpec; first: boolean; value: Values[string] | undefined; onChange: (v: Values[string]) => void; error?: string; disabled: boolean }) {
+  const note = <div class="muted" style={{ fontSize: 11.5, marginTop: 2 }} data-enforcement={enforcerOf(area, f.key)}>{enforcementNote(area, f.key)}</div>;
+  const sub = <>{f.sub}{note}{error && <div role="alert" style={{ color: "var(--danger-ink)", marginTop: 3 }}>{error}</div>}</>;
+  if (f.kind === "rules") return <RulesEditor note={note} f={f} rules={(value as RiskRule[]) ?? []} onChange={onChange} error={error} disabled={disabled} />;
+  if (f.kind === "tags") return <TagsEditor note={note} f={f} tags={(value as string[]) ?? []} onChange={onChange} error={error} disabled={disabled} first={first} />;
   let control: any = null;
   if (f.kind === "toggle") control = <Toggle on={!!value} label={f.title} onChange={onChange} disabled={disabled} />;
   else if (f.kind === "select") control = <Select label="" width={230} value={String(value)} options={f.options} onChange={onChange} disabled={disabled} />;
@@ -130,13 +131,14 @@ function FieldRow({ f, first, value, onChange, error, disabled }: { f: FieldSpec
   return <SettingRow first={first} title={f.title} sub={sub} control={control} />;
 }
 
-function TagsEditor({ f, tags, onChange, error, disabled, first }: { f: Extract<FieldSpec, { kind: "tags" }>; tags: string[]; onChange: (v: string[]) => void; error?: string; disabled: boolean; first: boolean }) {
+function TagsEditor({ note, f, tags, onChange, error, disabled, first }: { note?: any; f: Extract<FieldSpec, { kind: "tags" }>; tags: string[]; onChange: (v: string[]) => void; error?: string; disabled: boolean; first: boolean }) {
   const [draft, setDraft] = useState("");
   const add = () => { const v = draft.trim().toLowerCase(); if (v && !tags.includes(v)) onChange([...tags, v]); setDraft(""); };
   return (
     <div style={{ padding: "12px 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
       <div style={{ fontSize: 13, fontWeight: 500 }}>{f.title}</div>
       {f.sub && <div class="muted" style={{ fontSize: 12, marginTop: 2 }}>{f.sub}</div>}
+      {note}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8, alignItems: "center" }}>
         {tags.map((t) => <span key={t} class="chip mono">{t}{!disabled && <button type="button" aria-label={`Remove ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))} style={{ all: "unset", cursor: "pointer", color: "var(--muted)", marginLeft: 2 }}>×</button>}</span>)}
         {!disabled && <input class="inp mono" aria-label={`Add to ${f.title}`} placeholder={f.placeholder ?? "Add"} value={draft} style={{ width: 190, height: 26, fontSize: 12 }} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }} onBlur={add} />}
@@ -147,12 +149,12 @@ function TagsEditor({ f, tags, onChange, error, disabled, first }: { f: Extract<
   );
 }
 
-function RulesEditor({ f, rules, onChange, error, disabled }: { f: Extract<FieldSpec, { kind: "rules" }>; rules: RiskRule[]; onChange: (v: RiskRule[]) => void; error?: string; disabled: boolean }) {
+function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any; f: Extract<FieldSpec, { kind: "rules" }>; rules: RiskRule[]; onChange: (v: RiskRule[]) => void; error?: string; disabled: boolean }) {
   const upd = (i: number, patch: Partial<RiskRule>) => onChange(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
     <div style={{ padding: "12px 0", borderTop: "1px solid var(--hair)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <div style={{ flex: 1 }}><div style={{ fontSize: 13, fontWeight: 500 }}>{f.title}</div><div class="muted" style={{ fontSize: 12, marginTop: 2 }}>{f.sub}</div></div>
+        <div style={{ flex: 1 }}><div style={{ fontSize: 13, fontWeight: 500 }}>{f.title}</div><div class="muted" style={{ fontSize: 12, marginTop: 2 }}>{f.sub}</div>{note}</div>
         {!disabled && <Button size="sm" icon="plus" onClick={() => onChange([...rules, { ...DEFAULT_RULE }])}>Add rule</Button>}
       </div>
       {rules.length === 0 ? <div class="muted" style={{ fontSize: 12.5, marginTop: 8 }}>No rules. Agents follow each person's own settings.</div> : (

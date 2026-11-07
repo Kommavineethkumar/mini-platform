@@ -35,7 +35,9 @@ async function mountHidden(appId: string, viewId: string): Promise<{ ctx: FrameC
   return { ctx: null, hiddenId: id };
 }
 
-async function answer(appId: string, action: string, input: unknown, task: string | undefined): Promise<{ res: Answer; hiddenId?: string }> {
+type Meta = { actor?: unknown; context?: unknown };
+
+async function answer(appId: string, action: string, input: unknown, task: string | undefined, meta: Meta): Promise<{ res: Answer; hiddenId?: string }> {
   const app = appById.value.get(appId);
   const views = app?.manifest.views ?? [];
   const viewIds = views.map((v) => v.id);
@@ -48,7 +50,7 @@ async function answer(appId: string, action: string, input: unknown, task: strin
     if (!next) break;
     tried.add(next.ctx.itemId);
     if (!(await waitReady(next.ctx, 8000))) continue;
-    const res = await callFrame(next.ctx, action, input, 30_000, task);
+    const res = await callFrame(next.ctx, action, input, 30_000, task, meta);
     if (isNoHandler(res.error)) { refused = res; continue; }
     return { res };
   }
@@ -61,7 +63,7 @@ async function answer(appId: string, action: string, input: unknown, task: strin
   }
   const h = await mountHidden(appId, want);
   if (!h.ctx) throw Object.assign(new Error(`${app.manifest.name} did not start in time.`), { hiddenId: h.hiddenId });
-  return { res: await callFrame(h.ctx, action, input, 30_000, task), hiddenId: h.hiddenId };
+  return { res: await callFrame(h.ctx, action, input, 30_000, task, meta), hiddenId: h.hiddenId };
 }
 
 export async function runUiInvoke(ev: MiniEvent) {
@@ -74,7 +76,8 @@ export async function runUiInvoke(ev: MiniEvent) {
   try {
     const appId = str(ev.appId) ?? str(ev.app) ?? (await api.actions()).find((a) => a.id === action)?.appId;
     if (!appId) throw new Error("No app provides that action.");
-    const out = await answer(appId, action, input, task);
+    const meta: Meta = { actor: typeof ev.actor === "object" && ev.actor ? ev.actor : undefined, context: typeof ev.context === "object" && ev.context ? ev.context : undefined };
+    const out = await answer(appId, action, input, task, meta);
     hiddenId = out.hiddenId;
     const res = out.res;
     if (res.error) await api.uiResult(invocation, { error: { code: ((res.error.code as ErrorCode) ?? "worker_error"), message: res.error.message ?? "The action failed." } });

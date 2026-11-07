@@ -945,6 +945,19 @@ impl Store {
         task: Option<&str>,
         input_hash: Option<&str>,
     ) -> MiniResult<Option<ApprovalRequest>> {
+        self.request_take_allowance_at(actor, action, task, input_hash, None)
+    }
+
+    /// Like [`Self::request_take_allowance`], and `site` (the call's lower-case host, when its "where" is a
+    /// site) also lets an `allow_task_site` request of the same task and host cover the call (H6b).
+    pub fn request_take_allowance_at(
+        &self,
+        actor: &Actor,
+        action: &str,
+        task: Option<&str>,
+        input_hash: Option<&str>,
+        site: Option<&str>,
+    ) -> MiniResult<Option<ApprovalRequest>> {
         let actor_json = to_json(actor)?;
         let now = now_ms();
         let candidates: Vec<(String, i64, Option<String>)> = {
@@ -972,6 +985,19 @@ impl Store {
                         return Ok(Some(req));
                     }
                 }
+                Some(mini_contract::Decision::AllowTaskSite) => {
+                    let within = match (req.limits.get("expiresInMs").and_then(|v| v.as_i64()), req.decided_at) {
+                        (Some(ms), Some(at)) => now - at < ms,
+                        _ => true,
+                    };
+                    let same_site = match (site, req.detail.get("where").and_then(|v| v.as_str())) {
+                        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+                        _ => false,
+                    };
+                    if within && same_site && task.is_some() && req.task.as_deref() == task && req.actor == *actor {
+                        return Ok(Some(req));
+                    }
+                }
                 Some(mini_contract::Decision::AllowOnce) => {
                     // Usable once, within an hour of the decision, for the input the person saw.
                     let fresh = req.decided_at.map(|d| now - d < 3_600_000).unwrap_or(false);
@@ -990,6 +1016,28 @@ impl Store {
             }
         }
         Ok(None)
+    }
+
+    /// Expire the pending `question` requests of a task (its run ended, or its app was stopped); returns their ids.
+    pub fn questions_expire_for(&self, task: Option<&str>, app_id: Option<&str>) -> MiniResult<Vec<String>> {
+        let pending = self.request_list(Some(RequestStatus::Pending), 1000)?;
+        let mut ids = Vec::new();
+        for mut r in pending {
+            if r.kind != mini_contract::RequestKind::Question {
+                continue;
+            }
+            let hit = match (task, app_id) {
+                (Some(t), _) => r.task.as_deref() == Some(t),
+                (None, Some(a)) => r.app_id.as_deref() == Some(a),
+                _ => false,
+            };
+            if hit {
+                r.status = RequestStatus::Expired;
+                self.request_update(&r)?;
+                ids.push(r.id);
+            }
+        }
+        Ok(ids)
     }
 
     /// Mark a request consumed (e.g. after the waiting invocation resumed and ran). Returns false when
@@ -1471,6 +1519,7 @@ mod tests {
             decided_by: None,
             decided_at: None,
             routed_to: "user".into(),
+            answer: None,
         };
         s.request_insert(&r).unwrap();
         assert_eq!(s.request_list(Some(RequestStatus::Pending), 10).unwrap().len(), 1);
@@ -1521,6 +1570,7 @@ mod tests {
             decided_by: Some("user".into()),
             decided_at: Some(now_ms()),
             routed_to: "user".into(),
+            answer: None,
         };
         s.request_insert_bound(&r, Some("hash-seen")).unwrap();
         assert_eq!(s.request_input_hash(&r.id).unwrap().as_deref(), Some("hash-seen"));

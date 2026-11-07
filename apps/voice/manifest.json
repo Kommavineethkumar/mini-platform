@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.voice",
   "name": "Voice",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Talk to Mini. Hold a key or tap to speak, and your words are sent on as a message. Voice can read confirmations aloud.",
+  "description": "Talk to Mini. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {
@@ -23,6 +23,15 @@
         "sidebar-panel"
       ],
       "default": "pane"
+    },
+    {
+      "id": "session",
+      "keepAlive": true,
+      "title": "Voice session",
+      "slots": [
+        "topbar-island"
+      ],
+      "default": "topbar-island"
     }
   ],
   "actions": [
@@ -59,7 +68,8 @@
         ]
       },
       "sideEffect": "local",
-      "handler": "ui"
+      "handler": "ui",
+      "view": "session"
     },
     {
       "id": "voice.stop.v1",
@@ -81,7 +91,67 @@
         ]
       },
       "sideEffect": "local",
-      "handler": "ui"
+      "handler": "ui",
+      "view": "session"
+    },
+    {
+      "id": "voiceisland.say.v1",
+      "title": "Say something (Voice Island name)",
+      "description": "Same as voice.speak.v1. Kept so callers written for the retired Voice Island keep working.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "What to say. Plain sentences; markdown is stripped."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "spoken": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "spoken"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui",
+      "view": "session"
+    },
+    {
+      "id": "voiceisland.stop.v1",
+      "title": "End the voice session (Voice Island name)",
+      "description": "Same as voice.stop.v1. Kept so callers written for the retired Voice Island keep working.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "stopped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stopped"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui",
+      "view": "session"
     }
   ],
   "capabilities": [
@@ -99,22 +169,56 @@
     },
     {
       "id": "device.microphone",
-      "reason": "Hear you while you hold the talk key."
+      "reason": "Hear you while a voice session is listening. Mini shows \"Mic in use\" whenever it does."
+    },
+    {
+      "id": "notify",
+      "reason": "Show \"Listening\" in the island while a voice session is on."
     }
   ],
   "settings": [
     {
-      "key": "pttKey",
-      "type": "enum",
+      "key": "shortcut",
+      "type": "string",
       "title": "Talk shortcut",
-      "description": "Hold to talk, release to send. A quick press toggles. Works while the Voice view is focused.",
+      "description": "Hold to talk and let go to send; a quick press keeps listening. Record any chord with a modifier (⇧⌘Space by default, which types nothing). On the desktop it works from other apps too.",
+      "default": "Mod+Shift+Space"
+    },
+    {
+      "key": "wake",
+      "type": "enum",
+      "title": "When a session starts",
+      "description": "listen: start listening at once. tap: open the island and wait until you tap the orb. (A spoken wake word is not available yet.)",
       "options": [
-        "Alt+Space",
-        "Ctrl+Space",
-        "Space",
-        "F9"
+        "listen",
+        "tap"
       ],
-      "default": "Alt+Space"
+      "default": "listen"
+    },
+    {
+      "key": "afterReply",
+      "type": "enum",
+      "title": "After Mini answers",
+      "description": "close: fold the island away. listen: keep listening for a follow-up.",
+      "options": [
+        "close",
+        "listen"
+      ],
+      "default": "close"
+    },
+    {
+      "key": "autoSend",
+      "type": "boolean",
+      "title": "Send after I stop talking",
+      "description": "Send what you said after 2 seconds of silence, without pressing Done.",
+      "default": true
+    },
+    {
+      "key": "speakReplies",
+      "type": "boolean",
+      "title": "Speak replies",
+      "description": "Read confirmations and answers aloud.",
+      "default": true
     },
     {
       "key": "inputDevice",
@@ -138,13 +242,6 @@
       "default": ""
     },
     {
-      "key": "speakReplies",
-      "type": "boolean",
-      "title": "Speak replies",
-      "description": "Read confirmations and answers aloud.",
-      "default": true
-    },
-    {
       "key": "voice",
       "type": "string",
       "title": "Voice",
@@ -163,5 +260,23 @@
     "desktop",
     "server"
   ],
-  "minHost": "0.1.0"
+  "minHost": "0.1.0",
+  "provides": [
+    {
+      "id": "voice.session",
+      "version": "1.0.0",
+      "features": [
+        "level-signal",
+        "controls",
+        "history"
+      ]
+    }
+  ],
+  "consumes": [
+    {
+      "id": "voice.session",
+      "range": "^1.0.0",
+      "optional": false
+    }
+  ]
 }

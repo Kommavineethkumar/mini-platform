@@ -1,0 +1,60 @@
+// The `session` view: no pixels. It holds the controller (so the microphone and the session survive whatever view is open), provides
+// `voice.session`, and answers the shell's commands and the actions other apps invoke.
+import type { Mini } from "@mini/sdk";
+import type { VoiceSessionState } from "@mini/sdk/voice-session";
+import { VoiceController } from "../controller";
+import { readSettings } from "../core/settings";
+import type { VoiceSettings } from "../core/types";
+import type { Host } from "../platform/host";
+import { SessionProvider, type ActivityApi } from "./provider";
+
+const text = (v: unknown, n = 2000) => (typeof v === "string" ? v.slice(0, n) : "");
+
+export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSettings }) {
+  const ctl = new VoiceController(host.platform);
+  let shortcut: VoiceSessionState["shortcut"] = { accelerator: settings.current.shortcut, supported: true, registered: false };
+  const provider = new SessionProvider({
+    ctl, settings: () => settings.current, now: () => Date.now(), shortcut: () => shortcut,
+    provide: (link, o) => mini.link.provide(link, o),
+    activities: mini.activities as unknown as ActivityApi,
+  });
+  void host.refreshAgent();
+  void ctl.refreshChoice();
+
+  mini.on("settings", (s: Record<string, unknown>) => {
+    settings.current = readSettings(s);
+    shortcut = { ...shortcut, accelerator: settings.current.shortcut };
+    void ctl.refreshChoice();
+    provider.refresh();
+  });
+
+  // ---- commands from the shell (Voice button, the shortcut, the menu, Esc / ⌘. / ⇧⌘M while it has the keyboard)
+  const source = (a: unknown) => { const s = (a as { source?: unknown } | null | undefined)?.source; return typeof s === "string" ? s.slice(0, 32) : "shell"; };
+  mini.handle("voice.start", (a: unknown) => { void ctl.start(source(a)); return { ok: true }; });
+  mini.handle("voice.press", (a: unknown) => { void ctl.press(source(a)); return { ok: true }; });
+  mini.handle("voice.release", () => { ctl.release(); return { ok: true }; });
+  mini.handle("voice.escape", () => { if (ctl.open) ctl.end(); return { ok: true }; });
+  mini.handle("voice.mute", () => { ctl.toggleMute(); return { ok: true }; });
+  mini.handle("voice.end", () => { ctl.end(); return { ok: true }; });
+  mini.handle("voice.shortcutStatus", (a: unknown) => {
+    const x = (a ?? {}) as { accelerator?: unknown; supported?: unknown; registered?: unknown; reason?: unknown };
+    shortcut = { accelerator: text(x.accelerator, 64) || settings.current.shortcut, supported: x.supported !== false, registered: x.registered === true, ...(typeof x.reason === "string" && x.reason ? { reason: x.reason.slice(0, 200) } : {}) };
+    provider.refresh();
+    return { ok: true };
+  });
+
+  // ---- actions other apps (and the agent) may invoke
+  const say = async (input: unknown) => {
+    const r = await ctl.say(text((input as { text?: unknown } | null)?.text), "reply");
+    return { spoken: r.spoken, ...(r.reason ? { reason: r.reason } : {}) };
+  };
+  mini.handle("voice.speak.v1", say);
+  mini.handle("voiceisland.say.v1", say); // the retired Voice Island's name, so callers keep working
+  const stop = () => { const was = ctl.open; ctl.end(); return { stopped: was }; };
+  mini.handle("voice.stop.v1", stop);
+  mini.handle("voiceisland.stop.v1", stop);
+
+  // ---- the entry in the island: its End button
+  mini.activities.onAction((e) => { if (e.action === "end") ctl.end(); return { ok: true }; });
+  return { ctl, provider };
+}

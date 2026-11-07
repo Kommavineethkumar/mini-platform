@@ -1,0 +1,365 @@
+//! Org policy enforcement (CONTRACT § 4 "Org policy", PAR4 / S7): the effective policy for a context, the
+//! agent-mode ceiling and high-risk rules the dispatcher applies, and `GET /api/v1/policy`.
+//!
+//! A policy is the **published** JSON the org's portal serves (`orgdata.rs` caches it). A key the org has not
+//! published is not enforced. Model limits are applied by the model capability, which reads the same data
+//! through `HostEnv::org_policy`; `browser.*` and `dashboard.*` are for those apps to enforce.
+
+use crate::dispatch::glob_match;
+use crate::orgdata;
+use crate::state::{HostState, S};
+use crate::portal;
+use mini_contract::{now_ms, Actor, ApprovalRequest, Context, Decision, RequestStatus};
+use serde_json::{json, Map, Value};
+
+/// A fetch older than this is reported `stale` (the cached values still apply).
+pub const STALE_MS: i64 = 30 * 60 * 1000;
+
+/// Who enforces each key (the `enforcement` map of `GET /api/v1/policy`).
+pub const ENFORCEMENT: &[(&str, &str)] = &[
+    ("agent.allowAsk", "host"),
+    ("agent.allowFull", "host"),
+    ("agent.allowRead", "host"),
+    ("agent.fullModeForGuests", "host"),
+    ("agent.highRisk", "host"),
+    ("agent.domains", "none"),
+    ("browser.allowExtensions", "none"),
+    ("browser.httpsOnly", "app"),
+    ("browser.downloads", "app"),
+    ("browser.blockedDomains", "app"),
+    ("data.auditRetentionDays", "none"),
+    ("data.allowExport", "none"),
+    ("data.syncEnabled", "none"),
+    ("data.blockSecretsInPrompts", "none"),
+    ("models.allowedProviders", "host"),
+    ("models.allowOwnKeys", "host"),
+    ("models.defaultModel", "none"),
+    ("models.maxTokensPerRun", "host"),
+    ("devices.minVersion", "warn"),
+    ("devices.blockAfterDays", "none"),
+    ("devices.requireEncryption", "none"),
+    ("devices.approval", "none"),
+    ("dashboard.startPage", "app"),
+    ("dashboard.inlineApprovals", "app"),
+    ("publishing.publishRequires", "portal"),
+    ("publishing.approverCanApproveOrg", "portal"),
+];
+
+#[derive(Debug, Clone, Default)]
+pub struct Effective {
+    pub org: Option<String>,
+    pub account: Option<String>,
+    /// The person's role in the org (`owner`, `admin`, `approver`, `developer`, `member`, `guest`).
+    pub role: Option<String>,
+    pub fetched_at: Option<i64>,
+    /// `area -> {key: value}`.
+    pub areas: Map<String, Value>,
+}
+
+impl Effective {
+    pub fn area(&self, name: &str) -> Option<&Map<String, Value>> {
+        self.areas.get(name).and_then(|v| v.as_object())
+    }
+    pub fn flag(&self, area: &str, key: &str) -> Option<bool> {
+        self.area(area)?.get(key)?.as_bool()
+    }
+}
+
+/// The policy that applies in `ctx`: empty outside an org.
+pub fn effective(state: &HostState, ctx: &Context) -> Effective {
+    let (Some(org), Some(acct)) = (ctx.org.as_deref(), ctx.account.as_deref()) else { return Effective::default() };
+    let role = state
+        .store
+        .account_get(acct)
+        .ok()
+        .flatten()
+        .and_then(|a| a.me["orgs"].as_array().and_then(|os| os.iter().find(|o| o["id"].as_str() == Some(org)).and_then(|o| o["role"].as_str().map(String::from))));
+    let mut out = Effective { org: Some(org.into()), account: Some(acct.into()), role, ..Default::default() };
+    if let Some(e) = orgdata::get(state, acct, org) {
+        out.fetched_at = e.policy_at;
+        for (area, row) in &e.policies {
+            if let Some(j) = row.get("json").filter(|j| j.is_object()) {
+                out.areas.insert(area.clone(), j.clone());
+            }
+        }
+    }
+    out
+}
+
+pub fn areas_value(eff: &Effective) -> Value {
+    Value::Object(eff.areas.clone())
+}
+
+// ---------------------------------------------------------------- agent mode
+
+fn rank(m: &str) -> u8 {
+    match m {
+        "read" => 0,
+        "ask" => 1,
+        _ => 2,
+    }
+}
+
+/// `mode` limited by the org: a mode the org switched off becomes the next stricter one that is on
+/// (`full` → `ask` → `read`); if all are off, `read`. Only for agent and external actors; the caller checks.
+pub fn limit_mode(eff: &Effective, mode: &str) -> String {
+    if eff.org.is_none() {
+        return mode.to_string();
+    }
+    let guest = eff.role.as_deref() == Some("guest");
+    let allowed = |m: &str| -> bool {
+        let key = match m {
+            "full" => "allowFull",
+            "ask" => "allowAsk",
+            _ => "allowRead",
+        };
+        if eff.flag("agent", key) == Some(false) {
+            return false;
+        }
+        !(m == "full" && guest && eff.flag("agent", "fullModeForGuests") == Some(false))
+    };
+    let mut m = rank(mode);
+    loop {
+        let name = ["read", "ask", "full"][m as usize];
+        if allowed(name) {
+            return name.into();
+        }
+        if m == 0 {
+            return "read".into();
+        }
+        m -= 1;
+    }
+}
+
+// ---------------------------------------------------------------- high-risk rules
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum RiskDecision {
+    /// Always ask the person.
+    Member,
+    /// Ask the org's admins (the request is routed to the portal).
+    Admin { route_to: String, sla_minutes: i64 },
+    Blocked,
+}
+
+#[derive(Debug, Clone)]
+pub struct RiskHit {
+    pub decision: RiskDecision,
+    pub rule: String,
+}
+
+fn applies_to(spec: &str, role: Option<&str>) -> bool {
+    let s = spec.trim().to_ascii_lowercase();
+    if s.is_empty() || s == "everyone" || s == "all" || s == "anyone" {
+        return true;
+    }
+    let want = s.strip_suffix('s').unwrap_or(&s);
+    role.is_some_and(|r| r.eq_ignore_ascii_case(want) || r.eq_ignore_ascii_case(&s))
+}
+
+/// The first `agent.highRisk` rule that matches this call by an agentic actor, if any.
+pub fn high_risk(eff: &Effective, actor: &Actor, id: &str, input: &Value) -> Option<RiskHit> {
+    if eff.org.is_none() || !actor.is_agentic() {
+        return None;
+    }
+    let rules = eff.area("agent")?.get("highRisk")?.as_array()?;
+    let hay = crate::dispatch::canonical_json(input).to_ascii_lowercase();
+    for r in rules {
+        let Some(spec) = r["action"].as_str() else { continue };
+        let mut words = spec.split_whitespace();
+        let Some(pat) = words.next() else { continue };
+        let id_hit = glob_match(pat, id) || (!pat.contains('*') && glob_match(&format!("{pat}.*"), id));
+        if !id_hit || !words.all(|w| hay.contains(&w.to_ascii_lowercase()) || id.to_ascii_lowercase().contains(&w.to_ascii_lowercase())) {
+            continue;
+        }
+        if !applies_to(r["appliesTo"].as_str().unwrap_or("Everyone"), eff.role.as_deref()) {
+            continue;
+        }
+        let decision = match r["decision"].as_str() {
+            Some("blocked") => RiskDecision::Blocked,
+            Some("member") => RiskDecision::Member,
+            _ => RiskDecision::Admin {
+                route_to: r["routeTo"].as_str().unwrap_or("approvers").to_string(),
+                sla_minutes: r["slaMinutes"].as_i64().unwrap_or(30),
+            },
+        };
+        return Some(RiskHit { decision, rule: spec.to_string() });
+    }
+    None
+}
+
+// ---------------------------------------------------------------- versions and the response
+
+fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
+    let core = v.trim().trim_start_matches('v').split(['-', '+']).next()?;
+    let mut it = core.split('.');
+    let a = it.next()?.parse().ok()?;
+    let b = it.next().unwrap_or("0").parse().ok()?;
+    let c = it.next().unwrap_or("0").parse().ok()?;
+    Some((a, b, c))
+}
+
+/// `true` when `have` is older than `min` (both `1.4.0`-style; unparsable counts as fine).
+pub fn older_than(have: &str, min: &str) -> bool {
+    matches!((parse_version(have), parse_version(min)), (Some(h), Some(m)) if h < m)
+}
+
+pub fn warnings(eff: &Effective, version: &str) -> Vec<Value> {
+    let mut out = Vec::new();
+    if let Some(min) = eff.area("devices").and_then(|d| d.get("minVersion")).and_then(|v| v.as_str()).filter(|v| !v.trim().is_empty()) {
+        if older_than(version, min) {
+            out.push(json!({
+                "key": "devices.minVersion",
+                "message": format!("This Mini is {version}; your organization asks for {} or newer. Update Mini.", min.trim()),
+            }));
+        }
+    }
+    out
+}
+
+/// The body of `GET /api/v1/policy`.
+pub fn response(state: &HostState, ctx: &Context) -> Value {
+    let eff = effective(state, ctx);
+    let enforcement: Map<String, Value> = ENFORCEMENT.iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
+    let stale = eff.org.is_some() && eff.fetched_at.is_none_or(|t| now_ms() - t > STALE_MS);
+    json!({
+        "org": eff.org, "account": eff.account, "role": eff.role,
+        "fetchedAt": eff.fetched_at, "stale": stale,
+        "policy": areas_value(&eff),
+        "enforcement": enforcement,
+        "warnings": warnings(&eff, env!("CARGO_PKG_VERSION")),
+    })
+}
+
+// ---------------------------------------------------------------- routing to admins
+
+/// Send an `agent.highRisk` request marked `admin` to the org's admins through the portal
+/// (`POST /orgs/{org}/agent-requests`), then follow it: the admin's decision decides the host request
+/// (allow becomes `allow_once`), as the org (`decidedBy: "org:<id>"`). Fail-soft: if the portal cannot be
+/// reached the request stays waiting until it expires, and nobody on this Mac can decide it.
+pub fn route_to_admins(state: &S, request: &ApprovalRequest, ctx: &Context, policy: &Value) {
+    let (Some(account), Some(org)) = (ctx.account.clone(), ctx.org.clone()) else { return };
+    let st = state.clone();
+    let id = request.id.clone();
+    let role = if policy["routeTo"].as_str() == Some("admins") { "admin" } else { "approver" };
+    let body = json!({
+        "summary": request.summary,
+        "detail": { "hostRequest": request.id, "action": request.action, "input": request.detail["input"], "where": request.detail["where"], "policy": policy, "actor": request.actor.label() },
+        "risk": request.risk,
+        "routedToRole": role,
+        "expiresInMs": (request.expires_at - now_ms()).max(60_000),
+    });
+    tokio::spawn(async move {
+        let Ok(acct) = portal::account(&st, &account) else { return };
+        let bytes = serde_json::to_vec(&body).unwrap_or_default();
+        let created = match portal::call(&st, &acct, "POST", &format!("orgs/{}/agent-requests", portal::enc(&org)), Some((bytes, "application/json".into()))).await {
+            Ok(r) if r.ok() => r.json(),
+            _ => {
+                tracing::info!(request = %id, "could not send a request to the org's admins");
+                return;
+            }
+        };
+        let Some(areq) = created["request"]["id"].as_str().map(String::from) else { return };
+        if let Ok(Some(mut r)) = st.store.request_get(&id) {
+            if let Value::Object(m) = &mut r.detail {
+                m.insert("portalRequest".into(), json!(areq));
+            }
+            let _ = st.store.request_update(&r);
+        }
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            match st.store.request_get(&id) {
+                Ok(Some(r)) if r.status == RequestStatus::Pending && r.expires_at > now_ms() => {}
+                _ => return,
+            }
+            let Ok(r) = portal::call(&st, &acct, "GET", &format!("agent-requests/{}", portal::enc(&areq)), None).await else { continue };
+            if !r.ok() {
+                continue;
+            }
+            let status = r.json()["request"]["status"].as_str().unwrap_or("pending").to_string();
+            let by = format!("org:{org}");
+            let note = r.json()["request"]["note"].as_str().map(String::from);
+            match status.as_str() {
+                "allowed" => {
+                    let _ = crate::dispatch::decide_full(&st, &id, Decision::AllowOnce, None, note, None, &by);
+                    return;
+                }
+                "denied" => {
+                    let _ = crate::dispatch::decide_full(&st, &id, Decision::Deny, None, note, None, &by);
+                    return;
+                }
+                "expired" => return,
+                _ => {}
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn eff(role: &str, agent: Value) -> Effective {
+        let mut areas = Map::new();
+        areas.insert("agent".into(), agent);
+        Effective { org: Some("o1".into()), account: Some("a1".into()), role: Some(role.into()), fetched_at: Some(1), areas }
+    }
+
+    #[test]
+    fn mode_ceiling_steps_down() {
+        let e = eff("member", json!({"allowFull": false}));
+        assert_eq!(limit_mode(&e, "full"), "ask");
+        assert_eq!(limit_mode(&e, "ask"), "ask");
+        assert_eq!(limit_mode(&e, "read"), "read");
+        let e = eff("member", json!({"allowFull": false, "allowAsk": false}));
+        assert_eq!(limit_mode(&e, "full"), "read");
+        let e = eff("member", json!({"allowFull": false, "allowAsk": false, "allowRead": false}));
+        assert_eq!(limit_mode(&e, "full"), "read", "all off still lands on read");
+        // nothing published -> nothing enforced
+        assert_eq!(limit_mode(&eff("member", json!({})), "full"), "full");
+        assert_eq!(limit_mode(&Effective::default(), "full"), "full");
+    }
+
+    #[test]
+    fn guests_lose_full_unless_allowed() {
+        let off = eff("guest", json!({"fullModeForGuests": false}));
+        assert_eq!(limit_mode(&off, "full"), "ask");
+        assert_eq!(limit_mode(&eff("member", json!({"fullModeForGuests": false})), "full"), "full");
+        assert_eq!(limit_mode(&eff("guest", json!({"fullModeForGuests": true})), "full"), "full");
+        assert_eq!(limit_mode(&eff("guest", json!({})), "full"), "full", "unpublished key is not enforced");
+    }
+
+    #[test]
+    fn high_risk_matching() {
+        let e = eff(
+            "member",
+            json!({"highRisk": [
+                {"action": "terminal.run git push", "appliesTo": "Everyone", "decision": "admin", "routeTo": "admins", "slaMinutes": 15},
+                {"action": "files.delete", "appliesTo": "Guests", "decision": "blocked", "routeTo": "approvers", "slaMinutes": 30},
+                {"action": "mail.*", "appliesTo": "Members", "decision": "member"}
+            ]}),
+        );
+        let ag = Actor::Agent { run_id: "r".into(), app_id: "a".into() };
+        let hit = high_risk(&e, &ag, "terminal.run.v1", &json!({"command": "git push origin main"})).unwrap();
+        assert_eq!(hit.decision, RiskDecision::Admin { route_to: "admins".into(), sla_minutes: 15 });
+        assert!(high_risk(&e, &ag, "terminal.run.v1", &json!({"command": "ls"})).is_none(), "the words must appear in the input");
+        assert!(high_risk(&e, &ag, "files.delete.v1", &json!({})).is_none(), "the rule is for guests only");
+        assert_eq!(high_risk(&e, &ag, "mail.send.v1", &json!({})).unwrap().decision, RiskDecision::Member);
+        assert!(high_risk(&e, &Actor::User, "mail.send.v1", &json!({})).is_none(), "people are not subject to the agent rules");
+        let g = eff("guest", e.area("agent").map(|a| Value::Object(a.clone())).unwrap());
+        assert_eq!(high_risk(&g, &ag, "files.delete.v1", &json!({})).unwrap().decision, RiskDecision::Blocked);
+    }
+
+    #[test]
+    fn version_compare() {
+        assert!(older_than("1.2.0", "1.4.0"));
+        assert!(!older_than("1.4.0", "1.4.0"));
+        assert!(!older_than("1.10.0", "1.4.0"));
+        assert!(!older_than("1.2.0", "oops"));
+        let mut areas = Map::new();
+        areas.insert("devices".into(), json!({"minVersion": "9.0.0"}));
+        let e = Effective { org: Some("o".into()), areas, ..Default::default() };
+        assert_eq!(warnings(&e, "1.0.0")[0]["key"], "devices.minVersion");
+        assert!(warnings(&e, "9.0.1").is_empty());
+    }
+}

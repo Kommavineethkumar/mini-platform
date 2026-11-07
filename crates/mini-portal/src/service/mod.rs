@@ -4,6 +4,7 @@
 pub mod admin;
 pub mod orgs;
 pub mod packages;
+pub mod skills;
 
 use crate::model::*;
 use crate::perm::{self, Perm, Target};

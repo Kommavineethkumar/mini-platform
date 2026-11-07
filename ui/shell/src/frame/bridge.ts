@@ -82,12 +82,13 @@ export const framesOf = (appId: string) => [...frames.values()].filter((c) => c.
 export const frameById = (itemId: string) => [...frames.values()].find((c) => c.itemId === itemId);
 
 /** Send a `command` and wait for the app's `commandResult` (matched by `re`). */
-export function callFrame(ctx: FrameCtx, name: string, args: unknown, timeoutMs = 30_000, task?: string): Promise<{ output?: unknown; error?: { code?: string; message?: string } }> {
+export function callFrame(ctx: FrameCtx, name: string, args: unknown, timeoutMs = 30_000, task?: string, meta?: { actor?: unknown; context?: unknown }): Promise<{ output?: unknown; error?: { code?: string; message?: string } }> {
   const id = `c${++seq}_${Date.now().toString(36)}`;
   return new Promise((resolve) => {
     const timer = setTimeout(() => { pending.delete(id); resolve({ error: { code: "timeout", message: "The app did not answer in time." } }); }, timeoutMs);
     pending.set(id, { ctx, resolve, timer });
-    // `task` (the agent run, when there is one) travels beside `args` so apps can tie a UI action to a run.
-    post(ctx, { type: "command", name, args, id, ...(task ? { task } : {}) });
+    // `task` (the agent run, when there is one), `actor` and `context` travel beside `args` (CONTRACT § 4 "Run context in
+    // handlers") so apps can tie a UI action to a run and to who asked.
+    post(ctx, { type: "command", name, args, id, ...(task ? { task } : {}), ...(meta?.actor ? { actor: meta.actor } : {}), ...(meta?.context ? { context: meta.context } : {}) });
   });
 }

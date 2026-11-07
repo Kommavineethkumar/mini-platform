@@ -152,6 +152,18 @@ pub trait Tx {
     /// Drops the rows of a deleted workspace or project (all apps).
     fn delete_app_config_scope(&mut self, level: &str, scope_id: &str) -> MiniResult<()>;
 
+    // team skills
+    /// The latest live version of each live skill, name order.
+    fn skills_latest(&mut self, org_id: &str) -> MiniResult<Vec<SkillRow>>;
+    /// Live versions of one skill, newest first.
+    fn skill_versions(&mut self, org_id: &str, name: &str) -> MiniResult<Vec<SkillRow>>;
+    /// Highest version ever published under `name` (retracted rows count), `0` when none.
+    fn skill_max_version(&mut self, org_id: &str, name: &str) -> MiniResult<i64>;
+    fn insert_skill(&mut self, s: &SkillRow) -> MiniResult<()>;
+    /// Marks every live version retracted; returns how many rows changed.
+    fn retract_skill(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64>;
+    fn skill_names(&mut self, org_id: &str) -> MiniResult<Vec<String>>;
+
     // custom board templates
     fn board_templates(&mut self, org_id: &str) -> MiniResult<Vec<BoardTemplateRow>>;
     fn board_template(&mut self, id: &str) -> MiniResult<Option<BoardTemplateRow>>;

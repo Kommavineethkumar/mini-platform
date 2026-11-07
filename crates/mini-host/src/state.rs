@@ -57,6 +57,10 @@ pub struct HostState {
     pub shell_token: String,
     pub cli_token: String,
     pub ui_dir: Option<PathBuf>,
+    /// Published org policy and team skills of the connected portals (orgdata.rs).
+    pub org_cache: Mutex<crate::orgdata::OrgCache>,
+    /// MCP servers the host uses as a client (mcp_client.rs).
+    pub mcp: Arc<crate::mcp_client::McpHub>,
 }
 
 pub fn random_token(prefix: &str) -> String {

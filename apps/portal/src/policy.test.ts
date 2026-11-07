@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AREAS, FIELDS, defaultValues, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate } from "./policy";
+import { readFileSync } from "node:fs";
+import { AREAS, ENFORCEMENT, FIELDS, enforcementNote, enforcerOf, defaultValues, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate } from "./policy";
 
 describe("policy form <-> json", () => {
   it("round-trips every area's defaults", () => {
@@ -109,5 +110,32 @@ describe("publishing area", () => {
     expect(f.warnings).toEqual([]);
     expect(f.values).toEqual({ publishRequires: "developer", approverCanApproveOrg: true });
     expect(validate("publishing", f.values)).toEqual({});
+  });
+});
+
+describe("every policy key says who enforces it", () => {
+  const keys = AREAS.flatMap((a) => FIELDS[a.id].map((f) => `${a.id}.${f.key}`));
+  it("has an entry for each form field and no entry without a field", () => {
+    expect([...keys].sort()).toEqual(Object.keys(ENFORCEMENT).sort());
+  });
+  it("labels the keys that are not enforced yet", () => {
+    expect(enforcementNote("agent", "domains")).toBe("Not enforced yet.");
+    expect(enforcementNote("data", "allowExport")).toBe("Not enforced yet.");
+    expect(enforcementNote("agent", "highRisk")).toMatch(/Mini on members/);
+    expect(enforcerOf("devices", "minVersion")).toBe("warn");
+    expect(enforcerOf("publishing", "publishRequires")).toBe("portal");
+    expect(enforcementNote("browser", "httpsOnly")).toMatch(/app/);
+  });
+  it("matches the host's ENFORCEMENT table (crates/mini-host/src/policy.rs)", () => {
+    const src = readFileSync(new URL("../../../crates/mini-host/src/policy.rs", import.meta.url), "utf8");
+    const block = /pub const ENFORCEMENT[^=]*=\s*&\[([\s\S]*?)\];/.exec(src)![1]!;
+    const host = Object.fromEntries([...block.matchAll(/\("([^"]+)",\s*"([^"]+)"\)/g)].map((m) => [m[1]!, m[2]!]));
+    expect(host).toEqual(ENFORCEMENT);
+  });
+  it("round-trips the dashboard area", () => {
+    const f = jsonToForm("dashboard", { startPage: "newtab", inlineApprovals: "off" });
+    expect(f.warnings).toEqual([]);
+    expect(formToJson("dashboard", f.values)).toEqual({ startPage: "newtab", inlineApprovals: "off" });
+    expect(jsonToForm("dashboard", { startPage: "elsewhere" }).warnings).toHaveLength(1);
   });
 });

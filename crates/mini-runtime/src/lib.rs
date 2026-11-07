@@ -663,6 +663,8 @@ async fn run_job(job: Job, limits: &Limits) {
         "actor": actor,
         "context": context,
         "task": task,
+        // The org's published policy for this context (CONTRACT § 4), `{}` outside an org.
+        "policy": env.org_policy(&context),
         "settings": settings_for(&app, env.as_ref(), &context),
         "app": { "id": app.id, "version": app.version, "name": app.manifest.name },
     });

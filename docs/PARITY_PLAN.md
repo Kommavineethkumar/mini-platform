@@ -397,6 +397,11 @@ Not covered by Wave 6 and planned below: host and portal side of skills (7D), th
 
 Sequencing: 7B and 7C code against the ops text frozen by 7D on day 0 and integrate in week 5. 7D owns `ui/shell/src/pages/**`; nobody edits `ui/shell/src/frame/**` this wave.
 
+**Status 2026-11-08: Wave 7 landed** (plus, from the owner's decisions, the Island app with the Voice merge, `docs/INTEGRATION.md`, the `mini-seal` crate, licence material). Verified on Linux: Rust 544 tests, TypeScript 1,767 tests, e2e-demo 32/32, desktop-check, automation-check 69/69 (built-in WebKitGTK), Chromium automation against real Chrome, frames-check, ui-audit, shell-shots. Carried forward:
+- macOS built-in engine: trusted input, dialogs, permissions, HTTP auth, file chooser and inspect report `unsupported` (WKWebView delegates owned by WRY); Windows file chooser `unsupported`. Both platforms compile-checked only.
+- Chromium pack: `inspect` unsupported (needs a safe DevTools origin); file `pick` needs a host OS file dialog (`Engines::set_file_picker`), cross-origin iframe main requests missing from `network`.
+- Voice/Island global shortcut: desktop half is CR IS1. Data protection: `mini-seal` is not yet wired into the host (DP plan). Agent memory: MEM1–MEM12 per D16–D19.
+
 ### Wave 8: data, import, content, vault, CLI, self-update (about 7 weeks)
 
 | Lane | Items | Owns | Acceptance | Effort |

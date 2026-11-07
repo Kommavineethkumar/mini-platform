@@ -29,6 +29,8 @@ pub enum Perm {
     RequireListing,
     EditTemplates,
     EditPolicies,
+    /// Publish a team skill: org owner, admin or developer.
+    PublishSkill,
     ReadAudit,
     ManageDevices,
     /// Decide agent requests routed to `admin`.
@@ -113,6 +115,7 @@ pub fn allowed(r: &Roles, perm: Perm) -> bool {
             org_admin
         }
         Perm::ManageDevices | Perm::DecideAgentAdmin => org_admin,
+        Perm::PublishSkill => op || matches!(r.org, Some(Owner) | Some(Admin) | Some(Developer)),
         Perm::DecideAgentApprover => org_admin || r.org == Some(Approver),
         Perm::ReadAudit => org_admin || r.org == Some(Approver),
         Perm::ViewWorkspace => can_see_ws,

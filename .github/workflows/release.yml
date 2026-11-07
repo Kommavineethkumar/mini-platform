@@ -54,9 +54,45 @@ jobs:
           fi
           echo "Releasing Mini $cargo_version"
 
+  # The licence gate: THIRD_PARTY_NOTICES.md and third-party-licenses.json must match what is in Cargo.lock and
+  # pnpm-lock.yaml, and every Rust crate and JavaScript package must be under an allowed licence (deny.toml,
+  # tools/third-party-notices.mjs; docs/LICENSING.md). Nothing is built for a release that fails this.
+  licences:
+    name: Licences
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+      # The notices cover all three release targets, so cargo needs the crate sources of the other two platforms.
+      - name: Crate sources for the three release targets
+        run: |
+          for target in x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc; do
+            cargo fetch --locked --target "$target"
+          done
+      - name: Third-party notices are current and every licence is allowed
+        run: node tools/third-party-notices.mjs --check
+      - name: cargo-deny (licences, bans, sources)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses bans sources
+      # Advisories change daily. A new one blocks a release on purpose: fix it, or add an ignore with a reason to deny.toml.
+      - name: cargo-deny (security advisories)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories
+
   macos:
     name: macOS (universal)
-    needs: check
+    needs: [check, licences]
     runs-on: macos-14
     timeout-minutes: 120
     steps:
@@ -154,6 +190,15 @@ jobs:
           MINI_BUILD_NUMBER: ${{ github.run_number }}
         run: scripts/package-macos.sh --arch universal
 
+      - name: Check that the notices are in the macOS packages
+        run: |
+          set -euo pipefail
+          for z in dist/Mini-*-macos-*.zip; do
+            for f in THIRD_PARTY_NOTICES.md LICENSE NOTICE; do
+              unzip -l "$z" | grep -q "Contents/Resources/$f\$" || { echo "::error::$z has no $f"; exit 1; }
+            done
+          done
+
       - name: Remove the keychain and the API key
         if: always()
         run: |
@@ -189,7 +234,7 @@ jobs:
 
   windows:
     name: Windows (x64)
-    needs: check
+    needs: [check, licences]
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
@@ -239,6 +284,21 @@ jobs:
           MINI_WIN_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
         run: scripts\package-windows.ps1
 
+      - name: Check that the notices are in the Windows packages
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          foreach ($zip in Get-ChildItem dist -Filter 'Mini-*-portable.zip') {
+            $z = [IO.Compression.ZipFile]::OpenRead($zip.FullName)
+            try { $hit = $z.Entries | Where-Object { $_.Name -eq 'THIRD_PARTY_NOTICES.md' } } finally { $z.Dispose() }
+            if (-not $hit) { throw "$($zip.Name) has no THIRD_PARTY_NOTICES.md" }
+            $z = [IO.Compression.ZipFile]::OpenRead($zip.FullName)
+            try { $names = $z.Entries | ForEach-Object { $_.Name } } finally { $z.Dispose() }
+            foreach ($n in 'LICENSE.txt', 'NOTICE.txt') { if ($names -notcontains $n) { throw "$($zip.Name) has no $n" } }
+          }
+          # The installer carries its own copy (packaging/windows/mini.nsi, -DNOTICES): makensis fails the build if the file is missing.
+          if (-not (Get-ChildItem dist -Filter 'Mini-*-setup.exe')) { throw 'the installer was not built' }
+
       # Rehearse what a user does with scripts/install.ps1 against the files just built. continue-on-error until it
       # has been seen passing once on a real runner (it was written without a Windows machine to try it on).
       - name: Try scripts/install.ps1 on the Windows build
@@ -265,7 +325,7 @@ jobs:
 
   linux:
     name: Linux (x64)
-    needs: check
+    needs: [check, licences]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -300,6 +360,10 @@ jobs:
           appstream-util validate-relax packaging/linux/dev.mini.Mini.metainfo.xml
           dpkg-deb --info dist/mini_*_amd64.deb
           dpkg-deb --contents dist/mini_*_amd64.deb | grep -E 'usr/bin/mini|mini.desktop|hicolor/256x256'
+          dpkg-deb --contents dist/mini_*_amd64.deb | grep -q 'usr/share/doc/mini/THIRD_PARTY_NOTICES.md'
+          dpkg-deb --contents dist/mini_*_amd64.deb | grep -q 'usr/share/doc/mini/LICENSE$'
+          dpkg-deb --contents dist/mini_*_amd64.deb | grep -q 'usr/share/doc/mini/NOTICE$'
+          for f in THIRD_PARTY_NOTICES.md LICENSE NOTICE; do tar -tzf dist/Mini-*-linux-x64.tar.gz | grep -q "/$f\$"; done
           tmp=$(mktemp -d)
           dpkg-deb -x dist/mini_*_amd64.deb "$tmp"
           "$tmp/usr/bin/mini" --version
@@ -361,6 +425,10 @@ jobs:
           sh -n dist/install.sh
           chmod 755 dist/install.sh
           grep -n "default_repo=\|DefaultRepo = " dist/install.sh dist/install.ps1 || true
+
+      # The same file that is inside every archive, as a release asset of its own (it is in the checksums and attestations).
+      - name: Third-party notices
+        run: cp THIRD_PARTY_NOTICES.md LICENSE NOTICE dist/
 
       - name: Checksums
         working-directory: dist

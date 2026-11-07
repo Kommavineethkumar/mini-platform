@@ -1,0 +1,104 @@
+// Settings > MCP servers (PAR7/H25): the servers Mini connects to as a client. Consent is once per server.
+import { useState } from "preact/hooks";
+import { Button, Dialog, Empty, ErrorNote, Field, Pill, Section, Select, Table } from "@mini/kit";
+import { api } from "../../api/client";
+import { useAction, useLoad } from "../common/hooks";
+import { ErrorState, Loading } from "../common/ui";
+import type { PageProps } from "../common/shell";
+import { RowMenu, SectionHead } from "./SettingsUi";
+import { EFFECT_TEXT, STATUS_META, bodyOf, consentText, draftOfServer, emptyMcpDraft, primaryAction, validateMcp, type McpDraft, type McpServer } from "./mcpServersModel";
+
+export function McpServers(props: PageProps) {
+  const list = useLoad(() => api.mcpServers(), []);
+  const act = useAction();
+  const [editing, setEditing] = useState<{ editing: boolean; draft: McpDraft } | undefined>();
+  const [consent, setConsent] = useState<McpServer | undefined>();
+  const servers = list.data?.servers ?? [];
+
+  const run = async (s: McpServer, action: "start" | "stop" | "enable" | "disable") => {
+    const r = await act.run(() => api.mcpAction(s.name, action));
+    if (r) props.toast(action === "start" ? `${s.name} started` : action === "stop" ? `${s.name} stopped` : action === "enable" ? `${s.name} is on` : `${s.name} is off`);
+    void list.reload();
+  };
+  const press = (s: McpServer) => {
+    const p = primaryAction(s);
+    if (!p) return;
+    if (p.action === "start" && !s.consented) setConsent(s); else void run(s, p.action);
+  };
+
+  return (
+    <>
+      <SectionHead title="MCP servers" sub="Tools from other programs that the agent can use. Each one needs your OK once."
+        right={<Button size="sm" icon="plus" onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />
+      <Section title="Servers" sub={list.data?.path ? <>Saved in <span class="mono">{list.data.path}</span></> : undefined}>
+        {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} title="Mini cannot load the servers" />
+          : list.loading && !list.data ? <Loading rows={2} />
+          : (
+            <Table<McpServer> rows={servers}
+              empty={<Empty icon="server" title="No MCP servers" sub="Add one to give the agent more tools. Mini starts it only when it is needed." action={<Button onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />}
+              columns={[
+                { key: "n", title: "Server", render: (s) => <span><b>{s.name}</b><span class="muted" style={{ display: "block", fontSize: 11.5 }}>{s.transport === "stdio" ? [s.command, ...(s.args ?? [])].join(" ") : s.url}</span></span> },
+                { key: "t", title: "Tools", render: (s) => (s.tools.length ? `${s.tools.length}` : <span class="muted">Not listed yet</span>) },
+                { key: "e", title: "Effect", render: (s) => EFFECT_TEXT[s.sideEffect] ?? s.sideEffect },
+                { key: "s", title: "Status", render: (s) => <span><Pill kind={STATUS_META[s.status].pill}>{STATUS_META[s.status].text}</Pill>{s.error && <span style={{ display: "block", fontSize: 11.5, color: "var(--danger)" }}>{s.error}</span>}</span> },
+                { key: "a", title: "", width: 150, align: "right", render: (s) => { const p = primaryAction(s); return p ? <Button size="sm" disabled={act.busy} onClick={() => press(s)}>{p.label}</Button> : null; } },
+                { key: "m", title: "", width: 44, align: "right", render: (s) => (
+                  <RowMenu label={`Server ${s.name}`} items={[
+                    { text: "Edit", icon: "edit", run: () => setEditing({ editing: true, draft: draftOfServer(s) }) },
+                    ...(s.enabled ? [{ text: "Turn off", icon: "pause", run: () => void run(s, "disable") }] : []),
+                    { text: "Remove", icon: "trash", danger: true, run: async () => { const ok = await act.run(() => api.mcpDelete(s.name)); if (ok !== undefined) props.toast(`${s.name} removed`); void list.reload(); } },
+                  ]} />) },
+              ]} />
+          )}
+        <ErrorNote error={act.error} />
+        <div class="muted" style={{ fontSize: 12 }}>Keys and tokens belong in the Vault: write <span class="mono">vault:&lt;item id&gt;</span> as the value and Mini fills it in when the server starts. The agent never sees it.</div>
+      </Section>
+
+      {consent && (
+        <Dialog title={`Allow ${consent.name}?`} sub="You are asked once for each server." width={480} onClose={() => setConsent(undefined)}
+          footer={<><Button onClick={() => setConsent(undefined)}>Cancel</Button><Button kind="primary" onClick={() => { const s = consent; setConsent(undefined); void run(s, "start"); }}>Allow and start</Button></>}>
+          <div style={{ fontSize: 13.5 }}>{consentText(consent)}</div>
+          <div class="muted" style={{ fontSize: 12.5 }}>If you later change what it runs, Mini asks again.</div>
+        </Dialog>
+      )}
+      {editing && <ServerDialog {...editing} others={servers.map((s) => s.name)} onClose={() => setEditing(undefined)}
+        onSaved={(name) => { setEditing(undefined); props.toast(editing.editing ? `${name} updated` : `${name} added`); void list.reload(); }} />}
+    </>
+  );
+}
+
+function ServerDialog({ editing, draft, others, onClose, onSaved }: { editing: boolean; draft: McpDraft; others: string[]; onClose: () => void; onSaved: (name: string) => void }) {
+  const [d, setD] = useState<McpDraft>(draft);
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  const act = useAction();
+  const save = async () => {
+    const e = validateMcp(d, others, editing);
+    setErrs(e);
+    if (Object.keys(e).length) return;
+    const ok = await act.run(() => api.mcpPut(d.name, bodyOf(d)));
+    if (ok !== undefined) onSaved(d.name);
+  };
+  return (
+    <Dialog title={editing ? `Edit ${d.name}` : "Add MCP server"} width={520} onClose={onClose}
+      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving..." : "Save"}</Button></>}>
+      <Field label="Name" value={d.name} onInput={(v) => setD({ ...d, name: v })} placeholder="files" mono error={errs.name} disabled={editing} autoFocus hint="Its tools become mcp.<name>.<tool>." />
+      <Select label="How Mini reaches it" value={d.transport} onChange={(v) => setD({ ...d, transport: v })} options={[{ value: "stdio", label: "Run a program on this Mac" }, { value: "http", label: "Connect to a web address" }]} />
+      {d.transport === "stdio" ? (
+        <>
+          <Field label="Command" value={d.command} onInput={(v) => setD({ ...d, command: v })} placeholder="npx" mono error={errs.command} />
+          <Field label="Arguments" value={d.args} onInput={(v) => setD({ ...d, args: v })} placeholder='-y @modelcontextprotocol/server-filesystem "/Users/me/docs"' mono />
+          <Field label="Folder" value={d.cwd} onInput={(v) => setD({ ...d, cwd: v })} placeholder="Optional" mono />
+          <Field label="Environment" value={d.env} onInput={(v) => setD({ ...d, env: v })} placeholder="API_KEY=vault:vi_123" mono error={errs.env} hint="One NAME=value per line." />
+        </>
+      ) : (
+        <>
+          <Field label="Address" value={d.url} onInput={(v) => setD({ ...d, url: v })} placeholder="https://mcp.example.com/mcp" mono error={errs.url} />
+          <Field label="Headers" value={d.headers} onInput={(v) => setD({ ...d, headers: v })} placeholder="Authorization: Bearer ${vault:vi_123}" mono error={errs.headers} hint="One Name: value per line." />
+        </>
+      )}
+      <Select label="What its tools do" value={d.sideEffect || "external"} onChange={(v) => setD({ ...d, sideEffect: v })}
+        options={(["none", "local", "external", "destructive"] as const).map((v) => ({ value: v, label: EFFECT_TEXT[v] }))} />
+      <ErrorNote error={act.error} />
+    </Dialog>
+  );
+}

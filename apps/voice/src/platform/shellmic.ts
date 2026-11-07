@@ -2,15 +2,18 @@
 // `getUserMedia` there with "SecurityError: Invalid security origin", whatever the iframe's `allow` attribute says. The shell page is
 // not sandboxed, so it records on the app's behalf and the app talks to it over the bridge (proposed in docs/CHANGE_REQUESTS.md, V2):
 //
-//   app → shell   mic.start {id, deviceId?, maxMs?}   mic.stop {id}   mic.cancel {id}   mic.devices {id}
+//   app → shell   mic.start {id, deviceId?, maxMs?, levelHz?}   mic.stop {id}   mic.cancel {id}   mic.devices {id}
 //   shell → app   mic.pending {re}        at once, so an app can tell a slow permission prompt from a shell without the bridge
-//                 mic.started {re, mime}  recording; then unsolicited  mic.level {value}  (raw RMS 0..1, about 25 a second)
+//                 mic.started {re, mime}  recording; then unsolicited  mic.level {value}  (raw RMS 0..1; 25 a second, or `levelHz` up to 60 on a shell that understands it)
 //                 mic.clip {re, mime, audio (base64), durationMs, peak}   after mic.stop, or by itself at maxMs
 //                 mic.devices {re, devices:[{id,label}]}      mic.error {re, name, message}
 //
 // Every message carries `mini: 1`, like the rest of the bridge.
 import { smooth, toMeter } from "../core/level";
 import type { Clip, InputDevice, Recording } from "./recorder";
+
+/** The meter drives the orb on the island, so ask for a rate close to the display's. A shell without `levelHz` ignores it and sends 25 a second. */
+const LEVEL_HZ = 60;
 
 type Msg = { mini: 1; type: string; re?: string; [k: string]: unknown };
 
@@ -61,7 +64,7 @@ export async function startShellRecording(o: { deviceId: string; onLevel: (v: nu
   let shown = 0;
   onLevel = (raw) => { if (raw > peak) peak = raw; shown = smooth(shown, toMeter(raw)); o.onLevel(shown); };
   // After `mic.started` the same id carries exactly one `mic.clip` (or `mic.error`), asked for or at maxMs.
-  const started = await ask("mic.start", id, { deviceId: o.deviceId || undefined, maxMs: o.maxMs }, 1500, 60_000, ["mic.started"]).catch((e) => { onLevel = null; throw e; });
+  const started = await ask("mic.start", id, { deviceId: o.deviceId || undefined, maxMs: o.maxMs, levelHz: LEVEL_HZ }, 1500, 60_000, ["mic.started"]).catch((e) => { onLevel = null; throw e; });
   let clipMsg: Msg | undefined;
   let clipErr: Error | undefined;
   let settled = false;

@@ -100,16 +100,39 @@ fn declared_properties(def: &ActionDef) -> Option<&serde_json::Map<String, Value
 /// recognized role (`url`, `href`, `path`, `cwd`, then `domain`, `host`), never from extra fields a
 /// caller adds. The first declared key that has a value wins.
 pub fn where_for_action(def: &ActionDef, input: &Value) -> Option<String> {
+    where_key_for_action(def, input).map(|(_, v)| v)
+}
+
+/// Like [`where_for_action`], with the input key it came from.
+fn where_key_for_action(def: &ActionDef, input: &Value) -> Option<(&'static str, String)> {
     let props = declared_properties(def)?;
     for k in WHERE_KEYS {
         if !props.contains_key(k) {
             continue;
         }
         if let Some(v) = input.get(k).and_then(|v| v.as_str()).and_then(|u| where_value(k, u)) {
-            return Some(v);
+            return Some((k, v));
         }
     }
     None
+}
+
+/// The site (lower-case host) an action call reaches, when its "where" is a site rather than a path
+/// (`url`, `href`, `domain`, `host`): what `allow_task_site` is keyed on (CONTRACT § 4, H6b).
+pub fn site_for_action(def: &ActionDef, input: &Value) -> Option<String> {
+    let (k, v) = where_key_for_action(def, input)?;
+    if !matches!(k, "url" | "href" | "domain" | "host") {
+        return None;
+    }
+    let host = v.trim().to_ascii_lowercase();
+    let host = host.split_once("://").map(|(_, r)| r).unwrap_or(&host);
+    let host = host.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit_once('@').map(|(_, h)| h).unwrap_or(host);
+    let host = match host.rsplit_once(':') {
+        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !h.contains(':') => h,
+        _ => host,
+    };
+    (!host.is_empty()).then(|| host.to_string())
 }
 
 fn where_matches(rule_where: &str, target: Option<&str>) -> bool {
@@ -138,7 +161,7 @@ fn rule_scope_applies(rule: &Rule, ctx: &Context) -> bool {
             &InstalledApp {
                 id: String::new(),
                 version: String::new(),
-                manifest: dummy_manifest(),
+                manifest: blank_manifest(),
                 scope: s.clone(),
                 enabled: true,
                 required: false,
@@ -152,7 +175,7 @@ fn rule_scope_applies(rule: &Rule, ctx: &Context) -> bool {
     }
 }
 
-fn dummy_manifest() -> mini_contract::Manifest {
+pub(crate) fn blank_manifest() -> mini_contract::Manifest {
     mini_contract::Manifest {
         schema: String::new(),
         id: String::new(),
@@ -174,6 +197,8 @@ fn dummy_manifest() -> mini_contract::Manifest {
         widgets: vec![],
         intents: vec![],
         skills: None,
+        provides: vec![],
+        consumes: vec![],
     }
 }
 
@@ -302,6 +327,10 @@ pub fn evaluate_with_mode(
                     mode = m.to_string();
                 }
             }
+            // The organization's ceiling (agent.allowAsk/allowFull/allowRead/fullModeForGuests).
+            if ctx.org.is_some() {
+                mode = crate::policy::limit_mode(&crate::policy::effective(state, ctx), &mode);
+            }
             Ok(match (mode.as_str(), side) {
                 (_, SideEffect::None) => Verdict::Allow,
                 ("read", _) => Verdict::Deny(MiniError::new(
@@ -371,6 +400,7 @@ pub fn new_request(
         decided_by: None,
         decided_at: None,
         routed_to: "user".into(),
+        answer: None,
     }
 }
 
@@ -414,15 +444,83 @@ pub async fn wait_request(state: &S, id: &str, timeout_ms: u64) -> MiniResult<Ap
 }
 
 pub fn decide(state: &HostState, id: &str, decision: Decision, limits: Option<Value>, note: Option<String>) -> MiniResult<ApprovalRequest> {
+    decide_full(state, id, decision, limits, note, None, "user")
+}
+
+const MAX_ANSWER_CHARS: usize = 2000;
+
+/// Check the person's answer against the question and keep only the known fields.
+fn validate_answer(r: &ApprovalRequest, answer: Option<Value>) -> MiniResult<Value> {
+    let a = answer.ok_or_else(|| MiniError::invalid("An answer is required."))?;
+    let obj = a.as_object().ok_or_else(|| MiniError::invalid("The answer must be an object."))?;
+    let mut out = serde_json::Map::new();
+    if let Some(c) = obj.get("choiceId").filter(|c| !c.is_null()) {
+        let c = c.as_str().ok_or_else(|| MiniError::invalid("choiceId must be text."))?;
+        let known = r.detail["choices"].as_array().into_iter().flatten().any(|x| x["id"].as_str() == Some(c));
+        if !known {
+            return Err(MiniError::invalid("That is not one of the choices.").with_detail(json!({ "reason": "unknown_choice" })));
+        }
+        out.insert("choiceId".into(), json!(c));
+    }
+    if let Some(t) = obj.get("text").filter(|t| !t.is_null()) {
+        let t = t.as_str().ok_or_else(|| MiniError::invalid("text must be text."))?;
+        if r.detail["allowText"].as_bool() != Some(true) {
+            return Err(MiniError::invalid("This question does not take a typed answer.").with_detail(json!({ "reason": "text_not_allowed" })));
+        }
+        if t.chars().count() > MAX_ANSWER_CHARS {
+            return Err(MiniError::invalid(format!("An answer can be at most {MAX_ANSWER_CHARS} characters.")).with_detail(json!({ "reason": "answer_too_long", "max": MAX_ANSWER_CHARS })));
+        }
+        if !t.trim().is_empty() {
+            out.insert("text".into(), json!(t.trim()));
+        }
+    }
+    if obj.get("done").and_then(|d| d.as_bool()) == Some(true) {
+        if r.detail["waitFor"].is_null() {
+            return Err(MiniError::invalid("This question is not waiting for a tab.").with_detail(json!({ "reason": "no_wait_for" })));
+        }
+        out.insert("done".into(), json!(true));
+    }
+    if out.is_empty() {
+        return Err(MiniError::invalid("Choose an option or write an answer."));
+    }
+    Ok(Value::Object(out))
+}
+
+/// Decide a request. `by` is `user` (the shell) or `org:<id>` (an admin, through the portal).
+#[allow(clippy::too_many_arguments)]
+pub fn decide_full(state: &HostState, id: &str, decision: Decision, limits: Option<Value>, note: Option<String>, answer: Option<Value>, by: &str) -> MiniResult<ApprovalRequest> {
     let mut r = get_request(state, id)?;
     if r.status != RequestStatus::Pending {
         return Err(MiniError::new(ErrorCode::Conflict, format!("This request is already {:?}.", r.status).to_lowercase()));
     }
+    if by == "user" && r.routed_to != "user" {
+        return Err(MiniError::forbidden("An admin of your organization decides this request.").with_detail(json!({ "routedTo": r.routed_to })));
+    }
+    let is_question = r.kind == RequestKind::Question;
+    if is_question && !matches!(decision, Decision::Answer | Decision::Deny) {
+        return Err(MiniError::invalid("A question is answered or cancelled, not allowed.").with_detail(json!({ "reason": "question_needs_answer" })));
+    }
+    if !is_question && decision == Decision::Answer {
+        return Err(MiniError::invalid("Only a question can be answered.").with_detail(json!({ "reason": "not_a_question" })));
+    }
+    if decision == Decision::AllowTaskSite {
+        let site = r.detail["where"].as_str().filter(|s| !s.is_empty());
+        if r.kind != RequestKind::Action || r.task.is_none() || r.detail["whereKind"].as_str() != Some("site") || site.is_none() {
+            return Err(MiniError::invalid("Allow on this site only applies to an action in a task that reaches a site.").with_detail(json!({ "reason": "not_a_site_request" })));
+        }
+    }
+    let stored_answer = if decision == Decision::Answer { Some(validate_answer(&r, answer)?) } else { None };
     let now = now_ms();
     r.status = if decision == Decision::Deny { RequestStatus::Denied } else { RequestStatus::Allowed };
     r.decision = Some(decision);
     r.decided_at = Some(now);
-    r.decided_by = Some("user".into());
+    r.decided_by = Some(by.into());
+    if let Some(a) = stored_answer {
+        r.answer = Some(a.clone());
+        if let Value::Object(m) = &mut r.detail {
+            m.insert("answer".into(), a);
+        }
+    }
     // limits = {expiresInMs?, where?: "site"|"any"}; ignored for deny.
     let expires_in = if decision == Decision::Deny { None } else { limits.as_ref().and_then(|l| l["expiresInMs"].as_i64()).filter(|v| *v > 0) };
     let site_only = decision != Decision::Deny && limits.as_ref().and_then(|l| l["where"].as_str()) == Some("site");
@@ -441,7 +539,13 @@ pub fn decide(state: &HostState, id: &str, decision: Decision, limits: Option<Va
     state.store.request_update(&r)?;
 
     // Side effects of the decision.
-    if decision == Decision::AllowAlways {
+    let is_mcp_consent = r.kind == RequestKind::Capability && r.capability.as_deref() == Some("mcp");
+    if is_mcp_consent && decision != Decision::Deny {
+        if let (Some(server), Some(hash)) = (r.detail["server"].as_str(), r.detail["hash"].as_str()) {
+            state.mcp.grant_for_request(state, server, hash);
+        }
+    }
+    if decision == Decision::AllowAlways && !is_mcp_consent {
         match r.kind {
             RequestKind::Action | RequestKind::Capability | RequestKind::Credential => {
                 let pattern = r.action.clone().or_else(|| {
@@ -500,7 +604,7 @@ pub fn decide(state: &HostState, id: &str, decision: Decision, limits: Option<Va
         r.action.as_deref().or(r.capability.as_deref()),
         format!("{}: {}", decision_label(decision), r.summary),
         if decision == Decision::Deny { "denied" } else { "ok" },
-        json!({ "request": r.id, "decision": decision, "actor": r.actor }),
+        json!({ "request": r.id, "decision": decision, "actor": r.actor, "by": by }),
         r.task.as_deref(),
         None,
     );
@@ -512,7 +616,9 @@ fn decision_label(d: Decision) -> &'static str {
     match d {
         Decision::AllowOnce => "Allowed once",
         Decision::AllowTask => "Allowed for this task",
+        Decision::AllowTaskSite => "Allowed for this task on this site",
         Decision::AllowAlways => "Always allowed",
+        Decision::Answer => "Answered",
         Decision::Deny => "Denied",
     }
 }
@@ -564,12 +670,17 @@ pub fn input_hash(v: &Value) -> String {
 /// Approved requests that cover this call: an unconsumed `allow_once` for exactly this input
 /// (`input_hash`), or an `allow_task` for this task.
 pub fn has_allowance(state: &HostState, actor: &Actor, id: &str, task: Option<&str>, input_hash: Option<&str>) -> MiniResult<bool> {
+    has_allowance_at(state, actor, id, task, input_hash, None)
+}
+
+/// [`has_allowance`], also counting an `allow_task_site` approval for `site` (H6b).
+pub fn has_allowance_at(state: &HostState, actor: &Actor, id: &str, task: Option<&str>, input_hash: Option<&str>, site: Option<&str>) -> MiniResult<bool> {
     if let Some(t) = task {
         if state.ended_tasks.lock().unwrap().contains(t) {
             return Ok(false);
         }
     }
-    Ok(state.store.request_take_allowance(actor, id, task, input_hash)?.is_some())
+    Ok(state.store.request_take_allowance_at(actor, id, task, input_hash, site)?.is_some())
 }
 
 /// After a waiting call's request was allowed: use it. An `allow_once` approval is consumed
@@ -580,6 +691,87 @@ pub fn use_decided(state: &HostState, decided: &ApprovalRequest) -> MiniResult<(
         return Err(MiniError::new(ErrorCode::Conflict, "That approval was already used.").with_detail(json!({ "request": decided.id })));
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------- questions (CONTRACT § 4, H32)
+
+pub const QUESTION_TTL_MS: i64 = 30 * 60 * 1000;
+
+/// `actions.invoke/ask`: raise a `question` request for an agent run. `actor` must already be the run's
+/// `Actor::Agent` (an app allowed to act as agent becomes one through [`effective_actor`]).
+pub fn ask_question(state: &HostState, actor: &Actor, args: &Value) -> MiniResult<ApprovalRequest> {
+    let Actor::Agent { run_id, app_id } = actor else {
+        return Err(MiniError::forbidden("Only an agent run can ask a question."));
+    };
+    let task = args.get("task").and_then(|t| t.as_str()).ok_or_else(|| MiniError::invalid("task is required."))?;
+    if task != run_id {
+        return Err(MiniError::forbidden("A run can only ask its own questions."));
+    }
+    claim_task(state, actor, task);
+    if state.task_owners.lock().unwrap().get(task).map(String::as_str) != Some(format!("app:{app_id}").as_str()) {
+        return Err(MiniError::forbidden("That task belongs to another app or agent."));
+    }
+    if state.ended_tasks.lock().unwrap().contains(task) {
+        return Err(MiniError::new(ErrorCode::Conflict, "That run has ended.").with_detail(json!({ "reason": "task_ended" })));
+    }
+    let prompt = args.get("prompt").and_then(|p| p.as_str()).map(str::trim).filter(|p| !p.is_empty()).ok_or_else(|| MiniError::invalid("prompt is required."))?;
+    if prompt.chars().count() > 1000 {
+        return Err(MiniError::invalid("A prompt can be at most 1000 characters."));
+    }
+    let mut choices: Vec<Value> = Vec::new();
+    match args.get("choices") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(list)) => {
+            if list.len() > 8 {
+                return Err(MiniError::invalid("A question can have at most 8 choices."));
+            }
+            for c in list {
+                let id = c.get("id").and_then(|i| i.as_str()).unwrap_or_default();
+                let label = c.get("label").and_then(|i| i.as_str()).map(str::trim).unwrap_or_default();
+                let id_ok = !id.is_empty() && id.len() <= 40 && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+                if !id_ok || label.is_empty() || label.chars().count() > 100 {
+                    return Err(MiniError::invalid("Each choice needs an id (letters, digits, . _ -, up to 40) and a label of up to 100 characters."));
+                }
+                if choices.iter().any(|x| x["id"] == id) {
+                    return Err(MiniError::invalid(format!("The choice id {id} is used twice.")));
+                }
+                choices.push(json!({ "id": id, "label": label }));
+            }
+        }
+        _ => return Err(MiniError::invalid("choices must be a list.")),
+    }
+    let allow_text = args.get("allowText").and_then(|b| b.as_bool()).unwrap_or(false);
+    let wait_for = match args.get("waitFor") {
+        None | Some(Value::Null) => Value::Null,
+        Some(w) => {
+            let kind = w.get("kind").and_then(|k| k.as_str()).unwrap_or_default();
+            if !matches!(kind, "sign-in" | "mfa" | "captcha" | "other") {
+                return Err(MiniError::invalid("waitFor.kind must be sign-in, mfa, captcha or other."));
+            }
+            let tab = w.get("tabId").and_then(|t| t.as_str());
+            if tab.is_some_and(|t| t.chars().count() > 100) {
+                return Err(MiniError::invalid("waitFor.tabId is too long."));
+            }
+            json!({ "kind": kind, "appId": w.get("appId").and_then(|a| a.as_str()).unwrap_or(app_id), "tabId": tab })
+        }
+    };
+    if choices.is_empty() && !allow_text && wait_for.is_null() {
+        return Err(MiniError::invalid("A question needs choices, a typed answer or a tab to wait for."));
+    }
+    let summary: String = prompt.chars().take(200).collect();
+    let mut r = new_request(
+        RequestKind::Question,
+        actor,
+        Some(app_id),
+        Some("actions.invoke/ask"),
+        None,
+        summary,
+        json!({ "prompt": prompt, "choices": choices, "allowText": allow_text, "waitFor": wait_for }),
+        Risk::Low,
+        Some(task),
+    );
+    r.expires_at = r.created_at + QUESTION_TTL_MS;
+    create_request(state, r)
 }
 
 // ---------------------------------------------------------------- invoke
@@ -601,6 +793,11 @@ pub fn find_action(state: &HostState, ctx: &Context, action: &str) -> MiniResult
             }
             let def = def.clone();
             found = Some((app, def));
+        }
+    }
+    if found.is_none() && action.starts_with("mcp.") {
+        if let Some((cfg, _, def)) = state.mcp.lookup(state, action) {
+            return Ok((crate::mcp_client::McpHub::synthetic_app(&cfg.name), def));
         }
     }
     found.ok_or_else(|| MiniError::not_found(format!("No installed app provides {action} here.")))
@@ -687,7 +884,20 @@ pub fn end_task(state: &HostState, caller: &Actor, task: &str) -> MiniResult<()>
     }
     drop(owners);
     state.ended_tasks.lock().unwrap().insert(task.to_string());
+    expire_questions(state, Some(task), None);
     Ok(())
+}
+
+/// Expire the pending questions of a run that ended (or of an app that was stopped) and wake their waiters.
+pub fn expire_questions(state: &HostState, task: Option<&str>, app_id: Option<&str>) {
+    if let Ok(ids) = state.store.questions_expire_for(task, app_id) {
+        for id in ids {
+            if let Ok(Some(r)) = state.store.request_get(&id) {
+                state.emit(Event::new("request.decided", json!({ "request": r })));
+            }
+            let _ = state.decided.send(id);
+        }
+    }
 }
 
 /// Live grant check for `app_id` × `capability`. Returns the effective constraints.
@@ -831,8 +1041,14 @@ pub async fn invoke_for_intent(state: &S, sender: Actor, req: InvokeRequest) -> 
 async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via_intent: bool) -> MiniResult<InvokeResponse> {
     let actor = effective_actor(state, actor, req.task.as_deref())?;
     let ctx = effective_context(state, &actor, req.context.as_ref())?;
-    let (app, def) = find_action(state, &ctx, &req.action)?;
     let invocation = new_id("inv");
+    // MCP tools (CONTRACT § 3.10): the server must be allowed and started before its tools are known.
+    if req.action.starts_with("mcp.") {
+        if let crate::mcp_client::Prepared::Pending(r) = state.mcp.prepare(state, &actor, &req.action, req.wait_ms).await? {
+            return Ok(InvokeResponse::Pending { request: r.id, expires_at: r.expires_at, invocation });
+        }
+    }
+    let (app, def) = find_action(state, &ctx, &req.action)?;
     let task = req.task.as_deref();
     if let Some(t) = task {
         claim_task(state, &actor, t);
@@ -849,7 +1065,38 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     check_undeclared(&def, &req.input, &actor)?;
 
     let target = where_for_action(&def, &req.input);
-    let verdict = evaluate_with_mode(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode.as_deref())?;
+    let mut verdict = evaluate_with_mode(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode.as_deref())?;
+    // Org policy `agent.highRisk`: blocked, or never silent (and for admins, routed to them).
+    let mut routed: Option<(Value, String)> = None;
+    if ctx.org.is_some() && actor.is_agentic() {
+        let eff = crate::policy::effective(state, &ctx);
+        if let Some(hit) = crate::policy::high_risk(&eff, &actor, &def.id, &req.input) {
+            use crate::policy::RiskDecision;
+            match hit.decision {
+                RiskDecision::Blocked => {
+                    if !matches!(verdict, Verdict::Deny(_)) {
+                        verdict = Verdict::Deny(
+                            MiniError::new(ErrorCode::DeniedByRule, format!("Your organization's policy blocks {}.", def.id))
+                                .with_detail(json!({ "policy": "agent.highRisk", "rule": hit.rule })),
+                        );
+                    }
+                }
+                RiskDecision::Member => {
+                    if matches!(verdict, Verdict::Allow) {
+                        verdict = Verdict::Ask;
+                    }
+                }
+                RiskDecision::Admin { route_to, sla_minutes } => {
+                    if matches!(verdict, Verdict::Allow) {
+                        verdict = Verdict::Ask;
+                    }
+                    if matches!(verdict, Verdict::Ask) {
+                        routed = Some((json!({ "policy": "agent.highRisk", "rule": hit.rule, "routeTo": route_to, "slaMinutes": sla_minutes }), eff.org.clone().unwrap_or_default()));
+                    }
+                }
+            }
+        }
+    }
     let log_ctx = Some(&ctx);
     let mut approved_by: Option<String> = None;
     match verdict {
@@ -870,32 +1117,36 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         }
         Verdict::Ask => {
             let hash = input_hash(&req.input);
-            if has_allowance(state, &actor, &def.id, task, Some(&hash))? {
+            let site = site_for_action(&def, &req.input);
+            if routed.is_none() && has_allowance_at(state, &actor, &def.id, task, Some(&hash), site.as_deref())? {
+                approved_by = Some("allowance".into());
+            } else if routed.is_some() && has_allowance(state, &actor, &def.id, task, Some(&hash))? {
+                // An admin already decided this exact call.
                 approved_by = Some("allowance".into());
             } else {
-                let request = create_request_bound(
-                    state,
-                    new_request(
-                        RequestKind::Action,
-                        &actor,
-                        Some(&app.id),
-                        Some(&def.id),
-                        None,
-                        summarize(&app, &def, &actor),
-                        json!({
-                            "input": req.input,
-                            "appName": app.manifest.name,
-                            "actionTitle": def.title,
-                            "sideEffect": side_effect_str(def.side_effect),
-                            "where": target,
-                            "invocation": invocation,
-                            "context": ctx,
-                        }),
-                        risk_for(def.side_effect),
-                        task,
-                    ),
-                    Some(&hash),
-                )?;
+                let mut detail = json!({
+                    "input": req.input,
+                    "appName": app.manifest.name,
+                    "actionTitle": def.title,
+                    "sideEffect": side_effect_str(def.side_effect),
+                    "where": site.clone().or_else(|| target.clone()),
+                    "invocation": invocation,
+                    "context": ctx,
+                });
+                if target.is_some() {
+                    detail["whereKind"] = json!(if site.is_some() { "site" } else { "path" });
+                }
+                let mut nr = new_request(RequestKind::Action, &actor, Some(&app.id), Some(&def.id), None, summarize(&app, &def, &actor), detail, risk_for(def.side_effect), task);
+                if let Some((policy_detail, org)) = &routed {
+                    let sla = policy_detail["slaMinutes"].as_i64().unwrap_or(30).clamp(1, 24 * 60);
+                    nr.routed_to = format!("org:{org}");
+                    nr.expires_at = nr.created_at + sla.max(10) * 60_000;
+                    nr.detail["policy"] = policy_detail.clone();
+                }
+                let request = create_request_bound(state, nr, Some(&hash))?;
+                if let Some((policy_detail, _)) = &routed {
+                    crate::policy::route_to_admins(state, &request, &ctx, policy_detail);
+                }
                 if req.wait_ms == 0 {
                     return Ok(InvokeResponse::Pending { request: request.id, expires_at: request.expires_at, invocation });
                 }
@@ -956,6 +1207,9 @@ async fn execute(
     task: Option<String>,
     invocation: &str,
 ) -> MiniResult<Value> {
+    if app.id == crate::mcp_client::APP_ID {
+        return state.mcp.call(state, &def.id, input).await;
+    }
     match def.handler {
         Handler::Worker => {
             let worker = state.worker.clone().ok_or_else(|| {

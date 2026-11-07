@@ -2,6 +2,17 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-11-08: agent memory (answers to `docs/research/agent-memory.md` § 8)
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D16 | Memory design | Option B: typed, scored memory (facts, preferences, episodes, procedures) with provenance, relevance and fading, supersession of contradicted facts, per-scope retention. | Plan MEM1–MEM12; MEM1 (evaluation harness) first; MEM1–MEM5 already give option A. Replaces D11's "not decided". |
+| D17 | Saving | The agent saves memories quietly while it works; the person reviews, edits and forgets them later. | Safeguards kept: nothing is saved quietly from a run the injection guard flagged (it becomes a proposal), credential-like and sensitive-category text is refused, every item shows where it came from. |
+| D18 | Dream | Proposals only: runs when idle or on a schedule with a cheaper model and a monthly token cap, and suggests merges, contradiction fixes, episode summaries and skills for the person to accept. | Dream inbox in the Memory sheet. |
+| D19 | Org privacy | Org admins cannot read a member's private memory; anything for the team goes through an explicit "share to team memory" step. | Team memory is a separate, admin-visible store fed only by explicit shares. |
+
+Proposed defaults for the remaining questions (Q3, Q6–Q8), to be confirmed by the owner: person-wide memory yes, limited to what was learned in personal workspaces or marked "about me"; episodes 30 days (90 if kept), facts until forgotten, fading to dormant before deletion, and deleting a chat forgets what only that chat taught; team memory in the portal once explicit sharing exists (self-hosted portals included); keyword (BM25) recall first, an optional local multilingual embedding pack later.
+
 ## 2026-11-08: licence and release hosting
 
 | # | Topic | Decision | Consequence |

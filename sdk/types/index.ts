@@ -43,7 +43,16 @@ export interface Manifest {
   intents?: IntentDef[];
   /** Folder inside the package with the app's skills, `<name>/SKILL.md` each (CONTRACT § 3.9), for example "skills/". */
   skills?: string;
+  /** Interfaces this app offers to other apps (docs/INTEGRATION.md). */
+  provides?: LinkProvide[];
+  /** Interfaces this app can use when another app offers them; optional unless it says `optional: false`. */
+  consumes?: LinkConsume[];
 }
+
+/** `id` is namespaced (`voice.session`), `version` is semver; a minor release only adds. */
+export interface LinkProvide { id: string; version: string; features?: string[] }
+/** `range` is `*` or space separated comparators with full versions (`^1.0.0`, `>=1.2.0 <2.0.0`). */
+export interface LinkConsume { id: string; range: string; optional?: boolean; features?: string[] }
 
 // ---------------------------------------------------------------- widgets (CONTRACT § 3.7)
 
@@ -123,6 +132,16 @@ export interface IntentHandler {
 /** What `intent.send` answers (`intent.result`). */
 export interface IntentResult { ok: boolean; handler: string | null; output?: unknown; error?: MiniError; status?: "ok" | "opened" | "cancelled" | "denied" | "pending" | "error" | "none" }
 
+// ---------------------------------------------------------------- island activities (CONTRACT § 3.11)
+// The shapes, validation and registry live in @mini/sdk (`activities.ts`); these are the host event and the bridge messages.
+
+/** Host event `island.activity` (app-scoped): the validated `notify/activity` call. `v` is the shape version; ignore fields you do not know. */
+export type IslandActivityEvent = { type: "island.activity"; at: number; appId: string; v: number; id: string } & (
+  | { op: "start"; activity: Record<string, unknown> }
+  | { op: "update"; patch: Record<string, unknown> }
+  | { op: "end"; final: Record<string, unknown>; dismissAfterMs: number }
+);
+
 // ---------------------------------------------------------------- top-bar status items (CONTRACT § 5)
 
 export interface StatusItem {
@@ -175,14 +194,31 @@ export type RuleDecision = "allow" | "ask" | "deny";
 export interface Grant { id: string; appId: string; capability: string; constraints: unknown; scope: Scope; decision: RuleDecision; grantedBy: string; createdAt: number; expiresAt?: number }
 export interface Rule { id: string; actorKind: "user" | "agent" | "external" | "any"; actionPattern: string; where: string; decision: RuleDecision; scope?: Scope; source: string; createdAt: number }
 
-export type RequestKind = "action" | "capability" | "credential" | "agent_connect" | "install" | "update";
+export type RequestKind = "action" | "capability" | "credential" | "agent_connect" | "install" | "update" | "question";
 export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
-export type Decision = "allow_once" | "allow_task" | "allow_always" | "deny";
+export type Decision = "allow_once" | "allow_task" | "allow_task_site" | "allow_always" | "deny" | "answer";
+/** Effective org policy (`GET /api/v1/policy`, CONTRACT § 4 "Org policy"). */
+export interface OrgPolicyInfo {
+  org: string | null; account: string | null; role: string | null; fetchedAt: number | null; stale: boolean;
+  policy: Record<string, Record<string, unknown>>;
+  enforcement: Record<string, "host" | "app" | "portal" | "warn" | "none">;
+  warnings: { key: string; message: string }[];
+}
+/** What a `question` request stores under `detail` (CONTRACT § 4 "Question details"). */
+export interface QuestionDetail {
+  prompt: string; choices?: { id: string; label: string }[]; allowText?: boolean;
+  waitFor?: { kind: "sign-in" | "mfa" | "captcha" | "other"; appId?: string; tabId?: string } | null;
+  answer?: { choiceId?: string; text?: string; done?: boolean };
+}
+/** The body of `POST /api/v1/requests/{id}/decide` for decision `answer`. */
+export interface QuestionAnswer { choiceId?: string; text?: string; done?: boolean }
 export type Risk = "low" | "medium" | "high";
 export interface ApprovalRequest {
   id: string; kind: RequestKind; actor: Actor; appId?: string; action?: string; capability?: string;
   summary: string; detail: any; risk: Risk; status: RequestStatus; decision?: Decision; limits: any; task?: string;
   createdAt: number; expiresAt: number; decidedBy?: string; decidedAt?: number; routedTo: string;
+  /** A `question` request's stored answer (also at `detail.answer`). */
+  answer?: QuestionAnswer;
 }
 
 export interface ActivityEvent {
@@ -238,6 +274,20 @@ export type BridgeMessage =
   | { mini: 1; type: "mic.stop"; id: string }
   | { mini: 1; type: "mic.cancel"; id: string }
   | { mini: 1; type: "mic.devices"; id: string }
+  // Island takeover and dock (CONTRACT § 5): the Island app asks for a mode or a size; the shell answers with the same type.
+  | { mini: 1; type: "island.mode"; id: string; mode: "rest" | "bar" | "stage" }
+  | { mini: 1; type: "island.dock"; w: number; h: number }
+  | { mini: 1; type: "island.start" }
+  // App links (docs/INTEGRATION.md): provider/consumer handshake, state and signal stream, calls. Always through the shell.
+  | { mini: 1; type: "link.hello"; link: string; role: "provider"; version: string; features?: string[] }
+  | { mini: 1; type: "link.hello"; link: string; role: "consumer"; range: string; features?: string[] }
+  | { mini: 1; type: "link.bye" | "link.ping"; link: string; role: "provider" | "consumer" }
+  | { mini: 1; type: "link.publish"; link: string; kind: "state"; data: unknown }
+  | { mini: 1; type: "link.publish"; link: string; kind: "signal"; data: number[] }
+  | { mini: 1; type: "link.call"; id: string; link: string; name: string; args?: unknown }
+  | { mini: 1; type: "link.result"; re: string; ok: boolean; output?: unknown; error?: MiniError }
+  | { mini: 1; type: "link.status"; link: string; state: "up" | "down"; reason?: string; peer?: { appId: string; version: string; features: string[] } }
+  | { mini: 1; type: "link.data"; link: string; kind: "state" | "signal"; data: unknown }
   | { mini: 1; type: "mic.pending"; re: string }
   | { mini: 1; type: "mic.started"; re: string; mime: string }
   | { mini: 1; type: "mic.level"; value: number }

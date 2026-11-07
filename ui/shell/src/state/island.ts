@@ -107,6 +107,10 @@ export function sortEntries(entries: IslandEntry[]): IslandEntry[] {
 // An app view in the `topbar-island` slot (today: Voice Island) can take over the whole top band (`bar`) or the whole
 // content area (`stage`). This is the pure part: what the app may ask for, and what the shell does for each change.
 
+/** The Island app (owns the whole top-band island) and the Voice app (provides the voice session). */
+export const ISLAND_ID = "dev.mini.island";
+export const VOICE_ID = "dev.mini.voice";
+/** The retired app that did both; still understood while it is installed and the Island app is not. */
 export const VOICE_ISLAND_ID = "dev.mini.voice-island";
 export type TakeoverMode = "rest" | "bar" | "stage";
 export const TAKEOVER_MODES: readonly TakeoverMode[] = ["rest", "bar", "stage"];
@@ -164,4 +168,22 @@ export interface TakeoverApp { id: string; enabled: boolean; manifest: { entry?:
 /** The Voice Island app, when it is installed, enabled and has a `topbar-island` view. */
 export function voiceIslandApp<T extends TakeoverApp>(apps: readonly T[]): T | null {
   return apps.find((a) => a.id === VOICE_ISLAND_ID && a.enabled && a.manifest.entry?.ui && a.manifest.views?.some((v) => v.slots?.includes("topbar-island"))) ?? null;
+}
+
+const hasSlotView = (a: TakeoverApp, id: string) => !!a.manifest.entry?.ui && !!a.manifest.views?.some((v) => v.id === id && v.slots?.includes("topbar-island"));
+/** The Island app, when it is installed, enabled and has its `bar` view. */
+export function islandApp<T extends TakeoverApp>(apps: readonly T[]): T | null {
+  return apps.find((a) => a.id === ISLAND_ID && a.enabled && hasSlotView(a, "bar")) ?? null;
+}
+/** The Voice app, when it is installed, enabled and has its `session` view (the part that holds the microphone and the session). */
+export function voiceSessionApp<T extends TakeoverApp>(apps: readonly T[]): T | null {
+  return apps.find((a) => a.id === VOICE_ID && a.enabled && hasSlotView(a, "session")) ?? null;
+}
+/** Who shows the island in the band: the Island app, else the retired Voice Island app (unless the new Voice is there, which it would only get in the way of). */
+export function takeoverApp<T extends TakeoverApp>(apps: readonly T[]): T | null {
+  return islandApp(apps) ?? (voiceSessionApp(apps) ? null : voiceIslandApp(apps));
+}
+/** The app that answers Voice commands (start, press, release, end, mute): Voice, else the retired Voice Island app, else nobody. */
+export function voiceCommandApp<T extends TakeoverApp>(apps: readonly T[]): T | null {
+  return voiceSessionApp(apps) ?? voiceIslandApp(apps);
 }

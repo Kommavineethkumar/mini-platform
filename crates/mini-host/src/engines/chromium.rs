@@ -9,6 +9,7 @@
 //!   (flow control: at most [`FRAME_WINDOW`] unacknowledged frames, `frameAck`), and the app sends
 //!   input back (`input`). Apps never see CDP.
 
+use super::autostate::PageAuto;
 use super::cdp::{Cdp, CdpEvent};
 use super::cookies;
 use super::Store;
@@ -22,6 +23,11 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::{oneshot, watch};
+
+mod agentops;
+mod automation;
+
+pub use automation::FilePicker;
 
 pub const MAX_PER_APP: usize = 24;
 pub const MAX_TOTAL: usize = 64;
@@ -96,6 +102,8 @@ struct Tab {
     /// True while a stream is being restarted: frames still in flight from the old stream are
     /// acked and dropped, so they neither reach the app nor use up the new stream's ack window.
     restarting: bool,
+    /// Automation state (CONTRACT § 3.1.1): logs, prompts, isolated worlds, out-of-process frames.
+    auto: Arc<PageAuto>,
 }
 
 #[derive(Default)]
@@ -107,6 +115,14 @@ pub struct Chromium {
     popups: Mutex<HashMap<String, String>>,
     idle: Mutex<Option<Duration>>,
     state: OnceLock<Weak<HostState>>,
+    /// Third-party cookie policy per store (`true` = block), set by `setStorePolicy`; without an entry the
+    /// setting `browser.thirdPartyCookies` decides (default block).
+    policy: Mutex<HashMap<Store, bool>>,
+    /// Permission decisions kept with `remember: true`, for the life of the browser process:
+    /// (pack, store, origin, permission) → allow.
+    remembered: Mutex<HashMap<(String, Store, String, String), bool>>,
+    /// The host's open-file dialog, if the host has one (`answerFileChooser` with `pick`).
+    picker: OnceLock<Arc<dyn FilePicker>>,
 }
 
 fn upstream(msg: impl Into<String>) -> MiniError {
@@ -532,6 +548,7 @@ impl Chromium {
         let r = b.cdp.send("Target.attachToTarget", json!({ "targetId": target, "flatten": true }), None).await?;
         let session = r["sessionId"].as_str().ok_or_else(|| upstream("The engine did not attach to the page."))?.to_string();
         let id = format!("{ID_PREFIX}{}", new_id("wv"));
+        let nonce: String = new_id("n").chars().filter(|c| c.is_ascii_alphanumeric()).rev().take(14).collect();
         self.tabs.lock().unwrap().insert(
             id.clone(),
             Tab {
@@ -556,6 +573,7 @@ impl Chromium {
                 main_frame: None,
                 streaming: None,
                 restarting: false,
+                auto: Arc::new(PageAuto::new(&nonce)),
             },
         );
         let setup = async {
@@ -563,6 +581,7 @@ impl Chromium {
             b.cdp.send("Page.enable", json!({}), s).await?;
             let _ = b.cdp.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }), s).await;
             b.cdp.send("Emulation.setDeviceMetricsOverride", metrics(size, scale), s).await?;
+            self.auto_setup(&b, &id, &session).await;
             if let Ok(tree) = b.cdp.send("Page.getFrameTree", json!({}), s).await {
                 if let Some(f) = tree["frameTree"]["frame"]["id"].as_str() {
                     if let Some(t) = self.tabs.lock().unwrap().get_mut(&id) {
@@ -595,7 +614,14 @@ impl Chromium {
             t.url = url.to_string();
         }
         self.page_event(app, id, "loading", json!({ "url": url }));
-        let r = b.cdp.send("Page.navigate", json!({ "url": url }), Some(&t.session)).await?;
+        // A login prompt or a dialog can hold `Page.navigate` open until someone answers: return then, the page is loading.
+        let notified = t.auto.signal.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        let r = tokio::select! {
+            r = b.cdp.send("Page.navigate", json!({ "url": url }), Some(&t.session)) => r?,
+            _ = &mut notified => return Ok(()),
+        };
         if let Some(e) = r["errorText"].as_str().filter(|e| !e.is_empty()) {
             if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
                 t.loading = false;
@@ -743,12 +769,6 @@ impl Chromium {
         Ok(self.tab_of(id, app)?.url)
     }
 
-    pub async fn capture(&self, id: &str, app: &str) -> MiniResult<Value> {
-        let (t, b) = self.owned(id, app)?;
-        let r = b.cdp.send("Page.captureScreenshot", json!({ "format": "png" }), Some(&t.session)).await?;
-        Ok(json!({ "png": r["data"] }))
-    }
-
     /// The app has drawn frame `seq`: let the engine send more.
     pub fn frame_ack(&self, id: &str, app: &str, seq: u64) -> MiniResult<()> {
         let (t, b) = self.owned(id, app)?;
@@ -783,8 +803,9 @@ impl Chromium {
         let acts = cmds.iter().any(|(m, p)| *m != "Input.dispatchMouseEvent" || p["type"] == "mouseReleased");
         for (i, (method, params)) in cmds.into_iter().enumerate() {
             if i + 1 == n {
-                // Wait for the last one, so a following `eval` sees its effect.
-                b.cdp.send(method, params, Some(&t.session)).await?;
+                // Wait for the last one, so a following `eval` sees its effect (but not past a dialog the click
+                // opened: the page does not answer until the dialog is closed).
+                self.send_guarded(&t, &b, method, params).await?;
             } else {
                 b.cdp.post(method, params, Some(&t.session));
             }
@@ -797,7 +818,7 @@ impl Chromium {
         Ok(n)
     }
 
-    fn later_title(self: &Arc<Self>, id: &str) {
+    pub(super) fn later_title(self: &Arc<Self>, id: &str) {
         let me = self.clone();
         let id = id.to_string();
         tokio::spawn(async move {
@@ -826,6 +847,9 @@ impl Chromium {
     }
 
     fn on_event(self: &Arc<Self>, pack: &str, store: Store, ev: CdpEvent) {
+        if self.auto_event(pack, store, &ev) {
+            return;
+        }
         let p = &ev.params;
         match ev.method.as_str() {
             "Page.screencastFrame" => {
@@ -916,12 +940,6 @@ impl Chromium {
                         me.page_event(&t.app_id, &id, "loaded", json!({ "url": t2.url, "title": t2.title }));
                     }
                 });
-            }
-            "Page.javascriptDialogOpening" => {
-                // No native dialogs on a streamed page: accept, so the page does not hang.
-                if let Some(b) = self.browsers.lock().unwrap().get(&(pack.to_string(), store)) {
-                    b.cdp.post("Page.handleJavaScriptDialog", json!({ "accept": true }), ev.session_id.as_deref());
-                }
             }
             "Inspector.targetCrashed" => {
                 let Some((id, t)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };

@@ -114,6 +114,8 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `widgets?` | `WidgetDef[]` | Widgets for the Dashboard (CONTRACT § 3.7). |
 | `intents?` | `IntentDef[]` | Intents this app handles (CONTRACT § 3.8). |
 | `skills?` | `string` | Folder inside the package with the app's skills, `<name>/SKILL.md` each (CONTRACT § 3.9), for example "skills/". |
+| `provides?` | `LinkProvide[]` | Interfaces this app offers to other apps (docs/INTEGRATION.md). |
+| `consumes?` | `LinkConsume[]` | Interfaces this app can use when another app offers them; optional unless it says `optional: false`. |
 <!-- sdk:end -->
 
 | Field | Required | Rules |
@@ -147,7 +149,8 @@ Package limits: 50 MB, relative paths only, no `..`, no symlinks.
 - `slots` must come from `full-page`, `pane`, `dock`, `sidebar-panel`, `topbar-island`, `window`. An unknown slot is an install error.
 - The first view (`views[0]`) is the app's **main view**: the shell opens it when someone clicks the app, and it answers UI actions that name no view.
 - `keepAlive: true` (**New**) opts a view out of being discarded while hidden. The shell keeps up to `core.frames.keepAlive` (default 6) hidden frames and discards the least recently used one, after sending it `lifecycle {state: "discarding"}` and waiting 300 ms. Use it for views that cannot rebuild their state: a terminal session, a running recording. Most views should not.
-- A view in `topbar-island` is a small card in the top band. Only `dev.mini.voice-island` may take over the whole band.
+- A view in `topbar-island` is a small card in the top band. Only `dev.mini.island` (and, until it is migrated away, `dev.mini.voice-island`) may take over the whole band.
+- `provides` and `consumes` (**New**, both optional) declare an interface between apps, each entry `{id, version, features?}` or `{id, range, optional?, features?}`; see `docs/INTEGRATION.md` (how Mini apps work together). A host that does not know them ignores them.
 
 ## actions
 

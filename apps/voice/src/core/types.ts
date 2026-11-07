@@ -1,20 +1,31 @@
-// Shared shapes for Voice. Pure data: nothing here touches the browser, so the core logic is testable in plain vitest.
+// Shared shapes for Voice Island. Pure data: nothing here touches the browser, so the logic is testable in plain vitest.
 
-export type VoiceState = "idle" | "listening" | "transcribing" | "sending" | "speaking" | "error";
+/** What the session is doing. `off`: no session, the island is at rest. `ready`: open and waiting (not recording). */
+export type Phase = "off" | "starting" | "ready" | "listening" | "thinking" | "answering" | "error";
 
-/** Why we are in the `error` state. `setup` is not a failure: no speech engine exists yet (see providers.ts). */
+/** What the person sees: the phase, or `muted` while the microphone is switched off in an open session. */
+export type Face = Exclude<Phase, "off"> | "muted" | "off";
+
 export type ErrorKind = "setup" | "mic_denied" | "mic_missing" | "no_speech" | "too_short" | "transcribe" | "send" | "other";
-
 export interface VoiceError { kind: ErrorKind; message: string }
 
 /** `server`: record, then `model/transcribe`. `browser`: the Web Speech API. */
 export type Engine = "server" | "browser";
 
-export type PttKey = "Alt+Space" | "Ctrl+Space" | "Space" | "F9";
-export const PTT_KEYS: PttKey[] = ["Alt+Space", "Ctrl+Space", "Space", "F9"];
+/** An accelerator string such as `Mod+Shift+Space` or `Ctrl+Alt+Shift+Super+KeyM` (`@mini/sdk/shortcut`). */
+export type Shortcut = string;
+
+/** When a session starts: listen at once, or open the island and wait for a tap. */
+export type Wake = "listen" | "tap";
+/** What happens once Mini has answered: close the island, or listen for a follow-up. */
+export type AfterReply = "close" | "listen";
 
 export interface VoiceSettings {
-  pttKey: PttKey;
+  shortcut: Shortcut;
+  wake: Wake;
+  afterReply: AfterReply;
+  /** Send what was said after 2 s of silence. */
+  autoSend: boolean;
   /** Device id from enumerateDevices; "" is the system default. */
   inputDevice: string;
   /** "" automatic, "browser" Web Speech, else a provider id from `model/models`. */
@@ -30,28 +41,23 @@ export interface VoiceSettings {
 /** `unknown`: sent, but the Agent's runs cannot be listed so nothing can be confirmed. `unconfirmed`: runs can be listed and none started. */
 export type AgentStatus = "starting" | "running" | "waiting" | "done" | "stopped" | "error" | "unknown" | "unconfirmed";
 
-export interface HistoryItem {
-  id: number;
-  text: string;
-  at: number;
-  /** What happened to it. */
-  agent: AgentStatus;
-}
-
-export interface Snapshot {
-  state: VoiceState;
-  /** How the current recording was started: `hold` (key or pointer down) or `toggle` (tap). */
+export interface Session {
+  phase: Phase;
+  muted: boolean;
+  /** Where the session came from (`button`, `shortcut`, `native`, `home`, `action`). */
+  source: string;
+  /** `hold`: key or pointer is down (letting go sends). `toggle`: keep listening until Done, silence or a second press. */
   mode: "hold" | "toggle" | null;
   engine: Engine | null;
-  /** Live words while listening (Web Speech), or the final words once we have them. */
-  transcript: string;
+  /** Live words while listening (Web Speech). */
   interim: string;
+  /** The final words once we have them: what was asked. */
+  heard: string;
+  /** What Mini says back. */
+  reply: string;
+  replyKind: "confirm" | "reply" | null;
+  agent: AgentStatus | null;
   error: VoiceError | null;
-  /** Text being spoken, with who asked for it. */
-  speaking: { text: string; kind: "confirm" | "reply" } | null;
-  /** True when listening started while Voice was still talking (barge-in). */
-  interrupted: boolean;
-  /** Most recent input levels, 0..1, oldest first, for the meter. */
-  levels: number[];
-  history: HistoryItem[];
+  /** Bumped on every `open`, so a late callback of a previous session can be told apart. */
+  n: number;
 }

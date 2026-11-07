@@ -1,6 +1,14 @@
-/* Voice Island host (frame/voice/VoiceIslandHost.tsx). The wrapper is the iframe's box; its clip-path does the fold. */
+/* Island host (frame/voice/IslandHost.tsx). The wrapper is the iframe's box; its clip-path does the fold. At rest it is the docked pill / card. */
 .vi-host { position: fixed; z-index: 26; display: none; -webkit-app-region: no-drag; contain: layout style; }
-.vi-host[data-box="band"], .vi-host[data-box="stage"] { display: block; }
+.vi-host[data-box="band"], .vi-host[data-box="stage"], .vi-host[data-box="dock"] { display: block; }
+.vi-host[data-box="dock"] { z-index: 31; }
+/* Laid out in the window but never seen or touched, so a frame can measure itself before it is docked. Not offscreen: a cross-origin frame outside the viewport stops rendering. */
+.vi-host[data-box="probe"] { display: block; opacity: 0; pointer-events: none; z-index: -1; }
+/* A click outside the opened card closes it. */
+.vi-scrim { position: fixed; inset: 0; z-index: 30; background: transparent; -webkit-app-region: no-drag; }
+/* Voice's session frame: one pixel, shown (it may use the microphone) but never seen. */
+.vi-session { position: fixed; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; z-index: -1; }
+.vi-session > iframe { width: 1px; height: 1px; border: 0; }
 .vi-host > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
 .vi-host > .frame-note { pointer-events: none; background: transparent; }
 /* The shell draws the microphone indicator itself: the app cannot hide or move it. Same slot in the bar and on the stage. */
@@ -17,3 +25,13 @@
 .vi-host[data-mode="stage"] .vi-mic { color: #ffb4b0; background: rgba(255, 112, 107, .2); }
 .vi-host[data-mode="stage"] .vi-mic:hover { background: rgba(255, 112, 107, .3); }
 .vi-host[data-mode="stage"] .vi-mic .rec { background: #ff706b; }
+
+/* The built-in island's extras: the other visible activities (icons) and an opened row's detail. */
+.island .isl-more { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; color: var(--muted); }
+.island .isl-dot { display: inline-flex; }
+.island .isl-n { font-size: 11px; font-variant-numeric: tabular-nums; }
+.island-slot { flex: none; }
+.island-card .isl-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.island-card .isl-act[data-stale] { opacity: .6; }
+.island-card .isl-body { flex-basis: 100%; font-size: 12px; padding: 0 0 2px 22px; }
+.island-card .isl-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: 12px; font-size: 12px; padding: 0 0 0 22px; }

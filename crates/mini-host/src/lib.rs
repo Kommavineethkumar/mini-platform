@@ -22,6 +22,9 @@ pub mod engines;
 pub mod env;
 pub mod error;
 pub mod intents;
+pub mod mcp_client;
+pub mod orgdata;
+pub mod policy;
 pub mod portal;
 pub mod schedule;
 pub mod service;
@@ -227,6 +230,8 @@ impl HostBuilder {
             shell_token,
             cli_token,
             ui_dir: self.ui_dir.clone(),
+            org_cache: Mutex::new(Default::default()),
+            mcp: mcp_client::McpHub::new(&self.profile_dir),
         });
         state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
         schedule_cap.bind(&state);
@@ -333,6 +338,7 @@ impl Host {
         self.engines.watch(state.clone(), stop_rx.clone());
         let services = self.services.clone();
         let engines = self.engines.clone();
+        let mcp_hub = state.mcp.clone();
         let server = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async move {
             while !*stop_rx.borrow() {
                 if stop_rx.changed().await.is_err() {
@@ -346,6 +352,7 @@ impl Host {
             let r = server.await;
             services.kill_all_now();
             engines.kill_all_now();
+            mcp_hub.kill_all_now();
             if write_runtime {
                 let _ = std::fs::remove_file(&rf);
             }

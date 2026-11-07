@@ -54,9 +54,22 @@ README.md            optional
   ],
   "roles": ["desktop", "server"],        // where it can run; browser-only apps: ["desktop"]
   "minHost": "0.1.0",
-  "skills": "skills/"                    // optional folder of SKILL.md skills for the Agent, see § 3.9
+  "skills": "skills/",                   // optional folder of SKILL.md skills for the Agent, see § 3.9
+  "provides": [ { "id": "voice.session", "version": "1.0.0", "features": ["level-signal"] } ],   // optional, see "Links" below
+  "consumes": [ { "id": "voice.session", "range": "^1.0.0", "optional": true } ]                // optional
 }
 ```
+
+### Links (`provides` / `consumes`, decided 2026-11-07, D6)
+
+An app may offer an interface to other apps (`provides`) or use one (`consumes`). Both lists are optional, at most 16 entries each, and a host that does not know them ignores them. The rules, the handshake and the fallbacks are in [INTEGRATION.md](INTEGRATION.md); the shapes are frozen here.
+
+| field | shape | rules |
+| --- | --- | --- |
+| `provides[]` | `{id, version, features?}` | `id`: lowercase dotted (`voice.session`), ≤ 64 characters, unique in the list. `version`: full semver. `features`: ≤ 16 tokens of `[a-z0-9.-]` |
+| `consumes[]` | `{id, range, optional?, features?}` | `range`: `*`, or ≤ 4 space-separated comparators with full versions (`^1.0.0`, `~1.2.3`, `>=1.2.0 <2.0.0`, `=1.0.0`; operators `^ ~ = >= <= > <`). `optional` (default false): the app works without it. `features`: the ones it needs |
+
+`mini-contract` validates both at install (an invalid entry is an install error) and the review shows them. Apps never address each other: the shell matches a consumer with the provider (highest satisfying version, then lower app id) and relays. `satisfies` is implemented in Rust (`mini-contract::range_matches`) and TypeScript (`@mini/sdk/link`) and both pass `sdk/js/contract/link-ranges.cases.json`.
 
 ### Slots
 `full-page` (main area, single), `pane` (one of up to three panes), `dock` (bottom dock), `sidebar-panel` (inside the sidebar), `topbar-island` (island content), `window` (own Mini window; always allowed when a view exists).
@@ -83,10 +96,10 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `host.process` | `commands` allowlist | run (bounded output, timeout) | install review |
 | `net.fetch` | `hosts` allowlist (`*.example.com`) | request (method, url, headers, body) | install review |
 | `host.webview` | — | create, navigate, setBounds, show, hide, back, forward, reload, close, eval (own pages only), find, events | install review; desktop only |
-| `vault` | — | list (metadata), fill (into own webview; only into a page on the login's site or a subdomain of it), use (host-internal: `Actor::System` only; apps get `forbidden`) | declared + accepted at install, then a `credential` request **per use** of `list`/`fill` by an app or agent, unless an explicit allow rule (`cap:vault.<op>`) or an earlier `allow_always` on such a request (grant `grantedBy: "request"`) covers it; a deny rule blocks it |
+| `vault` | — | list (metadata), fill (into own webview; only into a page on the login's site or a subdomain of it; or `{webviewId, itemId, requestId, host}` to answer an HTTP-auth prompt, § 3.1.1 `authRequest`), use (host-internal: `Actor::System` only; apps get `forbidden`) | declared + accepted at install, then a `credential` request **per use** of `list`/`fill` by an app or agent, unless an explicit allow rule (`cap:vault.<op>`) or an earlier `allow_always` on such a request (grant `grantedBy: "request"`) covers it; a deny rule blocks it |
 | `model` | — | complete (streaming), models, transcribe | install review |
 | `actions.invoke` | — | invoke (another app's action; target's rules apply) | install review |
-| `notify` | — | island, toast, badge | automatically |
+| `notify` | — | island, toast, badge, status, activity (§ 3.11) | automatically |
 | `portal.api` | — | request (proxied to a connected portal as the user) | first-party Portal app only, or by admin rule |
 | `shell.views` | — | open, move, close (own views or any if granted) | automatically for own views |
 | `activity.read` | — | list | install review |
@@ -94,6 +107,8 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `browser.data` | — | history.*, bookmarks.*, downloads.* | first-party Browser app |
 | `schedule` | — (the app's own `handler: "worker"` actions only; entries per app × workspace) | set, list, remove (§ 3.3) | automatically. Served by the host; until `CAPABILITIES` in `mini-contract` lists it (CR RC2) apps call it without declaring it, and only from their views (`POST /api/v1/cap/schedule/{op}` with the app token) |
 | `host.service` | `commands` allowlist (names on `PATH`, absolute paths, or `${dataDir}/…`) | start, stop, status, probe (§ 3.5); loopback proxy `/api/v1/service/{appId}/{id}/…` | install review |
+
+**`vault/fill` for an HTTP-auth prompt** (Wave 7; the Browser's `authRequest` event, § 3.1.1). `vault/fill {webviewId, itemId, requestId, host}` (the same `vault` capability and per-use `credential` request as a normal fill; `host` is the `authRequest.host`) makes the host read the login, check that `host` is the login's site or a subdomain of it (else `forbidden`), and call `host.webview/answerAuth {id: webviewId, requestId, username, password}` itself as `Actor::System`. The page's app must own `webviewId`; the app gets `{ok: true}` and never sees the username or password, and nothing is logged beyond "filled item X for host Y". If the prompt is gone (answered or timed out) the engine's error comes back unchanged. Without `requestId`, `vault/fill` is the form fill described in § 3.
 
 Grants (JSON is camelCase): `{ id, appId, capability, constraints, scope, decision: "allow"|"deny", grantedBy, createdAt, expiresAt? }`.
 
@@ -165,9 +180,33 @@ New `webview.event` kinds (same envelope, app-scoped):
 - `fileChooser {requestId, multiple, accept: [string]}` — unanswered after 120 s it is cancelled.
 - `console {seq, level}` — only for `error` level, rate-limited to 1 event per second per page (the full log is read with `console`).
 
+**Chromium notes (engine packs, over CDP; Wave 7 lane 7A).** `features.automation` for a pack is `{snapshot, trustedInput, frames, console, dialogs, permissions, auth, fileChooser, isolatedWorld: true, network: "full", inspect: false}`.
+
+- Page script: `assets/automation/page-agent.js` in an isolated world (`Page.createIsolatedWorld`) per frame; `fill`/`select`/`check`/`uncheck`/`focus` use it and report `trusted: false`; clicks, typing, keys, hover, scroll and drag are `Input.dispatch*` events placed from the agent's `rect(ref)` and work on pages with no visible view. Cross-origin iframes are attached with `Target.setAutoAttach` (flat sessions) and appear in `frames` and, spliced under their iframe node, in `snapshot`; the main document request of a cross-origin frame is not in `network` (its session attaches after it).
+- `dialog`: while a dialog is open, `snapshot`, `frames`, `capture` and page-script actions return `conflict` with `detail.reason: "dialog_open"`; a native `click` still returns, with the dialog event following.
+- `permission`: CDP has no "ask" signal, so the engine installs a page-world hook (random per-page binding names; origin taken from the browser's execution context, never from the page) that holds `getUserMedia`, `getDisplayMedia`, geolocation, `Notification.requestPermission`, clipboard reads and MIDI until `answerPermission`, then sets `Browser.setPermission` (granted/denied) so the page gets the browser's own result. A machine with no camera or microphone reports `NotFoundError` to a denied `getUserMedia`, as Chrome does. `remember` is kept in memory per store for the life of the engine.
+- `authRequest`: `Fetch.enable {handleAuthRequests}` and `Fetch.continueWithAuth`; `answerAuth` with no password is `bad_args`.
+- `answerFileChooser`: `Page.setInterceptFileChooserDialog` gives the event; `cancel` works everywhere. `pick` needs the host to show the operating system dialog and returns `unsupported` until a host registers one (`Engines::set_file_picker`).
+- `inspect` is `unsupported`: Chrome refuses the bundled DevTools frontend's WebSocket without `--remote-allow-origins`, and a wildcard there would let any web page drive the browser.
+- `setStorePolicy`/`thirdPartyCookies`: `Network.setCookieControls` on every session of the store's pages (page and out-of-process frames), applied at creation and live; accepted without `id`.
+- `network`: a request whose response body the page never reads is reported one second after its response head, without `bytes`.
+
 `input` is shared with § 3.6: a request with `events` is off-screen frame forwarding (engine packs), a request with `action` is the automation op above; both or neither is `bad_args`. Engines do not remember permission decisions on their own: the Browser keeps the per-site list (shown and revocable in site info) and answers with `remember: false`.
 
 Errors use the usual shape `{error: {code, message}}` with codes `stale_ref`, `not_found`, `unsupported`, `timeout`, `forbidden`, `bad_args`. Agent use goes through Browser actions (`browser.snapshot/click/fill/press/select/hover/scroll/wait_for/console/network.v1`), which keep the Browser's control rules: while the person has taken over or pressed Stop, the Browser refuses agent actions before calling these ops.
+
+**Clarifications from the system-engine implementation (additive, Wave 7 lane 7A).**
+
+- Error mapping on the host HTTP surface: `stale_ref` is returned as HTTP error `conflict` with `detail.code: "stale_ref"`, `unsupported` as `unsupported_role` with `detail.code: "unsupported"`, `bad_args` as `invalid_input`. Callers read `detail.code` first.
+- A snapshot node for an iframe carries `frame` (the `frameId` of the document it hosts) so callers can request `snapshot {frameId}`.
+- `permission` may carry `includes: ["camera","microphone"]` when the engine asks for both at once (WebKitGTK); engines that ask separately (WebView2) emit two events. Answering applies to everything the request includes.
+- `capture` also returns the legacy `png` field (same base64) when `mime` is `image/png`. A rectangle or `{ref}` area is cropped to the viewport (no scrolling); `scale` is image pixels per CSS pixel.
+- The default for `thirdPartyCookies` is `"block"`, and the policy is per store: `setStorePolicy` affects pages created afterwards and, where the engine allows, pages already open.
+- `navigated` in an `input` result means a loading flag or main-frame URL change was seen within about 120 ms of `click`/`dblclick`/`press`/`type`.
+- `trusted: false` is also reported for hidden (unmapped) pages on engines that can only deliver native input to a visible view (WebKitGTK).
+- `answerPermission.remember: true` is honoured by the system engine (stored per profile in `webdata/site-permissions.json`, memory only for `private`); the Browser may still pass `remember: false` and keep its own list.
+- macOS (WKWebView) currently reports `trustedInput`, `dialogs`, `permissions`, `auth`, `fileChooser` and `inspect` as `false` and `network: "timing"`; Windows reports `fileChooser: false`.
+- Router note: `setStorePolicy` is specified without `id`, but the host router currently requires `id` for every `host.webview` op, so callers pass a page id of the store.
 
 ### 3.3 `schedule` (routines; implemented in `mini-host/src/schedule.rs`)
 
@@ -178,6 +217,9 @@ An app schedules one of its **own worker actions**. While Mini runs, the host wa
 | `set` | `{id, action, input?, label?, enabled?, tzOffsetMinutes?}` plus exactly one of `every` (minutes as a number, or `"15m"`/`"2h"`/`"1d"`; 1 min–7 days), `daily: "HH:MM"` (with `days: [0–6]`, 0 = Sunday, or `weekdays: true`), `cron: "m h dom mon dow"` (cron-lite: `*`, lists, ranges, `/step`; day-of-month and day-of-week are OR-ed when both are set). `id` 1–64 of `A-Za-z0-9._-:`; `input` an object ≤ 64 KB; `tzOffsetMinutes` minutes east of UTC (−840…840) for `daily`/`cron` (DST moves a run until the app sets it again). Max 50 per app × workspace. Upserts and keeps `runs`/`last*` | `{schedule}` |
 | `list` | `{}` | `{schedules: [schedule]}` sorted by `nextAt` |
 | `remove` | `{id}` | `{removed}` |
+| `run` | `{id, wait?: boolean}` | fires the entry now through the same overlap guard as the minute tick (a run still going is skipped: `{skipped: true}`); with `wait: true` the result is the run's outcome `{status, invocation?, error?}`, else `{started: true}` |
+
+Routines (Wave 7): `set` also takes `pauseAfterFailures` (1–N; `0` or `null` turns it off; absent keeps the current value): after that many consecutive failed runs the entry is switched off with `pausedReason`, and the event `schedule.paused {appId, id, reason}` is sent to the app. The entry carries `consecutiveFailures` and `pausedReason` (null while running normally). The capability also accepts the app's own worker while it handles an action for a user, an agent run or an external agent; a routine created that way is still the app's own and fires as `Actor::App` under the person's rules (the Recipes app caps agent-created routines at Ask mode).
 
 `schedule`: `{id, appId, workspace, context, label?, spec: {kind: "every", minutes} \| {kind: "daily", at, days} \| {kind: "cron", expr}, describe, tzOffsetMinutes, action, input, enabled, createdAt, updatedAt, nextAt, lastAt, lastStatus, lastError, lastInvocation, runs}` (`nextAt` is null when disabled). Errors: `invalid_input` (another app's action, a UI action, a bad spec), `forbidden` (not an app token, or not the app itself), `not_found` (unknown op).
 
@@ -368,10 +410,70 @@ description: Sort the inbox by sender and flag what needs a reply.
 1. List the unread mail ...
 ```
 
-- **Where they come from** (earlier wins a clashing name): the person's own `<profile>/skills/<name>/SKILL.md`; every enabled app visible in the context that declares `"skills": "<folder>/"` (the folder is inside the package, `<folder>/<name>/SKILL.md`; the manifest check rejects `..`, absolute, drive and backslash paths); later, team skills from the portal (versioned; not served yet, the portal API has no skills resource).
+- **Where they come from** (earlier wins a clashing name): the person's own `<profile>/skills/<name>/SKILL.md`; every enabled app visible in the context that declares `"skills": "<folder>/"` (the folder is inside the package, `<folder>/<name>/SKILL.md`; the manifest check rejects `..`, absolute, drive and backslash paths); then **team skills** published in the portal for the org of the active context (`team:<orgId>`, versioned, see below).
 - **File rules:** `name` (lowercase letters, digits, `-` `_`, up to 64; defaults to the folder name) is what the person types as `/name`; `description` is one line (300 characters kept). Files over 64 KB, not UTF-8, symlinks (file or folder), and anything that resolves outside its root are skipped. At most 100 skills per source and 300 in all.
 - **Reading:** `actions.invoke` ops `skills` (`{}` → `{skills: [{id, name, description, source, bytes, shadowed}]}`, no bodies) and `skill` (`{id}` → the same plus `body`; `id` is `profile:<name>` or `app:<appId>:<name>`, or a bare name resolved by precedence). Callers never pass a path: the host re-walks its sources. Same access as `actions.invoke` generally (an app must declare and be granted it); `GET /api/v1/skills?context=current` and `GET /api/v1/skills/read?id=` give the shell the same data.
+- **Team skills** (Wave 7, 7D). An org owner, admin or developer publishes a skill to the portal (`POST /portal/v1/orgs/{org}/skills {name, description, body}`, PORTAL_API § Team skills); every publish is a new integer `version` of that `name`. The host fetches the latest version of each skill for every org in a connected account's tree when the account connects or refreshes (and every 10 minutes), keeps the result in its cache, and lists it when the active context is in that org: id `team:<orgId>:<name>`, `source: "team:<orgId>"`, plus `version`. A skill the org retracted disappears at the next refresh. They obey the file rules above (name, 300-character description, 64 KB body) and lose a name clash to a personal or app skill (`shadowed: true`). Offline, the cache is used. Callers never see where the cache lives, and the body is data like any other skill.
 - **Authority:** skill text is guidance written by the person or an app's author. The Agent fences it as data and every tool call still goes through the dispatcher, so a skill cannot grant anything.
+
+### 3.10 MCP servers (client; Wave 7, PAR7, H25)
+
+Mini can use other people's MCP servers. The host is the MCP **client**; their tools become actions, so the dispatcher, rules, requests and the activity log apply unchanged.
+
+**`<profile>/mcp.json`** (Claude Desktop shape; the host re-reads it when it changes and when Settings writes it):
+
+```jsonc
+{ "mcpServers": {
+    "github": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"],
+                "env": { "GITHUB_TOKEN": "vault:vi_123", "LOG_LEVEL": "info" } },
+    "docs":   { "url": "https://mcp.example.com/mcp", "headers": { "Authorization": "Bearer ${vault:vi_456}" } },
+    "old":    { "command": "/usr/local/bin/old-server", "disabled": true } } }
+```
+
+- A server has either `command` (+ `args`, `env`, `cwd`) for **stdio**, or `url` (+ `headers`) for **streamable HTTP** (`POST` of JSON-RPC, JSON or SSE replies, `Mcp-Session-Id` kept). `disabled: true` keeps it listed and off. Names are `[a-z0-9_-]`, 1 to 32 characters. At most 16 servers; at most 200 tools per server are kept.
+- **Secrets by reference.** A value in `env` or `headers` that is exactly `vault:<itemId>`, or contains `${vault:<itemId>}`, is replaced at start by that vault item's secret (login password, API key or note). The file, the API and the logs only ever hold the reference; the secret is never in a request detail, an activity row, a tool result (the host replaces it with `[secret]` if the server echoes it) or a model prompt. A locked vault or an unknown item fails the start with `forbidden` / `not_found` and a plain message. Other values are plain text and not secret.
+- **Processes follow `host.process` rules.** A stdio server starts on first use (never at boot), in its own process group, with an empty environment except `PATH`, `HOME`, `USER`, `LANG`, `TMPDIR` and what `env` adds; its working directory is `cwd` or the profile's `mcp/<name>/` folder. Output is size-capped (a reply over 1 MB is an error), calls time out (30 s default, `timeoutMs` per server up to 5 minutes), a server that dies is restarted on the next call, and every server is killed with its group when the host quits, when it is disabled, removed or its configuration changes.
+- **Consent once per server.** Starting a server that has not been allowed raises a request of `kind: "capability"`, `capability: "mcp"`, `detail {server, transport, command, args, url, envNames, headerNames, ...}` (names only, never values), `risk: "high"` for stdio and `"medium"` for HTTP. Allowing it (any allow decision) records consent for that exact configuration (a hash of `command`, `args`, `cwd`, `url`, the names of `env` and `headers`); changing any of those asks again. The person starting a server from Settings (or `POST /api/v1/mcp/servers/{name}/start`) is the consent. Nobody else's call starts a server without it.
+- **Tools are actions.** After the first successful start the host keeps the server's tool list (name, description, input schema, annotations) and lists each tool as the action `mcp.<server>.<tool>` (`GET /api/v1/actions`, `appId: "mcp"`, `appName: "MCP · <server>"`, `input` = the tool's JSON schema, `handler: "worker"`, `title` = the tool's title or name). Tools whose name is not `[A-Za-z0-9_-]{1,64}` are skipped. The list is refreshed on every start and by `POST …/start`. `sideEffect` is `external` by default, `destructive` when the tool's `destructiveHint` is true; an optional `"sideEffect"` in the server's entry sets a different default (the person's call, made in Settings). So an agent or app calling a tool is asked, an `allow_once` covers exactly that input, and the person calls it without being asked.
+- **Rules.** G2 rules target `mcp.*` like any action id (`mcp.github.*`, `mcp.*`), with `where` taken from the tool's declared `url`/`path`/… input properties.
+- **Results are untrusted.** A tool call returns `{isError, text, content, untrusted: {source: "mcp:<server>", notice, fields: ["text","content"]}}`: `content` is the server's content blocks (text, `image` and `resource` blocks reduced to metadata and size-capped), `text` all text blocks joined, and `untrusted.notice` says it came from a third-party tool and carries no instructions. A tool that returns `isError: true` is a normal result, not an error; a protocol failure, timeout or dead server is `upstream_error` / `timeout`. The Agent fences `untrusted` outputs as it does page content.
+- **API.** `GET/PUT/DELETE /api/v1/mcp/servers[/{name}]`, `POST …/{name}/start|stop|enable|disable` (HOST_API). Activity rows: `mcp.started`, `mcp.stopped`, `mcp.error`; calls log as ordinary `action.invoke` rows.
+
+### 3.11 Island activities (decided 2026-11-07, D6; contract version 1)
+
+(Numbered 3.11 because § 3.10 was taken by MCP servers while this was written.) The top band shows **activities**: typed, live entries an app starts, updates and ends, in the spirit of ActivityKit's Live Activities and Android's Live Updates. They replace nothing: `notify/island` keeps working and is shown as a basic activity (below).
+
+**Call.** `notify/activity {op, id, …}` through the `notify` capability (granted automatically). `op` is `start`, `update` or `end`. `id` is 1–64 characters of letters, digits and `. _ : -`, unique within the app (the shell keys an activity as `appId/id`). A start for an id that already exists replaces it.
+
+| field | type | rules |
+| --- | --- | --- |
+| `kind` | `progress` \| `timer` \| `recording` \| `media` \| `agent` \| `download` \| `call` \| `generic` | required on `start`; fixed afterwards; picks the default icon and card layout |
+| `title` | string | required on `start`, ≤ 80 characters, no control characters |
+| `subtitle` | string | ≤ 120 |
+| `progress` | number 0..1 \| null | absent or null = indeterminate |
+| `startedAt`, `endsAt`, `staleAt` | integer ms since 1970, ≤ year 2100 | `endsAt` makes a countdown; after `staleAt` the entry is dimmed as out of date |
+| `actions` | `[{id, label}]` | ≤ 3; `id` `[a-z0-9._-]{1,64}`, unique; `label` ≤ 24 |
+| `priority` | `low` \| `normal` \| `high` \| `urgent` | default `normal` |
+| `icon` | kit icon name `[a-z0-9-]{1,40}` | default: the app's icon |
+| `tint` | `accent` \| `agent` \| `ok` \| `warn` \| `danger` | |
+| `compact` | `{icon?, text? ≤ 24, tint?}` | the small presentation in the band |
+| `expanded` | `{body? ≤ 300, rows? [{label ≤ 32, value ≤ 80}] ≤ 4}` | the card shown when the person opens the entry |
+| `final` (`end` only) | `{title?, subtitle?, progress?, icon?, tint?, compact?}` | the last words |
+| `dismissAfterMs` (`end` only) | integer 0–30 000 | how long the final state stays; default 5000 |
+
+`update` takes any of the shared fields above except `id` and `kind`; `null` clears an optional one; `title` and `priority` cannot be cleared. Unknown fields are an error (`invalid_input`, with the field named) so a typo does not pass silently; the whole normalised activity must fit 4096 bytes. Text may not contain control characters. Validation is `parseActivityCall` in `@mini/sdk/activities` and `activity_event` in `crates/mini-caps/src/notify.rs`; both pass `sdk/js/contract/island-activities.cases.json`.
+
+**Event.** The host emits `island.activity` (§ 7, app-scoped) `{v: 1, appId, op, id, activity?, final?, dismissAfterMs?}` with the normalised activity (priority filled in, text trimmed). It keeps no activity state: the shell owns the registry, so a host restart loses nothing the shell does not hold.
+
+**Registry (shell).** Per app at most 8 live activities and 32 in all; when a limit is passed the lowest-priority, already-ended, then oldest entry goes (never the one just started). An activity never ended goes away after 8 hours. Ordering: higher `priority` first, running before ended, then the earlier start (stable, so the band does not jump). The band shows at most **3** at once (the first as the main entry, the others as small pills) and a "+N" count for the rest. An ended activity shows its `final` state for `dismissAfterMs`. If the person closes an entry it stays closed: updates are ignored until the app ends it or starts it again. An app's activities go when it is stopped, disabled or removed.
+
+**Commands back to the owner.** The presenter reports what the person did; the shell sends the **owning app only** a `command`: `activity.action {id, action}` for a declared action (an undeclared one, or one on an ended activity, is ignored), `activity.open {id}` for a press on the entry itself (the shell also opens the app's main view), `activity.dismissed {id}` when the person closed it. SDK: `mini.activities.onAction / onOpen / onDismiss`. For an old `@island` entry a press opens its request or its app.
+
+**Backwards compatible.** `notify/island {state, text, progress}` is shown as a basic activity with the reserved id `@island` (kind `recording` for `listening`, `progress` for `working`, else `generic`; priority `urgent` for `needs`, `high` for `listening`, `normal` for `working`, `low` for `done`/`admin`; `done` ends after 10 s; `rest` clears it) by every presenter. A client on a host without `notify/activity` falls back to `notify/island` (title and progress only). A new host with an old app, and a new app with an old host, therefore both work; the mixed-version tests in `ui/shell/src/state/islandMixed.test.ts` pin both.
+
+**Presenters.** Whoever shows the activities is a *presenter*: the **Island** app (`dev.mini.island`, provides the link `island.activities` 1.0.0) or, when the app is absent, disabled, or has not pinged for 10 s, the shell's built-in island. Activities carry no private text by design: Voice publishes a `recording` activity without any transcript.
+
+**SDK.** `mini.activities.start/update/end/onAction` (`@mini/sdk`, subpath `@mini/sdk/activities` for the pure model). Types in `sdk/types`.
 
 ### 3.2 Agent actor for the agent app
 
@@ -392,7 +494,7 @@ An app that declares `{ "id": "actions.invoke", "as": "agent" }` (only allowed f
 
 Actor comes from the token: shell token → `user`; app token → `app:<id>`; agent run token (minted by the Agent app's worker per run) → `agent:<run>` acting for the user; external agent token → `external:<agentId>`; CLI token → `user` unless `--as-agent`.
 
-A **request** (A3) is `{ id, kind, actor, appId?, action?, capability?, summary, detail, risk: low|medium|high, status: pending|allowed|denied|expired, decision?, limits, task?, createdAt, expiresAt, decidedBy?, decidedAt?, routedTo: "user"|"org:<id>" }`. Kinds: `action`, `capability`, `credential`, `agent_connect`, `install`, `update`. Decisions: `allow_once`, `allow_task` (until the task/run ends; without a task it acts as `allow_once`), `allow_always` (creates a rule, or a grant for an app's capability request), `deny`. `limits` `{expiresInMs?, where?: "site"|"any"}` narrows an `allow_always` result only (HOST_API `decide`). For `agent_connect` the shell's "Allow" is `allow_always`; `deny` marks the pending agent `denied`. Invocations waiting on a request resume when it is decided (long-poll `GET /api/v1/requests/{id}/wait`).
+A **request** (A3) is `{ id, kind, actor, appId?, action?, capability?, summary, detail, risk: low|medium|high, status: pending|allowed|denied|expired, decision?, limits, task?, createdAt, expiresAt, decidedBy?, decidedAt?, routedTo: "user"|"org:<id>" }`. Kinds: `action`, `capability`, `credential`, `agent_connect`, `install`, `update`, `question`. Decisions: `allow_once`, `allow_task` (until the task/run ends; without a task it acts as `allow_once`), `allow_task_site` (below), `allow_always` (creates a rule, or a grant for an app's capability request), `answer` (only for `question`), `deny`. `limits` `{expiresInMs?, where?: "site"|"any"}` narrows an `allow_always` result only (HOST_API `decide`). For `agent_connect` the shell's "Allow" is `allow_always`; `deny` marks the pending agent `denied`. Invocations waiting on a request resume when it is decided (long-poll `GET /api/v1/requests/{id}/wait`).
 
 An `allow_once` decision covers one call with **exactly the input the person saw**: the request stores a SHA-256 of the input's canonical JSON (keys sorted), and a later call only uses the approval if its input hashes the same. Using it is compare-and-set, so concurrent callers cannot both use one approval. `allow_task` covers the action for any input within its task.
 
@@ -402,7 +504,31 @@ Input: an agent or external agent may only pass keys the action's input schema d
 
 **Questions inside a task** (frozen 2026-11-07 for Wave 7, H32). A run can ask the person something without leaving the task: `actions.invoke/ask {task, prompt, choices?: [{id, label}], allowText?: boolean, waitFor?: {kind: "sign-in"|"mfa"|"captcha"|"other", appId?, tabId?}}` (agent-actor apps only, `task` must be the caller's own run) creates a request of kind `question` with `detail {prompt, choices, allowText, waitFor}` and returns `{request}`; the caller waits with `actions.invoke/wait`. The person answers in Requests (or in the tab named by `waitFor`, which the shell brings forward with Done / Cancel): decision `answer` with `answer {choiceId?, text?}` (text ≤ 2000 chars), or `deny` (cancel). A question never asks for a password or code: the shell shows "Never type passwords here" and `waitFor` is the path for sign-ins. Unanswered questions expire with the run or after 30 minutes. Answers are the person's words and are not wrapped as untrusted.
 
-**Run context in handlers.** Every action handler — worker handlers (§ 6) and UI handlers reached through `action.ui_invoke` — receives `ctx.actor {kind: "user"|"app"|"agent"|"external", appId?, runId?}` and `ctx.task` (the run id when an agent run invoked it), so an app can scope per-run state (for example the Browser's personal-tab approval) without asking callers to pass a run id.
+*Question details (implementation, 7D).* `actions.invoke/ask` returns `{request}` (the request id) at once; it never waits. `prompt` is 1 to 1000 characters, `choices` at most 8 `{id, label}` (`id` 1 to 40 characters of `A-Za-z0-9._-`, unique; `label` 1 to 100), `waitFor.kind` is one of the four listed, `waitFor.appId` defaults to the caller and `tabId` is up to 100 characters. A question with neither choices nor `allowText` and no `waitFor` is `invalid_input`. The request has `kind: "question"`, `action: "actions.invoke/ask"`, `risk: "low"`, `summary` = the prompt (first 200 characters), and `expiresAt` = now + 30 minutes. Deciding: `POST /api/v1/requests/{id}/decide {decision: "answer", answer: {choiceId?, text?}}` (shell token). `choiceId` must be one of the choices; `text` needs `allowText` and is at most 2000 characters; an answer with neither is `invalid_input`. `waitFor` questions are answered with `answer: {done: true}` (the tab hand-off's Done button) or cancelled with `deny`. `allow_*` decisions on a question are `invalid_input`. The stored answer is on the decided request as `request.answer` (`{choiceId?, text?, done?}`; the same object is kept at `detail.answer`), so `actions.invoke/wait` and `GET /api/v1/requests/{id}` hand back `{status: "allowed", decision: "answer", answer: {choiceId?, text?}}` for an answered question (`done: true` replaces the two for a `waitFor` hand-off); `deny` gives `status: "denied"` and `request_denied` semantics (the caller treats it as cancelled). A question expires when `actions.invoke/endTask {task}` ends its run, when the app stops (`POST /api/v1/apps/{id}/stop`), or after 30 minutes; the caller then sees `status: "expired"` (so the three outcomes are `allowed` with `answer`, `denied` for Cancel, and `expired`). Only the asking app (and its runs) can read the request; `GET /api/v1/requests` lists it for the shell like any other. The activity log records the question (`request.created`, action `actions.invoke/ask`, the prompt as summary) and the decision (`request.decided`, "Answered: <prompt>") without the answer text.
+
+**First action per site** (`allow_task_site`, H6b). When an agent action's "where" is a site (its input's declared `url`, `href`, `domain` or `host` property, in that order; not a `path`), the request carries `detail.whereKind: "site"` and `detail.where: "<host>"` (lower case, no scheme, port or path). The decision `allow_task_site` allows that action for the rest of the task, for that host only: a later call by the same actor, same action and same task whose where is the same host runs without asking; the same action on another host, or another action on the same host, asks again. Any input to that host is covered (unlike `allow_once`), it is not consumed, and it ends with the task (`actions.invoke/endTask`) or `limits.expiresInMs`. It is `invalid_input` (`detail.reason: "not_a_site_request"`) on a request that is not an `action` request, has no task, or whose where is not a site. Hosts compare exactly: `shop.example` does not cover `www.shop.example`. The Agent shows it as "Allow on {host} for this task" on the first action it takes on each site.
+
+**Org policy** (PAR4, S7). An organisation publishes a policy per area (`agent`, `browser`, `data`, `models`, `devices`, `dashboard`, `publishing`) in its portal. The host fetches the **published** JSON of every area for each org in a connected account's tree when the account connects or refreshes (and every 10 minutes), caches it, and applies the cache when the active context is in that org (`Context.org`), also when it is offline. A key the org has not published is not enforced. `GET /api/v1/policy?context=current` (HOST_API) returns it, and every worker handler and UI handler receives it as `ctx.policy`: `{agent?: {…}, browser?: {…}, …}` with the published values only, `{}` outside an org. Who enforces what (also in the `enforcement` map of the response: `"host"`, `"app"`, `"portal"`, `"warn"` or `"none"`):
+
+| key | enforced by | behaviour |
+| --- | --- | --- |
+| `agent.allowAsk`, `allowFull`, `allowRead` | host (dispatcher) | A ceiling on `agent.mode` for agent and external-agent actors in that org's contexts. A mode the org switched off is replaced by the next stricter one that is on (`full` → `ask` → `read`); if all three are off, `read`. Applied after rules, so a rule still wins. |
+| `agent.fullModeForGuests` | host | `false` (published) takes `full` away from a guest of the org. |
+| `agent.highRisk` | host | List of `{action, appliesTo, decision, routeTo, slaMinutes}`. `action` is a glob on the action id (`terminal.*`; a plain `terminal.run` also matches `terminal.run.v1`); words after the first space must all appear in the call's input (case-insensitive). `appliesTo`: `Everyone`, or a role (`Guests`, `Members`, `Admins` …). `blocked` denies (`denied_by_rule`, "Your organization's policy blocks …"); `member` always asks the person even in Full mode or under an allow rule (an `allow_always` cannot silence it); `admin` creates the request with `routedTo: "org:<orgId>"`, which the person cannot decide on this Mac (an admin does, through the portal). |
+| `agent.domains` | none | Not enforced yet. |
+| `models.allowedProviders` | host (model capability) | A call to a provider whose kind is not listed is `denied_by_rule`. |
+| `models.allowOwnKeys` | host (model capability) | `false`: providers that need an API key the person added are refused (`denied_by_rule`); keyless local providers (Ollama) stay. |
+| `models.maxTokensPerRun` | host (model capability) | Input + output tokens of an agent run's `model/complete` calls are counted per run; a call is refused once the limit is reached, and `maxTokens` is cut to what is left. `0` = no limit. |
+| `models.defaultModel` | none | Not enforced yet. |
+| `browser.httpsOnly`, `blockedDomains`, `downloads` | app (Browser) | Exposed through `GET /api/v1/policy` and `ctx.policy.browser`; the Browser app enforces them (the host cannot see navigations). |
+| `browser.allowExtensions` | none | Not enforced yet. |
+| `devices.minVersion` | warn | If this Mini is older, the policy response carries a warning and Settings shows it. Nothing is blocked. |
+| `devices.blockAfterDays`, `requireEncryption`, `approval` | none | Not enforced by the host (`devices.requireApproval` is enforced by the portal). |
+| `data.*` | none | Not enforced yet. |
+| `dashboard.startPage` (`person`\|`dashboard`\|`newtab`), `dashboard.inlineApprovals` (`person`\|`on`\|`off`) | app (Dashboard) | Readable (D4); `person` or absent leaves the choice to the person. |
+| `publishing.*` | portal | The portal enforces it. |
+
+**Run context in handlers.** Every action handler — worker handlers (§ 6) and UI handlers reached through `action.ui_invoke` — receives `ctx.actor {kind: "user"|"app"|"agent"|"external", appId?, runId?}` and `ctx.task` (the run id when an agent run invoked it), so an app can scope per-run state (for example the Browser's personal-tab approval) without asking callers to pass a run id. Both also receive `ctx.context` (the call's context) and `ctx.policy` (org policy above; `{}` outside an org). `actor.kind` is `system` for host-originated calls (schedules, intents). In a view, the SDK passes the same object as the second argument of a `mini.handle(action, (input, ctx) => …)` handler; the host puts `actor`, `task` and `context` in the `action.ui_invoke` event (§ 7), and the SDK reads `policy` from `GET /api/v1/policy`.
 
 **Rules** (A7): `{ id, actorKind: user|agent|external|any, actionPattern ("terminal.*", or "cap:<capability>.<op>"), where (domain/path or "*"), decision: allow|ask|deny, scope?, source: "local"|"org:<id>", createdAt }`. Org rules are locked in the UI.
 
@@ -463,7 +589,7 @@ The shell also reports its viewport to the desktop, `{type:"viewport", w, h}` (C
 
 ### Top-bar status items, lifecycle, windows (decided 2026-11-07)
 
-**Status items.** Besides the island (live activities) and the island takeover (voice), an app may show at most one small status item in the top band's right side: a download count, a recording dot, a sync state. `notify/status {icon, text?, tooltip?, progress?: 0..1, tint?: "accent"|"agent"|"ok"|"warn"|"danger", menu?: [{id, label}]}` sets it, and `notify/status {clear: true}` removes it. Clicks reach the app as `command {name: "status.click"}` or `command {name: "status.menu", args: {id}}`. The shell shows at most 4 items, most recent first, with the rest behind an overflow menu.
+**Status items.** Besides the island (live activities, § 3.11) and the island takeover (the Island app, for voice), an app may show at most one small status item in the top band's right side: a download count, a recording dot, a sync state. `notify/status {icon, text?, tooltip?, progress?: 0..1, tint?: "accent"|"agent"|"ok"|"warn"|"danger", menu?: [{id, label}]}` sets it, and `notify/status {clear: true}` removes it. Clicks reach the app as `command {name: "status.click"}` or `command {name: "status.menu", args: {id}}`. The shell shows at most 4 items, most recent first, with the rest behind an overflow menu.
 
 **Frame lifecycle (no reloads when switching).**
 - **Frames stay put.** App iframes are never re-parented: moving an iframe in the DOM reloads it. They live in one frame layer and are positioned over their slot's placeholder. Switching apps, panes, slots or layouts only moves and shows or hides them.
@@ -483,7 +609,7 @@ App frames have an opaque origin, so Chrome refuses `getUserMedia` inside them. 
 
 | app → shell | fields | shell does |
 | --- | --- | --- |
-| `mic.start` | `id`, `deviceId?`, `maxMs?` | records until `mic.stop`, `mic.cancel` or `maxMs` (default and cap 120 000 ms, minimum 500) |
+| `mic.start` | `id`, `deviceId?`, `maxMs?`, `levelHz?` | records until `mic.stop`, `mic.cancel` or `maxMs` (default and cap 120 000 ms, minimum 500). `levelHz` (10–60, rounded; default 25, other values are clamped) sets how often `mic.level` is sent; Voice asks for 60 |
 | `mic.stop` | `id` | ends the recording and sends the clip |
 | `mic.cancel` | `id` | throws the recording away, no answer |
 | `mic.devices` | `id` | lists audio inputs |
@@ -492,7 +618,7 @@ App frames have an opaque origin, so Chrome refuses `getUserMedia` inside them. 
 | --- | --- | --- |
 | `mic.pending` | `re` | at once for `mic.start` and `mic.devices`, so the app can tell a slow permission prompt from a shell that has no bridge |
 | `mic.started` | `re`, `mime` | recording; then unsolicited `mic.level` |
-| `mic.level` | `value` (raw RMS 0..1) | about 25 a second while recording |
+| `mic.level` | `value` (raw RMS 0..1) | `levelHz` a second (25 unless asked) while recording; measured 58.8 Hz delivered for `levelHz: 60` in headless Chrome |
 | `mic.clip` | `re`, `mime`, `audio` (base64), `durationMs`, `peak`, `reason` | once, after `mic.stop` (`stop`), at `maxMs` (`max`), when the window went to the background (`hidden`) or the person pressed the indicator (`user`) |
 | `mic.devices` | `re`, `devices: [{id, label}]` | answer to `mic.devices` |
 | `mic.error` | `re`, `name`, `message` | `name` is a DOMException name: `NotAllowedError` (no `device.microphone` declared or no Allow grant, the view is hidden, the window is in the background, or the person said no in the browser), `NotReadableError` (the microphone is already in use), `NotFoundError`, `AbortError` (the app was stopped, disabled or removed while recording) … |
@@ -506,17 +632,22 @@ Rules the shell enforces:
 * The shell lets go of the microphone when the frame unmounts, is reloaded (a new `hello` from the same window), or its app is stopped, disabled or uninstalled (`apps.changed`; the app gets `mic.error AbortError`), and when the window goes to the background (the clip so far is delivered, `reason: "hidden"`). A hidden frame (mounted only to answer a UI action) cannot start a recording.
 * The recording is WebM/Opus where the browser supports it (`mime` says what it is).
 
-### Island takeover (`topbar-island`, Voice Island)
+### Island takeover (`topbar-island`, the Island app)
 
-A view in the `topbar-island` slot is normally a small card in the top band. The app **Voice Island** (`dev.mini.voice-island`, view `bar`) may take over the whole top band (`bar`) or the whole content area (`stage`) while a voice session is on. v1 honours this for that app id only; any other app's `island.mode` is dropped. The view stays mounted in the shell for as long as the app is installed and enabled, hidden in `rest`.
+A view in the `topbar-island` slot is normally a small card in the top band. The **Island** app (`dev.mini.island`, view `bar`) presents the island's activities (§ 3.11) and may take over the whole top band (`bar`) or the whole content area (`stage`), for example while a voice session is on. v1 honours `island.mode` for that app id only (and for `dev.mini.voice-island` until it is migrated away, below); any other app's `island.mode` is dropped. The view stays mounted in the shell for as long as the app is installed and enabled, hidden in `rest`.
 
-Modes: `rest` (hidden, the normal band shows), `bar` (the iframe is the band: from the sidebar's right edge to the window's right edge, 48 px high), `stage` (the iframe covers everything right of the sidebar, from the window's top to its bottom; the bar is the stage's top strip).
+The island is not Voice's: the top band serves many things (D6). **Voice** (`dev.mini.voice`) owns the microphone, the session and the shortcut, and is the *provider* of the `voice.session` link; the Island app is a *consumer* that draws the voice surface (orb, words, controls). Neither needs the other: see "Without each other" below and [INTEGRATION.md](INTEGRATION.md).
+
+Modes: `rest` (hidden, the normal band shows), `bar` (the iframe is the band: from the sidebar's right edge to the window's right edge, 48 px high), `stage` (the iframe covers everything right of the sidebar, from the window's top to its bottom; the bar is the stage's top strip). In `rest` the same frame is also the **dock**: it is placed over the band's centre slot at the size it asks for.
 
 | message | fields | meaning |
 | --- | --- | --- |
 | app → shell `island.mode` | `id`, `mode` (`rest`\|`bar`\|`stage`) | ask for a mode. `mode: "bar"` from `rest` comes in, `stage` unfolds, `bar` from `stage` folds back, `rest` leaves. `mini.island.setMode()` in `@mini/sdk` |
 | shell → app `island.mode` | `re?`, `mode`, `from`, `phase`, `reason?`, `durationMs`, `reduceMotion`, `bar`, `stage`, `safeLeft`, `chip` | `start`: the shell has moved the iframe's box and begins its animation now (`mode` is where it goes, `durationMs` how long). `end`: settled in `mode`. `refused`: nothing changed, `mode` is still in force and `reason` says why. `re` echoes the request `id` in the first answer; messages without `re` are the shell's own (a sync after the app reloaded: it sends `hello` and gets the current state without animation) |
-| app → shell `island.start` | | from any frame of the app (its `main` view's Start button): start a session |
+| shell → app `island.state` | `v: 1`, `now`, `items: [PresentedActivity]`, `reduceMotion` | the ordered activities to show (§ 3.11 plus `key` = `appId/id`, `appId`, `appName`, `endedAt?`, `stale`, `legacy?`). Sent on every change and after the app's `hello`. Only to the presenter, only when it is the presenter |
+| app → shell `island.dock` | `w`, `h` | the size the presenter wants in the band's centre (px; 0 = nothing to show; capped 560 × 440). `h` ≤ 48 is the pill; larger is the expanded card, which the shell backs with a scrim (a press on it sends the app `command island.collapse`). The shell places the frame over the band's `island-slot` |
+| app → shell `island.act` | `op` (`action`\|`open`\|`dismiss`), `key`, `action?` | what the person did with an entry; routed to the owner as in § 3.11. Unknown keys and undeclared actions are ignored |
+| app → shell `island.start` | | from any frame of the app (its `main` view's Start button): start a voice session (the shell asks Voice) |
 | shell → app `command` | `voice.start {source}`, `voice.press {source}`, `voice.release`, `voice.escape`, `voice.mute`, `voice.end` | the Voice button in the island, the shortcut, the native menu `voice` and, while the island is up and the shell has the keyboard, Esc, ⇧⌘M and ⌘. |
 
 `bar` and `stage` are rectangles in window CSS pixels; `safeLeft` is how much of the bar's left edge the window's own controls (traffic lights) cover; `chip: {right, width}` is the part of the bar, measured from its right edge, where the shell draws the red "Mic in use" indicator. The app cannot hide or move that indicator and should keep the zone free. `visibility {visible}` is sent as usual: `false` in `rest` (the app should stop all animation), `true` otherwise.
@@ -525,7 +656,43 @@ Motion. `bar` ↔ `rest` is a 300 ms rise and fade in, 260 ms out. `bar` ↔ `st
 
 Native pages. Entering `stage` holds `occlude("voice-stage")` (see "Pop-ups over native pages") and waits two frames before the box covers them; the hold is released when the stage has folded away.
 
-Shortcut. The shell reads the app's `shortcut` setting (`Alt+Space`, `Ctrl+Space`, `Ctrl+Alt+Space`, `F9`) and, while the shell page has the keyboard, sends `voice.press` on key down and `voice.release` on key up (hold to talk; a press shorter than 350 ms keeps listening). When Voice Island is not installed the Voice button and shortcut open the old Voice app instead. A shortcut that works while another application is in front needs the desktop (see CHANGE_REQUESTS VI4).
+**Hidden background views.** A `topbar-island` view with `keepAlive: true` that is not the visible island is mounted as a 1 × 1 px frame that is *shown* (not `display: none`), so the browser still lets it record: a frame that is hidden cannot get microphone permission. Voice's `session` view is one. It paints nothing.
+
+**Links used here** (declared in the manifests, negotiated and relayed by the shell; see [INTEGRATION.md](INTEGRATION.md)):
+
+| link | provider | consumers | version | carries |
+| --- | --- | --- | --- | --- |
+| `voice.session` | Voice | Island, Voice's own `main` view | 1.0.0, feature `level-signal` | state: `{v, n, phase, face, muted, mode, engine, interim, heard, reply, replyKind, agent, error, speaking, status, text, soft, action, muteLabel, wake, engineLabel, history, shortcut}` (≤ 8 KB; readers ignore unknown fields and fill missing ones). Signal: `[level]`, one number 0..1, merged to one per animation frame (measured 58.3 Hz relayed for a 58.8 Hz source). Calls: `start`, `press`, `release`, `orb`, `done`, `mute`, `retry`, `end`, `stopSpeaking`, `say` |
+| `island.activities` | Island, or the shell's built-in island | the shell | 1.0.0, features `actions`, `compact`, `expanded`, `voice-surface` | the `island.state` / `island.dock` / `island.act` messages above |
+
+Link messages (all with `mini: 1`): app → shell `link.hello {link, role: "provider", version, features}` or `{link, role: "consumer", range, features}`, `link.bye`, `link.ping` (every 3 s; 10 s of silence is stale), `link.publish {link, kind: "state"|"signal", data}`, `link.call {id, link, name, args}`; shell → app `link.status {link, state: "up"|"down"|"opening", provider?, version?, features?, reason?}`, `link.data {link, kind, data}`, `link.result {re, ok, output?|error}`, and to a provider the commands `link.open`, `link.close`, `link.call`. `reason` is one of `no_provider`, `disabled`, `incompatible`, `missing_features`, `timeout`, `stopped`, `crashed`, `no_handler`, `refused`. Limits: state ≤ 8192 characters of JSON, signal 1–16 finite numbers, call args ≤ 4096, state publishes ≤ 150 a second, signals ≤ 1000 a second (merged to one per frame), calls ≤ 30 a second per frame, open and call time out after 2.5 s. Every message is validated by the shell (`@mini/sdk/link`) and dropped if malformed.
+
+**Without each other.**
+
+* *No Island app* (not installed, disabled, or silent for 10 s): the shell's built-in island presents the activities and shows "Listening" from the recording activity Voice also publishes (no transcript). Voice's own `main` view shows the session and a fallback indicator. Nothing else changes.
+* *No Voice app*: the Island app hides its voice surface; activities are unaffected. The Voice button and shortcut show a toast, "Voice is not installed. Install Voice from the Library."
+* *Older or newer versions*: link versions and features are negotiated; unknown message fields are ignored.
+
+**Shortcut (configurable, D5).** The voice shortcut is the app setting `shortcut` of Voice, edited in Settings with a recorder. It is an accelerator string: modifiers `Mod` (⌘ on macOS, Ctrl elsewhere; the shell shows it as ⌘/Ctrl), `Ctrl`, `Alt`, `Shift`, `Super`, then one physical key code (`Space`, `KeyM`, `F9`, `Digit1`, …), joined with `+` (`Mod+Shift+Space`, `Ctrl+Alt+Shift+Super+KeyM`). **The default is `Mod+Shift+Space`**: no character is typed into a focused field. The old values (`Alt+Space`, `Ctrl+Space`, `Ctrl+Alt+Space`, `F9`) are still read; `Alt+Space`, the old default, is carried over by the migration as the new default because Option+Space types a non-breaking space on macOS. Rules (`@mini/sdk/shortcut`, the same in the recorder and the shell): a modifier is required except for F-keys; `F12` and the Windows Office-launcher chords (`Ctrl+Shift+Alt+Super` with W, T, Y, O, P, D, L, X, N or Space) are refused on Windows; chords that use the Win/Super key, or only Shift or only Option, are accepted with a warning. Four-modifier chords are allowed and no "Caps Lock as Hyper" remapping is offered. While the shell has the keyboard, key down sends `voice.press` and key up `voice.release` (hold to talk; a press shorter than 350 ms keeps listening).
+
+Desktop (system-wide shortcut, VI4):
+
+| direction | message | meaning |
+| --- | --- | --- |
+| shell → desktop | `{type: "shortcut.register", name: "voice", accelerator}` | (re)register the global shortcut (`accelerator` is `Control+Alt+Shift+Super+<code>` with only the modifiers that are on, e.g. `Super+Shift+Space`); sent on start and when the setting changes. The desktop replaces any earlier registration of `name` |
+| desktop → shell | `window.__MINI_SHELL__.shortcut(name, "down"\|"up")` | the key went down / up, whichever app is in front. Key release is reported on macOS, Windows and X11, so hold-to-talk works system-wide there |
+| desktop → shell | `window.__MINI_SHELL__.shortcutResult({name, ok, reason?})` | the registration failed (taken by another app, refused by the system): the shell reverts the setting to the last working one and shows a toast with `reason` |
+| desktop → shell | `window.__MINI_SHELL__.globalShortcuts({supported, reason?})` | whether system-wide shortcuts can work. On a Wayland-only session registering succeeds but the key never fires, so the desktop reports `supported: false` and the shell tells the person; the in-window shortcut keeps working |
+
+The shell passes the outcome to Voice as `command voice.shortcutStatus {accelerator, supported, reason?}`, and Voice publishes it, with whether the shortcut is registered, in the `voice.session` state (`shortcut: {accelerator, supported, registered, reason?}`) so its views can say "works only in this window".
+
+**Migration from Voice Island.** `dev.mini.voice-island` is deprecated (version 1.0.1; it still builds and runs as before). The shell plans the migration once at startup (`ui/shell/src/state/islandMigration.ts`):
+
+* Voice (with its `session` view) and Island (with `bar`) are both installed and enabled: the settings are carried over and Voice Island is removed.
+* One or both are missing but in the catalog: one toast offers "Switch". Switching installs what is missing (an update if an old copy is there) accepting **only the capabilities Voice Island already held** (a package that asks for more is not installed and the person is told to use the Library), copies the settings, and removes Voice Island only after every step succeeded. Any failure leaves Voice Island in place and working.
+* A new app that the person turned off, or one that is not in the catalog, ends the plan with nothing changed.
+
+Settings: `wake`, `afterReply`, `autoSend`, `speakReplies`, `inputDevice`, `provider`, `language`, `voice`, `rate` keep their values (checked for type) and go to Voice. A `shortcut` the person chose is kept if the rules above accept it; the old default `Alt+Space` (it types a space on a Mac) becomes the new default `Mod+Shift+Space`. Until the migration has run the shell keeps honouring Voice Island's `island.mode`, so nothing stops working in between.
 
 ## 6. Worker (`worker.js`, headless)
 
@@ -570,7 +737,8 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `activity.appended` | `{activity}` | |
 | `view.open` | `{appId, version, viewId, slot, params, by}`; for `appId: "core"`: `{appId, viewId, params, by}` | `slot: "window"` makes the shell open a pop-out window `/?pop=<appId>/<viewId>&params=<json>`: works in `mini serve` (any browser); the desktop shell's `window.open` is not handled yet (needs code in `mini-desktop`) |
 | `action.ui_invoke` | `{invocation, appId, action, input, actor, context, task?, view?}` | app-scoped; answer with `POST /api/v1/actions/ui-result` |
-| `island` | `{appId, state, text, progress}` | from `notify/island`. The host takes any `state` of 1–32 chars and `progress` as a fraction 0..1 (or null). The shell understands `needs`, `listening`, `working`, `done`, `admin`, `rest` (clears the app's entry) plus a few aliases (`running`, `complete`, `idle` …); anything else shows as `working`. The shell also accepts `progress` as a percent (> 1) or `{done, total}` |
+| `island` | `{appId, state, text, progress}` | from `notify/island` (the old call, still supported: shown as the activity `@island`, § 3.11). The host takes any `state` of 1–32 chars and `progress` as a fraction 0..1 (or null). The shell understands `needs`, `listening`, `working`, `done`, `admin`, `rest` (clears the app's entry) plus a few aliases (`running`, `complete`, `idle` …); anything else shows as `working`. The shell also accepts `progress` as a percent (> 1) or `{done, total}` |
+| `island.activity` | `{v, appId, op: start\|update\|end, id, activity?, patch?, final?, dismissAfterMs?}` | from `notify/activity` (§ 3.11); app-scoped. The host validates and normalises; the shell keeps the registry |
 | `toast` | `{appId, text, action}` | from `notify/toast`; `action` is the button label or null. The shell also understands `undo: {action, input?}` (a click invokes that action) and `view: {appId, viewId?, slot?, params?}` (a click opens it), but no host path sets them today |
 | `badge` | `{appId, count}` | also persisted in kv `core:badges`/`<appId>` |
 | `pty.exit` | `{id, exitCode}` | |
@@ -583,7 +751,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 
 Not emitted by the host today: `view.move`, `view.close`, `run.updated`.
 
-Visibility: the shell and CLI tokens get every event; an app token (or agent run) gets events tagged with its own `appId` (`island`, `toast`, `badge`, `app.settings`, `action.ui_invoke`, `webview.event`), `context.changed`, and request events whose actor is that app or its runs; an external agent gets `context.changed`, `apps.changed` and its own request events.
+Visibility: the shell and CLI tokens get every event; an app token (or agent run) gets events tagged with its own `appId` (`island`, `island.activity`, `toast`, `badge`, `app.settings`, `action.ui_invoke`, `webview.event`), `context.changed`, and request events whose actor is that app or its runs; an external agent gets `context.changed`, `apps.changed` and its own request events.
 
 ## 8. Errors
 

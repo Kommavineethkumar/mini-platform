@@ -3,7 +3,7 @@ import { Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, layout, focused, titles, itemTitle, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, paletteOpen } from "../state/store";
 import { columns } from "../state/layout";
 import { IslandCard, IslandView } from "./Island";
-import { VoiceIslandHost } from "./voice/VoiceIslandHost";
+import { IslandHost } from "./voice/IslandHost";
 import { takeover } from "./voice/hostState";
 import { appName } from "../state/sidebar";
 import { statusView, wireStatus, type ShownStatus } from "../state/status";
@@ -103,7 +103,7 @@ export function TopBand() {
       <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent)" active={agentOpen} onClick={toggleAgentPanel} />
       <IslandCard />
     </header>
-    <VoiceIslandHost />
+    <IslandHost />
     </>
   );
 }

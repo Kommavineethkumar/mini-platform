@@ -48,6 +48,8 @@ RUN apt-get update \
  && useradd --system --uid 10001 --home-dir /data --shell /usr/sbin/nologin mini \
  && mkdir -p /data && chown mini:mini /data
 COPY --from=bin /out/mini /usr/local/bin/mini
+# Third-party licence notices (tools/third-party-notices.mjs; CI checks that the file is current).
+COPY THIRD_PARTY_NOTICES.md LICENSE NOTICE /usr/share/doc/mini/
 USER mini
 ENV MINI_HOME=/data
 VOLUME ["/data"]

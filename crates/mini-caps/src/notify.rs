@@ -1,5 +1,10 @@
-//! `notify` — island, toast, badge and status. These only emit events; the shell renders them.
+//! `notify` — island, toast, badge, status and activity. These only emit events; the shell renders them.
 //!
+//! `activity` (CONTRACT § 3.11): Live-Activity-style entries for the top band, `{op: "start" | "update" | "end", id, …}`.
+//! The host is a validating router: it checks every field, normalises the shape and emits
+//! `island.activity {v, appId, op, id, activity | patch | final, dismissAfterMs?}`. It keeps no state; the shell owns the registry
+//! (ordering, limits, expiry), so a restart of any one app, the Island or the host cannot leave two copies that disagree.
+//! The same cases are checked here and in `sdk/js/src/activities.ts` against `sdk/js/contract/island-activities.cases.json`.
 //! `status` (CONTRACT § 5, "Top-bar status items"): one small item per app in the top band's right side,
 //! `{icon, text?, tooltip?, progress?, tint?, menu?}` or `{clear: true}`. Emits `status {appId, item}`
 //! (`item: null` clears). Clicks come back to the app as `command status.click` / `status.menu {id}`.
@@ -87,12 +92,255 @@ pub fn status_item(args: &Value) -> MiniResult<Option<Value>> {
     Ok(Some(item))
 }
 
+// ---------------------------------------------------------------- activities (CONTRACT § 3.11, version 1)
+
+/// Version of the activity shapes. Events carry it as `v`; consumers ignore fields they do not know.
+pub const ACTIVITY_VERSION: u32 = 1;
+pub const ACTIVITY_KINDS: &[&str] = &["progress", "timer", "recording", "media", "agent", "download", "call", "generic"];
+pub const ACTIVITY_PRIORITIES: &[&str] = &["low", "normal", "high", "urgent"];
+const ACTIVITY_ID_MAX: usize = 64;
+const ACTIVITY_TITLE_MAX: usize = 80;
+const ACTIVITY_SUBTITLE_MAX: usize = 120;
+const ACTIVITY_ACTIONS_MAX: usize = 3;
+const ACTIVITY_ACTION_LABEL_MAX: usize = 24;
+const ACTIVITY_COMPACT_TEXT_MAX: usize = 24;
+const ACTIVITY_BODY_MAX: usize = 300;
+const ACTIVITY_ROWS_MAX: usize = 4;
+const ACTIVITY_ROW_LABEL_MAX: usize = 32;
+const ACTIVITY_ROW_VALUE_MAX: usize = 80;
+/// Like ActivityKit's 4 KB: the whole normalised activity, serialised.
+const ACTIVITY_BYTES_MAX: usize = 4096;
+/// Largest time stamp accepted (year 2100, in ms).
+const ACTIVITY_TIME_MAX: i64 = 4_102_444_800_000;
+pub const ACTIVITY_DISMISS_MAX_MS: u64 = 30_000;
+pub const ACTIVITY_DISMISS_DEFAULT_MS: u64 = 5_000;
+const ACTIVITY_FIELDS: &[&str] = &[
+    "op", "id", "kind", "title", "subtitle", "progress", "startedAt", "endsAt", "staleAt", "actions", "priority", "icon", "tint",
+    "compact", "expanded", "final", "dismissAfterMs",
+];
+
+fn activity_id(args: &Value) -> MiniResult<String> {
+    let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+    let ok = !id.is_empty()
+        && id.len() <= ACTIVITY_ID_MAX
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '-'));
+    if ok {
+        Ok(id.to_string())
+    } else {
+        Err(MiniError::invalid(format!(
+            "`id` is required: 1–{ACTIVITY_ID_MAX} characters from letters, digits and . _ : -"
+        )))
+    }
+}
+
+/// Text field: a string within `max` characters without control characters; empty means "not set".
+fn activity_text(v: &Value, k: &str, max: usize) -> MiniResult<Option<String>> {
+    match v {
+        Value::String(s) if s.chars().count() <= max && !s.chars().any(char::is_control) => {
+            Ok(Some(s.trim().to_string()).filter(|s| !s.is_empty()))
+        }
+        _ => Err(MiniError::invalid(format!("`{k}` must be text of at most {max} characters"))),
+    }
+}
+
+fn activity_time(v: &Value, k: &str) -> MiniResult<i64> {
+    v.as_i64()
+        .filter(|t| *t > 0 && *t <= ACTIVITY_TIME_MAX)
+        .ok_or_else(|| MiniError::invalid(format!("`{k}` must be a time in milliseconds since 1970")))
+}
+
+fn activity_choice(v: &Value, k: &str, allowed: &[&str]) -> MiniResult<String> {
+    match v.as_str() {
+        Some(s) if allowed.contains(&s) => Ok(s.to_string()),
+        _ => Err(MiniError::invalid(format!("`{k}` must be one of {}", allowed.join(", ")))),
+    }
+}
+
+fn activity_icon(v: &Value, k: &str) -> MiniResult<String> {
+    match v.as_str() {
+        Some(s) if !s.is_empty() && s.len() <= 40 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') => {
+            Ok(s.to_string())
+        }
+        _ => Err(MiniError::invalid(format!("`{k}` must be an icon name like download"))),
+    }
+}
+
+fn activity_progress(v: &Value) -> MiniResult<f64> {
+    v.as_f64()
+        .filter(|f| f.is_finite() && (0.0..=1.0).contains(f))
+        .ok_or_else(|| MiniError::invalid("`progress` is a fraction between 0 and 1 (or null for unknown)"))
+}
+
+fn activity_actions(v: &Value) -> MiniResult<Value> {
+    let list = v.as_array().filter(|a| a.len() <= ACTIVITY_ACTIONS_MAX).ok_or_else(|| {
+        MiniError::invalid(format!("`actions` must be a list of at most {ACTIVITY_ACTIONS_MAX} {{id, label}} items"))
+    })?;
+    let mut out = Vec::new();
+    for a in list {
+        let id = a.get("id").and_then(Value::as_str).unwrap_or("");
+        let id_ok = !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'));
+        if !id_ok {
+            return Err(MiniError::invalid("every action needs an `id` of lowercase letters, digits and . _ -"));
+        }
+        if out.iter().any(|x: &Value| x["id"] == id) {
+            return Err(MiniError::invalid(format!("action `{id}` is listed twice")));
+        }
+        let label = activity_text(a.get("label").unwrap_or(&Value::Null), "label", ACTIVITY_ACTION_LABEL_MAX)?
+            .ok_or_else(|| MiniError::invalid("every action needs a `label`"))?;
+        out.push(json!({ "id": id, "label": label }));
+    }
+    Ok(json!(out))
+}
+
+fn activity_compact(v: &Value) -> MiniResult<Value> {
+    let o = v.as_object().ok_or_else(|| MiniError::invalid("`compact` must be an object {icon?, text?, tint?}"))?;
+    let mut out = serde_json::Map::new();
+    if let Some(x) = o.get("icon").filter(|x| !x.is_null()) {
+        out.insert("icon".into(), json!(activity_icon(x, "compact.icon")?));
+    }
+    if let Some(x) = o.get("text").filter(|x| !x.is_null()) {
+        if let Some(t) = activity_text(x, "compact.text", ACTIVITY_COMPACT_TEXT_MAX)? {
+            out.insert("text".into(), json!(t));
+        }
+    }
+    if let Some(x) = o.get("tint").filter(|x| !x.is_null()) {
+        out.insert("tint".into(), json!(activity_choice(x, "compact.tint", STATUS_TINTS)?));
+    }
+    Ok(Value::Object(out))
+}
+
+fn activity_expanded(v: &Value) -> MiniResult<Value> {
+    let o = v.as_object().ok_or_else(|| MiniError::invalid("`expanded` must be an object {body?, rows?}"))?;
+    let mut out = serde_json::Map::new();
+    if let Some(x) = o.get("body").filter(|x| !x.is_null()) {
+        if let Some(t) = activity_text(x, "expanded.body", ACTIVITY_BODY_MAX)? {
+            out.insert("body".into(), json!(t));
+        }
+    }
+    if let Some(x) = o.get("rows").filter(|x| !x.is_null()) {
+        let rows = x.as_array().filter(|a| a.len() <= ACTIVITY_ROWS_MAX).ok_or_else(|| {
+            MiniError::invalid(format!("`expanded.rows` must be a list of at most {ACTIVITY_ROWS_MAX} {{label, value}} items"))
+        })?;
+        let mut list = Vec::new();
+        for r in rows {
+            let label = activity_text(r.get("label").unwrap_or(&Value::Null), "expanded.rows.label", ACTIVITY_ROW_LABEL_MAX)?
+                .ok_or_else(|| MiniError::invalid("every row needs a `label`"))?;
+            let value = activity_text(r.get("value").unwrap_or(&Value::Null), "expanded.rows.value", ACTIVITY_ROW_VALUE_MAX)?
+                .ok_or_else(|| MiniError::invalid("every row needs a `value`"))?;
+            list.push(json!({ "label": label, "value": value }));
+        }
+        out.insert("rows".into(), json!(list));
+    }
+    Ok(Value::Object(out))
+}
+
+/// Normalise the fields shared by `start` (all of them) and `update` (any subset; `null` clears an optional one).
+/// `clearable` keeps a literal `null` in the result so the shell can drop the field.
+fn activity_fields(args: &Value, keys: &[&str], clearable: bool) -> MiniResult<serde_json::Map<String, Value>> {
+    let mut out = serde_json::Map::new();
+    for k in keys {
+        let Some(v) = args.get(*k) else { continue };
+        if v.is_null() {
+            if clearable && *k != "title" && *k != "priority" {
+                out.insert((*k).into(), Value::Null);
+            }
+            continue;
+        }
+        let val = match *k {
+            "title" => json!(activity_text(v, "title", ACTIVITY_TITLE_MAX)?.ok_or_else(|| MiniError::invalid("`title` cannot be empty"))?),
+            "subtitle" => match activity_text(v, "subtitle", ACTIVITY_SUBTITLE_MAX)? {
+                Some(t) => json!(t),
+                None if clearable => Value::Null,
+                None => continue,
+            },
+            "progress" => json!(activity_progress(v)?),
+            "startedAt" | "endsAt" | "staleAt" => json!(activity_time(v, k)?),
+            "actions" => activity_actions(v)?,
+            "priority" => json!(activity_choice(v, "priority", ACTIVITY_PRIORITIES)?),
+            "icon" => json!(activity_icon(v, "icon")?),
+            "tint" => json!(activity_choice(v, "tint", STATUS_TINTS)?),
+            "compact" => activity_compact(v)?,
+            "expanded" => activity_expanded(v)?,
+            _ => continue,
+        };
+        out.insert((*k).into(), val);
+    }
+    if let (Some(s), Some(e)) = (out.get("startedAt").and_then(Value::as_i64), out.get("endsAt").and_then(Value::as_i64)) {
+        if e < s {
+            return Err(MiniError::invalid("`endsAt` cannot be before `startedAt`"));
+        }
+    }
+    Ok(out)
+}
+
+const ACTIVITY_SHARED: &[&str] =
+    &["title", "subtitle", "progress", "startedAt", "endsAt", "staleAt", "actions", "priority", "icon", "tint", "compact", "expanded"];
+
+/// Validate a `notify/activity` call and build the event payload (without `appId`, which the caller adds).
+/// Returns the payload and the names of fields it did not know (reported back to the caller, never an error:
+/// a newer SDK talking to an older host keeps working).
+pub fn activity_event(args: &Value) -> MiniResult<(Value, Vec<String>)> {
+    let obj = args.as_object().ok_or_else(|| MiniError::invalid("the activity call must be an object"))?;
+    let ignored: Vec<String> = obj.keys().filter(|k| !ACTIVITY_FIELDS.contains(&k.as_str())).cloned().collect();
+    let op = obj.get("op").and_then(Value::as_str).unwrap_or("");
+    let id = activity_id(args)?;
+    let payload = match op {
+        "start" => {
+            let kind = activity_choice(obj.get("kind").unwrap_or(&Value::Null), "kind", ACTIVITY_KINDS)?;
+            if obj.get("title").map_or(true, Value::is_null) {
+                return Err(MiniError::invalid("`title` is required to start an activity"));
+            }
+            let mut a = activity_fields(args, ACTIVITY_SHARED, false)?;
+            a.entry("priority").or_insert_with(|| json!("normal"));
+            a.insert("id".into(), json!(id));
+            a.insert("kind".into(), json!(kind));
+            let activity = Value::Object(a);
+            if activity.to_string().len() > ACTIVITY_BYTES_MAX {
+                return Err(MiniError::invalid(format!("the activity is larger than {ACTIVITY_BYTES_MAX} bytes")));
+            }
+            json!({ "v": ACTIVITY_VERSION, "op": "start", "id": id, "activity": activity })
+        }
+        "update" => {
+            if obj.contains_key("kind") {
+                return Err(MiniError::invalid("`kind` cannot change; end the activity and start another"));
+            }
+            let patch = Value::Object(activity_fields(args, ACTIVITY_SHARED, true)?);
+            if patch.as_object().map_or(true, |m| m.is_empty()) {
+                return Err(MiniError::invalid("an update needs at least one field to change"));
+            }
+            if patch.to_string().len() > ACTIVITY_BYTES_MAX {
+                return Err(MiniError::invalid(format!("the update is larger than {ACTIVITY_BYTES_MAX} bytes")));
+            }
+            json!({ "v": ACTIVITY_VERSION, "op": "update", "id": id, "patch": patch })
+        }
+        "end" => {
+            let mut fin = serde_json::Map::new();
+            if let Some(f) = obj.get("final").filter(|f| !f.is_null()) {
+                if !f.is_object() {
+                    return Err(MiniError::invalid("`final` must be an object"));
+                }
+                fin = activity_fields(f, &["title", "subtitle", "progress", "icon", "tint", "compact"], false)?;
+            }
+            let dismiss = match obj.get("dismissAfterMs") {
+                None | Some(Value::Null) => ACTIVITY_DISMISS_DEFAULT_MS,
+                Some(v) => v
+                    .as_u64()
+                    .filter(|n| *n <= ACTIVITY_DISMISS_MAX_MS)
+                    .ok_or_else(|| MiniError::invalid(format!("`dismissAfterMs` is 0 to {ACTIVITY_DISMISS_MAX_MS}")))?,
+            };
+            json!({ "v": ACTIVITY_VERSION, "op": "end", "id": id, "final": Value::Object(fin), "dismissAfterMs": dismiss })
+        }
+        _ => return Err(MiniError::invalid("`op` must be start, update or end")),
+    };
+    Ok((payload, ignored))
+}
+
 impl Capability for NotifyCap {
     fn id(&self) -> &'static str {
         "notify"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["island", "toast", "badge", "status"]
+        &["island", "toast", "badge", "status", "activity"]
     }
     fn op_side_effect(&self, _op: &str) -> SideEffect {
         SideEffect::None
@@ -159,6 +407,12 @@ impl Capability for NotifyCap {
                 "status" => {
                     let item = status_item(&call.args)?;
                     call.env.emit(Event::new("status", json!({ "appId": app, "item": item })).for_app(&app));
+                }
+                "activity" => {
+                    let (mut payload, ignored) = activity_event(&call.args)?;
+                    payload["appId"] = json!(app);
+                    call.env.emit(Event::new("island.activity", payload).for_app(&app));
+                    return json(json!({ "ok": true, "v": ACTIVITY_VERSION, "ignored": ignored }));
                 }
                 other => return Err(unknown_op("notify", other)),
             }

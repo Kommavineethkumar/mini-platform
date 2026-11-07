@@ -627,6 +627,8 @@ pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
         }
     }
     let tokens = state.store.tokens_delete_for_app(id)?;
+    // Questions its runs asked can no longer be answered into a run that is gone.
+    crate::dispatch::expire_questions(state, None, Some(id));
     state.emit(Event::new("island", json!({ "appId": id, "state": "rest", "text": "", "progress": null })).for_app(id));
     state.emit(Event::new("apps.changed", json!({ "appId": id, "change": "stopped" })));
     state.log(

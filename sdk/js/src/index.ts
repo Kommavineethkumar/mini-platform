@@ -4,7 +4,7 @@ import { withLifecycle } from "./lifecycle";
 export * from "@mini/types";
 export { createMini } from "./mini";
 export type { ActionMap, WorkerActions } from "./worker";
-export type { Mini, MiniEnv, MiniEventMap, InvokeOptions, InvokeOrWaitOptions, ReadyOptions } from "./mini";
+export type { Mini, MiniEnv, MiniEventMap, UiHandlerCtx, InvokeOptions, InvokeOrWaitOptions, ReadyOptions } from "./mini";
 export { MiniApiError, isMiniError, toMiniError } from "./errors";
 export { SSEParser, sseEvents } from "./sse";
 export type { SSEEvent } from "./sse";
@@ -22,6 +22,8 @@ export * from "./island";
 export { onLifecycle, lifecycleState, withLifecycle, type LifecycleState, type LifecycleInfo } from "./lifecycle";
 export { intentOf, INTENT_TIMEOUT_MS, type MiniIntents, type IntentRequest, type IntentDelivery } from "./intents";
 export { makeStatus, type MiniStatus } from "./status";
+export * from "./activities";
+export * from "./link";
 export { checkWidgetData, isWidgetData, WIDGET_KINDS, WIDGET_TINTS, type MiniWidgets } from "./widgets";
 export { SIDEBAR_COMMANDS, type MiniSidebar, type SidebarEntry, type SidebarEntryKind, type SidebarCommand, type SidebarCommandArgs } from "./sidebar";
 

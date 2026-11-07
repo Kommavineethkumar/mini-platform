@@ -1,0 +1,692 @@
+//! Automation on engine-pack pages (CONTRACT § 3.1.1) against a real headless Chrome: the same fixture scenarios as
+//! the desktop engines (`tools/fixtures/automation`), served by a small server in this file. Real host on port 0,
+//! real processes. Skipped when `/usr/bin/google-chrome` or the fixtures are not there.
+
+#![cfg(target_os = "linux")]
+
+use futures_util::StreamExt;
+use mini_host::{HostBuilder, RunningHost};
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Once};
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::mpsc;
+
+const CHROME: &str = "/usr/bin/google-chrome";
+const PACK: &str = "dev.test.auto.a";
+const BROWSER: &str = "dev.test.auto.browser";
+const OTHER: &str = "dev.test.auto.other";
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/fixtures/automation")
+}
+
+fn ready() -> bool {
+    let ok = Path::new(CHROME).exists() && fixtures().join("react.html").exists();
+    if !ok {
+        eprintln!("skipped: {CHROME} or tools/fixtures/automation is missing");
+    }
+    ok
+}
+
+static INIT: Once = Once::new();
+
+fn init() {
+    INIT.call_once(|| {
+        // SAFETY: set once, before any host in this test binary starts.
+        unsafe {
+            std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_AUTO_A", CHROME);
+            std::env::set_var("MINI_ENGINE_IDLE_MS", "60000");
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------------------------- http
+
+#[derive(Debug)]
+struct Resp {
+    status: u16,
+    body: Value,
+}
+
+impl Resp {
+    /// The contract's name for an error: `detail.code`, else the wire code.
+    fn code(&self) -> String {
+        let e = &self.body["error"];
+        e["detail"]["code"].as_str().or(e["code"].as_str()).unwrap_or("").to_string()
+    }
+}
+
+async fn call(method: &str, url: String, token: String, body: Option<Value>) -> Resp {
+    let method = method.to_string();
+    tokio::task::spawn_blocking(move || {
+        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(60))).build().into();
+        let auth = format!("Bearer {token}");
+        let mut resp = match method.as_str() {
+            "GET" => a.get(&url).header("Authorization", &auth).call().unwrap(),
+            m => {
+                let b = serde_json::to_vec(&body.unwrap_or(json!({}))).unwrap();
+                let r = if m == "PUT" { a.put(&url) } else { a.post(&url) };
+                r.header("Authorization", &auth).header("Content-Type", "application/json").send(b).unwrap()
+            }
+        };
+        let status = resp.status().as_u16();
+        let text = resp.body_mut().read_to_string().unwrap_or_default();
+        Resp { status, body: serde_json::from_str(&text).unwrap_or(Value::String(text)) }
+    })
+    .await
+    .unwrap()
+}
+
+// ------------------------------------------------------------------------------------- fixture server
+
+type Seen = Arc<Mutex<Vec<(String, String)>>>;
+
+/// Two origins on loopback: `127.0.0.1` (first party) and `localhost` (third party), like `server.mjs`.
+struct Web {
+    a: u16,
+    b: u16,
+    seen: Seen,
+}
+
+async fn serve(l: tokio::net::TcpListener, own: u16, other: u16, seen: Seen) {
+    loop {
+        let Ok((mut s, _)) = l.accept().await else { break };
+        let seen = seen.clone();
+        tokio::spawn(async move {
+            let mut buf = vec![0u8; 16384];
+            let mut n = 0;
+            while !buf[..n].windows(4).any(|w| w == b"\r\n\r\n") {
+                match s.read(&mut buf[n..]).await {
+                    Ok(0) | Err(_) => return,
+                    Ok(k) => n += k,
+                }
+                if n == buf.len() {
+                    return;
+                }
+            }
+            let head = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let target = head.split(' ').nth(1).unwrap_or("/").to_string();
+            let (path, query) = target.split_once('?').unwrap_or((target.as_str(), ""));
+            let header = |name: &str| head.lines().find_map(|l| l.to_ascii_lowercase().starts_with(&format!("{name}:")).then(|| l[name.len() + 1..].trim().to_string())).unwrap_or_default();
+            let param = |k: &str| query.split('&').find_map(|kv| kv.strip_prefix(&format!("{k}=")).map(String::from));
+            let (status, ctype, extra, body): (u16, &str, String, Vec<u8>) = match path {
+                "/_seen" => {
+                    let v: Vec<Value> = seen.lock().unwrap().iter().map(|(p, c)| json!({ "path": p, "cookie": c })).collect();
+                    (200, "application/json", "Access-Control-Allow-Origin: *\r\n".into(), serde_json::to_vec(&v).unwrap())
+                }
+                "/pixel" => {
+                    seen.lock().unwrap().push((target.clone(), header("cookie")));
+                    // SameSite=None; Secure, so a browser that allows third-party cookies keeps it.
+                    let extra = param("set").map(|n| format!("Set-Cookie: {n}=1; Path=/; Max-Age=3600; SameSite=None; Secure\r\n")).unwrap_or_default();
+                    (200, "image/gif", extra, base64_gif())
+                }
+                "/secret" => {
+                    // Basic ada:lovelace
+                    if header("authorization") == "Basic YWRhOmxvdmVsYWNl" {
+                        (200, "text/html; charset=utf-8", String::new(), b"<title>Secret</title><h1 id=\"who\">welcome ada</h1>".to_vec())
+                    } else {
+                        (401, "text/html; charset=utf-8", "WWW-Authenticate: Basic realm=\"Mini test\"\r\n".into(), b"<title>Denied</title><h1 id=\"who\">denied</h1>".to_vec())
+                    }
+                }
+                "/results" => {
+                    let q = param("q").unwrap_or_default().replace('+', " ");
+                    (200, "text/html; charset=utf-8", String::new(), format!("<!doctype html><title>Results: {q}</title><h1>Results for {q}</h1>").into_bytes())
+                }
+                p => {
+                    let name = if p == "/" { "index.html" } else { p.rsplit('/').next().unwrap_or("index.html") };
+                    match std::fs::read_to_string(fixtures().join(name)) {
+                        Ok(t) if !name.contains("..") => (
+                            200,
+                            "text/html; charset=utf-8",
+                            String::new(),
+                            t.replace("__OTHER__", &format!("http://localhost:{other}")).replace("__SELF__", &format!("http://127.0.0.1:{own}")).into_bytes(),
+                        ),
+                        _ => (404, "text/html", String::new(), b"<title>Not found</title>".to_vec()),
+                    }
+                }
+            };
+            let reason = match status {
+                200 => "OK",
+                401 => "Unauthorized",
+                _ => "Not Found",
+            };
+            let head = format!("HTTP/1.1 {status} {reason}\r\nContent-Type: {ctype}\r\nCache-Control: no-store\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = s.write_all(head.as_bytes()).await;
+            let _ = s.write_all(&body).await;
+        });
+    }
+}
+
+fn base64_gif() -> Vec<u8> {
+    vec![
+        0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0x21, 0xF9, 4, 1, 0, 0, 0, 0, 0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 1, 0x44, 0, 0x3B,
+    ]
+}
+
+async fn web() -> Web {
+    let la = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let lb = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let (a, b) = (la.local_addr().unwrap().port(), lb.local_addr().unwrap().port());
+    let seen: Seen = Arc::default();
+    tokio::spawn(serve(la, a, b, seen.clone()));
+    tokio::spawn(serve(lb, b, a, seen.clone()));
+    Web { a, b, seen }
+}
+
+// ------------------------------------------------------------------------------------------ the host
+
+fn pkg(dir: &Path, manifest: &Value) -> PathBuf {
+    let out = dir.join(format!("{}.minipkg", manifest["id"].as_str().unwrap()));
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&out).unwrap());
+    let opts = zip::write::SimpleFileOptions::default();
+    for (p, c) in [("manifest.json", manifest.to_string()), ("ui/index.html", "<!doctype html><title>x</title>".into()), ("icon.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".into())] {
+        zip.start_file(p, opts).unwrap();
+        zip.write_all(c.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+    out
+}
+
+fn platform() -> &'static str {
+    if cfg!(target_arch = "aarch64") {
+        "linux-arm64"
+    } else {
+        "linux64"
+    }
+}
+
+fn manifest(id: &str, engine: bool) -> Value {
+    let mut m = json!({
+        "schema": "mini.app/v1", "id": id, "name": format!("App {id}"), "version": "1.0.0",
+        "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg", "category": "browser",
+        "entry": {"ui": "ui/index.html"},
+        "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+    });
+    if engine {
+        m["engine"] = json!({
+            "protocol": "mini.webview/1", "family": "chromium", "version": "153.0.1",
+            "artifacts": { platform(): { "url": "https://example.invalid/engine.zip", "sha256": "0".repeat(64), "size": 1, "entry": "engine/chrome" } },
+            "features": { "devtools": "cdp" }, "channel": "developer", "signer": "google-cft", "source": "chrome-for-testing"
+        });
+    } else {
+        m["capabilities"] = json!([{"id": "host.webview", "reason": "Show web pages"}]);
+    }
+    m
+}
+
+struct T {
+    _dir: tempfile::TempDir,
+    host: RunningHost,
+    shell: String,
+    web: Web,
+    tok: String,
+    other: String,
+    ev: mpsc::UnboundedReceiver<Value>,
+    /// Every event the app got (kept to check that secrets never appear).
+    log: Vec<Value>,
+}
+
+async fn start() -> T {
+    init();
+    let dir = tempfile::tempdir().unwrap();
+    let host = HostBuilder::new(dir.path().join("profile")).port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+    let shell = host.shell_token.clone();
+    let pkgs = dir.path().join("pkgs");
+    std::fs::create_dir_all(&pkgs).unwrap();
+    let web = web().await;
+    let mut t = T { _dir: dir, host, shell, web, tok: String::new(), other: String::new(), ev: mpsc::unbounded_channel().1, log: vec![] };
+    for (id, engine) in [(PACK, true), (BROWSER, false), (OTHER, false)] {
+        let p = pkg(&pkgs, &manifest(id, engine));
+        let r = t.req("POST", "/api/v1/apps/install", &t.shell.clone(), Some(json!({ "source": { "kind": "file", "path": p }, "scope": { "kind": "user" } }))).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        if r.body["status"] == "review" {
+            let r = t.req("POST", "/api/v1/apps/install/confirm", &t.shell.clone(), Some(json!({ "reviewId": r.body["review"]["id"], "grants": ["host.webview"] }))).await;
+            assert_eq!(r.status, 200, "{id}: {}", r.body);
+        }
+    }
+    for (id, slot) in [(BROWSER, 0), (OTHER, 1)] {
+        let r = t.req("POST", &format!("/api/v1/apps/{id}/token"), &t.shell.clone(), Some(json!({ "instance": "i1" }))).await;
+        let tok = r.body["token"].as_str().unwrap().to_string();
+        if slot == 0 {
+            t.tok = tok;
+        } else {
+            t.other = tok;
+        }
+    }
+    let r = t.req("PUT", "/api/v1/settings", &t.shell.clone(), Some(json!({ "browser.engine": PACK }))).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    t.ev = t.events(&t.tok.clone()).await;
+    t
+}
+
+impl T {
+    async fn req(&self, m: &str, p: &str, tok: &str, body: Option<Value>) -> Resp {
+        call(m, format!("{}{p}", self.host.url()), tok.to_string(), body).await
+    }
+    async fn wv(&self, op: &str, body: Value) -> Resp {
+        self.req("POST", &format!("/api/v1/cap/host.webview/{op}"), &self.tok, Some(body)).await
+    }
+    async fn ok(&self, op: &str, body: Value) -> Value {
+        let r = self.wv(op, body).await;
+        assert_eq!(r.status, 200, "{op}: {}", r.body);
+        r.body
+    }
+    async fn events(&self, tok: &str) -> mpsc::UnboundedReceiver<Value> {
+        let (ws, _) = tokio_tungstenite::connect_async(format!("ws://{}/api/v1/events?token={tok}", self.host.addr)).await.unwrap();
+        let (tx, mut rx) = ws.split();
+        let (etx, erx) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            let _keep = tx;
+            while let Some(Ok(m)) = rx.next().await {
+                if let Some(v) = m.to_text().ok().and_then(|t| serde_json::from_str::<Value>(t).ok()) {
+                    if etx.send(v).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        erx
+    }
+    fn page(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}{path}", self.web.a)
+    }
+    /// Like `wait`, but an event already read by an earlier wait counts.
+    async fn seen(&mut self, what: &str, secs: u64, pred: impl Fn(&Value) -> bool) -> Value {
+        if let Some(v) = self.log.iter().find(|v| pred(v)) {
+            return v.clone();
+        }
+        self.wait(what, secs, pred).await
+    }
+    async fn wait(&mut self, what: &str, secs: u64, pred: impl Fn(&Value) -> bool) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        loop {
+            match tokio::time::timeout(deadline.saturating_duration_since(Instant::now()), self.ev.recv()).await {
+                Ok(Some(v)) => {
+                    self.log.push(v.clone());
+                    if pred(&v) {
+                        return v;
+                    }
+                }
+                _ => panic!("timed out waiting for {what}"),
+            }
+        }
+    }
+    async fn open(&mut self, url: &str, visible: bool) -> String {
+        let r = self.ok("create", json!({ "url": url, "bounds": {"x":0,"y":0,"w":800,"h":600}, "viewInstance": "v1", "visible": visible })).await;
+        let id = r["id"].as_str().unwrap().to_string();
+        assert!(id.starts_with("cr_"), "{r}");
+        id
+    }
+    async fn loaded(&mut self, id: &str, part: &str) {
+        let (id, part) = (id.to_string(), part.to_string());
+        self.wait(&format!("loaded {part}"), 30, move |e| e["event"] == "loaded" && e["id"] == id.as_str() && e["url"].as_str().is_some_and(|u| u.contains(&part))).await;
+    }
+    async fn goto(&mut self, id: &str, url: &str) {
+        self.ok("navigate", json!({ "id": id, "url": url })).await;
+        let part = url.split("127.0.0.1:").nth(1).and_then(|r| r.split_once('/')).map(|x| format!("/{}", x.1)).unwrap_or_default();
+        self.loaded(id, &part).await;
+    }
+    async fn eval(&self, id: &str, js: &str) -> Value {
+        self.ok("eval", json!({ "id": id, "script": js })).await["result"].clone()
+    }
+    async fn until(&self, id: &str, js: &str, what: &str) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let v = self.eval(id, js).await;
+            if v.as_bool().unwrap_or(false) || (v.is_string() && !v.as_str().unwrap().is_empty()) {
+                return v;
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for {what}: {v}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+    async fn snapshot(&self, id: &str) -> Value {
+        self.ok("snapshot", json!({ "id": id })).await
+    }
+    async fn input(&self, id: &str, a: Value) -> Resp {
+        let mut b = a;
+        b["id"] = json!(id);
+        self.wv("input", b).await
+    }
+}
+
+/// The ref of the first node with this role and name.
+fn find(snap: &Value, role: &str, name: &str) -> String {
+    snap["nodes"].as_array().unwrap().iter().find(|n| n["role"] == role && n["name"] == name).unwrap_or_else(|| panic!("no {role} {name:?} in {snap}"))["ref"].as_str().unwrap().to_string()
+}
+
+// ---------------------------------------------------------------------------------------------- tests
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn snapshot_fill_frames_console_and_network() {
+    if !ready() {
+        return;
+    }
+    let mut t = start().await;
+
+    // The registry says what this engine can do.
+    let reg = t.req("GET", "/api/v1/engines", &t.shell.clone(), None).await.body;
+    let pack = reg["engines"].as_array().unwrap().iter().find(|e| e["id"] == PACK).unwrap();
+    let f = &pack["features"]["automation"];
+    assert_eq!((f["snapshot"].clone(), f["trustedInput"].clone(), f["frames"].clone(), f["network"].clone(), f["isolatedWorld"].clone()), (json!(true), json!(true), json!(true), json!("full"), json!(true)), "{f}");
+    assert_eq!(f["inspect"], false);
+
+    // A React-style controlled input: fill reaches the framework's state.
+    let id = t.open(&t.page("/react.html"), true).await;
+    t.loaded(&id, "/react.html").await;
+    let snap = t.snapshot(&id).await;
+    assert_eq!(snap["title"], "Controlled input");
+    assert!(snap["documentId"].as_str().unwrap().len() >= 5);
+    let name = find(&snap, "textbox", "Name");
+    let pw = snap["nodes"].as_array().unwrap().iter().find(|n| n["role"] == "textbox" && n["name"] == "Password").unwrap();
+    assert!(pw.get("value").is_none(), "password values are never returned: {pw}");
+    let r = t.input(&id, json!({ "action": "fill", "ref": name, "text": "Ada" })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["trusted"], false);
+    assert_eq!(t.eval(&id, "document.getElementById('state').textContent").await, "state:Ada", "the framework saw the value");
+    t.ok("input", json!({ "id": id, "action": "check", "ref": find(&snap, "checkbox", "I agree") })).await;
+    t.ok("input", json!({ "id": id, "action": "select", "ref": find(&snap, "combobox", "Colour"), "values": ["Blue"] })).await;
+    let r = t.ok("input", json!({ "id": id, "action": "click", "ref": find(&snap, "button", "Save") })).await;
+    assert_eq!(r["trusted"], true);
+    assert_eq!(t.eval(&id, "document.getElementById('saved').textContent").await, "saved:Ada agree=true color=b");
+
+    // Refs: unknown is not_found, one from an older document is stale_ref.
+    let r = t.input(&id, json!({ "action": "click", "ref": "garbage" })).await;
+    assert_eq!((r.status, r.code().as_str()), (404, "not_found"), "{}", r.body);
+    t.goto(&id, &t.page("/search.html")).await;
+    let r = t.input(&id, json!({ "action": "click", "ref": name })).await;
+    assert_eq!((r.status, r.code().as_str()), (409, "stale_ref"), "{}", r.body);
+    let r = t.input(&id, json!({ "action": "click", "ref": "zzzzz-1" })).await;
+    assert_eq!(r.code(), "stale_ref", "{}", r.body);
+    assert_eq!(t.wv("snapshot", json!({ "id": id, "maxNodes": 0 })).await.code(), "bad_args");
+
+    // Frames: a same-origin and a cross-origin (out-of-process) iframe.
+    t.goto(&id, &t.page("/frames.html")).await;
+    let fr = t.ok("frames", json!({ "id": id })).await;
+    let frames = fr["frames"].as_array().unwrap();
+    assert_eq!(frames.len(), 3, "{fr}");
+    let main = frames.iter().find(|f| f.get("parentId").is_none()).unwrap();
+    assert_eq!(main["crossOrigin"], false);
+    let same = frames.iter().find(|f| f["name"] == "same").unwrap();
+    let other = frames.iter().find(|f| f["name"] == "other").unwrap();
+    assert_eq!((same["crossOrigin"].clone(), same["parentId"].clone()), (json!(false), main["frameId"].clone()));
+    assert_eq!((other["crossOrigin"].clone(), other["origin"].clone(), other["parentId"].clone()), (json!(true), json!(format!("http://localhost:{}", t.web.b)), main["frameId"].clone()), "{fr}");
+    let snap = t.ok("snapshot", json!({ "id": id, "bounds": true })).await;
+    assert_eq!(snap["frames"].as_array().unwrap().len(), 3);
+    let nodes = snap["nodes"].as_array().unwrap();
+    let inner: Vec<&Value> = nodes.iter().filter(|n| n["name"] == "Inner button").collect();
+    assert_eq!(inner.len(), 2, "the cross-origin frame is read too: {snap}");
+    let other_node = nodes.iter().find(|n| n["role"] == "iframe" && n["name"] == "other").unwrap();
+    assert_eq!(other_node["frame"], other["frameId"]);
+    assert!(other_node["children"].as_array().is_some_and(|c| inner.iter().any(|i| c.contains(&i["ref"]))), "{other_node}");
+    // Bounds of nodes in the out-of-process frame are in top-viewport pixels (the frame sits right of 400px? no: below the buttons).
+    let cross_btn = inner.iter().find(|i| other_node["children"].as_array().unwrap().contains(&i["ref"])).unwrap();
+    assert!(cross_btn["bounds"]["y"].as_f64().unwrap() > 40.0, "{cross_btn}");
+    // The cross-origin button is clickable (native input is routed into the frame).
+    let r = t.ok("input", json!({ "id": id, "action": "click", "ref": cross_btn["ref"] })).await;
+    assert_eq!(r["trusted"], true);
+    // A snapshot of just that frame.
+    let sub = t.ok("snapshot", json!({ "id": id, "frameId": other["frameId"] })).await;
+    assert_eq!(sub["nodes"].as_array().unwrap().len(), 1, "{sub}");
+    assert_eq!(t.wv("snapshot", json!({ "id": id, "frameId": "nope" })).await.code(), "not_found");
+
+    // Console and network.
+    t.goto(&id, &t.page("/console.html")).await;
+    let id2 = id.clone();
+    t.seen("console error event", 10, move |e| e["event"] == "console" && e["id"] == id2.as_str() && e["level"] == "error").await;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let con = loop {
+        let c = t.ok("console", json!({ "id": id })).await;
+        if c["entries"].as_array().unwrap().iter().any(|e| e["text"].as_str().is_some_and(|x| x.contains("Uncaught Error: uncaught boom"))) || Instant::now() > deadline {
+            break c;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    let es = con["entries"].as_array().unwrap();
+    let err = es.iter().find(|e| e["level"] == "error" && e["text"].as_str().unwrap().contains("mini-test-error")).unwrap_or_else(|| panic!("{con}"));
+    assert!(err["text"].as_str().unwrap().contains("{a: 1}"), "{err}");
+    assert!(err["source"].as_str().unwrap().contains("/console.html") && err["line"].as_u64().unwrap() > 0, "{err}");
+    assert!(es.iter().any(|e| e["level"] == "warning" && e["text"] == "careful 42"), "{con}");
+    assert!(es.iter().any(|e| e["level"] == "log" && e["text"] == "hello log"), "{con}");
+    assert!(es.iter().any(|e| e["text"].as_str().unwrap().contains("Uncaught Error: uncaught boom")), "{con}");
+    let only = t.ok("console", json!({ "id": id, "levels": ["error"] })).await;
+    assert!(only["entries"].as_array().unwrap().iter().all(|e| e["level"] == "error"));
+    let next = con["next"].as_u64().unwrap();
+    assert!(t.ok("console", json!({ "id": id, "since": next })).await["entries"].as_array().unwrap().is_empty());
+    assert_eq!(t.wv("console", json!({ "id": id, "levels": ["loud"] })).await.code(), "bad_args");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let net = loop {
+        let n = t.ok("network", json!({ "id": id })).await;
+        let have = |part: &str| n["entries"].as_array().unwrap().iter().any(|e| e["url"].as_str().unwrap().contains(part));
+        if have("/pixel?probe=net") || Instant::now() > deadline {
+            break n;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert_eq!(net["complete"], true);
+    let ne = net["entries"].as_array().unwrap();
+    let doc = ne.iter().find(|e| e["type"] == "document" && e["url"].as_str().unwrap().ends_with("/console.html")).unwrap_or_else(|| panic!("{net}"));
+    assert_eq!((doc["method"].clone(), doc["status"].clone()), (json!("GET"), json!(200)));
+    assert!(doc["bytes"].as_u64().unwrap() > 0 && doc["ms"].is_u64());
+    let px = ne.iter().find(|e| e["url"].as_str().unwrap().contains("/pixel?probe=net")).unwrap_or_else(|| panic!("{net}"));
+    assert_eq!((px["type"].clone(), px["status"].clone()), (json!("fetch"), json!(200)));
+
+    // Ownership: another app can use none of it.
+    for (op, body) in [("snapshot", json!({ "id": id })), ("frames", json!({ "id": id })), ("console", json!({ "id": id })), ("network", json!({ "id": id })), ("input", json!({ "id": id, "action": "hover", "point": {"x":1,"y":1} })), ("capture", json!({ "id": id, "area": "fullPage" })), ("inspect", json!({ "id": id }))] {
+        let r = t.req("POST", &format!("/api/v1/cap/host.webview/{op}"), &t.other.clone(), Some(body)).await;
+        assert_eq!(r.status, 403, "{op}: {}", r.body);
+    }
+    // Inspecting is not available, and says so.
+    let r = t.wv("inspect", json!({ "id": id })).await;
+    assert_eq!((r.status, r.code().as_str()), (422, "unsupported"), "{}", r.body);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn native_input_works_on_background_pages_and_dialogs_wait_for_answers() {
+    if !ready() {
+        return;
+    }
+    let mut t = start().await;
+
+    // A page nobody is looking at (no frames stream): the click is still a real one.
+    let id = t.open(&t.page("/click.html"), false).await;
+    t.loaded(&id, "/click.html").await;
+    let snap = t.snapshot(&id).await;
+    let go = find(&snap, "button", "Go");
+    let r = t.ok("input", json!({ "id": id, "action": "click", "ref": go })).await;
+    assert_eq!(r["trusted"], true);
+    t.until(&id, "document.title === 'clicked trusted=true'", "a trusted click").await;
+    // Typing sends key events per character.
+    let field = find(&snap, "textbox", "Field");
+    t.ok("input", json!({ "id": id, "action": "type", "ref": field, "text": "ab" })).await;
+    let log = t.eval(&id, "document.getElementById('log').textContent").await;
+    assert!(log.as_str().unwrap().contains("key-a:true") && log.as_str().unwrap().contains("input:true"), "{log}");
+    assert_eq!(t.eval(&id, "document.getElementById('field').value").await, "ab");
+    t.ok("input", json!({ "id": id, "action": "type", "ref": field, "text": "Z", "clear": true })).await;
+    assert_eq!(t.eval(&id, "document.getElementById('field').value").await, "Z", "clear replaces the old text");
+    t.ok("input", json!({ "id": id, "action": "press", "key": "Control+a" })).await;
+    t.ok("input", json!({ "id": id, "action": "press", "key": "Backspace" })).await;
+    assert_eq!(t.eval(&id, "document.getElementById('field').value").await, "", "a chord and a key");
+    // Scroll, hover, double and right click.
+    t.ok("input", json!({ "id": id, "action": "scroll", "delta": {"x": 0, "y": 400} })).await;
+    t.until(&id, "window.scrollY > 100", "the wheel scroll").await;
+    for a in [json!({ "action": "hover", "ref": go }), json!({ "action": "dblclick", "ref": go }), json!({ "action": "rightclick", "point": {"x": 5, "y": 5} })] {
+        let r = t.input(&id, a.clone()).await;
+        assert_eq!((r.status, r.body["trusted"].clone()), (200, json!(true)), "{a}: {}", r.body);
+    }
+    // events xor action.
+    assert_eq!(t.wv("input", json!({ "id": id, "events": [], "action": "hover", "point": {"x":1,"y":1} })).await.code(), "bad_args");
+    assert_eq!(t.wv("input", json!({ "id": id })).await.code(), "bad_args");
+    assert_eq!(t.input(&id, json!({ "action": "click" })).await.code(), "bad_args");
+    assert_eq!(t.input(&id, json!({ "action": "press", "key": "Hyper+q" })).await.code(), "bad_args");
+
+    // Search: type, then Enter; the page navigates.
+    t.goto(&id, &t.page("/search.html")).await;
+    let snap = t.snapshot(&id).await;
+    let q = find(&snap, "searchbox", "Search");
+    t.ok("input", json!({ "id": id, "action": "type", "ref": q, "text": "mini browser" })).await;
+    let r = t.ok("input", json!({ "id": id, "action": "press", "key": "Enter" })).await;
+    assert_eq!(r["navigated"], true, "Enter submitted the form: {r}");
+    t.loaded(&id, "/results").await;
+    assert_eq!(t.eval(&id, "document.title").await, "Results: mini browser");
+
+    // Capture areas.
+    t.goto(&id, &t.page("/click.html")).await;
+    let vp = t.ok("capture", json!({ "id": id })).await;
+    assert_eq!((vp["mime"].clone(), vp["width"].clone(), vp["height"].clone(), vp["scale"].clone()), (json!("image/png"), json!(800), json!(600), json!(1.0)), "viewport");
+    assert_eq!(vp["png"], vp["data"], "the § 3.6 shape is still there");
+    let full = t.ok("capture", json!({ "id": id, "area": "fullPage", "format": "jpeg", "quality": 60 })).await;
+    assert_eq!(full["mime"], "image/jpeg");
+    assert!(full["height"].as_u64().unwrap() >= 3000, "{}", full["height"]);
+    let part = t.ok("capture", json!({ "id": id, "area": {"x": 0, "y": 0, "w": 100, "h": 50} })).await;
+    assert_eq!((part["width"].clone(), part["height"].clone()), (json!(100), json!(50)));
+    let el = t.ok("capture", json!({ "id": id, "area": { "ref": find(&t.snapshot(&id).await, "button", "Go") } })).await;
+    assert!(el["width"].as_u64().unwrap() > 20 && el["height"].as_u64().unwrap() > 10, "{}", el["width"]);
+    assert_eq!(t.wv("capture", json!({ "id": id, "area": "everything" })).await.code(), "bad_args");
+
+    // Dialogs: the click returns, the page waits, a snapshot refuses, and the answer reaches the page.
+    t.goto(&id, &t.page("/dialogs.html")).await;
+    let snap = t.snapshot(&id).await;
+    let started = Instant::now();
+    let r = t.ok("input", json!({ "id": id, "action": "click", "ref": find(&snap, "button", "Confirm") })).await;
+    assert_eq!(r["trusted"], true);
+    assert!(started.elapsed() < Duration::from_secs(10), "the click did not wait for the dialog");
+    let d = t.wait("dialog", 10, |e| e["event"] == "dialog").await;
+    assert_eq!((d["kind"].clone(), d["message"].clone()), (json!("confirm"), json!("Delete everything?")), "{d}");
+    let rq = d["requestId"].as_str().unwrap().to_string();
+    let r = t.wv("snapshot", json!({ "id": id })).await;
+    assert_eq!((r.status, r.body["error"]["detail"]["reason"].clone()), (409, json!("dialog_open")), "{}", r.body);
+    assert_eq!(t.wv("answerDialog", json!({ "id": id, "requestId": "rq_nope", "accept": true })).await.code(), "not_found");
+    assert_eq!(t.wv("answerAuth", json!({ "id": id, "requestId": rq, "cancel": true })).await.code(), "bad_args", "the wrong kind of answer");
+    t.ok("answerDialog", json!({ "id": id, "requestId": rq, "accept": true })).await;
+    assert_eq!(t.wv("answerDialog", json!({ "id": id, "requestId": rq, "accept": true })).await.code(), "not_found", "answered once");
+    t.until(&id, "document.getElementById('out').textContent === 'confirm:true'", "the confirm result").await;
+    // Dismissing, and a prompt with text.
+    let snap = t.snapshot(&id).await;
+    t.ok("input", json!({ "id": id, "action": "click", "ref": find(&snap, "button", "Confirm") })).await;
+    let d = t.wait("second dialog", 10, |e| e["event"] == "dialog").await;
+    t.ok("answerDialog", json!({ "id": id, "requestId": d["requestId"], "accept": false })).await;
+    t.until(&id, "document.getElementById('out').textContent === 'confirm:false'", "the dismissed confirm").await;
+    t.ok("input", json!({ "id": id, "action": "click", "ref": find(&snap, "button", "Prompt") })).await;
+    let d = t.wait("prompt", 10, |e| e["event"] == "dialog" && e["kind"] == "prompt").await;
+    assert_eq!(d["defaultText"], "Grace");
+    t.ok("answerDialog", json!({ "id": id, "requestId": d["requestId"], "accept": true, "text": "Zed" })).await;
+    t.until(&id, "document.getElementById('out').textContent === 'prompt:Zed'", "the prompt text").await;
+    t.ok("input", json!({ "id": id, "action": "click", "ref": find(&snap, "button", "Alert") })).await;
+    let d = t.wait("alert", 10, |e| e["event"] == "dialog" && e["kind"] == "alert").await;
+    t.ok("answerDialog", json!({ "id": id, "requestId": d["requestId"], "accept": true })).await;
+    t.until(&id, "document.getElementById('out').textContent === 'alert:done'", "the alert").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn auth_permissions_file_choosers_and_cookie_policy() {
+    if !ready() {
+        return;
+    }
+    let mut t = start().await;
+
+    // HTTP auth: the request is reported, cancelling shows the 401 page, answering logs in.
+    let id = t.open(&t.page("/secret"), true).await;
+    let a = t.wait("authRequest", 20, |e| e["event"] == "authRequest").await;
+    assert_eq!((a["scheme"].clone(), a["realm"].clone(), a["isProxy"].clone(), a["host"].clone()), (json!("basic"), json!("Mini test"), json!(false), json!(format!("127.0.0.1:{}", t.web.a))), "{a}");
+    t.ok("answerAuth", json!({ "id": id, "requestId": a["requestId"], "cancel": true })).await;
+    t.loaded(&id, "/secret").await;
+    assert_eq!(t.eval(&id, "document.getElementById('who').textContent").await, "denied");
+    assert_eq!(t.wv("answerAuth", json!({ "id": id, "requestId": a["requestId"], "username": "ada", "password": "lovelace" })).await.code(), "not_found");
+    t.ok("navigate", json!({ "id": id, "url": t.page("/secret?again=1") })).await;
+    let a = t.wait("second authRequest", 20, |e| e["event"] == "authRequest").await;
+    assert_eq!(t.wv("answerAuth", json!({ "id": id, "requestId": a["requestId"], "username": "ada" })).await.code(), "bad_args", "a password is required");
+    t.ok("answerAuth", json!({ "id": id, "requestId": a["requestId"], "username": "ada", "password": "lovelace" })).await;
+    t.loaded(&id, "/secret?again=1").await;
+    assert_eq!(t.eval(&id, "document.getElementById('who').textContent").await, "welcome ada", "401 answered");
+    assert_eq!(t.eval(&id, "document.title").await, "Secret");
+    assert!(!serde_json::to_string(&t.log).unwrap().contains("lovelace"), "the password is in no event");
+
+    // Permissions: the page asks, the person answers, the browser enforces.
+    t.goto(&id, &t.page("/media.html")).await;
+    let snap = t.snapshot(&id).await;
+    let mic = find(&snap, "button", "Microphone");
+    t.ok("input", json!({ "id": id, "action": "click", "ref": mic })).await;
+    let p = t.wait("permission", 15, |e| e["event"] == "permission").await;
+    assert_eq!((p["permission"].clone(), p["origin"].clone()), (json!("microphone"), json!(format!("http://127.0.0.1:{}", t.web.a))), "{p}");
+    t.ok("answerPermission", json!({ "id": id, "requestId": p["requestId"], "allow": false })).await;
+    let out = t.until(&id, "(() => { const o = document.getElementById('out').textContent; return o !== 'asking' && o !== 'idle' ? o : ''; })()", "a denied request").await;
+    // The page is refused: NotAllowedError, or NotFoundError on a machine with no microphone (Chrome checks devices first).
+    assert!(out.as_str().unwrap().starts_with("error:"), "denied means the page is refused: {out}");
+    t.eval(&id, "navigator.permissions.query({name:'microphone'}).then(s => { window.__ps = s.state; })").await;
+    assert_eq!(t.until(&id, "window.__ps", "the permission state").await, "denied", "the browser's own state says denied");
+    t.eval(&id, "document.getElementById('out').textContent = 'idle'").await;
+    // Allowed: the browser lets the call through (this machine has no microphone, which is a different error).
+    t.ok("input", json!({ "id": id, "action": "click", "ref": mic })).await;
+    let p = t.wait("second permission", 15, |e| e["event"] == "permission").await;
+    t.ok("answerPermission", json!({ "id": id, "requestId": p["requestId"], "allow": true, "remember": true })).await;
+    let out = t.until(&id, "(() => { const o = document.getElementById('out').textContent; return o !== 'asking' && o !== 'idle' && o !== 'denied-seen' ? o : ''; })()", "an allowed request").await;
+    t.eval(&id, "window.__ps = ''; navigator.permissions.query({name:'microphone'}).then(s => { window.__ps = s.state; })").await;
+    assert_eq!(t.until(&id, "window.__ps", "the permission state").await, "granted", "allowed and remembered ({out})");
+    // A remembered decision is applied without asking again.
+    while t.ev.try_recv().is_ok() {}
+    t.eval(&id, "document.getElementById('out').textContent = 'idle'").await;
+    t.ok("input", json!({ "id": id, "action": "click", "ref": mic })).await;
+    t.until(&id, "(() => { const o = document.getElementById('out').textContent; return o !== 'asking' && o !== 'idle' ? o : ''; })()", "the remembered answer").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    while let Ok(e) = t.ev.try_recv() {
+        assert_ne!(e["event"], "permission", "asked again: {e}");
+    }
+
+    // File chooser: reported with what the input accepts; the app cannot pick files here (no host dialog), and can cancel.
+    t.goto(&id, &t.page("/files.html")).await;
+    let snap = t.snapshot(&id).await;
+    t.ok("input", json!({ "id": id, "action": "click", "ref": find(&snap, "button", "Upload") })).await;
+    let c = t.wait("fileChooser", 15, |e| e["event"] == "fileChooser").await;
+    assert_eq!((c["multiple"].clone(), c["accept"].clone()), (json!(true), json!(["image/png", ".txt"])), "{c}");
+    let r = t.wv("answerFileChooser", json!({ "id": id, "requestId": c["requestId"], "pick": true })).await;
+    assert_eq!((r.status, r.code().as_str()), (422, "unsupported"), "{}", r.body);
+    assert_eq!(t.wv("answerFileChooser", json!({ "id": id, "requestId": c["requestId"] })).await.code(), "bad_args");
+    let r = t.ok("answerFileChooser", json!({ "id": id, "requestId": c["requestId"], "cancel": true })).await;
+    assert_eq!(r["picked"], 0);
+    assert_eq!(t.eval(&id, "document.getElementById('f').files.length").await, 0);
+
+    // Third-party cookies: allowed by the store policy, then blocked, on the same open page.
+    let cookie = |t: &T, name: &str| {
+        let seen = t.web.seen.lock().unwrap();
+        seen.iter().rev().find(|(p, _)| p.contains(&format!("probe=1&n={name}"))).map(|(_, c)| c.clone())
+    };
+    t.ok("setStorePolicy", json!({ "store": "personal", "thirdPartyCookies": "allow" })).await;
+    let sid = t.open("about:blank", true).await; // a page created after the policy
+    for (policy, name) in [("allow", "ca"), ("block", "cb")] {
+        t.ok("setStorePolicy", json!({ "store": "personal", "thirdPartyCookies": policy })).await;
+        t.goto(&sid, &t.page(&format!("/cookie.html?set={name}"))).await;
+        t.until(&sid, "document.title === 'pixel loaded'", "the third-party image").await;
+        t.goto(&sid, &t.page(&format!("/cookie.html?probe=1&n={name}"))).await;
+        t.until(&sid, "document.title === 'pixel loaded'", "the probe image").await;
+        let sent = cookie(&t, name).unwrap_or_else(|| panic!("the probe request was not seen"));
+        if policy == "allow" {
+            assert!(sent.contains(&format!("{name}=1")), "third-party cookie sent under allow: {sent:?}");
+        } else {
+            assert!(!sent.contains(&format!("{name}=1")), "third-party cookie blocked: {sent:?}");
+        }
+    }
+    assert_eq!(t.wv("setStorePolicy", json!({ "store": "personal", "thirdPartyCookies": "maybe" })).await.code(), "bad_args");
+    // On create, too.
+    let r = t.ok("create", json!({ "url": t.page("/cookie.html?set=cc"), "bounds": {"x":0,"y":0,"w":400,"h":300}, "viewInstance": "v2", "thirdPartyCookies": "allow" })).await;
+    let cid = r["id"].as_str().unwrap().to_string();
+    t.until(&cid, "document.title === 'pixel loaded'", "the create-policy image").await;
+    t.goto(&cid, &t.page("/cookie.html?probe=1&n=cc")).await;
+    t.until(&cid, "document.title === 'pixel loaded'", "the create-policy probe").await;
+    assert!(cookie(&t, "cc").unwrap().contains("cc=1"), "thirdPartyCookies on create");
+
+    // Overlay: draws in the page's isolated world, ignores pointer events, and clears.
+    t.goto(&id, &t.page("/click.html")).await;
+    let snap = t.snapshot(&id).await;
+    let go = find(&snap, "button", "Go");
+    t.ok("overlay", json!({ "id": id, "highlight": go, "label": "Agent", "cursor": {"x": 50, "y": 50}, "frame": "agent" })).await;
+    // The overlay lives in a closed shadow root, so the page can neither see nor reach it, and it does not block clicks.
+    assert_eq!(t.eval(&id, "document.body.children.length + document.documentElement.children.length").await.as_u64().unwrap() >= 2, true);
+    t.ok("input", json!({ "id": id, "action": "click", "ref": go })).await;
+    t.until(&id, "document.title === 'clicked trusted=true'", "a click through the overlay").await;
+    t.ok("overlay", json!({ "id": id, "clear": true })).await;
+    assert_eq!(t.wv("overlay", json!({ "id": id })).await.code(), "bad_args");
+}

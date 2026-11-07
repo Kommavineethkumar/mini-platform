@@ -76,6 +76,8 @@ export function resultView(e: ActivityEvent): { text: string; kind: "ok" | "dang
   const d = e.detail?.decision as string | undefined;
   if (d === "allow_once") return { text: "Allowed once", kind: "ok" };
   if (d === "allow_task") return { text: "Allowed for the task", kind: "ok" };
+  if (d === "allow_task_site") return { text: "Allowed on the site for the task", kind: "ok" };
+  if (d === "answer") return { text: "Answered", kind: "ok" };
   if (d === "allow_always") return { text: "Always allowed", kind: "ok" };
   if (d === "deny") return { text: "Denied", kind: "danger" };
   switch (e.result) {

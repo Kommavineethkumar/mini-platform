@@ -11,7 +11,7 @@ export function explainTranscribe(e: unknown): VoiceError {
   switch (code(e)) {
     case "not_found": return SETUP;
     case "capability_not_granted":
-    case "capability_not_declared": return { kind: "transcribe", message: "Voice is not allowed to use your speech model. Allow Voice's Model permission in Settings › Permissions." };
+    case "capability_not_declared": return { kind: "transcribe", message: "Voice Island is not allowed to use your speech model. Allow its Model permission in Settings › Permissions." };
     case "upstream_error": return { kind: "transcribe", message: `The speech provider could not transcribe that: ${msg(e)}` };
     case "invalid_input": return { kind: "transcribe", message: msg(e) };
     case "timeout": return { kind: "transcribe", message: "The speech provider took too long. Try a shorter message." };
@@ -29,12 +29,12 @@ export function explainMic(e: unknown): VoiceError {
     return { kind: "mic_denied", message: "Mini can't use the microphone. Allow it in your system's privacy settings (on a Mac: System Settings › Privacy & Security › Microphone), then try again." };
   }
   if (name === "NotFoundError" || name === "OverconstrainedError" || name === "DevicesNotFoundError") {
-    return { kind: "mic_missing", message: "No microphone found. Plug one in, or pick another input device in Voice settings." };
+    return { kind: "mic_missing", message: "No microphone found. Plug one in, or pick another input device in Voice Island's settings." };
   }
   if (name === "NotReadableError" || name === "AbortError") {
     return { kind: "mic_missing", message: "The microphone is busy in another app. Close it there and try again." };
   }
-  if (name === "unsupported") return { kind: "mic_denied", message: "This window can't record audio, so Voice can't hear you here." };
+  if (name === "unsupported") return { kind: "mic_denied", message: "This window can't record audio, so Voice Island can't hear you here." };
   return { kind: "other", message: `Could not start the microphone: ${msg(e)}` };
 }
 

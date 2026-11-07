@@ -54,11 +54,18 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 | POST | `/api/v1/views/open` | S A X C | `{appId, viewId, slot?, params?}` → emits `view.open` to the shell and returns its payload. `appId: "core"` opens one of Mini's own pages: `viewId` is `settings`, `library`, `requests`, `activity`, `onboarding`, `map` or `vault` (optionally with a sub-route, `settings/models`); no slot or grant. Any other app must be installed and enabled in the context; `slot: "window"` (pop-out) is always allowed. An app token opening another app's view needs `shell.views` |
 | GET | `/api/v1/sessions?context=current` | S C | Running sessions of the enabled apps visible in the context, oldest first: `[{appId, id, title, status:"running", startedAt, kind:"terminal", cwd}]`. Today these are the PTYs spawned through `host.pty` (`title` is `shell · folder`); the shell lists them under Sessions in the sidebar and refreshes on `sessions.changed` (F4) |
 
+## Skills
+
+| Method | Path | Who | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/v1/skills?context=current` | S, A with `actions.invoke` | CONTRACT § 3.9: `{skills: [{id, name, description, source, bytes, shadowed, version?}]}`; sources are `profile`, `app:<appId>` and, for a context in a connected org, `team:<orgId>` (ids `team:<orgId>:<name>`, `version` = the portal's integer version) |
+| GET | `/api/v1/skills/read?id=` | S, A with `actions.invoke` | One skill with `body` |
+
 ## Actions, grants, rules, requests, activity
 
 | Method | Path | Who | Purpose |
 | --- | --- | --- | --- |
-| GET | `/api/v1/actions?context=current` | S C X A | Invocable actions: `[{id, appId, title, description, input, output, sideEffect, handler}]` |
+| GET | `/api/v1/actions?context=current` | S C X A | Invocable actions: `[{id, appId, title, description, input, output, sideEffect, handler}]`. Tools of the MCP servers the person started appear as `mcp.<server>.<tool>` with `appId: "mcp"` (CONTRACT § 3.10) |
 | POST | `/api/v1/actions/invoke` | S C X A | See CONTRACT.md § 4 (context, input and approval rules for non-person callers). Optional `mode: "read"\|"ask"\|"full"` for agent and external actors is a downgrade only: the stricter of `mode` and the core `agent.mode` applies (read < ask < full); rules still win. `actions.invoke/invoke` takes the same field |
 | POST | `/api/v1/actions/ui-result` | S, A (own) | `{invocation, output? , error?}` completes a `handler: "ui"` invocation |
 | GET | `/api/v1/grants?app=` | S | Grants |
@@ -68,9 +75,29 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 | GET | `/api/v1/requests?status=pending` | S | Inbox (A3) |
 | GET | `/api/v1/requests/{id}` | S, requester | One request |
 | GET | `/api/v1/requests/{id}/wait?timeoutMs=` | requester | Long-poll until decided/expired |
-| POST | `/api/v1/requests/{id}/decide` | S | `{decision:"allow_once"|"allow_task"|"allow_always"|"deny", limits?, note?}`. `limits` is `{expiresInMs?: number, where?: "site"|"any"}`: it is stored on the request, but only narrows the result of `allow_always` (the new rule or grant expires after `expiresInMs`; `where: "site"` limits a rule to the request's site) and is ignored for `deny`. `allow_task` without a task behaves as `allow_once`. `allow_always` creates a rule for agentic actors and a grant for an app's own capability request. For an `agent_connect` request, `allow_always` is what Settings › Connected agents and the Requests page use for "Allow" (any allow activates the agent); `deny` sets the agent to `denied`, and its connect poll then fails with `request_denied` |
+| POST | `/api/v1/requests/{id}/decide` | S | `{decision:"allow_once"|"allow_task"|"allow_task_site"|"allow_always"|"answer"|"deny", limits?, note?, answer?}`. `allow_task_site` (action requests whose where is a site, CONTRACT § 4) allows the action for the rest of the task on that host; `answer {choiceId?, text?, done?}` (question requests only, § 4) stores the person's answer at `detail.answer`. `limits` is `{expiresInMs?: number, where?: "site"|"any"}`: it is stored on the request, but only narrows the result of `allow_always` (the new rule or grant expires after `expiresInMs`; `where: "site"` limits a rule to the request's site) and is ignored for `deny`. `allow_task` without a task behaves as `allow_once`. `allow_always` creates a rule for agentic actors and a grant for an app's own capability request. For an `agent_connect` request, `allow_always` is what Settings › Connected agents and the Requests page use for "Allow" (any allow activates the agent); `deny` sets the agent to `denied`, and its connect poll then fails with `request_denied` |
 | GET | `/api/v1/activity?actor=&app=&q=&since=&before=&limit=` | S, A with `activity.read`, X (own rows) | Activity log (A5). An external-agent token (X) gets only the rows written by that agent: the actor filter is forced; `app`, `q`, `since`, `before`, `limit` still apply |
 | GET | `/api/v1/activity/stats?weeks=20` | S | `{weeks, days:[{day, date, count, byActor}], totals:{actions, allowed, denied, runs, all}, byActor}`; `weeks` is 1–104; `totals` counts the same window as `days` (`all` = events in the window) |
+
+## Org policy
+
+| Method | Path | Who | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/v1/policy?context=current` | S C A X | The effective org policy for a context (CONTRACT § 4 "Org policy"): `{org, account, role, fetchedAt, stale, policy: {<area>: {<key>: value}}, enforcement: {"<area>.<key>": "host"\|"app"\|"portal"\|"warn"\|"none"}, warnings: [{key, message}]}`. `org` is null and `policy` `{}` for a local workspace. `policy` holds only keys the org published; `fetchedAt` is when the host last got it from the portal (null: never; `stale` after 30 minutes without a refresh, e.g. offline: the cached values are still applied). `warnings` carries `devices.minVersion` ("This Mini is 1.2.0; your organization asks for 1.4.0 or newer."). Apps read it to enforce `browser.*` and `dashboard.*`; any app token may call it |
+| POST | `/api/v1/policy/refresh` | S | Re-fetch now (as `POST /accounts/{id}/refresh` does for every account), returns the same as the GET |
+
+## MCP servers (CONTRACT § 3.10, `crates/mini-host/src/mcp_client.rs`)
+
+| Method | Path | Who | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/v1/mcp/servers` | S C | `{path, servers: [{name, transport: "stdio"\|"http", command?, args?, cwd?, url?, env: {NAME: "<reference or plain value>"}, headers: {…}, enabled, consented, status: "disabled"\|"needs_consent"\|"idle"\|"starting"\|"running"\|"error", error?, pid?, startedAt?, sideEffect, tools: [{name, action, title?, description?, sideEffect}], toolsAt?}]}`. `env` and `headers` values that reference the vault are shown as written (`vault:vi_1`); values are never resolved here |
+| PUT | `/api/v1/mcp/servers/{name}` | S C | Add or replace a server: `{command, args?, env?, cwd?, timeoutMs?, sideEffect?, enabled?}` or `{url, headers?, …}`. Writes `mcp.json` (other entries and unknown keys are kept), stops the running process if the configuration changed, and drops consent when the command, args, cwd, url or the env/header names changed. 400 for a bad name, both or neither of command/url, a non-http(s) url, or more than 16 servers. Returns the server |
+| DELETE | `/api/v1/mcp/servers/{name}` | S C | Remove it (stops it, forgets consent and the cached tools) → `{removed}` |
+| POST | `/api/v1/mcp/servers/{name}/enable` · `/disable` | S C | Toggle `disabled`; disabling stops it |
+| POST | `/api/v1/mcp/servers/{name}/start` | S C | Consent (the person pressed Start) + start + list tools → the server. `upstream_error` with the server's reason in `detail.reason` if it will not start |
+| POST | `/api/v1/mcp/servers/{name}/stop` | S C | Kill it now (consent stays) |
+
+The file is also re-read when it changes on disk (checked on each of these calls and every few seconds), so `mcp.json` edited by hand shows up as `needs_consent`.
 
 ## Capabilities (called by apps through the SDK)
 
@@ -87,8 +114,8 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 * `model/complete {provider?, model?, system?, messages, tools?, maxTokens?, stream:true}` → SSE stream of `{type:"text"|"tool_use"|"done"|"error", ...}` (keys injected by host)
 * `model/models` → configured models
 * `model/transcribe {audio: base64, mime, language?, provider?, model?}` → `{text}`: speech to text through an OpenAI-compatible `/audio/transcriptions` endpoint (OpenAI, or a local Whisper server with the same API). Side effect `external`; audio over 25 MB decoded is `invalid_input` (`detail.maxBytes`); no usable provider is `not_found` ("set up a voice model in Settings › Models"). Details: CONTRACT.md § 3.0. Body limit: see CHANGE_REQUESTS V4
-* `vault/list {site?}` → metadata only; `vault/fill {webviewId, itemId}`
-* `actions.invoke/list` → invocable actions; `actions.invoke/endTask {task}` ends `allow_task` grants for a run (only the task's owner: the first agent run or external agent that used the task id; `forbidden` otherwise); `actions.invoke/wait {request, timeoutMs}` → same as `GET /api/v1/requests/{id}/wait` (for workers, which have no HTTP). Only requests raised by the calling app or its agent runs are visible (`not_found` otherwise); `timeoutMs` defaults to 30 000 and is capped at 120 000
+* `vault/list {site?}` → metadata only; `vault/fill {webviewId, itemId}`; `vault/fill {webviewId, itemId, requestId, host}` answers a page's HTTP-auth prompt (`authRequest`) with that login through the desktop's `answerAuth`, called by the host as `Actor::System` so the app never sees the password (CONTRACT § 3)
+* `actions.invoke/ask {task, prompt, choices?, allowText?, waitFor?}` → `{request}`: a question inside an agent run (CONTRACT § 4). The caller must be an agent-actor app (or an agent run token) and `task` its own run; answer it with `actions.invoke/wait`. `actions.invoke/list` → invocable actions; `actions.invoke/endTask {task}` ends `allow_task` grants for a run (only the task's owner: the first agent run or external agent that used the task id; `forbidden` otherwise); `actions.invoke/wait {request, timeoutMs}` → same as `GET /api/v1/requests/{id}/wait` (for workers, which have no HTTP). Only requests raised by the calling app or its agent runs are visible (`not_found` otherwise); `timeoutMs` defaults to 30 000 and is capped at 120 000
 
 ### `model/transcribe`
 Request `{audio, mime, language?, provider?, model?}`: `audio` is the recording in base64 (≤ 25 MB decoded), `mime` an audio type (`audio/webm;codecs=opus` from `MediaRecorder` is fine), `language` a code like `en` or `en-IN` (omit to auto-detect), `provider` an `openai` or `openai_compatible` provider id (omit to let the host choose: routing task `transcribe`, then OpenAI, then a compatible server that lists a speech model). Result `{text}`. Errors: `invalid_input` (bad base64, empty, too large, bad `mime`/`language`, provider that cannot transcribe), `not_found` (no voice model set up, unknown provider), `upstream_error` (the provider refused or was unreachable; message in plain words, key never included), `timeout`.
@@ -102,7 +129,7 @@ Optional fields (PAR8, PAR15; details in `crates/mini-caps/src/model/mod.rs`):
 - `cache?: boolean` (default true) puts Anthropic `cache_control` breakpoints on the last tool, the system prompt and the last block; `promptCacheKey?` becomes OpenAI's `prompt_cache_key`. `usage` adds `cachedInputTokens`, `cacheWriteInputTokens` and `reasoningTokens` when the provider reports them; `inputTokens` is always the whole prompt.
 - Retries: 408, 429, 5xx (including 529 overloaded), dropped connections and overloaded or rate-limit errors before any output are retried after 2, 6 and 15 s, or after `Retry-After` when longer (at most 60 s); the wait ends when the caller goes away. Errors after output has started are not retried.
 * `actions.invoke/invoke {action, input}` → as § 4 with actor = calling app (or `agent:<run>` if the call carries a run token)
-* `notify/island {state, text, progress?}`; `notify/toast {text}`
+* `notify/activity {op: start|update|end, id, …}` (typed island activities, CONTRACT § 3.11); `notify/island {state, text, progress?}` (the old call, still supported); `notify/toast {text}`
 * `schedule/set {id, action, input?, label?, enabled?, tzOffsetMinutes?, every | daily (+days | weekdays) | cron}` → `{schedule}`; `schedule/list` → `{schedules}`; `schedule/remove {id}` → `{removed}`. The app's own worker actions only, per app × workspace; the host fires due entries once a minute as `Actor::App` through the dispatcher and logs `schedule.run` in activity (CONTRACT § 3.3). App tokens only (`forbidden` for the shell, agents and other apps)
 * `host.service/start {id, command, args?, readyTimeoutMs?}` → `{service}` (`${port}`, `${dataDir}` filled in; waits for the port); `host.service/stop {id}` → `{stopped}`; `host.service/status {id?, log?}` → `{service}` / `{services}`; `host.service/probe` → `{commands:[{command, path}], dataDir}`. Helpers are owned by the app and die with it (CONTRACT § 3.5)
 * `host.webview/create {bounds, url, engine?}` → `{id}`; `navigate {id, url}`; `setBounds {id, bounds}`; `close {id}`; events arrive on the events WS as `webview.event`. Pages of an engine pack (ids `cr_…`, CONTRACT § 3.6) also stream `webview.frame` and take `frameAck {id, seq}` and `input {id, events}`

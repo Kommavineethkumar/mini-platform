@@ -10,6 +10,10 @@ export const MIC_CAPABILITY = "device.microphone";
 export const MIC_MAX_MS = 120_000;
 const MIN_MS = 500;
 const LEVEL_EVERY_MS = 40;
+/** An app may ask for a faster level meter (`levelHz`): between 10 and 60 updates a second. The default stays 25 (every 40 ms). */
+export const LEVEL_HZ_MAX = 60;
+export const LEVEL_HZ_MIN = 10;
+export const levelEveryMs = (hz?: number) => (hz === undefined ? LEVEL_EVERY_MS : Math.round(1000 / Math.max(LEVEL_HZ_MIN, Math.min(LEVEL_HZ_MAX, hz))));
 
 // ---------------------------------------------------------------- the grant check
 
@@ -39,7 +43,7 @@ export function micAccess(app: MicAppView, grants: readonly MicGrant[], now = Da
 // ---------------------------------------------------------------- messages from apps
 
 export type MicMessage =
-  | { type: "mic.start"; id: string; deviceId?: string; maxMs?: number }
+  | { type: "mic.start"; id: string; deviceId?: string; maxMs?: number; levelHz?: number }
   | { type: "mic.stop"; id: string }
   | { type: "mic.cancel"; id: string }
   | { type: "mic.devices"; id: string };
@@ -52,7 +56,8 @@ export function parseMicMessage(d: Record<string, unknown>): MicMessage | null {
     case "mic.start": {
       const deviceId = typeof d.deviceId === "string" && d.deviceId.length <= 500 ? d.deviceId : undefined;
       const maxMs = typeof d.maxMs === "number" && Number.isFinite(d.maxMs) ? d.maxMs : undefined;
-      return { type: "mic.start", id, deviceId, maxMs };
+      const levelHz = typeof d.levelHz === "number" && Number.isFinite(d.levelHz) ? d.levelHz : undefined;
+      return { type: "mic.start", id, deviceId, maxMs, levelHz };
     }
     case "mic.stop": return { type: "mic.stop", id };
     case "mic.cancel": return { type: "mic.cancel", id };
@@ -173,7 +178,7 @@ export function createMicBridge(deps: MicDeps) {
       const v = cap.level();
       if (v > r.peak) r.peak = v;
       frame.post({ type: "mic.level", value: v });
-    }, LEVEL_EVERY_MS);
+    }, levelEveryMs(m.levelHz));
     r.auto = setTimeout(() => { void finish(r, "max"); }, clampMaxMs(m.maxMs));
     active.value = { appId: frame.appId, since: now() };
     frame.post({ type: "mic.started", re: m.id, mime: cap.mime });

@@ -152,6 +152,27 @@ describe("mini.ready and the shell messages", () => {
     expect(calls.find((c) => c.url.endsWith("/actions/ui-result"))?.body).toMatchObject({ invocation: "inv_9", error: { message: "nope" } });
   });
 
+  it("mini.handle passes the run context: actor, task, context and (when asked for) the org policy", async () => {
+    const { mini, s, calls } = await ready();
+    await mini.ready();
+    const seen: any[] = [];
+    mini.handle("ctx.one.v1", (_input: unknown, ctx) => { seen.push(ctx); return 1; });
+    mini.handle("ctx.two.v1", (_input: unknown) => 2);
+    s.send({ type: "command", name: "ctx.one.v1", args: {}, id: "k1", task: "run_7" });
+    s.send({ type: "command", name: "ctx.one.v1", args: {}, id: "k2", actor: { kind: "agent", runId: "run_9", appId: "dev.mini.agent" }, context: { workspace: "w2" } });
+    s.send({ type: "command", name: "ctx.one.v1", args: {}, id: "k3" });
+    s.send({ type: "command", name: "ctx.two.v1", args: {}, id: "k4" });
+    await tick(30);
+    expect(seen[0]).toMatchObject({ actor: { kind: "agent", runId: "run_7" }, task: "run_7" });
+    expect(seen[1]).toMatchObject({ actor: { kind: "agent", runId: "run_9", appId: "dev.mini.agent" }, context: { workspace: "w2" } });
+    expect(seen[2].actor).toEqual({ kind: "user" });
+    expect(seen[2].task).toBeUndefined();
+    expect(Object.isFrozen(seen[2].policy)).toBe(true);
+    // the policy is fetched only for handlers that declare the ctx parameter
+    expect(calls.filter((c) => c.url.includes("/api/v1/policy")).length).toBe(3);
+    expect(s.fromApp.filter((m) => m.type === "commandResult").map((m) => m.output).sort()).toEqual([1, 1, 1, 2]);
+  });
+
   it("standalone mode skips the handshake", async () => {
     const f = makeFetch(() => ({ json: { value: 5 } }));
     const mini = createMini({ bridge: { parent: null, isTop: true, listen: () => () => {} }, fetch: f.fetch, root: fakeRoot() });

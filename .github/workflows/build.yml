@@ -20,6 +20,40 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  # Licence policy on every change: the generated notices must match the lock files, and every dependency (Rust and
+  # JavaScript) must be under an allowed licence. See deny.toml, tools/third-party-notices.mjs and docs/LICENSING.md.
+  licences:
+    name: Licences
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Crate sources for the three release targets
+        run: |
+          for target in x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc; do
+            cargo fetch --locked --target "$target"
+          done
+      - name: Third-party notices are current and every licence is allowed
+        run: node tools/third-party-notices.mjs --check
+      - name: cargo-deny (licences, bans, sources)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses bans sources
+      # A new advisory should not turn an unrelated pull request red; the release workflow does block on it.
+      - name: cargo-deny (security advisories)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        continue-on-error: true
+        with:
+          command: check advisories
+
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -109,11 +143,13 @@ jobs:
           mkdir -p dist
           if [ "$RUNNER_OS" = "Windows" ]; then
             cp target/release/mini.exe dist/mini.exe
+            cp THIRD_PARTY_NOTICES.md LICENSE NOTICE dist/
           else
             cp target/release/mini dist/mini
             chmod +x dist/mini
-            tar -C dist -czf "dist/${{ matrix.artifact }}.tar.gz" mini
-            rm dist/mini
+            cp THIRD_PARTY_NOTICES.md LICENSE NOTICE dist/
+            tar -C dist -czf "dist/${{ matrix.artifact }}.tar.gz" mini THIRD_PARTY_NOTICES.md LICENSE NOTICE
+            rm dist/mini dist/THIRD_PARTY_NOTICES.md dist/LICENSE dist/NOTICE
           fi
           ls -l dist
 

@@ -30,6 +30,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
     settings: getSettings,
     now: () => Date.now(),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
     navigatorLanguage: () => navigator.language || "en-US",
     async speechProviders() {
       const models = (await mini.model.models()) as ModelEntry[];
@@ -56,6 +57,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       if (agent === false) throw new Error("The Agent app is not installed. Install it from the Library, then try again.");
       mini.ui.openView({ app: launch.app, view: launch.view, slot: launch.slot, params: launch.params });
     },
+    notify: (text) => mini.ui.toast(text),
     tts: createTts(),
   };
   return { platform, agentInstalled: () => agent, refreshAgent };

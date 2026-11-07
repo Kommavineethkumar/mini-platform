@@ -1,0 +1,139 @@
+# How Mini apps work together
+
+Status: decided 2026-11-07 (owner decision D6: the top bar serves many things, not only voice). Applies to every first-party and third-party app. The wire details live in [CONTRACT.md](CONTRACT.md) (§ 2 manifest, § 3.11 island activities, § 5 bridge, § 7 events); this page is the *why* and the rules every integration must follow.
+
+Mini apps are installed, updated, disabled and crashed **independently**. Voice 2.0 may sit next to Island 1.0 today and Island 1.4 next month, or next to no Island at all. Nothing an app does for another app may depend on the other being there, being recent, or being alive.
+
+## The rules
+
+1. **Host-mediated only.** Frames never talk to each other: no `postMessage` between app frames, no shared `BroadcastChannel`, no shared storage keys, no direct URLs. Everything goes through the host (Rust: `notify`, capabilities) or the shell (`link.*`, `island.*`). The shell is the only party that sees both sides, so it is the only party that can check them.
+2. **Declare it.** An app that offers an interface lists it under `provides`; an app that uses one lists it under `consumes` (with a semver range, and `optional: true` when it can live without). Both are in the manifest, validated at install (`mini-contract`), and shown at install review. An interface that is not declared does not exist for the broker.
+3. **Negotiate at runtime.** The manifest says who *may*; a `link.hello` handshake says who *is*. A consumer is told `up` only after the chosen provider answered `link.open` in time, with the provider's version and the feature list they share. `down` always carries a reason.
+4. **Validate at the boundary.** The host and the shell check every message that crosses (`parseActivityCall`, `parseLinkMessage`): shape, length, finite numbers, enums, byte limits. A malformed message is dropped (or answered with an error) and never forwarded. Receivers still ignore unknown fields.
+5. **Degrade, never break.** Every consumer has a defined behaviour for each way the other side can be absent, listed below. "The other app is not installed" is a normal state, not an error to show.
+6. **Time-box everything.** Opening a link, calling across it and a heartbeat all have a timeout. A silent provider is treated as gone.
+7. **No shared mutable state.** The provider owns its state and *publishes* snapshots; the consumer renders the last snapshot and sends *calls*. There is no "set this field in the other app" and no state both sides write. Activities are owned by the app that started them; only that app can update or end them, and a press is delivered back to that app only.
+8. **Evolve additively.** Within a major version fields and features are only added; readers ignore what they do not know and fill what is missing. A breaking change is a new major: ship it under a new id (for example `voice.session2`) next to the old one for at least one release, so both consumers keep working.
+9. **Test the mix.** Every link has a contract test that runs the real consumer code against the real provider code in the version combinations that can exist in the wild: old caller / new host, new caller / old host, provider absent, consumer absent, provider crashed mid-session.
+
+## Vocabulary
+
+| term | meaning |
+| --- | --- |
+| **link** | a named, versioned interface between two apps, e.g. `voice.session`, `island.activities` |
+| **provider** | the app that offers a link (owns the state and the behaviour) |
+| **consumer** | the app that uses it |
+| **broker** | the shell module (`ui/shell/src/state/islandLink.ts`) that matches them and relays |
+| **presenter** | whoever draws island activities: the Island app, or the shell's built-in island when the app is absent |
+| **activity** | one entry in the island (CONTRACT § 3.11) |
+
+## Manifest
+
+```jsonc
+"provides": [ { "id": "voice.session", "version": "1.0.0", "features": ["level-signal"] } ],
+"consumes": [ { "id": "voice.session", "range": "^1.0.0", "optional": true, "features": [] } ]
+```
+
+* `id`: lowercase dotted, at most 64 characters. `version`: full semver. `features`: short lowercase tokens (at most 16) for optional parts, so a minor version bump is not needed to say "I also do X".
+* `range`: `*` or up to four space-separated comparators with **full** versions (`^1.0.0`, `~1.2.3`, `>=1.2.0 <2.0.0`, `=1.0.0`). Short forms such as `^1` are rejected: a range that means something different in two parsers is how mixed versions break.
+* At most 16 of each. A host that does not know these keys ignores them (the fields are optional); the shell then falls back to the table of first-party apps it knows (`INFERRED`).
+* `satisfies(version, range)` exists twice, in Rust (`mini-contract::range_matches`) and in TypeScript (`@mini/sdk/link`), and both are checked against `sdk/js/contract/link-ranges.cases.json`.
+
+## Runtime handshake
+
+All messages carry `mini: 1`. App → shell:
+
+| message | meaning |
+| --- | --- |
+| `link.hello {link, role: "provider", version, features}` | I serve this link |
+| `link.hello {link, role: "consumer", range, features}` | I want this link |
+| `link.bye {link, role}` | I am done (or about to unload) |
+| `link.ping {link, role}` | still here (every 3 s; 10 s of silence = stale) |
+| `link.publish {link, kind: "state", data}` | provider snapshot, at most 8 KB of JSON |
+| `link.publish {link, kind: "signal", data: number[]}` | 1 to 16 finite numbers, merged to one message per animation frame |
+| `link.call {id, link, name, args}` | consumer asks the provider to do something (args at most 4 KB) |
+
+Shell → app: `link.status {link, state: "up"|"down"|"opening", provider?, version?, features?, reason?}`, `link.data {link, kind, data}` (state and signal, consumers only), `link.result {re, ok, output?|error}` and, to a provider, the commands `link.open`, `link.close`, `link.call` (answered like any command within 2.5 s).
+
+Reasons a link is down: `no_provider` (nothing installed that provides it), `disabled` (installed but turned off), `incompatible` (versions do not overlap), `missing_features` (a required feature is absent), `timeout` (the provider did not answer `link.open`), `stopped` (the provider's app was stopped), `crashed` (its frame went silent), `no_handler` (it does not implement this call), `refused` (it said no). The broker keeps the most specific reason and retries with a growing delay, trying another provider first.
+
+Choice of provider when several fit: the highest version, then the lower app id (stable, and an update never flips it silently back and forth).
+
+Limits and rates are in `LINK_LIMITS` (`sdk/js/src/link.ts`); the broker also caps publishes and calls per second per frame.
+
+## Fallbacks
+
+| situation | what happens |
+| --- | --- |
+| Island app not installed or disabled | the shell's built-in island presents the same activities (compact + expanded, actions work); Voice's own `main` view shows a voice indicator; the legacy `notify/island` call keeps working |
+| Island app older than the shell wants | features it does not list are not used (no expanded card, say); the rest works |
+| Island app crashes or hangs | after 10 s without a ping the broker marks the link down (`crashed`) and the built-in island takes over at once; when the app comes back and says hello again, it takes over again |
+| Voice not installed / disabled | Island's voice surface is hidden and its Voice controls do not render; every other activity is unaffected. The old `dev.mini.voice-island` is retired by the migration |
+| Voice older (1.x without a feature) | features are negotiated: Island draws the level meter only if `level-signal` is in the shared list |
+| Voice crashes mid-session | the consumer gets `down (crashed)`, drops the voice surface and keeps the last words for a moment; the recording activity Voice published is ended by the host when its app stops |
+| host older than the app (no `notify/activity`) | the client falls back to `notify/island {state, text, progress}`, which every host has; the app loses actions and the expanded card, nothing else |
+| host newer than the app (an app that only knows `notify/island`) | the shell shows the old call as a basic activity (the reserved id `@island`, kind and priority from the state) in every presenter |
+| a call to an app that does not implement it | `no_handler`, never a hang |
+| a malformed message | dropped at the boundary, counted, and the sender's next valid message works as normal |
+
+## What the shell does for the island (D6)
+
+* **Activities** are registered in the shell (one registry, pure code in `@mini/sdk/activities`): at most 3 visible, ordered by priority, running before ended, then the earliest start; the rest sit behind a count. The host only validates and routes (`notify/activity` → the app-scoped event `island.activity`), so a restarted host loses nothing the shell does not also hold, and a restarted shell is refilled by the apps that start again.
+* **The top-bar takeover** (the whole bar, or the full stage) is a capability of the **Island** app, not Voice. Voice is the provider of the *voice activity*; Island decides how to show it. The shell honours `island.mode` from `dev.mini.island` (and, until the migration is done, `dev.mini.voice-island`).
+* **Audio level** flows Voice → shell → Island as a `signal` of one number. See "Level signal" below.
+* **Input** flows the other way as `link.call`: `start`, `press`, `release`, `orb`, `done`, `mute`, `retry`, `end`, `stopSpeaking`, `say`. Voice stays the only party that touches the microphone and the model.
+
+### Level signal
+
+Source: the shell's microphone bridge (`mic.level`, CONTRACT § 5) at 25 Hz by default, or up to 60 Hz when the app asks for it with `levelHz` (10 to 60). Voice asks for 60. Voice republishes each value with `link.publish {kind: "signal"}`; the broker keeps only the newest value per link and relays at most once per animation frame (`schedule` is `requestAnimationFrame`, with a 50 ms timer for a window that is not painting). The consumer draws from the last value on its own frame, so a slow consumer never builds a queue and a hidden window costs nothing. Measured numbers are in "Measurements" at the end.
+
+## Shortcut
+
+The voice shortcut is the person's, set in Settings, never the app's. It is an accelerator string with physical key codes (`Mod+Shift+Space`, `Ctrl+Alt+Shift+Super+KeyM`; `Mod` is Command on macOS and Control elsewhere, written ✦ for the four-modifier chord). The default is `Mod+Shift+Space`, which types no character in a focused field. Rules (`@mini/sdk/shortcut`): a modifier is required except for F-keys; Windows rejects F12 and the Office-launcher chords (`Ctrl+Shift+Alt+Win` with W, T, Y, O, P, D, L, X, N or Space); chords on the Windows key and Shift-only or Option-only chords are accepted with a warning. The recorder shows the physical keys, not the typed character, and there is no "Caps Lock as Hyper" remapper.
+
+Inside the shell the key works while the shell has the keyboard (press and release, so hold-to-talk works). For a *global* shortcut the shell sends `{type: "shortcut.register", name: "voice", accelerator}` to the desktop; the desktop answers `__MINI_SHELL__.shortcutResult({name, ok, reason})` (a refusal reverts the saved setting and tells the person) and reports `__MINI_SHELL__.globalShortcuts({supported, reason})`, with `supported: false` on a Wayland-only session where registering succeeds but never fires, so the shell says so instead of leaving a dead key. Key release is reported on macOS, Windows and X11, so hold-to-talk can be global there.
+
+## Adding an integration
+
+1. Write the interface down: state shape (snapshot, small), calls, signal if any, features. Put the pure parsing in `@mini/sdk` so provider, consumer and tests import one copy.
+2. Add `provides` / `consumes` to the manifests. Make the consumer `optional` unless the app is meaningless without it.
+3. Implement the provider with `mini.link.provide` and the consumer with `mini.link.consume`; draw from `status` (`up`/`down` + reason) and never assume `up`.
+4. Write the fallback for every row of the table above that applies, and a test for each.
+5. Add the cases to the shared JSON fixtures if the rule is a pure function that Rust and TypeScript must agree on.
+6. Run the mixed-version tests (below) with the previous released version of each side.
+
+## Contract tests
+
+The principle is consumer-driven: the consumer states what it relies on, the provider is checked against exactly that, and a combination is deployable only if every needed pair has passed (Pact's matrix and `can-i-deploy`).
+
+* **Shared fixtures** (`sdk/js/contract/*.cases.json`): `link-ranges` (range parsing and matching), `island-activities` (accepted and rejected `notify/activity` calls with the exact error), `shortcut` (accelerators). Both the Rust crates and the TypeScript packages run every case, so the two languages cannot drift.
+* **Real-module shell tests** (`ui/shell/src/state/islandMixed.test.ts`) wire the real broker, registry and SDK client with fake frames and run the matrix: old caller (only `notify/island`), Island absent, Voice absent, Island old/new feature sets, provider crash and recovery, malformed messages, timeouts.
+* **Provider tests** in each app (`apps/voice` session provider, `apps/island` voice feed) assert the published state against the interface type and ignore unknown fields.
+* **Rule for CI**: when a contract changes, keep the previous version's cases in the fixture; they must still pass.
+
+## What we took from elsewhere
+
+| source | what it taught | where it shows up |
+| --- | --- | --- |
+| [Apple HIG: Live Activities](https://developer.apple.com/design/human-interface-guidelines/live-activities) and [ActivityKit](https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities) | Compact, minimal and expanded presentations of one entry; several activities share the island; update only when the content changes; alert rarely; one simple action; end right away and keep a short summary; animations stay short; show an innocuous summary for private content; the app starts, updates and ends, the system presents | `compact` / `expanded`, three visible at once, `final` + `dismissAfterMs`, `staleAt`, at most 3 actions, no transcript in activities |
+| [Android Live Updates](https://developer.android.com/develop/ui/views/notifications/live-update) | For ongoing, user-started, time-sensitive work only; no custom views (so behaviour is the same across versions and vendors); a status chip with a width cap and text only if it fits; placeholder text when an estimate is unknown; do not repost what the person dismissed | typed `kind`s instead of free layout, `compact.text` at most 24 characters, indeterminate progress when `progress` is absent, only the owner updates or ends an entry, and an entry the person closed is not resurrected by a later update (only a new `start` brings it back) |
+| [Windows taskbar progress](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-itaskbarlist3-setprogressstate) | A small fixed set of states (normal, indeterminate, paused, error, none); with several sources, state priority decides which is shown; it is a summary and the window must show the detail; not drawn in high contrast | `progress` null = indeterminate, `priority`, `tint: warn/danger`, the card shows rows and words, never colour alone |
+| [Windows widget providers](https://learn.microsoft.com/en-us/windows/apps/develop/widgets/widget-providers) | The host calls the provider; the provider may be started and released at any time, so it must restore state and must not assume it stays running | the shell owns the registry; an app that restarts simply starts its activities again; the provider heartbeat |
+| [VS Code activation events](https://code.visualstudio.com/api/references/activation-events), [contribution points](https://code.visualstudio.com/api/references/contribution-points) and [extension manifest](https://code.visualstudio.com/api/references/extension-manifest) | Declare what you contribute in the manifest so the host can wire it up without running your code; activate lazily; `extensionDependencies` for hard needs; `engines.vscode` cannot be `*` | `provides` / `consumes` in the manifest, `optional`, ranges that cannot be `*` for a hard dependency in review, the `session` view that activates only when the link needs it |
+| [Android intents and intent filters](https://developer.android.com/guide/components/intents-filters) | A request names an action, not a component; the system resolves it; when nothing matches the caller must handle "no handler"; filters are not a security boundary | links are named by interface, never by app id; `no_provider` / `no_handler` are normal outcomes; the host checks permissions and ownership, not the manifest declaration alone |
+| [Android content providers](https://developer.android.com/guide/topics/providers/content-provider-basics) | Clients never call the provider directly: a resolver looks up the authority and dispatches; callers must handle null and empty results; access is granted per permission | the broker is the resolver; activity actions go back to the owner only; every call has a result or an error |
+| [Pact](https://docs.pact.io/) and [can-i-deploy](https://docs.pact.io/pact_broker/can_i_deploy) | Contract by example, written from what the consumer actually uses; the provider is verified against it; deploy only if the matrix of tested version pairs passes | shared case files, consumer-driven mixed-version tests, "keep the previous cases" rule |
+| [Semantic Versioning](https://semver.org/) and npm [peerDependencies](https://docs.npmjs.com/cli/v10/configuring-npm/package-json#peerdependencies) | Major = breaking; a dependent states a range, not an exact version; the host resolves one copy instead of each nesting its own | `version` / `range` with full versions, one provider chosen per link, `features` for optional parts instead of a minor bump per option |
+
+## Measurements
+
+`node tools/island-signal-bench.mjs` runs the real shell (served from `ui/shell/dist`), the real Voice and Island packages and headless Chrome (Linux, a fake microphone, a 60 Hz compositor, 8 s per run). It stands in for Voice's speech engine only: the Voice frame publishes the `voice.session` "listening" state, which puts the Island in its takeover so it draws the orb, and republishes the signal the way Voice's provider does. Everything after that `postMessage` is the real code. Measured 2026-11-07:
+
+| run | source | relayed to the Island | interval p50 / p95 / p99 | from a source message to the relayed one (upper bound) | long tasks (shell, Island) |
+| --- | --- | --- | --- | --- | --- |
+| real microphone, `levelHz: 60` | 58.8 Hz | **58.3 Hz** (548 of 553) | 16.7 / 20.7 / 34.8 ms | p50 9.9, p95 16.3 ms | 0, 0 |
+| faster than the display | 243 Hz | **58.9 Hz** | 16.6 / 20.5 / 27.8 ms | p50 2.1, p95 4.9 ms | 0, 0 |
+
+So the channel carries the full 60 Hz microphone meter with at most one frame of delay, and a source faster than the display is thinned to the display rate (the shell's `requestAnimationFrame` ran at 60 Hz) instead of queueing. The default source rate without `levelHz` is 25 Hz, which is relayed as is; it was not measured separately.
+
+The first run of this bench found a defect that is fixed: signals shared the 150-a-second cap with state, so a 250 Hz source was cut off for the last 400 ms of every second (a 400 ms gap in the meter, 41 Hz on average). Signals now have their own cap (1000 a second, only an abuse guard) because they are merged to one per frame whatever the source does. `islandLink.test.ts` ("thins a signal source faster than the display …") keeps it fixed. The unit tests (`ui/shell/src/state/islandLink.test.ts`, `sdk/js/test/link.test.ts`) assert the one-per-frame rule itself.

@@ -36,6 +36,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$(uname -s)" = Linux ] || die "package-linux.sh runs on Linux"
+need_notices
 version=$(mini_version)
 case "$(uname -m)" in
   x86_64) arch=x64 deb_arch=amd64 ai_arch=x86_64 ;;
@@ -65,9 +66,34 @@ install_tree() {
   local d=$1
   mkdir -p "$d/bin" "$d/share/applications" "$d/share/metainfo" "$d/share/icons"
   cp "$exe" "$d/bin/mini"; chmod 755 "$d/bin/mini"
+  mkdir -p "$d/share/doc/mini"
+  cp "$NOTICES" "$d/share/doc/mini/THIRD_PARTY_NOTICES.md"
+  cp "$LICENSE_FILE" "$d/share/doc/mini/LICENSE"
+  cp "$NOTICE_FILE" "$d/share/doc/mini/NOTICE"
   cp "$pkgdir/mini.desktop" "$d/share/applications/mini.desktop"
   cp "$pkgdir/dev.mini.Mini.metainfo.xml" "$d/share/metainfo/dev.mini.Mini.metainfo.xml"
   cp -R "$icons" "$d/share/icons/hicolor"
+}
+
+# The .deb gets the notices from [package.metadata.deb] assets in crates/mini/Cargo.toml when that lists the file
+# (["../../THIRD_PARTY_NOTICES.md", "usr/share/doc/mini/", "644"], and likewise ../../LICENSE and ../../NOTICE). Until it does, add the file to the finished package.
+add_notices_to_deb() {
+  local deb=$1 tmp
+  if dpkg-deb --contents "$deb" | grep -q 'usr/share/doc/mini/THIRD_PARTY_NOTICES\.md$' \
+     && dpkg-deb --contents "$deb" | grep -q 'usr/share/doc/mini/LICENSE$' \
+     && dpkg-deb --contents "$deb" | grep -q 'usr/share/doc/mini/NOTICE$'; then return 0; fi
+  need dpkg-deb "install dpkg (Debian/Ubuntu: it is part of the base system)"
+  log "adding LICENSE, NOTICE and THIRD_PARTY_NOTICES.md to $(basename "$deb")"
+  tmp=$(mktemp -d)
+  dpkg-deb -R "$deb" "$tmp/pkg"
+  mkdir -p "$tmp/pkg/usr/share/doc/mini"
+  install -m 644 "$NOTICES" "$tmp/pkg/usr/share/doc/mini/THIRD_PARTY_NOTICES.md"
+  install -m 644 "$LICENSE_FILE" "$tmp/pkg/usr/share/doc/mini/LICENSE"
+  install -m 644 "$NOTICE_FILE" "$tmp/pkg/usr/share/doc/mini/NOTICE"
+  (cd "$tmp/pkg" && find . -type f ! -path './DEBIAN/*' | sed 's|^\./||' | LC_ALL=C sort | xargs -d '\n' md5sum > DEBIAN/md5sums)
+  dpkg-deb --root-owner-group -Zxz -b "$tmp/pkg" "$tmp/new.deb" >/dev/null
+  mv "$tmp/new.deb" "$deb"
+  rm -rf "$tmp"
 }
 
 # ---------------------------------------------------------------- 2. .deb
@@ -82,7 +108,7 @@ if [ -z "$no_deb" ]; then
   printf 'mini (%s-1) unstable; urgency=medium\n\n  * Release %s. The release notes are on the GitHub release page.\n\n -- Mini <packaging@mini.invalid>  %s\n' \
     "$version" "$version" "$(date -R -d "@${SOURCE_DATE_EPOCH:-$(date +%s)}")" > "$pkgdir/changelog"
   (cd "$ROOT" && cargo deb -p mini --no-build --no-strip --output "$OUT")
-  for f in "$OUT"/mini_*_"$deb_arch".deb; do record_checksum "$f"; log "deb: $f ($(human_size "$f"))"; done
+  for f in "$OUT"/mini_*_"$deb_arch".deb; do add_notices_to_deb "$f"; record_checksum "$f"; log "deb: $f ($(human_size "$f"))"; done
 fi
 
 # ---------------------------------------------------------------- 3. tarball
@@ -91,6 +117,9 @@ if [ -z "$no_tar" ]; then
   install_tree "$stage/$top"
   cp "$pkgdir/install.sh" "$stage/$top/install.sh"; chmod 755 "$stage/$top/install.sh"
   cp "$ROOT/README.md" "$stage/$top/README.md"
+  cp "$NOTICES" "$stage/$top/THIRD_PARTY_NOTICES.md"
+  cp "$LICENSE_FILE" "$stage/$top/LICENSE"
+  cp "$NOTICE_FILE" "$stage/$top/NOTICE"
   tar_out=$OUT/Mini-$version-linux-$arch.tar.gz
   # Sorted names and no owner; set SOURCE_DATE_EPOCH for a reproducible mtime.
   mtime=@${SOURCE_DATE_EPOCH:-$(date +%s)}

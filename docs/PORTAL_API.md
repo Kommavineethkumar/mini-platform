@@ -53,6 +53,8 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET/POST /orgs/{o}/templates` · `PUT /templates/{id}` | `{templates}` · `{template}` |
 | `GET /orgs/{o}/templates/effective` | `{orgId, workspaceId, items}` |
 | `GET /orgs/{o}/policies` · `PUT …/{area}` · `POST …/{area}/publish` | `{policies:[{area, published, draft}]}` · `{policy}` |
+| `GET /orgs/{o}/policy` | `{orgId, policies}` (published, any member; § Effective policy for members) |
+| `GET /orgs/{o}/skills` · `GET …/skills/{name}` · `GET …/skills/{name}/versions` · `POST …/skills` · `DELETE …/skills/{name}` | `{skills}` · `{skill}` · `{versions}` · `{skill}` · `{ok}` (§ Team skills) |
 | `GET /orgs/{o}/audit` | `{audit}` |
 | `GET /orgs/{o}/devices` · `POST …/approve` · `…/revoke` | `{devices}` · `{device}` |
 | `GET/POST /orgs/{o}/agent-requests` · `GET /agent-requests/{id}` · `POST …/decide` | `{requests}` · `{request}` |
@@ -91,7 +93,7 @@ package_versions(package_id, version, manifest_json, sha256, size, blob_key, sca
 listings(id, package_id, version, scope_kind: user|project|workspace|org|public, scope_id NULL, availability: available|required,
          status: pending|approved|rejected|blocked|withdrawn, requested_by, requested_at, decided_by NULL, decided_at NULL, note NULL)
 templates(id, org_id, scope_kind: org|workspace, scope_id, name, items_json [{packageId, version?, required}], updated_by, updated_at)
-policies(id, org_id, area: agent|browser|data|models|devices, version, json, published_by, published_at, is_draft)
+policies(id, org_id, area: agent|browser|data|models|devices|publishing|dashboard, version, json, published_by, published_at, is_draft)
 agent_requests(id, org_id, user_id, summary, detail_json, risk, status, routed_to_role, decided_by, decided_at, note, created_at, expires_at)
 audit(id, org_id NULL, actor_user_id NULL, actor_kind: user|agent|system, action, target_kind, target_id, detail_json, at)
 task_boards(id, scope_key UNIQUE (workspace id, or project id for a project board), org_id, workspace_id, project_id NULL, columns_json (legacy: since migration 4 the columns live in `app_config`), created_at, updated_at)
@@ -228,6 +230,33 @@ A template is `{id, name, description, builtin, columns, fields, cardFields}`. F
 * Audit: `board.template.create`, `board.template.delete`, `board.template.apply` (`detail {template, level, scopeId, tasksMoved, overridesCleared}`).
 
 Migration 4 gives every existing board its current columns as a stored `columns` value at its own level, so applying an org default later never changes a board that already had its own columns.
+
+## Team skills (Wave 7, PAR6)
+
+Instructions an organisation shares with its members' agents (CONTRACT § 3.9). Org level only. A skill is `{name, description, body}`; each publish adds a **version** (1, 2, 3 …) and the latest non-retracted one is what members get. `name` is lower case letters, digits, `-` `_` (1 to 64, starts with a letter or digit), `description` one line of up to 300 characters, `body` the Markdown instructions (1 byte to 64 KB, UTF-8, no NUL). At most 100 skills per org.
+
+| permission | who |
+| --- | --- |
+| list and read | any active org member, guests included |
+| publish a new version | org owner, admin, or developer |
+| retract | org owner or admin |
+
+* `GET /orgs/{o}/skills` → `{skills: [{name, description, version, bytes, body, publishedBy:{id,name}, publishedAt}]}`: the latest version of each live skill, name order.
+* `GET /orgs/{o}/skills/{name}?version=` → `{skill}` (same shape; default latest; a retracted skill is `404`).
+* `GET /orgs/{o}/skills/{name}/versions` → `{versions: [{version, description, bytes, publishedBy, publishedAt}]}`, newest first (org owner/admin/developer).
+* `POST /orgs/{o}/skills {name, description?, body}` → `{skill}` with `version` = previous + 1 (first publish: 1). An identical body and description to the latest version is a no-op returning that version (no new row, no audit row). `400` for an invalid name, body or description; `403` for a member or guest.
+* `DELETE /orgs/{o}/skills/{name}` → `{ok: true}`: retracts every version; publishing the name again starts again at the next version number.
+* Audit: `skill.publish` (`detail {name, version, bytes}`) and `skill.retract` (target kind `skill`).
+
+Table: `skills(org_id, name, version, description, body, created_by, created_at, retracted_at NULL, PRIMARY KEY(org_id, name, version))`.
+
+## Effective policy for members (Wave 7, PAR4)
+
+`GET /orgs/{o}/policies` lists every area with its published row and its draft (the Portal app's editor). Hosts need only what is **published**, in one object:
+
+* `GET /orgs/{o}/policy` → `{orgId, policies: {<area>: {version, publishedAt, publishedBy, json}}}`: only areas with a published row. Any active member (guests included). Areas: `agent`, `browser`, `data`, `models`, `devices`, `publishing` and `dashboard` (`startPage`, `inlineApprovals`; stored like the others).
+
+The host caches this per org and enforces what it can (CONTRACT § 4 "Org policy").
 
 ## Device approval
 

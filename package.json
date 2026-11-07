@@ -1,6 +1,7 @@
 {
   "name": "mini-platform",
   "private": true,
+  "license": "Apache-2.0",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "build": "node tools/check-case.mjs && pnpm -r --filter \"./sdk/**\" --filter \"./ui/**\" build && pnpm -r --filter \"./apps/**\" build && node tools/pack-apps.mjs",

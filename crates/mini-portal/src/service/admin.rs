@@ -178,6 +178,20 @@ pub fn list_policies(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<
     Ok(json!({"policies": out}))
 }
 
+/// What a host needs: the **published** policies of the org, readable by any active member.
+pub fn effective_policy(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let mut out = serde_json::Map::new();
+    for area in PolicyArea::ALL {
+        if let Some(p) = tx.policy_published(&org.id, *area)? {
+            let by = user_brief(tx, &p.published_by)?;
+            out.insert(area.as_str().to_string(), json!({"version": p.version, "publishedAt": p.published_at, "publishedBy": by, "json": p.json}));
+        }
+    }
+    Ok(json!({"orgId": org.id, "policies": out}))
+}
+
 pub fn put_policy_draft(tx: &mut dyn Tx, user: &User, org_key: &str, area: &str, body: Value) -> MiniResult<Policy> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;

@@ -1,4 +1,4 @@
-import type { Context, InvokeResponse, MiniEvent, MiniError } from "@mini/types";
+import type { Actor, Context, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo } from "@mini/types";
 import { Bridge, BridgeEnv, windowEnv } from "./bridge";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makePortal, makeVault, CapCaller } from "./caps";
 import { EventsSocket, WSCtor } from "./events";
@@ -14,6 +14,8 @@ import { Bounds, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
 import { intentOf, makeIntents, type IntentDelivery } from "./intents";
 import { makeStatus } from "./status";
+import { makeActivities } from "./activities";
+import { makeLink } from "./link";
 import { makeWidgets } from "./widgets";
 
 export interface MiniEventMap {
@@ -27,6 +29,16 @@ export interface MiniEventMap {
   intent: IntentDelivery;
 }
 const LOCAL_EVENTS = new Set(["theme", "context", "visibility", "rect", "settings", "command", "intent"]);
+
+/** Second argument of a `mini.handle` function: who is calling and under which org policy (`policy` is fetched only when the function declares this parameter). */
+export interface UiHandlerCtx {
+  actor: Actor;
+  context: Context;
+  /** The agent run, when the call belongs to one. */
+  task?: string;
+  /** Published org policy for this context (`{}` when none). */
+  readonly policy: Readonly<Record<string, Record<string, unknown>>>;
+}
 
 export interface InvokeOptions { task?: string; waitMs?: number; context?: Context }
 export interface InvokeOrWaitOptions extends InvokeOptions { /** Give up waiting for a person's decision after this long (default 10 minutes). */ timeoutMs?: number; signal?: AbortSignal }
@@ -69,7 +81,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let readyPromise: Promise<InitInfo> | null = null;
   let events: EventsSocket | null = null;
   const local = new Map<string, Set<(v: any) => void>>();
-  const handlers = new Map<string, (input: unknown) => unknown | Promise<unknown>>();
+  const handlers = new Map<string, (input: unknown, ctx: UiHandlerCtx) => unknown | Promise<unknown>>();
   /** The init params' intent goes to the first `intent` listener only once. */
   let initialIntentSeen = false;
 
@@ -92,6 +104,21 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     b.on("command", (m) => void onCommand(b, m));
   }
 
+  /** Run context for a `handler: "ui"` action (CONTRACT § 4 "Run context in handlers"). The shell may pass `actor`,
+   *  `context` and `task` beside `args`; without `actor` it is the agent when there is a `task`, otherwise the person. */
+  async function handlerCtx(m: Envelope, wantPolicy: boolean): Promise<UiHandlerCtx> {
+    const task = typeof m.task === "string" && m.task ? m.task : undefined;
+    const actor: Actor = isRecord(m.actor) && typeof m.actor.kind === "string"
+      ? (m.actor as unknown as Actor)
+      : task ? { kind: "agent", runId: task, appId: "" } : { kind: "user" };
+    const context = isRecord(m.context) ? (m.context as unknown as Context) : (state?.context ?? { workspace: "" });
+    let policy: Record<string, Record<string, unknown>> = {};
+    if (wantPolicy && client) {
+      try { policy = (await client.request<OrgPolicyInfo>("GET", "/api/v1/policy?context=current")).policy ?? {}; } catch { /* no policy: nothing is restricted */ }
+    }
+    return { actor, context, ...(task ? { task } : {}), policy: Object.freeze(policy) as UiHandlerCtx["policy"] };
+  }
+
   async function onCommand(b: Bridge, m: Envelope) {
     const name = String(m.name ?? "");
     emit("command", { name, args: m.args });
@@ -102,7 +129,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const h = handlers.get(name);
     if (!h) return; // not a `handler: "ui"` action of ours: leave it to `mini.on("command")` listeners
     let output: unknown, error: MiniError | undefined;
-    try { output = (await h(m.args)) ?? null; } catch (e) { error = toMiniError(e); }
+    try { output = (await h(m.args, await handlerCtx(m, h.length > 1))) ?? null; } catch (e) { error = toMiniError(e); }
     if (m.id) b.reply(m.id, "commandResult", error ? { error } : { output });
     const invocation = typeof m.invocation === "string" ? m.invocation : undefined;
     if (invocation && client) {
@@ -201,7 +228,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     return {
       invoke: <K extends keyof M & string>(action: K, input: M[K]["input"], opts?: InvokeOptions) => invoke(action, input, opts),
       call: <K extends keyof M & string>(action: K, input: M[K]["input"], opts?: InvokeOrWaitOptions): Promise<M[K]["output"]> => call<M[K]["output"]>(action, input, opts),
-      handle: <K extends keyof M & string>(action: K, fn: (input: M[K]["input"]) => M[K]["output"] | Promise<M[K]["output"]>) => mini.handle(action, fn),
+      handle: <K extends keyof M & string>(action: K, fn: (input: M[K]["input"], ctx: UiHandlerCtx) => M[K]["output"] | Promise<M[K]["output"]>) => mini.handle(action, fn),
     };
   }
 
@@ -231,6 +258,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const uiProxy: MiniUi = new Proxy({} as MiniUi, { get: (_t, k) => (ui() as any)[k] });
   const sidebar = makeSidebar(callerBase, (name, fn) => mini.handle(name, fn));
   const status = makeStatus(callerBase, (name, fn) => mini.handle(name, fn));
+  const activities = makeActivities(callerBase, (name, fn) => mini.handle(name, fn));
+  const link = makeLink(() => bridge ?? (() => { throw notReady(); })(), (name, fn) => mini.handle(name, fn));
   const intents = makeIntents(async (type, payload, timeoutMs) => {
     const b = bridge ?? (() => { throw notReady(); })();
     return (await b.request(type, payload, timeoutMs)) as Record<string, unknown>;
@@ -250,7 +279,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     cap, capStream, invoke, invokeOrWait, call, typed, on,
 
     /** Answer a `handler: "ui"` action. Returns an unsubscribe function. */
-    handle<I = any, O = any>(actionId: string, fn: (input: I) => O | Promise<O>): () => void {
+    handle<I = any, O = any>(actionId: string, fn: (input: I, ctx: UiHandlerCtx) => O | Promise<O>): () => void {
       handlers.set(actionId, fn as any);
       return () => { if (handlers.get(actionId) === fn) handlers.delete(actionId); };
     },
@@ -263,6 +292,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return need().settings;
     },
 
+    /** The effective org policy for the current context (`GET /api/v1/policy`). */
+    policy: () => http().request<OrgPolicyInfo>("GET", "/api/v1/policy?context=current"),
     /** Invocable actions visible to this app (`GET /api/v1/actions`). */
     actions: { list: () => http().request<any[]>("GET", "/api/v1/actions?context=current") },
 
@@ -283,6 +314,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     intents,
     /** One small item in the top band: `mini.status.set({icon: "download", text: "2"})`. CONTRACT § 5. */
     status,
+    /** Live-Activity-style entries in the top band: `mini.activities.start({id, kind, title})`. CONTRACT § 3.11. */
+    activities,
+    /** Provide or consume a versioned interface of another app, through the shell: `mini.link.consume("voice.session", {range: "^1.0.0"})`. docs/INTEGRATION.md. */
+    link,
     /** Installed apps' widgets and their data. CONTRACT § 3.7. */
     widgets: makeWidgets(callerBase, (action, input) => call(action, input)),
   };

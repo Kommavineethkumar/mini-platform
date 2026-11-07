@@ -4,9 +4,7 @@ import { MIC_CHIP } from "../../state/island";
 import { criticallyDamped, sampleCurve } from "./curve";
 import { clipInsets, clipPath, geometry } from "./geometry";
 import { ModeController, type Box, type ModeEnv } from "./modeController";
-import { DEFAULT_SHORTCUT, isDown, isUp, readShortcut, shortcutLabel } from "./shortcut";
 
-const key = (code: string, o: Partial<KeyboardEvent> = {}) => ({ code, key: code === "Space" ? " " : code, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...o });
 
 describe("geometry", () => {
   const full = geometry({ winW: 1440, winH: 900, sbw: 238, desktop: true, sidebarFull: true });
@@ -41,33 +39,6 @@ describe("the fold curve", () => {
     const s = sampleCurve(100);
     expect(Math.max(...s.map((x) => x.value))).toBe(1);
     expect(s.every((x, i) => i === 0 || x.value >= s[i - 1]!.value)).toBe(true);
-  });
-});
-
-describe("shortcut", () => {
-  it("accepts only the known forms; anything else is the default", () => {
-    expect(readShortcut("F9")).toBe("F9");
-    expect(readShortcut("Space")).toBe(DEFAULT_SHORTCUT);
-    expect(readShortcut("Meta+K")).toBe(DEFAULT_SHORTCUT);
-    expect(readShortcut(undefined)).toBe(DEFAULT_SHORTCUT);
-  });
-  it("matches the key down exactly (a bare space is never a shortcut)", () => {
-    expect(isDown(key("Space", { altKey: true }), "Alt+Space")).toBe(true);
-    expect(isDown(key("Space"), "Alt+Space")).toBe(false);
-    expect(isDown(key("Space", { altKey: true, metaKey: true }), "Alt+Space")).toBe(false);
-    expect(isDown(key("Space", { ctrlKey: true, altKey: true }), "Ctrl+Alt+Space")).toBe(true);
-    expect(isDown(key("Space", { ctrlKey: true, altKey: true }), "Ctrl+Space")).toBe(false);
-    expect(isDown(key("F9"), "F9")).toBe(true);
-  });
-  it("ends on the main key or on a modifier going up first", () => {
-    expect(isUp(key("Space"), "Alt+Space")).toBe(true);
-    expect(isUp(key("AltLeft", { key: "Alt" }), "Alt+Space")).toBe(true);
-    expect(isUp(key("ControlLeft", { key: "Control" }), "Alt+Space")).toBe(false);
-    expect(isUp(key("Space"), "F9")).toBe(false);
-  });
-  it("prints the label with Mac symbols", () => {
-    expect(shortcutLabel("Alt+Space", true)).toBe("⌥Space");
-    expect(shortcutLabel("Alt+Space", false)).toBe("Alt+Space");
   });
 });
 

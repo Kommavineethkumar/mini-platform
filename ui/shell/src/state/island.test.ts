@@ -103,3 +103,21 @@ describe("island takeover requests", () => {
     expect(voiceIslandApp([app({ manifest: { entry: { ui: "x" }, views: [{ id: "main", slots: ["pane"] }] } })])).toBeNull();
   });
 });
+
+describe("which app shows the island and which answers voice", () => {
+  const mk = (id: string, view: string, over: Record<string, unknown> = {}) => ({ id, enabled: true, manifest: { entry: { ui: "x" }, views: [{ id: view, slots: ["topbar-island"] }] }, ...over });
+  it("prefers the Island app, then the retired Voice Island", async () => {
+    const { islandApp, takeoverApp, voiceCommandApp, voiceSessionApp, ISLAND_ID, VOICE_ID } = await import("./island");
+    const isl = mk(ISLAND_ID, "bar"), voice = mk(VOICE_ID, "session"), old = mk(VOICE_ISLAND_ID, "bar");
+    expect(takeoverApp([old, isl])?.id).toBe(ISLAND_ID);
+    expect(takeoverApp([old])?.id).toBe(VOICE_ISLAND_ID);
+    expect(takeoverApp([old, voice])).toBeNull(); // the new Voice shows itself; the retired app would only get in the way
+    expect(takeoverApp([voice])).toBeNull();
+    expect(islandApp([mk(ISLAND_ID, "bar", { enabled: false })])).toBeNull();
+    expect(voiceCommandApp([old, voice])?.id).toBe(VOICE_ID);
+    expect(voiceCommandApp([old])?.id).toBe(VOICE_ISLAND_ID);
+    expect(voiceCommandApp([isl])).toBeNull();
+    // the old Voice app (no `session` view) is not a session provider
+    expect(voiceSessionApp([mk(VOICE_ID, "main")])).toBeNull();
+  });
+});

@@ -59,7 +59,46 @@ export function parseIslandModeEvent(m: Record<string, unknown>): IslandModeEven
   };
 }
 
+// ---------------------------------------------------------------- the presenter side (activities)
+// The Island app is the presenter of the shell's activity registry. The shell owns the list (docs/INTEGRATION.md); the app is
+// told what to show and says what the person did.
+//
+//   shell → app   { mini:1, type:"island.state", v:1, now, items:[PresentedActivity …], reduceMotion }
+//   app → shell   { mini:1, type:"island.dock", w, h }          size the app wants in the band's centre (0 = nothing to show)
+//   app → shell   { mini:1, type:"island.act", op:"action"|"open"|"dismiss", key, action? }
+import type { Activity, ActivityKind } from "./activities";
+
+export interface PresentedActivity extends Activity {
+  /** `appId/id`. */
+  key: string;
+  appId: string;
+  appName: string;
+  kind: ActivityKind;
+  /** Set once the app ended it: the final state is showing. */
+  endedAt?: number;
+  /** Past its `staleAt`. */
+  stale: boolean;
+  /** Made from an old `notify/island` call: the old state word (`needs`, `working` …) and the request a "needs you" entry opens. */
+  legacy?: { state: string; requestId?: string };
+}
+export interface IslandStateEvent { v: 1; now: number; items: PresentedActivity[]; reduceMotion: boolean }
+export const DOCK_LIMITS = { maxW: 560, maxH: 440, pillH: 36 } as const;
+
+const num = (v: unknown, d = 0) => (typeof v === "number" && Number.isFinite(v) ? v : d);
+/** Validate a shell → app `island.state` message. */
+export function parseIslandState(m: Record<string, unknown>): IslandStateEvent | null {
+  if (m.v !== 1 || !Array.isArray(m.items) || m.items.length > 64) return null;
+  const items = m.items.filter((a): a is PresentedActivity => isRecord(a) && typeof a.key === "string" && typeof a.appId === "string" && typeof a.title === "string");
+  return { v: 1, now: num(m.now, Date.now()), items, reduceMotion: m.reduceMotion === true };
+}
+
 export interface MiniIsland {
+  /** Presenter: every `island.state` message from the shell (the ordered activity list). Returns the unsubscribe function. */
+  onState(listener: (e: IslandStateEvent) => void): () => void;
+  /** Presenter: the size (CSS px) wanted in the middle of the top band while at rest; the shell clamps it. `0, 0` hides it. */
+  dock(w: number, h: number): void;
+  /** Presenter: the person pressed an action, opened an entry, or dismissed it. The shell routes it to the owning app. */
+  act(op: "action" | "open" | "dismiss", key: string, action?: string): void;
   /** The mode last reported by the shell (`rest` until it says otherwise). */
   readonly mode: IslandMode;
   /** The last message the shell sent, with the rectangles; null before the first. */
@@ -80,11 +119,19 @@ export function makeIsland(env?: BridgeEnv, timeoutMs = 3000): MiniIsland {
   let off: (() => void) | null = null;
   const pending = new Map<string, { resolve: (v: IslandModeEvent) => void; timer: ReturnType<typeof setTimeout> }>();
   const listeners = new Set<(e: IslandModeEvent) => void>();
+  const stateListeners = new Set<(e: IslandStateEvent) => void>();
+  let lastState: IslandStateEvent | null = null;
 
   const attach = () => {
     if (off) return;
     off = get().listen((data, fromParent) => {
-      if (!fromParent || !isRecord(data) || data.mini !== PROTOCOL || data.type !== "island.mode") return;
+      if (!fromParent || !isRecord(data) || data.mini !== PROTOCOL) return;
+      if (data.type === "island.state") {
+        const st = parseIslandState(data);
+        if (st) { lastState = st; for (const l of [...stateListeners]) { try { l(st); } catch (err) { console.error("[mini] island listener failed", err); } } }
+        return;
+      }
+      if (data.type !== "island.mode") return;
       const ev = parseIslandModeEvent(data);
       if (!ev) return;
       if (ev.phase !== "refused") mode = ev.mode;
@@ -115,6 +162,22 @@ export function makeIsland(env?: BridgeEnv, timeoutMs = 3000): MiniIsland {
       attach();
       listeners.add(fn);
       return () => { listeners.delete(fn); };
+    },
+    onState(fn) {
+      attach();
+      stateListeners.add(fn);
+      if (lastState) fn(lastState);
+      return () => { stateListeners.delete(fn); };
+    },
+    dock(w, h) {
+      const env = get();
+      if (env.isTop || !env.parent) return;
+      env.parent.postMessage({ mini: PROTOCOL, type: "island.dock", w: Math.max(0, Math.min(DOCK_LIMITS.maxW, Math.round(num(w)))), h: Math.max(0, Math.min(DOCK_LIMITS.maxH, Math.round(num(h)))) }, "*");
+    },
+    act(op, key, action) {
+      const env = get();
+      if (env.isTop || !env.parent || typeof key !== "string") return;
+      env.parent.postMessage({ mini: PROTOCOL, type: "island.act", op, key: key.slice(0, 160), ...(action ? { action: String(action).slice(0, 64) } : {}) }, "*");
     },
   };
 }

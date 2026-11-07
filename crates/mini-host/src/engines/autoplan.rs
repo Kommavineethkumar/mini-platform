@@ -1,0 +1,508 @@
+//! Chromium automation, pure part 1 (CONTRACT § 3.1.1): error names and argument parsing. No browser
+//! is needed to test anything in here.
+
+use mini_contract::{ErrorCode, MiniError, MiniResult};
+use serde_json::{json, Map, Value};
+
+/// The page script shared with the desktop engines. Run in an isolated world of each frame.
+pub const PAGE_AGENT_JS: &str = include_str!("../../../../assets/automation/page-agent.js");
+pub const WORLD_NAME: &str = "mini-automation";
+pub const DEFAULT_NODES: u32 = 2000;
+pub const MAX_NODES: u32 = 10_000;
+pub const DEFAULT_LIMIT: usize = 100;
+pub const MAX_LIMIT: usize = 500;
+pub const MAX_TEXT: usize = 100_000;
+pub const MAX_COORD: f64 = 1_000_000.0;
+
+/// The `features.automation` block of the Chromium pack in `GET /api/v1/engines`.
+pub fn features() -> Value {
+    json!({
+        "snapshot": true, "trustedInput": true, "frames": true, "console": true, "network": "full",
+        "dialogs": true, "permissions": true, "auth": true,
+        // The chooser is intercepted and reported; `pick` needs a host-side file dialog (see `FilePicker`).
+        "fileChooser": true,
+        // Chrome rejects the bundled DevTools frontend's socket without `--remote-allow-origins`.
+        "inspect": false,
+        "isolatedWorld": true,
+    })
+}
+
+// ------------------------------------------------------------------------------------------ errors
+// `mini-contract` has no `stale_ref`, `unsupported` or `bad_args`; they travel on the nearest wire code with the
+// contract's own name in `detail.code` (the same mapping the desktop engines use).
+pub mod err {
+    use super::*;
+    pub fn stale_ref(m: impl Into<String>) -> MiniError {
+        MiniError::new(ErrorCode::Conflict, m).with_detail(json!({ "code": "stale_ref", "reason": "stale_ref" }))
+    }
+    pub fn unsupported(m: impl Into<String>) -> MiniError {
+        MiniError::new(ErrorCode::UnsupportedRole, m).with_detail(json!({ "code": "unsupported", "reason": "unsupported" }))
+    }
+    pub fn bad_args(m: impl Into<String>) -> MiniError {
+        MiniError::new(ErrorCode::InvalidInput, m).with_detail(json!({ "code": "bad_args" }))
+    }
+    pub fn not_found(m: impl Into<String>) -> MiniError {
+        MiniError::new(ErrorCode::NotFound, m).with_detail(json!({ "code": "not_found" }))
+    }
+    pub fn timeout(m: impl Into<String>) -> MiniError {
+        MiniError::new(ErrorCode::Timeout, m).with_detail(json!({ "code": "timeout" }))
+    }
+    /// The page is blocked by a dialog that must be answered first.
+    pub fn dialog_open() -> MiniError {
+        MiniError::new(ErrorCode::Conflict, "A dialog is open on this page. Answer it (answerDialog) first.").with_detail(json!({ "code": "conflict", "reason": "dialog_open" }))
+    }
+    /// The contract's name for an error.
+    pub fn contract_code(e: &MiniError) -> String {
+        if let Some(c) = e.detail.as_ref().and_then(|d| d.get("code")).and_then(|c| c.as_str()) {
+            return c.to_string();
+        }
+        serde_json::to_value(e.code).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default()
+    }
+    /// Map a failure reported by the page agent (`{ok:false, code, message}`).
+    pub fn from_agent(code: &str, message: &str) -> MiniError {
+        match code {
+            "stale_ref" => stale_ref(message),
+            "not_found" => not_found(message),
+            "bad_args" => bad_args(message),
+            "unsupported" => unsupported(message),
+            _ => MiniError::new(ErrorCode::UpstreamError, message.to_string()),
+        }
+    }
+}
+
+fn bad(m: impl Into<String>) -> MiniError {
+    err::bad_args(m)
+}
+
+// -------------------------------------------------------------------------------------------- helpers
+
+fn opt_str<'a>(v: &'a Value, k: &str) -> MiniResult<Option<&'a str>> {
+    match v.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s)),
+        Some(_) => Err(bad(format!("{k} must be a string."))),
+    }
+}
+
+fn opt_bool(v: &Value, k: &str) -> MiniResult<Option<bool>> {
+    match v.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(bad(format!("{k} must be true or false."))),
+    }
+}
+
+fn opt_u64(v: &Value, k: &str) -> MiniResult<Option<u64>> {
+    match v.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(n) => n.as_u64().map(Some).ok_or_else(|| bad(format!("{k} must be a non-negative whole number."))),
+    }
+}
+
+fn finite(v: &Value, what: &str) -> MiniResult<f64> {
+    let n = v.as_f64().ok_or_else(|| bad(format!("{what} must be a number.")))?;
+    if !n.is_finite() || n.abs() > MAX_COORD {
+        return Err(bad(format!("{what} is out of range.")));
+    }
+    Ok(n)
+}
+
+pub fn request_id(args: &Value) -> MiniResult<String> {
+    let id = opt_str(args, "requestId")?.ok_or_else(|| bad("requestId is required."))?;
+    if id.is_empty() || id.len() > 128 || id.chars().any(|c| c.is_control()) {
+        return Err(bad("requestId is not valid."));
+    }
+    Ok(id.to_string())
+}
+
+/// A ref: an opaque short string from a snapshot.
+pub fn parse_ref(v: &Value, what: &str) -> MiniResult<String> {
+    match v {
+        Value::String(s) if !s.is_empty() && s.len() <= 64 && !s.chars().any(|c| c.is_control()) => Ok(s.clone()),
+        Value::String(_) => Err(bad(format!("{what} is not a valid ref."))),
+        _ => Err(bad(format!("{what} must be a string."))),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+pub fn parse_point(v: &Value, what: &str) -> MiniResult<Point> {
+    let o = v.as_object().ok_or_else(|| bad(format!("{what} must be {{x, y}}.")))?;
+    let n = |k: &str| finite(o.get(k).ok_or_else(|| bad(format!("{what}.{k} is required.")))?, &format!("{what}.{k}"));
+    Ok(Point { x: n("x")?, y: n("y")? })
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    Ref(String),
+    Point(Point),
+}
+
+impl Target {
+    /// `ref` or `point` of an args object; none when neither is there.
+    pub fn parse(v: &Value, what: &str) -> MiniResult<Option<Target>> {
+        match (v.get("ref").filter(|r| !r.is_null()), v.get("point").filter(|p| !p.is_null())) {
+            (Some(_), Some(_)) => Err(bad(format!("{what}: give a ref or a point, not both."))),
+            (Some(r), None) => Ok(Some(Target::Ref(parse_ref(r, "ref")?))),
+            (None, Some(p)) => Ok(Some(Target::Point(parse_point(p, "point")?))),
+            (None, None) => Ok(None),
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------ snapshot
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SnapshotArgs {
+    pub frame_id: Option<String>,
+    pub max_nodes: u32,
+    pub include_hidden: bool,
+    pub bounds: bool,
+}
+
+impl SnapshotArgs {
+    pub fn parse(a: &Value) -> MiniResult<Self> {
+        let max_nodes = match opt_u64(a, "maxNodes")? {
+            None => DEFAULT_NODES,
+            Some(0) => return Err(bad("maxNodes must be at least 1.")),
+            Some(n) => (n as u32).min(MAX_NODES),
+        };
+        let frame_id = match opt_str(a, "frameId")? {
+            Some(f) if f.is_empty() || f.len() > 128 || f.chars().any(|c| c.is_control()) => return Err(bad("frameId is not valid.")),
+            f => f.map(String::from),
+        };
+        Ok(SnapshotArgs { frame_id, max_nodes, include_hidden: opt_bool(a, "includeHidden")?.unwrap_or(false), bounds: opt_bool(a, "bounds")?.unwrap_or(false) })
+    }
+}
+
+// -------------------------------------------------------------------------------------- console/network
+
+pub const LEVELS: &[&str] = &["error", "warning", "info", "log", "debug"];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LogArgs {
+    pub since: Option<u64>,
+    pub levels: Vec<String>,
+    pub limit: usize,
+}
+
+impl LogArgs {
+    pub fn parse(a: &Value, with_levels: bool) -> MiniResult<Self> {
+        let limit = match a.get("limit") {
+            None | Some(Value::Null) => DEFAULT_LIMIT,
+            Some(n) => match n.as_u64() {
+                Some(0) | None => return Err(bad("limit must be a whole number of at least 1.")),
+                Some(n) => (n as usize).min(MAX_LIMIT),
+            },
+        };
+        let mut levels = Vec::new();
+        if with_levels {
+            match a.get("levels") {
+                None | Some(Value::Null) => {}
+                Some(Value::Array(list)) => {
+                    for l in list {
+                        let l = l.as_str().filter(|l| LEVELS.contains(l)).ok_or_else(|| bad("levels are error, warning, info, log or debug."))?;
+                        levels.push(l.to_string());
+                    }
+                }
+                Some(_) => return Err(bad("levels must be a list.")),
+            }
+        }
+        Ok(LogArgs { since: opt_u64(a, "since")?, levels, limit })
+    }
+}
+
+// ----------------------------------------------------------------------------------------------- capture
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageFormat {
+    Png,
+    Jpeg,
+}
+
+impl ImageFormat {
+    pub fn mime(self) -> &'static str {
+        match self {
+            ImageFormat::Png => "image/png",
+            ImageFormat::Jpeg => "image/jpeg",
+        }
+    }
+    pub fn cdp(self) -> &'static str {
+        match self {
+            ImageFormat::Png => "png",
+            ImageFormat::Jpeg => "jpeg",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CaptureArea {
+    Viewport,
+    FullPage,
+    /// `{x,y,w,h}` in viewport CSS pixels.
+    Rect { x: f64, y: f64, w: f64, h: f64 },
+    Ref(String),
+}
+
+pub const DEFAULT_QUALITY: u8 = 80;
+
+pub fn parse_capture(a: &Value) -> MiniResult<(CaptureArea, ImageFormat, u8)> {
+    let area = match a.get("area") {
+        None | Some(Value::Null) => CaptureArea::Viewport,
+        Some(Value::String(s)) => match s.as_str() {
+            "viewport" => CaptureArea::Viewport,
+            "fullPage" => CaptureArea::FullPage,
+            _ => return Err(bad("area is \"viewport\", \"fullPage\", {x, y, w, h} or {ref}.")),
+        },
+        Some(Value::Object(o)) => {
+            if let Some(r) = o.get("ref") {
+                CaptureArea::Ref(parse_ref(r, "area.ref")?)
+            } else {
+                let num = |k: &str| finite(o.get(k).ok_or_else(|| bad(format!("area.{k} is required.")))?, &format!("area.{k}"));
+                let (x, y, w, h) = (num("x")?, num("y")?, num("w")?, num("h")?);
+                if w <= 0.0 || h <= 0.0 {
+                    return Err(bad("area needs a positive width and height."));
+                }
+                CaptureArea::Rect { x, y, w, h }
+            }
+        }
+        Some(_) => return Err(bad("area is \"viewport\", \"fullPage\", {x, y, w, h} or {ref}.")),
+    };
+    let format = match opt_str(a, "format")? {
+        None | Some("png") => ImageFormat::Png,
+        Some("jpeg") => ImageFormat::Jpeg,
+        Some(_) => return Err(bad("format is png or jpeg.")),
+    };
+    let quality = match a.get("quality") {
+        None | Some(Value::Null) => DEFAULT_QUALITY,
+        Some(q) => q.as_f64().filter(|q| q.is_finite()).ok_or_else(|| bad("quality must be a number from 1 to 100."))?.round().clamp(1.0, 100.0) as u8,
+    };
+    Ok((area, format, quality))
+}
+
+/// `{mime, data, width, height, scale}`, plus `png` (the § 3.6 shape) for PNG.
+pub fn capture_result(mime: &str, data: String, width: u32, height: u32, scale: f64) -> Value {
+    let mut v = json!({ "mime": mime, "data": data, "width": width, "height": height, "scale": scale });
+    if mime == "image/png" {
+        v["png"] = v["data"].clone();
+    }
+    v
+}
+
+/// Pixel size of a PNG or JPEG from its first bytes.
+pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() >= 24 && bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        let w = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
+        let h = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
+        return Some((w, h));
+    }
+    if bytes.starts_with(&[0xFF, 0xD8]) {
+        let mut i = 2;
+        while i + 9 < bytes.len() {
+            if bytes[i] != 0xFF {
+                i += 1;
+                continue;
+            }
+            let m = bytes[i + 1];
+            if m == 0xFF {
+                i += 1;
+                continue;
+            }
+            if (0xC0..=0xCF).contains(&m) && !matches!(m, 0xC4 | 0xC8 | 0xCC) {
+                let h = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
+                let w = u16::from_be_bytes([bytes[i + 7], bytes[i + 8]]) as u32;
+                return Some((w, h));
+            }
+            let len = u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]) as usize;
+            i += 2 + len;
+        }
+    }
+    None
+}
+
+// ------------------------------------------------------------------------------------- answers, overlay
+
+/// A password that never prints.
+#[derive(Clone, PartialEq)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(***)")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answer {
+    Dialog { accept: bool, text: Option<String> },
+    Permission { allow: bool, remember: bool },
+    Auth { creds: Option<(String, Secret)> },
+    FileChooser { pick: bool },
+}
+
+impl Answer {
+    pub fn parse(op: &str, a: &Value) -> MiniResult<Answer> {
+        match op {
+            "answerDialog" => {
+                let accept = opt_bool(a, "accept")?.ok_or_else(|| bad("accept is required."))?;
+                let text = match opt_str(a, "text")? {
+                    Some(t) if t.chars().count() > 10_000 => return Err(bad("text is too long.")),
+                    t => t.map(String::from),
+                };
+                Ok(Answer::Dialog { accept, text })
+            }
+            "answerPermission" => {
+                Ok(Answer::Permission { allow: opt_bool(a, "allow")?.ok_or_else(|| bad("allow is required."))?, remember: opt_bool(a, "remember")?.unwrap_or(false) })
+            }
+            "answerAuth" => {
+                if opt_bool(a, "cancel")?.unwrap_or(false) {
+                    return Ok(Answer::Auth { creds: None });
+                }
+                match (opt_str(a, "username")?, opt_str(a, "password")?) {
+                    (Some(u), Some(p)) if !u.is_empty() => {
+                        if u.len() > 1024 || p.len() > 4096 {
+                            return Err(bad("The login is too long."));
+                        }
+                        Ok(Answer::Auth { creds: Some((u.to_string(), Secret(p.to_string()))) })
+                    }
+                    _ => Err(bad("Give a username and password, or cancel: true.")),
+                }
+            }
+            "answerFileChooser" => {
+                let pick = opt_bool(a, "pick")?.unwrap_or(false);
+                if pick == opt_bool(a, "cancel")?.unwrap_or(false) {
+                    return Err(bad("Give exactly one of pick: true or cancel: true."));
+                }
+                Ok(Answer::FileChooser { pick })
+            }
+            _ => Err(err::not_found(format!("host.webview has no operation {op}."))),
+        }
+    }
+}
+
+/// Overlay arguments normalised for `__miniAutomation.overlay`.
+pub fn parse_overlay(a: &Value) -> MiniResult<Value> {
+    let mut o = Map::new();
+    if let Some(c) = a.get("cursor") {
+        if c.is_null() {
+            o.insert("cursor".into(), Value::Null);
+        } else {
+            let p = parse_point(c, "cursor")?;
+            o.insert("cursor".into(), json!({ "x": p.x, "y": p.y }));
+        }
+    }
+    if let Some(h) = a.get("highlight") {
+        o.insert("highlight".into(), if h.is_null() { Value::Null } else { json!(parse_ref(h, "highlight")?) });
+    }
+    if let Some(l) = a.get("label") {
+        let l = l.as_str().ok_or_else(|| bad("label must be a string."))?;
+        o.insert("label".into(), json!(l.chars().take(120).collect::<String>()));
+    }
+    if let Some(f) = a.get("frame") {
+        match f {
+            Value::Null => {
+                o.insert("frame".into(), Value::Null);
+            }
+            Value::String(s) if s == "agent" || s == "person" => {
+                o.insert("frame".into(), json!(s));
+            }
+            _ => return Err(bad("frame is \"agent\", \"person\" or null.")),
+        }
+    }
+    if opt_bool(a, "clear")?.unwrap_or(false) {
+        o.insert("clear".into(), json!(true));
+    }
+    if o.is_empty() {
+        return Err(bad("overlay needs a cursor, highlight, label, frame or clear: true."));
+    }
+    Ok(Value::Object(o))
+}
+
+/// `thirdPartyCookies`: true = block.
+pub fn parse_policy(s: &str) -> MiniResult<bool> {
+    match s {
+        "block" => Ok(true),
+        "allow" => Ok(false),
+        _ => Err(bad("thirdPartyCookies is \"allow\" or \"block\".")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_args_have_limits() {
+        let a = SnapshotArgs::parse(&json!({ "maxNodes": 99999, "bounds": true })).unwrap();
+        assert_eq!((a.max_nodes, a.bounds, a.include_hidden), (MAX_NODES, true, false));
+        assert_eq!(SnapshotArgs::parse(&json!({})).unwrap().max_nodes, DEFAULT_NODES);
+        assert_eq!(err::contract_code(&SnapshotArgs::parse(&json!({ "maxNodes": 0 })).unwrap_err()), "bad_args");
+        assert!(SnapshotArgs::parse(&json!({ "frameId": 3 })).is_err());
+    }
+
+    #[test]
+    fn log_args_parse() {
+        let a = LogArgs::parse(&json!({ "since": 4, "levels": ["error"], "limit": 9000 }), true).unwrap();
+        assert_eq!((a.since, a.levels.clone(), a.limit), (Some(4), vec!["error".to_string()], MAX_LIMIT));
+        assert!(LogArgs::parse(&json!({ "levels": ["loud"] }), true).is_err());
+        assert!(LogArgs::parse(&json!({ "limit": 0 }), false).is_err());
+        assert!(LogArgs::parse(&json!({ "levels": ["loud"] }), false).unwrap().levels.is_empty());
+    }
+
+    #[test]
+    fn capture_args_parse() {
+        assert_eq!(parse_capture(&json!({})).unwrap(), (CaptureArea::Viewport, ImageFormat::Png, DEFAULT_QUALITY));
+        let (a, f, q) = parse_capture(&json!({ "area": { "x": 1, "y": 2, "w": 30, "h": 40 }, "format": "jpeg", "quality": 500 })).unwrap();
+        assert_eq!((a, f, q), (CaptureArea::Rect { x: 1.0, y: 2.0, w: 30.0, h: 40.0 }, ImageFormat::Jpeg, 100));
+        assert_eq!(parse_capture(&json!({ "area": "fullPage" })).unwrap().0, CaptureArea::FullPage);
+        assert_eq!(parse_capture(&json!({ "area": { "ref": "abc12-3" } })).unwrap().0, CaptureArea::Ref("abc12-3".into()));
+        assert!(parse_capture(&json!({ "area": { "x": 1, "y": 1, "w": 0, "h": 5 } })).is_err());
+        assert!(parse_capture(&json!({ "format": "gif" })).is_err());
+    }
+
+    #[test]
+    fn image_sizes_come_from_headers() {
+        let mut png = vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+        png.extend_from_slice(&320u32.to_be_bytes());
+        png.extend_from_slice(&200u32.to_be_bytes());
+        assert_eq!(image_size(&png), Some((320, 200)));
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, 0xFF, 0xC0, 0, 11, 8, 0, 50, 0, 70, 1, 0, 0];
+        assert_eq!(image_size(&jpeg), Some((70, 50)));
+        assert_eq!(image_size(b"nope"), None);
+    }
+
+    #[test]
+    fn answers_validate_and_never_print_passwords() {
+        let a = Answer::parse("answerAuth", &json!({ "username": "ada", "password": "lovelace" })).unwrap();
+        assert!(!format!("{a:?}").contains("lovelace"));
+        assert_eq!(Answer::parse("answerAuth", &json!({ "cancel": true })).unwrap(), Answer::Auth { creds: None });
+        assert!(Answer::parse("answerAuth", &json!({ "username": "ada" })).is_err());
+        assert_eq!(Answer::parse("answerDialog", &json!({ "accept": true, "text": "x" })).unwrap(), Answer::Dialog { accept: true, text: Some("x".into()) });
+        assert!(Answer::parse("answerDialog", &json!({})).is_err());
+        assert_eq!(Answer::parse("answerPermission", &json!({ "allow": true })).unwrap(), Answer::Permission { allow: true, remember: false });
+        assert!(Answer::parse("answerFileChooser", &json!({ "pick": true, "cancel": true })).is_err());
+        assert!(Answer::parse("answerFileChooser", &json!({})).is_err());
+        assert_eq!(Answer::parse("answerFileChooser", &json!({ "cancel": true })).unwrap(), Answer::FileChooser { pick: false });
+    }
+
+    #[test]
+    fn overlay_and_policy() {
+        assert!(parse_overlay(&json!({})).is_err());
+        assert_eq!(parse_overlay(&json!({ "frame": "agent", "cursor": { "x": 1, "y": 2 } })).unwrap()["cursor"]["y"], 2.0);
+        assert!(parse_overlay(&json!({ "frame": "red" })).is_err());
+        assert_eq!(parse_policy("block").unwrap(), true);
+        assert!(parse_policy("maybe").is_err());
+    }
+
+    #[test]
+    fn targets() {
+        assert_eq!(Target::parse(&json!({ "ref": "abcde-1" }), "t").unwrap(), Some(Target::Ref("abcde-1".into())));
+        assert_eq!(Target::parse(&json!({ "point": { "x": 1, "y": 2 } }), "t").unwrap(), Some(Target::Point(Point { x: 1.0, y: 2.0 })));
+        assert!(Target::parse(&json!({ "ref": "a", "point": { "x": 1, "y": 2 } }), "t").is_err());
+        assert_eq!(Target::parse(&json!({}), "t").unwrap(), None);
+    }
+}

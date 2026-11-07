@@ -1,2 +1,2 @@
-{ "name": "@mini/types", "version": "0.1.0", "private": true, "type": "module", "main": "index.ts", "types": "index.ts",
+{ "name": "@mini/types", "version": "0.1.0", "private": true, "license": "Apache-2.0", "type": "module", "main": "index.ts", "types": "index.ts",
   "scripts": { "build": "echo types-only", "typecheck": "tsc -p tsconfig.json" } }

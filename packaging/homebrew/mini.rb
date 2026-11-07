@@ -35,6 +35,7 @@ class Mini < Formula
       bin.install "bin/mini"
       (share/"applications").install "share/applications/mini.desktop" if File.exist?("share/applications/mini.desktop")
       (share/"icons").install Dir["share/icons/*"] if File.directory?("share/icons")
+      (share/"doc/mini").install Dir["share/doc/mini/*"] if File.directory?("share/doc/mini")
     end
   end
 

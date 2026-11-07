@@ -16,6 +16,10 @@
 //!   of a download (the pack then counts as downloaded).
 //! * `MINI_ENGINE_IDLE_MS`: idle time before a browser with no pages stops (default 5 min).
 
+pub mod autokeys;
+pub mod autolog;
+pub mod autoplan;
+pub mod autostate;
 pub mod cdp;
 pub mod chromium;
 pub mod cookies;
@@ -54,7 +58,12 @@ const BASE_OPS: &[&str] = &[
     "fillCredentials", "zoom", "list", "capture",
 ];
 /// Ops added by § 3.6.
-const ENGINE_OPS: &[&str] = &["frameAck", "input", "cookies.export", "cookies.import", "cookies.sync"];
+const ENGINE_OPS: &[&str] = &[
+    "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
+    // § 3.1.1
+    "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "inspect", "overlay",
+    "setStorePolicy",
+];
 
 // ---------------------------------------------------------------- basics
 
@@ -409,6 +418,11 @@ impl Engines {
         })
     }
 
+    /// The host's open-file dialog for `answerFileChooser {pick: true}` on engine pages. The desktop registers it.
+    pub fn set_file_picker(&self, p: Arc<dyn chromium::FilePicker>) {
+        self.chromium.set_file_picker(p);
+    }
+
     pub fn bind(&self, state: &S) {
         let _ = self.state.set(Arc::downgrade(state));
         self.chromium.bind(state);
@@ -438,7 +452,19 @@ impl Engines {
             "version": null, "downloadBytes": 0, "diskBytes": 0,
             "available": self.system.is_some(),
             "reason": if self.system.is_some() { Value::Null } else { json!("This Mini has no window (mini serve), so it has no built-in engine.") },
-            "features": { "drm": drm }, "platform": platform(), "selected": selected == SYSTEM,
+            "features": { "drm": drm, "automation": if self.system.is_some() {
+                // CONTRACT § 3.1.1: what the built-in engine of this platform really does (crates/mini-desktop/src/auto_*.rs).
+                // macOS: scripts, console and timing only; native input, prompts and the inspector are not done there.
+                json!({
+                    "snapshot": true, "trustedInput": !cfg!(target_os = "macos"), "frames": true, "console": true,
+                    "network": if cfg!(target_os = "macos") { json!("timing") } else { json!("full") },
+                    "dialogs": !cfg!(target_os = "macos"), "permissions": !cfg!(target_os = "macos"), "auth": !cfg!(target_os = "macos"),
+                    "fileChooser": cfg!(target_os = "linux"), "inspect": !cfg!(target_os = "macos"), "isolatedWorld": true,
+                })
+            } else {
+                json!({ "snapshot": false, "trustedInput": false, "frames": false, "console": false, "network": false,
+                    "dialogs": false, "permissions": false, "auth": false, "fileChooser": false, "inspect": false, "isolatedWorld": false })
+            } }, "platform": platform(), "selected": selected == SYSTEM,
             "offscreen": false,
         })];
         let downloads = self.downloads.lock().unwrap().clone();
@@ -472,6 +498,10 @@ impl Engines {
                     e["available"] = json!(reason.is_none());
                     e["reason"] = json!(reason);
                     e["features"] = spec.features_json();
+                    e["features"]["automation"] = autoplan::features();
+                    if self.chromium.has_file_picker() {
+                        e["features"]["automation"]["filePicker"] = json!(true);
+                    }
                     e["channel"] = json!(spec.channel);
                     e["signer"] = json!(spec.signer);
                     e["source"] = json!(spec.source);
@@ -1077,7 +1107,8 @@ impl WebviewRouter {
         }
         // Who acts: apps for themselves; `fillCredentials` (System via vault/fill) for the app named.
         let app = match (&call.actor, op.as_str()) {
-            (Actor::System, "fillCredentials") => arg_str(&args, "appId")?.to_string(),
+            // Both are called by Mini itself (via `vault/fill`) on behalf of the app that owns the page.
+            (Actor::System, "fillCredentials" | "answerAuth") => arg_str(&args, "appId")?.to_string(),
             (_, "fillCredentials") => return Err(MiniError::forbidden("Logins are filled in by Mini itself; apps cannot call this directly.")),
             (Actor::System, _) => return Err(MiniError::forbidden("Only apps can use webviews.")),
             _ => call.app_id.clone().ok_or_else(|| MiniError::forbidden("Only apps can use webviews."))?,
@@ -1100,6 +1131,9 @@ impl WebviewRouter {
                 let visible = opt_bool(&args, "visible")?.unwrap_or(true);
                 let scale = args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite()).unwrap_or(1.0).clamp(0.5, 3.0);
                 let quality = args.get("quality").and_then(Value::as_u64).unwrap_or(70).clamp(10, 100) as u8;
+                if let Some(p) = args.get("thirdPartyCookies").filter(|v| !v.is_null()) {
+                    cr.set_store_policy(store, autoplan::parse_policy(p.as_str().unwrap_or(""))?).await;
+                }
                 let id = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality).await?;
                 Ok(CapOutput::Json(json!({ "id": id, "engine": launch.pack, "offscreen": true })))
             }
@@ -1127,6 +1161,15 @@ impl WebviewRouter {
                     }
                 }
                 Ok(CapOutput::Json(json!({ "closed": n })))
+            }
+            "setStorePolicy" => {
+                let store = Store::parse(arg_str(&args, "store")?)?;
+                let block = autoplan::parse_policy(arg_str(&args, "thirdPartyCookies")?)?;
+                cr.set_store_policy(store, block).await;
+                if eng.system_has("setStorePolicy") {
+                    self.forward(call).await?;
+                }
+                Ok(CapOutput::Json(json!({})))
             }
             _ => {
                 let id = arg_str(&args, "id")?.to_string();
@@ -1200,15 +1243,31 @@ impl WebviewRouter {
                         cr.simple(&id, &app, "Emulation.setPageScaleFactor", json!({ "pageScaleFactor": f.clamp(0.25, 5.0) })).await?;
                         json!({})
                     }
-                    "capture" => cr.capture(&id, &app).await?,
+                    "capture" => cr.capture_area(&id, &app, &args).await?,
+                    "snapshot" => cr.snapshot(&id, &app, &args).await?,
+                    "frames" => cr.frames_op(&id, &app).await?,
+                    "console" => cr.console_op(&id, &app, &args).await?,
+                    "network" => cr.network_op(&id, &app, &args).await?,
+                    "overlay" => cr.overlay(&id, &app, &args).await?,
+                    "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => cr.answer(&id, &app, &op, &args).await?,
+                    "inspect" => cr.inspect(&id, &app)?,
                     "frameAck" => {
                         let seq = args.get("seq").and_then(Value::as_u64).ok_or_else(|| MiniError::invalid("seq is required."))?;
                         cr.frame_ack(&id, &app, seq)?;
                         json!({})
                     }
                     "input" => {
-                        let events = args.get("events").and_then(Value::as_array).ok_or_else(|| MiniError::invalid("events must be a list."))?;
-                        json!({ "sent": cr.input(&id, &app, events).await? })
+                        // § 3.1.1: `events` is off-screen frame forwarding (§ 3.6), `action` is automation.
+                        let has = |k: &str| args.get(k).is_some_and(|v| !v.is_null());
+                        match (has("events"), has("action")) {
+                            (true, true) => return Err(autoplan::err::bad_args("input takes events or an action, not both.")),
+                            (false, false) => return Err(autoplan::err::bad_args("input needs events (a list) or an action.")),
+                            (false, true) => cr.input_action(&id, &app, &args).await?,
+                            (true, false) => {
+                                let events = args.get("events").and_then(Value::as_array).ok_or_else(|| autoplan::err::bad_args("events must be a list."))?;
+                                json!({ "sent": cr.input(&id, &app, events).await? })
+                            }
+                        }
                     }
                     other => return Err(MiniError::not_found(format!("host.webview has no operation {other}."))),
                 };
@@ -1231,7 +1290,9 @@ impl Capability for WebviewRouter {
         }
         match op {
             "navigate" | "eval" | "fillCredentials" => SideEffect::External,
-            "cookies.import" | "cookies.sync" => SideEffect::Local,
+            // Acting on a page, and answering what a page asks for, is acting on the outside world.
+            "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
+            "cookies.import" | "cookies.sync" | "setStorePolicy" => SideEffect::Local,
             _ => SideEffect::None,
         }
     }

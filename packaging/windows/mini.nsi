@@ -99,6 +99,15 @@ Section "Mini" SecMain
   SetOutPath "$INSTDIR"
   File "/oname=mini.exe" "${EXE}"
   File "/oname=mini.ico" "${ICON}"
+!ifdef NOTICES
+  File "/oname=THIRD_PARTY_NOTICES.md" "${NOTICES}"
+!endif
+!ifdef LICENSE_TXT
+  File "/oname=LICENSE.txt" "${LICENSE_TXT}"
+!endif
+!ifdef NOTICE_TXT
+  File "/oname=NOTICE.txt" "${NOTICE_TXT}"
+!endif
 !ifdef LOADER_DLL
   ; Only the mingw (x86_64-pc-windows-gnu) build needs it; the MSVC build links the loader in.
   File "${LOADER_DLL}"
@@ -197,6 +206,9 @@ Section "Uninstall"
   Delete "$DESKTOP\${APP}.lnk"
   Delete "$INSTDIR\mini.exe"
   Delete "$INSTDIR\mini.ico"
+  Delete "$INSTDIR\THIRD_PARTY_NOTICES.md"
+  Delete "$INSTDIR\LICENSE.txt"
+  Delete "$INSTDIR\NOTICE.txt"
   Delete "$INSTDIR\WebView2Loader.dll"
   Delete "$INSTDIR\uninstall.exe"
   ; Only removes the folder when nothing else is in it. The profile (data) folder is elsewhere and is kept.

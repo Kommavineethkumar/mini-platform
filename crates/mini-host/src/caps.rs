@@ -106,6 +106,7 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
         "shell.views" => shell_views(state, &app, call),
         "activity.read" => activity_read(state, call),
         "portal.api" => portal::cap_request(state, call).await,
+        "vault" if call.op == "fill" && call.args.get("requestId").is_some() => vault_answer_auth(state, &app, call).await,
         "browser.data" => Err(MiniError::new(
             ErrorCode::UnsupportedRole,
             "browser.data is reserved for the first-party Browser app and is not available yet.",
@@ -281,6 +282,13 @@ async fn actions_invoke(state: &S, call: CapCall) -> MiniResult<CapOutput> {
             let id = call.args.get("id").or_else(|| call.args.get("name")).and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("id is required"))?;
             Ok(CapOutput::Json(crate::skills::read_json(state, &call.context, id)?))
         }
+        // A question inside a task (CONTRACT § 4): agent runs only; the caller waits with `wait`.
+        "ask" => {
+            let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;
+            let actor = dispatch::effective_actor(state, call.actor.clone(), Some(task))?;
+            let r = dispatch::ask_question(state, &actor, &call.args)?;
+            Ok(CapOutput::Json(json!({ "request": r.id, "expiresAt": r.expires_at })))
+        }
         "endTask" => {
             let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;
             dispatch::end_task(state, &call.actor, task)?;
@@ -389,4 +397,42 @@ fn activity_read(state: &S, call: CapCall) -> MiniResult<CapOutput> {
     };
     let items = state.store.activity_query(&q)?;
     Ok(CapOutput::Json(json!({ "items": items })))
+}
+
+/// The login's site as a bare lower-case host (`https://Example.com/login` and `example.com` both give `example.com`).
+fn site_host(site: &str) -> String {
+    let s = site.trim().to_ascii_lowercase();
+    let s = s.split_once("://").map(|(_, r)| r).unwrap_or(&s);
+    let s = s.split(['/', '?', '#']).next().unwrap_or("");
+    let s = s.rsplit_once('@').map(|(_, h)| h).unwrap_or(s);
+    s.split(':').next().unwrap_or("").to_string()
+}
+
+/// `vault/fill {webviewId, itemId, requestId, host}`: answer a page's HTTP-auth prompt with a stored login
+/// (CONTRACT § 3). The host reads the login and calls `host.webview/answerAuth` itself as `Actor::System`
+/// (naming the app that owns the page, as `fillCredentials` does), so the app never sees the password.
+async fn vault_answer_auth(state: &S, app: &mini_contract::InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
+    let arg = |k: &str| call.args.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).ok_or_else(|| MiniError::invalid(format!("{k} is required")));
+    let (webview, item, request, host) = (arg("webviewId")?.to_string(), arg("itemId")?.to_string(), arg("requestId")?.to_string(), arg("host")?.to_ascii_lowercase());
+    let vault = state.vault()?.clone();
+    let (username, password, title) = {
+        let (item, host) = (item.clone(), host.clone());
+        tokio::task::spawn_blocking(move || -> MiniResult<(String, String, String)> {
+            let meta = vault.list(None)?.into_iter().find(|m| m["id"].as_str() == Some(item.as_str())).ok_or_else(|| MiniError::not_found("No such vault item."))?;
+            if meta["kind"].as_str() != Some("login") {
+                return Err(MiniError::invalid("Only logins can answer a sign-in prompt."));
+            }
+            let site = site_host(meta["site"].as_str().unwrap_or_default());
+            if site.is_empty() || !(host == site || host.ends_with(&format!(".{site}"))) {
+                return Err(MiniError::forbidden("That login is for a different site than the one asking.").with_detail(json!({ "reason": "site_mismatch" })));
+            }
+            Ok((vault.secret(&item, "username")?, vault.secret(&item, "password")?, meta["title"].as_str().or(meta["name"].as_str()).unwrap_or_default().to_string()))
+        })
+        .await
+        .map_err(|e| MiniError::internal(e.to_string()))??
+    };
+    let args = json!({ "id": webview, "requestId": request, "username": username, "password": password, "appId": app.id });
+    call.env.cap(Actor::System, app.id.clone(), call.context.clone(), "host.webview".into(), "answerAuth".into(), args).await?;
+    state.log(&call.actor, Some(&app.id), "vault.auth_filled", None, format!("Filled {title} for {host}"), "ok", json!({ "item": item, "host": host }), None, Some(&call.context));
+    Ok(CapOutput::Json(json!({ "ok": true })))
 }

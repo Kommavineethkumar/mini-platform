@@ -1,0 +1,176 @@
+// Voice as the provider of `voice.session` (docs/INTEGRATION.md): the one place that holds the microphone and the session. It publishes
+// what happened (state, and the input level as a signal), answers the calls a presenter may make, and keeps one ordinary activity up
+// (`notify/activity`) so that the shell's own island can show "Listening" when the Island app is not there. Nothing here knows who is
+// looking: the Island app, Voice's own view and the built-in island all read the same state.
+import { fitVoiceSession, VOICE_SESSION_FEATURES, VOICE_SESSION_LINK, VOICE_SESSION_VERSION, isVoiceCall, type VoiceSessionState } from "@mini/sdk/voice-session";
+import type { LinkProvider, ProvideOptions } from "@mini/sdk/link";
+import type { ActivitySpec } from "@mini/sdk/activities";
+import { copyFor } from "../core/copy";
+import type { Choice } from "../core/providers";
+import type { Face, Session, VoiceSettings } from "../core/types";
+
+/** What the provider needs from the controller (the real `VoiceController` fits; tests pass a small fake). */
+export interface SessionSource {
+  s: Session;
+  face: Face;
+  choice: Choice;
+  speaking: boolean;
+  levelSink: ((v: number) => void) | null;
+  subscribe(fn: () => void): () => void;
+  start(source: string): Promise<void>;
+  press(source: string): Promise<void>;
+  release(): void;
+  orbClick(): void;
+  done(): void;
+  end(): void;
+  toggleMute(): void;
+  retry(): void;
+  stopSpeaking(): void;
+  say(text: string, kind?: "confirm" | "reply"): Promise<{ spoken: boolean; reason?: string }>;
+}
+export interface ActivityApi {
+  start(spec: ActivitySpec): Promise<unknown>;
+  update(id: string, patch: Record<string, unknown>): Promise<unknown>;
+  end(id: string, o?: { final?: Record<string, unknown>; dismissAfterMs?: number }): Promise<unknown>;
+}
+export interface HistoryRow { id: string; text: string; at: number; agent: string | null }
+export interface ProviderDeps {
+  ctl: SessionSource;
+  provide: (link: string, o: ProvideOptions) => LinkProvider;
+  activities: ActivityApi | null;
+  settings(): VoiceSettings;
+  now(): number;
+  /** What the shell last said about the system-wide shortcut. */
+  shortcut(): VoiceSessionState["shortcut"];
+}
+
+export const VOICE_ACTIVITY_ID = "voice.session";
+const HISTORY_MAX = 5;
+
+/** The state to publish. Pure. */
+export function snapshot(src: Pick<SessionSource, "s" | "face" | "choice" | "speaking">, history: readonly HistoryRow[], settings: Pick<VoiceSettings, "wake">, shortcut: VoiceSessionState["shortcut"]): VoiceSessionState {
+  const { s, face } = src;
+  const c = copyFor(s, face, settings.wake);
+  return fitVoiceSession({
+    v: 1, n: s.n, phase: s.phase, face, muted: s.muted, mode: s.mode, engine: s.engine,
+    interim: s.interim.slice(-400), heard: s.heard.slice(0, 400), reply: s.reply.slice(0, 800), replyKind: s.replyKind, agent: s.agent,
+    error: s.error ? { kind: s.error.kind, message: s.error.message.slice(0, 400) } : null, speaking: src.speaking,
+    status: c.status, text: c.text.slice(0, 800), soft: c.soft, action: c.action, muteLabel: c.muteLabel, wake: settings.wake,
+    engineLabel: src.choice.label.slice(0, 80), history: history.slice(0, HISTORY_MAX).map((h) => ({ ...h, text: h.text.slice(0, 200) })), shortcut,
+  });
+}
+
+/** The activity for a face: never carries what was said (other presenters, and the built-in island, are not the person's transcript). */
+export function activityFor(face: Face, startedAt: number): { title: string; subtitle?: string; compactText: string; priority: "normal" | "high" | "urgent" } | null {
+  switch (face) {
+    case "off": return null;
+    case "starting": return { title: "Voice is starting", compactText: "", priority: "high" };
+    case "ready": return { title: "Voice is ready", subtitle: "Tap to talk", compactText: "", priority: "normal" };
+    case "muted": return { title: "Voice is muted", subtitle: "The microphone is off", compactText: "Muted", priority: "normal" };
+    case "listening": return { title: "Listening", subtitle: "The microphone is on", compactText: "", priority: "high" };
+    case "thinking": return { title: "Sending to the Agent", compactText: "", priority: "high" };
+    case "answering": return { title: "Mini is answering", compactText: "", priority: "normal" };
+    case "error": return { title: "Voice needs attention", compactText: "", priority: "urgent" };
+  }
+}
+
+export class SessionProvider {
+  private link: LinkProvider;
+  private history: HistoryRow[] = [];
+  private off: () => void;
+  private lastN = 0;
+  private activityOn = false;
+  private lastActivity = "";
+  private lastPublished = "";
+  private startedAt = 0;
+  private recorded = new Set<number>();
+
+  constructor(private d: ProviderDeps) {
+    this.link = d.provide(VOICE_SESSION_LINK, {
+      version: VOICE_SESSION_VERSION,
+      features: [...VOICE_SESSION_FEATURES],
+      onOpen: () => { this.publish(true); return true; },
+      onCall: (name, args) => this.call(name, args),
+    });
+    d.ctl.levelSink = (v) => this.link.signal([Math.max(0, Math.min(1, v))]);
+    this.off = d.ctl.subscribe(() => this.changed());
+    this.publish(true);
+  }
+
+  /** The shell reports the system-wide shortcut's state (or the settings changed): publish again. */
+  refresh() { this.publish(true); }
+
+  private changed() {
+    this.track();
+    this.publish(false);
+    void this.syncActivity();
+  }
+
+  /** Remember what was asked, once per session, and follow the Agent's progress on it. */
+  private track() {
+    const { s } = this.d.ctl;
+    if (!s.heard) return;
+    const id = `h${s.n}`;
+    const row = this.history.find((h) => h.id === id);
+    if (row) { row.agent = s.agent; return; }
+    this.history = [{ id, text: s.heard, at: this.d.now(), agent: s.agent }, ...this.history].slice(0, HISTORY_MAX);
+  }
+
+  private publish(force: boolean) {
+    const st = snapshot(this.d.ctl, this.history, this.d.settings(), this.d.shortcut());
+    const sig = JSON.stringify(st);
+    if (!force && sig === this.lastPublished) return;
+    this.lastPublished = sig;
+    this.link.publish(st);
+  }
+
+  private async syncActivity() {
+    const api = this.d.activities;
+    if (!api) return;
+    const { s, face } = this.d.ctl;
+    const a = activityFor(face, this.startedAt);
+    try {
+      if (!a) {
+        if (this.activityOn) { this.activityOn = false; this.lastActivity = ""; await api.end(VOICE_ACTIVITY_ID, { dismissAfterMs: 0 }); }
+        return;
+      }
+      if (!this.activityOn || s.n !== this.lastN) {
+        this.lastN = s.n; this.startedAt = this.d.now(); this.activityOn = true; this.lastActivity = "";
+        await api.start({ id: VOICE_ACTIVITY_ID, kind: "recording", title: a.title, ...(a.subtitle ? { subtitle: a.subtitle } : {}), priority: a.priority, startedAt: this.startedAt, icon: "mic", compact: { icon: "mic", ...(a.compactText ? { text: a.compactText } : {}) }, actions: [{ id: "end", label: "End" }] });
+        this.lastActivity = a.title + (a.subtitle ?? "");
+        return;
+      }
+      const key = a.title + (a.subtitle ?? "");
+      if (key !== this.lastActivity) {
+        this.lastActivity = key;
+        await api.update(VOICE_ACTIVITY_ID, { title: a.title, subtitle: a.subtitle ?? null, priority: a.priority, compact: { icon: "mic", ...(a.compactText ? { text: a.compactText } : {}) } });
+      }
+    } catch { /* an old host without activities: the session still works, it just has no indicator in the built-in island */ }
+  }
+
+  // ---- calls from presenters (validated by the shell: the name must be a known one)
+  private async call(name: string, args: unknown): Promise<unknown> {
+    if (!isVoiceCall(name)) throw Object.assign(new Error(`Unknown call ${name}.`), { code: "not_found" });
+    const c = this.d.ctl;
+    const src = ((args as { source?: unknown } | null)?.source);
+    const source = typeof src === "string" ? src.slice(0, 32) : "island";
+    switch (name) {
+      case "start": void c.start(source); break;
+      case "press": void c.press(source); break;
+      case "release": c.release(); break;
+      case "orb": c.orbClick(); break;
+      case "done": c.done(); break;
+      case "mute": c.toggleMute(); break;
+      case "retry": c.retry(); break;
+      case "end": c.end(); break;
+      case "stopSpeaking": c.stopSpeaking(); break;
+      case "say": {
+        const t = (args as { text?: unknown } | null)?.text;
+        return c.say(typeof t === "string" ? t.slice(0, 2000) : "", "reply");
+      }
+    }
+    return { ok: true };
+  }
+
+  dispose() { this.off(); this.d.ctl.levelSink = null; this.link.close(); }
+}

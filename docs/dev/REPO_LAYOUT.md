@@ -54,8 +54,9 @@ Each app is a Vite project with `manifest.json`, `icon.svg`, `src/`, optional `s
 | `recipes` | `dev.mini.recipes` | Reusable tasks across apps | unassigned |
 | `teamboard` | `dev.mini.teamboard` | Shared task board per workspace or project | unassigned |
 | `terminal` | `dev.mini.terminal` | Real shells | sdk-apps |
-| `voice` | `dev.mini.voice` | Talk to Mini | unassigned |
-| `voice-island` | `dev.mini.voice-island` | Voice that takes over the top bar | unassigned |
+| `island` | `dev.mini.island` | The top bar: every island activity, and the voice surface | island |
+| `voice` | `dev.mini.voice` | Talk to Mini (the microphone and the session; provider of `voice.session`) | island |
+| `voice-island` | `dev.mini.voice-island` | Deprecated: replaced by Voice + Island, migrated by the shell | island |
 
 ## Tools and scripts
 

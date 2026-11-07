@@ -85,6 +85,10 @@ impl HostEnv for HostEnvImpl {
         apps::app_settings_unmasked(&self.state, &app)
     }
 
+    fn org_policy(&self, context: &Context) -> Value {
+        crate::policy::areas_value(&crate::policy::effective(&self.state, context))
+    }
+
     fn ask(&self, request: ApprovalRequest, wait_ms: u64) -> BoxFuture<'static, MiniResult<ApprovalRequest>> {
         let state = self.state.clone();
         Box::pin(async move {
@@ -104,6 +108,7 @@ pub fn list_actions(state: &S, ctx: &Context) -> MiniResult<Vec<ActionInfo>> {
             out.push(ActionInfo { app_id: app.id.clone(), app_name: app.manifest.name.clone(), def: def.clone() });
         }
     }
+    out.extend(state.mcp.actions(state));
     Ok(out)
 }
 

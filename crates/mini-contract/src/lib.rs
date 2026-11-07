@@ -156,6 +156,84 @@ pub struct Manifest {
     /// (CONTRACT § 3.9). A relative path inside the package such as `skills/`; absent: no skills.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skills: Option<String>,
+    /// Interfaces this app offers to other apps (docs/INTEGRATION.md): `{id, version, features?}`. Declarative only:
+    /// the shell reads it to connect apps, nothing here grants any access.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provides: Vec<Provide>,
+    /// Interfaces this app can use when another app offers them: `{id, range, optional?, features?}`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub consumes: Vec<Consume>,
+}
+
+/// An interface one app offers to others (docs/INTEGRATION.md). `id` is namespaced (`voice.session`), `version` is semver:
+/// minor releases only add, a major release may break.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Provide {
+    pub id: String,
+    pub version: String,
+    /// Optional named extras inside a version (`level-signal`), so a consumer can use them without a version bump.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
+}
+
+/// An interface an app can use from another app. `range` is `*` or space-separated comparators with full versions
+/// (`^1.0.0`, `>=1.2.0 <2.0.0`). Integrations are optional unless the app says otherwise: a missing provider never stops the app.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Consume {
+    pub id: String,
+    pub range: String,
+    #[serde(default = "default_true")]
+    pub optional: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Most `provides` / `consumes` entries an app may declare.
+pub const LINKS_MAX: usize = 16;
+
+fn link_id_ok(id: &str) -> bool {
+    let parts: Vec<&str> = id.split('.').collect();
+    id.len() <= 64
+        && parts.len() >= 2
+        && parts.iter().all(|p| {
+            let mut c = p.chars();
+            c.next().map_or(false, |f| f.is_ascii_lowercase()) && p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        })
+}
+
+fn feature_ok(f: &str) -> bool {
+    !f.is_empty() && f.len() <= 40 && f.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-'))
+}
+
+/// One comparator of a link range: an operator and a full `x.y.z` version (a pre-release tag is allowed), or `*`.
+fn comparator_ok(c: &str) -> bool {
+    if c == "*" {
+        return true;
+    }
+    let rest = ["^", "~", ">=", "<=", ">", "<", "="].iter().find_map(|op| c.strip_prefix(op));
+    rest.map_or(false, |v| semver::Version::parse(v).map_or(false, |p| p.build.is_empty()))
+}
+
+/// Is `range` valid in the grammar above?
+pub fn range_valid(range: &str) -> bool {
+    let parts: Vec<&str> = range.split_whitespace().collect();
+    !parts.is_empty() && parts.len() <= 4 && (parts.len() == 1 || !parts.contains(&"*")) && parts.iter().all(|c| comparator_ok(c))
+}
+
+/// Does `version` satisfy `range`? An invalid range or version never matches. Pre-release versions match only a comparator
+/// that names a pre-release of the same `x.y.z`.
+pub fn range_matches(range: &str, version: &str) -> bool {
+    if !range_valid(range) {
+        return false;
+    }
+    let Ok(v) = semver::Version::parse(version) else { return false };
+    semver::VersionReq::parse(&range.split_whitespace().collect::<Vec<_>>().join(", ")).map_or(false, |r| r.matches(&v))
 }
 
 /// Longest `skills` path the manifest may name.
@@ -401,6 +479,45 @@ impl Manifest {
         self.validate_widgets()?;
         self.validate_intents()?;
         self.validate_skills()?;
+        self.validate_links()?;
+        Ok(())
+    }
+
+    /// docs/INTEGRATION.md: namespaced ids, semver versions, ranges in the Mini grammar, no repeats, bounded.
+    fn validate_links(&self) -> MiniResult<()> {
+        if self.provides.len() > LINKS_MAX || self.consumes.len() > LINKS_MAX {
+            return Err(MiniError::invalid(format!("an app may declare at most {LINKS_MAX} provides and {LINKS_MAX} consumes")));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for p in &self.provides {
+            if !link_id_ok(&p.id) {
+                return Err(MiniError::invalid(format!("provides id `{}` must look like voice.session (lowercase, dotted, at most 64 characters)", p.id)));
+            }
+            if !seen.insert(p.id.clone()) {
+                return Err(MiniError::invalid(format!("provides `{}` is declared twice", p.id)));
+            }
+            if semver::Version::parse(&p.version).is_err() {
+                return Err(MiniError::invalid(format!("provides `{}` needs a semver version like 1.0.0", p.id)));
+            }
+            if p.features.len() > 16 || !p.features.iter().all(|f| feature_ok(f)) {
+                return Err(MiniError::invalid(format!("provides `{}` has an invalid feature list", p.id)));
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        for c in &self.consumes {
+            if !link_id_ok(&c.id) {
+                return Err(MiniError::invalid(format!("consumes id `{}` must look like voice.session", c.id)));
+            }
+            if !seen.insert(c.id.clone()) {
+                return Err(MiniError::invalid(format!("consumes `{}` is declared twice", c.id)));
+            }
+            if !range_valid(&c.range) {
+                return Err(MiniError::invalid(format!("consumes `{}`: range `{}` must be * or comparators with full versions, like ^1.0.0 or >=1.2.0 <2.0.0", c.id, c.range)));
+            }
+            if c.features.len() > 16 || !c.features.iter().all(|f| feature_ok(f)) {
+                return Err(MiniError::invalid(format!("consumes `{}` has an invalid feature list", c.id)));
+            }
+        }
         Ok(())
     }
 
@@ -728,6 +845,8 @@ pub enum RequestKind {
     AgentConnect,
     Install,
     Update,
+    /// A question an agent run asks the person (CONTRACT § 4, H32).
+    Question,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -744,7 +863,11 @@ pub enum RequestStatus {
 pub enum Decision {
     AllowOnce,
     AllowTask,
+    /// Allow the action for the rest of the task on the request's site only (CONTRACT § 4, H6b).
+    AllowTaskSite,
     AllowAlways,
+    /// The person's answer to a `question` request (stored at `detail.answer`).
+    Answer,
     Deny,
 }
 
@@ -787,6 +910,9 @@ pub struct ApprovalRequest {
     pub decided_at: Option<i64>,
     /// `user` or `org:<orgId>` when policy routes to admins.
     pub routed_to: String,
+    /// The person's answer to a `question` request: `{choiceId?, text?, done?}` (also kept in `detail.answer`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<Value>,
 }
 
 // ---------------------------------------------------------------- activity
@@ -911,6 +1037,13 @@ pub trait HostEnv: Send + Sync {
     /// Workers expose the result as `ctx.settings` (CR R2/H5).
     fn app_settings(&self, _app_id: &str, _context: &Context) -> MiniResult<Value> {
         Ok(Value::Null)
+    }
+
+    /// The published org policy that applies in `context`: `{<area>: {<key>: value}}`, `{}` outside an
+    /// org or when nothing is published (CONTRACT § 4 "Org policy"). Providers read their keys from it
+    /// (`models.*`); workers expose it as `ctx.policy`.
+    fn org_policy(&self, _context: &Context) -> Value {
+        Value::Object(Default::default())
     }
 }
 
@@ -1047,6 +1180,68 @@ mod tests {
         let mut dup = m.clone();
         dup.intents.push(dup.intents[0].clone());
         assert!(dup.validate().is_err());
+    }
+
+    #[test]
+    fn provides_and_consumes_are_optional_validated_and_round_trip() {
+        let mut m = sample();
+        assert!(m.provides.is_empty() && m.consumes.is_empty());
+        let v = serde_json::to_value(&m).unwrap();
+        assert!(v.get("provides").is_none() && v.get("consumes").is_none(), "absent stays absent");
+        m.provides = vec![Provide { id: "voice.session".into(), version: "1.0.0".into(), features: vec!["level-signal".into()] }];
+        m.consumes = vec![Consume { id: "island.activities".into(), range: "^1.0.0".into(), optional: true, features: vec![] }];
+        m.validate().unwrap();
+        let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+        assert_eq!(back, m);
+        // `optional` defaults to true when the app does not say
+        let c: Consume = serde_json::from_value(serde_json::json!({"id": "a.b", "range": "*"})).unwrap();
+        assert!(c.optional);
+        let hard: Consume = serde_json::from_value(serde_json::json!({"id": "a.b", "range": "*", "optional": false})).unwrap();
+        assert!(!hard.optional);
+        // older hosts drop fields they do not know; this one keeps them
+        let raw = serde_json::json!({"schema": "mini.app/v1", "id": "dev.t.x", "name": "X", "version": "1.0.0", "publisher": {"id": "t", "name": "T"},
+            "provides": [{"id": "voice.session", "version": "1.2.0"}], "consumes": [{"id": "island.activities", "range": ">=1.0.0 <2.0.0"}]});
+        let m: Manifest = serde_json::from_value(raw).unwrap();
+        m.validate().unwrap();
+        assert_eq!(m.provides[0].version, "1.2.0");
+    }
+
+    #[test]
+    fn bad_provides_and_consumes_are_rejected() {
+        let base = |extra: serde_json::Value| {
+            let mut raw = serde_json::json!({"schema": "mini.app/v1", "id": "dev.t.x", "name": "X", "version": "1.0.0", "publisher": {"id": "t", "name": "T"}});
+            for (k, v) in extra.as_object().unwrap() {
+                raw[k] = v.clone();
+            }
+            serde_json::from_value::<Manifest>(raw).unwrap().validate()
+        };
+        assert!(base(serde_json::json!({"provides": [{"id": "voice", "version": "1.0.0"}]})).is_err(), "needs a namespace");
+        assert!(base(serde_json::json!({"provides": [{"id": "Voice.Session", "version": "1.0.0"}]})).is_err());
+        assert!(base(serde_json::json!({"provides": [{"id": "voice.session", "version": "1.0"}]})).is_err(), "full semver");
+        assert!(base(serde_json::json!({"provides": [{"id": "a.b", "version": "1.0.0"}, {"id": "a.b", "version": "1.1.0"}]})).is_err());
+        assert!(base(serde_json::json!({"provides": [{"id": "a.b", "version": "1.0.0", "features": ["Bad Feature"]}]})).is_err());
+        assert!(base(serde_json::json!({"consumes": [{"id": "a.b", "range": "1.0"}]})).is_err(), "operator and full version");
+        assert!(base(serde_json::json!({"consumes": [{"id": "a.b", "range": "^1"}]})).is_err());
+        assert!(base(serde_json::json!({"consumes": [{"id": "a.b", "range": ">=1.0.0, <2.0.0"}]})).is_err(), "space, not comma");
+        assert!(base(serde_json::json!({"consumes": [{"id": "a.b", "range": "latest"}]})).is_err());
+        assert!(base(serde_json::json!({"consumes": [{"id": "a.b", "range": "*"}, {"id": "a.b", "range": "*"}]})).is_err());
+        let many: Vec<_> = (0..17).map(|i| serde_json::json!({"id": format!("a.b{i}"), "range": "*"})).collect();
+        assert!(base(serde_json::json!({ "consumes": many })).is_err());
+    }
+
+    /// Shared with the SDK (`sdk/js/src/link.ts`): the same ranges and versions must give the same answers.
+    #[test]
+    fn link_ranges_match_the_shared_cases() {
+        let doc: serde_json::Value = serde_json::from_str(include_str!("../../../sdk/js/contract/link-ranges.cases.json")).unwrap();
+        for c in doc["cases"].as_array().unwrap() {
+            let (range, version) = (c["range"].as_str().unwrap(), c["version"].as_str().unwrap());
+            if let Some(valid) = c.get("valid").and_then(|v| v.as_bool()) {
+                assert_eq!(range_valid(range), valid, "valid? {range}");
+            }
+            if let Some(m) = c.get("matches").and_then(|v| v.as_bool()) {
+                assert_eq!(range_matches(range, version), m, "{version} in {range}");
+            }
+        }
     }
 
     #[test]

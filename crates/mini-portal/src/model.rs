@@ -54,7 +54,7 @@ str_enum!(DeviceStatus { Pending => "pending", Approved => "approved", Revoked =
 str_enum!(TokenKind { Session => "session", Device => "device" });
 str_enum!(
     /// Policy areas. `publishing` is a portal extension (approver may approve org listings, publish role floor).
-    PolicyArea { Agent => "agent", Browser => "browser", Data => "data", Models => "models", Devices => "devices", Publishing => "publishing" }
+    PolicyArea { Agent => "agent", Browser => "browser", Data => "data", Models => "models", Devices => "devices", Publishing => "publishing", Dashboard => "dashboard" }
 );
 str_enum!(AgentRequestStatus { Pending => "pending", Allowed => "allowed", Denied => "denied", Expired => "expired" });
 str_enum!(Risk { Low => "low", Medium => "medium", High => "high" });
@@ -353,6 +353,19 @@ pub struct AppConfigRow {
     pub values: serde_json::Map<String, Value>,
     pub updated_by: String,
     pub updated_at: i64,
+}
+
+/// One published version of a team skill (docs/PORTAL_API.md § Team skills).
+#[derive(Debug, Clone)]
+pub struct SkillRow {
+    pub org_id: String,
+    pub name: String,
+    pub version: i64,
+    pub description: String,
+    pub body: String,
+    pub created_by: String,
+    pub created_at: i64,
+    pub retracted_at: Option<i64>,
 }
 
 /// A custom board template an org admin saved from a board's setup.

@@ -1,0 +1,92 @@
+// The shell's activity registry (docs/INTEGRATION.md, CONTRACT § 3.11). The host validates `notify/activity` calls and emits
+// `island.activity` events; this module is the single owner of what is live. A presenter (the Island app, or the shell's built-in
+// one when it is absent) is only told what to show and reports what the person did; the shell routes that to the owning app.
+import { computed, signal } from "@preact/signals";
+import {
+  applyActivityEvent, dismissActivity, dropApp, emptyActivities, isStale, legacyActivity, orderActivities, sweepActivities,
+  type ActivityEventBody, type ActivityState, type LiveActivity,
+} from "@mini/sdk/activities";
+import type { PresentedActivity } from "@mini/sdk/island";
+import type { IslandEntry } from "./island";
+
+export const activityState = signal<ActivityState>(emptyActivities());
+export const activityNow = signal(Date.now());
+
+/** The `island.activity` event payload, checked once more here: the shell does not trust the transport blindly. */
+export function parseActivityEvent(ev: Record<string, unknown>): { appId: string; body: ActivityEventBody } | null {
+  const appId = ev.appId, id = ev.id, op = ev.op;
+  if (typeof appId !== "string" || !appId || typeof id !== "string" || !id || ev.v !== 1) return null;
+  const rec = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+  if (op === "start") { const a = rec(ev.activity); return a && typeof a.title === "string" && typeof a.kind === "string" ? { appId, body: { v: 1, op, id, activity: a as never } } : null; }
+  if (op === "update") { const p = rec(ev.patch); return p ? { appId, body: { v: 1, op, id, patch: p } } : null; }
+  if (op === "end") { const f = rec(ev.final) ?? {}; const d = typeof ev.dismissAfterMs === "number" ? ev.dismissAfterMs : 5000; return { appId, body: { v: 1, op, id, final: f, dismissAfterMs: d } }; }
+  return null;
+}
+
+export function receiveActivity(ev: Record<string, unknown>, now = Date.now()): boolean {
+  const p = parseActivityEvent(ev);
+  if (!p) return false;
+  activityState.value = applyActivityEvent(activityState.value, p.appId, p.body, now);
+  return true;
+}
+
+/** Everything the person can see, in presentation order: live activities, then the old-style `notify/island` states as basic ones. */
+export function buildPresented(
+  st: ActivityState,
+  legacy: readonly IslandEntry[],
+  nameOf: (appId: string) => string,
+  now: number,
+): PresentedActivity[] {
+  const live: LiveActivity[] = Object.values(st.items);
+  const old = legacy.filter((e) => e.kind !== "rest").map((e, i) => legacyActivity({ appId: e.appId, kind: e.kind, text: e.text, progress: e.progress, at: e.at, requestId: e.requestId }, -1 - i, nameOf(e.appId)));
+  return orderActivities([...live, ...old]).map((a) => ({ ...a, appName: nameOf(a.appId), stale: isStale(a, now) })) as PresentedActivity[];
+}
+
+// ------------------------------------------------------------ routing what the person does
+
+export interface RouteEnv {
+  command(appId: string, name: string, args: unknown, opts?: { open?: boolean }): Promise<unknown>;
+  openRequest(id: string): void;
+  openRequests(): void;
+  openApp(appId: string): void;
+  dropLegacy(appId: string): void;
+  toast(text: string): void;
+}
+
+/** What a presenter reports. Unknown keys and actions the activity did not declare are ignored: the owner only hears real ones. */
+export function routeAct(env: RouteEnv, op: string, key: string, action?: string, st = activityState.value, legacy: readonly IslandEntry[] = []): "ok" | "ignored" {
+  const a = st.items[key];
+  if (!a) {
+    // an old-style entry: its key is `appId/@island` (apps) or `core.requests/@island`
+    const m = /^(.+)\/@island$/.exec(key);
+    const e = m && legacy.find((x) => x.appId === m[1]);
+    if (!e) return "ignored";
+    if (op === "open") { if (e.requestId) env.openRequest(e.requestId); else if (e.appId.startsWith("core")) env.openRequests(); else env.openApp(e.appId); return "ok"; }
+    if (op === "dismiss") { if (!e.appId.startsWith("core")) env.dropLegacy(e.appId); return "ok"; }
+    return "ignored";
+  }
+  if (op === "action") {
+    if (!action || !a.actions?.some((x) => x.id === action) || a.endedAt) return "ignored";
+    void env.command(a.appId, "activity.action", { id: a.id, action }, { open: false });
+    return "ok";
+  }
+  if (op === "open") { void env.command(a.appId, "activity.open", { id: a.id }, { open: true }); return "ok"; }
+  if (op === "dismiss") {
+    activityState.value = dismissActivity(st, key);
+    void env.command(a.appId, "activity.dismissed", { id: a.id }, { open: false });
+    return "ok";
+  }
+  return "ignored";
+}
+
+/** Housekeeping: drop ended entries once their time is up, and everything of an app that went away. Returns whether anything changed. */
+export function sweepNow(now = Date.now()): boolean {
+  const next = sweepActivities(activityState.value, now);
+  const changed = next !== activityState.value;
+  if (changed) activityState.value = next;
+  activityNow.value = now;
+  return changed;
+}
+export function forgetApp(appId: string) { activityState.value = dropApp(activityState.value, appId); }
+
+export const hasActivities = computed(() => Object.keys(activityState.value.items).length > 0);

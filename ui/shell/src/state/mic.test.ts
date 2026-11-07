@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseAppMessage } from "./bridgeMsg";
-import { clampMaxMs, createMicBridge, micAccess, parseMicMessage, type MicAccess, type MicCapture, type MicDeps, type MicFrame, type MicGrant } from "./mic";
+import { clampMaxMs, createMicBridge, levelEveryMs, micAccess, parseMicMessage, type MicAccess, type MicCapture, type MicDeps, type MicFrame, type MicGrant } from "./mic";
 
 const app = (caps: string[] = ["device.microphone"], scope = { kind: "user" }) => ({ scope, manifest: { capabilities: caps.map((id) => ({ id })) } });
 const grant = (over: Partial<MicGrant> = {}): MicGrant => ({ capability: "device.microphone", decision: "allow", scope: { kind: "user" }, createdAt: 1, ...over });
@@ -287,5 +287,17 @@ describe("microphone bridge", () => {
     await flush();
     expect(a.last("mic.clip")).toMatchObject({ re: "m1", reason: "user" });
     expect(bridge.active.value).toBeNull();
+  });
+});
+
+describe("level meter rate", () => {
+  it("is 25 updates a second unless the app asks for more, and never outside 10..60", () => {
+    expect(levelEveryMs()).toBe(40);
+    expect(levelEveryMs(60)).toBe(17);
+    expect(levelEveryMs(30)).toBe(33);
+    expect(levelEveryMs(500)).toBe(17);
+    expect(levelEveryMs(1)).toBe(100);
+    expect(parseMicMessage({ type: "mic.start", id: "a", levelHz: 60 })).toMatchObject({ levelHz: 60 });
+    expect(parseMicMessage({ type: "mic.start", id: "a", levelHz: "fast" })).toMatchObject({ levelHz: undefined });
   });
 });

@@ -1,3 +1,5 @@
+// DEPRECATED: replaced by apps/voice (the session) and apps/island (what you see). Kept buildable until the shell's migration
+// (ui/shell/src/state/islandMigration.ts) has removed it from every install; new work goes to the two apps above.
 // The session flow: shortcut / button → the island opens → listen → transcribe → hand to the Agent → say so → close.
 // Everything the browser or the host provides comes in through `Platform`, and the island's view mode through `ViewPort`, so the
 // whole flow runs under vitest with fakes.

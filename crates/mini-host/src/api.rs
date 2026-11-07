@@ -77,6 +77,14 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/sessions", get(list_sessions))
         .route("/sidebar", get(list_sidebar))
         .route("/widgets", get(list_widgets))
+        .route("/policy", get(get_policy))
+        .route("/policy/refresh", post(refresh_policy))
+        .route("/mcp/servers", get(mcp_list))
+        .route("/mcp/servers/{name}", put(mcp_put).delete(mcp_delete))
+        .route("/mcp/servers/{name}/start", post(mcp_start))
+        .route("/mcp/servers/{name}/stop", post(mcp_stop))
+        .route("/mcp/servers/{name}/enable", post(mcp_enable))
+        .route("/mcp/servers/{name}/disable", post(mcp_disable))
         .route("/skills", get(list_skills))
         .route("/skills/read", get(read_skill))
         .route("/intents", get(list_intents))
@@ -720,6 +728,58 @@ async fn list_widgets(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
     ok(crate::widgets::for_context(&s, &ctx)?)
 }
 
+// ---------------------------------------------------------------- org policy and MCP servers
+
+/// The effective org policy for a context (CONTRACT § 4 "Org policy"). Any authenticated caller: apps read it
+/// to enforce `browser.*` and `dashboard.*`.
+async fn get_policy(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    let supplied = ctx_from_query(&s, &q)?;
+    let ctx = dispatch::effective_context(&s, &c.actor, Some(&supplied))?;
+    ok(crate::policy::response(&s, &ctx))
+}
+
+async fn refresh_policy(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    crate::orgdata::refresh_all(&s).await?;
+    let ctx = dispatch::effective_context(&s, &c.actor, Some(&ctx_from_query(&s, &q)?))?;
+    ok(crate::policy::response(&s, &ctx))
+}
+
+async fn mcp_list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    ok(s.mcp.servers_json(&s))
+}
+
+async fn mcp_put(State(s): State<S>, c: Caller, Path(name): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    ok(s.mcp.put_server(&s, &name, &b)?)
+}
+
+async fn mcp_delete(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    ok(s.mcp.remove_server(&s, &name)?)
+}
+
+async fn mcp_start(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    ok(s.mcp.start(&s, &name).await?)
+}
+
+async fn mcp_stop(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    ok(s.mcp.stop(&s, &name)?)
+}
+
+async fn mcp_enable(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    ok(s.mcp.set_enabled(&s, &name, true)?)
+}
+
+async fn mcp_disable(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    ok(s.mcp.set_enabled(&s, &name, false)?)
+}
+
 /// Skills visible in a context (CONTRACT § 3.9), without bodies. S, or an app with `actions.invoke` (the Agent).
 async fn list_skills(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     skills_access(&s, &c)?;
@@ -992,11 +1052,12 @@ struct DecideBody {
     decision: Decision,
     limits: Option<Value>,
     note: Option<String>,
+    answer: Option<Value>,
 }
 
 async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<DecideBody>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(to_value(&dispatch::decide(&s, &id, b.decision, b.limits, b.note)?))
+    ok(to_value(&dispatch::decide_full(&s, &id, b.decision, b.limits, b.note, b.answer, "user")?))
 }
 
 // ---------------------------------------------------------------- activity

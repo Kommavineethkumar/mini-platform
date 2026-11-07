@@ -75,6 +75,12 @@ $Numeric = if ($Version -match '^(\d+)\.(\d+)\.(\d+)') { "$($Matches[1]).$($Matc
 $Name = 'Mini'
 $Base = "$Name-$Version-windows-x64"
 $PkgDir = Join-Path $Root 'packaging\windows'
+# The third-party licence notices (tools/third-party-notices.mjs); every package carries a copy.
+$Notices = Join-Path $Root 'THIRD_PARTY_NOTICES.md'
+$LicenseFile = Join-Path $Root 'LICENSE'
+$NoticeFile = Join-Path $Root 'NOTICE'
+foreach ($f in @($LicenseFile, $NoticeFile)) { if (-not (Test-Path $f) -or (Get-Item $f).Length -eq 0) { Write-Error "$f is missing or empty"; exit 1 } }
+if (-not (Test-Path $Notices) -or (Get-Item $Notices).Length -eq 0) { Write-Error 'THIRD_PARTY_NOTICES.md is missing or empty; run: node tools/third-party-notices.mjs'; exit 1 }
 $Stage = Join-Path $Out '.stage-windows'
 if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage $Name) | Out-Null
@@ -160,6 +166,9 @@ try {
     if ($Loader) { Copy-Item $Loader $dir }
     Copy-Item (Join-Path $PkgDir 'Mini (portable).cmd') $dir
     Copy-Item (Join-Path $PkgDir 'README.txt') $dir
+    Copy-Item $Notices (Join-Path $dir 'THIRD_PARTY_NOTICES.md')
+    Copy-Item $LicenseFile (Join-Path $dir 'LICENSE.txt')
+    Copy-Item $NoticeFile (Join-Path $dir 'NOTICE.txt')
     $zip = Join-Path $Out "$Base-portable.zip"
     if (Test-Path $zip) { Remove-Item -Force $zip }
     Compress-Archive -Path $dir -DestinationPath $zip -CompressionLevel Optimal
@@ -177,6 +186,7 @@ try {
                           "/DICON=$(Join-Path $Root 'assets\brand\mini.ico')",
                           "/DWELCOME_BMP=$(Join-Path $PkgDir 'welcome.bmp')", "/DHEADER_BMP=$(Join-Path $PkgDir 'header.bmp')")
             if ($Loader) { $nsisArgs += "/DLOADER_DLL=$Loader" }
+            $nsisArgs += "/DNOTICES=$(Join-Path $dir 'THIRD_PARTY_NOTICES.md')", "/DLICENSE_TXT=$(Join-Path $dir 'LICENSE.txt')", "/DNOTICE_TXT=$(Join-Path $dir 'NOTICE.txt')"
             if (-not $NoWebView2) {
                 $cache = Join-Path $Root 'target\package-cache'
                 New-Item -ItemType Directory -Force -Path $cache | Out-Null

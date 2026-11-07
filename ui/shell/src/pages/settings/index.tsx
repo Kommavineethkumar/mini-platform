@@ -2,7 +2,10 @@
 // Accounts and organisations, Workspaces, Developer.
 import { useEffect, useState } from "preact/hooks";
 import { SubNav } from "@mini/kit";
+import { api } from "../../api/client";
+import { useLoad } from "../common/hooks";
 import { Body, Page } from "../common/ui";
+import { Icon } from "@mini/kit";
 import type { PageProps } from "../common/shell";
 import { Accounts } from "./Accounts";
 import { AgentAccess } from "./AgentAccess";
@@ -10,13 +13,14 @@ import { Agents } from "./Agents";
 import { Developer } from "./Developer";
 import { Engine } from "./engine";
 import { General } from "./General";
+import { McpServers } from "./McpServers";
 import { Models } from "./Models";
 import { Vault } from "./Vault";
 import { Workspaces } from "./Workspaces";
 
-export type Section = "general" | "workspaces" | "engine" | "agent" | "models" | "agents" | "vault" | "accounts" | "developer";
-const SECTIONS: Section[] = ["general", "workspaces", "engine", "agent", "models", "agents", "vault", "accounts", "developer"];
-const ALIAS: Record<string, Section> = { account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine" };
+export type Section = "general" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "accounts" | "developer";
+const SECTIONS: Section[] = ["general", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "accounts", "developer"];
+const ALIAS: Record<string, Section> = { account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine" };
 
 export function sectionOf(raw: unknown): Section {
   const s = typeof raw === "string" ? raw.toLowerCase() : "";
@@ -32,6 +36,7 @@ const NAV = [
   { value: "agent" as Section, label: "Agent and access", icon: "agent" },
   { value: "models" as Section, label: "Models", icon: "cpu" },
   { value: "agents" as Section, label: "Connected agents", icon: "link" },
+  { value: "mcp-servers" as Section, label: "MCP servers", icon: "server" },
   { group: "Data" },
   { value: "vault" as Section, label: "Vault", icon: "key" },
   { group: "Account" },
@@ -46,13 +51,21 @@ export function SettingsPage(props: PageProps) {
   useEffect(() => setSection(fromRoute), [fromRoute]);
   const go = (s: Section) => { setSection(s); props.navigate("settings", { section: s }); };
 
-  const View = { general: General, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, vault: Vault, accounts: Accounts, developer: Developer }[section];
+  // The organisation's policy can warn (this Mini is older than `devices.minVersion`); a failed load shows nothing.
+  const policy = useLoad(() => api.policy().catch(() => undefined), []);
+  const warnings = policy.data?.warnings ?? [];
+  const View = { general: General, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, accounts: Accounts, developer: Developer }[section];
   return (
     <Page>
       <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
         <SubNav<Section> title="Settings" items={NAV} value={section} onChange={go} />
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
           <Body max={920} gap={20}>
+            {warnings.map((w) => (
+              <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: 13 }}>
+                <Icon name="org" size={15} /><span>{w.message}</span>
+              </div>
+            ))}
             <View key={section} {...props} />
           </Body>
         </div>

@@ -27,6 +27,7 @@
 //! * `models` lists `contextWindow` per model: the provider's `contextWindows` / `contextWindow`, else a table of
 //!   well-known families ([`context`]).
 pub mod context;
+pub mod policy;
 pub mod retry;
 pub mod transcribe;
 pub mod wire;
@@ -48,12 +49,14 @@ const MAX_ERROR_BODY: u64 = 64 * 1024;
 #[derive(Default)]
 pub struct ModelCap {
     pub retry: retry::RetryPolicy,
+    /// Tokens used per agent run, for the org's `models.maxTokensPerRun`.
+    pub runs: std::sync::Arc<policy::RunTokens>,
 }
 
 impl ModelCap {
     /// With another retry schedule (tests use milliseconds).
     pub fn with_retry(retry: retry::RetryPolicy) -> Self {
-        ModelCap { retry }
+        ModelCap { retry, ..Default::default() }
     }
 }
 
@@ -612,6 +615,7 @@ impl Capability for ModelCap {
     }
     fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
         let retry = self.retry.clone();
+        let runs = self.runs.clone();
         Box::pin(async move {
             let providers = parse_providers(call.env.kv_get(KV_NS, "providers")?)?;
             let routing = call.env.kv_get(KV_NS, "routing")?;
@@ -636,8 +640,19 @@ impl Capability for ModelCap {
                     json(json!({ "models": models }))
                 }
                 "complete" => {
-                    let req = Request::parse(&call.args)?;
+                    let mut req = Request::parse(&call.args)?;
                     let (provider, model) = select(&providers, routing.as_ref(), &req)?;
+                    // The organization's limits (models.*), read from the published policy.
+                    let org = call.env.org_policy(&call.context);
+                    policy::check_provider(&org, provider.kind.as_str(), provider.api_key_item.is_some())?;
+                    let run = match (&call.actor, policy::run_limit(&org)) {
+                        (Actor::Agent { run_id, .. }, limit) if limit > 0 => {
+                            let left = runs.remaining(run_id, limit)?;
+                            req.max_tokens = Some(req.max_tokens.map_or(left, |m| m.min(left)));
+                            Some(run_id.clone())
+                        }
+                        _ => None,
+                    };
                     let plan = plan_for(provider, &model, &req, call.env.as_ref())?;
                     let streaming = call
                         .args
@@ -653,8 +668,12 @@ impl Capability for ModelCap {
                         .await
                         .map_err(|_| MiniError::internal("the model request was dropped"))??;
 
-                    let stream = futures_util::stream::unfold(rx, |mut rx| async move {
-                        rx.recv().await.map(|v| (v, rx))
+                    let stream = futures_util::stream::unfold((rx, run, runs), |(mut rx, run, runs)| async move {
+                        let v = rx.recv().await?;
+                        if let (Some(r), Some(u)) = (&run, v.get("usage").filter(|_| v["type"] == "done")) {
+                            runs.add(r, u["inputTokens"].as_u64().unwrap_or(0) + u["outputTokens"].as_u64().unwrap_or(0));
+                        }
+                        Some((v, (rx, run, runs)))
                     });
                     if streaming {
                         Ok(CapOutput::Stream(Box::pin(stream)))
@@ -667,6 +686,7 @@ impl Capability for ModelCap {
                 "transcribe" => {
                     let req = transcribe::TranscribeRequest::parse(&call.args)?;
                     let (provider, model) = transcribe::select_transcriber(&providers, routing.as_ref(), &req)?;
+                    policy::check_provider(&call.env.org_policy(&call.context), provider.kind.as_str(), provider.api_key_item.is_some())?;
                     let plan = transcribe::plan_for(provider, &model, &req, call.env.as_ref())?;
                     let text = blocking(move || transcribe::run(plan)).await?;
                     json(json!({ "text": text }))

@@ -146,6 +146,14 @@ INSERT INTO app_config(id, org_id, app_id, level, scope_id, values_json, updated
          COALESCE(project_id, workspace_id),
          '{"columns":' || columns_json || '}', 'system', updated_at
   FROM task_boards;
+"#,
+// 5: team skills (versioned, org level).
+r#"
+CREATE TABLE skills(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, name TEXT NOT NULL, version INTEGER NOT NULL,
+  description TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  retracted_at INTEGER,
+  PRIMARY KEY(org_id, name, version));
 "#];
 
 pub struct SqliteBackend {
@@ -506,6 +514,20 @@ fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
 }
 fn comment_row(r: &Row) -> rusqlite::Result<TaskComment> {
     Ok(TaskComment { id: r.get(0)?, task_id: r.get(1)?, author_id: r.get(2)?, via: r.get(3)?, body: r.get(4)?, created_at: r.get(5)? })
+}
+
+const SKILL_COLS: &str = "org_id, name, version, description, body, created_by, created_at, retracted_at";
+fn skill_row(r: &Row) -> rusqlite::Result<SkillRow> {
+    Ok(SkillRow {
+        org_id: r.get(0)?,
+        name: r.get(1)?,
+        version: r.get(2)?,
+        description: r.get(3)?,
+        body: r.get(4)?,
+        created_by: r.get(5)?,
+        created_at: r.get(6)?,
+        retracted_at: r.get(7)?,
+    })
 }
 
 const APPCFG_COLS: &str = "id, org_id, app_id, level, scope_id, values_json, updated_by, updated_at";
@@ -1291,6 +1313,48 @@ impl Tx for SqliteTx<'_> {
     fn delete_app_config_scope(&mut self, level: &str, scope_id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM app_config WHERE level = ?1 AND scope_id = ?2", params![level, scope_id])?;
         Ok(())
+    }
+
+    fn skills_latest(&mut self, org_id: &str) -> MiniResult<Vec<SkillRow>> {
+        self.many(
+            &format!(
+                "SELECT {SKILL_COLS} FROM skills s WHERE org_id = ?1 AND retracted_at IS NULL \
+                 AND version = (SELECT MAX(version) FROM skills WHERE org_id = s.org_id AND name = s.name AND retracted_at IS NULL) \
+                 ORDER BY name"
+            ),
+            [org_id],
+            skill_row,
+        )
+    }
+    fn skill_versions(&mut self, org_id: &str, name: &str) -> MiniResult<Vec<SkillRow>> {
+        self.many(
+            &format!("SELECT {SKILL_COLS} FROM skills WHERE org_id = ?1 AND name = ?2 AND retracted_at IS NULL ORDER BY version DESC"),
+            [org_id, name],
+            skill_row,
+        )
+    }
+    fn skill_max_version(&mut self, org_id: &str, name: &str) -> MiniResult<i64> {
+        let rows = self.many("SELECT MAX(version) FROM skills WHERE org_id = ?1 AND name = ?2", [org_id, name], |r| {
+            r.get::<_, Option<i64>>(0)
+        })?;
+        Ok(rows.into_iter().flatten().next().unwrap_or(0))
+    }
+    fn insert_skill(&mut self, s: &SkillRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO skills(org_id, name, version, description, body, created_by, created_at, retracted_at) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,NULL)",
+            params![s.org_id, s.name, s.version, s.description, s.body, s.created_by, s.created_at],
+        )?;
+        Ok(())
+    }
+    fn retract_skill(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64> {
+        self.exec(
+            "UPDATE skills SET retracted_at = ?3 WHERE org_id = ?1 AND name = ?2 AND retracted_at IS NULL",
+            params![org_id, name, at],
+        )
+    }
+    fn skill_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
+        self.many("SELECT DISTINCT name FROM skills WHERE org_id = ?1 AND retracted_at IS NULL", [org_id], |r| r.get(0))
     }
 
     fn board_templates(&mut self, org_id: &str) -> MiniResult<Vec<BoardTemplateRow>> {

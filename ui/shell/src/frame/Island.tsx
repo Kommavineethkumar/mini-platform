@@ -1,87 +1,113 @@
-// Top-band island (S5): states by priority, click expands a card listing active runs and pending requests.
+// The shell's built-in island (S5, CONTRACT § 5 and § 3.11): the presenter of last resort. It shows the same ordered activities the
+// Island app would (state/islandActivities.ts), and is what the person sees when that app is not installed, is turned off or has stopped
+// answering. When the Island app is live this renders only an empty slot (the app's box sits over it) and the shell's own "Mic in use" chip.
 import { useRef } from "preact/hooks";
-import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer } from "@mini/kit";
+import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer, useFocusScope } from "@mini/kit";
+import { KIND_ICON, compactText, DEFAULT_VISIBLE } from "@mini/sdk/activities";
+import type { PresentedActivity } from "@mini/sdk/island";
 import { api } from "../api/client";
-import { ISLAND_LABEL, type IslandEntry } from "../state/island";
-import {
-  appById, dismissedRequests, focusView, island, islandOpen, layout, livePending, navigate, openView, reviewRequestId, sortedIslandEntries, launchable,
-} from "../state/store";
-import { useFocusScope } from "@mini/kit";
+import { ISLAND_LABEL } from "../state/island";
+import { activityNow, activityState, buildPresented, routeAct } from "../state/islandActivities";
+import { presenter } from "../state/islandWire";
+import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate } from "../state/store";
 import { getPages } from "../state/pages";
 import { micActive, micBridge } from "./micRuntime";
 import { startVoice, voiceAvailable } from "./voice/start";
+import { pillW } from "./voice/hostState";
+import { routeEnv } from "./voice/routeEnv";
 
-const nameOf = (e: IslandEntry) => (e.appId.startsWith("core") ? "Mini" : appById.value.get(e.appId)?.manifest.name ?? e.appId);
+const nameOf = (id: string) => (id.startsWith("core") ? "Mini" : appById.value.get(id)?.manifest.name ?? id);
+const presented = () => buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value);
 
-function Progress({ e }: { e: IslandEntry }) {
-  if (e.progress === undefined) return null;
+const legacyState = (a: PresentedActivity) => a.legacy?.state ?? "";
+const label = (a: PresentedActivity) => (a.legacy ? ISLAND_LABEL[(legacyState(a) as keyof typeof ISLAND_LABEL)] ?? "Working" : ({ progress: "Working", timer: "Timer", recording: "Recording", media: "Playing", agent: "Agent", download: "Downloading", call: "On a call", generic: "Activity" } as const)[a.kind]);
+const live = (a: PresentedActivity) => !a.endedAt && !a.stale;
+
+function Bar({ a }: { a: PresentedActivity }) {
   const total = 5;
-  const done = Math.round(e.progress * total);
+  if (a.progress === undefined) return null;
+  const done = Math.round(a.progress * total);
   return (
-    <span role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(e.progress * 100)} aria-label="Progress" style={{ display: "inline-flex", gap: 2, flex: "none" }}>
+    <span role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(a.progress * 100)} aria-label="Progress" style={{ display: "inline-flex", gap: 2, flex: "none" }}>
       {Array.from({ length: total }, (_, i) => <span style={{ width: 11, height: 3, borderRadius: 2, background: i < done ? "var(--ink)" : i === done ? "var(--agent)" : "var(--hair2)", transition: "background-color var(--dur-layout) var(--ease)" }} />)}
     </span>
   );
 }
 
-function Face({ e }: { e: IslandEntry | null }) {
-  if (!e) return <><Icon name="agent" size={13} /><span class="muted">Mini</span></>;
-  switch (e.kind) {
-    case "working":
-      return <><Breath size={7} /><Shimmer style={{ fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{e.text || nameOf(e)}</Shimmer>{(e.label || e.progress !== undefined) && <span class="num" style={{ color: "var(--agent-ink)" }}>{e.label ?? `${Math.round((e.progress ?? 0) * 100)}%`}</span>}<span class="isl-line"><ProgressLine value={e.progress} label="Progress" /></span></>;
-    case "needs":
-      return <><NeedsRing><Breath still size={7} /></NeedsRing><span class="tx">{e.text}</span><span style={{ color: "var(--agent-ink)", fontWeight: 500 }}>Review</span></>;
-    case "listening":
-      return <><span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "50%", background: "radial-gradient(circle at 35% 35%,#ffd2a8,var(--agent))", flex: "none" }} /><span class="tx">{e.text || "Listening…"}</span></>;
-    case "done":
-      return <><span style={{ color: "var(--ok-ink)", display: "flex" }}><Icon name="check" size={13} /></span><span class="tx">{e.text || "Done"}</span><span style={{ color: "var(--link)" }}>Open</span></>;
-    case "admin":
-      return <><Icon name="org" size={13} /><span class="tx">{e.text}</span><span class="muted">{nameOf(e)}</span></>;
-    default:
-      return <><Icon name="agent" size={13} /><span class="muted">Mini</span></>;
-  }
+const tint = (t?: string) => (t === "ok" ? "var(--ok-ink)" : t === "warn" ? "var(--warn-ink, var(--agent-ink))" : t === "danger" ? "var(--danger-ink)" : "var(--agent-ink)");
+
+function Face({ a, now }: { a: PresentedActivity | null; now: number }) {
+  if (!a) return <><Icon name="agent" size={13} /><span class="muted">Mini</span></>;
+  const ls = legacyState(a);
+  if (ls === "needs") return <><NeedsRing><Breath still size={7} /></NeedsRing><span class="tx">{a.title}</span><span style={{ color: "var(--agent-ink)", fontWeight: 500 }}>Review</span></>;
+  if (ls === "listening") return <><span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "50%", background: "radial-gradient(circle at 35% 35%,#ffd2a8,var(--agent))", flex: "none" }} /><span class="tx">{a.title || "Listening…"}</span></>;
+  if (ls === "done") return <><span style={{ color: "var(--ok-ink)", display: "flex" }}><Icon name="check" size={13} /></span><span class="tx">{a.title || "Done"}</span><span style={{ color: "var(--link)" }}>Open</span></>;
+  if (ls === "admin") return <><Icon name="org" size={13} /><span class="tx">{a.title}</span><span class="muted">{nameOf(a.appId)}</span></>;
+  if (a.endedAt) return <><span style={{ color: tint(a.tint ?? "ok"), display: "flex" }}><Icon name={a.icon ?? "check"} size={13} /></span><span class="tx">{a.title}</span></>;
+  const icon = a.compact?.icon ?? a.icon ?? KIND_ICON[a.kind];
+  const text = compactText(a as never, now);
+  return (
+    <>
+      {a.kind === "recording" || a.kind === "call"
+        ? <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--danger)", flex: "none", animation: "mic-rec 1.4s ease-in-out infinite" }} />
+        : a.kind === "progress" || a.kind === "agent" || ls === "working" ? <Breath size={7} /> : <span style={{ color: tint(a.compact?.tint ?? a.tint), display: "flex" }}><Icon name={icon} size={13} /></span>}
+      {live(a) && (a.kind === "progress" || a.kind === "agent" || ls === "working")
+        ? <Shimmer style={{ fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{a.title}</Shimmer>
+        : <span class="tx" style={a.stale ? { opacity: 0.6 } : undefined}>{a.title}</span>}
+      {text && <span class="num" style={{ color: tint(a.compact?.tint ?? a.tint), flex: "none" }}>{text}</span>}
+      {a.progress !== undefined && live(a) && <span class="isl-line"><ProgressLine value={a.progress} label="Progress" /></span>}
+    </>
+  );
 }
 
-function openEntry(e: IslandEntry) {
-  islandOpen.value = false;
-  if (e.requestId) { reviewRequestId.value = e.requestId; return; }
-  if (e.appId.startsWith("core")) { openRequests(); return; }
-  const it = layout.value.items.find((i) => i.appId === e.appId);
-  if (it) focusView(it.id); else openView({ appId: e.appId });
-}
 function openRequests() {
   islandOpen.value = false;
   if (getPages().some((p) => p.id === "requests")) navigate("requests");
   else if (livePending.value[0]) reviewRequestId.value = livePending.value[0].id;
 }
+const act = (op: string, a: PresentedActivity, action?: string) => { islandOpen.value = false; routeAct(routeEnv, op, a.key, action, activityState.value, islandEntries.value); };
+
+function Row({ a, now }: { a: PresentedActivity; now: number }) {
+  const t = compactText(a as never, now);
+  const actions = a.endedAt ? [] : a.actions ?? [];
+  return (
+    <div class="isl-act" data-kind={a.kind} data-stale={a.stale || undefined}>
+      <button type="button" class="isl-run" onClick={() => act("open", a)} style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", flex: 1, minWidth: 0 }}>
+        <span style={{ color: "var(--agent)", display: "flex" }}><AppIcon src={api.iconUrl(a.appId)} size={14} fallback={a.icon ?? KIND_ICON[a.kind]} /></span>
+        <span style={{ fontWeight: 600 }}>{nameOf(a.appId)}</span>
+        <Bar a={a} />
+        <span class="muted" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>{a.title}{a.subtitle ? ` · ${a.subtitle}` : ""}</span>
+        <span style={{ fontSize: 11.5, flex: "none", color: live(a) ? "var(--agent-ink)" : "var(--muted)" }}>{a.stale ? "Out of date" : t || label(a)}</span>
+      </button>
+      {actions.map((x) => <Button key={x.id} size="sm" onClick={() => act("action", a, x.id)}>{x.label}</Button>)}
+      {!a.legacy || !a.appId.startsWith("core") ? <IconButton icon="x" label={`Dismiss ${a.title}`} onClick={() => { routeAct(routeEnv, "dismiss", a.key, undefined, activityState.value, islandEntries.value); }} /> : null}
+      {a.expanded?.body && <div class="isl-body muted">{a.expanded.body}</div>}
+      {a.expanded?.rows?.map((r) => <div class="isl-kv" key={r.label}><span class="muted">{r.label}</span><span>{r.value}</span></div>)}
+    </div>
+  );
+}
 
 function Card() {
   const ref = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: () => { islandOpen.value = false; } });
-  const top = island.value;
-  const runs = sortedIslandEntries.value.filter((e) => !e.appId.startsWith("core"));
+  const list = presented();
+  const top = list[0] ?? null;
+  const rows = list.filter((a) => !a.appId.startsWith("core"));
   const pending = livePending.value.filter((r) => !dismissedRequests.value.has(r.id)).slice(0, 4);
   const more = livePending.value.length - pending.length;
+  const now = activityNow.value;
   return (
     <>
       <div class="isl-scrim" onClick={() => { islandOpen.value = false; }} />
       <div ref={ref} tabIndex={-1} class="island-card" role="dialog" aria-label="Activity">
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: top ? (top.kind === "needs" || top.kind === "working" || top.kind === "listening" ? "var(--agent-ink)" : "var(--muted)") : "var(--muted)" }}>{top ? ISLAND_LABEL[top.kind] : "All quiet"}</div>
-            <div style={{ fontSize: 13.5, marginTop: 2, letterSpacing: "var(--track-title)" }}>{top ? top.text || nameOf(top) : "Nothing is running. Runs and requests will show up here."}</div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: top && live(top) ? "var(--agent-ink)" : "var(--muted)" }}>{top ? label(top) : "All quiet"}</div>
+            <div style={{ fontSize: 13.5, marginTop: 2, letterSpacing: "var(--track-title)" }}>{top ? top.title || nameOf(top.appId) : "Nothing is running. Runs and requests will show up here."}</div>
           </div>
           <IconButton icon="x" label="Close" onClick={() => { islandOpen.value = false; }} />
         </div>
-        {runs.map((e) => (
-          <button type="button" class="isl-run" key={e.appId} onClick={() => openEntry(e)} style={{ border: 0, background: "transparent", padding: 0, textAlign: "left" }}>
-            <span style={{ color: "var(--agent)", display: "flex" }}><AppIcon src={api.iconUrl(e.appId)} size={14} fallback="agent" /></span>
-            <span style={{ fontWeight: 600 }}>{nameOf(e)}</span>
-            <Progress e={e} />
-            <span class="muted" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>{e.text}</span>
-            <span style={{ fontSize: 11.5, flex: "none", color: e.kind === "working" ? "var(--agent-ink)" : "var(--muted)" }}>{ISLAND_LABEL[e.kind]}</span>
-          </button>
-        ))}
+        {rows.map((a) => <Row key={a.key} a={a} now={now} />)}
         {pending.map((r) => (
           <div class="isl-need" key={r.id}>
             <NeedsRing><Breath still size={7} /></NeedsRing>
@@ -97,30 +123,46 @@ function Card() {
 }
 
 export function IslandView() {
-  const e = island.value;
-  // Voice Island when it is installed, the old Voice app otherwise (frame/voice/start.ts decides).
+  const list = presented();
+  const shown = list.slice(0, DEFAULT_VISIBLE), more = Math.max(0, list.length - DEFAULT_VISIBLE);
+  const e = shown[0] ?? null;
   const voice = voiceAvailable() || launchable.value.some((a) => a.id.split(".").pop() === "voice");
   const open = islandOpen.value;
   const mic = micActive.value;
   const micWho = mic ? appById.value.get(mic.appId)?.manifest.name ?? mic.appId : "";
-  const label = e ? `${ISLAND_LABEL[e.kind]}: ${e.text}` : "Mini is idle";
+  const text = e ? `${label(e)}: ${e.title}` : "Mini is idle";
+  const byApp = presenter.value === "app";
+  const now = activityNow.value;
   return (
     <>
-      <div class="island-wrap" role="group" aria-label="Activity island">
-        <button type="button" class="island" aria-haspopup="dialog" aria-expanded={open} aria-label={`${label}. ${open ? "Close" : "Open"} activity`} onClick={() => { islandOpen.value = !open; }}>
-          <Face e={e} />
-        </button>
+      <div class="island-wrap" role="group" aria-label="Activity island" data-presenter={byApp ? "app" : "builtin"} style={byApp ? { background: "transparent", boxShadow: "none" } : undefined}>
+        {byApp
+          // The Island app draws the pill in a box over this slot; the slot keeps the band's layout steady.
+          ? <div class="island-slot" aria-hidden="true" style={{ width: Math.max(pillW.value, 120), height: 30 }} />
+          : (
+            <>
+              <button type="button" class="island" aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}. ${open ? "Close" : "Open"} activity`} onClick={() => { islandOpen.value = !open; }}>
+                <Face a={e} now={now} />
+                {shown.length > 1 && (
+                  <span class="isl-more" aria-hidden="true">
+                    {shown.slice(1).map((x) => <span key={x.key} class="isl-dot" title={x.title}><Icon name={x.icon ?? KIND_ICON[x.kind]} size={11} /></span>)}
+                    {more > 0 && <span class="isl-n">+{more}</span>}
+                  </span>
+                )}
+              </button>
+              {voice && <button type="button" class="voice" aria-label="Start voice" onClick={() => startVoice("button")}><Icon name="mic" size={13} />Voice</button>}
+            </>
+          )}
         {mic && (
           <button type="button" class="mic-live" data-testid="mic-live" aria-label={`Microphone in use by ${micWho}. Stop listening`} title={`${micWho} is using your microphone. Click to stop.`} onClick={() => micBridge.stopByUser()}>
             <span class="rec" aria-hidden="true" />Mic in use
           </button>
         )}
-        {voice && <button type="button" class="voice" aria-label="Start voice" onClick={() => startVoice("button")}><Icon name="mic" size={13} />Voice</button>}
       </div>
-      <div class="sr-only" role="status" aria-live="polite">{mic ? `Microphone in use by ${micWho}` : e && e.kind !== "rest" ? label : ""}</div>
+      <div class="sr-only" role="status" aria-live="polite">{mic ? `Microphone in use by ${micWho}` : e ? text : ""}</div>
     </>
   );
 }
 
 /** Rendered by the top band outside the centred wrapper so it can anchor to the band itself. */
-export function IslandCard() { return islandOpen.value ? <Card /> : null; }
+export function IslandCard() { return islandOpen.value && presenter.value === "builtin" ? <Card /> : null; }
