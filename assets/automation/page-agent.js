@@ -1,0 +1,1315 @@
+/*
+ * Mini page agent  (CONTRACT docs/CONTRACT.md § 3.1.1)
+ * =====================================================================================================
+ * ONE script, engine-neutral. The built-in `system` engine (WebKitGTK, WKWebView, WebView2: crates/mini-desktop)
+ * and the Chromium engine pack (CDP: crates/mini-host/src/engines) both run it in an ISOLATED script world, so
+ * page scripts can neither see nor change it (macOS `WKContentWorld`, WebKitGTK script world, CDP
+ * `Page.createIsolatedWorld`). It shares the page's DOM and nothing else.
+ *
+ * HOW A HOST USES IT
+ *   1. Evaluate this whole file in the isolated world of the frame (once per document; it is idempotent and
+ *      does nothing when `globalThis.__miniAutomation` already exists, so it may be prefixed to every call).
+ *   2. Call one function and read the result. Hosts serialise with `JSON.stringify(...)` (WKWebView and
+ *      WebKitGTK hand back text) or `returnByValue` (CDP). Every function returns plain JSON and NEVER throws:
+ *        success  {ok: true, ...fields}
+ *        failure  {ok: false, code, message}      code: "stale_ref" | "not_found" | "bad_args" | "unsupported" | "internal"
+ *      The host maps `code` onto the op's error (stale_ref, not_found, bad_args are the contract's codes).
+ *
+ * API  (`globalThis.__miniAutomation`)
+ *   version                   1
+ *   snapshot(opts)            {frameId?, maxNodes?=2000 (max 10000), includeHidden?=false, bounds?=false}
+ *                             -> {ok, url, title, documentId, frames:[{frameId,parentId?,url,origin,crossOrigin}],
+ *                                 nodes:[{ref,role,name,value?,checked?,selected?,expanded?,disabled?,focused?,
+ *                                         required?,level?,href?,placeholder?,children?:[ref],bounds?:{x,y,w,h},
+ *                                         frame?:frameId}], truncated}
+ *                             Document order, ARIA roles (implicit roles resolved), accessible names (<= 200
+ *                             chars), password values are NEVER returned. Same-origin iframes are walked inline
+ *                             (their `iframe` node has `frame`); cross-origin ones are only listed in `frames`.
+ *   frames()                  -> {ok, frames:[{frameId,parentId?,url,origin,name?,crossOrigin}]}
+ *   resolve(ref)              -> {ok, role, name, tag} | {ok:false, code:"stale_ref"|"not_found"}
+ *   rect(ref)                 -> {ok, x,y,w,h, cx,cy, inViewport, hit}  viewport CSS px, centre point, and whether
+ *                                the element is what a click at the centre would reach (`hit`)
+ *   scrollIntoView(ref)       -> like rect(), after scrolling the element to the centre of the viewport
+ *   focus(ref)                -> {ok, focused}
+ *   fill(ref, text, clear)    -> React-safe: native value setter + `input`/`change` events. clear (default true)
+ *                                replaces the value; false appends. Contenteditable elements are supported.
+ *   select(ref, values)       -> choose <option>s of a <select> by value, then by label
+ *   setChecked(ref, on)       -> checkbox / radio / aria-checked widgets
+ *   scriptInput(action, args) -> the untrusted (isTrusted:false) fallback for `input`: click dblclick rightclick
+ *                                hover focus type fill press select check uncheck scroll drag.
+ *                                args {ref?|point?, text?, key?, values?, delta?, to?, modifiers?, clear?}
+ *                                -> {ok, trusted:false}
+ *   overlay(args)             -> {ok}  {cursor?:{x,y}, highlight?:ref, label?:string, frame?:"agent"|"person"|null,
+ *                                clear?:true}. Drawn inside a closed shadow root, ignores pointer events, is
+ *                                removed with the document (navigation) or by `clear`.
+ *   metrics()                 -> {ok, innerW,innerH, scrollW,scrollH, scrollX,scrollY, dpr, url, title, documentId}
+ *
+ * REFS   "<docTag>-<n>". `docTag` is random per document (per evaluation of this file). A ref whose tag is not
+ *        this document's is `stale_ref` (the page navigated); a ref of this document that was never issued is
+ *        `not_found`; an element that left the DOM is `stale_ref`. Refs of one element are stable across snapshots.
+ * FRAMES `frameId` values ("f0" = the document this instance runs in, then "f1"... in document order) are local to
+ *        one instance. A host that runs one instance per frame (CDP out-of-process frames) prefixes them.
+ * NOTE   Written in plain ES2019 (no optional chaining) so every engine's oldest supported version runs it.
+ */
+(function () {
+  'use strict';
+  if (typeof globalThis === 'undefined' || globalThis.__miniAutomation) return;
+
+  var MAX_NAME = 200;
+  var MAX_VALUE = 1000;
+  var DEFAULT_NODES = 2000;
+  var HARD_NODES = 10000;
+
+  // ------------------------------------------------------------------------------------ small helpers
+  function randTag() {
+    var s = '';
+    try {
+      var a = new Uint32Array(2);
+      crypto.getRandomValues(a);
+      s = a[0].toString(36) + a[1].toString(36);
+    } catch (e) {
+      s = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    }
+    return (s + 'xxxxx').slice(0, 5);
+  }
+  var TAG = randTag();
+  var counter = 0;
+  var refOf = new WeakMap(); // element -> ref
+  var byRef = new Map(); // ref -> WeakRef | element
+  var frameIds = new WeakMap(); // iframe element -> frameId
+  var frameEls = new Map(); // frameId -> iframe element (weak where possible)
+  var frameCounter = 0;
+  var overlayState = null;
+
+  function weak(el) {
+    try {
+      if (typeof WeakRef === 'function') return new WeakRef(el);
+    } catch (e) { /* fall through */ }
+    return { deref: function () { return el; } };
+  }
+  function fail(code, message) { return { ok: false, code: code, message: message }; }
+  function norm(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
+  function clip(s, n) { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+  function lower(s) { return String(s || '').toLowerCase(); }
+  function attr(el, n) { return el.getAttribute ? el.getAttribute(n) : null; }
+  function hasAttr(el, n) { return el.hasAttribute ? el.hasAttribute(n) : false; }
+  function tagOf(el) { return lower(el.localName || el.tagName); }
+  function isEl(n) { return !!n && n.nodeType === 1; }
+  function safe(fn, fallback) { try { return fn(); } catch (e) { return fallback; } }
+  function win(el) { return (el && el.ownerDocument && el.ownerDocument.defaultView) || globalThis; }
+  function round1(n) { return Math.round(n * 10) / 10; }
+
+  function newRef(el) {
+    var r = refOf.get(el);
+    if (r) return r;
+    r = TAG + '-' + (++counter);
+    refOf.set(el, r);
+    byRef.set(r, weak(el));
+    return r;
+  }
+
+  // ------------------------------------------------------------------------------------ refs
+  function lookup(ref) {
+    if (typeof ref !== 'string') return fail('bad_args', 'ref must be a string.');
+    var m = /^([a-z0-9]{5})-(\d+)$/.exec(ref);
+    if (!m) return fail('not_found', 'No such ref: ' + clip(ref, 40) + '.');
+    if (m[1] !== TAG) return fail('stale_ref', 'The page changed since this ref was issued. Take a new snapshot.');
+    var w = byRef.get(ref);
+    if (!w) return fail('not_found', 'No such ref: ' + ref + '.');
+    var el = w.deref();
+    if (!el || !el.isConnected) return fail('stale_ref', 'That element is no longer on the page. Take a new snapshot.');
+    return { ok: true, el: el };
+  }
+
+  // ------------------------------------------------------------------------------------ visibility
+  function styleOf(el) { return safe(function () { return win(el).getComputedStyle(el); }, null); }
+
+  /** True when the element and its whole subtree are not exposed (display:none, hidden, aria-hidden, inert). */
+  function subtreeHidden(el) {
+    if (el.hidden === true || hasAttr(el, 'hidden')) {
+      if (attr(el, 'hidden') !== 'until-found') return true;
+    }
+    if (attr(el, 'aria-hidden') === 'true') return true;
+    if (hasAttr(el, 'inert')) return true;
+    var t = tagOf(el);
+    if (t === 'script' || t === 'style' || t === 'template' || t === 'noscript' || t === 'head' || t === 'meta' || t === 'link' || t === 'title') return true;
+    var p = el.parentElement;
+    if (p && tagOf(p) === 'details' && !p.open && !(t === 'summary' && p.firstElementChild === el)) return true;
+    var cs = styleOf(el);
+    if (cs && cs.display === 'none') return true;
+    return false;
+  }
+  /** visibility:hidden hides the element itself but a descendant may be visible again. */
+  function selfInvisible(el) {
+    var cs = styleOf(el);
+    return !!cs && (cs.visibility === 'hidden' || cs.visibility === 'collapse');
+  }
+
+  // ------------------------------------------------------------------------------------ roles
+  var INPUT_ROLE = {
+    button: 'button', submit: 'button', reset: 'button', image: 'button', file: 'button', color: 'button',
+    checkbox: 'checkbox', radio: 'radio', range: 'slider', number: 'spinbutton', search: 'searchbox',
+    email: 'textbox', tel: 'textbox', text: 'textbox', url: 'textbox', password: 'textbox', date: 'textbox',
+    'datetime-local': 'textbox', month: 'textbox', time: 'textbox', week: 'textbox', '': 'textbox'
+  };
+  var VALID_ROLES = {};
+  ('alert alertdialog application article banner blockquote button caption cell checkbox code columnheader combobox ' +
+    'complementary contentinfo definition deletion dialog directory document emphasis feed figure form generic grid ' +
+    'gridcell group heading img insertion link list listbox listitem log main marquee math menu menubar menuitem ' +
+    'menuitemcheckbox menuitemradio meter navigation none note option paragraph presentation progressbar radio ' +
+    'radiogroup region row rowgroup rowheader scrollbar search searchbox separator slider spinbutton status strong ' +
+    'subscript superscript switch tab table tablist tabpanel term textbox time timer toolbar tooltip tree treegrid ' +
+    'treeitem').split(' ').forEach(function (r) { VALID_ROLES[r] = true; });
+  var NAME_FROM_CONTENT = {};
+  ('button cell checkbox columnheader gridcell heading link menuitem menuitemcheckbox menuitemradio option radio ' +
+    'rowheader switch tab tooltip treeitem term').split(' ').forEach(function (r) { NAME_FROM_CONTENT[r] = true; });
+  var CHECKED_ROLES = { checkbox: 1, radio: 1, switch: 1, menuitemcheckbox: 1, menuitemradio: 1, option: 1, treeitem: 1 };
+  var VALUE_ROLES = { textbox: 1, searchbox: 1, combobox: 1, slider: 1, spinbutton: 1, listbox: 0 };
+
+  function inside(el, tags) {
+    for (var p = el.parentElement; p; p = p.parentElement) if (tags.indexOf(tagOf(p)) >= 0) return true;
+    return false;
+  }
+
+  function implicitRole(el) {
+    var t = tagOf(el);
+    switch (t) {
+      case 'a': case 'area': return hasAttr(el, 'href') ? 'link' : 'generic';
+      case 'article': return 'article';
+      case 'aside': return 'complementary';
+      case 'button': return 'button';
+      case 'datalist': return 'listbox';
+      case 'details': return 'group';
+      case 'dialog': return 'dialog';
+      case 'fieldset': return 'group';
+      case 'figure': return 'figure';
+      case 'footer': return inside(el, ['article', 'aside', 'main', 'nav', 'section']) ? 'generic' : 'contentinfo';
+      case 'form': return (attr(el, 'aria-label') || attr(el, 'aria-labelledby') || attr(el, 'name')) ? 'form' : 'generic';
+      case 'h1': case 'h2': case 'h3': case 'h4': case 'h5': case 'h6': return 'heading';
+      case 'header': return inside(el, ['article', 'aside', 'main', 'nav', 'section']) ? 'generic' : 'banner';
+      case 'hr': return 'separator';
+      case 'img': return (attr(el, 'alt') === '' && !attr(el, 'aria-label') && !attr(el, 'aria-labelledby') && !hasAttr(el, 'title')) ? 'presentation' : 'img';
+      case 'input': {
+        var ty = lower(attr(el, 'type') || 'text');
+        if (ty === 'hidden') return 'none';
+        if (hasAttr(el, 'list') && (ty === 'text' || ty === 'search' || ty === 'email' || ty === 'tel' || ty === 'url' || ty === '')) return 'combobox';
+        return INPUT_ROLE[ty] || 'textbox';
+      }
+      case 'li': return 'listitem';
+      case 'main': return 'main';
+      case 'math': return 'math';
+      case 'menu': case 'ol': case 'ul': return 'list';
+      case 'meter': return 'meter';
+      case 'nav': return 'navigation';
+      case 'optgroup': return 'group';
+      case 'option': return 'option';
+      case 'output': return 'status';
+      case 'p': return 'paragraph';
+      case 'progress': return 'progressbar';
+      case 'search': return 'search';
+      case 'section': return (attr(el, 'aria-label') || attr(el, 'aria-labelledby')) ? 'region' : 'generic';
+      case 'select': return (el.multiple || (el.size && el.size > 1)) ? 'listbox' : 'combobox';
+      case 'summary': return 'button';
+      case 'table': return 'table';
+      case 'tbody': case 'thead': case 'tfoot': return 'rowgroup';
+      case 'td': return inside(el, ['table']) && closestRole(el, 'grid') ? 'gridcell' : 'cell';
+      case 'th': return attr(el, 'scope') === 'row' ? 'rowheader' : 'columnheader';
+      case 'tr': return 'row';
+      case 'textarea': return 'textbox';
+      case 'blockquote': return 'blockquote';
+      case 'dt': return 'term';
+      case 'dd': return 'definition';
+      case 'iframe': case 'frame': return 'iframe';
+      case 'canvas': case 'video': case 'audio': return 'generic';
+      default: return 'generic';
+    }
+  }
+  function closestRole(el, role) {
+    for (var p = el.parentElement; p; p = p.parentElement) if (attr(p, 'role') === role) return p;
+    return null;
+  }
+  function roleOf(el) {
+    var explicit = attr(el, 'role');
+    if (explicit) {
+      var toks = lower(explicit).split(/\s+/);
+      for (var i = 0; i < toks.length; i++) {
+        if (VALID_ROLES[toks[i]]) {
+          // `none`/`presentation` on a focusable or named element is ignored by browsers; keep it simple.
+          if ((toks[i] === 'none' || toks[i] === 'presentation') && (attr(el, 'aria-label') || attr(el, 'tabindex') != null)) break;
+          return toks[i] === 'none' ? 'presentation' : toks[i];
+        }
+      }
+    }
+    return implicitRole(el);
+  }
+
+  // ------------------------------------------------------------------------------------ names
+  function idText(el, ids, seen) {
+    var root = el.getRootNode ? el.getRootNode() : el.ownerDocument;
+    var out = [];
+    ids.split(/\s+/).forEach(function (id) {
+      if (!id) return;
+      var t = root && root.getElementById ? root.getElementById(id) : el.ownerDocument.getElementById(id);
+      if (t) {
+        var s = nameFrom(t, true, seen, true);
+        if (s) out.push(s);
+      }
+    });
+    return norm(out.join(' '));
+  }
+
+  function labelsOf(el) {
+    var out = [];
+    var labels = safe(function () { return el.labels; }, null);
+    if (labels && labels.length) {
+      for (var i = 0; i < labels.length; i++) out.push(nameFrom(labels[i], false, [], true));
+    } else if (el.id) {
+      var root = el.getRootNode ? el.getRootNode() : el.ownerDocument;
+      var all = safe(function () { return root.querySelectorAll('label[for]'); }, []);
+      for (var j = 0; j < all.length; j++) if (attr(all[j], 'for') === el.id) out.push(nameFrom(all[j], false, [], true));
+      if (!out.length) {
+        var p = el.closest ? el.closest('label') : null;
+        if (p) out.push(nameFrom(p, false, [], true));
+      }
+    }
+    return norm(out.filter(Boolean).join(' '));
+  }
+
+  /** Text of a node's content for name computation (hidden subtrees skipped, aria-label/alt/value honoured). */
+  function contentText(el, seen) {
+    var out = [];
+    var kids = childNodesOf(el);
+    for (var i = 0; i < kids.length; i++) {
+      var n = kids[i];
+      if (n.nodeType === 3) out.push(n.nodeValue);
+      else if (isEl(n)) {
+        if (subtreeHidden(n)) continue;
+        var s = nameFrom(n, true, seen, false);
+        if (s) out.push(' ' + s + ' ');
+      }
+    }
+    return norm(out.join(''));
+  }
+
+  /**
+   * Accessible name (a practical subset of accname 1.2). `inner`: computing for a descendant or a referenced
+   * element, so name-from-content applies to every element. `withLabelledBy`: honour aria-labelledby (not
+   * followed twice in a row).
+   */
+  function nameFrom(el, inner, seen, withLabelledBy) {
+    seen = seen || [];
+    if (seen.indexOf(el) >= 0) return '';
+    seen = seen.concat([el]);
+    var t = tagOf(el);
+    if (withLabelledBy !== false) {
+      var lb = attr(el, 'aria-labelledby');
+      if (lb && !inner) { var s0 = idText(el, lb, seen); if (s0) return s0; }
+    }
+    var al = attr(el, 'aria-label');
+    if (al && norm(al)) return norm(al);
+    var role = roleOf(el);
+
+    if (t === 'input') {
+      var ty = lower(attr(el, 'type') || 'text');
+      if (ty === 'hidden') return '';
+      if (ty === 'button' || ty === 'submit' || ty === 'reset') {
+        var v = attr(el, 'value');
+        if (v) return norm(v);
+        if (ty === 'submit') return 'Submit';
+        if (ty === 'reset') return 'Reset';
+      }
+      if (ty === 'image') return norm(attr(el, 'alt') || attr(el, 'value') || attr(el, 'title') || 'Submit');
+      var l0 = inner ? '' : labelsOf(el);
+      if (l0) return l0;
+      return norm(attr(el, 'title') || attr(el, 'placeholder') || '');
+    }
+    if (t === 'textarea' || t === 'select' || t === 'meter' || t === 'progress' || t === 'output') {
+      var l1 = inner ? '' : labelsOf(el);
+      if (l1) return l1;
+      return norm(attr(el, 'title') || attr(el, 'placeholder') || '');
+    }
+    if (t === 'img' || t === 'area') return norm(attr(el, 'alt') || attr(el, 'title') || '');
+    if (t === 'fieldset') {
+      var lg = el.querySelector ? el.querySelector(':scope > legend') : null;
+      if (lg) return contentText(lg, seen);
+    }
+    if (t === 'table') {
+      var cap = el.querySelector ? el.querySelector(':scope > caption') : null;
+      if (cap) return contentText(cap, seen);
+    }
+    if (t === 'figure') {
+      var fc = el.querySelector ? el.querySelector(':scope > figcaption') : null;
+      if (fc) return contentText(fc, seen);
+    }
+    if (t === 'iframe' || t === 'frame') return norm(attr(el, 'title') || attr(el, 'name') || '');
+    if (t === 'svg' || el.namespaceURI === 'http://www.w3.org/2000/svg') {
+      var ti = el.querySelector ? el.querySelector(':scope > title') : null;
+      if (ti) return norm(ti.textContent);
+    }
+    if (inner || NAME_FROM_CONTENT[role] || t === 'a' || t === 'button' || t === 'summary' || t === 'label' || t === 'legend' || t === 'option') {
+      var c = contentText(el, seen);
+      if (c) return c;
+    }
+    return norm(attr(el, 'title') || '');
+  }
+
+  // ------------------------------------------------------------------------------------ tree walking
+  function childNodesOf(el) {
+    var t = tagOf(el);
+    if (t === 'slot') {
+      var a = safe(function () { return el.assignedNodes({ flatten: true }); }, []);
+      if (a && a.length) return a;
+    }
+    if (el.shadowRoot) return Array.prototype.slice.call(el.shadowRoot.childNodes);
+    return Array.prototype.slice.call(el.childNodes);
+  }
+
+  function frameDoc(iframe) { return safe(function () { return iframe.contentDocument || null; }, null); }
+
+  function frameIdOf(iframe) {
+    var id = frameIds.get(iframe);
+    if (!id) {
+      id = 'f' + (++frameCounter);
+      frameIds.set(iframe, id);
+      frameEls.set(id, weak(iframe));
+    }
+    return id;
+  }
+
+  function originOf(urlStr) {
+    try { var o = new URL(urlStr).origin; return o === 'null' ? 'null' : o; } catch (e) { return 'null'; }
+  }
+
+  function frameInfo(iframe, parentId, parentOrigin) {
+    var d = frameDoc(iframe);
+    var url, origin;
+    if (d) {
+      url = safe(function () { return d.URL; }, '') || 'about:blank';
+      origin = safe(function () { return d.defaultView.origin; }, '') || originOf(url);
+      if (url === 'about:blank' || url === 'about:srcdoc') origin = parentOrigin;
+    } else {
+      url = safe(function () { return iframe.src; }, '') || attr(iframe, 'src') || 'about:blank';
+      origin = originOf(url);
+    }
+    var info = { frameId: frameIdOf(iframe), url: url, origin: origin, crossOrigin: !d || origin !== parentOrigin };
+    if (parentId) info.parentId = parentId;
+    var nm = attr(iframe, 'name');
+    if (nm) info.name = nm;
+    return info;
+  }
+
+  /** Every <iframe>/<frame> under `root` (open shadow roots included), document order. */
+  function iframesUnder(root, out) {
+    out = out || [];
+    var kids = root.childNodes ? Array.prototype.slice.call(root.childNodes) : [];
+    for (var i = 0; i < kids.length; i++) {
+      var n = kids[i];
+      if (!isEl(n)) continue;
+      var t = tagOf(n);
+      if (t === 'iframe' || t === 'frame') out.push(n);
+      if (n.shadowRoot) iframesUnder(n.shadowRoot, out);
+      iframesUnder(n, out);
+    }
+    return out;
+  }
+
+  function listFrames() {
+    var out = [];
+    var top = { frameId: 'f0', url: location.href, origin: location.origin || originOf(location.href), crossOrigin: false };
+    out.push(top);
+    (function walk(doc, parentId, parentOrigin) {
+      var els = iframesUnder(doc, []);
+      for (var i = 0; i < els.length; i++) {
+        var info = frameInfo(els[i], parentId, parentOrigin);
+        out.push(info);
+        var d = frameDoc(els[i]);
+        if (d) walk(d, info.frameId, info.origin);
+      }
+    })(document, 'f0', top.origin);
+    return out;
+  }
+
+  function parentFrameOffset(doc) {
+    // Offset of `doc`'s viewport inside the top viewport (same-origin frames only).
+    var x = 0, y = 0;
+    var w = doc.defaultView;
+    var guard = 0;
+    while (w && w !== globalThis && guard++ < 16) {
+      var fe = safe(function () { return w.frameElement; }, null);
+      if (!fe) break;
+      var r = fe.getBoundingClientRect();
+      x += r.left + (fe.clientLeft || 0);
+      y += r.top + (fe.clientTop || 0);
+      w = fe.ownerDocument.defaultView;
+    }
+    return { x: x, y: y };
+  }
+
+  function boundsOf(el) {
+    var r = el.getBoundingClientRect();
+    var o = parentFrameOffset(el.ownerDocument);
+    return { x: round1(r.left + o.x), y: round1(r.top + o.y), w: round1(r.width), h: round1(r.height) };
+  }
+
+  function activeDeep() {
+    var a = document.activeElement;
+    var guard = 0;
+    while (a && (tagOf(a) === 'iframe' || tagOf(a) === 'frame') && guard++ < 16) {
+      var d = frameDoc(a);
+      if (!d || !d.activeElement) break;
+      a = d.activeElement;
+    }
+    return a;
+  }
+
+  function checkedState(el, role) {
+    var t = tagOf(el);
+    if (t === 'input') {
+      var ty = lower(attr(el, 'type'));
+      if (ty === 'checkbox') return el.indeterminate ? 'mixed' : !!el.checked;
+      if (ty === 'radio') return !!el.checked;
+    }
+    var ac = attr(el, 'aria-checked');
+    if (ac === 'true') return true;
+    if (ac === 'mixed') return 'mixed';
+    if (ac === 'false') return false;
+    if (CHECKED_ROLES[role] && role !== 'option' && role !== 'treeitem') return false;
+    return undefined;
+  }
+
+  function isDisabled(el) {
+    if (attr(el, 'aria-disabled') === 'true') return true;
+    if (el.disabled === true) return true;
+    var fs = el.closest ? el.closest('fieldset[disabled]') : null;
+    if (fs) {
+      var lg = el.closest('legend');
+      if (!(lg && lg.parentElement === fs)) return true;
+    }
+    return false;
+  }
+
+  function valueOf(el, role) {
+    var t = tagOf(el);
+    if (t === 'input') {
+      var ty = lower(attr(el, 'type') || 'text');
+      if (ty === 'password' || ty === 'hidden' || ty === 'file') return undefined;
+      if (ty === 'checkbox' || ty === 'radio' || ty === 'button' || ty === 'submit' || ty === 'reset' || ty === 'image') return undefined;
+      return clip(el.value == null ? '' : el.value, MAX_VALUE);
+    }
+    if (t === 'textarea') return clip(el.value || '', MAX_VALUE);
+    if (t === 'select') {
+      var chosen = [];
+      for (var i = 0; i < el.options.length; i++) if (el.options[i].selected) chosen.push(norm(el.options[i].label || el.options[i].text));
+      return clip(chosen.join(', '), MAX_VALUE);
+    }
+    if (el.isContentEditable && (role === 'textbox' || role === 'searchbox')) return clip(norm(el.textContent), MAX_VALUE);
+    if (role === 'slider' || role === 'spinbutton' || role === 'progressbar' || role === 'meter') {
+      var v = attr(el, 'aria-valuenow');
+      if (v != null) return v;
+    }
+    if (role === 'combobox') {
+      var av = attr(el, 'aria-valuetext');
+      if (av) return clip(av, MAX_VALUE);
+    }
+    return undefined;
+  }
+
+  function describe(el, role, opts, frameAttr) {
+    var node = { ref: newRef(el), role: role, name: clip(nameFrom(el, false, []), MAX_NAME) };
+    var v = valueOf(el, role);
+    if (v !== undefined && (VALUE_ROLES[role] || tagOf(el) === 'select' || tagOf(el) === 'input')) node.value = v;
+    if (CHECKED_ROLES[role]) {
+      var c = checkedState(el, role);
+      if (c !== undefined && role !== 'option' && role !== 'treeitem') node.checked = c;
+    }
+    var sel = tagOf(el) === 'option' ? !!el.selected : attr(el, 'aria-selected') === 'true' ? true : attr(el, 'aria-selected') === 'false' ? false : undefined;
+    if (sel !== undefined && (role === 'option' || role === 'tab' || role === 'treeitem' || role === 'gridcell' || role === 'row' || role === 'cell')) node.selected = sel;
+    var ex = attr(el, 'aria-expanded');
+    if (ex === 'true') node.expanded = true;
+    else if (ex === 'false') node.expanded = false;
+    else if (tagOf(el) === 'details') node.expanded = !!el.open;
+    else if (tagOf(el) === 'summary' && el.parentElement && tagOf(el.parentElement) === 'details') node.expanded = !!el.parentElement.open;
+    if (isDisabled(el)) node.disabled = true;
+    if (el === activeDeep()) node.focused = true;
+    if (el.required === true || attr(el, 'aria-required') === 'true') node.required = true;
+    if (role === 'heading') {
+      var lvl = attr(el, 'aria-level');
+      var n = lvl ? parseInt(lvl, 10) : (/^h([1-6])$/.test(tagOf(el)) ? parseInt(tagOf(el).slice(1), 10) : 2);
+      if (n > 0) node.level = n;
+    } else if (attr(el, 'aria-level') && (role === 'listitem' || role === 'row' || role === 'treeitem')) {
+      node.level = parseInt(attr(el, 'aria-level'), 10) || undefined;
+    }
+    if (tagOf(el) === 'a' || tagOf(el) === 'area') {
+      var h = safe(function () { return el.href; }, '');
+      if (h) node.href = clip(h, 500);
+    }
+    var ph = attr(el, 'placeholder');
+    if (ph && (tagOf(el) === 'input' || tagOf(el) === 'textarea')) node.placeholder = clip(norm(ph), MAX_NAME);
+    if (opts.bounds) node.bounds = boundsOf(el);
+    if (frameAttr) node.frame = frameAttr;
+    return node;
+  }
+
+  function overlayHost() { return overlayState && overlayState.host; }
+
+  var LEAF_ROLES = { textbox: 1, searchbox: 1, spinbutton: 1, slider: 1, img: 1, separator: 1, progressbar: 1, meter: 1, math: 1 };
+  var textRefs = [];
+
+  function buildSnapshot(opts) {
+    var max = Math.min(Math.max(parseInt(opts.maxNodes, 10) || DEFAULT_NODES, 1), HARD_NODES);
+    var nodes = [];
+    var truncated = false;
+    var includeHidden = !!opts.includeHidden;
+    var rootDoc = document;
+    if (opts.frameId && opts.frameId !== 'f0') {
+      listFrames(); // assigns ids
+      var w = frameEls.get(String(opts.frameId));
+      var fe = w && w.deref();
+      if (!fe) return fail('not_found', 'No such frame: ' + clip(String(opts.frameId), 40) + '.');
+      rootDoc = frameDoc(fe);
+      if (!rootDoc) return fail('unsupported', 'That frame is cross-origin; this engine cannot read inside it.');
+    }
+    var host = overlayHost();
+    // Refs of text runs of the previous snapshot are dropped (they are per snapshot; elements keep theirs).
+    for (var tr = 0; tr < textRefs.length; tr++) byRef.delete(textRefs[tr]);
+    textRefs = [];
+
+    function emitText(run, refs, parentEl) {
+      var txt = norm(run);
+      if (!txt) return;
+      if (nodes.length >= max) { truncated = true; return; }
+      var ref = TAG + '-' + (++counter);
+      byRef.set(ref, weak(parentEl || rootDoc.documentElement));
+      textRefs.push(ref);
+      nodes.push({ ref: ref, role: 'text', name: clip(txt, MAX_NAME) });
+      refs.push(ref);
+    }
+
+    // Visit the children of `parentEl` (or a shadow root / slot list): runs of text nodes become one `text` node.
+    function visitList(kids, refs, parentEl, noText) {
+      var run = '';
+      for (var i = 0; i < kids.length; i++) {
+        var k = kids[i];
+        if (k.nodeType === 3) { if (!noText) run += k.nodeValue; continue; }
+        if (run) { emitText(run, refs, parentEl); run = ''; }
+        if (isEl(k)) visit(k, refs, noText);
+        if (nodes.length >= max) { truncated = true; return; }
+      }
+      if (run) emitText(run, refs, parentEl);
+    }
+
+    // Adds the included nodes found at or below `n` to `refs` (generic containers are flattened away).
+    function visit(n, refs, noText) {
+      if (nodes.length >= max) { truncated = true; return; }
+      if (n === host) return;
+      if (!includeHidden && subtreeHidden(n)) return;
+      var t = tagOf(n);
+      var role = roleOf(n);
+      var isFrame = t === 'iframe' || t === 'frame';
+      var invisible = !includeHidden && selfInvisible(n);
+      var include = !invisible && (isFrame || (role !== 'generic' && role !== 'presentation' && role !== 'none'));
+      if (!include) {
+        visitList(childNodesOf(n), refs, n, noText);
+        return;
+      }
+      var node = describe(n, role, opts, isFrame ? frameIdOf(n) : null);
+      nodes.push(node);
+      refs.push(node.ref);
+      var mine = [];
+      if (isFrame) {
+        var d = frameDoc(n);
+        if (d && d.documentElement) visit(d.documentElement, mine, false);
+      } else if (NAME_FROM_CONTENT[role]) {
+        // The text is the name. Nested widgets (a link inside a heading, a button inside a cell) stay visible.
+        var kids = childNodesOf(n);
+        for (var j = 0; j < kids.length; j++) if (isEl(kids[j])) visit(kids[j], mine, true);
+      } else if (!LEAF_ROLES[role]) {
+        visitList(childNodesOf(n), mine, n, false);
+      }
+      if (mine.length) node.children = mine;
+    }
+
+    var top = [];
+    if (rootDoc.documentElement) visit(rootDoc.documentElement, top, false);
+    return {
+      ok: true,
+      url: rootDoc === document ? location.href : safe(function () { return rootDoc.URL; }, ''),
+      title: safe(function () { return rootDoc.title; }, '') || '',
+      documentId: TAG,
+      frames: listFrames(),
+      nodes: nodes,
+      truncated: truncated
+    };
+  }
+
+  function snapshot(opts) {
+    try { return buildSnapshot(opts && typeof opts === 'object' ? opts : {}); } catch (e) { return fail('internal', 'snapshot failed: ' + (e && e.message)); }
+  }
+
+  function frames() {
+    try { return { ok: true, frames: listFrames() }; } catch (e) { return fail('internal', String(e && e.message)); }
+  }
+
+  // ------------------------------------------------------------------------------------ geometry
+  function centerOf(el) {
+    var r = boundsOf(el);
+    return { x: r.x, y: r.y, w: r.w, h: r.h, cx: round1(r.x + r.w / 2), cy: round1(r.y + r.h / 2) };
+  }
+  function inViewportNow(c) {
+    return c.cx >= 0 && c.cy >= 0 && c.cx <= globalThis.innerWidth && c.cy <= globalThis.innerHeight;
+  }
+  function deepElementFromPoint(x, y) {
+    var el = document.elementFromPoint(x, y);
+    var guard = 0;
+    while (el && (tagOf(el) === 'iframe' || tagOf(el) === 'frame') && guard++ < 16) {
+      var d = frameDoc(el);
+      if (!d) break;
+      var r = el.getBoundingClientRect();
+      var inner = d.elementFromPoint(x - r.left - (el.clientLeft || 0), y - r.top - (el.clientTop || 0));
+      if (!inner) break;
+      el = inner;
+    }
+    return el;
+  }
+  function hitTest(el, c) {
+    var h = safe(function () { return deepElementFromPoint(c.cx, c.cy); }, null);
+    if (!h) return false;
+    return h === el || el.contains(h) || (h.contains && h.contains(el)) || (h.getRootNode && h.getRootNode() !== h.ownerDocument && h.getRootNode().host && el.contains(h.getRootNode().host));
+  }
+  function rectResult(el) {
+    var c = centerOf(el);
+    return { ok: true, x: c.x, y: c.y, w: c.w, h: c.h, cx: c.cx, cy: c.cy, inViewport: inViewportNow(c), hit: hitTest(el, c) };
+  }
+
+  function withEl(ref, fn) {
+    var r = lookup(ref);
+    if (!r.ok) return r;
+    try { return fn(r.el); } catch (e) { return fail('internal', String(e && e.message || e)); }
+  }
+
+  function scrollIntoView(ref) {
+    return withEl(ref, function (el) {
+      try { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch (e) { el.scrollIntoView(); }
+      return rectResult(el);
+    });
+  }
+  function rect(ref) { return withEl(ref, rectResult); }
+  function resolve(ref) {
+    return withEl(ref, function (el) { var role = roleOf(el); return { ok: true, role: role, name: clip(nameFrom(el, false, []), MAX_NAME), tag: tagOf(el) }; });
+  }
+  function focus(ref) {
+    return withEl(ref, function (el) {
+      try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+      return { ok: true, focused: el === activeDeep() || el.contains(activeDeep()) };
+    });
+  }
+  function metrics() {
+    var de = document.documentElement || {};
+    return {
+      ok: true, innerW: globalThis.innerWidth, innerH: globalThis.innerHeight,
+      scrollW: Math.max(de.scrollWidth || 0, (document.body && document.body.scrollWidth) || 0),
+      scrollH: Math.max(de.scrollHeight || 0, (document.body && document.body.scrollHeight) || 0),
+      scrollX: globalThis.scrollX || 0, scrollY: globalThis.scrollY || 0, dpr: globalThis.devicePixelRatio || 1,
+      url: location.href, title: document.title || '', documentId: TAG
+    };
+  }
+
+  // ------------------------------------------------------------------------------------ value changes
+  function nativeSetter(el) {
+    var proto = tagOf(el) === 'textarea' ? win(el).HTMLTextAreaElement.prototype : tagOf(el) === 'select' ? win(el).HTMLSelectElement.prototype : win(el).HTMLInputElement.prototype;
+    var d = Object.getOwnPropertyDescriptor(proto, 'value');
+    return d && d.set;
+  }
+  function setNativeValue(el, v) {
+    var set = nativeSetter(el);
+    if (set) set.call(el, v); else el.value = v;
+  }
+  function fire(el, type, init) {
+    var w = win(el);
+    var ev;
+    init = init || {};
+    init.bubbles = init.bubbles !== false;
+    init.composed = true;
+    if (type === 'input' || type === 'beforeinput') {
+      try { ev = new w.InputEvent(type, init); } catch (e) { ev = new w.Event(type, init); }
+    } else {
+      ev = new w.Event(type, init);
+    }
+    return el.dispatchEvent(ev);
+  }
+  function isTextField(el) {
+    var t = tagOf(el);
+    if (t === 'textarea') return true;
+    if (t !== 'input') return false;
+    var ty = lower(attr(el, 'type') || 'text');
+    return ty !== 'checkbox' && ty !== 'radio' && ty !== 'button' && ty !== 'submit' && ty !== 'reset' && ty !== 'image' && ty !== 'file' && ty !== 'hidden' && ty !== 'range' && ty !== 'color';
+  }
+  function isEditable(el) { return isTextField(el) || el.isContentEditable === true; }
+
+  function doFill(el, text, clear) {
+    text = String(text == null ? '' : text);
+    if (el.disabled || el.readOnly) return fail('bad_args', 'That field is ' + (el.disabled ? 'disabled' : 'read-only') + '.');
+    try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+    if (isTextField(el)) {
+      var next = clear === false ? String(el.value || '') + text : text;
+      var max = parseInt(attr(el, 'maxlength') || '', 10);
+      if (max > 0 && next.length > max) next = next.slice(0, max);
+      setNativeValue(el, next);
+      try { var n = el.value.length; el.setSelectionRange(n, n); } catch (e) { /* not supported by this type */ }
+      fire(el, 'input', { data: text, inputType: clear === false ? 'insertText' : 'insertReplacementText' });
+      fire(el, 'change');
+      return { ok: true, value: lower(attr(el, 'type')) === 'password' ? undefined : clip(el.value, MAX_VALUE) };
+    }
+    if (el.isContentEditable) {
+      var sel = win(el).getSelection && win(el).getSelection();
+      if (clear !== false) {
+        try { win(el).document.execCommand('selectAll', false, null); } catch (e) { /* ignore */ }
+      } else if (sel && sel.rangeCount) {
+        try { sel.collapseToEnd(); } catch (e) { /* ignore */ }
+      }
+      var done = false;
+      try { done = win(el).document.execCommand('insertText', false, text); } catch (e) { done = false; }
+      if (!done) {
+        el.textContent = clear === false ? (el.textContent || '') + text : text;
+        fire(el, 'input', { data: text, inputType: 'insertText' });
+      }
+      return { ok: true, value: clip(norm(el.textContent), MAX_VALUE) };
+    }
+    return fail('bad_args', 'That element cannot be filled. Use click, select or check instead.');
+  }
+  function fillFn(ref, text, clear) { return withEl(ref, function (el) { return doFill(el, text, clear); }); }
+
+  function doSelect(el, values) {
+    if (tagOf(el) !== 'select') return fail('unsupported', 'Only a <select> can be set with select; click the options of a custom menu instead.');
+    if (el.disabled) return fail('bad_args', 'That menu is disabled.');
+    if (!Array.isArray(values) || !values.length) return fail('bad_args', 'values must be a non-empty list.');
+    var opts = Array.prototype.slice.call(el.options);
+    var picked = [];
+    for (var i = 0; i < values.length; i++) {
+      var want = String(values[i]);
+      var o = opts.filter(function (x) { return x.value === want; })[0] ||
+        opts.filter(function (x) { return norm(x.label || x.text) === norm(want); })[0] ||
+        opts.filter(function (x) { return lower(norm(x.label || x.text)) === lower(norm(want)); })[0];
+      if (!o) return fail('bad_args', 'No option matches "' + clip(want, 60) + '".');
+      if (o.disabled) return fail('bad_args', 'The option "' + clip(want, 60) + '" is disabled.');
+      picked.push(o);
+      if (!el.multiple) break;
+    }
+    if (!el.multiple && values.length > 1) return fail('bad_args', 'This menu allows one choice.');
+    if (el.multiple) opts.forEach(function (o) { o.selected = picked.indexOf(o) >= 0; });
+    else picked[0].selected = true, el.selectedIndex = opts.indexOf(picked[0]);
+    try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+    fire(el, 'input');
+    fire(el, 'change');
+    return { ok: true, selected: picked.map(function (o) { return o.value; }) };
+  }
+  function selectFn(ref, values) { return withEl(ref, function (el) { return doSelect(el, values); }); }
+
+  function doSetChecked(el, on) {
+    var role = roleOf(el);
+    var t = tagOf(el);
+    on = !!on;
+    if (t === 'input' && (lower(attr(el, 'type')) === 'checkbox' || lower(attr(el, 'type')) === 'radio')) {
+      if (el.disabled) return fail('bad_args', 'That control is disabled.');
+      if (lower(attr(el, 'type')) === 'radio' && !on) return fail('bad_args', 'A radio button cannot be unchecked; check another one in the group.');
+      if (el.checked !== on) { click(el, {}); }
+      return { ok: true, checked: !!el.checked };
+    }
+    if (CHECKED_ROLES[role] && role !== 'option' && role !== 'treeitem') {
+      var cur = attr(el, 'aria-checked') === 'true';
+      if (cur !== on) click(el, {});
+      return { ok: true, checked: attr(el, 'aria-checked') === 'true' };
+    }
+    return fail('bad_args', 'That element is not a checkbox, radio button or switch.');
+  }
+  function setCheckedFn(ref, on) { return withEl(ref, function (el) { return doSetChecked(el, on); }); }
+
+  // ------------------------------------------------------------------------------------ untrusted input
+  function modsOf(list) {
+    var m = { ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
+    (list || []).forEach(function (x) {
+      var k = lower(x);
+      if (k === 'control' || k === 'ctrl') m.ctrlKey = true;
+      else if (k === 'shift') m.shiftKey = true;
+      else if (k === 'alt' || k === 'option') m.altKey = true;
+      else if (k === 'meta' || k === 'cmd' || k === 'command') m.metaKey = true;
+    });
+    return m;
+  }
+  function mouse(el, type, x, y, o) {
+    var w = win(el);
+    var init = {
+      bubbles: true, cancelable: type !== 'mouseenter' && type !== 'mouseleave', composed: true, view: w,
+      clientX: x, clientY: y, screenX: x, screenY: y, button: o.button || 0, buttons: o.buttons || 0, detail: o.detail || 0,
+      ctrlKey: o.mods.ctrlKey, shiftKey: o.mods.shiftKey, altKey: o.mods.altKey, metaKey: o.mods.metaKey
+    };
+    var ev;
+    if (type.indexOf('pointer') === 0 && typeof w.PointerEvent === 'function') {
+      init.pointerId = 1; init.pointerType = 'mouse'; init.isPrimary = true;
+      ev = new w.PointerEvent(type, init);
+    } else {
+      ev = new w.MouseEvent(type, init);
+    }
+    return el.dispatchEvent(ev);
+  }
+  function localPoint(el, x, y) {
+    // x,y in top viewport px -> coordinates in el's own document viewport
+    var o = parentFrameOffset(el.ownerDocument);
+    return { x: x - o.x, y: y - o.y };
+  }
+  function focusableAncestor(el) {
+    for (var p = el; p; p = p.parentElement) {
+      if (isFocusable(p)) return p;
+    }
+    return null;
+  }
+  var FOCUSABLE = 'a[href],area[href],button,input:not([type=hidden]),select,textarea,summary,iframe,[tabindex],[contenteditable=""],[contenteditable="true"]';
+  function isFocusable(el) {
+    if (!el.matches || !el.matches(FOCUSABLE)) return false;
+    if (el.disabled) return false;
+    var ti = attr(el, 'tabindex');
+    if (ti != null && parseInt(ti, 10) < 0 && !el.matches('a[href],area[href],button,input,select,textarea,summary')) return true; // programmatically focusable
+    return true;
+  }
+  function click(el, o) {
+    var c = centerOf(el);
+    var p = localPoint(el, o.x != null ? o.x : c.cx, o.y != null ? o.y : c.cy);
+    return clickAt(el, p.x, p.y, o);
+  }
+  function clickAt(el, x, y, o) {
+    var mods = o.mods || modsOf();
+    var button = o.button || 0;
+    var buttons = button === 2 ? 2 : button === 1 ? 4 : 1;
+    var count = o.count || 1;
+    hoverSeq(el, x, y, mods);
+    for (var i = 1; i <= count; i++) {
+      var down = mouse(el, 'pointerdown', x, y, { button: button, buttons: buttons, detail: i, mods: mods });
+      var md = mouse(el, 'mousedown', x, y, { button: button, buttons: buttons, detail: i, mods: mods });
+      if (md !== false || down !== false) {
+        var f = focusableAncestor(el);
+        if (f) { try { f.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
+        else if (win(el).document.activeElement && win(el).document.activeElement !== win(el).document.body) { try { win(el).document.activeElement.blur(); } catch (e) { /* ignore */ } }
+      }
+      mouse(el, 'pointerup', x, y, { button: button, buttons: 0, detail: i, mods: mods });
+      mouse(el, 'mouseup', x, y, { button: button, buttons: 0, detail: i, mods: mods });
+      if (button === 0) mouse(el, 'click', x, y, { button: 0, buttons: 0, detail: i, mods: mods });
+      else if (button === 2) mouse(el, 'contextmenu', x, y, { button: 2, buttons: 0, detail: i, mods: mods });
+      else mouse(el, 'auxclick', x, y, { button: button, buttons: 0, detail: i, mods: mods });
+    }
+    if (count >= 2 && button === 0) mouse(el, 'dblclick', x, y, { button: 0, buttons: 0, detail: 2, mods: mods });
+  }
+  function hoverSeq(el, x, y, mods) {
+    mouse(el, 'pointerover', x, y, { mods: mods });
+    mouse(el, 'pointerenter', x, y, { mods: mods });
+    mouse(el, 'mouseover', x, y, { mods: mods });
+    mouse(el, 'mouseenter', x, y, { mods: mods });
+    mouse(el, 'pointermove', x, y, { mods: mods });
+    mouse(el, 'mousemove', x, y, { mods: mods });
+  }
+
+  var KEY_ALIASES = {
+    ctrl: 'Control', control: 'Control', cmd: 'Meta', command: 'Meta', meta: 'Meta', option: 'Alt', alt: 'Alt', shift: 'Shift',
+    esc: 'Escape', escape: 'Escape', return: 'Enter', enter: 'Enter', del: 'Delete', delete: 'Delete', backspace: 'Backspace',
+    tab: 'Tab', space: ' ', spacebar: ' ', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight',
+    arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight', home: 'Home', end: 'End',
+    pageup: 'PageUp', pagedown: 'PageDown', insert: 'Insert'
+  };
+  var KEY_CODES = {
+    Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39,
+    Home: 36, End: 35, PageUp: 33, PageDown: 34, ' ': 32, Insert: 45, Control: 17, Shift: 16, Alt: 18, Meta: 91
+  };
+  /** "Control+a" -> {key:"a", mods:["Control"]}. */
+  function parseChord(s) {
+    s = String(s == null ? '' : s);
+    if (!s) return null;
+    if (s === '+') return { key: '+', mods: [] };
+    var parts = s.split('+');
+    var key = parts.pop();
+    if (key === '' && parts.length) { key = '+'; parts.pop(); }
+    var mods = parts.map(function (p) { var k = KEY_ALIASES[lower(p)]; return k && (k === 'Control' || k === 'Shift' || k === 'Alt' || k === 'Meta') ? k : null; });
+    if (mods.some(function (m) { return !m; })) return null;
+    var kk = KEY_ALIASES[lower(key)] || (key.length === 1 ? key : key);
+    return { key: kk, mods: mods };
+  }
+  function codeOf(key) {
+    if (/^[a-z]$/i.test(key)) return 'Key' + key.toUpperCase();
+    if (/^[0-9]$/.test(key)) return 'Digit' + key;
+    if (key === ' ') return 'Space';
+    return key;
+  }
+  function keyEvent(target, type, key, mods, extra) {
+    var w = win(target);
+    var kc = KEY_CODES[key] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+    var init = {
+      key: key, code: codeOf(key), bubbles: true, cancelable: true, composed: true, view: w,
+      ctrlKey: mods.ctrlKey, shiftKey: mods.shiftKey, altKey: mods.altKey, metaKey: mods.metaKey,
+      keyCode: kc, which: kc, charCode: type === 'keypress' ? (key === 'Enter' ? 13 : key.charCodeAt(0)) : 0
+    };
+    if (extra) for (var k in extra) init[k] = extra[k];
+    return target.dispatchEvent(new w.KeyboardEvent(type, init));
+  }
+  function insertText(el, text) {
+    if (!isEditable(el)) return;
+    var before = new (win(el).InputEvent)('beforeinput', { bubbles: true, cancelable: true, composed: true, data: text, inputType: 'insertText' });
+    if (!el.dispatchEvent(before)) return;
+    if (el.isContentEditable && !isTextField(el)) {
+      var ok = false;
+      try { ok = win(el).document.execCommand('insertText', false, text); } catch (e) { ok = false; }
+      if (!ok) { el.textContent = (el.textContent || '') + text; fire(el, 'input', { data: text, inputType: 'insertText' }); }
+      return;
+    }
+    var max = parseInt(attr(el, 'maxlength') || '', 10);
+    if (max > 0 && String(el.value || '').length >= max) return;
+    var done = false;
+    try {
+      var s = el.selectionStart, e = el.selectionEnd;
+      if (s != null && e != null) { el.setRangeText(text, s, e, 'end'); done = true; }
+    } catch (err) { done = false; }
+    if (!done) setNativeValue(el, String(el.value || '') + text);
+    fire(el, 'input', { data: text, inputType: 'insertText' });
+  }
+  function deleteBack(el, forward) {
+    if (!isEditable(el)) return;
+    if (el.isContentEditable && !isTextField(el)) {
+      try { win(el).document.execCommand(forward ? 'forwardDelete' : 'delete', false, null); } catch (e) { /* ignore */ }
+      return;
+    }
+    var s = el.selectionStart, e = el.selectionEnd;
+    if (s == null) { setNativeValue(el, String(el.value || '').slice(0, -1)); fire(el, 'input', { inputType: 'deleteContentBackward' }); return; }
+    if (s === e) { if (forward) e = Math.min(e + 1, el.value.length); else s = Math.max(s - 1, 0); }
+    if (s === e) return;
+    try { el.setRangeText('', s, e, 'end'); } catch (err) { setNativeValue(el, el.value.slice(0, s) + el.value.slice(e)); }
+    fire(el, 'input', { inputType: forward ? 'deleteContentForward' : 'deleteContentBackward' });
+  }
+  function focusOrder(doc) {
+    var list = Array.prototype.slice.call(doc.querySelectorAll(FOCUSABLE)).filter(function (e) {
+      if (e.disabled || e.hidden) return false;
+      var ti = attr(e, 'tabindex');
+      if (ti != null && parseInt(ti, 10) < 0) return false;
+      var cs = styleOf(e);
+      return !(cs && (cs.display === 'none' || cs.visibility === 'hidden'));
+    });
+    var pos = list.filter(function (e) { return parseInt(attr(e, 'tabindex') || '0', 10) > 0; }).sort(function (a, b) { return parseInt(attr(a, 'tabindex'), 10) - parseInt(attr(b, 'tabindex'), 10); });
+    var zero = list.filter(function (e) { return !(parseInt(attr(e, 'tabindex') || '0', 10) > 0); });
+    return pos.concat(zero);
+  }
+  function pressKey(target, chord) {
+    var c = parseChord(chord);
+    if (!c) return fail('bad_args', 'Unknown key "' + clip(String(chord), 40) + '". Use a key name such as Enter, Tab or Control+a.');
+    var mods = modsOf(c.mods);
+    var key = c.key;
+    var isMod = key === 'Control' || key === 'Shift' || key === 'Alt' || key === 'Meta';
+    var shiftNeeded = key.length === 1 && key !== key.toLowerCase() && key === key.toUpperCase();
+    if (shiftNeeded) mods.shiftKey = true;
+    var t = target || activeDeep() || document.body;
+    var go = keyEvent(t, 'keydown', key, mods);
+    if (go && !isMod) {
+      var printable = key.length === 1 && !mods.ctrlKey && !mods.metaKey && !mods.altKey;
+      if (printable || key === 'Enter') keyEvent(t, 'keypress', key, mods);
+      defaultKeyAction(t, key, mods, printable);
+    }
+    keyEvent(t, 'keyup', key, mods);
+    return { ok: true, trusted: false };
+  }
+  function defaultKeyAction(t, key, mods, printable) {
+    var tg = tagOf(t);
+    if (printable) { insertText(t, key); return; }
+    if (mods.ctrlKey || mods.metaKey) {
+      if (lower(key) === 'a' && isTextField(t)) { try { t.select(); } catch (e) { /* ignore */ } }
+      return;
+    }
+    if (key === 'Backspace') deleteBack(t, false);
+    else if (key === 'Delete') deleteBack(t, true);
+    else if (key === 'Enter') {
+      if (tg === 'textarea' || (t.isContentEditable && !isTextField(t))) { insertText(t, '\n'); return; }
+      if (tg === 'a' || tg === 'button' || tg === 'summary' || (tg === 'input' && /^(button|submit|reset|image|checkbox|radio|file)$/.test(lower(attr(t, 'type'))))) { click(t, {}); return; }
+      if (tg === 'input' && t.form) {
+        var btn = t.form.querySelector('button:not([type=button]):not([type=reset]), input[type=submit], input[type=image]');
+        if (btn && !btn.disabled) click(btn, {});
+        else if (t.form.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=reset])').length <= 1) {
+          if (typeof t.form.requestSubmit === 'function') t.form.requestSubmit(); else t.form.submit();
+        }
+      }
+    } else if (key === ' ') {
+      if (tg === 'button' || tg === 'summary' || (tg === 'input' && /^(button|submit|reset|checkbox|radio)$/.test(lower(attr(t, 'type'))))) click(t, {});
+    } else if (key === 'Tab') {
+      var doc = t.ownerDocument || document;
+      var order = focusOrder(doc);
+      if (!order.length) return;
+      var i = order.indexOf(t);
+      var n = mods.shiftKey ? (i <= 0 ? order.length - 1 : i - 1) : (i + 1) % order.length;
+      try { order[n].focus(); } catch (e) { /* ignore */ }
+    } else if (key === 'Escape') {
+      if (tg === 'dialog' && t.open && t.close) t.close();
+    }
+  }
+
+  function scrollParent(el, dy, dx) {
+    for (var p = el; p && p.nodeType === 1; p = p.parentElement) {
+      var cs = styleOf(p);
+      if (!cs) continue;
+      var oy = /(auto|scroll|overlay)/.test(cs.overflowY) && p.scrollHeight > p.clientHeight + 1;
+      var ox = /(auto|scroll|overlay)/.test(cs.overflowX) && p.scrollWidth > p.clientWidth + 1;
+      if ((dy && oy) || (dx && ox)) return p;
+    }
+    return null;
+  }
+
+  function targetOf(args) {
+    // -> {el, x, y} in top-viewport coordinates, or an error
+    if (args && args.ref != null) {
+      var r = lookup(args.ref);
+      if (!r.ok) return r;
+      var c = centerOf(r.el);
+      if (!inViewportNow(c)) {
+        try { r.el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch (e) { r.el.scrollIntoView(); }
+        c = centerOf(r.el);
+      }
+      return { ok: true, el: r.el, x: c.cx, y: c.cy };
+    }
+    if (args && args.point && isFinite(args.point.x) && isFinite(args.point.y)) {
+      var el = deepElementFromPoint(args.point.x, args.point.y);
+      if (!el) return fail('not_found', 'Nothing is at that point.');
+      return { ok: true, el: el, x: args.point.x, y: args.point.y };
+    }
+    return fail('bad_args', 'This action needs a ref or a point.');
+  }
+
+  function scriptInput(action, args) {
+    try {
+      args = args && typeof args === 'object' ? args : {};
+      var mods = modsOf(args.modifiers);
+      var t;
+      switch (action) {
+        case 'click': case 'dblclick': case 'rightclick': case 'hover': {
+          t = targetOf(args); if (!t.ok) return t;
+          var lp = localPoint(t.el, t.x, t.y);
+          if (action === 'hover') hoverSeq(t.el, lp.x, lp.y, mods);
+          else clickAt(t.el, lp.x, lp.y, { mods: mods, count: action === 'dblclick' ? 2 : 1, button: action === 'rightclick' ? 2 : 0 });
+          return { ok: true, trusted: false };
+        }
+        case 'focus': {
+          t = targetOf(args); if (!t.ok) return t;
+          try { t.el.focus({ preventScroll: true }); } catch (e) { t.el.focus(); }
+          return { ok: true, trusted: false };
+        }
+        case 'fill': {
+          if (args.ref == null) return fail('bad_args', 'fill needs a ref.');
+          var rf = lookup(args.ref); if (!rf.ok) return rf;
+          var res = doFill(rf.el, args.text, args.clear !== false);
+          if (res.ok) res = { ok: true, trusted: false };
+          return res;
+        }
+        case 'type': {
+          if (typeof args.text !== 'string') return fail('bad_args', 'type needs text.');
+          var el;
+          if (args.ref != null || args.point) {
+            t = targetOf(args); if (!t.ok) return t;
+            el = t.el;
+            clickAt(el, localPoint(el, t.x, t.y).x, localPoint(el, t.x, t.y).y, { mods: mods });
+          } else {
+            el = activeDeep() || document.body;
+          }
+          var tgt = isEditable(el) ? el : (activeDeep() || el);
+          if (args.clear === true && isEditable(tgt)) {
+            if (isTextField(tgt)) { setNativeValue(tgt, ''); fire(tgt, 'input', { inputType: 'deleteContentBackward' }); }
+            else { try { win(tgt).document.execCommand('selectAll', false, null); win(tgt).document.execCommand('delete', false, null); } catch (e) { /* ignore */ } }
+          }
+          var chars = Array.from(args.text);
+          for (var i = 0; i < chars.length; i++) {
+            var ch = chars[i];
+            var m2 = { ctrlKey: mods.ctrlKey, altKey: mods.altKey, metaKey: mods.metaKey, shiftKey: mods.shiftKey || (ch !== ch.toLowerCase() && ch === ch.toUpperCase() && /[A-Z]/.test(ch)) };
+            if (ch === '\n') { pressKey(tgt, 'Enter'); continue; }
+            var proceed = keyEvent(tgt, 'keydown', ch, m2);
+            if (proceed) {
+              if (keyEvent(tgt, 'keypress', ch, m2)) insertText(tgt, ch);
+            }
+            keyEvent(tgt, 'keyup', ch, m2);
+          }
+          return { ok: true, trusted: false };
+        }
+        case 'press': {
+          var pt = null;
+          if (args.ref != null) { var pr = lookup(args.ref); if (!pr.ok) return pr; pt = pr.el; try { pt.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
+          var chord = args.key;
+          if (mods.ctrlKey || mods.shiftKey || mods.altKey || mods.metaKey) {
+            var names = [];
+            if (mods.ctrlKey) names.push('Control');
+            if (mods.altKey) names.push('Alt');
+            if (mods.shiftKey) names.push('Shift');
+            if (mods.metaKey) names.push('Meta');
+            chord = names.join('+') + '+' + chord;
+          }
+          return pressKey(pt, chord);
+        }
+        case 'select': {
+          if (args.ref == null) return fail('bad_args', 'select needs a ref.');
+          var rs = lookup(args.ref); if (!rs.ok) return rs;
+          var out = doSelect(rs.el, args.values);
+          return out.ok ? { ok: true, trusted: false } : out;
+        }
+        case 'check': case 'uncheck': {
+          if (args.ref == null) return fail('bad_args', action + ' needs a ref.');
+          var rc = lookup(args.ref); if (!rc.ok) return rc;
+          var oc = doSetChecked(rc.el, action === 'check');
+          return oc.ok ? { ok: true, trusted: false } : oc;
+        }
+        case 'scroll': {
+          var d = args.delta || {};
+          var dx = Number(d.x) || 0, dy = Number(d.y) || 0;
+          var base = (args.ref != null || args.point) ? targetOf(args) : { ok: true, el: document.scrollingElement || document.documentElement, x: 0, y: 0 };
+          if (!base.ok) return base;
+          var lp2 = localPoint(base.el, base.x, base.y);
+          var wheel = new (win(base.el).WheelEvent)('wheel', { bubbles: true, cancelable: true, composed: true, clientX: lp2.x, clientY: lp2.y, deltaX: dx, deltaY: dy, deltaMode: 0, view: win(base.el) });
+          if (base.el.dispatchEvent(wheel)) {
+            var sp = scrollParent(base.el, dy, dx);
+            if (sp) sp.scrollBy(dx, dy); else win(base.el).scrollBy(dx, dy);
+          }
+          return { ok: true, trusted: false };
+        }
+        case 'drag': {
+          t = targetOf(args); if (!t.ok) return t;
+          var dest = args.to ? targetOf(args.to) : null;
+          if (!dest || !dest.ok) return dest || fail('bad_args', 'drag needs a `to` target.');
+          var a = localPoint(t.el, t.x, t.y), b = localPoint(dest.el, dest.x, dest.y);
+          mouse(t.el, 'pointerdown', a.x, a.y, { button: 0, buttons: 1, mods: mods });
+          mouse(t.el, 'mousedown', a.x, a.y, { button: 0, buttons: 1, mods: mods });
+          var dt = null;
+          try { dt = new (win(t.el).DataTransfer)(); } catch (e) { dt = null; }
+          var dnd = function (el, type, p) {
+            var ev = new (win(el).DragEvent || win(el).MouseEvent)(type, { bubbles: true, cancelable: true, composed: true, clientX: p.x, clientY: p.y, dataTransfer: dt, view: win(el) });
+            return el.dispatchEvent(ev);
+          };
+          if (win(t.el).DragEvent && t.el.closest && t.el.closest('[draggable=true]')) {
+            dnd(t.el, 'dragstart', a); dnd(t.el, 'drag', a);
+            dnd(dest.el, 'dragenter', b); dnd(dest.el, 'dragover', b); dnd(dest.el, 'drop', b); dnd(t.el, 'dragend', b);
+          }
+          mouse(dest.el, 'pointermove', b.x, b.y, { buttons: 1, mods: mods });
+          mouse(dest.el, 'mousemove', b.x, b.y, { buttons: 1, mods: mods });
+          mouse(dest.el, 'pointerup', b.x, b.y, { button: 0, mods: mods });
+          mouse(dest.el, 'mouseup', b.x, b.y, { button: 0, mods: mods });
+          return { ok: true, trusted: false };
+        }
+        default:
+          return fail('bad_args', 'Unknown input action "' + clip(String(action), 40) + '".');
+      }
+    } catch (e) {
+      return fail('internal', String(e && e.message || e));
+    }
+  }
+
+  // ------------------------------------------------------------------------------------ overlay
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  function ensureOverlay() {
+    if (overlayState && overlayState.host.isConnected) return overlayState;
+    var root = document.documentElement;
+    if (!root) return null;
+    var host = document.createElement('div');
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'all:initial;position:fixed;top:0;left:0;width:0;height:0;z-index:2147483647;pointer-events:none;contain:strict;';
+    var shadow = host.attachShadow({ mode: 'closed' });
+    var style = document.createElement('style');
+    style.textContent =
+      ':host{all:initial}.fr{position:fixed;inset:0;pointer-events:none;box-sizing:border-box;border:3px solid transparent;border-radius:2px;display:none}' +
+      '.fr.agent{display:block;border-color:#6d5efc;box-shadow:inset 0 0 14px rgba(109,94,252,.35)}' +
+      '.fr.person{display:block;border-color:#22a06b;box-shadow:inset 0 0 14px rgba(34,160,107,.3)}' +
+      '.hl{position:fixed;display:none;box-sizing:border-box;border:2px solid #6d5efc;background:rgba(109,94,252,.12);border-radius:4px;pointer-events:none}' +
+      '.lb{position:absolute;left:-2px;bottom:100%;margin-bottom:3px;background:#6d5efc;color:#fff;font:600 12px/1.3 system-ui,sans-serif;padding:2px 7px;border-radius:5px;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis}' +
+      '.lb.low{bottom:auto;top:100%;margin:3px 0 0}' +
+      '.cu{position:fixed;display:none;width:22px;height:22px;pointer-events:none;transition:left .18s ease,top .18s ease;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}';
+    var fr = document.createElement('div'); fr.className = 'fr';
+    var hl = document.createElement('div'); hl.className = 'hl';
+    var lb = document.createElement('div'); lb.className = 'lb'; hl.appendChild(lb);
+    var cu = document.createElementNS(SVG_NS, 'svg'); cu.setAttribute('class', 'cu'); cu.setAttribute('viewBox', '0 0 22 22');
+    var path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', 'M3 2l14 7.5-6 1.8-2.2 6.2z'); path.setAttribute('fill', '#6d5efc'); path.setAttribute('stroke', '#fff'); path.setAttribute('stroke-width', '1.5'); path.setAttribute('stroke-linejoin', 'round');
+    cu.appendChild(path);
+    shadow.appendChild(style); shadow.appendChild(fr); shadow.appendChild(hl); shadow.appendChild(cu);
+    root.appendChild(host);
+    overlayState = { host: host, fr: fr, hl: hl, lb: lb, cu: cu, ref: null, listening: false };
+    return overlayState;
+  }
+  function placeHighlight() {
+    var s = overlayState;
+    if (!s || !s.ref) return;
+    var r = lookup(s.ref);
+    if (!r.ok) { s.hl.style.display = 'none'; return; }
+    var b = boundsOf(r.el);
+    s.hl.style.display = 'block';
+    s.hl.style.left = b.x + 'px'; s.hl.style.top = b.y + 'px'; s.hl.style.width = b.w + 'px'; s.hl.style.height = b.h + 'px';
+    s.lb.className = b.y < 28 ? 'lb low' : 'lb';
+  }
+  function onViewChange() { placeHighlight(); }
+  function clearOverlay() {
+    var s = overlayState;
+    if (!s) return;
+    if (s.listening) {
+      globalThis.removeEventListener('scroll', onViewChange, true);
+      globalThis.removeEventListener('resize', onViewChange, true);
+    }
+    try { s.host.remove(); } catch (e) { /* ignore */ }
+    overlayState = null;
+  }
+  function overlay(args) {
+    try {
+      args = args && typeof args === 'object' ? args : {};
+      if (args.clear === true) { clearOverlay(); return { ok: true }; }
+      var s = ensureOverlay();
+      if (!s) return fail('unsupported', 'The page has no document to draw on yet.');
+      if (args.cursor && isFinite(args.cursor.x) && isFinite(args.cursor.y)) {
+        s.cu.style.display = 'block';
+        s.cu.style.left = (args.cursor.x - 3) + 'px';
+        s.cu.style.top = (args.cursor.y - 2) + 'px';
+      } else if (args.cursor === null) {
+        s.cu.style.display = 'none';
+      }
+      if (args.highlight !== undefined) {
+        if (args.highlight === null) { s.ref = null; s.hl.style.display = 'none'; }
+        else {
+          var r = lookup(args.highlight);
+          if (!r.ok) return r;
+          s.ref = args.highlight;
+          if (typeof args.label === 'string') s.lb.textContent = clip(args.label, 80);
+          else s.lb.textContent = '';
+          s.lb.style.display = s.lb.textContent ? 'block' : 'none';
+          placeHighlight();
+          if (!s.listening) {
+            globalThis.addEventListener('scroll', onViewChange, true);
+            globalThis.addEventListener('resize', onViewChange, true);
+            s.listening = true;
+          }
+        }
+      } else if (typeof args.label === 'string' && s.ref) {
+        s.lb.textContent = clip(args.label, 80);
+        s.lb.style.display = s.lb.textContent ? 'block' : 'none';
+      }
+      if (args.frame === 'agent' || args.frame === 'person') s.fr.className = 'fr ' + args.frame;
+      else if (args.frame === null) s.fr.className = 'fr';
+      return { ok: true };
+    } catch (e) {
+      return fail('internal', String(e && e.message || e));
+    }
+  }
+
+  // ------------------------------------------------------------------------------------ export
+  var api = {
+    version: 1,
+    snapshot: snapshot,
+    frames: frames,
+    resolve: resolve,
+    rect: rect,
+    scrollIntoView: scrollIntoView,
+    focus: focus,
+    fill: fillFn,
+    select: selectFn,
+    setChecked: setCheckedFn,
+    scriptInput: scriptInput,
+    overlay: overlay,
+    metrics: metrics
+  };
+  try {
+    Object.defineProperty(globalThis, '__miniAutomation', { value: Object.freeze(api), writable: false, configurable: false, enumerable: false });
+  } catch (e) {
+    globalThis.__miniAutomation = api;
+  }
+})();

@@ -1,0 +1,705 @@
+//! The state automation keeps per page and per store, apart from the engine: the console and network ring
+//! buffers (CONTRACT § 3.1.1), the table of pending prompts with their timeouts, and the remembered
+//! permission decisions. Plain Rust, unit tested without a display.
+
+use crate::automation::{normalize_origin, AnswerArgs, PromptKind};
+use crate::ops::Store;
+use serde_json::{json, Value};
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+/// Whether this engine reports every request with method and status (`network` result `complete`): WebKitGTK
+/// (resource-load signals) and WebView2 (CDP `Network.*`) do; WKWebView only has resource timing.
+pub const NETWORK_COMPLETE: bool = cfg!(any(target_os = "linux", windows));
+
+/// Entries kept per page and per log.
+pub const RING: usize = 500;
+/// Longest console text.
+pub const MAX_TEXT: usize = 2000;
+
+/// Keeps the newest [`RING`] entries, each with a sequence number that only grows (so a caller holding
+/// `next` from an earlier read never sees an entry twice, and learns nothing was lost beyond the ring).
+#[derive(Debug, Clone)]
+pub struct Ring<T> {
+    items: VecDeque<(u64, T)>,
+    seq: u64,
+    cap: usize,
+}
+
+impl<T: Clone> Default for Ring<T> {
+    fn default() -> Self {
+        Ring { items: VecDeque::new(), seq: 0, cap: RING }
+    }
+}
+
+impl<T: Clone> Ring<T> {
+    pub fn with_capacity(cap: usize) -> Self {
+        Ring { items: VecDeque::new(), seq: 0, cap }
+    }
+    /// Add an entry; returns its sequence number (starts at 1).
+    pub fn push(&mut self, item: T) -> u64 {
+        self.seq += 1;
+        self.items.push_back((self.seq, item));
+        while self.items.len() > self.cap {
+            self.items.pop_front();
+        }
+        self.seq
+    }
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+    /// The sequence number of the newest entry ever added (0: none yet).
+    pub fn head(&self) -> u64 {
+        self.seq
+    }
+    /// Entries after `since` (oldest first, at most `limit`) that pass `keep`; without `since`, the newest
+    /// `limit` that pass. Also the cursor to pass as `since` next time: the last entry returned when the
+    /// limit cut the list short, else the head (everything up to it was looked at).
+    pub fn read(&self, since: Option<u64>, limit: usize, keep: impl Fn(&T) -> bool) -> (Vec<(u64, T)>, u64) {
+        let limit = limit.max(1);
+        match since {
+            Some(s) => {
+                let out: Vec<(u64, T)> = self.items.iter().filter(|(n, t)| *n > s && keep(t)).take(limit).cloned().collect();
+                let next = if out.len() == limit { out.last().map(|(n, _)| *n).unwrap_or(s) } else { self.seq.max(s) };
+                (out, next)
+            }
+            None => {
+                let mut out: Vec<(u64, T)> = self.items.iter().rev().filter(|(_, t)| keep(t)).take(limit).cloned().collect();
+                out.reverse();
+                (out, self.seq)
+            }
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.items.clear();
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConsoleEntry {
+    pub level: String,
+    pub text: String,
+    pub source: Option<String>,
+    pub line: Option<u32>,
+    /// Unix milliseconds.
+    pub ts: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NetEntry {
+    pub method: String,
+    pub url: String,
+    pub status: Option<u16>,
+    /// document, script, stylesheet, image, font, media, fetch, xhr, websocket, other
+    pub kind: String,
+    pub ms: Option<u64>,
+    pub bytes: Option<u64>,
+    pub ts: i64,
+    pub failed: bool,
+}
+
+impl ConsoleEntry {
+    pub fn new(level: &str, text: &str, source: Option<&str>, line: Option<u32>, ts: i64) -> ConsoleEntry {
+        ConsoleEntry {
+            level: normalize_level(level).to_string(),
+            text: clip(text, MAX_TEXT),
+            source: source.filter(|s| !s.is_empty()).map(|s| clip(s, 500)),
+            line: line.filter(|l| *l > 0),
+            ts,
+        }
+    }
+}
+
+/// The `type` of a network entry from the response's MIME type: document, script, stylesheet, image, font,
+/// media, fetch (data), websocket, other. `main` is the top-level document.
+pub fn kind_of_mime(mime: &str, main: bool) -> &'static str {
+    let m = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    if main || m == "text/html" || m == "application/xhtml+xml" {
+        return "document";
+    }
+    match m.as_str() {
+        "text/css" => "stylesheet",
+        "text/javascript" | "application/javascript" | "application/x-javascript" | "application/ecmascript" | "text/ecmascript" => "script",
+        "application/json" | "application/xml" | "text/xml" | "text/plain" => "fetch",
+        _ if m.starts_with("image/") => "image",
+        _ if m.starts_with("font/") || m.contains("font") => "font",
+        _ if m.starts_with("audio/") || m.starts_with("video/") => "media",
+        _ if m.ends_with("+json") => "fetch",
+        _ => "other",
+    }
+}
+
+/// `warn` → `warning`, anything unknown → `log`.
+pub fn normalize_level(l: &str) -> &'static str {
+    match l.to_ascii_lowercase().as_str() {
+        "error" | "fatal" | "exception" => "error",
+        "warning" | "warn" => "warning",
+        "info" | "information" => "info",
+        "debug" | "verbose" | "trace" => "debug",
+        _ => "log",
+    }
+}
+
+pub fn clip(s: &str, max_chars: usize) -> String {
+    if s.chars().count() <= max_chars {
+        s.to_string()
+    } else {
+        s.chars().take(max_chars).collect()
+    }
+}
+
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// The two logs of one page. Kept across navigations; dropped when the page closes.
+#[derive(Debug, Clone)]
+pub struct PageLogs {
+    pub console: Ring<ConsoleEntry>,
+    pub network: Ring<NetEntry>,
+    /// `false`: only resource timing is available (no method or status for subresources).
+    pub network_complete: bool,
+    last_error_event: Option<Instant>,
+}
+
+impl PageLogs {
+    pub fn new(network_complete: bool) -> PageLogs {
+        PageLogs { console: Ring::default(), network: Ring::default(), network_complete, last_error_event: None }
+    }
+
+    /// Add a console entry; returns its seq and whether a `console` event should be sent (errors only, at
+    /// most one a second).
+    pub fn push_console(&mut self, e: ConsoleEntry, now: Instant) -> (u64, bool) {
+        let is_error = e.level == "error";
+        let seq = self.console.push(e);
+        let emit = is_error && self.last_error_event.is_none_or(|t| now.duration_since(t) >= std::time::Duration::from_secs(1));
+        if emit {
+            self.last_error_event = Some(now);
+        }
+        (seq, emit)
+    }
+
+    pub fn push_network(&mut self, e: NetEntry) -> u64 {
+        self.network.push(e)
+    }
+
+    /// `console` result: `{entries:[{seq, level, text, source?, line?, ts}], next}`.
+    pub fn console_result(&self, since: Option<u64>, levels: &[String], limit: usize) -> Value {
+        let (rows, next) = self.console.read(since, limit, |e| levels.is_empty() || levels.contains(&e.level));
+        let entries: Vec<Value> = rows
+            .into_iter()
+            .map(|(seq, e)| {
+                let mut v = json!({ "seq": seq, "level": e.level, "text": e.text, "ts": e.ts });
+                if let Some(s) = e.source {
+                    v["source"] = json!(s);
+                }
+                if let Some(l) = e.line {
+                    v["line"] = json!(l);
+                }
+                v
+            })
+            .collect();
+        json!({ "entries": entries, "next": next })
+    }
+
+    /// `network` result: `{entries:[{seq, method, url, status?, type, ms?, bytes?, ts, failed?}], next, complete}`.
+    pub fn network_result(&self, since: Option<u64>, limit: usize) -> Value {
+        let (rows, next) = self.network.read(since, limit, |_| true);
+        let entries: Vec<Value> = rows
+            .into_iter()
+            .map(|(seq, e)| {
+                let mut v = json!({ "seq": seq, "method": e.method, "url": e.url, "type": e.kind, "ts": e.ts });
+                if let Some(s) = e.status {
+                    v["status"] = json!(s);
+                }
+                if let Some(m) = e.ms {
+                    v["ms"] = json!(m);
+                }
+                if let Some(b) = e.bytes {
+                    v["bytes"] = json!(b);
+                }
+                if e.failed {
+                    v["failed"] = json!(true);
+                }
+                v
+            })
+            .collect();
+        json!({ "entries": entries, "next": next, "complete": self.network_complete })
+    }
+}
+
+/// Messages of the page-world hooks (`assets/automation/page-hooks.js`): `{n: nonce, b: [event…]}`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum HookEvent {
+    Console(ConsoleEntry),
+    Net(NetEntry),
+}
+
+/// Parse a hook message. Messages without the right nonce, or malformed, yield nothing; the page can send
+/// anything to the handler, so nothing here is trusted beyond being data.
+pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
+    if body.len() > 512 * 1024 {
+        return vec![];
+    }
+    let Ok(v) = serde_json::from_str::<Value>(body) else { return vec![] };
+    if v.get("n").and_then(|n| n.as_str()) != Some(nonce) {
+        return vec![];
+    }
+    let Some(batch) = v.get("b").and_then(|b| b.as_array()) else { return vec![] };
+    let mut out = Vec::new();
+    for ev in batch.iter().take(100) {
+        let ts = ev.get("ts").and_then(|t| t.as_i64()).unwrap_or_else(now_ms);
+        match ev.get("k").and_then(|k| k.as_str()) {
+            Some("c") => {
+                let text = ev.get("t").and_then(|t| t.as_str()).unwrap_or_default();
+                let level = ev.get("l").and_then(|l| l.as_str()).unwrap_or("log");
+                let line = ev.get("ln").and_then(|l| l.as_u64()).map(|l| l.min(u32::MAX as u64) as u32);
+                out.push(HookEvent::Console(ConsoleEntry::new(level, text, ev.get("s").and_then(|s| s.as_str()), line, ts)));
+            }
+            Some("n") => {
+                let Some(url) = ev.get("u").and_then(|u| u.as_str()).filter(|u| !u.is_empty()) else { continue };
+                out.push(HookEvent::Net(NetEntry {
+                    method: ev.get("m").and_then(|m| m.as_str()).map(|m| clip(&m.to_ascii_uppercase(), 16)).unwrap_or_default(),
+                    url: clip(url, 2000),
+                    status: ev.get("st").and_then(|s| s.as_u64()).filter(|s| (100..600).contains(s)).map(|s| s as u16),
+                    kind: ev.get("ty").and_then(|t| t.as_str()).map(|t| clip(t, 24)).unwrap_or_else(|| "other".into()),
+                    ms: ev.get("ms").and_then(|m| m.as_f64()).filter(|m| m.is_finite() && *m >= 0.0).map(|m| m as u64),
+                    bytes: ev.get("by").and_then(|b| b.as_f64()).filter(|b| b.is_finite() && *b >= 0.0).map(|b| b as u64),
+                    ts,
+                    failed: ev.get("f").and_then(|f| f.as_bool()).unwrap_or(false),
+                }));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+// ------------------------------------------------------------------------------------------------- prompts
+
+/// A prompt waiting for `answer*` (or its timeout). `R` is whatever finishes the prompt on the engine side
+/// (a closure holding the dialog, the decision handler…); the table never calls it, its caller does.
+pub struct Pending<R> {
+    pub page: String,
+    pub kind: PromptKind,
+    pub deadline: Instant,
+    pub responder: R,
+}
+
+pub struct Prompts<R> {
+    next: u64,
+    pending: HashMap<String, Pending<R>>,
+}
+
+impl<R> Default for Prompts<R> {
+    fn default() -> Self {
+        Prompts { next: 1, pending: HashMap::new() }
+    }
+}
+
+/// Why a prompt could not be answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unanswerable {
+    /// No such request on this page (never existed, already answered, timed out, or another page's).
+    NotFound,
+    /// The request is of another kind (`answerDialog` for a permission request).
+    WrongKind(PromptKind),
+}
+
+impl<R> Prompts<R> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Register a prompt; returns its `requestId`.
+    pub fn add(&mut self, page: &str, kind: PromptKind, now: Instant, responder: R) -> String {
+        let id = format!("rq_{}", self.next);
+        self.next += 1;
+        self.pending.insert(id.clone(), Pending { page: page.to_string(), kind, deadline: now + kind.timeout(), responder });
+        id
+    }
+
+    /// Take the prompt `request_id` of `page`, if it is there and of `kind`. A wrong kind leaves it pending.
+    pub fn take(&mut self, request_id: &str, page: &str, kind: PromptKind) -> Result<R, Unanswerable> {
+        match self.pending.get(request_id) {
+            Some(p) if p.page == page => {
+                if p.kind != kind {
+                    return Err(Unanswerable::WrongKind(p.kind));
+                }
+                Ok(self.pending.remove(request_id).expect("just seen").responder)
+            }
+            _ => Err(Unanswerable::NotFound),
+        }
+    }
+
+    /// Prompts whose time ran out: `(request id, kind, responder)`. They are removed.
+    pub fn expired(&mut self, now: Instant) -> Vec<(String, PromptKind, R)> {
+        let ids: Vec<String> = self.pending.iter().filter(|(_, p)| p.deadline <= now).map(|(id, _)| id.clone()).collect();
+        self.drain(ids)
+    }
+
+    /// Every prompt of a page that is going away (it gets the safe answer too).
+    pub fn drop_page(&mut self, page: &str) -> Vec<(String, PromptKind, R)> {
+        let ids: Vec<String> = self.pending.iter().filter(|(_, p)| p.page == page).map(|(id, _)| id.clone()).collect();
+        self.drain(ids)
+    }
+
+    pub fn drain_all(&mut self) -> Vec<(String, PromptKind, R)> {
+        let ids: Vec<String> = self.pending.keys().cloned().collect();
+        self.drain(ids)
+    }
+
+    fn drain(&mut self, mut ids: Vec<String>) -> Vec<(String, PromptKind, R)> {
+        ids.sort();
+        ids.into_iter().filter_map(|id| self.pending.remove(&id).map(|p| (id, p.kind, p.responder))).collect()
+    }
+
+    pub fn next_deadline(&self) -> Option<Instant> {
+        self.pending.values().map(|p| p.deadline).min()
+    }
+
+    pub fn len(&self) -> usize {
+        self.pending.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pending.is_empty()
+    }
+
+    pub fn has_page(&self, page: &str) -> bool {
+        self.pending.values().any(|p| p.page == page)
+    }
+}
+
+/// The answer an unanswered prompt gets, as the arguments `answer*` would have carried.
+pub fn safe_answer(kind: PromptKind) -> AnswerArgs {
+    kind.default_answer()
+}
+
+// ------------------------------------------------------------------------------------------- permissions
+
+/// Remembered permission decisions, per store: `store → origin → permission → allow`. Personal and agent
+/// decisions are written to a file in the profile; private ones live in memory for the session.
+pub struct PermStore {
+    path: Option<PathBuf>,
+    map: HashMap<&'static str, HashMap<String, HashMap<String, bool>>>,
+}
+
+fn scope_key(store: Store) -> &'static str {
+    match store {
+        Store::Personal => "personal",
+        Store::Agent => "agent",
+        Store::Private => "private",
+    }
+}
+
+impl PermStore {
+    /// A store backed by `<profile>/webdata/site-permissions.json` (read now; a missing or broken file is empty).
+    pub fn load(profile: &Path) -> PermStore {
+        let path = profile.join("webdata").join("site-permissions.json");
+        let mut s = PermStore { path: Some(path.clone()), map: HashMap::new() };
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(Value::Object(root)) = serde_json::from_str::<Value>(&text) {
+                for scope in ["personal", "agent"] {
+                    if let Some(Value::Object(origins)) = root.get(scope) {
+                        let entry = s.map.entry(scope_key(if scope == "personal" { Store::Personal } else { Store::Agent })).or_default();
+                        for (origin, perms) in origins {
+                            if let (Some(origin), Value::Object(perms)) = (normalize_origin(origin), perms) {
+                                let m = entry.entry(origin).or_default();
+                                for (name, v) in perms {
+                                    if let Some(b) = v.as_bool() {
+                                        m.insert(name.clone(), b);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        s
+    }
+
+    pub fn in_memory() -> PermStore {
+        PermStore { path: None, map: HashMap::new() }
+    }
+
+    /// The remembered decision, if any.
+    pub fn get(&self, store: Store, origin: &str, permission: &str) -> Option<bool> {
+        let origin = normalize_origin(origin)?;
+        self.map.get(scope_key(store))?.get(&origin)?.get(permission).copied()
+    }
+
+    /// Remember a decision (and write the file for personal and agent pages).
+    pub fn set(&mut self, store: Store, origin: &str, permission: &str, allow: bool) {
+        let Some(origin) = normalize_origin(origin) else { return };
+        self.map.entry(scope_key(store)).or_default().entry(origin).or_default().insert(permission.to_string(), allow);
+        if store != Store::Private {
+            self.save();
+        }
+    }
+
+    pub fn forget_origin(&mut self, store: Store, origin: &str) {
+        if let Some(o) = normalize_origin(origin) {
+            if let Some(m) = self.map.get_mut(scope_key(store)) {
+                m.remove(&o);
+            }
+            if store != Store::Private {
+                self.save();
+            }
+        }
+    }
+
+    fn save(&self) {
+        let Some(path) = &self.path else { return };
+        let mut root = serde_json::Map::new();
+        for scope in ["personal", "agent"] {
+            if let Some(origins) = self.map.get(scope) {
+                root.insert(scope.into(), serde_json::to_value(origins).unwrap_or(Value::Null));
+            }
+        }
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, serde_json::to_vec_pretty(&Value::Object(root)).unwrap_or_default()).is_ok() {
+            let _ = std::fs::rename(&tmp, path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn ring_keeps_the_newest_and_sequences_only_grow() {
+        let mut r: Ring<u32> = Ring::with_capacity(5);
+        assert_eq!(r.read(None, 10, |_| true), (vec![], 0));
+        for i in 1..=8u32 {
+            assert_eq!(r.push(i * 10), i as u64);
+        }
+        assert_eq!(r.len(), 5);
+        assert_eq!(r.head(), 8);
+        let (rows, next) = r.read(None, 100, |_| true);
+        assert_eq!(rows.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [4, 5, 6, 7, 8]);
+        assert_eq!(next, 8);
+        // without `since` the newest `limit`, oldest first
+        let (rows, next) = r.read(None, 2, |_| true);
+        assert_eq!(rows, vec![(7, 70), (8, 80)]);
+        assert_eq!(next, 8);
+        // with `since`: continue where the last read ended, at most `limit`
+        let (rows, next) = r.read(Some(4), 2, |_| true);
+        assert_eq!(rows, vec![(5, 50), (6, 60)]);
+        assert_eq!(next, 6);
+        let (rows, next) = r.read(Some(next), 10, |_| true);
+        assert_eq!(rows.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [7, 8]);
+        assert_eq!(next, 8);
+        // caught up: nothing new, the cursor stays
+        assert_eq!(r.read(Some(8), 10, |_| true), (vec![], 8));
+        // a cursor older than the ring starts at the oldest kept entry
+        let (rows, _) = r.read(Some(1), 100, |_| true);
+        assert_eq!(rows.first().map(|(n, _)| *n), Some(4));
+    }
+
+    #[test]
+    fn filtered_reads_skip_what_does_not_match_and_still_advance() {
+        let mut r: Ring<u32> = Ring::default();
+        for i in 1..=6u32 {
+            r.push(i);
+        }
+        let even = |v: &u32| v % 2 == 0;
+        let (rows, next) = r.read(Some(0), 2, even);
+        assert_eq!(rows, vec![(2, 2), (4, 4)]);
+        assert_eq!(next, 4);
+        let (rows, next) = r.read(Some(next), 2, even);
+        assert_eq!(rows, vec![(6, 6)]);
+        assert_eq!(next, 6);
+        // everything after the cursor is filtered out: the cursor jumps to the head, so it is not re-scanned
+        r.push(7);
+        r.push(9);
+        let (rows, next) = r.read(Some(6), 5, even);
+        assert!(rows.is_empty());
+        assert_eq!(next, r.head());
+    }
+
+    #[test]
+    fn console_entries_are_normalised_and_shaped() {
+        assert_eq!(normalize_level("warn"), "warning");
+        assert_eq!(normalize_level("ERROR"), "error");
+        assert_eq!(normalize_level("verbose"), "debug");
+        assert_eq!(normalize_level("whatever"), "log");
+        let long = "x".repeat(5000);
+        let e = ConsoleEntry::new("warn", &long, Some("https://a.test/app.js"), Some(0), 1);
+        assert_eq!(e.text.chars().count(), 2000);
+        assert_eq!(e.level, "warning");
+        assert_eq!(e.line, None, "line 0 means unknown");
+        let mut logs = PageLogs::new(false);
+        let t0 = Instant::now();
+        let (s1, ev1) = logs.push_console(ConsoleEntry::new("error", "boom", Some("https://a.test/app.js"), Some(12), 100), t0);
+        assert_eq!((s1, ev1), (1, true));
+        // error events are rate-limited to one a second, the entries are all kept
+        let (s2, ev2) = logs.push_console(ConsoleEntry::new("error", "again", None, None, 101), t0 + Duration::from_millis(400));
+        assert_eq!((s2, ev2), (2, false));
+        let (_, ev3) = logs.push_console(ConsoleEntry::new("error", "later", None, None, 102), t0 + Duration::from_millis(1100));
+        assert!(ev3);
+        let (_, ev4) = logs.push_console(ConsoleEntry::new("log", "hi", None, None, 103), t0 + Duration::from_secs(9));
+        assert!(!ev4, "only errors raise events");
+        let r = logs.console_result(None, &[], 100);
+        assert_eq!(r["entries"].as_array().unwrap().len(), 4);
+        assert_eq!(r["entries"][0], json!({"seq": 1, "level": "error", "text": "boom", "ts": 100, "source": "https://a.test/app.js", "line": 12}));
+        assert_eq!(r["next"], 4);
+        let only = logs.console_result(None, &["error".to_string()], 100);
+        assert_eq!(only["entries"].as_array().unwrap().len(), 3);
+        let after = logs.console_result(Some(3), &[], 100);
+        assert_eq!(after["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(after["entries"][0]["text"], "hi");
+    }
+
+    #[test]
+    fn network_results_say_whether_they_are_complete() {
+        let mut logs = PageLogs::new(false);
+        logs.push_network(NetEntry { method: "GET".into(), url: "https://a.test/".into(), status: Some(200), kind: "document".into(), ms: Some(12), bytes: Some(1024), ts: 5, failed: false });
+        logs.push_network(NetEntry { method: "".into(), url: "https://a.test/x.png".into(), status: None, kind: "image".into(), ms: None, bytes: None, ts: 6, failed: true });
+        let r = logs.network_result(None, 100);
+        assert_eq!(r["complete"], false);
+        assert_eq!(r["next"], 2);
+        assert_eq!(r["entries"][0], json!({"seq": 1, "method": "GET", "url": "https://a.test/", "status": 200, "type": "document", "ms": 12, "bytes": 1024, "ts": 5}));
+        assert_eq!(r["entries"][1]["failed"], true);
+        assert!(r["entries"][1].get("status").is_none());
+        assert_eq!(PageLogs::new(true).network_result(None, 1)["complete"], true);
+    }
+
+    #[test]
+    fn hook_messages_need_the_nonce_and_are_sanitised() {
+        let msg = json!({"n": "secret", "b": [
+            {"k": "c", "l": "error", "t": "Uncaught x", "s": "https://a.test/a.js", "ln": 7, "ts": 10},
+            {"k": "c", "l": "warning", "t": "w", "ts": 11},
+            {"k": "n", "m": "post", "u": "https://a.test/api", "st": 201, "ty": "fetch", "ms": 31.7, "by": 12, "ts": 12},
+            {"k": "n", "u": "", "ts": 13},
+            {"k": "n", "u": "https://a.test/b.js", "st": 999, "ty": "script", "f": true, "ts": 14},
+            {"k": "zzz"}
+        ]})
+        .to_string();
+        assert!(parse_hook_message(&msg, "wrong").is_empty(), "a page without the nonce cannot add entries");
+        assert!(parse_hook_message("not json", "secret").is_empty());
+        assert!(parse_hook_message(&json!({"b": []}).to_string(), "secret").is_empty());
+        let ev = parse_hook_message(&msg, "secret");
+        assert_eq!(ev.len(), 4);
+        match &ev[0] {
+            HookEvent::Console(c) => assert_eq!((c.level.as_str(), c.text.as_str(), c.line, c.ts), ("error", "Uncaught x", Some(7), 10)),
+            o => panic!("{o:?}"),
+        }
+        match &ev[2] {
+            HookEvent::Net(n) => assert_eq!((n.method.as_str(), n.status, n.kind.as_str(), n.ms, n.bytes), ("POST", Some(201), "fetch", Some(31), Some(12))),
+            o => panic!("{o:?}"),
+        }
+        match &ev[3] {
+            HookEvent::Net(n) => assert_eq!((n.status, n.failed), (None, true), "an impossible status is dropped"),
+            o => panic!("{o:?}"),
+        }
+        // oversized messages are ignored outright
+        let huge = format!("{{\"n\":\"secret\",\"b\":[],\"pad\":\"{}\"}}", "x".repeat(600_000));
+        assert!(parse_hook_message(&huge, "secret").is_empty());
+    }
+
+    #[test]
+    fn prompts_are_answered_once_by_the_right_page_and_kind() {
+        let mut p: Prompts<&'static str> = Prompts::new();
+        let t0 = Instant::now();
+        let a = p.add("wv_1", PromptKind::Dialog, t0, "dialog-a");
+        let b = p.add("wv_1", PromptKind::Permission, t0, "perm-b");
+        let c = p.add("wv_2", PromptKind::Auth, t0, "auth-c");
+        assert_ne!(a, b);
+        assert_eq!(p.len(), 3);
+        // another page cannot answer, and nothing is consumed
+        assert_eq!(p.take(&a, "wv_2", PromptKind::Dialog).err(), Some(Unanswerable::NotFound));
+        // the wrong kind says what it is, and the prompt stays
+        assert_eq!(p.take(&a, "wv_1", PromptKind::Permission).err(), Some(Unanswerable::WrongKind(PromptKind::Dialog)));
+        assert_eq!(p.take("rq_999", "wv_1", PromptKind::Dialog).err(), Some(Unanswerable::NotFound));
+        assert_eq!(p.take(&a, "wv_1", PromptKind::Dialog).ok(), Some("dialog-a"));
+        // answered once only
+        assert_eq!(p.take(&a, "wv_1", PromptKind::Dialog).err(), Some(Unanswerable::NotFound));
+        // a closing page hands back its prompts for the safe answer
+        let gone = p.drop_page("wv_1");
+        assert_eq!(gone.iter().map(|(id, k, r)| (id.as_str(), *k, *r)).collect::<Vec<_>>(), vec![(b.as_str(), PromptKind::Permission, "perm-b")]);
+        assert!(p.has_page("wv_2") && !p.has_page("wv_1"));
+        assert_eq!(p.take(&c, "wv_2", PromptKind::Auth).ok(), Some("auth-c"));
+        assert!(p.is_empty());
+    }
+
+    #[test]
+    fn prompts_time_out_at_their_own_limit() {
+        let mut p: Prompts<u8> = Prompts::new();
+        let t0 = Instant::now();
+        let d = p.add("w", PromptKind::Dialog, t0, 1);
+        let perm = p.add("w", PromptKind::Permission, t0, 2);
+        let auth = p.add("w", PromptKind::Auth, t0, 3);
+        let fc = p.add("w", PromptKind::FileChooser, t0, 4);
+        assert_eq!(p.next_deadline(), Some(t0 + Duration::from_secs(60)));
+        assert!(p.expired(t0 + Duration::from_secs(59)).is_empty());
+        let out = p.expired(t0 + Duration::from_secs(60));
+        assert_eq!(out.iter().map(|(id, k, _)| (id.clone(), *k)).collect::<Vec<_>>(), vec![(d.clone(), PromptKind::Dialog), (perm.clone(), PromptKind::Permission)]);
+        assert_eq!(p.next_deadline(), Some(t0 + Duration::from_secs(120)));
+        assert!(p.expired(t0 + Duration::from_secs(119)).is_empty());
+        let out = p.expired(t0 + Duration::from_secs(121));
+        assert_eq!(out.iter().map(|(id, _, r)| (id.clone(), *r)).collect::<Vec<_>>(), vec![(auth, 3), (fc, 4)]);
+        assert_eq!(p.take(&d, "w", PromptKind::Dialog).err(), Some(Unanswerable::NotFound), "too late");
+        assert_eq!(p.next_deadline(), None);
+        assert_eq!(safe_answer(PromptKind::Auth), AnswerArgs::Auth { creds: None });
+    }
+
+    #[test]
+    fn remembered_permissions_are_per_store_and_origin_and_persist() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = PermStore::load(dir.path());
+        assert_eq!(s.get(Store::Personal, "https://a.test", "camera"), None);
+        s.set(Store::Personal, "https://A.test:443/page", "camera", true);
+        s.set(Store::Personal, "https://a.test", "microphone", false);
+        s.set(Store::Agent, "https://a.test", "camera", false);
+        s.set(Store::Private, "https://a.test", "geolocation", true);
+        assert_eq!(s.get(Store::Personal, "https://a.test", "camera"), Some(true), "origins are normalised");
+        assert_eq!(s.get(Store::Personal, "https://a.test", "microphone"), Some(false));
+        assert_eq!(s.get(Store::Agent, "https://a.test", "camera"), Some(false), "personal and agent do not share");
+        assert_eq!(s.get(Store::Personal, "http://a.test", "camera"), None, "another scheme is another origin");
+        assert_eq!(s.get(Store::Personal, "https://b.test", "camera"), None);
+        assert_eq!(s.get(Store::Private, "https://a.test", "geolocation"), Some(true));
+        // a restart: personal and agent come back, private does not
+        let again = PermStore::load(dir.path());
+        assert_eq!(again.get(Store::Personal, "https://a.test", "camera"), Some(true));
+        assert_eq!(again.get(Store::Agent, "https://a.test", "camera"), Some(false));
+        assert_eq!(again.get(Store::Private, "https://a.test", "geolocation"), None);
+        let text = std::fs::read_to_string(dir.path().join("webdata/site-permissions.json")).unwrap();
+        assert!(!text.contains("geolocation"), "private decisions are never written: {text}");
+        // forgetting
+        let mut again = again;
+        again.forget_origin(Store::Personal, "https://a.test");
+        assert_eq!(PermStore::load(dir.path()).get(Store::Personal, "https://a.test", "camera"), None);
+        // junk on disk is an empty store
+        std::fs::write(dir.path().join("webdata/site-permissions.json"), "{ nope").unwrap();
+        assert_eq!(PermStore::load(dir.path()).get(Store::Personal, "https://a.test", "camera"), None);
+        // an unusable origin is ignored
+        let mut m = PermStore::in_memory();
+        m.set(Store::Personal, "file:///x", "camera", true);
+        assert_eq!(m.get(Store::Personal, "file:///x", "camera"), None);
+    }
+
+    #[test]
+    fn mime_types_map_to_entry_types() {
+        assert_eq!(kind_of_mime("text/html; charset=utf-8", false), "document");
+        assert_eq!(kind_of_mime("application/octet-stream", true), "document");
+        assert_eq!(kind_of_mime("application/javascript", false), "script");
+        assert_eq!(kind_of_mime("TEXT/CSS", false), "stylesheet");
+        assert_eq!(kind_of_mime("image/png", false), "image");
+        assert_eq!(kind_of_mime("font/woff2", false), "font");
+        assert_eq!(kind_of_mime("application/vnd.api+json", false), "fetch");
+        assert_eq!(kind_of_mime("video/mp4", false), "media");
+        assert_eq!(kind_of_mime("", false), "other");
+    }
+}

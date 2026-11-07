@@ -23,7 +23,9 @@ base64 = { workspace = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
 # `webkit_web_view_get_snapshot` for occlusion and `capture`: the exact version wry already links (Cargo.lock).
-webkit2gtk = "=2.0.2"
+webkit2gtk = { version = "=2.0.2", features = ["v2_40"] }
+# `evaluate_javascript` hands back a JavaScriptCore value; the same crate webkit2gtk already uses.
+javascriptcore-rs = "1.1"
 # libsoup's `Cookie`, which the WebKitGTK cookie manager exchanges (cookie export and import); wry already links it.
 soup = { package = "soup3", version = "0.5" }
 
@@ -62,6 +64,14 @@ objc2-web-kit = { version = "0.3.2", default-features = false, features = [
   "WKSnapshotConfiguration",
   "WKWebsiteDataStore",
   "WKHTTPCookieStore",
+  # automation: isolated script worlds and the third-party cookie rule list
+  "WKContentWorld",
+  "WKFrameInfo",
+  "WKUserScript",
+  "WKUserContentController",
+  "WKWebViewConfiguration",
+  "WKContentRuleList",
+  "WKContentRuleListStore",
   "objc2-app-kit",
 ] }
 

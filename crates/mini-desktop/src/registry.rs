@@ -2,6 +2,7 @@
 //! without a window (`list`). Shared between the tokio side (capability calls) and the main thread (webview
 //! events).
 
+use crate::autostate::PageLogs;
 use crate::ops::Store;
 use mini_contract::{Context, MiniError, MiniResult};
 use std::collections::HashMap;
@@ -49,6 +50,8 @@ pub struct Registry {
     inner: Arc<Mutex<HashMap<String, Entry>>>,
     /// The open pop-out windows (written on the main thread, read when a page is created).
     windows: Arc<Mutex<HashMap<String, WindowInfo>>>,
+    /// Console and network logs of the open pages (written by engine callbacks, read by `console` and `network`).
+    logs: Arc<Mutex<HashMap<String, PageLogs>>>,
 }
 
 impl Registry {
@@ -118,7 +121,18 @@ impl Registry {
     }
 
     pub fn remove(&self, id: &str) -> Option<Entry> {
+        self.logs.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
         self.lock().remove(id)
+    }
+
+    /// Run `f` on a page's logs (created on first use). `None` when the page is not open (nothing is
+    /// recorded for a page that is gone).
+    pub fn with_logs<R>(&self, id: &str, f: impl FnOnce(&mut PageLogs) -> R) -> Option<R> {
+        if !self.contains(id) {
+            return None;
+        }
+        let mut logs = self.logs.lock().unwrap_or_else(|e| e.into_inner());
+        Some(f(logs.entry(id.to_string()).or_insert_with(|| PageLogs::new(crate::autostate::NETWORK_COMPLETE))))
     }
 
     pub fn contains(&self, id: &str) -> bool {
@@ -215,7 +229,7 @@ impl Registry {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use mini_contract::ErrorCode;
 

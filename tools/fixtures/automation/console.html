@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Console</title>
+<p>Logs a few things.</p>
+<script>
+  console.log('hello log');
+  console.warn('careful', 42);
+  console.error('mini-test-error', { a: 1 });
+  setTimeout(() => { throw new Error('uncaught boom'); }, 50);
+  fetch('/pixel?probe=net').catch(() => {});
+</script>

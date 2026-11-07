@@ -12,6 +12,8 @@
 //! profile per store.
 
 use crate::app::UserEvent;
+use crate::automation::{self, CaptureArea, CookiePolicy, ImageFormat, RawEvent};
+use crate::autoshared::Shared;
 use crate::cap::NativeCmd;
 use crate::events::{Emitter, EventSink};
 use crate::ipc::WindowRequest;
@@ -44,7 +46,7 @@ use wry::{WebViewBuilderExtDarwin, WebViewExtMacOS};
 use wry::{WebViewBuilderExtWindows, WebViewExtWindows};
 
 /// Reply channel for one native command.
-pub type Reply = tokio::sync::oneshot::Sender<MiniResult<Value>>;
+pub type Reply = crate::autoshared::Reply;
 type ReplySlot = Arc<Mutex<Option<Reply>>>;
 
 /// Things that finish later on the main thread and must come back to [`Native`] through the event loop.
@@ -128,8 +130,20 @@ fn restrict(dir: &Path) {
     let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
 }
 
+/// What a page keeps for automation: nothing on Linux (its signals hold what they need), the DevTools
+/// handle on Windows.
+#[cfg(target_os = "linux")]
+type AutoPage = ();
+#[cfg(windows)]
+type AutoPage = crate::auto_win::Page;
+#[cfg(target_os = "macos")]
+type AutoPage = crate::auto_mac::Page;
+
 struct Child {
     view: WebView,
+    /// Automation state of the page (Windows: its DevTools handle).
+    #[allow(dead_code)]
+    auto: AutoPage,
     /// The window the page lives in (`main` or a pop-out's id).
     window: String,
     store: Store,
@@ -231,6 +245,8 @@ pub struct Native {
     download_hook_stores: HashSet<Store>,
     registry: Registry,
     sink: Arc<dyn EventSink>,
+    /// Prompts waiting for an answer, remembered permissions and cookie policies (automation).
+    shared: Rc<Shared>,
     active: ActiveMap,
     downloads: Option<PathBuf>,
     notify: Notify,
@@ -371,6 +387,7 @@ impl Native {
             WinCtx { main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default() },
         );
 
+        let shared = Shared::new(profile, registry.clone(), sink.clone());
         Ok(Native {
             children: HashMap::new(),
             #[cfg(any(target_os = "linux", windows))]
@@ -382,6 +399,7 @@ impl Native {
             download_hook_stores: HashSet::new(),
             registry,
             sink,
+            shared,
             active: Arc::new(Mutex::new(HashMap::new())),
             downloads: downloads_dir(),
             notify,
@@ -766,6 +784,8 @@ impl Native {
     /// Occlusion timers (lost acknowledgement, slow snapshots, expired lease), for every window.
     pub fn tick_occlusion(&mut self) {
         let now = Instant::now();
+        // Prompts nobody answered get their safe answer (CONTRACT § 3.1.1).
+        self.shared.expire(now);
         let ids: Vec<String> = self.windows.keys().cloned().collect();
         for id in ids {
             let Some(w) = self.windows.get_mut(&id) else { continue };
@@ -775,7 +795,7 @@ impl Native {
     }
 
     pub fn next_deadline(&self) -> Option<Instant> {
-        self.windows.values().filter_map(|w| w.occlusion.next_deadline()).min()
+        self.windows.values().filter_map(|w| w.occlusion.next_deadline()).chain(self.shared.next_deadline()).min()
     }
 
     fn apply(&mut self, win: &str, effects: Vec<Effect>) {
@@ -837,6 +857,7 @@ impl Native {
 
     /// Close every page and every pop-out, and release the views (before the main window goes away).
     pub fn shutdown(&mut self) {
+        self.shared.drain();
         let ids: Vec<String> = self.children.keys().cloned().collect();
         for id in ids {
             let _ = self.close(&id);
@@ -941,20 +962,41 @@ impl Native {
                     answer(&slot, Err(e));
                 }
             }
-            NativeCmd::Capture { id } => match self.child(&id) {
+            NativeCmd::Capture { id, area, format, quality } => match self.child(&id) {
                 Ok(c) => {
                     let slot = slot.clone();
-                    snapshot(
-                        &c.view,
-                        Box::new(move |png| {
-                            if let Some(tx) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                                let _ = tx.send(png.map(|p| json!({ "png": p })).map_err(|e| MiniError::internal(format!("Could not capture the page: {e}"))));
-                            }
-                        }),
-                    );
+                    capture_view(c, area, format, quality, Box::new(move |r| reply_with(&slot, r)));
                 }
                 Err(e) => answer(&slot, Err(e)),
             },
+            NativeCmd::Agent { id, func, args } => match self.child(&id) {
+                Ok(c) => {
+                    let slot = slot.clone();
+                    eval_agent(c, &automation::agent_script(&func, &args), Box::new(move |r| reply_with(&slot, r.map(Value::String))));
+                }
+                Err(e) => answer(&slot, Err(e)),
+            },
+            NativeCmd::Frames { id } => match self.child(&id) {
+                Ok(c) => {
+                    let slot = slot.clone();
+                    eval_agent(c, &automation::agent_script("frames", &[]), Box::new(move |r| reply_with(&slot, r.and_then(|raw| automation::unwrap_agent(&raw)))));
+                }
+                Err(e) => answer(&slot, Err(e)),
+            },
+            NativeCmd::SetStorePolicy { store, policy } => self.set_store_policy(store, policy, slot),
+            NativeCmd::NativeInput { id, events } => match self.child(&id) {
+                Ok(c) => {
+                    let slot = slot.clone();
+                    native_input(c, &events, Box::new(move |r| reply_with(&slot, r.map(|()| json!({ "trusted": true })))));
+                }
+                Err(e) => answer(&slot, Err(e)),
+            },
+            NativeCmd::Answer(a) => {
+                let taken = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+                if let Some(reply) = taken {
+                    self.shared.answer(a, reply);
+                }
+            }
             NativeCmd::CookiesExport { store } => self.cookies_export(store, slot),
             NativeCmd::CookiesImport { store, cookies } => self.cookies_import(store, cookies, slot),
             other => {
@@ -1034,10 +1076,56 @@ impl Native {
         }
     }
 
+    /// `setStorePolicy`: remembered for pages opened later and applied to the store's open pages. Replies when
+    /// every open page has answered; a page whose engine cannot apply it makes the call `unsupported`.
+    fn set_store_policy(&mut self, store: Store, policy: CookiePolicy, slot: ReplySlot) {
+        self.shared.set_policy(store, policy);
+        let pages: Vec<&Child> = self.children.values().filter(|c| c.store == store).collect();
+        if pages.is_empty() {
+            return reply_with(&slot, Ok(json!({})));
+        }
+        let left = Rc::new(std::cell::Cell::new(pages.len()));
+        let failed = Rc::new(std::cell::Cell::new(false));
+        for c in pages {
+            let (slot, left, failed) = (slot.clone(), left.clone(), failed.clone());
+            apply_policy(
+                c,
+                policy,
+                Box::new(move |ok| {
+                    failed.set(failed.get() || !ok);
+                    left.set(left.get() - 1);
+                    if left.get() == 0 {
+                        reply_with(&slot, if failed.get() { Err(automation::err::unsupported("This engine cannot change the third-party cookie policy of an open page.")) } else { Ok(json!({})) });
+                    }
+                }),
+            );
+        }
+        // the hidden page that holds the store's cookies when no page is open (it is not a tab: policy only)
+        #[cfg(target_os = "linux")]
+        for k in self.keeper_views(store) {
+            crate::auto_gtk::apply_policy(k, policy);
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = self.keeper_views(store);
+    }
+
+    /// The hidden view that holds a store's cookies when no page of it is open, if one was made.
+    fn keeper_views(&self, store: Store) -> Vec<&WebView> {
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            self.keepers.get(&store).map(|k| vec![&k.view]).unwrap_or_default()
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = store;
+            Vec::new()
+        }
+    }
+
     fn exec_sync(&mut self, cmd: NativeCmd) -> MiniResult<Value> {
         match cmd {
-            NativeCmd::Create { id, app_id, view_instance: _, window, url, bounds, store, visible } => {
-                self.create(&id, &app_id, &window, &url, bounds, store, visible)?;
+            NativeCmd::Create { id, app_id, view_instance: _, window, url, bounds, store, visible, third_party } => {
+                self.create(&id, &app_id, &window, &url, bounds, store, visible, third_party)?;
                 Ok(json!({ "id": id }))
             }
             NativeCmd::Navigate { id, url } => {
@@ -1085,10 +1173,19 @@ impl Native {
                 self.child(&id)?.view.zoom(factor).map_err(to_mini)?;
                 Ok(json!({}))
             }
+            NativeCmd::Inspect { id } => {
+                inspect_view(self.child(&id)?)?;
+                Ok(json!({}))
+            }
             NativeCmd::Eval { .. }
             | NativeCmd::Find { .. }
             | NativeCmd::Fill { .. }
             | NativeCmd::Capture { .. }
+            | NativeCmd::Agent { .. }
+            | NativeCmd::Frames { .. }
+            | NativeCmd::Answer(_)
+            | NativeCmd::NativeInput { .. }
+            | NativeCmd::SetStorePolicy { .. }
             | NativeCmd::CookiesExport { .. }
             | NativeCmd::CookiesImport { .. } => Err(MiniError::internal("deferred command in the synchronous path")),
         }
@@ -1126,6 +1223,8 @@ impl Native {
     }
 
     fn close(&mut self, id: &str) -> MiniResult<()> {
+        // Whatever the page was waiting for is answered (dismissed, denied, cancelled) before it goes.
+        self.shared.drop_page(id);
         let removed = self.children.remove(id);
         let win = removed.as_ref().map(|c| c.window.clone());
         #[cfg(target_os = "linux")]
@@ -1147,13 +1246,14 @@ impl Native {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn create(&mut self, id: &str, app_id: &str, win: &str, url: &str, bounds: Bounds, store: Store, visible: bool) -> MiniResult<()> {
+    fn create(&mut self, id: &str, app_id: &str, win: &str, url: &str, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy>) -> MiniResult<()> {
         // The capability removes the registry entry when it gave up waiting; then there is nothing to build.
         if !self.registry.contains(id) {
             return Err(MiniError::new(ErrorCode::Conflict, "The page was cancelled before it opened."));
         }
         let em = Emitter { sink: self.sink.clone(), app_id: app_id.to_string(), id: id.to_string() };
         let reg = self.registry.clone();
+        let shared = self.shared.clone();
         let active = self.active.clone();
         let downloads = self.downloads.clone();
         // The window the page goes into (it may have closed since the capability routed the call).
@@ -1221,6 +1321,16 @@ impl Native {
             None => builder,
         };
 
+        // Console (and, where the engine has no network feed of its own, network) hooks, at document start in
+        // every frame; they report through wry's IPC with a nonce only they know.
+        let nonce = crate::ipc::new_nonce();
+        let builder = builder
+            .with_initialization_script_for_main_only(automation::hooks_script(&nonce, !cfg!(windows), !crate::autostate::NETWORK_COMPLETE), false)
+            .with_ipc_handler({
+                let (shared, page) = (shared.clone(), id.to_string());
+                move |req: wry::http::Request<String>| shared.hook(&page, req.body(), &nonce)
+            });
+
         #[cfg(any(target_os = "macos", windows))]
         let view = builder.build_as_child(&*window);
         #[cfg(target_os = "linux")]
@@ -1228,8 +1338,17 @@ impl Native {
         #[cfg(target_os = "linux")]
         let _ = &window;
         let view = view.map_err(|e| MiniError::internal(format!("Could not open the page: {e}")))?;
-
-        self.children.insert(id.to_string(), Child { view, window: win.to_string(), store, bounds });
+        // Prompts, permissions, logins, file choosers and the network log; then the cookie policy.
+        #[allow(clippy::let_unit_value)]
+        let auto = attach_automation(&view, &shared, id);
+        if let Some(p) = third_party {
+            if store != Store::Private {
+                shared.set_policy(store, p);
+            }
+        }
+        let child = Child { view, auto, window: win.to_string(), store, bounds };
+        apply_policy(&child, third_party.unwrap_or_else(|| shared.policy(store)), Box::new(|_| {}));
+        self.children.insert(id.to_string(), child);
         self.active.lock().unwrap_or_else(|e| e.into_inner()).insert(store, id.to_string());
         // wry rounds the first frame to whole points (pixels); put it exactly where `place` would.
         #[cfg(any(target_os = "macos", windows))]
@@ -1532,6 +1651,96 @@ fn store_identifier(store: Store) -> Option<[u8; 16]> {
 fn cookie_manager(view: &WebView) -> Option<webkit2gtk::CookieManager> {
     use webkit2gtk::{WebViewExt as _, WebsiteDataManagerExt as _};
     view.webview().website_data_manager().and_then(|m| m.cookie_manager())
+}
+
+// ------------------------------------------------------------------------------------------ automation
+
+/// Run an agent expression in the page's isolated world; the callback gets the agent's JSON text.
+fn eval_agent(c: &Child, script: &str, done: Box<dyn FnOnce(MiniResult<String>)>) {
+    #[cfg(target_os = "linux")]
+    crate::auto_gtk::eval_isolated(&c.view, script, done);
+    #[cfg(windows)]
+    c.auto.eval_isolated(script, done);
+    #[cfg(target_os = "macos")]
+    c.auto.eval_isolated(script, done);
+}
+
+/// Connect the engine's prompt, permission, login, file chooser and network feeds for a page.
+fn attach_automation(view: &WebView, shared: &Rc<Shared>, id: &str) -> AutoPage {
+    #[cfg(target_os = "linux")]
+    crate::auto_gtk::attach(view, crate::auto_gtk::Attach { shared: shared.clone(), page: id.to_string() });
+    #[cfg(windows)]
+    return crate::auto_win::attach(view, shared, id);
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (shared, id);
+        return crate::auto_mac::attach(view);
+    }
+}
+
+/// Third-party cookie policy for a page; `done(false)` when the engine cannot apply it.
+fn apply_policy(c: &Child, policy: CookiePolicy, done: Box<dyn FnOnce(bool)>) {
+    #[cfg(target_os = "linux")]
+    {
+        crate::auto_gtk::apply_policy(&c.view, policy);
+        done(true);
+    }
+    #[cfg(windows)]
+    c.auto.set_policy(policy, done);
+    #[cfg(target_os = "macos")]
+    c.auto.set_policy(policy, done);
+}
+
+/// Native input; the callback runs when the page has taken the events. `unsupported` means the caller
+/// should run the page script instead.
+fn native_input(c: &Child, events: &[RawEvent], done: Box<dyn FnOnce(MiniResult<()>)>) {
+    #[cfg(target_os = "linux")]
+    done(crate::auto_gtk::send_input(&c.view, events));
+    #[cfg(windows)]
+    c.auto.native_input(events, done);
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (c, events);
+        done(Err(automation::err::unsupported("This engine cannot deliver native input to a page yet.")));
+    }
+}
+
+fn inspect_view(c: &Child) -> MiniResult<()> {
+    #[cfg(target_os = "linux")]
+    return crate::auto_gtk::inspect(&c.view);
+    #[cfg(windows)]
+    return c.auto.inspect();
+    #[cfg(target_os = "macos")]
+    {
+        let _ = c;
+        Err(automation::err::unsupported("This engine cannot open its web inspector yet."))
+    }
+}
+
+/// `capture` with an area and format.
+fn capture_view(c: &Child, area: CaptureArea, format: ImageFormat, quality: u8, done: Box<dyn FnOnce(MiniResult<Value>)>) {
+    #[cfg(target_os = "linux")]
+    crate::auto_gtk::capture(&c.view, area, format, quality, done);
+    #[cfg(windows)]
+    c.auto.capture(area, format, quality, done);
+    #[cfg(target_os = "macos")]
+    {
+        // WKWebView's snapshot is the viewport as PNG; other areas and formats are not done yet.
+        let _ = quality;
+        if area != CaptureArea::Viewport || format != ImageFormat::Png {
+            done(Err(automation::err::unsupported("This engine can capture the viewport as PNG only.")));
+            return;
+        }
+        snapshot(
+            &c.view,
+            Box::new(move |png| {
+                done(png.map_err(|e| MiniError::internal(format!("Could not capture the page: {e}"))).and_then(|p| {
+                    let (w, h) = automation::png_dimensions_b64(&p).ok_or_else(|| MiniError::internal("The capture is not a PNG."))?;
+                    Ok(automation::capture_result("image/png", p, w, h, 1.0))
+                }))
+            }),
+        );
+    }
 }
 
 fn to_mini(e: wry::Error) -> MiniError {

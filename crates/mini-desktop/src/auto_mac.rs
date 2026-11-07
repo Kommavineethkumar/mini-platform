@@ -1,0 +1,125 @@
+//! Automation on macOS (WKWebView), CONTRACT § 3.1.1: what WebKit's public API lets us do from outside.
+//!
+//! Done: scripts in a named `WKContentWorld` (the agent is also a user script of that world, which keeps the
+//! world and its refs alive and starts it in every new document), so `snapshot`, `frames`, `overlay`, `fill`,
+//! `select`, `check`, `focus` and the script path of `input` work; the console and the network timing log come
+//! from the page hooks; the third-party cookie policy is a content rule list (`block-cookies` for third-party
+//! loads) added to or removed from each page.
+//!
+//! Not done (and reported as `false` in `features.automation`): native input (an `NSEvent` sent to a
+//! `WKWebView` cannot be checked without a Mac, and a call that only looks trusted would be a lie), JavaScript
+//! dialogs, permission prompts, login challenges and the file chooser (they need Mini's own `WKUIDelegate` and
+//! `WKNavigationDelegate` in front of wry's, which this file does not risk without a way to run it), and the
+//! inspector (there is no public call that opens it).
+//!
+//! This file is checked by the compiler only (`cargo check --target aarch64-apple-darwin`): it has not run.
+
+use crate::automation::{CookiePolicy, PAGE_AGENT_JS, WORLD_NAME};
+use block2::RcBlock;
+use mini_contract::{ErrorCode, MiniError, MiniResult};
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2::MainThreadOnly as _;
+use objc2_foundation::{MainThreadMarker, NSError, NSString};
+use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKContentWorld, WKUserScript, WKUserScriptInjectionTime, WKWebView};
+use std::cell::RefCell;
+use std::rc::Rc;
+use wry::WebViewExtMacOS as _;
+
+/// Third-party loads lose their cookies (sent and stored).
+const BLOCK_THIRD_PARTY_COOKIES: &str = r#"[{"trigger":{"url-filter":".*","load-type":["third-party"]},"action":{"type":"block-cookies"}}]"#;
+const RULE_LIST_ID: &str = "mini-block-third-party-cookies";
+
+/// One page's automation handle.
+pub struct Page {
+    wk: Retained<WKWebView>,
+    rules: Rc<RefCell<Option<Retained<WKContentRuleList>>>>,
+}
+
+fn world(mtm: MainThreadMarker) -> Retained<WKContentWorld> {
+    // SAFETY: a class method taking a string; called on the main thread.
+    unsafe { WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm) }
+}
+
+/// Install the agent as a user script of the automation world (every new document, main frame).
+pub fn attach(view: &wry::WebView) -> Page {
+    // wry's view is a subclass of WKWebView
+    let wk: Retained<WKWebView> = view.webview().into_super();
+    if let Some(mtm) = MainThreadMarker::new() {
+        let w = world(mtm);
+        // SAFETY: the script object is created and handed to the page's own user content controller.
+        unsafe {
+            let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
+                WKUserScript::alloc(mtm),
+                &NSString::from_str(PAGE_AGENT_JS),
+                WKUserScriptInjectionTime::AtDocumentStart,
+                true,
+                &w,
+            );
+            wk.configuration().userContentController().addUserScript(&script);
+        }
+    }
+    Page { wk, rules: Rc::new(RefCell::new(None)) }
+}
+
+impl Page {
+    /// Run an agent expression in the automation world of the main frame; `done` gets the agent's JSON text.
+    pub fn eval_isolated(&self, script: &str, done: Box<dyn FnOnce(MiniResult<String>)>) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return done(Err(MiniError::internal("Page scripts must start on the main thread.")));
+        };
+        let slot = RefCell::new(Some(done));
+        let handler = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
+            let Some(done) = slot.borrow_mut().take() else { return };
+            // SAFETY: WebKit passes either a live object or a live error for the duration of the call.
+            let text = unsafe { result.as_ref() }.and_then(|o| o.downcast_ref::<NSString>()).map(|s| s.to_string());
+            done(match text {
+                Some(t) => Ok(t),
+                None => {
+                    let why = unsafe { error.as_ref() }.map(|e| e.localizedDescription().to_string()).unwrap_or_default();
+                    Err(MiniError::new(ErrorCode::Conflict, if why.is_empty() { "The page could not run the script. It may still be loading, or it blocked scripts.".to_string() } else { format!("The page could not run the script: {why}") }))
+                }
+            });
+        });
+        let w = world(mtm);
+        // SAFETY: the script string and the world outlive the call; no frame means the main frame.
+        unsafe { self.wk.evaluateJavaScript_inFrame_inContentWorld_completionHandler(&NSString::from_str(script), None, &w, Some(&handler)) };
+    }
+
+    /// Third-party cookie policy: a content rule list on this page's controller; `done(false)` when it did not compile.
+    pub fn set_policy(&self, policy: CookiePolicy, done: Box<dyn FnOnce(bool)>) {
+        // SAFETY: the controller belongs to this page.
+        let ucc = unsafe { self.wk.configuration().userContentController() };
+        if let Some(old) = self.rules.borrow_mut().take() {
+            // SAFETY: removing a list this controller was given.
+            unsafe { ucc.removeContentRuleList(&old) };
+        }
+        if policy == CookiePolicy::Allow {
+            return done(true);
+        }
+        let Some(mtm) = MainThreadMarker::new() else { return done(false) };
+        // SAFETY: the default store is a main-thread singleton.
+        let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm) }) else { return done(false) };
+        let (slot, rules) = (RefCell::new(Some(done)), self.rules.clone());
+        let handler = RcBlock::new(move |list: *mut WKContentRuleList, _error: *mut NSError| {
+            let Some(done) = slot.borrow_mut().take() else { return };
+            // SAFETY: WebKit passes a live list or null.
+            match unsafe { Retained::retain(list) } {
+                Some(list) => {
+                    unsafe { ucc.addContentRuleList(&list) };
+                    *rules.borrow_mut() = Some(list);
+                    done(true);
+                }
+                None => done(false),
+            }
+        });
+        // SAFETY: the strings and the block outlive the call.
+        unsafe {
+            store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
+                Some(&NSString::from_str(RULE_LIST_ID)),
+                Some(&NSString::from_str(BLOCK_THIRD_PARTY_COOKIES)),
+                Some(&handler),
+            )
+        };
+    }
+}

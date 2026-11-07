@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Controlled input</title>
+<style>body{font:16px sans-serif;margin:24px}label{display:block;margin:8px 0}</style>
+<h1>Profile</h1>
+<label for="name">Name</label>
+<input id="name" type="text" autocomplete="off" placeholder="Your name">
+<label for="pw">Password</label>
+<input id="pw" type="password" value="hunter2">
+<label><input id="agree" type="checkbox"> I agree</label>
+<label for="color">Colour</label>
+<select id="color"><option value="r">Red</option><option value="g">Green</option><option value="b">Blue</option></select>
+<button id="save" type="button">Save</button>
+<p id="state">state:</p>
+<p id="saved">saved:</p>
+<script>
+  // A controlled input the way React builds it: a value tracker remembers what was last set through the
+  // element's own `value` property and ignores an `input` event that brings nothing new. Setting `input.value`
+  // directly (instead of through the native prototype setter) leaves the state empty.
+  const input = document.getElementById('name');
+  const nativeValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  let tracked = '';
+  Object.defineProperty(input, 'value', {
+    configurable: true,
+    get() { return nativeValue.get.call(this); },
+    set(v) { tracked = String(v); nativeValue.set.call(this, v); },
+  });
+  let state = '';
+  const render = () => { document.getElementById('state').textContent = 'state:' + state; };
+  input.addEventListener('input', () => {
+    const current = nativeValue.get.call(input);
+    if (current === tracked) return; // nothing new as far as the framework knows
+    tracked = current;
+    state = current;
+    render();
+  });
+  document.getElementById('save').addEventListener('click', () => {
+    document.getElementById('saved').textContent = 'saved:' + state + ' agree=' + document.getElementById('agree').checked + ' color=' + document.getElementById('color').value;
+  });
+</script>

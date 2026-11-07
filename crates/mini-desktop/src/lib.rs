@@ -8,8 +8,12 @@
 
 pub use mini_contract;
 
+pub mod automation;
+pub mod autoshared;
+pub mod autostate;
 pub mod cap;
 pub mod cookies;
+pub mod drive;
 pub mod events;
 pub mod geometry;
 pub mod ipc;
@@ -22,9 +26,15 @@ pub mod window_state;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod native;
 #[cfg(target_os = "macos")]
+mod auto_mac;
+#[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "linux")]
+mod auto_gtk;
+#[cfg(target_os = "linux")]
 mod gtk_cookies;
+#[cfg(windows)]
+mod auto_win;
 #[cfg(windows)]
 mod win;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]

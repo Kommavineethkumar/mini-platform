@@ -1,0 +1,328 @@
+// Unit tests for assets/automation/page-agent.js against a DOM shim (happy-dom).
+//   node --test assets/automation/test/
+// The real engines are covered by tools/automation-check.sh (WebKitGTK under Xvfb); this checks the shapes and
+// the rules that do not depend on a layout engine: roles, names, refs, secrets, React-safe fill.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SRC = fs.readFileSync(path.join(here, '..', 'page-agent.js'), 'utf8');
+const root = path.join(here, '..', '..', '..');
+
+function loadHappyDom() {
+  for (const base of [root, path.join(root, 'apps', 'browser'), path.join(root, 'ui', 'shell')]) {
+    try { return createRequire(path.join(base, 'package.json'))('happy-dom'); } catch { /* try the next */ }
+  }
+  throw new Error('happy-dom is not installed (pnpm install)');
+}
+const { Window } = loadHappyDom();
+
+/** A fresh "document": a happy-dom window with the agent evaluated in it, like a host's isolated world. */
+function page(html, url = 'https://shop.test/start') {
+  const w = new Window({ url, width: 1024, height: 768 });
+  w.document.write(html);
+  w.eval(SRC);
+  return { w, doc: w.document, raw: w.__miniAutomation, api: wrap(w.__miniAutomation), reload: () => { const n = new Window({ url, width: 1024, height: 768 }); n.document.write(html); n.eval(SRC); return wrap(n.__miniAutomation); } };
+}
+/** Hosts receive JSON text (or CDP by-value objects): go through JSON so objects are not tied to the shim's realm. */
+function wrap(raw) {
+  return Object.fromEntries(Object.entries(raw).map(([k, f]) => [k, typeof f === 'function' ? (...a) => JSON.parse(JSON.stringify(f(...a))) : f]));
+}
+const find = (snap, pred) => snap.nodes.find(pred);
+const byName = (snap, role, name) => find(snap, (n) => n.role === role && n.name === name);
+
+const FORM = `<!doctype html><html><head><title>Checkout</title></head><body>
+  <header><nav aria-label="Main"><a href="/home">Home</a><a href="/cart">Cart (2)</a></nav></header>
+  <main>
+    <h1>Pay now</h1><h3>Details</h3>
+    <p>Hello <strong>there</strong>, friend.</p>
+    <form aria-label="Payment">
+      <label for="em">Email address</label><input id="em" type="email" placeholder="you@example.com" required value="a@b.c">
+      <label>Card <input name="card" type="text"></label>
+      <input id="pw" type="password" value="hunter2" aria-label="Password">
+      <textarea aria-label="Notes">line one</textarea>
+      <select id="co" aria-label="Country"><option value="us">United States</option><option value="de" selected>Germany</option><option value="fr">France</option></select>
+      <input type="checkbox" id="tos" checked><label for="tos">I agree</label>
+      <input type="radio" name="r" id="r1" aria-label="Express"><input type="radio" name="r" id="r2" aria-label="Normal" checked>
+      <button type="submit" id="go">Place <em>order</em></button>
+      <button disabled>Wait</button>
+      <input type="submit" value="Send">
+      <div role="button" aria-label="Custom" tabindex="0" aria-expanded="false"></div>
+    </form>
+    <div hidden>secret hidden</div><div style="display:none"><a href="/x">gone</a></div><div aria-hidden="true"><button>aria gone</button></div>
+    <img src="a.png" alt="Logo"><img src="b.png" alt="">
+    <ul><li>One</li><li>Two</li></ul>
+    <table><caption>Prices</caption><thead><tr><th>Item</th></tr></thead><tbody><tr><td>Tea</td></tr></tbody></table>
+    <details><summary>More</summary><p>inside</p></details>
+  </main></body></html>`;
+
+test('snapshot has the contracted shape', () => {
+  const { api } = page(FORM);
+  const s = api.snapshot({});
+  assert.equal(s.ok, true);
+  assert.equal(s.url, 'https://shop.test/start');
+  assert.equal(s.title, 'Checkout');
+  assert.match(s.documentId, /^[a-z0-9]{5}$/);
+  assert.equal(s.truncated, false);
+  assert.deepEqual(s.frames[0], { frameId: 'f0', url: 'https://shop.test/start', origin: 'https://shop.test', crossOrigin: false });
+  for (const n of s.nodes) {
+    assert.match(n.ref, /^[a-z0-9]{5}-\d+$/);
+    assert.equal(typeof n.role, 'string');
+    assert.equal(typeof n.name, 'string');
+    assert.ok(n.name.length <= 200);
+    for (const k of Object.keys(n)) assert.ok(['ref', 'role', 'name', 'value', 'checked', 'selected', 'expanded', 'disabled', 'focused', 'required', 'level', 'href', 'placeholder', 'children', 'bounds', 'frame'].includes(k), `unexpected key ${k}`);
+    if (n.children) for (const c of n.children) assert.ok(s.nodes.some((m) => m.ref === c), `child ${c} exists`);
+  }
+  // JSON-serialisable
+  assert.deepEqual(JSON.parse(JSON.stringify(s)).nodes.length, s.nodes.length);
+});
+
+test('implicit roles, names and states', () => {
+  const s = page(FORM).api.snapshot({});
+  assert.equal(byName(s, 'navigation', 'Main')?.role, 'navigation');
+  const home = byName(s, 'link', 'Home');
+  assert.equal(home.href, 'https://shop.test/home');
+  assert.equal(byName(s, 'link', 'Cart (2)').role, 'link');
+  assert.deepEqual(find(s, (n) => n.role === 'heading' && n.name === 'Pay now').level, 1);
+  assert.equal(find(s, (n) => n.role === 'heading' && n.name === 'Details').level, 3);
+  const email = byName(s, 'textbox', 'Email address');
+  assert.equal(email.value, 'a@b.c');
+  assert.equal(email.required, true);
+  assert.equal(email.placeholder, 'you@example.com');
+  assert.ok(byName(s, 'textbox', 'Card'), 'wrapping label names the field');
+  assert.equal(byName(s, 'textbox', 'Notes').value, 'line one');
+  const country = byName(s, 'combobox', 'Country');
+  assert.equal(country.value, 'Germany');
+  assert.ok(s.nodes.filter((n) => n.role === 'option').length === 3);
+  assert.equal(find(s, (n) => n.role === 'option' && n.name === 'Germany').selected, true);
+  const tos = byName(s, 'checkbox', 'I agree');
+  assert.equal(tos.checked, true);
+  assert.equal(byName(s, 'radio', 'Normal').checked, true);
+  assert.equal(byName(s, 'radio', 'Express').checked, false);
+  assert.ok(byName(s, 'button', 'Place order'), 'name from content, nested em included');
+  assert.equal(byName(s, 'button', 'Wait').disabled, true);
+  assert.ok(byName(s, 'button', 'Send'), 'input[type=submit] value');
+  const custom = byName(s, 'button', 'Custom');
+  assert.equal(custom.expanded, false);
+  assert.ok(byName(s, 'img', 'Logo'));
+  assert.ok(!s.nodes.some((n) => n.role === 'img' && n.name === ''), 'alt="" images are decorative');
+  assert.ok(find(s, (n) => n.role === 'listitem' && n.name === ''), 'list items are structure');
+  assert.ok(find(s, (n) => n.role === 'text' && n.name === 'One'));
+  assert.equal(byName(s, 'table', 'Prices').role, 'table');
+  assert.ok(byName(s, 'columnheader', 'Item'));
+  assert.ok(byName(s, 'cell', 'Tea'));
+  assert.equal(byName(s, 'button', 'More').expanded, false, 'summary of a closed <details>');
+  assert.ok(!s.nodes.some((n) => n.name === 'inside'), 'closed details content is not exposed');
+  // paragraphs keep their text as a text node, links inside are separate
+  const hello = find(s, (n) => n.role === 'text' && /^Hello/.test(n.name));
+  assert.ok(hello, 'paragraph text');
+});
+
+test('hidden content is omitted unless asked for', () => {
+  const { api } = page(FORM);
+  const s = api.snapshot({});
+  assert.ok(!s.nodes.some((n) => /gone|secret hidden/.test(n.name)));
+  const all = api.snapshot({ includeHidden: true });
+  assert.ok(all.nodes.some((n) => n.name === 'gone'));
+  assert.ok(all.nodes.some((n) => n.name === 'aria gone'));
+});
+
+test('password values never leave the page', () => {
+  const { api } = page(FORM);
+  const s = api.snapshot({});
+  const pw = byName(s, 'textbox', 'Password');
+  assert.ok(pw, 'the field is listed');
+  assert.equal('value' in pw, false);
+  assert.ok(!JSON.stringify(s).includes('hunter2'));
+  const filled = api.fill(pw.ref, 'p4ssw0rd', true);
+  assert.equal(filled.ok, true);
+  assert.equal(filled.value, undefined);
+  assert.ok(!JSON.stringify(filled).includes('p4ssw0rd'));
+  assert.ok(!JSON.stringify(api.snapshot({})).includes('p4ssw0rd'));
+});
+
+test('maxNodes truncates and reports it', () => {
+  const items = Array.from({ length: 50 }, (_, i) => `<li>row ${i}</li>`).join('');
+  const { api } = page(`<ul>${items}</ul>`);
+  const s = api.snapshot({ maxNodes: 10 });
+  assert.equal(s.nodes.length, 10);
+  assert.equal(s.truncated, true);
+  assert.equal(api.snapshot({}).truncated, false);
+  assert.equal(api.snapshot({ maxNodes: 1e9 }).truncated, false);
+});
+
+test('names are trimmed to 200 characters', () => {
+  const long = 'word '.repeat(100);
+  const s = page(`<button>${long}</button>`).api.snapshot({});
+  const b = find(s, (n) => n.role === 'button');
+  assert.equal(b.name.length, 200);
+});
+
+test('refs are stable across snapshots and become stale when the document changes', () => {
+  const p = page(FORM);
+  const a = byName(p.api.snapshot({}), 'link', 'Home').ref;
+  const b = byName(p.api.snapshot({}), 'link', 'Home').ref;
+  assert.equal(a, b, 'the same element keeps its ref');
+  assert.equal(p.api.resolve(a).role, 'link');
+  // an element that left the DOM
+  p.doc.querySelector('a[href="/home"]').remove();
+  const gone = p.api.resolve(a);
+  assert.deepEqual([gone.ok, gone.code], [false, 'stale_ref']);
+  // a new document (navigation): every old ref is stale
+  const ref = byName(p.api.snapshot({}), 'link', 'Cart (2)').ref;
+  const next = p.reload();
+  assert.equal(next.resolve(ref).code, 'stale_ref');
+  assert.equal(next.rect(ref).code, 'stale_ref');
+  assert.equal(next.fill(ref, 'x', true).code, 'stale_ref');
+  assert.equal(next.scriptInput('click', { ref }).code, 'stale_ref');
+  // unknown refs
+  const tag = next.snapshot({}).documentId;
+  assert.equal(next.resolve(`${tag}-99999`).code, 'not_found');
+  assert.equal(next.resolve('nonsense').code, 'not_found');
+  assert.equal(next.resolve(42).code, 'bad_args');
+});
+
+test('fill is React-safe: it uses the native setter and fires input and change', () => {
+  const { api, doc, w } = page('<input id="a" aria-label="Name"><input id="b" aria-label="Other">');
+  const el = doc.getElementById('a');
+  // React installs an instance-level value property and compares on `input` against what it tracked.
+  const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
+  let tracked = el.value;
+  Object.defineProperty(el, 'value', { configurable: true, get() { return desc.get.call(this); }, set(v) { tracked = String(v); desc.set.call(this, v); } });
+  const seen = [];
+  el.addEventListener('input', (e) => seen.push({ type: 'input', changed: desc.get.call(el) !== tracked, trusted: !!e.isTrusted }));
+  el.addEventListener('change', () => seen.push({ type: 'change' }));
+  // sanity: assigning like a naive script is invisible to a React-style tracker
+  el.value = 'naive';
+  el.dispatchEvent(new w.Event('input', { bubbles: true }));
+  assert.equal(seen[0].changed, false, 'the tracker would ignore a plain assignment');
+  seen.length = 0;
+  const ref = byName(api.snapshot({}), 'textbox', 'Name').ref;
+  const r = api.fill(ref, 'Ada Lovelace', true);
+  assert.equal(r.ok, true);
+  assert.equal(el.value, 'Ada Lovelace');
+  assert.deepEqual(seen.map((s) => s.type), ['input', 'change']);
+  assert.equal(seen[0].changed, true, 'React would see a change');
+  assert.equal(seen[0].trusted, false);
+  // append mode keeps what is there
+  api.fill(ref, '!', false);
+  assert.equal(el.value, 'Ada Lovelace!');
+  // fill on something that is not a field
+  const btn = page('<button>x</button>');
+  const bref = find(btn.api.snapshot({}), (n) => n.role === 'button').ref;
+  assert.equal(btn.api.fill(bref, 'z', true).code, 'bad_args');
+});
+
+test('select, check and uncheck', () => {
+  const { api, doc } = page(FORM);
+  const s = api.snapshot({});
+  const sel = byName(s, 'combobox', 'Country').ref;
+  assert.equal(api.select(sel, ['France']).ok, true, 'by label');
+  assert.equal(doc.getElementById('co').value, 'fr');
+  assert.equal(api.select(sel, ['us']).ok, true, 'by value');
+  assert.equal(doc.getElementById('co').value, 'us');
+  const bad = api.select(sel, ['Narnia']);
+  assert.deepEqual([bad.ok, bad.code], [false, 'bad_args']);
+  assert.equal(api.select(byName(s, 'checkbox', 'I agree').ref, ['x']).code, 'unsupported');
+  const changes = [];
+  doc.getElementById('tos').addEventListener('change', () => changes.push('change'));
+  const tos = byName(s, 'checkbox', 'I agree').ref;
+  assert.equal(api.setChecked(tos, false).checked, false);
+  assert.equal(doc.getElementById('tos').checked, false);
+  assert.equal(api.setChecked(tos, false).checked, false, 'already unchecked: no toggle');
+  assert.equal(api.setChecked(tos, true).checked, true);
+  assert.deepEqual(changes, ['change', 'change']);
+  assert.equal(api.setChecked(byName(s, 'radio', 'Normal').ref, false).code, 'bad_args');
+  assert.equal(api.setChecked(byName(s, 'radio', 'Express').ref, true).checked, true);
+});
+
+test('script input: click, type, press Enter, hover, focus report trusted:false', () => {
+  const { api, doc, w } = page(`<form id="f"><input id="q" aria-label="Search"><button id="b" type="button">Go</button></form><a id="l" href="#x">Link</a>`);
+  const s = api.snapshot({});
+  const q = byName(s, 'textbox', 'Search').ref;
+  const log = [];
+  doc.getElementById('b').addEventListener('click', (e) => log.push(["click", !!e.isTrusted, e.detail]));
+  doc.getElementById('b').addEventListener('mouseover', () => log.push(['over']));
+  const r = api.scriptInput('click', { ref: byName(s, 'button', 'Go').ref });
+  assert.deepEqual(r, { ok: true, trusted: false });
+  assert.deepEqual(log.find((l) => l[0] === 'click'), ['click', false, 1]);
+  assert.ok(log.some((l) => l[0] === 'over'), 'a click is preceded by hover events');
+  api.scriptInput('dblclick', { ref: byName(s, 'button', 'Go').ref });
+  assert.ok(log.filter((l) => l[0] === 'click').length === 3);
+  // type: key events per character and input events with the characters in the field
+  const keys = [];
+  const input = doc.getElementById('q');
+  for (const t of ['keydown', 'keypress', 'keyup', 'input']) input.addEventListener(t, (e) => keys.push(t + ':' + (e.key || e.data)));
+  assert.equal(api.scriptInput('type', { ref: q, text: 'hi' }).ok, true);
+  assert.equal(input.value, 'hi');
+  assert.deepEqual(keys.filter((k) => k.startsWith('keydown')), ['keydown:h', 'keydown:i']);
+  assert.ok(keys.includes('input:h') && keys.includes('input:i'));
+  assert.equal(api.scriptInput('type', { ref: q, text: 'yo', clear: true }).ok, true);
+  assert.equal(input.value, 'yo', 'clear replaces');
+  assert.equal(api.scriptInput('type', { text: '!' }).ok, true, 'without a ref it types into the focused element');
+  assert.equal(input.value, 'yo!');
+  // Enter submits the form through the page's own handler
+  const submits = [];
+  doc.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); submits.push('submit'); });
+  assert.equal(api.scriptInput('press', { ref: q, key: 'Enter' }).ok, true);
+  assert.deepEqual(submits, ['submit']);
+  assert.equal(api.scriptInput('press', { ref: q, key: 'Control+a' }).ok, true);
+  assert.equal(api.scriptInput('press', { ref: q, key: 'Backspace' }).ok, true);
+  assert.equal(api.scriptInput('press', { key: 'Nope+Enter' }).code, 'bad_args');
+  assert.equal(api.scriptInput('nope', {}).code, 'bad_args');
+  assert.equal(api.scriptInput('click', {}).code, 'bad_args');
+  assert.equal(api.scriptInput('type', { ref: q }).code, 'bad_args');
+  assert.equal(api.scriptInput('hover', { ref: q }).trusted, false);
+  assert.equal(api.scriptInput('focus', { ref: q }).ok, true);
+  assert.equal(doc.activeElement, input);
+  assert.equal(api.focus(q).focused, true);
+  void w;
+});
+
+test('overlay draws in a closed shadow root and leaves no trace in the snapshot', () => {
+  const { api, doc } = page(FORM);
+  const s = api.snapshot({});
+  const link = byName(s, 'link', 'Home').ref;
+  assert.equal(api.overlay({ cursor: { x: 10, y: 20 }, highlight: link, label: 'Click Home', frame: 'agent' }).ok, true);
+  const host = [...doc.documentElement.children].find((e) => e.getAttribute('aria-hidden') === 'true' && e.style.zIndex === '2147483647');
+  assert.ok(host, 'overlay host exists');
+  assert.equal(host.shadowRoot, null, 'closed shadow root: the page cannot reach the contents');
+  assert.match(host.style.cssText, /pointer-events:\s*none/);
+  assert.equal(api.snapshot({}).nodes.length, s.nodes.length, 'the overlay is not part of the snapshot');
+  assert.equal(api.overlay({ highlight: 'bad' }).code, 'not_found');
+  assert.equal(api.overlay({ clear: true }).ok, true);
+  assert.ok(![...doc.documentElement.children].includes(host), 'clear removes it');
+});
+
+test('frames lists iframes; unreachable ones are cross-origin', () => {
+  const { api } = page(`<main><iframe name="pay" title="Payment" src="https://pay.example/frame"></iframe><iframe srcdoc="<p>hi</p>" title="Same"></iframe></main>`);
+  const f = api.frames();
+  assert.equal(f.ok, true);
+  assert.equal(f.frames[0].frameId, 'f0');
+  const pay = f.frames.find((x) => x.name === 'pay');
+  assert.ok(pay, 'the named frame is listed');
+  assert.equal(pay.crossOrigin, true);
+  assert.equal(pay.origin, 'https://pay.example');
+  assert.equal(pay.url, 'https://pay.example/frame');
+  assert.equal(pay.parentId, 'f0');
+  const snap = api.snapshot({});
+  const node = snap.nodes.find((n) => n.role === 'iframe' && n.name === 'Payment');
+  assert.ok(node && node.frame === pay.frameId, 'the iframe node points at its frame');
+  assert.equal(api.snapshot({ frameId: pay.frameId }).code, 'unsupported');
+  assert.equal(api.snapshot({ frameId: 'f99' }).code, 'not_found');
+});
+
+test('the agent installs once and exposes only the documented API', () => {
+  const p0 = page('<p>x</p>'); const { w, api } = p0;
+  assert.deepEqual(Object.keys(p0.raw).sort(), ['focus', 'fill', 'frames', 'metrics', 'overlay', 'resolve', 'rect', 'scriptInput', 'scrollIntoView', 'select', 'setChecked', 'snapshot', 'version'].sort());
+  const before = api.snapshot({}).documentId;
+  w.eval(SRC); // prefixing it to every call must be harmless
+  assert.equal(w.__miniAutomation.snapshot({}).documentId, before);
+  assert.equal(api.snapshot({}).documentId, before);
+  assert.equal(Object.getOwnPropertyDescriptor(w, '__miniAutomation').enumerable, false, 'not enumerable on the global');
+  assert.equal(api.metrics().ok, true);
+});

@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>waiting</title>
+<button id="go" style="margin:40px;padding:12px 24px">Go</button>
+<input id="field" style="display:block;margin:20px 40px" aria-label="Field">
+<pre id="log"></pre>
+<script>
+  const log = [];
+  const note = (what, e) => { log.push(what + ':' + e.isTrusted); document.getElementById('log').textContent = log.join(' '); };
+  document.getElementById('go').addEventListener('click', e => { document.title = 'clicked trusted=' + e.isTrusted; note('click', e); });
+  document.getElementById('field').addEventListener('keydown', e => note('key-' + e.key, e));
+  document.getElementById('field').addEventListener('input', e => note('input', e));
+  document.addEventListener('mousemove', e => note('move', e), { once: true });
+  window.addEventListener('scroll', () => { document.title = 'scrolled ' + Math.round(window.scrollY); });
+  document.body.style.minHeight = '3000px';
+</script>

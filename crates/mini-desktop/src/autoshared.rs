@@ -1,0 +1,338 @@
+//! What every platform's automation code shares on the main thread: the table of prompts waiting for an answer
+//! (dialogs, permissions, logins, file choosers), remembered permission decisions, the cookie policy per store,
+//! and the way page hooks reach the console and network logs. It holds no engine objects of its own: each
+//! prompt carries a [`Responder`] closure made by the platform code, which finishes the prompt on the engine.
+
+use crate::automation::{err, normalize_origin, Answer, AnswerArgs, CookiePolicy, PromptKind};
+use crate::autostate::{parse_hook_message, HookEvent, NetEntry, PermStore, Prompts, Unanswerable};
+use crate::events::{Emitter, EventSink};
+use crate::ops::Store;
+use crate::registry::Registry;
+use mini_contract::{MiniError, MiniResult};
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Instant;
+
+/// Reply channel of a native command.
+pub type Reply = tokio::sync::oneshot::Sender<MiniResult<Value>>;
+
+/// Finishes one prompt on the engine with the answer, then replies to the `answer*` call (`{}`, or `{picked}`).
+pub type Responder = Box<dyn FnOnce(AnswerArgs, Reply)>;
+
+pub struct Shared {
+    prompts: RefCell<Prompts<Responder>>,
+    perms: RefCell<PermStore>,
+    policies: RefCell<HashMap<Store, CookiePolicy>>,
+    registry: Registry,
+    sink: Arc<dyn EventSink>,
+}
+
+/// A reply nobody waits for (a prompt that timed out or whose page went away).
+fn nobody() -> Reply {
+    tokio::sync::oneshot::channel().0
+}
+
+impl Shared {
+    pub fn new(profile: &Path, registry: Registry, sink: Arc<dyn EventSink>) -> Rc<Shared> {
+        Rc::new(Shared { prompts: RefCell::new(Prompts::new()), perms: RefCell::new(PermStore::load(profile)), policies: RefCell::new(HashMap::new()), registry, sink })
+    }
+
+    /// An emitter for the app that owns `page`, if the page is still open.
+    pub fn emitter(&self, page: &str) -> Option<Emitter> {
+        let e = self.registry.get(page)?;
+        Some(Emitter { sink: self.sink.clone(), app_id: e.app_id, id: page.to_string() })
+    }
+
+    pub fn store_of(&self, page: &str) -> Option<Store> {
+        self.registry.get(page).map(|e| e.store)
+    }
+
+    pub fn url_of(&self, page: &str) -> Option<String> {
+        self.registry.get(page).map(|e| e.url)
+    }
+
+    /// Hold a prompt and tell the owning app (`dialog`, `permission`, `authRequest`, `fileChooser`). A page that
+    /// is already gone gets the safe answer at once. `fields` is the event's object without `requestId`.
+    pub fn raise(&self, page: &str, kind: PromptKind, mut fields: Value, responder: Responder) {
+        let Some(em) = self.emitter(page) else {
+            responder(kind.default_answer(), nobody());
+            return;
+        };
+        let id = self.prompts.borrow_mut().add(page, kind, Instant::now(), responder);
+        fields["requestId"] = json!(id);
+        em.emit(kind.name(), fields);
+    }
+
+    /// `answerDialog`, `answerPermission`, `answerAuth`, `answerFileChooser`.
+    pub fn answer(&self, a: Answer, reply: Reply) {
+        let kind = a.answer.kind();
+        let taken = self.prompts.borrow_mut().take(&a.request_id, &a.id, kind);
+        match taken {
+            Ok(responder) => responder(a.answer, reply),
+            Err(Unanswerable::NotFound) => {
+                let _ = reply.send(Err(err::not_found("That request is not waiting for an answer. It may have been answered already, timed out, or belong to another page.")));
+            }
+            Err(Unanswerable::WrongKind(k)) => {
+                let _ = reply.send(Err(err::bad_args(format!("That request is a {} request, not a {} one.", k.name(), kind.name()))));
+            }
+        }
+    }
+
+    /// Give prompts whose time has run out their safe answer (dismiss, deny, cancel).
+    pub fn expire(&self, now: Instant) {
+        let due = self.prompts.borrow_mut().expired(now);
+        for (_, kind, responder) in due {
+            responder(kind.default_answer(), nobody());
+        }
+    }
+
+    /// A page is closing: whatever it was waiting for is answered with the safe answer.
+    pub fn drop_page(&self, page: &str) {
+        let gone = self.prompts.borrow_mut().drop_page(page);
+        for (_, kind, responder) in gone {
+            responder(kind.default_answer(), nobody());
+        }
+    }
+
+    /// Quit: every prompt gets its safe answer.
+    pub fn drain(&self) {
+        let all = self.prompts.borrow_mut().drain_all();
+        for (_, kind, responder) in all {
+            responder(kind.default_answer(), nobody());
+        }
+    }
+
+    pub fn next_deadline(&self) -> Option<Instant> {
+        self.prompts.borrow().next_deadline()
+    }
+
+    pub fn has_prompts(&self) -> bool {
+        !self.prompts.borrow().is_empty()
+    }
+
+    // ------------------------------------------------------------------------------------ permissions
+
+    /// A remembered decision for this page's store, origin and permission.
+    pub fn remembered(&self, page: &str, origin: &str, permission: &str) -> Option<bool> {
+        let store = self.store_of(page)?;
+        self.perms.borrow().get(store, &normalize_origin(origin)?, permission)
+    }
+
+    pub fn remember(&self, page: &str, origin: &str, permissions: &[&str], allow: bool) {
+        let (Some(store), Some(origin)) = (self.store_of(page), normalize_origin(origin)) else { return };
+        let mut perms = self.perms.borrow_mut();
+        for p in permissions {
+            perms.set(store, &origin, p, allow);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------ cookie policy
+
+    /// The third-party cookie policy of a store: what `setStorePolicy` or the first `create` said, else block.
+    pub fn policy(&self, store: Store) -> CookiePolicy {
+        self.policies.borrow().get(&store).copied().unwrap_or(CookiePolicy::Block)
+    }
+
+    pub fn set_policy(&self, store: Store, policy: CookiePolicy) {
+        self.policies.borrow_mut().insert(store, policy);
+    }
+
+    // ------------------------------------------------------------------------------------ logs
+
+    /// A message from the page hooks (console and, where the engine has no feed of its own, network).
+    pub fn hook(&self, page: &str, body: &str, nonce: &str) {
+        let events = parse_hook_message(body, nonce);
+        if events.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        let mut errors = Vec::new();
+        self.registry.with_logs(page, |logs| {
+            for ev in events {
+                match ev {
+                    HookEvent::Console(e) => {
+                        let (seq, emit) = logs.push_console(e, now);
+                        if emit {
+                            errors.push(seq);
+                        }
+                    }
+                    HookEvent::Net(n) => {
+                        logs.push_network(n);
+                    }
+                }
+            }
+        });
+        self.announce_errors(page, &errors);
+    }
+
+    /// A console entry from the engine's own feed.
+    pub fn console(&self, page: &str, entry: crate::autostate::ConsoleEntry) {
+        let mut errors = Vec::new();
+        self.registry.with_logs(page, |logs| {
+            let (seq, emit) = logs.push_console(entry, Instant::now());
+            if emit {
+                errors.push(seq);
+            }
+        });
+        self.announce_errors(page, &errors);
+    }
+
+    pub fn net(&self, page: &str, entry: NetEntry) {
+        self.registry.with_logs(page, |logs| {
+            logs.push_network(entry);
+        });
+    }
+
+    fn announce_errors(&self, page: &str, seqs: &[u64]) {
+        if seqs.is_empty() {
+            return;
+        }
+        if let Some(em) = self.emitter(page) {
+            for seq in seqs {
+                em.emit("console", json!({ "seq": seq, "level": "error" }));
+            }
+        }
+    }
+}
+
+/// `MiniError` for a failed engine call while answering.
+pub fn engine_error(what: &str, e: impl std::fmt::Display) -> MiniError {
+    MiniError::internal(format!("{what}: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::events::tests::Collect;
+    use crate::registry::tests::entry;
+    use std::cell::Cell;
+
+    fn shared() -> (Rc<Shared>, Arc<Collect>, Registry) {
+        let reg = Registry::new();
+        reg.insert("wv_1", entry("a", "v")).unwrap();
+        let sink = Arc::new(Collect::default());
+        // decisions are written to the profile, so each test gets its own (small, left to the temp cleaner)
+        let dir = tempfile::tempdir().unwrap().keep();
+        (Shared::new(&dir, reg.clone(), sink.clone()), sink, reg)
+    }
+
+    fn answer_of(id: &str, rq: &str, a: AnswerArgs) -> Answer {
+        Answer { id: id.into(), request_id: rq.into(), answer: a }
+    }
+
+    #[test]
+    fn a_raised_prompt_is_announced_and_answered_once() {
+        let (s, sink, _) = shared();
+        let seen: Rc<Cell<Option<bool>>> = Rc::default();
+        let seen2 = seen.clone();
+        s.raise(
+            "wv_1",
+            PromptKind::Dialog,
+            json!({"kind": "confirm", "message": "Sure?"}),
+            Box::new(move |a, reply| {
+                if let AnswerArgs::Dialog { accept, .. } = a {
+                    seen2.set(Some(accept));
+                }
+                let _ = reply.send(Ok(json!({})));
+            }),
+        );
+        let ev = serde_json::to_value(&sink.0.lock().unwrap()[0]).unwrap();
+        assert_eq!(ev["event"], "dialog");
+        assert_eq!(ev["requestId"], "rq_1");
+        assert_eq!(ev["message"], "Sure?");
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        s.answer(answer_of("wv_1", "rq_1", AnswerArgs::Dialog { accept: true, text: None }), tx);
+        assert_eq!(seen.get(), Some(true));
+        assert_eq!(rx.try_recv().unwrap().unwrap(), json!({}));
+        // a second answer finds nothing
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        s.answer(answer_of("wv_1", "rq_1", AnswerArgs::Dialog { accept: true, text: None }), tx);
+        assert_eq!(err::contract_code(&rx.try_recv().unwrap().unwrap_err()), "not_found");
+    }
+
+    #[test]
+    fn answers_must_match_the_page_and_the_kind() {
+        let (s, _, _) = shared();
+        s.raise("wv_1", PromptKind::Permission, json!({"permission": "camera", "origin": "https://a.test"}), Box::new(|_, r| {
+            let _ = r.send(Ok(json!({})));
+        }));
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        s.answer(answer_of("wv_1", "rq_1", AnswerArgs::Dialog { accept: true, text: None }), tx);
+        assert_eq!(err::contract_code(&rx.try_recv().unwrap().unwrap_err()), "bad_args");
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        s.answer(answer_of("wv_2", "rq_1", AnswerArgs::Permission { allow: true, remember: false }), tx);
+        assert_eq!(err::contract_code(&rx.try_recv().unwrap().unwrap_err()), "not_found");
+        assert!(s.has_prompts(), "wrong answers leave the prompt waiting");
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        s.answer(answer_of("wv_1", "rq_1", AnswerArgs::Permission { allow: false, remember: false }), tx);
+        assert!(rx.try_recv().unwrap().is_ok());
+        assert!(!s.has_prompts());
+    }
+
+    #[test]
+    fn unanswered_prompts_get_the_safe_answer_when_time_runs_out_or_the_page_closes() {
+        let (s, _, _) = shared();
+        let got: Rc<RefCell<Vec<AnswerArgs>>> = Rc::default();
+        for kind in [PromptKind::Dialog, PromptKind::Permission, PromptKind::Auth, PromptKind::FileChooser] {
+            let got = got.clone();
+            s.raise("wv_1", kind, json!({}), Box::new(move |a, _| got.borrow_mut().push(a)));
+        }
+        let later = Instant::now() + std::time::Duration::from_secs(61);
+        s.expire(later);
+        assert_eq!(got.borrow().len(), 2, "dialogs and permissions time out after 60 s, logins and files after 120 s");
+        assert!(s.next_deadline().is_some());
+        s.drop_page("wv_1");
+        assert_eq!(
+            *got.borrow(),
+            vec![
+                AnswerArgs::Dialog { accept: false, text: None },
+                AnswerArgs::Permission { allow: false, remember: false },
+                AnswerArgs::Auth { creds: None },
+                AnswerArgs::FileChooser { pick: false },
+            ]
+        );
+        assert!(!s.has_prompts());
+        // a closed page gets the safe answer at once and no event
+        let n = Rc::new(Cell::new(0));
+        let n2 = n.clone();
+        s.raise("wv_9", PromptKind::Auth, json!({}), Box::new(move |a, _| {
+            assert_eq!(a, AnswerArgs::Auth { creds: None });
+            n2.set(n2.get() + 1);
+        }));
+        assert_eq!(n.get(), 1);
+    }
+
+    #[test]
+    fn hook_messages_fill_the_logs_and_error_events_are_rate_limited() {
+        let (s, sink, reg) = shared();
+        let msg = |t: &str| format!(r#"{{"n":"N","b":[{{"k":"c","l":"error","t":"{t}","ts":1}}]}}"#);
+        s.hook("wv_1", &msg("one"), "N");
+        s.hook("wv_1", &msg("two"), "N");
+        s.hook("wv_1", &msg("forged"), "wrong nonce");
+        let events: Vec<_> = sink.0.lock().unwrap().iter().map(|e| serde_json::to_value(e).unwrap()).collect();
+        assert_eq!(events.len(), 1, "one error event a second");
+        assert_eq!(events[0]["event"], "console");
+        assert_eq!(events[0]["seq"], 1);
+        assert_eq!(events[0]["level"], "error");
+        let c = reg.with_logs("wv_1", |l| l.console_result(None, &[], 10)).unwrap();
+        assert_eq!(c["entries"].as_array().unwrap().len(), 2, "both entries are kept");
+    }
+
+    #[test]
+    fn remembered_permissions_are_per_store_and_origin() {
+        let (s, _, _) = shared();
+        assert_eq!(s.remembered("wv_1", "https://a.test/x", "camera"), None);
+        s.remember("wv_1", "https://a.test/x", &["camera", "microphone"], true);
+        assert_eq!(s.remembered("wv_1", "https://A.test:443/", "camera"), Some(true));
+        assert_eq!(s.remembered("wv_1", "https://b.test/", "camera"), None);
+        assert_eq!(s.remembered("wv_1", "https://a.test/", "geolocation"), None);
+        assert_eq!(s.policy(Store::Personal), CookiePolicy::Block);
+        s.set_policy(Store::Personal, CookiePolicy::Allow);
+        assert_eq!(s.policy(Store::Personal), CookiePolicy::Allow);
+        assert_eq!(s.policy(Store::Agent), CookiePolicy::Block);
+    }
+}

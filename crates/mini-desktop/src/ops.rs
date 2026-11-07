@@ -1,6 +1,7 @@
 //! Pure parts of `host.webview`: argument parsing and validation, bounds conversion, URL policy.
 //! Nothing here touches a window, so it is unit tested without a display.
 
+use crate::automation::{AutoOp, CaptureArea, CookiePolicy, ImageFormat};
 use mini_contract::{MiniError, MiniResult};
 use serde_json::Value;
 use std::fmt;
@@ -26,6 +27,19 @@ pub const OPS: &[&str] = &[
     "capture",
     "cookies.export",
     "cookies.import",
+    // CONTRACT § 3.1.1 (the list is `automation::AUTO_OPS`)
+    "snapshot",
+    "input",
+    "frames",
+    "console",
+    "network",
+    "answerDialog",
+    "answerPermission",
+    "answerAuth",
+    "answerFileChooser",
+    "inspect",
+    "overlay",
+    "setStorePolicy",
 ];
 
 pub const MAX_URL_LEN: usize = 8192;
@@ -110,7 +124,7 @@ impl Bounds {
 /// A validated `host.webview` call.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
-    Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool },
+    Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy> },
     Navigate { id: String, url: String },
     SetBounds { id: String, bounds: Bounds },
     Show { id: String },
@@ -127,8 +141,10 @@ pub enum Op {
     FillCredentials { id: String, username: Secret, password: Secret, app_id: String, site: String },
     Zoom { id: String, factor: f64 },
     List,
-    /// A PNG of the page as it is on screen (CR B3a).
-    Capture { id: String },
+    /// An image of the page (CR B3a; `area`, `format` and `quality` per CONTRACT § 3.1.1).
+    Capture { id: String, area: CaptureArea, format: ImageFormat, quality: u8 },
+    /// Snapshot, input, frames, console, network, answers, inspect, overlay, store policy (CONTRACT § 3.1.1).
+    Auto(AutoOp),
     /// Host-internal (`Actor::System` only): every cookie of a store (CONTRACT § 3.6).
     CookiesExport { store: Store },
     /// Host-internal (`Actor::System` only): add cookies to a store.
@@ -164,7 +180,8 @@ impl Op {
                 let view_instance = req_str(args, "viewInstance")?.to_string();
                 validate_label("viewInstance", &view_instance)?;
                 let visible = opt_bool(args, "visible")?.unwrap_or(true);
-                Ok(Op::Create { url, bounds, store, view_instance, visible })
+                let third_party = crate::automation::parse_create_policy(args)?;
+                Ok(Op::Create { url, bounds, store, view_instance, visible, third_party })
             }
             "navigate" => Ok(Op::Navigate { id: id_of(args)?, url: validate_nav_url(req_str(args, "url")?)? }),
             "setBounds" => Ok(Op::SetBounds {
@@ -224,10 +241,16 @@ impl Op {
                 Ok(Op::Zoom { id: id_of(args)?, factor: f.clamp(MIN_ZOOM, MAX_ZOOM) })
             }
             "list" => Ok(Op::List),
-            "capture" => Ok(Op::Capture { id: id_of(args)? }),
+            "capture" => {
+                let (area, format, quality) = crate::automation::parse_capture(args)?;
+                Ok(Op::Capture { id: id_of(args)?, area, format, quality })
+            }
             "cookies.export" => Ok(Op::CookiesExport { store: crate::cookies::parse_store(args)? }),
             "cookies.import" => Ok(Op::CookiesImport { store: crate::cookies::parse_store(args)?, cookies: crate::cookies::parse_cookies(args)? }),
-            other => Err(MiniError::not_found(format!("host.webview has no operation {other}."))),
+            other => match AutoOp::parse(other, args) {
+                Some(parsed) => parsed.map(Op::Auto),
+                None => Err(MiniError::not_found(format!("host.webview has no operation {other}."))),
+            },
         }
     }
 
@@ -247,7 +270,8 @@ impl Op {
             | Op::Find { id, .. }
             | Op::FillCredentials { id, .. }
             | Op::Zoom { id, .. }
-            | Op::Capture { id } => Some(id),
+            | Op::Capture { id, .. } => Some(id),
+            Op::Auto(a) => a.target_id(),
             Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::CookiesImport { .. } => None,
         }
     }
@@ -433,7 +457,8 @@ mod tests {
                 bounds: Bounds { x: 10.0, y: 20.5, w: 300.0, h: 200.0 },
                 store: Store::Personal,
                 view_instance: "vi_1".into(),
-                visible: true
+                visible: true,
+                third_party: None
             }
         );
     }
@@ -609,9 +634,36 @@ mod tests {
         assert_eq!(code(Op::parse("close", &json!({"id": 5}))), ErrorCode::InvalidInput);
         assert!(matches!(Op::parse("closeAll", &json!({"viewInstance": "v1"})).unwrap(), Op::CloseAll { view_instance: Some(_) }));
         assert!(matches!(Op::parse("closeAll", &json!({})).unwrap(), Op::CloseAll { view_instance: None }));
-        assert_eq!(Op::parse("capture", &json!({"id": "wv_2"})).unwrap(), Op::Capture { id: "wv_2".into() });
+        assert_eq!(
+            Op::parse("capture", &json!({"id": "wv_2"})).unwrap(),
+            Op::Capture { id: "wv_2".into(), area: CaptureArea::Viewport, format: ImageFormat::Png, quality: 80 }
+        );
         assert_eq!(Op::parse("capture", &json!({"id": "wv_2"})).unwrap().target_id(), Some("wv_2"));
         assert_eq!(code(Op::parse("capture", &json!({}))), ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn create_takes_a_third_party_cookie_policy() {
+        let base = json!({"bounds": {"x": 0, "y": 0, "w": 10, "h": 10}, "viewInstance": "v1"});
+        let with = |extra: Value| {
+            let mut v = base.clone();
+            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            Op::parse("create", &v)
+        };
+        assert!(matches!(with(json!({})).unwrap(), Op::Create { third_party: None, .. }));
+        assert!(matches!(with(json!({"thirdPartyCookies": "block"})).unwrap(), Op::Create { third_party: Some(CookiePolicy::Block), .. }));
+        assert!(matches!(with(json!({"thirdPartyCookies": "allow"})).unwrap(), Op::Create { third_party: Some(CookiePolicy::Allow), .. }));
+        assert_eq!(code(with(json!({"thirdPartyCookies": "sometimes"}))), ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn capture_takes_an_area_and_a_format() {
+        let rect = Op::parse("capture", &json!({"id": "wv_2", "area": {"x": 1, "y": 2, "w": 30, "h": 40}, "format": "jpeg", "quality": 55})).unwrap();
+        assert_eq!(rect, Op::Capture { id: "wv_2".into(), area: CaptureArea::Rect(Bounds { x: 1.0, y: 2.0, w: 30.0, h: 40.0 }), format: ImageFormat::Jpeg, quality: 55 });
+        assert!(matches!(Op::parse("capture", &json!({"id": "wv_2", "area": "fullPage"})).unwrap(), Op::Capture { area: CaptureArea::FullPage, .. }));
+        assert!(matches!(Op::parse("capture", &json!({"id": "wv_2", "area": {"ref": "abcde-3"}})).unwrap(), Op::Capture { area: CaptureArea::Ref(_), .. }));
+        assert_eq!(code(Op::parse("capture", &json!({"id": "wv_2", "area": "everything"}))), ErrorCode::InvalidInput);
+        assert_eq!(code(Op::parse("capture", &json!({"id": "wv_2", "format": "gif"}))), ErrorCode::InvalidInput);
     }
 
     #[test]

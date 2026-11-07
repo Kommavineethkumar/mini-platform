@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Media</title>
+<button id="cam" onclick="ask({video:true,audio:true})">Camera and microphone</button>
+<button id="mic" onclick="ask({audio:true})">Microphone</button>
+<p id="out">idle</p>
+<script>
+  function ask(c) {
+    document.getElementById('out').textContent = 'asking';
+    if (!navigator.mediaDevices) { document.getElementById('out').textContent = 'no mediaDevices'; return; }
+    navigator.mediaDevices.getUserMedia(c).then(s => { s.getTracks().forEach(t => t.stop()); document.getElementById('out').textContent = 'granted'; },
+      e => { document.getElementById('out').textContent = 'error:' + e.name; });
+  }
+</script>

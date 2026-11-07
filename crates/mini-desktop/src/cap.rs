@@ -1,6 +1,7 @@
 //! The `host.webview` capability: validates a call, checks who owns the page, and hands a native
 //! command to the main thread (behind the [`MainThread`] trait, so the routing is testable without a window).
 
+use crate::automation::{Answer, CaptureArea, CookiePolicy, ImageFormat, RawEvent};
 use crate::ops::{Bounds, Op, Secret, Store};
 use crate::registry::{Entry, Registry};
 use mini_contract::{
@@ -13,7 +14,7 @@ use std::time::Duration;
 /// A validated, ownership-checked request for the main thread.
 #[derive(Debug)]
 pub enum NativeCmd {
-    Create { id: String, app_id: String, view_instance: String, window: String, url: String, bounds: Bounds, store: Store, visible: bool },
+    Create { id: String, app_id: String, view_instance: String, window: String, url: String, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy> },
     Navigate { id: String, url: String },
     SetBounds { id: String, bounds: Bounds },
     SetVisible { id: String, visible: bool },
@@ -26,8 +27,23 @@ pub enum NativeCmd {
     Find { id: String, text: String, backwards: bool },
     Fill { id: String, username: Secret, password: Secret },
     Zoom { id: String, factor: f64 },
-    /// `{png}`: base64 PNG of the page (no `data:` prefix).
-    Capture { id: String },
+    /// `{mime, data, width, height, scale}`: base64 image of the page (no `data:` prefix). `area` is already
+    /// resolved (never a ref): the viewport, the whole page, or a rectangle in viewport CSS pixels.
+    Capture { id: String, area: CaptureArea, format: ImageFormat, quality: u8 },
+    /// Run `__miniAutomation.<func>(...args)` (assets/automation/page-agent.js) in the page's isolated world.
+    /// Replies with the JSON text the agent returned (see [`crate::automation::unwrap_agent`]).
+    Agent { id: String, func: String, args: Vec<Value> },
+    /// `{frames:[…]}` (the agent's list, or the engine's own where it knows more).
+    Frames { id: String },
+    /// Send these as native input to the page. Replies `{trusted: true}`, or `unsupported` when this engine
+    /// cannot deliver native input to the page now (the caller then falls back to the page script).
+    NativeInput { id: String, events: Vec<RawEvent> },
+    /// Answer a pending dialog, permission, auth or file chooser prompt. Replies `{}` (`{picked}` for a file chooser).
+    Answer(Answer),
+    /// Open the engine's web inspector for the page.
+    Inspect { id: String },
+    /// Third-party cookie policy of a store, for pages opened later and (where the engine allows) open ones.
+    SetStorePolicy { store: Store, policy: CookiePolicy },
     /// `{cookies}`: every cookie of the store's engine storage.
     CookiesExport { store: Store },
     /// `{imported, skipped}`. The cookies are already validated; the engine may still refuse some.
@@ -44,18 +60,20 @@ pub trait MainThread: Send + Sync + 'static {
 pub struct Timeouts {
     pub native: Duration,
     pub script: Duration,
+    /// After a click or key press, how long to watch for the page starting a navigation (`navigated`).
+    pub settle: Duration,
 }
 
 impl Default for Timeouts {
     fn default() -> Self {
-        Timeouts { native: Duration::from_secs(10), script: Duration::from_secs(20) }
+        Timeouts { native: Duration::from_secs(10), script: Duration::from_secs(20), settle: Duration::from_millis(120) }
     }
 }
 
 pub struct Core {
     pub registry: Registry,
-    main: Arc<dyn MainThread>,
-    timeouts: Timeouts,
+    pub(crate) main: Arc<dyn MainThread>,
+    pub(crate) timeouts: Timeouts,
 }
 
 impl Core {
@@ -63,7 +81,7 @@ impl Core {
         Arc::new(Core { registry, main, timeouts })
     }
 
-    async fn send(&self, cmd: NativeCmd, limit: Duration) -> MiniResult<Value> {
+    pub(crate) async fn send(&self, cmd: NativeCmd, limit: Duration) -> MiniResult<Value> {
         match tokio::time::timeout(limit, self.main.run(cmd)).await {
             Ok(r) => r,
             Err(_) => Err(MiniError::new(ErrorCode::Timeout, "The page took too long to answer.")),
@@ -98,7 +116,7 @@ impl Core {
         let native = self.timeouts.native;
         let script = self.timeouts.script;
         match op {
-            Op::Create { url, bounds, store, view_instance, visible } => {
+            Op::Create { url, bounds, store, view_instance, visible, third_party } => {
                 // The page goes into the window of the frame that asks (a pop-out's frame, else the main window).
                 let window = self.registry.route(&app, &view_instance)?;
                 let id = new_id("wv");
@@ -116,7 +134,7 @@ impl Core {
                         visible,
                     },
                 )?;
-                let cmd = NativeCmd::Create { id: id.clone(), app_id: app, view_instance, window, url, bounds, store, visible };
+                let cmd = NativeCmd::Create { id: id.clone(), app_id: app, view_instance, window, url, bounds, store, visible, third_party };
                 match self.send(cmd, native).await {
                     Ok(_) => Ok(json!({ "id": id })),
                     Err(e) => {
@@ -190,7 +208,8 @@ impl Core {
                 Ok(json!({}))
             }
             Op::List => Ok(json!({ "webviews": self.registry.list_json(&app) })),
-            Op::Capture { id } => self.send(NativeCmd::Capture { id }, script).await,
+            Op::Capture { id, area, format, quality } => self.capture(&id, area, format, quality).await,
+            Op::Auto(a) => self.auto(a).await,
             Op::CookiesExport { store } => self.send(NativeCmd::CookiesExport { store }, script).await,
             Op::CookiesImport { store, cookies } => {
                 // Expired and malformed cookies are counted, not sent.
@@ -245,6 +264,10 @@ impl Capability for WebviewCap {
         match op {
             // Cookies are credentials: both directions are treated like filling a login.
             "navigate" | "eval" | "fillCredentials" | "cookies.export" | "cookies.import" => SideEffect::External,
+            // Acting on a page, and answering what a page asks for (a camera, a login), is acting on the outside world.
+            "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
+            "setStorePolicy" => SideEffect::Local,
+            // Reading what is on screen, and the console and network of the page, change nothing.
             _ => SideEffect::None,
         }
     }
@@ -315,7 +338,13 @@ mod tests {
                     NativeCmd::Find { id, text, backwards } => format!("find {id} {text} {backwards}"),
                     NativeCmd::Fill { id, .. } => format!("fill {id}"),
                     NativeCmd::Zoom { id, factor } => format!("zoom {id} {factor}"),
-                    NativeCmd::Capture { id } => format!("capture {id}"),
+                    NativeCmd::Capture { id, .. } => format!("capture {id}"),
+                    NativeCmd::Agent { id, func, .. } => format!("agent {id} {func}"),
+                    NativeCmd::Frames { id } => format!("frames {id}"),
+                    NativeCmd::NativeInput { id, events } => format!("native {id} {}", events.len()),
+                    NativeCmd::Answer(a) => format!("answer {} {}", a.id, a.request_id),
+                    NativeCmd::Inspect { id } => format!("inspect {id}"),
+                    NativeCmd::SetStorePolicy { store, policy } => format!("policy {store:?} {}", policy.as_str()),
                     NativeCmd::CookiesExport { store } => format!("cookies.export {store:?}"),
                     NativeCmd::CookiesImport { store, cookies } => format!("cookies.import {store:?} {}", cookies.len()),
                 };
@@ -328,7 +357,7 @@ mod tests {
                     NativeCmd::Eval { .. } => Ok(json!({ "result": 42 })),
                     NativeCmd::Find { .. } => Ok(json!({ "found": true })),
                     NativeCmd::Fill { .. } => Ok(json!({ "filled": true })),
-                    NativeCmd::Capture { .. } => Ok(json!({ "png": "iVBORw0KGgo=" })),
+                    NativeCmd::Capture { .. } => Ok(json!({ "mime": "image/png", "data": "iVBORw0KGgo=", "width": 2, "height": 2, "scale": 1.0 })),
                     NativeCmd::CookiesExport { .. } => Ok(json!({ "cookies": [] })),
                     // like an engine that refuses one cookie
                     NativeCmd::CookiesImport { cookies, .. } => Ok(json!({ "imported": cookies.len() - 1, "skipped": 1 })),
@@ -387,7 +416,7 @@ mod tests {
     fn setup() -> (WebviewCap, Arc<Mock>, Registry) {
         let mock = Arc::new(Mock::default());
         let registry = Registry::new();
-        let core = Core::new(registry.clone(), Arc::new(mock.clone()), Timeouts { native: Duration::from_millis(200), script: Duration::from_millis(200) });
+        let core = Core::new(registry.clone(), Arc::new(mock.clone()), Timeouts { native: Duration::from_millis(200), script: Duration::from_millis(200), settle: Duration::ZERO });
         (WebviewCap::new(core), mock, registry)
     }
 
@@ -430,8 +459,15 @@ mod tests {
         for op in ["navigate", "eval", "fillCredentials", "cookies.export", "cookies.import"] {
             assert_eq!(cap.op_side_effect(op), SideEffect::External, "{op}");
         }
-        for op in ["create", "setBounds", "show", "hide", "back", "forward", "reload", "stop", "close", "closeAll", "find", "zoom", "list", "capture"] {
+        for op in ["create", "setBounds", "show", "hide", "back", "forward", "reload", "stop", "close", "closeAll", "find", "zoom", "list", "capture", "snapshot", "frames", "console", "network", "inspect", "overlay"] {
             assert_eq!(cap.op_side_effect(op), SideEffect::None, "{op}");
+        }
+        for op in ["input", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser"] {
+            assert_eq!(cap.op_side_effect(op), SideEffect::External, "{op}");
+        }
+        assert_eq!(cap.op_side_effect("setStorePolicy"), SideEffect::Local);
+        for op in crate::automation::AUTO_OPS {
+            assert!(cap.ops().contains(op), "{op} is advertised");
         }
         assert_eq!(cap.id(), "host.webview");
         assert!(cap.ops().contains(&"fillCredentials"));

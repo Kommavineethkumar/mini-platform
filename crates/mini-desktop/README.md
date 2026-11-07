@@ -225,6 +225,28 @@ Values are never logged, `Debug` redacts them and errors never contain them.
 On Linux and Windows a store's cookie manager is reached through a hidden "keeper" webview that exists only for this,
 so the ops work with no page open. Linux `libsoup` stores `expires` in whole seconds, so imports round up.
 
+### Automation (CONTRACT § 3.1.1)
+
+The system engine implements the automation ops (`snapshot`, `input`, `frames`, `console`, `network`, the capture
+areas, `answerDialog`, `answerPermission`, `answerAuth`, `answerFileChooser`, `inspect`, `setStorePolicy`, `overlay`)
+and the events `dialog`, `permission`, `authRequest`, `fileChooser` and `console` (errors). `features.automation` in
+`crates/mini-host/src/engines/mod.rs` reports only what a platform really does; anything else returns `unsupported`.
+
+- One engine-neutral script, `assets/automation/page-agent.js`, runs in an isolated world (named `WKContentWorld` on
+  macOS, a `UserScript` world on WebKitGTK, `Page.createIsolatedWorld` on Windows). Refs are `<docTag>-<n>` and die with
+  the document (`stale_ref`). `page-hooks.js` feeds console and network logs where the engine cannot (see `autostate.rs`).
+- Native input: Linux synthesizes GdkEvents for mapped pages (hidden pages use the script and report `trusted:false`);
+  Windows uses CDP `Input.dispatch*`; macOS has none yet, so it reports `trustedInput:false`.
+- Prompts wait in a shared table (`autoshared.rs`). Unanswered, they resolve safely: dialog dismissed and permission
+  denied after 60 s, auth and file chooser cancelled after 120 s. Remembered permissions live in
+  `<profile>/webdata/site-permissions.json` (memory only for `private`). Passwords from `answerAuth` are never logged.
+- Third-party cookies default to blocked, per store (`create.thirdPartyCookies`, `setStorePolicy`).
+- macOS: script ops, frames, overlay, console, timing-only network, viewport PNG capture and the cookie policy. Native
+  input, dialogs, permissions, auth, file chooser and `inspect` are not done. Windows has no file chooser.
+- Tests: `cargo test -p mini-desktop --lib`, `node --test assets/automation/test/page-agent.test.mjs`, and on Linux
+  `tools/automation-check.sh` (Xvfb; fixtures in `tools/fixtures/automation/`; `MINI_WEBVIEW_MOCK_MEDIA=1` gives mock
+  capture devices).
+
 ## Windows
 
 Built with `cfg(windows)` in `src/win.rs` and branches in `native.rs`, `scripts.rs`, `ipc.rs`. Needs the WebView2
