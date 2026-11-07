@@ -400,6 +400,10 @@ For callers other than the person (apps, agents, external agents), `context` on 
 
 Input: an agent or external agent may only pass keys the action's input schema declares (unless the schema sets `additionalProperties`); apps may not pass undeclared `url`, `href`, `path`, `cwd`, `domain`, `host`. The "where" a rule matches is taken only from a declared property among those keys (in that order of preference), never from an extra field.
 
+**Questions inside a task** (frozen 2026-11-07 for Wave 7, H32). A run can ask the person something without leaving the task: `actions.invoke/ask {task, prompt, choices?: [{id, label}], allowText?: boolean, waitFor?: {kind: "sign-in"|"mfa"|"captcha"|"other", appId?, tabId?}}` (agent-actor apps only, `task` must be the caller's own run) creates a request of kind `question` with `detail {prompt, choices, allowText, waitFor}` and returns `{request}`; the caller waits with `actions.invoke/wait`. The person answers in Requests (or in the tab named by `waitFor`, which the shell brings forward with Done / Cancel): decision `answer` with `answer {choiceId?, text?}` (text ≤ 2000 chars), or `deny` (cancel). A question never asks for a password or code: the shell shows "Never type passwords here" and `waitFor` is the path for sign-ins. Unanswered questions expire with the run or after 30 minutes. Answers are the person's words and are not wrapped as untrusted.
+
+**Run context in handlers.** Every action handler — worker handlers (§ 6) and UI handlers reached through `action.ui_invoke` — receives `ctx.actor {kind: "user"|"app"|"agent"|"external", appId?, runId?}` and `ctx.task` (the run id when an agent run invoked it), so an app can scope per-run state (for example the Browser's personal-tab approval) without asking callers to pass a run id.
+
 **Rules** (A7): `{ id, actorKind: user|agent|external|any, actionPattern ("terminal.*", or "cap:<capability>.<op>"), where (domain/path or "*"), decision: allow|ask|deny, scope?, source: "local"|"org:<id>", createdAt }`. Org rules are locked in the UI.
 
 ## 5. Bridge (app UI ⇄ shell ⇄ host)
