@@ -7,9 +7,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 bin=target/release/mini
-if [ ! -x "$bin" ]; then
-  echo "==> First run: building Mini (a few minutes)"
+stamp=target/release/.mini-built-from
+# Rebuild when there is no binary yet, or when the code changed since it was built (an update arrived).
+current=$(git rev-parse HEAD 2>/dev/null || echo unknown)$(git status --porcelain 2>/dev/null | grep -v '^??' | wc -l | tr -d ' ')
+if [ ! -x "$bin" ] || [ "$(cat "$stamp" 2>/dev/null)" != "$current" ]; then
+  if [ -x "$bin" ]; then echo "==> Mini was updated: rebuilding (a minute or two)"; else echo "==> First run: building Mini (a few minutes)"; fi
   scripts/build.sh
+  echo "$current" > "$stamp"
 fi
 
 data="$HOME/mini-demo-portal"
