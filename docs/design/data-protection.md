@@ -165,13 +165,13 @@ Behaviour: filter chips All, You, Agent; "Delete this run's visits" and "Delete 
 
 Order: DP1, DP2, DP3, DP4 in one release (the "Core lane" Y3); DP5 and DP6 next; DP7 with the first release that ships the 30-day default; DP8 to DP10 after.
 
-## 12. Questions for the owner
+## 12. Owner decisions (2026-11-08, `docs/DECISIONS.md` D9-D13)
 
-1. Seal browser history too (recommended), or only chats and terminal text as written in D7?
-2. History retention default: 90 days as in Y5?
-3. Agent memory: keep until deleted, or follow the 30-day transcript rule?
-4. Accept the macOS trade-off in § 10 (ad-hoc builds use an open keychain item, labelled Standard)? Getting a stable self-signed identity first would allow Strong.
-5. Show the recovery key at first run for everyone, or only when the person turns on "Protect with a recovery key" (less friction, more data-loss risk)?
+1. Browser history is sealed too.
+2. History is kept until the person clears it (Delete Browsing Data); a retention period can be set in Settings. Default: no expiry.
+3. Agent memory retention is not decided yet: see `docs/research/agent-memory.md` (dreaming/consolidation, relevance decay, context scoping). Until then memory follows the wave 6 rules.
+4. Releases are signed with the free self-signed identity, so macOS can use the Strong (ACL-bound) Keychain item from the first signed release; ad-hoc local builds stay Standard.
+5. The recovery key is shown at first run for everyone, with Copy and Download.
 
 ## Sources
 

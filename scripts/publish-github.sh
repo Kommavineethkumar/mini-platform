@@ -49,6 +49,29 @@ branch=$(git rev-parse --abbrev-ref HEAD)
 echo "==> Pushing $branch"
 git push -u origin "$branch"
 
+slug=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+
+# macOS releases are signed with one free self-signed identity (docs/DECISIONS.md D12), so permissions such as the
+# microphone and Mini's Keychain items survive updates. It is made once and kept as two repository secrets.
+if ! gh secret list --repo "$slug" 2>/dev/null | grep -q '^MACOS_SELFSIGNED_P12_BASE64'; then
+  out="$HOME/Documents/Mini signing identity"
+  if [ -e "$out/Mini-signing.p12" ]; then
+    echo "==> $out/Mini-signing.p12 exists but the repository has no signing secrets."
+    echo "    Upload it as described in docs/RELEASING.md (do not make a second identity)."
+  else
+    echo "==> Making Mini's macOS signing identity (once) and storing it as secrets of $slug"
+    made=$(tools/make-signing-identity.sh --out "$out" --upload "$slug")
+    printf '%s\n' "$made"
+    pw=$(printf '%s\n' "$made" | sed -n 's/^  password      \([A-Za-z0-9]*\) .*/\1/p'); unset made
+    if [ "$(uname -s)" = Darwin ] && [ -n "$pw" ]; then
+      security add-generic-password -U -a "Mini-signing.p12" -s "Mini release signing identity" -w "$pw" >/dev/null \
+        && echo "    The password is also saved in your login Keychain as \"Mini release signing identity\"."
+    fi
+    unset pw
+    echo "    Keep $out/Mini-signing.p12 safe (for example as an attachment in your password manager)."
+  fi
+fi
+
 echo "==> Waiting for the first CI run"
 for _ in $(seq 1 30); do
   run=$(gh run list --branch "$branch" --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)

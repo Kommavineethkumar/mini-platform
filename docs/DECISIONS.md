@@ -2,6 +2,16 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-11-08: data protection (answers to `docs/design/data-protection.md` § 12)
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D9 | Browsing history | Sealed (encrypted at rest) like chats and terminal text. | DP plan covers `browser.data` history. |
+| D10 | History retention | Kept until the person clears it with Delete Browsing Data; a retention period can be set in Settings. | Default retention for history: none (forever); setting + Delete Browsing Data. Transcripts 30 days and audit 90 days stay as D7. |
+| D11 | Agent memory | Not decided. Ideas to explore: a "dreaming" pass (consolidation), forgetting / relevance decay, and memory scoped by context (organisation, workspace, project, chat). Needs research and a discussion before more is built. | Research `docs/research/agent-memory.md`; the wave 6 memory (per-workspace `memory.md`, task records 30/90 days) stays as is until then. |
+| D12 | macOS signing | Use the free self-signed identity for every release (stable designated requirement, so permissions and Keychain access survive updates). | `tools/make-signing-identity.sh` run once by the owner (wired into `Publish to GitHub.command`), secrets in the repo, release.yml signs with it; licence material prepared (third-party notices, licence audit, `deny.toml`). |
+| D13 | Recovery key | Shown at first run for everyone, with Copy and Download. | Onboarding step in the data-protection work (DP plan). |
+
 ## 2026-11-08: app scope and privacy (answers to `docs/research/apps/README.md`)
 
 | # | Topic | Decision | Consequence |
