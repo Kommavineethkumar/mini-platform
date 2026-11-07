@@ -89,6 +89,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `portal.api` | — | request (proxied to a connected portal as the user) | first-party Portal app only, or by admin rule |
 | `shell.views` | — | open, move, close (own views or any if granted) | automatically for own views |
 | `activity.read` | — | list | install review |
+| `shell.sidebar` | — (entries per app × workspace, at most 500) | set, upsert, remove, list (§ 3.4) | automatically once declared |
 | `browser.data` | — | history.*, bookmarks.*, downloads.* | first-party Browser app |
 | `schedule` | — (the app's own `handler: "worker"` actions only; entries per app × workspace) | set, list, remove (§ 3.3) | automatically. Served by the host; until `CAPABILITIES` in `mini-contract` lists it (CR RC2) apps call it without declaring it, and only from their views (`POST /api/v1/cap/schedule/{op}` with the app token) |
 
@@ -141,6 +142,38 @@ An app schedules one of its **own worker actions**. While Mini runs, the host wa
 | `remove` | `{id}` | `{removed}` |
 
 `schedule`: `{id, appId, workspace, context, label?, spec: {kind: "every", minutes} \| {kind: "daily", at, days} \| {kind: "cron", expr}, describe, tzOffsetMinutes, action, input, enabled, createdAt, updatedAt, nextAt, lastAt, lastStatus, lastError, lastInvocation, runs}` (`nextAt` is null when disabled). Errors: `invalid_input` (another app's action, a UI action, a bad spec), `forbidden` (not an app token, or not the app itself), `not_found` (unknown op).
+
+### 3.4 `shell.sidebar` (items an app shows in Mini's sidebar)
+
+The sidebar is core: Mini draws it in the layout the person picked (Arc-style list, Day, Stacks …). Apps only publish **entries**; they never draw into the sidebar. The host keeps each app's entries per workspace (persisted, so tabs show before the app's view has loaded) and emits `sidebar.changed {appId, workspace}` to the shell.
+
+| op | args | result |
+| --- | --- | --- |
+| `set` | `{entries: Entry[]}`: replaces all of this app's entries in the current workspace | `{count}` |
+| `upsert` | `{entries: Entry[]}` (merged by `id`) | `{count}` |
+| `remove` | `{ids: string[]}` | `{count}` |
+| `list` | — | `{entries}` (own entries only) |
+
+```ts
+type Entry = {
+  id: string;                       // unique within the app
+  kind: "tab" | "task" | "session" | "chat" | "run" | "item";
+  title: string; subtitle?: string;
+  icon?: string;                    // data: URL (SVG/PNG, ≤ 8 KB) or a path inside the app's package
+  url?: string;                     // tabs: the page URL (shown as the domain)
+  group?: { id: string; title: string; color?: string };   // Arc folder / Stacks pile
+  parentId?: string;                // opener (lineage); agent tabs nest under their chat
+  pinned?: boolean;
+  openedAt?: number; lastActiveAt?: number;                // ms; Day places entries on its time spine
+  snoozedUntil?: number;            // hidden until then; Day's "Later" section
+  state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; badge?: number | string };
+  thumbnail?: string;               // data: URL ≤ 64 KB (Stacks piles)
+  order?: number;
+  actions?: { id: string; label: string; destructive?: boolean }[];   // context menu
+};
+```
+
+What the person does in the sidebar reaches the app as a `command` (§ 5) on its best frame; the shell opens the app's main view first if none is open: `sidebar.activate {id}`, `sidebar.close {id}`, `sidebar.snooze {id, until}`, `sidebar.move {id, groupId?, order?}`, `sidebar.action {id, action}`. Apps answer with `commandResult` like any command.
 
 ### 3.2 Agent actor for the agent app
 
@@ -201,6 +234,10 @@ Shell → app: `init` (reply to `hello`), `theme`, `context` (on switch), `visib
 Every message carries `"mini": 1` and an optional `"id"`; replies carry `"re": id`.
 
 **`view.params`.** `openView` (an app's message, `POST /api/v1/views/open`, the palette, a `view.open` event) for a view that is already open in the same slot re-focuses it. A running iframe read `init.view.params` once, so the shell also posts it `{mini:1, type:"command", name:"view.params", args}` whenever the open carried `params`, even when they are unchanged (a second hand-off is a new hand-off). `args.params` is the full params value; when the params are an object their own fields are also spread into `args` (`args.recipeId`, `args.params.recipeId`). A frame that has not answered `hello` yet gets nothing: its `init` carries the latest params. No `commandResult` is expected.
+
+### Pop-ups over native pages (desktop)
+
+Pages shown with `host.webview` are native views drawn **above** the shell's own HTML, so anything the shell pops up (menus, the palette, dialogs, sheets, the voice stage) would be hidden behind them. While any such overlay is open, the shell *occludes* native pages: it posts IPC `{type:"occlude", on:true, nonce}` to the desktop; the desktop snapshots every visible page, hands the snapshots to the shell (`window.__MINI_SHELL__.occlusion({pages:[{id, x, y, w, h, png}]})`, rects in CSS pixels of the shell), waits for the shell to paint them in place, then hides the native views. `{type:"occlude", on:false}` shows the native views again and the shell removes the snapshots. Shell code takes part only through `ui/shell/src/state/occlusion.ts` (`occlude(reason)` returns a release function); apps do nothing.
 
 ### Microphone (`device.microphone`)
 

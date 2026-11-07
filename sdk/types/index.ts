@@ -25,7 +25,7 @@ export interface SettingDef { key: string; type: "string" | "number" | "boolean"
 export type CapabilityId =
   | "storage.kv" | "host.fs" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model"
   | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data"
-  | "schedule" | "device.microphone";
+  | "schedule" | "device.microphone" | "shell.sidebar";
 
 export interface Manifest {
   schema: "mini.app/v1";

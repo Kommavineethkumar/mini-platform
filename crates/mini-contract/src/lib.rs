@@ -262,11 +262,12 @@ pub const CAPABILITIES: &[&str] = &[
     "browser.data",
     "schedule",
     "device.microphone",
+    "shell.sidebar",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
 /// its own views, but declaring it asks the person to let the app open other apps and hand them work.)
-pub const AUTO_GRANTED: &[&str] = &["storage.kv", "notify"];
+pub const AUTO_GRANTED: &[&str] = &["storage.kv", "notify", "shell.sidebar"];
 
 impl Manifest {
     /// Structural validation shared by host install and portal scan.
