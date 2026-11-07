@@ -2,13 +2,14 @@ import { useEffect } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import { Frame, Gate, PopWindow, hasOnboardingPage } from "./frame/Frame";
 import { installUiInvoke } from "./frame/uiInvoke";
-import { pushAllSettings } from "./frame/settingsPush";
+import { pushAllSettings, pushSettingsNow } from "./frame/settingsPush";
 import { boot, firstRun, hooks, init, popMode } from "./state/store";
 
 export function App() {
   useEffect(() => {
     installUiInvoke();
     hooks.afterApps = () => { void pushAllSettings(); };
+    hooks.pushSettings = pushSettingsNow;
     void init();
   }, []);
   const b = boot.value;

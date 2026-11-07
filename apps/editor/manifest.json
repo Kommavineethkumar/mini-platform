@@ -1,0 +1,48 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.editor",
+  "name": "Editor",
+  "version": "1.0.0",
+  "publisher": { "id": "mini", "name": "Mini" },
+  "description": "A small code editor for your workspace folder: file tree, tabs, quick open, find and go to line.",
+  "icon": "icon.svg",
+  "category": "developer",
+  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+  "views": [
+    { "id": "main", "title": "Editor", "slots": ["full-page", "pane"], "default": "full-page" }
+  ],
+  "actions": [
+    {
+      "id": "editor.open.v1",
+      "title": "Open a file in the editor",
+      "description": "Shows a workspace file in the Editor view (open the view first), optionally at a line.",
+      "input": { "type": "object", "properties": { "path": { "type": "string", "description": "Path relative to the workspace folder" }, "line": { "type": "integer", "minimum": 1 }, "column": { "type": "integer", "minimum": 1 } }, "required": ["path"] },
+      "output": { "type": "object", "properties": { "opened": { "type": "boolean" }, "path": { "type": "string" } }, "required": ["opened"] },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "editor.read.v1",
+      "title": "Read a workspace file",
+      "description": "Returns the text of a file inside the workspace folder (up to 1 MB by default).",
+      "input": { "type": "object", "properties": { "path": { "type": "string", "description": "Path relative to the workspace folder" }, "maxBytes": { "type": "integer", "minimum": 1, "maximum": 5000000 } }, "required": ["path"] },
+      "output": { "type": "object", "properties": { "path": { "type": "string" }, "content": { "type": "string" }, "size": { "type": "integer" } }, "required": ["path", "content"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "editor.write.v1",
+      "title": "Write a workspace file",
+      "description": "Creates or replaces a text file inside the workspace folder.",
+      "input": { "type": "object", "properties": { "path": { "type": "string", "description": "Path relative to the workspace folder" }, "content": { "type": "string" }, "createDirs": { "type": "boolean", "description": "Create missing parent folders" } }, "required": ["path", "content"] },
+      "output": { "type": "object", "properties": { "path": { "type": "string" }, "bytes": { "type": "integer" } }, "required": ["path", "bytes"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    }
+  ],
+  "capabilities": [
+    { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Open and save files in your workspace folder" }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}

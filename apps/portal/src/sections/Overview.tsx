@@ -1,4 +1,4 @@
-import { Bars, Button, Card, HeatGrid, PageHead, Pill, Section, SegBar, Stat, Who, ago } from "@mini/kit";
+import { Bars, Button, Card, PageHead, Pill, Section, SegBar, Stat, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Page, RiskPill, useResource } from "../kitx";
 import { isAdminRole } from "../perms";
@@ -11,6 +11,37 @@ function StatCard({ onClick, label, children }: { onClick?: () => void; label: s
     <button type="button" onClick={onClick} aria-label={label} style={{ all: "unset", cursor: onClick ? "pointer" : "default", display: "block", flex: "1 1 170px", minWidth: 170 }}>
       <Card style={{ padding: 16, height: "100%", boxSizing: "border-box" }}>{children}</Card>
     </button>
+  );
+}
+
+const RAMP = ["var(--fill2)", "rgba(219,102,15,.22)", "rgba(219,102,15,.42)", "rgba(219,102,15,.66)", "rgba(219,102,15,.92)"];
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** Calendar heat cells: one row per week, Monday first, today is the last cell. `days` is oldest first. */
+function CalendarHeat({ days, now = Date.now() }: { days: number[]; now?: number }) {
+  const max = Math.max(1, ...days);
+  const dayMs = 86_400_000;
+  const startMs = now - (days.length - 1) * dayMs;
+  const lead = (new Date(startMs).getDay() + 6) % 7; // Monday = 0
+  const cells: (number | null)[] = [...new Array<null>(lead).fill(null), ...days];
+  const rows: (number | null)[][] = [];
+  for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
+  const bucket = (v: number) => (v <= 0 ? 0 : Math.min(4, Math.ceil((v / max) * 4)));
+  const dateOf = (i: number) => new Date(startMs + (i - lead) * dayMs).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return (
+    <div role="img" aria-label="Audit events per day" style={{ display: "inline-flex", flexDirection: "column", gap: 5 }}>
+      <div style={{ display: "flex", gap: 5 }}>{WEEKDAYS.map((d) => <span key={d} class="muted" style={{ width: 34, fontSize: 10.5, textAlign: "center" }}>{d}</span>)}</div>
+      {rows.map((r, ri) => (
+        <div key={ri} style={{ display: "flex", gap: 5 }}>
+          {Array.from({ length: 7 }, (_, ci) => {
+            const v = r[ci];
+            return v === null || v === undefined
+              ? <span key={ci} style={{ width: 34, height: 26 }} />
+              : <span key={ci} title={`${dateOf(ri * 7 + ci)}: ${v} ${v === 1 ? "event" : "events"}`} style={{ width: 34, height: 26, borderRadius: 5, background: RAMP[bucket(v)], display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 10.5, color: bucket(v) >= 3 ? "#fff" : "var(--muted)" }}>{v || ""}</span>;
+          })}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -51,7 +82,7 @@ export function Overview() {
           <Section title={`Activity across ${s.org.name}`} sub="audit events per day, last 14 days">
             <Async res={ov} rows={2}>
               {(d) => d.activity.some((n) => n > 0)
-                ? <Card style={{ padding: 16, overflow: "auto" }}><HeatGrid days={d.activity} cell={22} gap={5} /></Card>
+                ? <Card style={{ padding: 16, overflow: "auto" }}><CalendarHeat days={d.activity} /></Card>
                 : <Card><EmptyState icon="chart" title="No activity yet" sub="Audit events from members, agents and admins are counted here, one cell per day." /></Card>}
             </Async>
           </Section>

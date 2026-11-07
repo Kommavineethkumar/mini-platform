@@ -4,7 +4,7 @@ import { Async, EmptyState, Note, Page, useResource } from "../kitx";
 import { useSession } from "../session";
 import { fmtDate } from "../util";
 
-const LABELS: Record<string, string> = { users: "Users", orgs: "Organisations", organisations: "Organisations", packages: "Packages", listings: "Listings", devices: "Devices", invites: "Invites", audit: "Audit events", blobBytes: "Package storage" };
+const LABELS: Record<string, string> = { users: "Users", orgs: "Organisations", organisations: "Organisations", packages: "Packages", listings: "Listings", devices: "Devices", invites: "Invites", audit: "Audit events", blobBytes: "Package storage", packageBytes: "Package storage", auditRows: "Audit events", versions: "Package versions" };
 const pretty = (k: string) => LABELS[k] ?? k.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
 function fmtValue(k: string, v: number): string {
   if (/bytes$/i.test(k)) return v > 1e9 ? `${(v / 1e9).toFixed(1)} GB` : v > 1e6 ? `${(v / 1e6).toFixed(1)} MB` : `${Math.round(v / 1024)} KB`;

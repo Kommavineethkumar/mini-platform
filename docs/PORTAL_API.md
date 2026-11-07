@@ -88,6 +88,15 @@ Templates, policies, audit, devices, agent requests
 Operator
 * `GET /admin/orgs`, `GET /admin/stats`, `GET /listings/pending?scope=public`
 
+## Extensions implemented beyond v1 spec
+
+* Policy area `publishing`: `{approverCanApproveOrg: bool, publishRequires: "member"|"developer"}`; policy area `devices`: `{requireApproval: bool}` (new devices start `pending`).
+* `POST /packages/{id}/versions/{v}/listings {scopeKind, scopeId?, availability?}` — list an existing version in another scope (publisher only).
+* `GET /agent-requests/{id}` — requester or deciders (hosts poll it). `GET /health` — open.
+* Env `MINI_PORTAL_CLOSED=1` disables self-service registration and org creation (invites only).
+* Extra columns: `org_members.offboard_at`, `org_members.transfer_to`, `invites.accepted_by`, `packages.updated_at`, `listings.org_id` (owning org for queues and counts).
+* `require` returns `not_found` (not `forbidden`) when the caller cannot see the org/workspace/project at all.
+
 ## Seeding (`--seed-demo`)
 
 Creates operator `admin@acme.test` (password printed once), org **Acme** with workspaces *Engineering* (projects *Mini 1.4*, *Parity*) and *Support*, members with each role, an org template (Team board required, others suggested), and publishes every first-party package from the embedded `packages/` set to the public catalog, all through the same code paths as the API (no fixtures written straight into tables).

@@ -463,7 +463,8 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   );
 }
 
-export function Popover({ children, x, y, width = 260, onClose, label = "Menu" }: { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string }) {
+/** `up`: `y` is the anchor's top edge and the menu opens above it (footer menus). */
+export function Popover({ children, x, y, width = 260, onClose, label = "Menu", up }: { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   useFocusScope(ref, { onEscape: onClose, menu: true });
@@ -473,9 +474,10 @@ export function Popover({ children, x, y, width = 260, onClose, label = "Menu" }
     if (!el) return;
     const r = el.getBoundingClientRect();
     const left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8));
-    const top = y + r.height > window.innerHeight - 8 ? Math.max(8, window.innerHeight - r.height - 8) : y;
+    const y0 = up ? y - r.height : y;
+    const top = y0 + r.height > window.innerHeight - 8 ? Math.max(8, window.innerHeight - r.height - 8) : Math.max(8, y0);
     setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
-  }, [x, y, width]);
+  }, [x, y, width, up]);
   return (
     <>
       {onClose && <div onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} style={{ position: "fixed", inset: 0, zIndex: 34 }} />}

@@ -1,4 +1,4 @@
-import { effect, signal } from "@preact/signals";
+import { effect, signal, untracked } from "@preact/signals";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner } from "@mini/kit";
 import { isReadable, type Article } from "../core/reader";
@@ -8,7 +8,7 @@ import { KV } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage } from "../core/url";
 import { HostError, mini } from "../host";
 import { cover, control, evalIn, fetchArticle, findIn, frameRef, iframeSrc, mode, onFrameLoad, pages, navigate, scheduleBounds, setContainer, setZoom, sleepTab, startPageEffects, visible } from "../pages";
-import { resume, takeOver } from "../agent";
+import { resume, startRpcServer, stopAgent, takeOver } from "../agent";
 import { activeTab, bm, bookmarks, dispatch, homeUrl, instanceId, mutateBookmarks, ready, refreshTabs, settings, tabs, uid } from "../state";
 import { activate, closeTab, copyText, newTab, openTab, useOverlay } from "../tabActions";
 import { BookmarksPage, HistoryPage, StartPage } from "./Pages";
@@ -28,12 +28,17 @@ export function Main() {
   const omni = useRef<OmniApi | null>(null);
   const [menu, setMenu] = useState<null | "more" | "site" | "reader">(null);
   const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
-  const [prefs, setPrefs] = useState<ReaderPrefs>(DEFAULT_READER);
+  const [prefs, setPrefsState] = useState<ReaderPrefs>(DEFAULT_READER);
+  const setPrefs = (p: ReaderPrefs) => { setPrefsState(p); void mini.kv.set(KV.readerPrefs, p).catch(() => {}); };
   const [narrow, setNarrow] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [sidebarAlive, setSidebarAlive] = useState(false);
   const findInput = useRef<HTMLInputElement>(null);
+  const iAmFocus = useRef(true);
   useOverlay(menu !== null);
+  useEffect(() => { if (find.open) { findInput.current?.focus(); findInput.current?.select(); } }, [find.open]);
+  // The sidebar view forwards agent actions here (the shell may hand them to either frame).
+  useEffect(() => (sidebarAlive ? startRpcServer(() => iAmFocus.current) : undefined), [sidebarAlive]);
 
   const tab = activeTab.value;
   const info = tab ? pages.value[tab.id] : undefined;
@@ -54,11 +59,11 @@ export function Main() {
     }));
     stops.push(effect(() => {
       // Keep at least one tab, and always a selected one.
-      if (!ready.value) return;
+      if (!ready.value || !visible.value) return; // a hidden instance (agent work) never invents tabs
       const s = tabs.value;
       if (s.tabs.length === 0) { void openTab(homeUrl()); return; }
       if (!s.activeId) {
-        const pick = [...s.tabs].filter((t) => !t.private || true).sort((a, b) => b.lastActive - a.lastActive)[0];
+        const pick = [...s.tabs].sort((a, b) => b.lastActive - a.lastActive)[0];
         if (pick) void dispatch({ type: "activate", id: pick.id, now: Date.now() });
       }
     }));
@@ -74,13 +79,19 @@ export function Main() {
     onResize();
     addEventListener("resize", onResize);
     // Opened beside with a URL
+    mini.kv.get<ReaderPrefs>(KV.readerPrefs).then((p) => { if (p && p.font && p.theme && p.size) setPrefsState({ ...DEFAULT_READER, ...p }); }).catch(() => {});
     const url = mini.init?.view.params?.url;
     if (typeof url === "string") void openTab(url);
 
     const me = instanceId();
-    let lastNav = 0, lastInteract = Date.now(), tick = 0;
+    let lastNav = 0, lastInteract = Date.now(), tick = 0, offered = false;
     const touch = () => { lastInteract = Date.now(); };
     for (const ev of ["pointerdown", "keydown", "focus"]) addEventListener(ev, touch, true);
+    // Tell the sidebar right away which tab this view shows.
+    stops.push(effect(() => {
+      const id = activeTab.value?.id ?? null;
+      untracked(() => { if (ready.value && visible.value) void mini.kv.set(KV.focus, { instance: me, tabId: id, at: Date.now() }).catch(() => {}); });
+    }));
     const poll = async () => {
       if (!visible.value) return;
       tick++;
@@ -92,9 +103,16 @@ export function Main() {
           if (nav.target === me && tabs.value.tabs.some((t) => t.id === nav.tabId)) await dispatch({ type: "activate", id: nav.tabId, now: Date.now() });
         }
         const alive = await mini.kv.get<number>(KV.sidebarAlive);
-        setSidebarAlive(!!alive && Date.now() - alive < 8000);
+        const live = !!alive && Date.now() - alive < 8000;
+        setSidebarAlive(live);
+        if (!live && !offered && tick > 1) {
+          // First run: show the tab list in the sidebar panel once (the person can close it for good).
+          offered = true;
+          if (!(await mini.kv.get(KV.sidebarOffered))) { await mini.kv.set(KV.sidebarOffered, Date.now()); mini.ui.openView({ view: "sidebar", slot: "sidebar-panel" }); }
+        }
         if (tick % 2 === 0) {
           const f = await mini.kv.get<{ instance: string; at: number }>(KV.focus);
+          iAmFocus.current = !f || f.instance === me || Date.now() - f.at > 6000;
           if (!f || f.instance === me || Date.now() - f.at > 6000 || Date.now() - lastInteract < 2500) await mini.kv.set(KV.focus, { instance: me, tabId: activeTab.value?.id ?? null, at: Date.now() });
         }
       } catch { /* host busy: next tick */ }
@@ -171,12 +189,23 @@ export function Main() {
   function openFind() {
     if (!web) return;
     setFind((f) => ({ ...f, open: true }));
-    setTimeout(() => { findInput.current?.focus(); findInput.current?.select(); }, 30);
+    if (find.open) { findInput.current?.focus(); findInput.current?.select(); }
+  }
+  const findSeq = useRef(0);
+  const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function typeFind(text: string) {
+    setFind((f) => ({ ...f, text }));
+    if (findTimer.current) clearTimeout(findTimer.current);
+    findTimer.current = setTimeout(() => void runFind(text, false, true), 140);
   }
   async function runFind(text: string, backwards = false, fresh = false) {
     if (!tab) return;
+    const seq = ++findSeq.current;
     try {
       const r = await findIn(tab.id, text, backwards);
+      if (seq !== findSeq.current) return; // a newer search superseded this one
+      // Selecting a match can pull keyboard focus into the page; keep typing in the find field.
+      if (document.activeElement !== findInput.current) findInput.current?.focus({ preventScroll: true });
       setFind((f) => {
         let idx = r.count === 0 ? 0 : fresh ? 1 : backwards ? (f.idx <= 1 ? r.count : f.idx - 1) : f.idx >= r.count ? 1 : f.idx + 1;
         if (r.count === 0) idx = 0;
@@ -193,7 +222,7 @@ export function Main() {
     void navigate(t.id, url);
   }
   const beside = (url: string) => mini.ui.openView({ view: "main", slot: "pane", params: { url } });
-  const ask = (q: string, article?: Article & { url: string }) => mini.ui.openView({ app: "dev.mini.agent", view: "main", slot: "pane", params: article ? { prompt: q, page: { url: article.url, title: article.title, text: article.text } } : { prompt: q } });
+  const ask = (q: string, article?: Article & { url: string }) => mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "pane", params: article ? { prompt: q, page: { url: article.url, title: article.title, text: article.text } } : { prompt: q } });
 
   const zoomed = tab?.zoom ?? 1;
   const agentDriving = !!tab?.agent && tab.control !== "person";
@@ -254,7 +283,7 @@ export function Main() {
         <div class="find-bar" role="search">
           <Icon name="search" size={14} />
           <input ref={findInput} class="inp" aria-label="Find in page" placeholder="Find in page" value={find.text}
-            onInput={(e) => { const v = (e.target as HTMLInputElement).value; setFind((f) => ({ ...f, text: v })); void runFind(v, false, true); }}
+            onInput={(e) => typeFind((e.target as HTMLInputElement).value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void runFind(find.text, e.shiftKey); } else if (e.key === "Escape") { e.stopPropagation(); closeFind(); } }} />
           <span class="num muted" aria-live="polite" style={{ fontSize: 12, minWidth: 64 }}>{find.msg ? "" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
           <IconButton icon="up" label="Previous match" onClick={() => void runFind(find.text, true)} disabled={!find.count} />
@@ -294,7 +323,7 @@ export function Main() {
           <b>The agent is using this tab</b>
           <span class="sub">Your typing and clicks are paused here. Other tabs are yours.</span>
           <Button size="sm" icon="hand" onClick={() => void takeOver(tab.id)}>Take over</Button>
-          <Button size="sm" icon="stop" onClick={() => { void dispatch({ type: "release", id: tab.id }); mini.ui.toast("Agent stopped. The tab is yours now."); }}>Stop</Button>
+          <Button size="sm" icon="stop" onClick={() => { void stopAgent(tab.id); mini.ui.toast("Agent stopped. The tab is yours now."); }}>Stop</Button>
         </div>
       )}
       {agentPaused && tab && (
@@ -303,7 +332,7 @@ export function Main() {
           <b>You took over this tab</b>
           <span class="sub">The agent is paused here until you hand it back.</span>
           <Button size="sm" icon="play" onClick={() => void resume(tab.id)}>Resume agent</Button>
-          <Button size="sm" icon="stop" onClick={() => { void dispatch({ type: "release", id: tab.id }); }}>Stop</Button>
+          <Button size="sm" icon="stop" onClick={() => { void stopAgent(tab.id); }}>Stop</Button>
         </div>
       )}
     </div>

@@ -90,6 +90,7 @@ export interface AccountNode { id: string; portalUrl: string; user: { id: string
 export interface ContextsTree { local: { id: string; name: string; folder?: string }[]; accounts: AccountNode[]; active: Context }
 
 export interface CatalogEntry {
+  slots?: Slot[]; sha256?: string; size?: number;
   packageId: string; version: string; name: string; publisher: string; description: string; icon?: string; category: string;
   scopeKind: ScopeKind; scopeId?: string; availability: "available" | "required"; installed: boolean; updateAvailable: boolean;
   source: string; capabilities?: CapabilityRequest[];
@@ -119,3 +120,17 @@ export type BridgeMessage =
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
   | { mini: 1; type: "command"; name: string; args?: unknown; id?: string }
   | { mini: 1; type: "commandResult"; re: string; output?: unknown; error?: MiniError };
+
+// model/complete wire format (HOST_API § model/complete)
+export type ModelBlock =
+  | { type: "text"; text: string }
+  | { type: "tool_use"; id: string; name: string; input: unknown }
+  | { type: "tool_result"; toolUseId: string; content: string | ModelBlock[]; isError?: boolean };
+export interface ModelMessage { role: "user" | "assistant"; content: string | ModelBlock[] }
+export interface ModelTool { name: string; description: string; inputSchema: unknown }
+export interface ModelRequest { provider?: string; model?: string; system?: string; messages: ModelMessage[]; tools?: ModelTool[]; maxTokens?: number; temperature?: number; stream?: boolean }
+export type ModelChunk =
+  | { type: "text"; text: string }
+  | { type: "tool_use"; id: string; name: string; input: unknown }
+  | { type: "done"; stopReason: string; usage: { inputTokens: number; outputTokens: number } }
+  | { type: "error"; message: string };

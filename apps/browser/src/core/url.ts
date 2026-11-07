@@ -1,6 +1,26 @@
 // Omnibox parsing: URL vs search vs internal page.
 import type { SearchEngine } from "./types";
 
+export interface ParsedUrl { href: string; protocol: string; host: string; pathname: string; search: string }
+
+/**
+ * `new URL()` where it exists (browsers), a small http(s) parser where it does not (the worker's QuickJS has no URL).
+ * Returns null for anything that is not a well-formed http(s) URL.
+ */
+export function parseUrl(raw: string): ParsedUrl | null {
+  const URLCtor = (globalThis as { URL?: typeof URL }).URL;
+  if (URLCtor) {
+    try { const u = new URLCtor(raw); return { href: u.href, protocol: u.protocol, host: u.host, pathname: u.pathname, search: u.search }; } catch { return null; }
+  }
+  const m = /^(https?):\/\/([^\/?#\s]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(raw.trim());
+  if (!m) return null;
+  const protocol = m[1]!.toLowerCase() + ":";
+  const host = m[2]!.replace(/^[^@]*@/, "").toLowerCase();
+  const pathname = (m[3] || "/").replace(/ /g, "%20");
+  const search = (m[4] ?? "").replace(/ /g, "%20");
+  return { href: `${protocol}//${m[2]!.toLowerCase()}${pathname}${search}${m[5] ?? ""}`, protocol, host, pathname, search };
+}
+
 export const INTERNAL_SCHEME = "mini://";
 export type InternalPage = "newtab" | "history" | "bookmarks";
 const INTERNAL_PAGES: InternalPage[] = ["newtab", "history", "bookmarks"];
@@ -90,7 +110,8 @@ export function parseInput(raw: string, engine: SearchEngine = "duckduckgo"): Pa
       const rest = text.slice(scheme[0].length).replace(/^\/\//, "");
       const authority = rest.replace(/[/?#].*$/, "");
       if (!looksLikeHost(authority)) return search();
-      try { return { kind: "url", url: new URL(text).toString() }; } catch { return search(); }
+      const u = parseUrl(text);
+      return u ? { kind: "url", url: u.href } : search();
     }
     // mailto:, tel:, ftp: ... are not browsable here
     return search();
@@ -99,29 +120,27 @@ export function parseInput(raw: string, engine: SearchEngine = "duckduckgo"): Pa
   const authority = text.replace(/^\/\//, "").replace(/[/?#].*$/, "");
   if (!looksLikeHost(authority)) return search();
   const proto = isLocalHost(bareHost(authority)) ? "http://" : "https://";
-  try { return { kind: "url", url: new URL(proto + text.replace(/^\/\//, "")).toString() }; } catch { return search(); }
+  const u = parseUrl(proto + text.replace(/^\/\//, ""));
+  return u ? { kind: "url", url: u.href } : search();
 }
 
 export function hostOf(url: string): string {
-  try { return new URL(url).host.replace(/^www\./, ""); } catch { return ""; }
+  const u = parseUrl(url);
+  return u ? u.host.replace(/^www\./, "") : "";
 }
 
 /** "github.com/mini/pull/18" – host and path, no scheme, no trailing slash. */
 export function displayUrl(url: string): string {
   if (isInternal(url)) return url;
-  try {
-    const u = new URL(url);
-    const path = (u.pathname + u.search).replace(/\/$/, "");
-    return u.host.replace(/^www\./, "") + path;
-  } catch { return url; }
+  const u = parseUrl(url);
+  if (!u) return url;
+  return u.host.replace(/^www\./, "") + (u.pathname + u.search).replace(/\/$/, "");
 }
 
 /** Key used to compare URLs for de-duplication: no scheme, www, fragment or trailing slash. */
 export function urlKey(url: string): string {
-  try {
-    const u = new URL(url);
-    return (u.host.replace(/^www\./, "") + u.pathname.replace(/\/$/, "") + u.search).toLowerCase();
-  } catch { return url.toLowerCase(); }
+  const u = parseUrl(url);
+  return u ? (u.host.replace(/^www\./, "") + u.pathname.replace(/\/$/, "") + u.search).toLowerCase() : url.toLowerCase();
 }
 
 export function isWebUrl(url: string): boolean {

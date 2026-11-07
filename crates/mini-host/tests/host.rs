@@ -1,6 +1,6 @@
 //! Integration tests: start the host on port 0 with a temp profile and drive it over real HTTP/WS.
 
-use futures_util::{SinkExt, StreamExt};
+use futures_util::StreamExt;
 use mini_contract::{
     Actor, BoxFuture, CapCall, CapOutput, Capability, Context, HostEnv, InstalledApp, MiniError, MiniResult, SideEffect,
     WorkerExecutor,
@@ -576,6 +576,11 @@ async fn agents_rules_modes_requests() {
     assert_eq!(st, 400);
     let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.create.v1", "input": { "text": "d" } })).await;
     assert_eq!(st, 200);
+    // per-call mode can only be stricter (A4)
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.create.v1", "input": { "text": "d" }, "mode": "ask" })).await;
+    assert_eq!(st, 202);
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.create.v1", "input": { "text": "d" }, "mode": "read" })).await;
+    assert_eq!(st, 403);
     let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.share.v1", "input": {} })).await;
     assert_eq!(st, 202);
 
@@ -611,6 +616,15 @@ async fn agents_rules_modes_requests() {
     assert!(rules.as_array().unwrap().iter().any(|r| r["actionPattern"] == "notes.share.v1" && r["decision"] == "allow" && r["actorKind"] == "external"));
     let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.share.v1", "input": {} })).await;
     assert_eq!(st, 200);
+    // limits {where: "site"} narrows the allow_always rule to the request's site (S3)
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.purge.v1", "input": { "url": "https://ok.example.net/a" } })).await;
+    assert_eq!(st, 202, "{r}");
+    let rid = r["request"].as_str().unwrap().to_string();
+    t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_always", "limits": { "where": "site", "expiresInMs": 3600000 } })).await;
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.purge.v1", "input": { "url": "https://ok.example.net/b" } })).await;
+    assert_eq!(st, 200);
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.purge.v1", "input": { "url": "https://other.example.net/b" } })).await;
+    assert_eq!(st, 202);
     // rule editing
     let rule_id = rule["id"].as_str().unwrap();
     let (st, r) = call("PATCH", t.url(&format!("/api/v1/rules/{rule_id}")), Some(t.shell.clone()), Some(json!({ "decision": "deny" }))).await;
@@ -638,6 +652,9 @@ async fn agents_rules_modes_requests() {
     assert_eq!(one["actor"]["kind"], "agent");
     assert_eq!(one["actor"]["runId"], "run_9");
     let (_, w) = t.get(&format!("/api/v1/requests/{rid}/wait?timeoutMs=50"), &agent_tok).await;
+    assert_eq!(w["status"], "pending");
+    let (st, w) = t.post("/api/v1/cap/actions.invoke/wait", &agent_tok, json!({ "request": rid, "timeoutMs": 50 })).await;
+    assert_eq!(st, 200, "{w}");
     assert_eq!(w["status"], "pending");
     t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_task" })).await;
     // through the capability route with the same task
@@ -670,6 +687,12 @@ async fn agents_rules_modes_requests() {
     // apps need activity.read
     let (st, _) = t.get("/api/v1/activity", &plain_tok).await;
     assert_eq!(st, 403);
+
+    // external agents read their own activity (R4)
+    let (st, mine) = t.get("/api/v1/activity", &ext).await;
+    assert_eq!(st, 200);
+    assert!(!mine.as_array().unwrap().is_empty());
+    assert!(mine.as_array().unwrap().iter().all(|a| a["actor"]["name"] == "Claude Code"));
 
     // revoke external agent
     let (_, agents) = t.get("/api/v1/agents", &t.shell).await;
@@ -793,16 +816,48 @@ async fn ui_actions_connect_flow_and_misc() {
     assert_eq!(st, 200);
     assert!(icon.as_str().unwrap().contains("<svg"));
 
-    // vault and pty not configured in this host
+    // vault (real mini-caps vault in the temp profile) and model providers
     let (_, v) = t.get("/api/v1/vault/status", &t.shell).await;
-    assert_eq!(v["available"], false);
+    assert_eq!(v["available"], true, "{v}");
     let (st, _) = t.post("/api/v1/models/providers", &t.shell, json!({ "kind": "ollama", "baseUrl": "http://127.0.0.1:11434", "models": ["llama3"] })).await;
     assert_eq!(st, 200);
     let (_, p) = t.get("/api/v1/models/providers", &t.shell).await;
     assert_eq!(p[0]["default"], true);
     assert_eq!(p[0]["hasKey"], false);
-    let (st, _) = t.post("/api/v1/models/providers", &t.shell, json!({ "kind": "anthropic", "apiKey": "sk-test" })).await;
-    assert_eq!(st, 422, "api keys need the vault");
+    let (st, prov) = t.post("/api/v1/models/providers", &t.shell, json!({ "id": "claude", "kind": "anthropic", "apiKey": "sk-test-123", "models": ["claude-x"] })).await;
+    assert_eq!(st, 200, "{prov}");
+    assert_eq!(prov["hasKey"], true);
+    assert!(!prov.to_string().contains("sk-test-123"), "keys never come back");
+    let (_, items) = t.get("/api/v1/vault/items", &t.shell).await;
+    let item = items.as_array().unwrap().iter().find(|i| i["kind"] == "api_key").unwrap().clone();
+    assert!(!items.to_string().contains("sk-test-123"));
+    let (_, revealed) = t.get(&format!("/api/v1/vault/items/{}?reveal=1", item["id"].as_str().unwrap()), &t.shell).await;
+    assert_eq!(revealed["key"], "sk-test-123");
+    let (st, _) = t.get("/api/v1/vault/items", &notes).await;
+    assert_eq!(st, 403);
+    // shell-shaped vault items (S5)
+    let (st, login) = t.post("/api/v1/vault/items", &t.shell, json!({ "kind": "login", "title": "GitHub", "site": "github.com", "username": "ada", "secret": "pw1" })).await;
+    assert_eq!(st, 200, "{login}");
+    assert_eq!(login["title"], "GitHub");
+    assert!(!login.to_string().contains("pw1"));
+    let lid = login["id"].as_str().unwrap().to_string();
+    let (_, rev) = t.post(&format!("/api/v1/vault/items/{lid}/reveal"), &t.shell, json!({})).await;
+    assert_eq!(rev["secret"], "pw1");
+    let (st, r) = call("PATCH", t.url(&format!("/api/v1/vault/items/{lid}")), Some(t.shell.clone()), Some(json!({ "secret": "pw2" }))).await;
+    assert_eq!(st, 200, "{r}");
+    let (_, rev) = t.get(&format!("/api/v1/vault/items/{lid}?reveal=1"), &t.shell).await;
+    assert_eq!(rev["secret"], "pw2");
+    let (_, stats) = t.get("/api/v1/activity/stats?weeks=2", &t.shell).await;
+    assert!(stats["totals"]["actions"].as_i64().unwrap() >= 2, "{stats}");
+    assert!(stats["totals"]["denied"].is_number() && stats["totals"]["runs"].is_number() && stats["totals"]["allowed"].as_i64().unwrap() >= 1);
+    assert!(stats["days"][0]["date"].is_string());
+    let (st, core) = t.get("/api/v1/settings/core", &t.shell).await;
+    assert_eq!(st, 200);
+    assert_eq!(core["theme"], "system");
+    let (st, _) = t.delete("/api/v1/models/providers/claude", &t.shell).await;
+    assert_eq!(st, 200);
+    let (_, items) = t.get("/api/v1/vault/items", &t.shell).await;
+    assert!(items.as_array().unwrap().iter().all(|i| i["kind"] != "api_key"), "provider key removed with the provider");
     let (st, _) = t.put("/api/v1/models/routing", &t.shell, json!({ "chat": { "provider": p[0]["id"], "model": "llama3" } })).await;
     assert_eq!(st, 200);
 
@@ -816,7 +871,20 @@ async fn ui_actions_connect_flow_and_misc() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dev_mode_shell_token_and_port_fallback() {
     let dir = tempfile::tempdir().unwrap();
-    let a = HostBuilder::new(dir.path().join("a")).port(0).dev(true).write_runtime_file(false).build().unwrap().serve().await.unwrap();
+    let ui = dir.path().join("ui");
+    std::fs::create_dir_all(ui.join("assets")).unwrap();
+    std::fs::write(ui.join("index.html"), "<!doctype html><title>Shell from disk</title>").unwrap();
+    std::fs::write(ui.join("assets/app.js"), "console.log(1)").unwrap();
+    let a = HostBuilder::new(dir.path().join("a")).port(0).dev(true).ui_dir(Some(ui)).write_runtime_file(false).build().unwrap().serve().await.unwrap();
+    for p in ["/", "/index.html", "/settings/models"] {
+        let (st, body) = call("GET", format!("{}{p}", a.url()), None, None).await;
+        assert_eq!(st, 200, "{p}");
+        assert!(body.as_str().unwrap().contains("Shell from disk"), "{p}");
+    }
+    let (st, _) = call("GET", format!("{}/assets/app.js", a.url()), None, None).await;
+    assert_eq!(st, 200);
+    let (st, _) = call("GET", format!("{}/assets/missing.js", a.url()), None, None).await;
+    assert_eq!(st, 404);
     let (st, r) = call("GET", format!("{}/api/v1/dev/shell-token", a.url()), None, None).await;
     assert_eq!(st, 200);
     assert_eq!(r["token"], a.shell_token);

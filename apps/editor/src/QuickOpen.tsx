@@ -1,0 +1,59 @@
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Icon, Kbd } from "@mini/kit";
+import { rankFiles } from "./fuzzy";
+import { basename, dirname } from "./paths";
+
+function Hl({ text, pos, offset }: { text: string; pos: Set<number>; offset: number }) {
+  const out: preact.ComponentChild[] = [];
+  let run = "", on = false;
+  const flush = () => { if (run) out.push(on ? <b>{run}</b> : run); run = ""; };
+  for (let i = 0; i < text.length; i++) { const h = pos.has(i + offset); if (h !== on) { flush(); on = h; } run += text[i]; }
+  flush();
+  return <>{out}</>;
+}
+
+export function QuickOpen({ files, open, truncated, loading, onPick, onClose }: { files: string[]; open: string[]; truncated: boolean; loading: boolean; onPick(p: string): void; onClose(): void }) {
+  const [q, setQ] = useState("");
+  const [i, setI] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { input.current?.focus(); }, []);
+  const results = useMemo(() => {
+    if (q.trim()) return rankFiles(files, q, 40);
+    const seen = new Set(open);
+    return [...open, ...files.filter((f) => !seen.has(f)).slice(0, 30)].map((path) => ({ path, score: 0, positions: [] as number[] }));
+  }, [q, files, open]);
+  useEffect(() => setI(0), [q]);
+  useEffect(() => { document.querySelector(".qo .res[aria-selected=true]")?.scrollIntoView({ block: "nearest" }); }, [i]);
+
+  const key = (e: KeyboardEvent) => {
+    if (e.key === "Escape") { e.preventDefault(); onClose(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(results.length - 1, x + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(0, x - 1)); }
+    else if (e.key === "Enter") { e.preventDefault(); const r = results[i]; if (r) onPick(r.path); }
+  };
+
+  return (
+    <>
+      <div class="qo-scrim" onClick={onClose} />
+      <div class="qo" role="dialog" aria-label="Quick open" onKeyDown={key}>
+        <div class="qo-in"><Icon name="file" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls="qo-list" aria-label="Go to file" placeholder="Go to file by name" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} /></div>
+        <div class="qo-list" id="qo-list" role="listbox">
+          {results.map((r, n) => {
+            const name = basename(r.path), dir = dirname(r.path), off = r.path.length - name.length;
+            const pos = new Set(r.positions);
+            return (
+              <div key={r.path} class="res" role="option" aria-selected={n === i} onMouseMove={() => setI(n)} onClick={() => onPick(r.path)}>
+                <Icon name="file" size={14} />
+                <span class="n"><Hl text={name} pos={pos} offset={off} /></span>
+                <span class="d">{dir}</span>
+              </div>
+            );
+          })}
+          {!results.length && <div class="qo-empty">{loading ? "Indexing files…" : `No file matches “${q}”.`}</div>}
+          {truncated && <div class="qo-empty">Only the first {files.length.toLocaleString()} files are indexed.</div>}
+        </div>
+        <div class="qo-foot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> open <Kbd>esc</Kbd> close · <Kbd>⌘G</Kbd> go to line · <Kbd>⌘F</Kbd> find</div>
+      </div>
+    </>
+  );
+}

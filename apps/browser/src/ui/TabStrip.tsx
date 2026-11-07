@@ -1,5 +1,6 @@
 // Compact horizontal tab strip, shown by the main view only when the sidebar tab list is not on screen.
 import { Icon, IconButton } from "@mini/kit";
+import { mini } from "../host";
 import { activeTab, tabs } from "../state";
 import { activate, closeTab, newTab } from "../tabActions";
 import { SiteTile, titleOf } from "./common";
@@ -19,6 +20,8 @@ export function TabStrip() {
         </div>
       ))}
       <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
+      <span style={{ flex: 1 }} />
+      <IconButton icon="sidebar" label="Show the tab list in the sidebar" onClick={() => mini.ui.openView({ view: "sidebar", slot: "sidebar-panel" })} />
     </div>
   );
 }

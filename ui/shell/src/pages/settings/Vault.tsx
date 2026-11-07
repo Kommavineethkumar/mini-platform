@@ -1,9 +1,8 @@
 // Vault (V1): status, items list, create / edit / delete, explicit reveal. Secrets stay hidden until Show.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, KV, Pill, Segmented, Select, TextArea } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, KV, Pill, Segmented, Select, TextArea, ago } from "@mini/kit";
 import { api, type VaultItemMeta } from "../../api/client";
 import { useAction, useLoad } from "../common/hooks";
-import { ago } from "@mini/kit";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { SectionHead } from "./SettingsUi";

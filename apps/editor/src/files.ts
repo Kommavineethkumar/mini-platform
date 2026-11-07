@@ -1,0 +1,50 @@
+// Thin wrapper over mini.fs with workspace-relative paths.
+import { FsEntry, mini } from "@mini/sdk";
+import { IGNORE_DIRS, join, toHostPath } from "./paths";
+
+export const fsx = {
+  list: (rel: string) => mini.fs.list(toHostPath(rel)),
+  read: (rel: string) => mini.fs.read(toHostPath(rel)),
+  write: (rel: string, text: string, createDirs = false) => mini.fs.write(toHostPath(rel), text, createDirs ? { createDirs: true } : undefined),
+  stat: (rel: string) => mini.fs.stat(toHostPath(rel)),
+};
+
+/** Folders first, then files, case-insensitive; `.git` and `.DS_Store` are hidden. */
+export function sortEntries(entries: FsEntry[]): FsEntry[] {
+  return entries.filter((e) => e.name !== ".git" && e.name !== ".DS_Store").sort((a, b) => (a.kind === "dir" ? 0 : 1) - (b.kind === "dir" ? 0 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+}
+
+/** Walk the workspace for quick open. Bounded: depth, file count and ignored folders. */
+export async function indexFiles(limit = 8000, maxDepth = 10): Promise<{ files: string[]; truncated: boolean }> {
+  const files: string[] = [];
+  let truncated = false;
+  const queue: [string, number][] = [["", 0]];
+  while (queue.length) {
+    const [dir, depth] = queue.shift()!;
+    let entries: FsEntry[];
+    try { entries = await fsx.list(dir); } catch { continue; }
+    for (const e of entries) {
+      if (files.length >= limit) { truncated = true; return { files, truncated }; }
+      if (e.kind === "dir") { if (!IGNORE_DIRS.has(e.name) && depth < maxDepth) queue.push([join(dir, e.name), depth + 1]); }
+      else if (e.kind === "file" && e.name !== ".DS_Store") files.push(join(dir, e.name));
+    }
+  }
+  return { files: files.sort(), truncated };
+}
+
+/** The host says there is no workspace folder, as plainly as it can. */
+export function isNoWorkspace(e: unknown): boolean {
+  const x = e as { code?: string; message?: string; detail?: { reason?: string } };
+  return x?.detail?.reason === "no_workspace_folder" || ((x?.code === "not_found" || x?.code === "invalid_input") && /workspace/i.test(x?.message ?? ""));
+}
+
+export function explain(e: unknown): string {
+  const x = e as { code?: string; message?: string };
+  switch (x?.code) {
+    case "capability_not_granted": case "capability_not_declared": return "Editor is not allowed to read or write files. Allow “Open and save files in your workspace folder” for Editor in Settings › Apps.";
+    case "forbidden": return `That path is outside your workspace folder. ${x.message ?? ""}`.trim();
+    case "not_found": return x.message || "That file or folder does not exist (anymore).";
+    case "network_error": return "Can't reach Mini right now. Is it still running?";
+    default: return x?.message ?? String(e);
+  }
+}

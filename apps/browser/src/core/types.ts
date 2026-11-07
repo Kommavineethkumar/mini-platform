@@ -59,6 +59,13 @@ export const KV = {
   nav: "browser.nav",
   /** Last main-view instance the person interacted with. */
   focus: "browser.focus",
+  /** Time (ms) the person pressed Stop on an agent tab; agent actions are refused for a while after. */
+  agentStop: "browser.agentStop",
+  /** Mailbox: the sidebar view forwards UI-handled agent actions to the main view (the shell may pick either frame). */
+  sidebarOffered: "browser.sidebarOffered",
+  rpc: "browser.rpc",
+  rpcResult: "browser.rpcResult",
+  readerPrefs: "browser.readerPrefs",
 } as const;
 
 export const HISTORY_CAP = 5000;

@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+import { agentPrompt, basename, lastLines, orderSessions, shortCwd, subline, titleFor, toView } from "../src/sessions";
+
+describe("session helpers", () => {
+  it("titles come from the host, else shell · folder", () => {
+    expect(titleFor({ id: "p1", title: "cargo watch" })).toBe("cargo watch");
+    expect(titleFor({ id: "p1", shell: "/bin/zsh", cwd: "/Users/v/mini" })).toBe("zsh · mini");
+    expect(titleFor({ id: "p1" })).toBe("shell");
+    expect(basename("/")).toBe("/");
+    expect(shortCwd("/Users/v/mini", "/Users/v")).toBe("~/mini");
+    expect(shortCwd("/opt/x", "/Users/v")).toBe("/opt/x");
+  });
+  it("understands running/exited states", () => {
+    expect(toView({ id: "a", status: "running" }).ended).toBe(false);
+    expect(toView({ id: "a", status: "exited", exitCode: 3 })).toMatchObject({ ended: true, exitCode: 3 });
+    expect(toView({ id: "a", exitCode: 0 }).ended).toBe(true);
+    expect(toView({ id: "a" }).ended).toBe(false);
+  });
+  it("orders running before ended, then by creation", () => {
+    const o = orderSessions([{ id: "c", status: "exited", createdAt: 1 }, { id: "b", status: "running", createdAt: 5 }, { id: "a", status: "running", createdAt: 2 }]);
+    expect(o.map((s) => s.id)).toEqual(["a", "b", "c"]);
+  });
+  it("sub lines", () => {
+    expect(subline({ id: "a", title: "t", cwd: "", pid: 4121, ended: false, exitCode: null }, true)).toBe("In view · pid 4121");
+    expect(subline({ id: "a", title: "t", cwd: "", ended: false, exitCode: null }, false)).toBe("Background");
+    expect(subline({ id: "a", title: "t", cwd: "", ended: true, exitCode: 0 }, false)).toBe("Ended · exit 0");
+  });
+  it("lastLines trims trailing blanks and keeps the tail", () => {
+    expect(lastLines("a\nb\nc\n\n\n", 2)).toBe("b\nc");
+    expect(lastLines("only", 5)).toBe("only");
+  });
+  it("agent prompt wraps the selection in a code fence", () => {
+    expect(agentPrompt("error: boom\n", "zsh · mini")).toContain("```\nerror: boom\n```");
+  });
+});
+
+describe("terminal manifest and worker", () => {
+  it("worker implements exactly the worker actions", () => {
+    expect(Object.keys(worker)).toEqual(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id));
+  });
+  it("ui actions are the ones the view answers", () => {
+    expect(manifest.actions.filter((a) => a.handler === "ui").map((a) => a.id).sort()).toEqual(["terminal.output.v1", "terminal.start.v1"]);
+  });
+  it("only asks for host.pty", () => expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty"]));
+
+  it("terminal.sessions.v1 reads host.pty/list through ctx.cap (array or {sessions})", async () => {
+    const calls: unknown[][] = [];
+    const sessions = [{ id: "pty_1", pid: 9, cwd: "/w", shell: "/bin/bash", status: "running" }, { id: "pty_2", status: "exited", exitCode: 1 }];
+    for (const reply of [sessions, { sessions }]) {
+      const ctx = { cap: async (...a: unknown[]) => { calls.push(a); return reply; } } as unknown as WorkerCtx;
+      const out = await worker["terminal.sessions.v1"]({}, ctx);
+      expect(out.sessions).toEqual([
+        { id: "pty_1", title: "bash · w", cwd: "/w", pid: 9, status: "running", exitCode: null },
+        { id: "pty_2", title: "shell", cwd: "", pid: undefined, status: "ended", exitCode: 1 },
+      ]);
+    }
+    expect(calls[0]).toEqual(["host.pty", "list", {}]);
+  });
+});

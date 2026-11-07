@@ -30,6 +30,9 @@ export const dismissedRequests = signal<ReadonlySet<string>>(new Set());
 export const islands = signal<IslandMap>({});
 export const connection = signal<"online" | "reconnecting">("online");
 export const catalogVersion = signal(0);
+/** Bumped on every `activity.appended` event, so pages can refresh live. */
+export const activityTick = signal(0);
+export const badges = signal<Record<string, number>>({});
 export const route = signal("");
 export const hiddenFrames = signal<{ id: string; appId: string; viewId: string }[]>([]);
 export const recents = signal<{ appId: string; viewId: string; params?: unknown }[]>([]);
@@ -79,6 +82,14 @@ export function setTheme(pref: ThemePref) {
       await api.saveCoreSettings(a && typeof a === "object" ? { ...cur, appearance: { ...a, theme: pref } } : { ...cur, appearance: pref });
     } catch (e) { toast(explain(e), { icon: "warn" }); }
   })();
+}
+/** Dotted core-setting lookup that accepts flat ("general.startPage") or nested ({general:{startPage}}) objects. */
+export function readSetting<T>(s: Record<string, unknown> | null | undefined, key: string, fallback: T): T {
+  if (!s) return fallback;
+  if (key in s) return s[key] as T;
+  let cur: any = s;
+  for (const p of key.split(".")) { if (!cur || typeof cur !== "object" || !(p in cur)) return fallback; cur = cur[p]; }
+  return (cur ?? fallback) as T;
 }
 function themeFromSettings(s: Record<string, unknown> | null | undefined): ThemePref | null {
   const a: any = s?.appearance ?? s?.theme;
@@ -369,7 +380,7 @@ export async function signOut(accountId: string) {
 }
 
 // ------------------------------------------------------------------ events
-export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: () => void } = { uiInvoke: () => {}, afterApps: () => {} };
+export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: () => void; pushSettings: (appId: string | undefined, settings: unknown) => void } = { uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {} };
 let debounced: Record<string, ReturnType<typeof setTimeout>> = {};
 function later(key: string, fn: () => Promise<unknown>, ms = 120) {
   clearTimeout(debounced[key]);
@@ -404,11 +415,21 @@ export function handleEvent(ev: MiniEvent) {
     }
     case "view.open": {
       const appId = s(ev.appId);
-      if (appId) openView({ appId, viewId: s(ev.viewId) ?? s(ev.view), slot: s(ev.slot) as Slot | undefined, params: ev.params });
+      if (appId) openView({ appId, viewId: s(ev.viewId) ?? s(ev.view), slot: s(ev.slot) as Slot | undefined, params: ev.params ?? undefined });
       break;
     }
+    case "badge": {
+      const appId = s(ev.appId);
+      if (appId) { const n = Number(ev.count) || 0; const b = { ...badges.value }; if (n > 0) b[appId] = n; else delete b[appId]; badges.value = b; }
+      break;
+    }
+    case "app.settings": hooks.pushSettings(s(ev.appId), ev.settings); break;
+    case "settings.changed": later("settings", async () => { const t = themeFromSettings(await api.coreSettings()); if (t && t !== themePref.value) { themePref.value = t; ls.set("mini.theme", t); } }); break;
+    case "contexts.changed": later("contexts", refreshContexts); break;
+    case "events.lagged": later("resync", async () => { await Promise.all([refreshApps(), refreshRequests(), refreshContexts()]); }, 0); break;
     case "action.ui_invoke": hooks.uiInvoke(ev); break;
     case "catalog.changed": catalogVersion.value++; break;
+    case "activity.appended": activityTick.value++; break;
     case "portal.status": later("portal", async () => { await refreshContexts(); status.value = await api.status(); }); break;
   }
 }
@@ -426,6 +447,12 @@ export async function init() {
     if (t) { themePref.value = t; ls.set("mini.theme", t); }
     await loadContext();
     boot.value = { state: "ready" };
+    // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
+    const start = readSetting<string>(settings, "general.startPage", "restore");
+    if (!popMode) {
+      if (start === "library") openCore("library");
+      else if (typeof start === "string" && start.startsWith("app:") && appById.value.has(start.slice(4))) openView({ appId: start.slice(4) });
+    }
   } catch (e) {
     started = false;
     boot.value = { state: "error", error: explain(e) };

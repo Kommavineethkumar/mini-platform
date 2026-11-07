@@ -1,0 +1,54 @@
+// Workspace-relative path helpers shared by the UI and the headless worker (no imports: bundled into worker.js).
+
+/** The host expands this to the active workspace folder (manifest constraint `roots: ["${workspace}"]`). */
+export const WORKSPACE = "${workspace}";
+
+export const IGNORE_DIRS = new Set([".git", "node_modules", "target", "dist", "build", ".next", ".cache", "__pycache__", ".venv", ".DS_Store"]);
+
+/** Normalise a person-/agent-supplied path to a clean relative path ("" = workspace root). Throws on anything that could escape. */
+export function relPath(input: unknown): string {
+  if (typeof input !== "string") throw new Error('"path" must be a string');
+  let p = input.trim().replace(/\\/g, "/");
+  if (p.startsWith(WORKSPACE)) p = p.slice(WORKSPACE.length);
+  if (p.includes("\0")) throw new Error("path contains a NUL byte");
+  if (/^[a-zA-Z]:/.test(p)) throw new Error('"path" must be relative to the workspace folder, not a drive path');
+  if (p.startsWith("/") && p !== "/") {
+    // "/src/a.ts" is accepted as workspace-relative; a real absolute path is the host's job to refuse.
+    p = p.replace(/^\/+/, "");
+  }
+  const out: string[] = [];
+  for (const seg of p.split("/")) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") throw new Error('"path" must stay inside the workspace folder (no "..")');
+    out.push(seg);
+  }
+  return out.join("/");
+}
+
+/** Path as sent to host.fs. */
+export const toHostPath = (rel: string): string => (rel ? `${WORKSPACE}/${rel}` : WORKSPACE);
+
+export const join = (dir: string, name: string): string => (dir ? `${dir}/${name}` : name);
+export const dirname = (rel: string): string => rel.slice(0, Math.max(0, rel.lastIndexOf("/")));
+export const basename = (rel: string): string => rel.slice(rel.lastIndexOf("/") + 1);
+export const extname = (name: string): string => { const i = name.lastIndexOf("."); return i > 0 ? name.slice(i + 1).toLowerCase() : ""; };
+
+export type Lang = "javascript" | "jsx" | "typescript" | "tsx" | "rust" | "markdown" | "json" | "css" | "html" | null;
+export function langOf(name: string): Lang {
+  switch (extname(name)) {
+    case "js": case "mjs": case "cjs": return "javascript";
+    case "jsx": return "jsx";
+    case "ts": case "mts": case "cts": return "typescript";
+    case "tsx": return "tsx";
+    case "rs": return "rust";
+    case "md": case "markdown": return "markdown";
+    case "json": case "jsonc": case "webmanifest": return "json";
+    case "css": return "css";
+    case "html": case "htm": case "svg": case "xml": return "html";
+    default: return null;
+  }
+}
+export const LANG_LABEL: Record<string, string> = { javascript: "JavaScript", jsx: "JSX", typescript: "TypeScript", tsx: "TSX", rust: "Rust", markdown: "Markdown", json: "JSON", css: "CSS", html: "HTML" };
+
+export const MAX_OPEN_BYTES = 2 * 1024 * 1024;
+export const looksBinary = (text: string): boolean => text.includes("\0") || text.includes("���");

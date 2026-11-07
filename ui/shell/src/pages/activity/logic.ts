@@ -1,5 +1,6 @@
 // Activity (A5) logic: heat grid layout, summary numbers, filters, export (pure, unit tested).
 import type { ActivityEvent } from "@mini/types";
+import { redactSecrets } from "../common/redact";
 import { actorGroup, actorLabel, type ActorGroup, type AppNames } from "../common/actors";
 
 export interface Stats { days: { date: string; count: number }[]; totals?: Record<string, number> }
@@ -62,7 +63,7 @@ export function applyFilter(events: ActivityEvent[], f: Filter, now = Date.now()
     if (f.actor !== "all" && actorGroup(e.actor) !== f.actor) return false;
     if (f.app && e.appId !== f.app) return false;
     if (q) {
-      const hay = [e.summary, e.action, e.kind, e.appId, e.task, JSON.stringify(e.detail ?? {})].join(" ").toLowerCase();
+      const hay = [e.summary, e.action, e.kind, e.appId, e.task, JSON.stringify(redactSecrets(e.detail ?? {}))].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -96,7 +97,7 @@ export function kindLabel(kind: string): string {
 
 /** JSON file name and body for the Export button. */
 export function exportPayload(events: ActivityEvent[], apps: AppNames, now = Date.now()): { name: string; body: string } {
-  const body = JSON.stringify(events.map((e) => ({ ...e, actorLabel: actorLabel(e.actor, apps) })), null, 2);
+  const body = JSON.stringify(events.map((e) => ({ ...e, detail: redactSecrets(e.detail), actorLabel: actorLabel(e.actor, apps) })), null, 2);
   const d = new Date(now);
   const p = (n: number) => String(n).padStart(2, "0");
   return { name: `mini-activity-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`, body };

@@ -49,7 +49,8 @@ export function schemaToFields(schema: unknown): Field[] {
       out.push({ ...base, type: "json" });
     }
   }
-  return out;
+  // Required fields first (the host may hand properties back in any order); otherwise keep schema order.
+  return out.map((f, i) => ({ f, i })).sort((a, b) => Number(b.f.required) - Number(a.f.required) || a.i - b.i).map((x) => x.f);
 }
 
 export function initialValues(fields: Field[]): FormValues {

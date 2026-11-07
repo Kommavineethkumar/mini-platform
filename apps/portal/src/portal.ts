@@ -82,12 +82,12 @@ export const revokeInvite = (o: string, id: string) => req("DELETE", `/orgs/${en
 // ---------------------------------------------------------------- workspaces and projects
 
 export const workspaces = async (o: string) => asList<Workspace>(await req("GET", `/orgs/${enc(o)}/workspaces`), "workspaces");
-export const createWorkspace = (o: string, body: { name: string; slug: string }) => req<Workspace>("POST", `/orgs/${enc(o)}/workspaces`, body);
-export const patchWorkspace = (ws: string, body: { name?: string; slug?: string }) => req<Workspace>("PATCH", `/workspaces/${enc(ws)}`, body);
+export const createWorkspace = (o: string, body: { name: string; slug: string }) => req<any>("POST", `/orgs/${enc(o)}/workspaces`, body).then((r): Workspace => r?.workspace ?? r);
+export const patchWorkspace = (ws: string, body: { name?: string; slug?: string }) => req<any>("PATCH", `/workspaces/${enc(ws)}`, body).then((r): Workspace => r?.workspace ?? r);
 export const deleteWorkspace = (ws: string) => req("DELETE", `/workspaces/${enc(ws)}`);
 export const projects = async (ws: string) => asList<Project>(await req("GET", `/workspaces/${enc(ws)}/projects`), "projects");
-export const createProject = (ws: string, body: { name: string; slug: string }) => req<Project>("POST", `/workspaces/${enc(ws)}/projects`, body);
-export const patchProject = (p: string, body: { name?: string; slug?: string }) => req<Project>("PATCH", `/projects/${enc(p)}`, body);
+export const createProject = (ws: string, body: { name: string; slug: string }) => req<any>("POST", `/workspaces/${enc(ws)}/projects`, body).then((r): Project => r?.project ?? r);
+export const patchProject = (p: string, body: { name?: string; slug?: string }) => req<any>("PATCH", `/projects/${enc(p)}`, body).then((r): Project => r?.project ?? r);
 export const deleteProject = (p: string) => req("DELETE", `/projects/${enc(p)}`);
 
 export function normScopeMember(r: any): ScopeMember {

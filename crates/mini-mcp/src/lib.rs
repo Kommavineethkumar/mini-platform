@@ -15,7 +15,7 @@ mod http;
 mod stdio;
 
 pub use client::{connect_external, connect_external_with, run_mcp_command, slug, HttpGateway};
-pub use http::{http_router, http_router_with};
+pub use http::{http_router, http_router_with, AuthFn};
 pub use mini_contract;
 pub use stdio::{run_stdio, serve_io};
 
@@ -698,7 +698,7 @@ mod tests {
 
     #[test]
     fn schemas() {
-        assert_eq!(input_schema(&json!({"type": "object", "properties": {}})).1, false);
+        assert!(!input_schema(&json!({"type": "object", "properties": {}})).1);
         assert_eq!(input_schema(&json!({"properties": {"a": {}}})).0["type"], "object");
         let (s, w) = input_schema(&json!({"type": "string"}));
         assert!(w);

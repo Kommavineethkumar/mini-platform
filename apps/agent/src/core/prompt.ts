@@ -66,7 +66,7 @@ export function summarize(output: unknown): string {
     if (typeof o[k] === "string" && (o[k] as string).trim()) return oneLine(o[k] as string);
   }
   for (const [k, v] of Object.entries(o)) {
-    if (Array.isArray(v)) return `${v.length} ${k}`;
+    if (Array.isArray(v)) return `${v.length} ${v.length === 1 ? k.replace(/s$/, "") : k}`;
   }
   if (typeof o.id === "string") return `id ${o.id}`;
   const keys = Object.keys(o);

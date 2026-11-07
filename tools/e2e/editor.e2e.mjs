@@ -1,0 +1,183 @@
+// End-to-end check of Editor against the dev host: real files in a temp workspace, real packaged build, CodeMirror in the sandboxed iframe.
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { check, done, setup, snap } from "./lib.mjs";
+
+const t = await setup();
+const ws = t.host.workspace;
+const put = (p, c) => { mkdirSync(join(ws, p, ".."), { recursive: true }); writeFileSync(join(ws, p), c); };
+put("src/lib.rs", 'pub enum Slot {\n    Sidebar,\n    FullPage,\n}\n\nimpl Slot {\n    pub fn from_manifest(s: &str) -> Option<Slot> {\n        match s {\n            "sidebar-panel" => Some(Slot::Sidebar),\n            _ => None,\n        }\n    }\n}\n');
+put("src/main.rs", "fn main() {\n    println!(\"hello\");\n}\n");
+put("crates/mini-host/manifest.rs", "// manifest\npub struct Manifest;\n");
+put("apps/counter/manifest.json", '{\n  "id": "counter",\n  "slots": ["pane"]\n}\n');
+put("README.md", "# Demo\n\nSome *markdown* with `code`.\n");
+put("style.css", "body { color: red; }\n");
+put("index.html", "<!doctype html><title>x</title>\n");
+put("app.ts", "export const x: number = 1;\n");
+put("node_modules/dep/index.js", "module.exports = 1;\n");
+put(".git/config", "[core]\n");
+writeFileSync(join(ws, "logo.bin"), Buffer.from([0, 1, 2, 0, 255, 0, 9]));
+const api = async (action, input) => (await fetch(`${t.host.url}/api/v1/actions/invoke`, { method: "POST", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ action, input }) })).json();
+const text = (frame) => frame.locator(".cm-content").innerText();
+
+try {
+  const { page, frame } = await t.open("dev.mini.editor", { w: 1100, h: 620 });
+  await check("tree lists the workspace (hides .git, shows node_modules lazily)", async () => {
+    await frame.waitForSelector('.trow:has-text("src")');
+    const names = await frame.locator(".trow .t").allTextContents();
+    assert.ok(names.includes("src") && names.includes("README.md") && names.includes("node_modules"));
+    assert.ok(!names.includes(".git"));
+    assert.equal(names[0], "apps"); // folders first, alphabetical
+    await snap(page, "editor-empty-light");
+  });
+
+  await check("opens a file from the tree with syntax highlighting", async () => {
+    await frame.click('.trow:has-text("src")');
+    await frame.click('.trow:has-text("lib.rs")');
+    await frame.waitForSelector(".cm-content");
+    assert.match(await text(frame), /pub enum Slot/);
+    await frame.waitForFunction(() => document.querySelectorAll(".cm-line span[class]").length > 3, null, { timeout: 5000 });
+    assert.equal(await frame.locator('.tab[aria-selected="true"]').innerText(), "lib.rs");
+    await snap(page, "editor-rust-light");
+  });
+
+  await check("editing marks the tab dirty; ⌘S/Ctrl+S saves to disk", async () => {
+    await frame.click(".cm-content");
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type("\n// edited by test");
+    await frame.waitForSelector('.tab[aria-selected="true"] .dirty');
+    await frame.waitForSelector("text=Unsaved");
+    await page.keyboard.press("Control+s");
+    await frame.waitForSelector('text="Saved"');
+    assert.equal(await frame.locator('.tab[aria-selected="true"] .dirty').count(), 0);
+    assert.match(readFileSync(join(ws, "src/lib.rs"), "utf8"), /\/\/ edited by test$/);
+  });
+
+  await check("quick open (Ctrl+P) finds files by fuzzy name", async () => {
+    await page.keyboard.press("Control+p");
+    await frame.waitForSelector(".qo input");
+    await frame.fill(".qo input", "manif");
+    await frame.waitForFunction(() => document.querySelectorAll(".qo .res").length === 2);
+    const first = (await frame.locator(".qo .res .n").allTextContents());
+    assert.ok(first.every((n) => n.startsWith("manif")), first.join());
+    assert.equal((await frame.locator(".qo .res .n").allTextContents()).includes("main.rs"), false);
+    await snap(page, "editor-quickopen-light");
+    await frame.fill(".qo input", "mhm");
+    await page.waitForTimeout(100);
+    await page.keyboard.press("Enter");
+    await frame.waitForSelector('.tab:has-text("manifest.rs")');
+    assert.match(await text(frame), /pub struct Manifest/);
+  });
+
+  await check("go to line (Ctrl+G)", async () => {
+    await frame.click('.tab button.name:has-text("lib.rs")');
+    await frame.click(".cm-content");
+    await page.keyboard.press("Control+g");
+    await frame.waitForSelector(".cm-gotoLine input, .cm-panel input");
+    await page.keyboard.type("7");
+    await page.keyboard.press("Enter");
+    await frame.waitForSelector("text=Ln 7,");
+  });
+
+  await check("find in file (Ctrl+F) opens the search panel and highlights matches", async () => {
+    await frame.click(".cm-content");
+    await page.keyboard.press("Control+f");
+    await frame.waitForSelector(".cm-search");
+    await page.keyboard.type("Slot");
+    await frame.waitForFunction(() => document.querySelectorAll(".cm-searchMatch").length >= 3);
+    await snap(page, "editor-find-light");
+    await page.keyboard.press("Escape");
+  });
+
+  await check("closing a dirty tab asks first; “Don't save” leaves the disk untouched", async () => {
+    await frame.click('.tab button.name:has-text("manifest.rs")');
+    await frame.click(".cm-content");
+    await page.keyboard.type("// unsaved");
+    await frame.waitForSelector('.tab[aria-selected="true"] .dirty');
+    await frame.click('button[aria-label="Close manifest.rs"]');
+    await frame.waitForSelector('[role="dialog"]');
+    await snap(page, "editor-close-dialog-light");
+    await frame.locator('[role="dialog"] button.danger').dispatchEvent("click");
+    await frame.waitForFunction(() => !document.querySelector('button[aria-label="Close manifest.rs"]'));
+    assert.equal(readFileSync(join(ws, "crates/mini-host/manifest.rs"), "utf8"), "// manifest\npub struct Manifest;\n");
+  });
+
+  await check("files changed outside the editor are picked up (clean tab reloads)", async () => {
+    await frame.click('.trow:has-text("main.rs")');
+    await frame.waitForSelector('.tab:has-text("main.rs")');
+    await page.waitForTimeout(30);
+    const w = await api("editor.write.v1", { path: "src/main.rs", content: "fn main() {\n    println!(\"changed by agent\");\n}\n" });
+    assert.equal(w.status, "ok");
+    await page.evaluate(() => window.__shell.send({ type: "visibility", visible: true }));
+    await frame.waitForFunction(() => document.querySelector(".cm-content")?.textContent.includes("changed by agent"), null, { timeout: 5000 });
+  });
+
+  await check("a dirty tab whose file changed on disk shows a banner instead of overwriting", async () => {
+    await frame.click(".cm-content");
+    await page.keyboard.type("// mine ");
+    await frame.waitForSelector('.tab[aria-selected="true"] .dirty');
+    await api("editor.write.v1", { path: "src/main.rs", content: "fn main() {}\n" });
+    await page.evaluate(() => window.__shell.send({ type: "visibility", visible: true }));
+    await frame.waitForSelector('[role="alert"]:has-text("changed on disk")');
+    assert.match(await text(frame), /mine/);
+    await frame.click('button:has-text("Keep mine")');
+  });
+
+  await check("headless actions: read, write, and open-in-view", async () => {
+    const r = await api("editor.read.v1", { path: "README.md" });
+    assert.equal(r.output.content, "# Demo\n\nSome *markdown* with `code`.\n");
+    const esc = await api("editor.read.v1", { path: "../outside.txt" });
+    assert.equal(esc.error.code, "worker_error");
+    const w = await api("editor.write.v1", { path: "notes/new.txt", content: "hi", createDirs: true });
+    assert.equal(w.output.bytes, 2);
+    assert.equal(readFileSync(join(ws, "notes/new.txt"), "utf8"), "hi");
+    const o = await api("editor.open.v1", { path: "src/lib.rs", line: 8 });
+    assert.deepEqual(o.output, { opened: true, path: "src/lib.rs" });
+    await frame.waitForSelector("text=Ln 8,");
+  });
+
+  await check("binary files show a message instead of garbage; creating a file works", async () => {
+    await frame.click('button[aria-label="Refresh files"]');
+    await frame.click('.trow:has-text("logo.bin")');
+    await frame.waitForSelector("text=binary file");
+    await frame.click('button[aria-label="New file"]');
+    await frame.fill('[role="dialog"] input', "fresh.md");
+    await frame.click('[role="dialog"] button:has-text("Create")');
+    await frame.waitForSelector('.tab:has-text("fresh.md")');
+    assert.equal(readFileSync(join(ws, "fresh.md"), "utf8"), "");
+  });
+
+  await check("dark theme", async () => {
+    await frame.click('.tab button.name:has-text("lib.rs")');
+    await page.evaluate(() => window.__shell.setTheme("dark"));
+    await frame.waitForFunction(() => document.documentElement.classList.contains("dark"));
+    await snap(page, "editor-dark");
+  });
+
+  await check("narrow pane hides the tree behind a toggle", async () => {
+    const n = await t.open("dev.mini.editor", { slot: "pane", w: 520, h: 520, params: { path: "src/main.rs" } });
+    await n.frame.waitForSelector(".cm-content");
+    assert.equal(await n.frame.locator(".tree-col").count(), 0);
+    await n.frame.click('button[aria-label="Show files"]');
+    await n.frame.waitForSelector(".tree-col");
+    await snap(n.page, "editor-compact");
+  });
+
+  await check("no workspace folder → explains where to set one", async () => {
+    const { startDevHost } = await import("../dev-host/server.mjs");
+    const h2 = await startDevHost({ port: 0, noWorkspace: true });
+    const page2 = await t.browser.newPage({ viewport: { width: 900, height: 500 } });
+    await page2.goto(`${h2.url}/shell?app=dev.mini.editor&w=800&h=400`);
+    const f2 = await (await page2.waitForSelector("#frame")).contentFrame();
+    await f2.waitForSelector("text=No workspace folder yet");
+    await f2.waitForSelector("text=Settings › Workspaces");
+    await snap(page2, "editor-no-workspace");
+    await f2.click('button:has-text("Open Workspace settings")');
+    await page2.waitForFunction(() => window.__shell.messages.some((m) => m.type === "openView" && m.view === "settings"));
+    await page2.close(); await h2.close();
+  });
+} finally {
+  await t.close();
+}
+done(t.errors);

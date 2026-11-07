@@ -71,7 +71,8 @@ try {
     await frame.click('button[aria-label="Delete note"]');
     await frame.waitForSelector('[role="dialog"]');
     await snap(page, "notes-delete-dialog-light");
-    await frame.click('[role="dialog"] button.danger');
+    // (Chrome can drop the next real mouse event after a screenshot of a backdrop-filter overlay; dispatch the click directly.)
+    await frame.locator('[role="dialog"] button.danger').dispatchEvent("click");
     await frame.waitForFunction(() => document.querySelectorAll(".item").length === 3);
   });
 

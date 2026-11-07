@@ -1,5 +1,5 @@
 // Install flow: pick a scope, call api.install, show the review (L2) when permissions need consent, confirm.
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { CapabilityRequest, ContextsTree, InstalledApp, Scope } from "@mini/types";
 import { Badge, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, Radio } from "@mini/kit";
 import { api, type InstallReview } from "../../api/client";
@@ -47,17 +47,22 @@ export function InstallFlow(props: {
     finish(res.app);
   });
 
+  // Updates keep their scope, so go straight to the permission review.
+  useEffect(() => { if (fixed) void start(); }, []);
+
   if (review) {
     return <ReviewDialog target={target} review={review.r} lines={review.lines} tree={tree} busy={act.busy} error={act.error}
       updating={Boolean(target.updating)} onChange={(lines) => setReview({ r: review.r, lines })} onConfirm={confirm} onClose={props.onClose} />;
   }
 
   return (
-    <Dialog title={`${target.updating ? "Update" : "Install"} ${target.name}`} sub={fixed ? `Updating keeps it installed for ${scopeLabel(fixed, tree)}.` : "Choose who gets it. You see its permissions next."} width={480} onClose={props.onClose}
+    <Dialog title={`${target.updating ? "Update" : "Install"} ${target.name}`} sub={fixed ? `Stays installed for ${scopeLabel(fixed, tree)}.` : "Choose who gets it. You see its permissions next."} width={480} onClose={props.onClose}
       footer={<>
-        <Button onClick={props.onClose} disabled={act.busy}>Cancel</Button>
-        <Button kind="primary" onClick={start} disabled={act.busy}>{act.busy ? "Checking..." : target.updating ? "Review update" : "Continue"}</Button>
+        <Button onClick={props.onClose} disabled={act.busy && !fixed}>Cancel</Button>
+        {fixed ? act.error && <Button kind="primary" onClick={start}>Try again</Button>
+          : <Button kind="primary" onClick={start} disabled={act.busy}>{act.busy ? "Checking..." : "Continue"}</Button>}
       </>}>
+      {fixed && !act.error && <div class="muted" style={{ fontSize: 13 }}>Checking what changed in this version...</div>}
       {!fixed && (
         <div role="radiogroup" aria-label="Install for" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {opts.map((o) => (

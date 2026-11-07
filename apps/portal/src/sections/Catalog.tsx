@@ -46,7 +46,7 @@ export function Catalog() {
 
 function ListingTable({ rows, onOpen }: { rows: Listing[]; onOpen: (l: Listing) => void }) {
   const s = useSession();
-  const nameOf = usePackageNames(rows.map((r) => r.packageId));
+  const nameOf = usePackageNames(rows.filter((r) => !r.name).map((r) => r.packageId));
   return (
     <Table rows={rows} onRowClick={onOpen} columns={[
       { key: "app", title: "Package", render: (l) => <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Tile icon="box" size={26} /><b style={{ fontWeight: 600 }}>{l.name ?? nameOf(l.packageId)}</b></span> },
@@ -79,7 +79,7 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
 
 function FindingRow({ f }: { f: ScanFinding }) {
   const color = f.level === "block" ? "var(--danger)" : f.level === "warn" ? "var(--warn-ink)" : "var(--ok)";
-  return <div style={{ display: "flex", gap: 8, fontSize: 12.5, alignItems: "flex-start" }}><span style={{ color, display: "flex", paddingTop: 1 }}><Icon name={f.level === "info" ? "check" : "warn"} size={13} /></span><span>{f.message}</span></div>;
+  return <div style={{ display: "flex", gap: 8, fontSize: 12.5, alignItems: "flex-start" }}><span style={{ color, display: "flex", paddingTop: 1 }}><Icon name={f.level === "info" ? "check" : "warn"} size={13} /></span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{f.message.replace(/,?\s*sha256 [0-9a-f]{16,}/i, "")}</span></div>;
 }
 
 function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing; onClose: () => void; onDecided: () => unknown }) {

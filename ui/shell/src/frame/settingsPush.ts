@@ -16,3 +16,9 @@ export async function pushAllSettings() {
   const ids = new Set(apps.value.map((a) => a.id));
   await Promise.all([...ids].map((id) => pushSettings(id).catch(() => {})));
 }
+
+/** `app.settings` event: the host already sent the new settings. */
+export function pushSettingsNow(appId: string | undefined, settings: unknown) {
+  if (!appId || !settings || typeof settings !== "object") return;
+  for (const f of framesOf(appId)) if (f.ready) post(f, { type: "settings", settings });
+}

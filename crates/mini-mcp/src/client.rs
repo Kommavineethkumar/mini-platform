@@ -371,7 +371,11 @@ fn start_connect(agent: &ureq::Agent, url: &str, name: &str, kind: &str) -> anyh
 fn poll_connect(agent: &ureq::Agent, url: &str, name: &str, request_id: &str, every: Duration, max: Duration) -> anyhow::Result<String> {
     let started = Instant::now();
     loop {
-        match send(agent, "GET", &format!("{url}/api/v1/agents/connect/{request_id}"), None, None, SHORT) {
+        // The host long-polls with `waitMs` (it caps it at 60 s), so this is mostly idle waiting.
+        let left = max.saturating_sub(started.elapsed());
+        let wait_ms = left.min(Duration::from_secs(25)).as_millis();
+        let poll_url = format!("{url}/api/v1/agents/connect/{request_id}?waitMs={wait_ms}");
+        match send(agent, "GET", &poll_url, None, None, Duration::from_millis(wait_ms as u64) + SHORT) {
             Ok((status, v)) => {
                 if (200..300).contains(&status) {
                     if let Some(t) = token_in(&v) {
@@ -382,10 +386,14 @@ fn poll_connect(agent: &ureq::Agent, url: &str, name: &str, request_id: &str, ev
                         Some("expired") => bail!("The connection request for “{name}” expired in Mini"),
                         _ => {}
                     }
-                } else if matches!(status, 403 | 404 | 410) {
-                    bail!("“{name}” was not allowed in Mini ({})", error_from(status, &v).message);
-                } else if status == 401 {
-                    bail!("Mini rejected the connection request");
+                } else if (400..500).contains(&status) && status != 429 {
+                    let e = error_from(status, &v);
+                    match e.code {
+                        ErrorCode::RequestExpired | ErrorCode::Timeout => {
+                            bail!("Nobody approved “{name}” in Mini in time ({})", e.message)
+                        }
+                        _ => bail!("“{name}” was not allowed in Mini ({})", e.message),
+                    }
                 }
             }
             Err(e) => tracing::warn!("waiting for approval: {e}"),

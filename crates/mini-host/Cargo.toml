@@ -7,7 +7,7 @@ description = "The Mini host service: HTTP API, events, package manager, catalog
 build = "build.rs"
 
 [features]
-default = []
+default = ["caps"]
 # Wire mini_caps::vault::Vault and mini_caps::pty::PtyManager in automatically.
 caps = []
 

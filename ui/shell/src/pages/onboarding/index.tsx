@@ -1,6 +1,5 @@
 // First run (N1): Welcome -> Just me / Join my organisation / Set up a portal -> apps, models, agent mode, done.
 import { useEffect, useState } from "preact/hooks";
-import type { CatalogEntry } from "@mini/types";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, Icon, Pill, Tile } from "@mini/kit";
 import { api, type InstallReview } from "../../api/client";
 import { apps as appsSignal, contexts as contextsSignal, refreshApps, refreshContexts, switchContext } from "../../state";

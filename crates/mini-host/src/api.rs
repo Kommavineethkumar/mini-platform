@@ -47,7 +47,7 @@ fn to_value<T: serde::Serialize>(v: &T) -> Value {
     serde_json::to_value(v).unwrap_or(Value::Null)
 }
 
-pub fn router(state: S) -> Router {
+pub fn router(state: S, mcp_stub: bool) -> Router {
     let api = Router::new()
         .route("/status", get(status))
         .route("/contexts", get(contexts))
@@ -88,6 +88,7 @@ pub fn router(state: S) -> Router {
         .route("/activity/stats", get(activity_stats))
         .route("/cap/{capability}/{op}", post(cap_call))
         .route("/settings", get(get_core_settings).put(put_core_settings))
+        .route("/settings/core", get(get_core_settings).put(put_core_settings))
         .route("/models/providers", get(list_providers).post(upsert_provider))
         .route("/models/providers/{id}", get(get_provider).delete(delete_provider))
         .route("/models/routing", get(get_routing).put(put_routing))
@@ -96,6 +97,7 @@ pub fn router(state: S) -> Router {
         .route("/vault/lock", post(vault_lock))
         .route("/vault/items", get(vault_list).post(vault_create))
         .route("/vault/items/{id}", get(vault_get).patch(vault_update).delete(vault_delete))
+        .route("/vault/items/{id}/reveal", post(vault_reveal))
         .route("/agents", get(list_agents).post(preauthorize_agent))
         .route("/agents/connect", post(agent_connect))
         .route("/agents/connect/{request_id}", get(agent_connect_poll))
@@ -104,10 +106,11 @@ pub fn router(state: S) -> Router {
         .route("/ws/pty/{id}", get(ws::pty))
         .fallback(api_not_found);
 
-    Router::new()
-        .nest("/api/v1", api)
-        .route("/mcp", any(mcp_missing))
-        .route("/apps/{id}/{version}/{*path}", get(assets::app_asset))
+    let mut root = Router::new().nest("/api/v1", api);
+    if mcp_stub {
+        root = root.route("/mcp", any(mcp_missing));
+    }
+    root.route("/apps/{id}/{version}/{*path}", get(assets::app_asset))
         .fallback(assets::shell)
         .with_state(state)
 }
@@ -158,7 +161,7 @@ async fn status(State(s): State<S>, _c: Caller) -> ApiResult<Json<Value>> {
 
 fn contexts_json(s: &S) -> Result<Value, ApiError> {
     let active = s.current_context()?;
-    let local: Vec<Value> = s.store.workspace_list()?.iter().map(|w| to_value(w)).collect();
+    let local: Vec<Value> = s.store.workspace_list()?.iter().map(to_value).collect();
     let accounts: Vec<Value> = s.store.account_list()?.iter().map(portal::account_tree).collect();
     Ok(json!({ "local": local, "accounts": accounts, "active": active }))
 }
@@ -420,7 +423,10 @@ async fn install(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<InstallBod
         .map_err(|e| err(ErrorCode::Internal, e.to_string()))??;
     Ok(match outcome {
         apps::InstallOutcome::Installed(app) => Json(json!({ "status": "installed", "app": apps::app_json(&app) })).into_response(),
-        apps::InstallOutcome::Review(review) => Json(json!({ "status": "review", "review": review })).into_response(),
+        apps::InstallOutcome::Review(review) => {
+            s.emit(Event::new("install.review", json!({ "review": review })));
+            Json(json!({ "status": "review", "review": review })).into_response()
+        }
     })
 }
 
@@ -433,7 +439,8 @@ struct ConfirmBody {
 }
 
 async fn install_confirm(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<ConfirmBody>) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    // S, and C (the person at the terminal running `mini app install`).
+    c.need_sc()?;
     let s2 = s.clone();
     let app = tokio::task::spawn_blocking(move || apps::confirm_install(&s2, &b.review_id, &b.grants))
         .await
@@ -451,7 +458,8 @@ fn install_scope_param(s: &S, id: &str, q: &HashMap<String, String>) -> Result<O
 async fn uninstall(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_sc()?;
     let scope = install_scope_param(&s, &id, &q)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
-    let purge = matches!(q.get("purge").map(String::as_str), Some("1" | "true"));
+    let purge = matches!(q.get("purge").map(String::as_str), Some("1" | "true"))
+        || matches!(q.get("keepData").map(String::as_str), Some("0" | "false"));
     apps::uninstall(&s, &id, &scope, purge)?;
     ok(json!({ "removed": id, "scope": scope, "purged": purge }))
 }
@@ -590,9 +598,17 @@ async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) ->
         .map(String::from)
         .or_else(|| s.current_context().ok().and_then(|c| c.account))
         .ok_or_else(|| err(ErrorCode::InvalidInput, "account is required"))?;
-    let kind = b["scope"]["kind"].as_str().unwrap_or("user");
-    let id = b["scope"]["id"].as_str();
-    ok(portal::publish(&s, &account, bytes, kind, id, b["availability"].as_str()).await?)
+    let kind = match b["scope"]["kind"].as_str().unwrap_or("user") {
+        "personal" => "user",
+        k @ ("user" | "project" | "workspace" | "org" | "public") => k,
+        _ => return Err(err(ErrorCode::InvalidInput, "scope.kind must be user, project, workspace, org or public")),
+    };
+    // Workspace ids in the contexts tree are `acct_…/ws_…`; the portal wants its own id.
+    let id = b["scope"]["id"].as_str().map(|i| i.strip_prefix(&format!("{account}/")).unwrap_or(i).to_string());
+    if kind != "user" && kind != "public" && id.is_none() {
+        return Err(err(ErrorCode::InvalidInput, "scope.id is required for this scope"));
+    }
+    ok(portal::publish(&s, &account, bytes, kind, id.as_deref(), b["availability"].as_str()).await?)
 }
 
 async fn dev_link(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -671,8 +687,10 @@ async fn list_actions(State(s): State<S>, _c: Caller, Query(q): Q) -> ApiResult<
     ok(to_value(&env::list_actions(&s, &ctx)?))
 }
 
-async fn invoke(State(s): State<S>, c: Caller, JsonBody(req): JsonBody<InvokeRequest>) -> ApiResult<Response> {
-    let resp = dispatch::invoke(&s, c.actor.clone(), req).await?;
+async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
+    let mode = body.get("mode").and_then(|m| m.as_str()).map(String::from);
+    let req: InvokeRequest = serde_json::from_value(body).map_err(|e| err(ErrorCode::InvalidInput, format!("Request body is not valid: {e}")))?;
+    let resp = dispatch::invoke_with_mode(&s, c.actor.clone(), req, mode).await?;
     let code = match &resp {
         InvokeResponse::Ok { .. } => StatusCode::OK,
         InvokeResponse::Pending { .. } => StatusCode::ACCEPTED,
@@ -863,6 +881,19 @@ async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, J
 // ---------------------------------------------------------------- activity
 
 async fn activity(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    if let Actor::External { .. } = &c.actor {
+        // External agents read their own rows only.
+        let limit: usize = q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(100).min(1000);
+        let rows = s.store.activity_query(&mini_store::ActivityQuery {
+            actor_kind: Some("external".into()),
+            q: q.get("q").cloned(),
+            since: q.get("since").and_then(|v| v.parse().ok()),
+            limit: 1000,
+            ..Default::default()
+        })?;
+        let mine: Vec<_> = rows.into_iter().filter(|r| r.actor == c.actor).take(limit).collect();
+        return ok(to_value(&mine));
+    }
     if !c.is_user() {
         let app_id = c.app_id.clone().ok_or_else(|| forbidden("Reading activity needs activity.read."))?;
         let app = apps::find_app(&s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
@@ -917,8 +948,13 @@ async fn activity_stats(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult
         all += count;
         days.push(json!({ "day": d * day_ms, "date": format!("{y:04}-{m:02}-{dd:02}"), "count": count, "byActor": by }));
     }
-    totals.insert("all".into(), json!(all));
-    ok(json!({ "weeks": weeks, "days": days, "totals": totals }))
+    let (actions, allowed, denied, runs) = s.store.activity_totals(first * day_ms)?;
+    ok(json!({
+        "weeks": weeks,
+        "days": days,
+        "totals": { "actions": actions, "allowed": allowed, "denied": denied, "runs": runs, "all": all },
+        "byActor": totals,
+    }))
 }
 
 // ---------------------------------------------------------------- capabilities
@@ -946,7 +982,9 @@ async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     c.need_sc()?;
     let mut all = s.store.settings_all()?;
     all.entry("agent.mode").or_insert(json!("ask"));
-    all.entry("appearance.theme").or_insert(json!("system"));
+    all.entry("theme").or_insert(json!("system"));
+    all.entry("general.startPage").or_insert(json!("home"));
+    all.entry("onboarding").or_insert(json!({ "done": false }));
     ok(Value::Object(all))
 }
 
@@ -959,6 +997,9 @@ async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<
         }
         if k == "agent.mode" && !matches!(v.as_str(), Some("ask" | "full" | "read")) {
             return Err(err(ErrorCode::InvalidInput, "agent.mode must be ask, full or read."));
+        }
+        if k == "theme" && !v.is_null() && !matches!(v.as_str(), Some("system" | "light" | "dark")) {
+            return Err(err(ErrorCode::InvalidInput, "theme must be system, light or dark."));
         }
     }
     for (k, v) in obj {
@@ -1029,7 +1070,7 @@ async fn upsert_provider(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Va
             let _ = vault.delete(old);
         }
         let title = format!("{kind} API key ({id})");
-        let item = vault.create(crate::backends::secret_item("api_key", &title, b["baseUrl"].as_str(), "apiKey", key))?;
+        let item = vault.create(crate::backends::api_key_item(&title, kind, key))?;
         key_item = item["id"].clone();
     }
     let default = b["default"].as_bool().unwrap_or(list.is_empty());
@@ -1089,6 +1130,73 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> mini_contract::MiniResu
     tokio::task::spawn_blocking(f).await.map_err(|e| err(ErrorCode::Internal, e.to_string()))?.map_err(ApiError)
 }
 
+/// Shell body `{kind, title, site?, username?, provider?, secret}` → mini-caps item JSON
+/// (`{name, kind, …kind fields}`). Bodies already in the mini-caps shape pass through.
+fn vault_body_in(b: Value, existing_kind: Option<&str>, patch: bool) -> Result<Value, ApiError> {
+    let shell_shape = b.get("secret").is_some() || b.get("title").is_some();
+    if !shell_shape {
+        return Ok(b);
+    }
+    let kind = b["kind"].as_str().or(existing_kind).unwrap_or("login").to_string();
+    let mut out = serde_json::Map::new();
+    if let Some(t) = b["title"].as_str() {
+        out.insert("name".into(), json!(t));
+    }
+    if !patch {
+        out.insert("kind".into(), json!(kind));
+    }
+    let secret_field = match kind.as_str() {
+        "login" => "password",
+        "api_key" => "key",
+        "note" => "text",
+        "portal_token" => "token",
+        _ => return Err(err(ErrorCode::InvalidInput, "kind must be login, api_key or note")),
+    };
+    if let Some(sec) = b.get("secret").filter(|v| !v.is_null()) {
+        out.insert(secret_field.into(), sec.clone());
+    } else if !patch {
+        return Err(err(ErrorCode::InvalidInput, "secret is required"));
+    }
+    match kind.as_str() {
+        "login" => {
+            for k in ["site", "username"] {
+                if let Some(v) = b.get(k).filter(|v| !v.is_null()) {
+                    out.insert(k.into(), v.clone());
+                }
+            }
+            if !patch && !out.contains_key("site") {
+                return Err(err(ErrorCode::InvalidInput, "site is required for a login"));
+            }
+        }
+        "api_key" => {
+            if let Some(v) = b.get("provider").or_else(|| b.get("site")).filter(|v| !v.is_null()) {
+                out.insert("provider".into(), v.clone());
+            } else if !patch {
+                out.insert("provider".into(), json!(b["title"].as_str().unwrap_or("api")));
+            }
+        }
+        _ => {}
+    }
+    Ok(Value::Object(out))
+}
+
+/// Metadata for the shell: adds `title` (= name). Never contains secrets.
+fn vault_meta_out(mut v: Value) -> Value {
+    if let Some(n) = v.get("name").cloned() {
+        v["title"] = n;
+    }
+    v
+}
+
+/// Revealed item: adds `title` and `secret` (password / key / text / token).
+fn vault_reveal_out(mut v: Value) -> Value {
+    let secret = ["password", "key", "text", "token"].iter().find_map(|k| v.get(*k).cloned());
+    if let Some(sec) = secret {
+        v["secret"] = sec;
+    }
+    vault_meta_out(v)
+}
+
 async fn vault_status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     match &s.vault {
@@ -1120,13 +1228,14 @@ async fn vault_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Jso
     c.need_shell()?;
     let v = s.vault()?.clone();
     let filter = q.get("q").or(q.get("site")).cloned();
-    ok(Value::Array(blocking(move || v.list(filter.as_deref())).await?))
+    ok(Value::Array(blocking(move || v.list(filter.as_deref())).await?.into_iter().map(vault_meta_out).collect()))
 }
 
 async fn vault_create(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let v = s.vault()?.clone();
-    let meta = blocking(move || v.create(b)).await?;
+    let item = vault_body_in(b, None, false)?;
+    let meta = vault_meta_out(blocking(move || v.create(item)).await?);
     s.log(&Actor::User, None, "vault.item_created", None, format!("Saved {}", meta["title"].as_str().unwrap_or("an item")), "ok", json!({ "item": meta["id"] }), None, None);
     ok(meta)
 }
@@ -1136,18 +1245,28 @@ async fn vault_get(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(
     let v = s.vault()?.clone();
     if matches!(q.get("reveal").map(String::as_str), Some("1" | "true")) {
         let id2 = id.clone();
-        let item = blocking(move || v.reveal(&id2)).await?;
+        let item = vault_reveal_out(blocking(move || v.reveal(&id2)).await?);
         s.log(&Actor::User, None, "vault.revealed", None, format!("Revealed {}", item["title"].as_str().unwrap_or("an item")), "ok", json!({ "item": id }), None, None);
         return ok(item);
     }
     let list = blocking(move || v.list(None)).await?;
-    ok(list.into_iter().find(|i| i["id"] == id).ok_or_else(|| err(ErrorCode::NotFound, "No such vault item."))?)
+    ok(vault_meta_out(list.into_iter().find(|i| i["id"] == id).ok_or_else(|| err(ErrorCode::NotFound, "No such vault item."))?))
+}
+
+async fn vault_reveal(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let mut q = HashMap::new();
+    q.insert("reveal".to_string(), "1".to_string());
+    vault_get(State(s), c, Path(id), Query(q)).await
 }
 
 async fn vault_update(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let v = s.vault()?.clone();
-    ok(blocking(move || v.update(&id, b)).await?)
+    let v2 = v.clone();
+    let id2 = id.clone();
+    let kind = blocking(move || v2.list(None)).await?.into_iter().find(|i| i["id"] == id2).and_then(|i| i["kind"].as_str().map(String::from));
+    let patch = vault_body_in(b, kind.as_deref(), true)?;
+    ok(vault_meta_out(blocking(move || v.update(&id, patch)).await?))
 }
 
 async fn vault_delete(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {

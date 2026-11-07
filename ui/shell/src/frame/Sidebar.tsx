@@ -6,7 +6,7 @@ import { api } from "../api/client";
 import { ISLAND_LABEL } from "../state/island";
 import { CORE, sidePanelOf, type ViewItem } from "../state/layout";
 import {
-  activeLabel, apps, askConfirm, closeView, contexts, contextFor, dragging, focusView, focused, island, islands, itemTitle, launchable, layout, newWorkspaceOpen, openCore, openView,
+  activeLabel, apps, askConfirm, badges, closeView, contexts, contextFor, dragging, focusView, focused, island, islands, itemTitle, launchable, layout, newWorkspaceOpen, openCore, openView,
   paletteOpen, recents, signOut, sidebarMode, sidebarSheet, sidebarWidth, slotsOf, switchContext, toast,
 } from "../state/store";
 import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
@@ -61,8 +61,8 @@ function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: () => v
   const personal = !act?.account;
   const firstLocal = t?.local[0];
   return (
-    <Popover x={x} y={y} width={290} onClose={onClose} label="Account and organisation">
-      <div class="sb-sec cap" style={{ padding: "6px 10px 4px", textTransform: "uppercase", letterSpacing: ".06em", fontSize: 11 }}>Signed in as {name}</div>
+    <Popover x={x} y={y} width={290} up onClose={onClose} label="Account and organisation">
+      <div class="sb-sec cap" style={{ padding: "6px 10px 4px", textTransform: "uppercase", letterSpacing: ".06em", fontSize: 11 }}>{t?.accounts.length ? `Signed in as ${name}` : "This Mac"}</div>
       <MenuItem icon="user" check={personal} sub="Your own workspaces" onClick={() => { onClose(); if (!personal && firstLocal) void switchContext({ workspace: firstLocal.id }); }}>Personal</MenuItem>
       {t?.accounts.flatMap((a) => a.orgs.map((o) => (
         <MenuItem key={`${a.id}${o.id}`} icon="org" check={act?.org === o.id && act?.account === a.id} sub={`${o.role} · ${o.workspaces.length} workspace${o.workspaces.length === 1 ? "" : "s"}`}
@@ -156,7 +156,7 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
   const open = layout.value.items.filter((i) => i.slot !== "sidebar-panel");
   const reopen = recents.value.filter((r) => !layout.value.items.some((i) => i.appId === r.appId && i.viewId === r.viewId)).slice(0, 4);
   const at = (e: MouseEvent, dx = 0) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: r.left + dx, y: r.bottom + 4 }; };
-  const upAt = (e: MouseEvent, w: number) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: Math.max(8, r.right - w), y: Math.max(8, r.top - 8 - 380) }; };
+  const upAt = (e: MouseEvent, w: number) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)), y: r.top - 6 }; };
   const acctLabel = t?.accounts.find((a) => a.id === t.active?.account)?.orgs.find((o) => o.id === t.active?.org)?.name ?? "Personal";
   const userName = t?.accounts[0]?.user.name ?? t?.accounts[0]?.user.email ?? "You";
 
@@ -185,7 +185,7 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
           {shown.map((a) => (
             <button key={a.id} type="button" class="app-btn" aria-label={a.manifest.name} title={a.manifest.name} aria-pressed={focusApp === a.id} onClick={() => openApp(a)}>
               <AppIcon src={api.iconUrl(a.id)} size={15} fallback={iconFor(a)} />
-              {islands.value[a.id] && islands.value[a.id]!.kind !== "rest" && <span class="dot" aria-label="Needs attention" />}
+              {((islands.value[a.id] && islands.value[a.id]!.kind !== "rest") || badges.value[a.id]) && <span class="dot" role="img" aria-label="Needs attention" />}
             </button>
           ))}
           <button type="button" class="app-btn" aria-label="All apps" title="All apps" aria-haspopup="menu" onClick={(e) => setMenu({ kind: "apps", ...at(e as any, rail ? 36 : 0) })}><Icon name="grid" size={15} /></button>
@@ -211,14 +211,6 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
             {reopen.map((r) => <RecentRow key={`${r.appId}/${r.viewId}`} {...r} />)}
           </>
         )}
-        {rail && open.slice(0, 8).map((it) => {
-          const tt = itemTitle(it);
-          return (
-            <button key={it.id} type="button" class="app-btn" aria-label={tt.title || tt.app} title={tt.title || tt.app} aria-pressed={focused.value?.id === it.id} onClick={() => focusView(it.id)}>
-              {it.appId === CORE ? <Icon name={pageIcon(it.viewId)} size={15} /> : <AppIcon src={api.iconUrl(it.appId)} size={15} fallback={tt.icon} />}
-            </button>
-          );
-        })}
       </nav>
 
       {!rail && <SidePanel />}

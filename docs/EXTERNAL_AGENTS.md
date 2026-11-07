@@ -1,0 +1,80 @@
+# Connecting external agents to Mini (MCP)
+
+Mini speaks the [Model Context Protocol](https://modelcontextprotocol.io) (revision 2025-06-18), so Claude Code, Codex, Cursor or any MCP client can use the actions of the apps you have installed. External agents follow the same rules as Mini's own agent. Your rules, Ask/Full/Read mode and organization policy all apply, and anything that needs your approval shows up in **Requests**.
+
+Two transports are available:
+
+| Transport | Use it when | Endpoint |
+| --- | --- | --- |
+| stdio: `mini mcp` | The client starts a local command (Claude Code, Codex, Cursor) | `mini mcp [--name "<agent name>"]` |
+| Streamable HTTP | The client connects to a URL | `http://127.0.0.1:<port>/mcp` with `Authorization: Bearer <agent token>` |
+
+Mini must be running (the desktop app or `mini serve`). `mini mcp` finds it through `<profile>/runtime.json`. The profile is `$MINI_HOME`, or `~/Library/Application Support/Mini` on macOS and `~/.local/share/mini` on Linux. The default port is 7410.
+
+## Claude Code
+
+```sh
+claude mcp add mini -- mini mcp --name "Claude Code"
+```
+
+The first time Claude Code starts the server, Mini shows the request **“Claude Code wants to connect to Mini”** and the terminal prints `Approve “Claude Code” in Mini (Requests)`. Until you approve it, the server answers with only the core tools. After you approve, it tells Claude Code that the tool list changed, and the app actions appear. You do not need to restart anything.
+
+To use HTTP instead, pass the agent token in a header:
+
+```sh
+claude mcp add --transport http mini http://127.0.0.1:7410/mcp --header "Authorization: Bearer <agent token>"
+```
+
+## Codex
+
+`~/.codex/config.toml`:
+
+```toml
+[mcp_servers.mini]
+command = "mini"
+args = ["mcp", "--name", "Codex"]
+```
+
+## Cursor
+
+`~/.cursor/mcp.json` (or `.cursor/mcp.json` in a project):
+
+```json
+{
+  "mcpServers": {
+    "mini": { "command": "mini", "args": ["mcp", "--name", "Cursor"] }
+  }
+}
+```
+
+## Any other MCP client
+
+* **stdio:** run `mini mcp --name "<agent name>"`. It reads newline-delimited JSON-RPC on stdin and writes responses on stdout. Diagnostics go to stderr only.
+* **HTTP:** `POST http://127.0.0.1:<port>/mcp` with `Content-Type: application/json` and `Authorization: Bearer <agent token>`. Responses are JSON (`application/json`). `initialize` returns an `Mcp-Session-Id` header; send it on later requests and `DELETE /mcp` with it to end the session. Sessionless requests are also accepted. `GET /mcp` (a server-sent event stream) is not offered in v1 and returns 405. Requests with an `Origin` header are accepted only from `localhost`, `127.0.0.1` or `[::1]`.
+* **Getting a token for HTTP:** add the agent in **Settings › Connected agents**, or run `mini mcp --name "<agent name>"` once and approve it. The token is then saved in `<profile>/agents/<name>.token` (mode 0600). Treat it like a password.
+
+## What the agent sees
+
+* **One tool per action** you may call in the current context. The tool name is the action id with `.` replaced by `__`, for example `notes.create.v1` becomes `notes__create__v1`. Each description names the app, the side-effect class (`none`, `local`, `external`, `destructive`) and whether you may be asked first. Tool annotations (`readOnlyHint`, `destructiveHint`, `openWorldHint`) follow the side-effect class.
+* **Core tools:**
+  * `mini_list_apps`: the installed apps and their actions.
+  * `mini_list_actions {app?}`: every callable action, with its tool name, side effect and `mayAsk`.
+  * `mini_recent_activity {limit?}`: recent activity the agent may see.
+  * `mini_wait_request {requestId, timeoutMs?}`: keep waiting for your decision on a request.
+* **A resource:** `mini://activity/recent` (JSON).
+
+### When an action needs your approval
+
+A call waits up to 2 minutes for your decision. The agent then gets one of three results:
+
+* **You allowed it:** the action's result, as text (pretty JSON) plus `structuredContent`.
+* **You have not decided yet:** a normal (non-error) result saying so, with the request id. The agent calls `mini_wait_request` with that id to keep waiting. Once you allow it, the action runs exactly once and the agent gets its result.
+* **You denied it,** or a rule blocks it: an error result with the reason.
+
+If you choose **Allow for this task**, the approval covers the agent's MCP session (the session is the task).
+
+## What you see in Mini
+
+* **Requests:** the one-time connection request (“… wants to connect to Mini”), then any action that needs your approval. Each request names the agent, the app, the action and its inputs.
+* **Activity:** every action an external agent calls, with its result. You can filter by agent.
+* **Settings › Connected agents:** the agents that have connected, when they were last seen, and **Revoke**. Revoking takes effect at once. The agent's next call fails with a message saying access was revoked, and the next `mini mcp` start asks you again.

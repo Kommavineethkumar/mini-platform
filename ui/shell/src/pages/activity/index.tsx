@@ -1,5 +1,6 @@
 // Activity (A5): summary cards, filterable table, event sheet, JSON export.
 import { useEffect, useMemo, useState } from "preact/hooks";
+import { redactSecrets } from "../common/redact";
 import type { ActivityEvent } from "@mini/types";
 import { Button, Empty, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table } from "@mini/kit";
 import { api } from "../../api/client";
@@ -111,7 +112,7 @@ export function ActivityPage(props: PageProps) {
           ]} />
           <div>
             <div class="cap" style={{ marginBottom: 6 }}>Detail</div>
-            <pre class="mono" style={{ margin: 0, fontSize: 11.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: 8, boxShadow: "var(--pill-shadow)", padding: 10 }}>{JSON.stringify(selected.detail ?? {}, null, 2)}</pre>
+            <pre class="mono" style={{ margin: 0, fontSize: 11.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: 8, boxShadow: "var(--pill-shadow)", padding: 10 }}>{JSON.stringify(redactSecrets(selected.detail ?? {}), null, 2)}</pre>
           </div>
         </Sheet>
       )}

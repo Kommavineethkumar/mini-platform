@@ -2,8 +2,10 @@
 // external loads cannot run, and the glyph takes the current text colour in light and dark.
 
 export function svgDataUrl(svg: string): string | undefined {
-  const s = svg.trim();
+  let s = svg.trim();
   if (!/^<svg[\s>]/i.test(s) || s.length > 64_000) return undefined;
+  // An SVG used as an image must declare its namespace; package icons written for inline use often do not.
+  if (!/^<svg[^>]*\sxmlns\s*=/i.test(s)) s = s.replace(/^<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
   return `data:image/svg+xml;utf8,${encodeURIComponent(s)}`;
 }
 

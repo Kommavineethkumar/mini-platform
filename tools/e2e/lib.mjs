@@ -16,6 +16,7 @@ export async function setup() {
   /** Open app view `app` in the fake shell. Returns { page, frame }. */
   async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main" } = {}) {
     const page = await browser.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: 1.5 });
+    page.setDefaultTimeout(8000);
     page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(`[${app}] ${m.type()}: ${m.text()}`); });
     page.on("pageerror", (e) => errors.push(`[${app}] pageerror: ${e.message}`));
     const q = new URLSearchParams({ app, theme, slot, w, h, view, ...(params ? { params: JSON.stringify(params) } : {}) });
@@ -28,7 +29,7 @@ export async function setup() {
   return { host, browser, open, errors, close: async () => { await browser.close(); await host.close(); } };
 }
 
-export const snap = async (page, name) => { await page.screenshot({ path: join(shots, `${name}.png`) }); await page.bringToFront(); };
+export const snap = async (page, name) => { await page.screenshot({ path: join(shots, `${name}.png`) }); await page.bringToFront(); await page.waitForTimeout(250); };
 
 let failed = 0;
 export async function check(name, fn) {

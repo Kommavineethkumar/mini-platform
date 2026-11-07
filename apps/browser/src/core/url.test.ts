@@ -66,3 +66,20 @@ describe("helpers", () => {
     expect(normalizeWebUrl("javascript:1")).toBeNull();
   });
 });
+
+describe("without a global URL (worker runtime)", () => {
+  it("parses and normalises the same way", async () => {
+    const { vi } = await import("vitest");
+    vi.stubGlobal("URL", undefined);
+    try {
+      expect(url("example.com")).toBe("https://example.com/");
+      expect(url("EXAMPLE.org/Path?q=1")).toBe("https://example.org/Path?q=1");
+      expect(url("localhost:3000")).toBe("http://localhost:3000/");
+      expect(url("http://127.0.0.1:7410/a#frag")).toBe("http://127.0.0.1:7410/a#frag");
+      expect(url("tauri vs electron")).toBe("search");
+      expect(normalizeWebUrl("javascript:1")).toBeNull();
+      expect(displayUrl("https://www.github.com/mini/pull/18/")).toBe("github.com/mini/pull/18");
+      expect(urlKey("HTTP://www.Example.com/a/#frag")).toBe(urlKey("https://example.com/a"));
+    } finally { vi.unstubAllGlobals(); }
+  });
+});

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon, Kbd } from "@mini/kit";
 import { completion, suggest, type Suggestion } from "../core/suggest";
-import { displayUrl, isInternal, parseInput } from "../core/url";
+import { displayUrl, hostOf, isInternal, isLocalHost, parseInput } from "../core/url";
 import type { Tab } from "../core/types";
 import { bookmarks, history, settings, tabs } from "../state";
 import { useOverlay } from "../tabActions";
@@ -34,6 +34,7 @@ export function Omnibox({ tab, loading, apiRef, onGo, onBeside, onAsk, onSwitch 
 
   const shown = focused ? text : blank ? "" : displayUrl(url);
   const secure = url.startsWith("https://");
+  const local = url.startsWith("http://") && isLocalHost(hostOf(url).replace(/:\d+$/, ""));
 
   const commit = (r: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }) => {
     const raw = text.trim();
@@ -72,7 +73,7 @@ export function Omnibox({ tab, loading, apiRef, onGo, onBeside, onAsk, onSwitch 
     <div class="omni">
       <div class={`omni-field ${tab?.private ? "private" : ""} ${tab?.agent && tab.control !== "person" ? "agent" : ""}`}>
         <span style={{ display: "flex", color: tab?.private ? "var(--private)" : secure ? "var(--ok)" : "var(--muted)" }}>
-          <Icon name={focused ? "search" : tab?.private ? "eyeoff" : blank ? "search" : secure ? "lock" : isInternal(url) ? "globe" : "warn"} size={13} />
+          <Icon name={focused ? "search" : tab?.private ? "eyeoff" : blank ? "search" : secure ? "lock" : isInternal(url) || local ? "globe" : "warn"} size={13} />
         </span>
         <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={open} aria-controls="omni-list" aria-autocomplete="list"
           aria-activedescendant={open ? `sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"

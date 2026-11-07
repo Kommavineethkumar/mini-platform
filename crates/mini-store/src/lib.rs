@@ -944,7 +944,11 @@ impl Store {
             let req: ApprovalRequest = from_json(&json)?;
             match req.decision {
                 Some(mini_contract::Decision::AllowTask) => {
-                    if task.is_some() && req.task.as_deref() == task && req.actor == *actor {
+                    let within = match (req.limits.get("expiresInMs").and_then(|v| v.as_i64()), req.decided_at) {
+                        (Some(ms), Some(at)) => now - at < ms,
+                        _ => true,
+                    };
+                    if within && task.is_some() && req.task.as_deref() == task && req.actor == *actor {
                         return Ok(Some(req));
                     }
                 }
@@ -1035,6 +1039,23 @@ impl Store {
             .map_err(db_err)?;
         let rows = st.query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(db_err)?;
         rows.collect::<Result<_, _>>().map_err(db_err)
+    }
+
+    /// `(actions, allowed, denied, runs)` since `since`: action invocations, allow decisions,
+    /// denied rows (rules, mode or people), distinct agent tasks.
+    pub fn activity_totals(&self, since: i64) -> MiniResult<(i64, i64, i64, i64)> {
+        self.conn()
+            .query_row(
+                "SELECT
+                   COALESCE(SUM(kind = 'action.invoke'), 0),
+                   COALESCE(SUM(kind = 'request.decided' AND result = 'ok'), 0),
+                   COALESCE(SUM(result = 'denied'), 0),
+                   COUNT(DISTINCT task)
+                 FROM activity WHERE at >= ?1",
+                [since],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .map_err(db_err)
     }
 
     // ------------------------------------------------------------ kv
@@ -1473,6 +1494,8 @@ mod tests {
         assert_eq!(ext.len(), 2);
         let q = s.activity_query(&ActivityQuery { q: Some("note 3".into()), limit: 10, ..Default::default() }).unwrap();
         assert_eq!(q.len(), 1);
+        let (actions, _allowed, _denied, runs) = s.activity_totals(0).unwrap();
+        assert_eq!((actions, runs), (5, 0));
         let days = s.activity_day_counts(0).unwrap();
         assert_eq!(days.iter().map(|d| d.2).sum::<i64>(), 5);
 

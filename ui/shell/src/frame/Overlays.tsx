@@ -21,11 +21,11 @@ export function Toasts() {
 }
 
 // ---------------------------------------------------------------- shortcuts sheet (⌘/)
-const SHORTCUTS: [string, [string, string][]][] = [
+const SHORTCUTS: [string, [string, string | string[]][]][] = [
   ["General", [["Command palette", "⌘K"], ["Settings", "⌘,"], ["Keyboard shortcuts", "⌘/"], ["Close dialog or menu", "esc"]]],
   ["Layout", [["Toggle sidebar", "⌘\\"], ["One pane", "⌘1"], ["Two panes", "⌘2"], ["Three panes", "⌘3"], ["Close view", "⌘W"]]],
-  ["Palette", [["Move through results", "↑ ↓"], ["Run", "↵"], ["Edit fields", "⇥"], ["Ask the agent instead", "⌘↵"]]],
-  ["Arrange", [["Move a view", "drag its header"], ["Cancel a move", "esc"], ["Resize panes", "drag a grip, or ← → on it"], ["Reset sizes", "double-click a grip"]]],
+  ["Palette", [["Move through results", ["↑", "↓"]], ["Run", "↵"], ["Edit fields", "⇥"], ["Ask the agent instead", "⌘↵"]]],
+  ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", ["esc"]], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"]]],
 ];
 export function ShortcutsSheet() {
   return (
@@ -33,7 +33,7 @@ export function ShortcutsSheet() {
       <div class="sc-grid">
         {SHORTCUTS.flatMap(([g, rows]) => [
           <h4 key={g}>{g}</h4>,
-          ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{k.split(" ").map((p) => <Kbd>{p}</Kbd>)}</span>]),
+          ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{typeof k === "string" && /^.{1,3}$/.test(k) || (typeof k === "string" && k === "esc") ? <Kbd>{k}</Kbd> : Array.isArray(k) ? k.map((p) => <Kbd>{p}</Kbd>) : <span class="muted" style={{ fontSize: 12 }}>{k}</span>}</span>]),
         ])}
       </div>
     </Dialog>

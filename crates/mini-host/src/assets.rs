@@ -104,7 +104,11 @@ pub async fn app_asset(State(s): State<S>, Path((id, version, path)): Path<(Stri
             }
         }
     }
-    let csp = format!("default-src 'self' 'unsafe-inline' data: blob:; connect-src {connect}");
+    let mut csp = format!("default-src 'self' 'unsafe-inline' data: blob:; connect-src {connect}");
+    // The Browser's iframe fallback (mini serve) frames arbitrary sites.
+    if app.manifest.declares("host.webview").is_some() {
+        csp.push_str("; frame-src http: https:");
+    }
     let cache = if app.source == "dev" { "no-cache" } else { "max-age=600" };
     Response::builder()
         .header("content-type", mime(&rel))

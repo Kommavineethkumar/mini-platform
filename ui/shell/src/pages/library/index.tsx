@@ -1,6 +1,6 @@
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
 import { useMemo, useState } from "preact/hooks";
-import type { CatalogEntry, InstalledApp } from "@mini/types";
+import type { InstalledApp } from "@mini/types";
 import { Button, Card, Empty, ErrorNote, Field, Icon, PageHead, Pill, Segmented, Select, Table, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
@@ -138,7 +138,7 @@ function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, se
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={40} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 650, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{e.name}</div>
+          <div style={{ fontSize: 13.5, fontWeight: 650, overflowWrap: "anywhere" }}>{e.name}</div>
           <div class="muted" style={{ fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{entryByline(e, tree)}</div>
         </div>
         {dev ? <Pill kind="warn">Dev build</Pill>

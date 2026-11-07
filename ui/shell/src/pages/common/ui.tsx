@@ -3,7 +3,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Icon, Skeleton, Tile } from "@mini/kit";
 import { api } from "../../api/client";
-import { fallbackIcon, iconSource } from "./svg";
+import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 
 /** Root of a page: fills the pane, positions sheets. */
 export function Page({ children }: { children?: ComponentChildren }) {
@@ -41,21 +41,30 @@ export function ErrorState({ error, onRetry, title = "Mini cannot load this" }: 
   );
 }
 
+const iconCache = new Map<string, string | null>();
+/** Resolve an icon URL to a safe data URL (fetched once, cached). `undefined` while loading, `null` when unusable. */
+function useIconData(url: string | undefined): string | null | undefined {
+  const [v, setV] = useState<string | null | undefined>(() => (url ? iconCache.get(url) : null));
+  useEffect(() => {
+    if (!url) { setV(null); return; }
+    if (iconCache.has(url)) { setV(iconCache.get(url)); return; }
+    let live = true;
+    fetch(url).then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status))))).then((t) => svgDataUrl(t) ?? null).catch(() => null)
+      .then((d) => { iconCache.set(url, d); if (live) setV(d); });
+    return () => { live = false; };
+  }, [url]);
+  return v;
+}
+
 /** App glyph as a tile. Package icons are used as masks (see svg.ts); installed apps use the host icon endpoint. */
 export function AppIcon({ icon, appId, name, category, size = 40 }: { icon?: string; appId?: string; name?: string; category?: string; size?: number }) {
-  const [failed, setFailed] = useState(false);
-  const src = iconSource(icon) ?? (appId && !failed ? { kind: "url" as const, url: api.iconUrl(appId) } : undefined);
+  const inline = iconSource(icon);
+  const remote = inline?.kind === "url" ? inline.url : !inline && appId ? api.iconUrl(appId) : undefined;
+  const fetched = useIconData(remote);
+  const src = inline?.kind === "data" ? inline.url : fetched ?? undefined;
   const inner = Math.round(size * 0.5);
-  useEffect(() => {
-    if (!src || src.kind !== "url") return;
-    let live = true;
-    const img = new Image();
-    img.onerror = () => { if (live) setFailed(true); };
-    img.src = src.url;
-    return () => { live = false; };
-  }, [src?.url]);
-  if (src && !(failed && src.kind === "url")) {
-    const mask = `url("${src.url}") center / contain no-repeat`;
+  if (src) {
+    const mask = `url("${src}") center / contain no-repeat`;
     return (
       <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: Math.round(size * 0.28), background: "var(--raised)", boxShadow: "var(--pill-shadow)", display: "inline-flex", alignItems: "center", justifyContent: "center", color: "var(--ink)" }}>
         <span style={{ width: inner, height: inner, background: "currentColor", mask, WebkitMask: mask } as JSX.CSSProperties} />

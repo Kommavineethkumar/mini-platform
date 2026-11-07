@@ -12,7 +12,7 @@ export function MyRequests() {
   const [tab, setTab] = useState<"submissions" | "agent">("submissions");
   const subs = useResource(async () => (await api.orgListings(org)).filter((l) => l.requestedBy === s.me.user.id).sort((a, b) => b.requestedAt - a.requestedAt), [org]);
   const agent = useResource(async () => (await api.agentRequests(org)).filter((r) => r.userId === s.me.user.id).sort((a, b) => b.createdAt - a.createdAt), [org]);
-  const nameOf = usePackageNames((subs.data ?? []).map((l) => l.packageId));
+  const nameOf = usePackageNames((subs.data ?? []).filter((l) => !l.name).map((l) => l.packageId));
   const waiting = (subs.data ?? []).filter((l) => l.status === "pending").length + (agent.data ?? []).filter((r) => r.status === "pending").length;
 
   return (

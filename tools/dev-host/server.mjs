@@ -21,7 +21,7 @@ const { WebSocketServer } = require("ws");
 const { unzipSync } = require("fflate");
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
-export async function startDevHost({ port = Number(arg("port", 7411)), packages = resolve(root, arg("packages", "packages")), workspace = arg("workspace", mkdtempSync(join(tmpdir(), "mini-ws-"))), profile = mkdtempSync(join(tmpdir(), "mini-profile-")) } = {}) {
+export async function startDevHost({ noWorkspace = false, port = Number(arg("port", 7411)), packages = resolve(root, arg("packages", "packages")), workspace = arg("workspace", mkdtempSync(join(tmpdir(), "mini-ws-"))), profile = mkdtempSync(join(tmpdir(), "mini-profile-")) } = {}) {
   mkdirSync(workspace, { recursive: true });
   const shellToken = randomBytes(16).toString("hex");
   const apps = new Map(); // id -> {manifest, dir, token}
@@ -53,6 +53,8 @@ export async function startDevHost({ port = Number(arg("port", 7411)), packages 
   // ---- capabilities
   class CapError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
   const confine = (app, p, write) => {
+    if (noWorkspace) { const e = new CapError(400, "invalid_input", "This workspace has no folder. Set one in Settings › Workspaces."); e.detail = { reason: "no_workspace_folder" }; throw e; }
+    p = String(p).replaceAll("${workspace}", workspace);
     const decl = app.manifest.capabilities.find((c) => c.id === "host.fs");
     const roots = (decl.roots ?? ["${workspace}"]).map((r) => resolve(r.replace("${workspace}", workspace)));
     if (write && decl.mode !== "rw") throw new CapError(403, "forbidden", "host.fs is granted read-only for this app");
@@ -91,7 +93,7 @@ export async function startDevHost({ port = Number(arg("port", 7411)), packages 
       case "host.pty/list": return { sessions: [...ptys.values()].map(ptyInfo) };
       case "host.pty/write": ptys.get(a.id)?.proc.stdin.write(a.data); return {};
       case "host.pty/resize": { const s = ptys.get(a.id); if (s) { s.cols = a.cols; s.rows = a.rows; s.proc.stdio[3].write(`${a.cols} ${a.rows}\n`); } return {}; }
-      case "host.pty/kill": { const s = ptys.get(a.id); if (s && s.exit === null) s.proc.kill("SIGKILL"); return {}; }
+      case "host.pty/kill": { const s = ptys.get(a.id); if (s) { if (s.exit === null) s.proc.kill("SIGKILL"); ptys.delete(a.id); } return {}; }
       case "notify/toast": case "notify/island": broadcast({ type: op, appId: app.manifest.id, ...a }); return {};
       case "shell.views/open": broadcast({ type: "view.open", appId: app.manifest.id, ...a }); return {};
     }
@@ -158,7 +160,7 @@ export async function startDevHost({ port = Number(arg("port", 7411)), packages 
         const body = await readBody(req);
         if (body === null) return err(res, 400, "invalid_input", "body is not JSON");
         try { return json(res, 200, await cap(app, m[1], m[2], body)); } catch (e) {
-          if (e instanceof CapError) return err(res, e.status, e.code, e.message);
+          if (e instanceof CapError) return err(res, e.status, e.code, e.message, e.detail);
           if (e?.code === "ENOENT") return err(res, 404, "not_found", `No such file or folder: ${e.path}`);
           if (e?.code === "EEXIST" || e?.code === "ENOTEMPTY") return err(res, 409, "conflict", e.message);
           return err(res, 500, "internal", e?.message ?? String(e));

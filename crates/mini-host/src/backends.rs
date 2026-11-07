@@ -41,10 +41,12 @@ pub(crate) fn vault_unavailable() -> MiniError {
     MiniError::new(ErrorCode::UnsupportedRole, "The vault is not available in this build of the host.")
 }
 
-/// Shape of the vault item the host creates for secrets it owns (portal tokens, provider keys).
-/// Mirrors `NewVaultItem` in mini-caps: `{kind, title, site?, fields:{...}}`.
-pub(crate) fn secret_item(kind: &str, title: &str, site: Option<&str>, field: &str, secret: &str) -> Value {
-    let mut fields = serde_json::Map::new();
-    fields.insert(field.into(), Value::String(secret.into()));
-    serde_json::json!({ "kind": kind, "title": title, "site": site, "fields": fields })
+/// `NewVaultItem` JSON for a portal token (`mini_caps::vault::VaultData::PortalToken`); read back field `token`.
+pub(crate) fn portal_token_item(name: &str, portal_url: &str, token: &str) -> Value {
+    serde_json::json!({ "name": name, "kind": "portal_token", "portalUrl": portal_url, "token": token })
+}
+
+/// `NewVaultItem` JSON for a model provider key (`VaultData::ApiKey`); read back field `key`.
+pub(crate) fn api_key_item(name: &str, provider: &str, key: &str) -> Value {
+    serde_json::json!({ "name": name, "kind": "api_key", "provider": provider, "key": key })
 }

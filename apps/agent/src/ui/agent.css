@@ -80,7 +80,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .pick:hover { background: var(--sel); }
 .pick[aria-pressed="true"] { background: var(--agent-wash); color: var(--agent-ink); }
 .send { width: 28px; height: 28px; border-radius: 8px; border: 0; background: var(--accent); color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; flex: none; }
-.send:disabled { opacity: 0.35; }
+.send:disabled { background: var(--fill2); color: var(--faint); }
 .send.stop { background: var(--fill2); color: var(--ink); box-shadow: var(--pill-shadow); }
 
 .menu-head { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; color: var(--muted); padding: 6px 8px 4px; }

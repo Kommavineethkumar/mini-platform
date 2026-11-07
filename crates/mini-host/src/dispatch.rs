@@ -179,7 +179,54 @@ pub fn matching_rule<'a>(rules: &'a [Rule], actor_kinds: &[&str], id: &str, targ
 
 /// Decide what to do for `actor` calling `id` (an action id or `cap:<capability>.<op>`).
 pub fn evaluate(state: &HostState, actor: &Actor, id: &str, side: SideEffect, target: Option<&str>, ctx: &Context) -> MiniResult<Verdict> {
-    let rules = state.store.rule_list()?;
+    evaluate_with_mode(state, actor, id, side, target, ctx, None)
+}
+
+fn mode_rank(m: &str) -> u8 {
+    match m {
+        "read" => 0,
+        "ask" => 1,
+        _ => 2,
+    }
+}
+
+/// Rules with a decision-time expiry (`limits.expiresInMs` on `allow_always`) live in kv
+/// `core:rule-expiry` / `<ruleId>`; expired ones are removed here.
+pub fn live_rules(state: &HostState) -> MiniResult<Vec<Rule>> {
+    let mut rules = state.store.rule_list()?;
+    let expiring = state.store.kv_list(RULE_EXPIRY_NS, "")?;
+    if !expiring.is_empty() {
+        let now = now_ms();
+        let mut dead = Vec::new();
+        for id in expiring {
+            match state.store.kv_get(RULE_EXPIRY_NS, &id)?.and_then(|v| v.as_i64()) {
+                Some(at) if at <= now => dead.push(id),
+                None => dead.push(id),
+                _ => {}
+            }
+        }
+        for id in dead {
+            state.store.rule_delete(&id)?;
+            state.store.kv_delete(RULE_EXPIRY_NS, &id)?;
+            rules.retain(|r| r.id != id);
+        }
+    }
+    Ok(rules)
+}
+
+pub const RULE_EXPIRY_NS: &str = "core:rule-expiry";
+
+/// `mode_cap`: an agent may ask for a stricter mode than the core `agent.mode` (never a looser one).
+pub fn evaluate_with_mode(
+    state: &HostState,
+    actor: &Actor,
+    id: &str,
+    side: SideEffect,
+    target: Option<&str>,
+    ctx: &Context,
+    mode_cap: Option<&str>,
+) -> MiniResult<Verdict> {
+    let rules = live_rules(state)?;
     let denied = |r: &Rule| {
         MiniError::new(
             ErrorCode::DeniedByRule,
@@ -216,7 +263,12 @@ pub fn evaluate(state: &HostState, actor: &Actor, id: &str, side: SideEffect, ta
                     RuleDecision::Deny => Verdict::Deny(denied(r)),
                 });
             }
-            let mode = state.agent_mode();
+            let mut mode = state.agent_mode();
+            if let Some(m) = mode_cap.filter(|m| matches!(*m, "read" | "ask" | "full")) {
+                if mode_rank(m) < mode_rank(&mode) {
+                    mode = m.to_string();
+                }
+            }
             Ok(match (mode.as_str(), side) {
                 (_, SideEffect::None) => Verdict::Allow,
                 ("read", _) => Verdict::Deny(MiniError::new(
@@ -333,7 +385,10 @@ pub fn decide(state: &HostState, id: &str, decision: Decision, limits: Option<Va
     r.decision = Some(decision);
     r.decided_at = Some(now);
     r.decided_by = Some("user".into());
-    if let Some(l) = limits {
+    // limits = {expiresInMs?, where?: "site"|"any"}; ignored for deny.
+    let expires_in = if decision == Decision::Deny { None } else { limits.as_ref().and_then(|l| l["expiresInMs"].as_i64()).filter(|v| *v > 0) };
+    let site_only = decision != Decision::Deny && limits.as_ref().and_then(|l| l["where"].as_str()) == Some("site");
+    if let (Some(l), false) = (limits, decision == Decision::Deny) {
         r.limits = l;
     }
     if let Some(n) = note {
@@ -358,17 +413,24 @@ pub fn decide(state: &HostState, id: &str, decision: Decision, limits: Option<Va
                     })
                 });
                 if let (Some(pattern), true) = (pattern, r.actor.is_agentic()) {
+                    let site = r.detail.get("where").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
                     let rule = Rule {
                         id: new_id("rule"),
                         actor_kind: r.actor.kind_str().into(),
                         action_pattern: pattern,
-                        r#where: "*".into(),
+                        r#where: match (site_only, site) {
+                            (true, Some(s)) => s.to_string(),
+                            _ => "*".into(),
+                        },
                         decision: RuleDecision::Allow,
                         scope: None,
                         source: "local".into(),
                         created_at: now,
                     };
                     state.store.rule_insert(&rule)?;
+                    if let Some(ms) = expires_in {
+                        state.store.kv_set(RULE_EXPIRY_NS, &rule.id, &json!(now + ms))?;
+                    }
                 } else if let (Some(cap), Some(app)) = (&r.capability, &r.app_id) {
                     state.store.grant_insert(&Grant {
                         id: new_id("gr"),
@@ -379,7 +441,7 @@ pub fn decide(state: &HostState, id: &str, decision: Decision, limits: Option<Va
                         decision: RuleDecision::Allow,
                         granted_by: "user".into(),
                         created_at: now,
-                        expires_at: None,
+                        expires_at: expires_in.map(|ms| now + ms),
                     })?;
                 }
             }
@@ -534,6 +596,11 @@ fn summarize(app: &InstalledApp, def: &ActionDef, actor: &Actor) -> String {
 }
 
 pub async fn invoke(state: &S, actor: Actor, req: InvokeRequest) -> MiniResult<InvokeResponse> {
+    invoke_with_mode(state, actor, req, None).await
+}
+
+/// `mode`: optional stricter agent mode for this call (CR A4), applied to agent/external actors only.
+pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>) -> MiniResult<InvokeResponse> {
     let ctx = match req.context.clone() {
         Some(c) => c,
         None => state.current_context()?,
@@ -553,7 +620,7 @@ pub async fn invoke(state: &S, actor: Actor, req: InvokeRequest) -> MiniResult<I
     validate_input(&def, &req.input)?;
 
     let target = where_target(&req.input);
-    let verdict = evaluate(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx)?;
+    let verdict = evaluate_with_mode(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode.as_deref())?;
     let log_ctx = Some(&ctx);
     let mut approved_by: Option<String> = None;
     match verdict {

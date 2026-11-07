@@ -91,7 +91,8 @@ export async function refreshTabs() {
     const next = await pullTabs();
     const cur = tabs.value;
     const same = next.tabs.length === cur.tabs.length && JSON.stringify(next.tabs) === JSON.stringify(cur.tabs) && JSON.stringify(next.groups) === JSON.stringify(cur.groups);
-    if (!same || next.activeId !== cur.activeId) tabs.value = { ...next, activeId: next.activeId ?? cur.activeId, rev: Math.max(next.rev, cur.rev) };
+    // activeId is already this view's own choice, or null when that tab is gone (the view then picks another).
+    if (!same || next.activeId !== cur.activeId) tabs.value = { ...next, rev: Math.max(next.rev, cur.rev) };
   });
 }
 
@@ -129,6 +130,8 @@ export function flushHistory(): Promise<void> {
   });
 }
 
+if (typeof window !== "undefined") window.addEventListener("pagehide", () => { void flushHistory(); });
+
 export async function loadHistory() {
   history.value = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];
 }
@@ -162,7 +165,7 @@ export const bm = { add: addBookmark, remove: removeBookmark, addFolder, removeF
 
 // ---------------------------------------------------------------- boot
 
-export async function boot(opts: { wipePrivate: boolean }) {
+export async function boot(opts: { wipePrivate: boolean; light?: boolean }) {
   const init = await mini.ready();
   settings.value = readSettings(init.settings);
   if (mini.standalone) {
@@ -180,7 +183,8 @@ export async function boot(opts: { wipePrivate: boolean }) {
   const focus = await mini.kv.get<{ tabId?: string }>(KV.focus);
   const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id)) ?? null;
   tabs.value = { tabs: all, groups: shared.groups ?? [], activeId: active, rev: shared.rev ?? 0 };
-  await Promise.all([loadHistory(), loadBookmarks()]);
+  // The sidebar only lists tabs: it skips the (large) history and the bookmarks.
+  if (!opts.light) await Promise.all([loadHistory(), loadBookmarks()]);
   ready.value = true;
 }
 

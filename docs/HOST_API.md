@@ -76,11 +76,18 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 * `storage.kv/get {key}` → `{value}`; `set {key, value}`; `delete {key}`; `list {prefix}` → `{keys}`
 * `host.fs/read {path, encoding?}` → `{content}`; `write {path, content}`; `list {path}` → `{entries:[{name, kind, size, mtime}]}`; `stat`; `mkdir`; `remove`
 * `host.pty/spawn {cwd?, shell?, cols, rows, env?}` → `{id}`; then WS `/api/v1/ws/pty/{id}?token=` (binary frames in/out; JSON `{type:"resize",cols,rows}`); `kill {id}`; `list` → sessions (W3)
-* `host.process/run {command, args, cwd, timeoutMs}` → `{code, stdout, stderr}`
-* `net.fetch/request {method, url, headers, body}` → `{status, headers, body}` (body text or base64)
+* `host.process/run {command, args, cwd, timeoutMs}` → `{code, signal, stdout, stderr, timedOut, truncated:{stdout,stderr}}` (timeout is a normal result)
+* `host.fs/stat {path}` → `{exists, name?, kind?, size?, mtime?, readonly?}` (missing path → `exists:false`)
+* `host.pty/list` → `{sessions:[{id, cwd, shell, pid, cols, rows, startedAt, status, exitCode?}]}`
+* `model/models` → `{models:[{provider, kind, id, default}]}`; `model/complete` with `stream:false` → `{text, toolUses, stopReason, usage}`
+* `net.fetch/request {method, url, headers, body}` → `{status, url, headers, body | bodyBase64}` (`url` = final URL after redirects)
 * `model/complete {provider?, model?, system?, messages, tools?, maxTokens?, stream:true}` → SSE stream of `{type:"text"|"tool_use"|"done"|"error", ...}` (keys injected by host)
 * `model/models` → configured models
 * `vault/list {site?}` → metadata only; `vault/fill {webviewId, itemId}`
+* `actions.invoke/list` → invocable actions; `actions.invoke/endTask {task}` ends `allow_task` grants for a run; `actions.invoke/wait {request, timeoutMs}` → same as `GET /api/v1/requests/{id}/wait` (for workers)
+
+### `model/complete` wire format
+Request `{provider?, model?, system?, messages, tools?, maxTokens?, temperature?, stream?: true}`. Messages `{role: "user"|"assistant", content: string | Block[]}` with blocks `{type:"text", text}`, `{type:"tool_use", id, name, input}`, `{type:"tool_result", toolUseId, content, isError?}`. Tools `{name, description, inputSchema}`. Stream chunks: `{type:"text", text}`, `{type:"tool_use", id, name, input}`, `{type:"done", stopReason, usage:{inputTokens, outputTokens}}`, `{type:"error", message}`. With `stream:false` the result is `{text, toolUses, stopReason, usage}`.
 * `actions.invoke/invoke {action, input}` → as § 4 with actor = calling app (or `agent:<run>` if the call carries a run token)
 * `notify/island {state, text, progress?}`; `notify/toast {text}`
 * `host.webview/create {bounds, url}` → `{id}`; `navigate {id, url}`; `setBounds {id, bounds}`; `close {id}`; events arrive on the events WS as `webview.event`

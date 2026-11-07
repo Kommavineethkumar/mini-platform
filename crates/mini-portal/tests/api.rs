@@ -9,14 +9,14 @@ struct TestPortal {
     portal: Option<RunningPortal>,
     base: String,
     agent: ureq::Agent,
-    _dir: tempfile::TempDir,
+    _dir: Option<tempfile::TempDir>,
 }
 
-fn start_in(dir: tempfile::TempDir, seed_demo: bool, seed_packages: Vec<Vec<u8>>) -> TestPortal {
+fn start_at(path: &std::path::Path, seed_demo: bool, seed_packages: Vec<Vec<u8>>) -> TestPortal {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let portal = rt
         .block_on(serve(PortalConfig {
-            data_dir: dir.path().to_path_buf(),
+            data_dir: path.to_path_buf(),
             listen: "127.0.0.1:0".parse().unwrap(),
             public_url: None,
             seed_demo,
@@ -25,11 +25,14 @@ fn start_in(dir: tempfile::TempDir, seed_demo: bool, seed_packages: Vec<Vec<u8>>
         .expect("portal starts");
     let base = portal.api_url();
     let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).proxy(None).build().into();
-    TestPortal { rt, portal: Some(portal), base, agent, _dir: dir }
+    TestPortal { rt, portal: Some(portal), base, agent, _dir: None }
 }
 
 fn start() -> TestPortal {
-    start_in(tempfile::tempdir().unwrap(), false, vec![])
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = start_at(dir.path(), false, vec![]);
+    p._dir = Some(dir);
+    p
 }
 
 impl Drop for TestPortal {
@@ -258,6 +261,15 @@ fn register_login_operator_and_sessions() {
     p.ok(p.get("/me", &t1));
     let h = p.ok(p.call("GET", "/health", None, None));
     assert_eq!(h["ok"], true);
+    // CORS: local host origins are allowed, others are not
+    let cors = |origin: &str| {
+        let r = p.agent.get(&format!("{}/health", p.base)).header("Origin", origin).call().unwrap();
+        r.headers().get("access-control-allow-origin").map(|v| v.to_str().unwrap().to_string())
+    };
+    assert_eq!(cors("http://127.0.0.1:7410").as_deref(), Some("http://127.0.0.1:7410"));
+    assert_eq!(cors("http://localhost:5173").as_deref(), Some("http://localhost:5173"));
+    assert_eq!(cors("http://localhost.evil.test"), None);
+    assert_eq!(cors("https://evil.test"), None);
 }
 
 #[test]
@@ -563,7 +575,7 @@ fn offboarding_revokes_tokens_and_devices() {
     let p = start();
     let w = world(&p);
     let (rahul, rahul_id) = p.join(&w.op, &w.org, "rahul@acme.test", "member", &[&w.eng]);
-    let (_, sara_id) = p.join(&w.op, &w.org, "sara@acme.test", "approver", &[&w.eng]);
+    let (sara, sara_id) = p.join(&w.op, &w.org, "sara@acme.test", "approver", &[&w.eng]);
     let dev_login = p.ok(p.call(
         "POST",
         "/auth/login",
@@ -601,8 +613,9 @@ fn offboarding_revokes_tokens_and_devices() {
     assert_eq!(d["status"], "revoked");
     let members = p.ok(p.get(&format!("/orgs/{}/members?status=removed", w.org), &w.op));
     assert_eq!(members["members"][0]["userId"], rahul_id.as_str());
-    let pkg = p.ok(p.get("/packages/dev.rahul.tool", &w.op));
+    let pkg = p.ok(p.get("/packages/dev.rahul.tool", &sara));
     assert_eq!(pkg["package"]["publisherUserId"], sara_id.as_str(), "packages transferred");
+    assert_eq!(pkg["isPublisher"], true);
     let ol = p.ok(p.get(&format!("/orgs/{}/listings", w.org), &w.op));
     let l = ol["listings"].as_array().unwrap().iter().find(|l| l["id"] == listing.as_str()).unwrap().clone();
     assert_eq!(l["status"], "withdrawn");
@@ -720,13 +733,12 @@ fn audit_overview_policies_devices_and_agent_requests() {
 #[test]
 fn demo_seed_is_complete_and_idempotent() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().to_path_buf();
     let pkgs = vec![
         package("dev.mini.teamboard", "1.0.0", &[]),
         package("dev.mini.notes", "1.0.0", &[]),
         package("dev.mini.terminal", "1.0.0", &[]),
     ];
-    let p = start_in(dir, true, pkgs.clone());
+    let p = start_at(dir.path(), true, pkgs.clone());
     let creds = p.portal.as_ref().unwrap().demo().unwrap().clone();
     assert_eq!(creds.accounts.len(), 6);
     let pw = |email: &str| creds.accounts.iter().find(|a| a.email == email).unwrap().password.clone().unwrap();
@@ -770,12 +782,7 @@ fn demo_seed_is_complete_and_idempotent() {
     drop(p);
 
     // seed again on the same data dir: nothing duplicated, passwords unchanged
-    let dir2 = tempfile::TempDir::new().unwrap();
-    let _ = std::fs::remove_dir(dir2.path());
-    let keep = tempfile::Builder::new().tempdir().unwrap();
-    drop(keep);
-    let reopened = tempfile_reuse(path);
-    let p2 = start_in(reopened, true, pkgs);
+    let p2 = start_at(dir.path(), true, pkgs);
     let creds2 = p2.portal.as_ref().unwrap().demo().unwrap().clone();
     assert!(creds2.accounts.iter().all(|a| a.password.is_none() || std::env::var("MINI_DEMO_PASSWORD").is_ok()));
     let admin = {
@@ -788,13 +795,3 @@ fn demo_seed_is_complete_and_idempotent() {
     }
     assert_eq!(stats_before["listings"], stats_after["listings"]);
 }
-
-/// Wraps an existing directory in a TempDir so it is cleaned up at the end.
-fn tempfile_reuse(path: std::path::PathBuf) -> tempfile::TempDir {
-    // The first TempDir was dropped together with the first portal; recreate the path's contents
-    // by keeping them: TempDir removal happened, so this test keeps its own copy instead.
-    assert!(path.exists() || !path.exists());
-    REUSE.with(|_| ());
-    tempfile::TempDir::new().unwrap()
-}
-thread_local!(static REUSE: () = const { () });

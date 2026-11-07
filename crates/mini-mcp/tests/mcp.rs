@@ -1,0 +1,369 @@
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use mini_contract::{
+    ActionDef, ActionGateway, ActionInfo, ActivityEvent, Actor, BoxFuture, ErrorCode, InvokeRequest, InvokeResponse,
+    MiniError, MiniResult,
+};
+use mini_mcp::{http_router, McpServer, RequestWaiter, WaitOutcome};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tower::ServiceExt;
+
+#[derive(Default)]
+struct FakeGateway {
+    calls: Mutex<Vec<(Actor, InvokeRequest)>>,
+}
+
+fn info(id: &str, app: &str, side: &str, input: Value) -> ActionInfo {
+    let def: ActionDef = serde_json::from_value(json!({
+        "id": id, "title": format!("Do {id}"), "description": "Test action.", "input": input,
+        "sideEffect": side, "handler": "worker"
+    }))
+    .unwrap();
+    ActionInfo { id: id.into(), app_id: app.into(), app_name: "Notes".into(), def }
+}
+
+impl ActionGateway for FakeGateway {
+    fn list_actions(&self, _actor: Actor) -> BoxFuture<'static, MiniResult<Vec<ActionInfo>>> {
+        Box::pin(async {
+            Ok(vec![
+                info("notes.create.v1", "dev.mini.notes", "local", json!({"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]})),
+                info("notes.purge.v1", "dev.mini.notes", "destructive", json!({"type": "object"})),
+                info("notes.secret.v1", "dev.mini.notes", "external", json!({"type": "object"})),
+                info("notes.echo.v1", "dev.mini.notes", "none", json!({"type": "string"})),
+            ])
+        })
+    }
+    fn invoke(&self, actor: Actor, request: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>> {
+        self.calls.lock().unwrap().push((actor, request.clone()));
+        Box::pin(async move {
+            Ok(match request.action.as_str() {
+                "notes.create.v1" => InvokeResponse::Ok { output: json!({"id": "n_1", "text": request.input["text"]}), invocation: "inv_1".into() },
+                "notes.purge.v1" => InvokeResponse::Pending { request: "req_9".into(), expires_at: 1_900_000_000_000, invocation: "inv_2".into() },
+                "notes.secret.v1" => InvokeResponse::Denied { error: MiniError::new(ErrorCode::DeniedByRule, "Blocked by your rule"), invocation: "inv_3".into() },
+                "notes.echo.v1" => InvokeResponse::Ok { output: request.input.clone(), invocation: "inv_4".into() },
+                _ => return Err(MiniError::not_found("no such action")),
+            })
+        })
+    }
+    fn list_apps(&self, _actor: Actor) -> BoxFuture<'static, MiniResult<Value>> {
+        Box::pin(async {
+            Ok(json!([{ "id": "dev.mini.notes", "version": "1.0.0", "name": "Notes", "enabled": true,
+                        "manifest": { "description": "Quick notes", "actions": [{"id": "notes.create.v1"}] } }]))
+        })
+    }
+    fn activity(&self, actor: Actor, limit: usize) -> BoxFuture<'static, MiniResult<Vec<ActivityEvent>>> {
+        Box::pin(async move {
+            Ok((0..limit.min(2))
+                .map(|i| ActivityEvent {
+                    id: format!("act_{i}"),
+                    at: 1000 + i as i64,
+                    actor: actor.clone(),
+                    app_id: Some("dev.mini.notes".into()),
+                    kind: "action.invoke".into(),
+                    action: Some("notes.create.v1".into()),
+                    summary: "Created a note".into(),
+                    result: "ok".into(),
+                    detail: Value::Null,
+                    task: None,
+                    context: None,
+                })
+                .collect())
+        })
+    }
+}
+
+struct FakeWaiter;
+impl RequestWaiter for FakeWaiter {
+    fn wait_request(&self, _actor: Actor, request_id: String, _timeout_ms: u64) -> BoxFuture<'static, MiniResult<WaitOutcome>> {
+        Box::pin(async move {
+            match request_id.as_str() {
+                "req_9" => Ok(WaitOutcome::Finished(InvokeResponse::Ok { output: json!({"purged": 3}), invocation: "inv_2".into() })),
+                "req_still" => Ok(WaitOutcome::Finished(InvokeResponse::Pending { request: request_id, expires_at: 5, invocation: String::new() })),
+                _ => Err(MiniError::not_found("no such request")),
+            }
+        })
+    }
+}
+
+fn agent() -> Actor {
+    Actor::External { agent_id: "ag_1".into(), name: "Claude Code".into() }
+}
+
+fn server() -> (Arc<FakeGateway>, McpServer) {
+    let gw = Arc::new(FakeGateway::default());
+    let s = McpServer::new(gw.clone()).with_waiter(Arc::new(FakeWaiter));
+    (gw, s)
+}
+
+async fn rpc(s: &McpServer, method: &str, params: Value) -> Value {
+    let msg = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+    let out = s.handle_text(&agent(), Some("mcp_s1"), &msg.to_string()).await.unwrap();
+    serde_json::from_str(&out).unwrap()
+}
+
+async fn call(s: &McpServer, name: &str, args: Value) -> Value {
+    rpc(s, "tools/call", json!({"name": name, "arguments": args})).await["result"].clone()
+}
+
+#[tokio::test]
+async fn initialize_and_ping() {
+    let (_, s) = server();
+    let r = rpc(&s, "initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})).await;
+    assert_eq!(r["id"], 1);
+    assert_eq!(r["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(r["result"]["serverInfo"]["name"], "mini");
+    assert_eq!(r["result"]["capabilities"]["tools"]["listChanged"], true);
+    // Older revisions are echoed; unknown ones get ours.
+    let r = rpc(&s, "initialize", json!({"protocolVersion": "2025-03-26"})).await;
+    assert_eq!(r["result"]["protocolVersion"], "2025-03-26");
+    let r = rpc(&s, "initialize", json!({"protocolVersion": "1999-01-01"})).await;
+    assert_eq!(r["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(rpc(&s, "ping", Value::Null).await["result"], json!({}));
+    // Notifications get no response.
+    assert!(!s.is_initialized());
+    assert!(s.handle_text(&agent(), None, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).await.is_none());
+    assert!(s.is_initialized());
+}
+
+#[tokio::test]
+async fn tools_list_names_and_schemas() {
+    let (_, s) = server();
+    let r = rpc(&s, "tools/list", json!({})).await;
+    let tools = r["result"]["tools"].as_array().unwrap();
+    let by: HashMap<&str, &Value> = tools.iter().map(|t| (t["name"].as_str().unwrap(), t)).collect();
+    for core in ["mini_list_apps", "mini_list_actions", "mini_recent_activity", "mini_wait_request"] {
+        assert!(by.contains_key(core), "{core}");
+    }
+    let create = by["notes__create__v1"];
+    assert_eq!(create["inputSchema"]["required"][0], "text");
+    let d = create["description"].as_str().unwrap();
+    assert!(d.contains("App: Notes (dev.mini.notes)"), "{d}");
+    assert!(d.contains("Side effect: local"), "{d}");
+    assert!(d.contains("May ask the person"), "{d}");
+    let purge = by["notes__purge__v1"];
+    assert_eq!(purge["annotations"]["destructiveHint"], true);
+    assert!(purge["description"].as_str().unwrap().contains("Asks the person in Mini before it runs"));
+    assert!(by["notes__echo__v1"]["description"].as_str().unwrap().contains("Runs without asking"));
+    // Non-object input schemas are wrapped as {input}.
+    assert_eq!(by["notes__echo__v1"]["inputSchema"]["properties"]["input"]["type"], "string");
+    // Every tool name is a valid MCP/LLM tool name.
+    for t in tools {
+        let n = t["name"].as_str().unwrap();
+        assert!(n.len() <= 64 && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'), "{n}");
+        assert_eq!(t["inputSchema"]["type"], "object");
+    }
+}
+
+#[tokio::test]
+async fn tools_call_ok_pending_denied() {
+    let (gw, s) = server();
+    // Without a prior tools/list the server resolves the name on demand.
+    let r = call(&s, "notes__create__v1", json!({"text": "hi"})).await;
+    assert_eq!(r["isError"], false);
+    assert_eq!(r["structuredContent"]["id"], "n_1");
+    assert!(r["content"][0]["text"].as_str().unwrap().contains("\"n_1\""));
+    {
+        let calls = gw.calls.lock().unwrap();
+        let (actor, req) = &calls[0];
+        assert_eq!(actor, &agent());
+        assert_eq!(req.action, "notes.create.v1");
+        assert_eq!(req.wait_ms, 120_000);
+        assert_eq!(req.task.as_deref(), Some("mcp_s1"));
+    }
+
+    let r = call(&s, "notes__purge__v1", json!({})).await;
+    assert_eq!(r["isError"], false);
+    assert_eq!(r["structuredContent"]["status"], "pending");
+    assert_eq!(r["structuredContent"]["requestId"], "req_9");
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("not decided yet") && text.contains("mini_wait_request") && text.contains("req_9"), "{text}");
+    let r = call(&s, "mini_wait_request", json!({"requestId": "req_9"})).await;
+    assert_eq!(r["isError"], false);
+    assert_eq!(r["structuredContent"]["purged"], 3);
+    let r = call(&s, "mini_wait_request", json!({"requestId": "req_still", "timeoutMs": 10})).await;
+    assert_eq!(r["structuredContent"]["status"], "pending");
+    let r = call(&s, "mini_wait_request", json!({"requestId": "req_nope"})).await;
+    assert_eq!(r["isError"], true);
+
+    let r = call(&s, "notes__secret__v1", json!({})).await;
+    assert_eq!(r["isError"], true);
+    assert_eq!(r["structuredContent"]["status"], "denied");
+    assert!(r["content"][0]["text"].as_str().unwrap().contains("Blocked by your rule"));
+
+    // Wrapped input is unwrapped before invoking.
+    let r = call(&s, "notes__echo__v1", json!({"input": "plain"})).await;
+    assert_eq!(r["content"][0]["text"], "\"plain\"");
+    assert!(r.get("structuredContent").is_none());
+}
+
+#[tokio::test]
+async fn core_tools() {
+    let (_, s) = server();
+    let r = call(&s, "mini_list_apps", json!({})).await;
+    assert_eq!(r["structuredContent"]["apps"][0]["id"], "dev.mini.notes");
+    assert_eq!(r["structuredContent"]["apps"][0]["actions"][0], "notes.create.v1");
+    let r = call(&s, "mini_list_actions", json!({"app": "dev.mini.notes"})).await;
+    let list = r["structuredContent"]["actions"].as_array().unwrap();
+    assert_eq!(list.len(), 4);
+    assert_eq!(list[0]["tool"], "notes__create__v1");
+    assert_eq!(list[0]["mayAsk"], true);
+    let r = call(&s, "mini_recent_activity", json!({"limit": 5})).await;
+    assert_eq!(r["structuredContent"]["events"].as_array().unwrap().len(), 2);
+    assert!(r["content"][0]["text"].as_str().unwrap().contains("Created a note"));
+    let r = rpc(&s, "resources/list", json!({})).await;
+    assert_eq!(r["result"]["resources"][0]["uri"], "mini://activity/recent");
+    let r = rpc(&s, "resources/read", json!({"uri": "mini://activity/recent"})).await;
+    assert!(r["result"]["contents"][0]["text"].as_str().unwrap().contains("act_0"));
+}
+
+#[tokio::test]
+async fn protocol_errors() {
+    let (_, s) = server();
+    let r = rpc(&s, "tools/call", json!({"name": "nope__x__v1", "arguments": {}})).await;
+    assert_eq!(r["error"]["code"], -32602);
+    assert!(r["error"]["message"].as_str().unwrap().contains("Unknown tool"));
+    let r = rpc(&s, "tools/call", json!({"name": "notes__create__v1", "arguments": [1]})).await;
+    assert_eq!(r["error"]["code"], -32602);
+    let r = rpc(&s, "tools/call", json!({})).await;
+    assert_eq!(r["error"]["code"], -32602);
+    let r = rpc(&s, "no/such", json!({})).await;
+    assert_eq!(r["error"]["code"], -32601);
+
+    let a = agent();
+    let parse: Value = serde_json::from_str(&s.handle_text(&a, None, "{not json").await.unwrap()).unwrap();
+    assert_eq!(parse["error"]["code"], -32700);
+    assert_eq!(parse["id"], Value::Null);
+    let bad: Value = serde_json::from_str(&s.handle_text(&a, None, r#"{"jsonrpc":"1.0","id":3,"method":"ping"}"#).await.unwrap()).unwrap();
+    assert_eq!(bad["error"]["code"], -32600);
+    assert_eq!(bad["id"], 3);
+    let bad: Value = serde_json::from_str(&s.handle_text(&a, None, "[1]").await.unwrap()).unwrap();
+    assert_eq!(bad[0]["error"]["code"], -32600);
+    // Batches answer each request.
+    let batch = r#"[{"jsonrpc":"2.0","id":"a","method":"ping"},{"jsonrpc":"2.0","method":"notifications/initialized"},{"jsonrpc":"2.0","id":"b","method":"ping"}]"#;
+    let out: Value = serde_json::from_str(&s.handle_text(&a, None, batch).await.unwrap()).unwrap();
+    assert_eq!(out.as_array().unwrap().len(), 2);
+    // Client responses are ignored.
+    assert!(s.handle_text(&a, None, r#"{"jsonrpc":"2.0","id":7,"result":{}}"#).await.is_none());
+}
+
+#[tokio::test]
+async fn stdio_loop_over_pipes() {
+    let (_, s) = server();
+    let s = Arc::new(s);
+    let (client_in, server_in) = tokio::io::duplex(64 * 1024);
+    let (server_out, client_out) = tokio::io::duplex(64 * 1024);
+    let task = tokio::spawn(mini_mcp::serve_io(s.clone(), agent(), server_in, server_out, Some(std::time::Duration::from_secs(3600))));
+
+    let mut w = client_in;
+    let lines = [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}),
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"notes__create__v1","arguments":{"text":"x"}}}),
+    ];
+    for l in &lines {
+        w.write_all(format!("{l}\n").as_bytes()).await.unwrap();
+    }
+    w.write_all(b"garbage\n\n").await.unwrap();
+    let mut r = BufReader::new(client_out).lines();
+    let mut by_id = HashMap::new();
+    for _ in 0..4 {
+        let line = r.next_line().await.unwrap().unwrap();
+        let v: Value = serde_json::from_str(&line).unwrap();
+        by_id.insert(v["id"].to_string(), v);
+    }
+    assert_eq!(by_id["1"]["result"]["serverInfo"]["name"], "mini");
+    assert!(by_id["2"]["result"]["tools"].as_array().unwrap().len() >= 8);
+    assert_eq!(by_id["3"]["result"]["structuredContent"]["id"], "n_1");
+    assert_eq!(by_id["null"]["error"]["code"], -32700);
+
+    // A forced list change is announced to the initialized client.
+    s.notify_tools_changed();
+    let line = r.next_line().await.unwrap().unwrap();
+    let v: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(v["method"], "notifications/tools/list_changed");
+
+    drop(w); // EOF ends the loop
+    task.await.unwrap().unwrap();
+}
+
+fn http_app() -> axum::Router {
+    let gw: Arc<dyn ActionGateway> = Arc::new(FakeGateway::default());
+    http_router(
+        gw,
+        Arc::new(|t: &str| if t == "good" { Some(agent()) } else if t == "other" { Some(Actor::External { agent_id: "ag_2".into(), name: "Codex".into() }) } else { None }),
+    )
+}
+
+async fn post(app: &axum::Router, token: Option<&str>, session: Option<&str>, origin: Option<&str>, body: Value) -> (StatusCode, axum::http::HeaderMap, Value) {
+    let mut b = Request::post("/mcp").header("content-type", "application/json").header("accept", "application/json, text/event-stream");
+    if let Some(t) = token {
+        b = b.header("authorization", format!("Bearer {t}"));
+    }
+    if let Some(s) = session {
+        b = b.header("mcp-session-id", s);
+    }
+    if let Some(o) = origin {
+        b = b.header("origin", o);
+    }
+    let resp = app.clone().oneshot(b.body(Body::from(body.to_string())).unwrap()).await.unwrap();
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap();
+    let v = if bytes.is_empty() { Value::Null } else { serde_json::from_slice(&bytes).unwrap() };
+    (status, headers, v)
+}
+
+#[tokio::test]
+async fn http_router_flow() {
+    let app = http_app();
+    let init = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}});
+    let (st, _, _) = post(&app, None, None, None, init.clone()).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _, _) = post(&app, Some("bad"), None, None, init.clone()).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _, _) = post(&app, Some("good"), None, Some("https://evil.example"), init.clone()).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (st, h, v) = post(&app, Some("good"), None, Some("http://localhost:6274"), init).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["result"]["serverInfo"]["name"], "mini");
+    let sid = h.get("mcp-session-id").unwrap().to_str().unwrap().to_string();
+
+    let (st, _, v) = post(&app, Some("good"), Some(&sid), None, json!({"jsonrpc":"2.0","method":"notifications/initialized"})).await;
+    assert_eq!(st, StatusCode::ACCEPTED);
+    assert_eq!(v, Value::Null);
+    let (st, _, v) = post(&app, Some("good"), Some(&sid), None, json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"notes__create__v1","arguments":{"text":"a"}}})).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["result"]["structuredContent"]["id"], "n_1");
+    // Sessions belong to their agent; unknown sessions are 404.
+    let (st, _, _) = post(&app, Some("other"), Some(&sid), None, json!({"jsonrpc":"2.0","id":3,"method":"ping"})).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _, _) = post(&app, Some("good"), Some("mcp_unknown"), None, json!({"jsonrpc":"2.0","id":3,"method":"ping"})).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    // Sessionless requests work too.
+    let (st, _, v) = post(&app, Some("good"), None, None, json!({"jsonrpc":"2.0","id":4,"method":"ping"})).await;
+    assert_eq!((st, v["result"].clone()), (StatusCode::OK, json!({})));
+    // Bad JSON.
+    let resp = app.clone().oneshot(Request::post("/mcp").header("authorization", "Bearer good").body(Body::from("{x")).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    // GET (SSE) not offered in v1.
+    let resp = app.clone().oneshot(Request::get("/mcp").header("authorization", "Bearer good").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
+    // Unsupported protocol header.
+    let resp = app
+        .clone()
+        .oneshot(Request::post("/mcp").header("authorization", "Bearer good").header("mcp-protocol-version", "1999-01-01").body(Body::from("{}")).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    // DELETE ends the session.
+    let del = |sid: String| Request::delete("/mcp").header("authorization", "Bearer good").header("mcp-session-id", sid).body(Body::empty()).unwrap();
+    assert_eq!(app.clone().oneshot(del(sid.clone())).await.unwrap().status(), StatusCode::NO_CONTENT);
+    assert_eq!(app.clone().oneshot(del(sid.clone())).await.unwrap().status(), StatusCode::NOT_FOUND);
+    let (st, _, _) = post(&app, Some("good"), Some(&sid), None, json!({"jsonrpc":"2.0","id":5,"method":"ping"})).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}

@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import type { ActivityEvent } from "@mini/types";
+import { applyFilter, busiestWeekday, exportPayload, heatDays, kindLabel, resultView, ruleFromEvent, sinceFor, summarize, weekdayIndex } from "../activity/logic";
+
+const ev = (o: Partial<ActivityEvent> = {}): ActivityEvent => ({ id: "e", at: 1_000_000, actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" }, kind: "action.invoke", summary: "Read FEASIBILITY.md", result: "ok", detail: {}, ...o });
+
+describe("heat grid", () => {
+  it("indexes weekdays Monday first", () => {
+    expect(weekdayIndex("2026-11-02")).toBe(0); // Monday
+    expect(weekdayIndex("2026-11-08")).toBe(6); // Sunday
+  });
+  it("pads so the first column starts on Monday", () => {
+    const d = heatDays([{ date: "2026-11-04", count: 5 }, { date: "2026-11-03", count: 2 }]);
+    expect(d).toEqual([0, 2, 5]);
+    expect(heatDays([])).toEqual([]);
+    expect(heatDays([{ date: "2026-11-02", count: 1 }])).toEqual([1]);
+  });
+  it("finds the busiest weekday among weekdays", () => {
+    const days = [{ date: "2026-11-02", count: 1 }, { date: "2026-11-03", count: 9 }, { date: "2026-11-07", count: 50 }];
+    expect(busiestWeekday(days)).toBe("Tuesday");
+    expect(busiestWeekday([])).toBeUndefined();
+  });
+});
+
+describe("summary", () => {
+  it("prefers host totals", () => {
+    expect(summarize({ days: [], totals: { actions: 1516, allowed: 36, denied: 6, runs: 9 } }, [])).toEqual({ actions: 1516, allowed: 36, denied: 6, runs: 9 });
+  });
+  it("derives numbers when totals are missing", () => {
+    const events = [ev({ task: "r1" }), ev({ task: "r1" }), ev({ task: "r2", kind: "request.decided", detail: { decision: "allow_once" } }), ev({ kind: "request.decided", result: "denied", detail: { decision: "deny" } })];
+    expect(summarize({ days: [{ date: "2026-11-02", count: 7 }, { date: "2026-11-03", count: 3 }] }, events)).toEqual({ actions: 10, allowed: 1, denied: 1, runs: 2 });
+    expect(summarize(undefined, events).actions).toBe(4);
+  });
+});
+
+describe("filters", () => {
+  const now = 100 * 86_400_000;
+  const list = [
+    ev({ id: "1", at: now - 1000, summary: "Typed a comment on github.com" }),
+    ev({ id: "2", at: now - 2000, actor: { kind: "user" }, summary: "Started a task" }),
+    ev({ id: "3", at: now - 3000, actor: { kind: "app", appId: "dev.mini.notes" }, appId: "dev.mini.notes", summary: "Listed tabs" }),
+    ev({ id: "4", at: now - 40 * 86_400_000, summary: "Old thing" }),
+  ];
+  const base = { actor: "all" as const, app: "", q: "", range: "90d" as const };
+  it("filters by actor group, app, text and time", () => {
+    expect(applyFilter(list, base, now).map((e) => e.id)).toEqual(["1", "2", "3", "4"]);
+    expect(applyFilter(list, { ...base, actor: "you" }, now).map((e) => e.id)).toEqual(["2"]);
+    expect(applyFilter(list, { ...base, actor: "agent" }, now).map((e) => e.id)).toEqual(["1", "4"]);
+    expect(applyFilter(list, { ...base, app: "dev.mini.notes" }, now).map((e) => e.id)).toEqual(["3"]);
+    expect(applyFilter(list, { ...base, q: "GITHUB" }, now).map((e) => e.id)).toEqual(["1"]);
+    expect(applyFilter(list, { ...base, range: "30d" }, now).map((e) => e.id)).toEqual(["1", "2", "3"]);
+  });
+  it("computes time windows", () => {
+    expect(sinceFor("7d", 8 * 86_400_000)).toBe(86_400_000);
+    const t = new Date(2026, 10, 7, 15, 30).getTime();
+    expect(new Date(sinceFor("today", t)).getHours()).toBe(0);
+  });
+});
+
+describe("display", () => {
+  it("shows the decision when there is one", () => {
+    expect(resultView(ev({ detail: { decision: "allow_once" } }))).toEqual({ text: "Allowed once", kind: "ok" });
+    expect(resultView(ev({ detail: { decision: "deny" } })).kind).toBe("danger");
+    expect(resultView(ev({ result: "pending" })).text).toBe("Waiting");
+    expect(resultView(ev({ result: "error" })).text).toBe("Failed");
+    expect(resultView(ev())).toEqual({ text: "Done", kind: "ok" });
+  });
+  it("names kinds", () => {
+    expect(kindLabel("capability.call")).toBe("Capability");
+    expect(kindLabel("foo.bar_baz")).toBe("foo bar baz");
+  });
+  it("exports JSON with a dated name", () => {
+    const x = exportPayload([ev()], {}, new Date(2026, 10, 7).getTime());
+    expect(x.name).toBe("mini-activity-20261107.json");
+    expect(JSON.parse(x.body)[0].actorLabel).toBe("Agent");
+  });
+  it("suggests a rule from an event", () => {
+    expect(ruleFromEvent(ev({ action: "terminal.run.v1", detail: { site: "github.com" } }))).toEqual({ actionPattern: "terminal.run.v1", actorKind: "agent", where: "github.com" });
+    expect(ruleFromEvent(ev({ action: undefined, detail: { capability: "vault", op: "fill" } })).actionPattern).toBe("cap:vault.fill");
+    expect(ruleFromEvent(ev({ actor: { kind: "external", agentId: "a", name: "x" } })).actorKind).toBe("external");
+  });
+});
+
+import { redactSecrets } from "../common/redact";
+describe("redactSecrets", () => {
+  it("hides secret-looking keys at any depth and keeps the rest", () => {
+    const out = redactSecrets({ site: "a.com", password: "x", nested: { apiKey: "k", list: [{ token: "t", ok: 1 }] }, empty: { secret: "" } });
+    expect(out).toEqual({ site: "a.com", password: "[hidden]", nested: { apiKey: "[hidden]", list: [{ token: "[hidden]", ok: 1 }] }, empty: { secret: "" } });
+  });
+  it("exports without secrets", () => {
+    const { body } = exportPayload([{ id: "1", ts: 1, kind: "x", actor: { type: "user" }, summary: "s", detail: { password: "NOPE" } } as never], {});
+    expect(body).not.toContain("NOPE");
+  });
+});

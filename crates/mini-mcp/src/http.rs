@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// Maps a bearer token to an actor (`Arc<dyn Fn(&str) -> Option<Actor> + Send + Sync>`).
 pub type AuthFn = Arc<dyn Fn(&str) -> Option<Actor> + Send + Sync>;
 
 const SESSION_HEADER: &str = "mcp-session-id";
@@ -33,12 +34,12 @@ struct HttpState {
 
 /// Router serving MCP at `/mcp`. `auth` maps a bearer token to the actor (normally an external agent);
 /// `None` → 401. Merge it into the host's router.
-pub fn http_router(gateway: Arc<dyn ActionGateway>, auth: Arc<dyn Fn(&str) -> Option<Actor> + Send + Sync>) -> Router {
+pub fn http_router(gateway: Arc<dyn ActionGateway>, auth: AuthFn) -> Router {
     http_router_with(Arc::new(McpServer::new(gateway)), auth)
 }
 
 /// Like [`http_router`] with a configured server (e.g. with a request waiter).
-pub fn http_router_with(server: Arc<McpServer>, auth: Arc<dyn Fn(&str) -> Option<Actor> + Send + Sync>) -> Router {
+pub fn http_router_with(server: Arc<McpServer>, auth: AuthFn) -> Router {
     let state = Arc::new(HttpState { server, auth, sessions: Mutex::new(HashMap::new()) });
     Router::new().route("/mcp", post(post_mcp).get(get_mcp).delete(delete_mcp)).with_state(state)
 }
@@ -77,6 +78,7 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
     }
 }
 
+#[allow(clippy::result_large_err)]
 fn authenticate(state: &HttpState, headers: &HeaderMap) -> Result<Actor, Response> {
     if !origin_ok(headers) {
         return Err(rpc_failure(StatusCode::FORBIDDEN, -32001, "Origin not allowed"));

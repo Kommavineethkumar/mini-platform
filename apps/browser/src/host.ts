@@ -35,6 +35,8 @@ const pending = new Map<string, (m: any) => void>();
 const listeners: Record<string, Set<Listener<any>>> = {};
 const handlers = new Map<string, (input: any) => Promise<unknown> | unknown>();
 let lastRect: Rect | null = null;
+/** The shell sends `visibility` right after `init`, before views mount; remember it. */
+let lastVisible = true;
 
 function emit(type: string, v: unknown) { listeners[type]?.forEach((l) => { try { l(v); } catch (e) { console.error(e); } }); }
 function on<T = any>(type: string, fn: Listener<T>): () => void {
@@ -64,7 +66,7 @@ function onMessage(ev: MessageEvent) {
   switch (m.type) {
     case "theme": if (init) init.theme = m.theme; applyTheme(m.theme); emit("theme", m.theme); break;
     case "context": if (init) init.context = m.context; emit("context", m.context); break;
-    case "visibility": emit("visibility", m.visible); break;
+    case "visibility": lastVisible = m.visible; emit("visibility", m.visible); break;
     case "rect": lastRect = { x: m.x, y: m.y, w: m.w, h: m.h }; emit("rect", lastRect); break;
     case "settings": if (init) init.settings = m.settings; emit("settings", m.settings); break;
     case "command": void runCommand(m.name, m.args, m.id); break;
@@ -180,6 +182,7 @@ function ensureEvents() {
 export const mini = {
   ready,
   get init() { return init; },
+  get visible() { return lastVisible; },
   standalone,
   on,
   handle(action: string, fn: (input: any) => Promise<unknown> | unknown) { handlers.set(action, fn); },

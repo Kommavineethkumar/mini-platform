@@ -1,13 +1,13 @@
 // Accounts and organisations (PM4): connected portals, connect / join, leave, what the org manages.
 import { useState } from "preact/hooks";
 import type { AccountNode, ContextsTree } from "@mini/types";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Section, Segmented } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Segmented } from "@mini/kit";
 import { api } from "../../api/client";
 import { apps as appsSignal, refreshApps, refreshContexts, switchContext } from "../../state";
 import { useContexts } from "../common/data";
 import { useAction, useLoad } from "../common/hooks";
 import { plural } from "../common/format";
-import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
+import { ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { connectBody, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "./accounts";
 import { SectionHead } from "./SettingsUi";

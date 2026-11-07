@@ -82,7 +82,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `host.process` | `commands` allowlist | run (bounded output, timeout) | install review |
 | `net.fetch` | `hosts` allowlist (`*.example.com`) | request (method, url, headers, body) | install review |
 | `host.webview` | — | create, navigate, setBounds, show, hide, back, forward, reload, close, eval (own pages only), find, events | install review; desktop only |
-| `vault` | — | list (metadata), fill (into own webview), use (provider keys, server-side only) | per use request unless rule |
+| `vault` | — | list (metadata), fill (into own webview), use (host-internal: `Actor::System` only; apps get `forbidden`) | per use request unless rule |
 | `model` | — | complete (streaming), models | install review |
 | `actions.invoke` | — | invoke (another app's action; target's rules apply) | install review |
 | `notify` | — | island, toast, badge | automatically |
@@ -105,7 +105,7 @@ Grants: `{ id, app_id, capability, constraints, scope, decision: "allow"|"deny",
 | `close` | `{id}` | `{}` |
 | `eval` | `{id, script}` (expression; result must be JSON-serializable) | `{result}` |
 | `find` | `{id, text, backwards?}` | `{found}` |
-| `fillCredentials` | `{id, username, password}` (only callable by the host/vault, actor `system`) | `{filled}` |
+| `fillCredentials` | `{id, username, password, appId}` (host-internal: only `Actor::System` via `vault/fill`; `appId` must own webview `id`) | `{filled}` |
 | `zoom` | `{id, factor}` | `{}` |
 | `list` | `{}` | `{webviews:[{id, url, title, loading}]}` |
 
@@ -165,7 +165,7 @@ export default {
 
 ## 7. Events (WebSocket `GET /api/v1/events`)
 
-Server → client JSON: `{ "type": "...", "at": ms, ...payload }`. Types: `context.changed`, `apps.changed`, `request.created`, `request.decided`, `activity.appended`, `island` `{appId, state, text, progress}`, `toast`, `run.updated`, `pty.exit`, `webview.event`, `catalog.changed`, `portal.status`. Clients receive events for their actor's visibility (apps only get their own island/toast echoes and `context.changed`).
+Server → client JSON: `{ "type": "...", "at": ms, ...payload }`. Types: `context.changed`, `apps.changed`, `request.created`, `request.decided`, `activity.appended`, `island` `{appId, state, text, progress}`, `toast`, `badge` `{appId, count}` (also persisted in kv `core:badges`/`<appId>`), `run.updated`, `pty.exit`, `webview.event`, `catalog.changed`, `portal.status`. Clients receive events for their actor's visibility (apps only get their own island/toast echoes and `context.changed`).
 
 ## 8. Errors
 

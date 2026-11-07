@@ -25,9 +25,18 @@ pub mod state;
 mod ws;
 
 pub use backends::{PtyApi, PtyAttachment, PtyInput, VaultApi};
+#[cfg(feature = "caps")]
+pub use caps_adapters::default_capabilities;
+/// The capabilities crate, for callers that need its types (e.g. `mini_host::caps_crate::pty::PtyManager`).
+pub use mini_caps as caps_crate;
 
 use axum::http::{header, HeaderValue, Method};
-use mini_contract::{ActionGateway, Capability, HostEnv, WorkerExecutor};
+use mini_contract::{ActionGateway, Actor, Capability, HostEnv, WorkerExecutor};
+
+/// Maps a bearer token to an external-agent actor (other token kinds → `None`). Same shape as `mini_mcp::http::AuthFn`.
+pub type ExternalAuthFn = Arc<dyn Fn(&str) -> Option<Actor> + Send + Sync>;
+/// Builds extra routes once the host exists (e.g. `|gw, auth| mini_mcp::http_router(gw, auth)` for `POST /mcp`).
+pub type RoutesWith = Box<dyn FnOnce(Arc<dyn ActionGateway>, ExternalAuthFn) -> axum::Router + Send>;
 use mini_store::{Store, TokenKind};
 use serde_json::json;
 use state::{HostState, S};
@@ -53,6 +62,8 @@ pub struct HostBuilder {
     pub pty: Option<Arc<dyn PtyApi>>,
     /// Extra routes merged into the router (e.g. `POST /mcp` from mini-mcp). Must not overlap.
     pub extra_routes: Option<axum::Router>,
+    /// Like `extra_routes`, but built with the host's gateway and external-agent auth.
+    pub routes_with: Option<RoutesWith>,
     /// Serve the shell from this folder instead of the embedded build (`MINI_DEV_UI`).
     pub ui_dir: Option<PathBuf>,
     /// Write `<profile>/runtime.json` (default true).
@@ -78,6 +89,7 @@ impl HostBuilder {
             vault: None,
             pty: None,
             extra_routes: None,
+            routes_with: None,
             ui_dir,
             write_runtime_file: true,
         }
@@ -117,6 +129,12 @@ impl HostBuilder {
     }
     pub fn extra_routes(mut self, r: axum::Router) -> Self {
         self.extra_routes = Some(r);
+        self
+    }
+    /// Late-bound routes, e.g. `.routes_with(|gw, auth| mini_mcp::http_router(gw, auth))`. Supplying
+    /// any extra routes removes the built-in `/mcp` stub, so they may define `/mcp`.
+    pub fn routes_with(mut self, f: impl FnOnce(Arc<dyn ActionGateway>, ExternalAuthFn) -> axum::Router + Send + 'static) -> Self {
+        self.routes_with = Some(Box::new(f));
         self
     }
     pub fn ui_dir(mut self, dir: Option<PathBuf>) -> Self {
@@ -191,7 +209,7 @@ impl HostBuilder {
             ui_dir: self.ui_dir.clone(),
         });
         state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
-        Ok(Host { state, port: self.port, extra: self.extra_routes, write_runtime: self.write_runtime_file })
+        Ok(Host { state, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file })
     }
 }
 
@@ -199,6 +217,7 @@ pub struct Host {
     state: S,
     port: u16,
     extra: Option<axum::Router>,
+    routes_with: Option<RoutesWith>,
     write_runtime: bool,
 }
 
@@ -227,9 +246,18 @@ impl Host {
             .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE, Method::OPTIONS])
             .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT, header::HeaderName::from_static("x-mini-as-agent")])
             .max_age(Duration::from_secs(600));
-        let mut app = api::router(state.clone());
+        let mut app = api::router(state.clone(), self.extra.is_none() && self.routes_with.is_none());
         if let Some(extra) = self.extra {
             app = app.merge(extra);
+        }
+        if let Some(f) = self.routes_with {
+            let gateway: Arc<dyn ActionGateway> = Arc::new(env::HostGateway { state: state.clone() });
+            let st = state.clone();
+            let auth: ExternalAuthFn = Arc::new(move |token: &str| match auth::resolve(&st, token) {
+                Ok(c) if matches!(c.actor, Actor::External { .. }) => Some(c.actor),
+                _ => None,
+            });
+            app = app.merge(f(gateway, auth));
         }
         let app = app.layer(cors);
 
@@ -261,7 +289,7 @@ impl Host {
                             let _ = s.decided.send(id);
                         }
                     }
-                    if n % 120 == 0 {
+                    if n.is_multiple_of(120) {
                         let _ = s.store.tokens_delete_expired();
                         portal::refresh_all(&s).await;
                     }

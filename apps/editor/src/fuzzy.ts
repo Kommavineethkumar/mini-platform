@@ -1,0 +1,52 @@
+// Fuzzy file-name matching for quick open (⌘P). Subsequence match with bonuses for word starts, runs and basename hits.
+
+export interface Match { path: string; score: number; positions: number[] }
+
+const SEP = new Set(["/", "-", "_", ".", " "]);
+
+function matchIn(query: string, text: string, offset: number): { score: number; positions: number[] } | null {
+  const q = query.toLowerCase();
+  const t = text.toLowerCase();
+  const positions: number[] = [];
+  let score = 0, ti = 0, prev = -2;
+  for (let qi = 0; qi < q.length; qi++) {
+    const c = q[qi]!;
+    let found = -1;
+    // prefer a word-start occurrence within a short lookahead, else the next occurrence
+    const first = t.indexOf(c, ti);
+    if (first < 0) return null;
+    found = first;
+    for (let k = first; k < Math.min(t.length, first + 12); k++) {
+      if (t[k] === c && (k === 0 || SEP.has(text[k - 1]!) || (text[k] === text[k]!.toUpperCase() && text[k] !== text[k]!.toLowerCase()))) { found = k; break; }
+    }
+    positions.push(found + offset);
+    if (found === prev + 1) score += 8; // consecutive
+    if (found === 0 || SEP.has(text[found - 1]!)) score += 7; // word start
+    score += 1 - Math.min(5, (found - ti)) * 0.4; // small penalty for gaps
+    prev = found; ti = found + 1;
+  }
+  return { score, positions };
+}
+
+/** Score a path against a query; null when it does not match. Higher is better. */
+export function fuzzy(query: string, path: string): Match | null {
+  if (!query) return { path, score: 0, positions: [] };
+  const slash = path.lastIndexOf("/");
+  const base = path.slice(slash + 1);
+  const inBase = matchIn(query, base, slash + 1);
+  if (inBase) {
+    let s = inBase.score + 30;
+    if (base.toLowerCase() === query.toLowerCase()) s += 40;
+    else if (base.toLowerCase().startsWith(query.toLowerCase())) s += 20;
+    return { path, score: s - path.length * 0.02, positions: inBase.positions };
+  }
+  const inPath = matchIn(query, path, 0);
+  return inPath ? { path, score: inPath.score - path.length * 0.02, positions: inPath.positions } : null;
+}
+
+export function rankFiles(paths: string[], query: string, limit = 50): Match[] {
+  const out: Match[] = [];
+  for (const p of paths) { const m = fuzzy(query.trim(), p); if (m) out.push(m); }
+  out.sort((a, b) => b.score - a.score || a.path.length - b.path.length || a.path.localeCompare(b.path));
+  return out.slice(0, limit);
+}

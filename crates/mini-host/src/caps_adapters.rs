@@ -1,0 +1,100 @@
+//! Adapters from the host's JSON-shaped seams to `mini_caps` (feature `caps`, on by default).
+
+use crate::backends::{PtyApi, PtyAttachment, PtyInput, VaultApi};
+use mini_caps::vault::{NewVaultItem, Vault, VaultItemPatch};
+use mini_contract::{MiniError, MiniResult};
+use serde_json::Value;
+use std::path::Path;
+use std::sync::Arc;
+
+fn bad_item(e: serde_json::Error) -> MiniError {
+    MiniError::invalid(format!("Vault item is not valid: {e}"))
+}
+
+fn to_json<T: serde::Serialize>(v: &T) -> MiniResult<Value> {
+    serde_json::to_value(v).map_err(|e| MiniError::internal(e.to_string()))
+}
+
+pub struct CapsVault(Vault);
+
+impl VaultApi for CapsVault {
+    fn status(&self) -> MiniResult<Value> {
+        let mut v = to_json(&self.0.status())?;
+        v["available"] = Value::Bool(true);
+        v["hasPassphrase"] = Value::Bool(self.0.has_passphrase());
+        Ok(v)
+    }
+    fn unlock(&self, passphrase: Option<&str>) -> MiniResult<Value> {
+        self.0.unlock(passphrase)?;
+        self.status()
+    }
+    fn lock(&self) -> MiniResult<()> {
+        self.0.lock();
+        Ok(())
+    }
+    fn list(&self, filter: Option<&str>) -> MiniResult<Vec<Value>> {
+        self.0.list(filter).iter().map(to_json).collect()
+    }
+    fn create(&self, item: Value) -> MiniResult<Value> {
+        let item: NewVaultItem = serde_json::from_value(item).map_err(bad_item)?;
+        // A fresh passphrase-less vault is created on first use.
+        let st = self.0.status();
+        if !st.initialized {
+            self.0.unlock(None)?;
+        }
+        to_json(&self.0.create(item)?)
+    }
+    fn update(&self, id: &str, patch: Value) -> MiniResult<Value> {
+        let patch: VaultItemPatch = serde_json::from_value(patch).map_err(bad_item)?;
+        to_json(&self.0.update(id, patch)?)
+    }
+    fn delete(&self, id: &str) -> MiniResult<()> {
+        self.0.delete(id)
+    }
+    fn reveal(&self, id: &str) -> MiniResult<Value> {
+        to_json(&self.0.reveal(id)?)
+    }
+    fn secret(&self, id: &str, field: &str) -> MiniResult<String> {
+        self.0.secret(id, field)
+    }
+}
+
+pub fn open_vault(profile_dir: &Path) -> Option<Arc<dyn VaultApi>> {
+    match Vault::open(profile_dir) {
+        Ok(v) => Some(Arc::new(CapsVault(v))),
+        Err(e) => {
+            tracing::warn!(error = %e.message, "vault unavailable");
+            None
+        }
+    }
+}
+
+pub struct CapsPty;
+
+impl PtyApi for CapsPty {
+    fn attach(&self, id: &str) -> Option<PtyAttachment> {
+        let (input, output, scrollback) = mini_caps::pty::PtyManager::global().attach(id)?;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<PtyInput>();
+        tokio::spawn(async move {
+            while let Some(msg) = rx.recv().await {
+                let m = match msg {
+                    PtyInput::Data(d) => mini_caps::pty::PtyInput::Data(d),
+                    PtyInput::Resize { cols, rows } => mini_caps::pty::PtyInput::Resize { cols, rows },
+                };
+                if input.send(m).is_err() {
+                    break;
+                }
+            }
+        });
+        Some((tx, output, scrollback))
+    }
+}
+
+pub fn pty() -> Arc<dyn PtyApi> {
+    Arc::new(CapsPty)
+}
+
+/// Every provider from `mini-caps` (storage.kv, host.fs, host.pty, host.process, net.fetch, vault, model, notify).
+pub fn default_capabilities() -> Vec<Arc<dyn mini_contract::Capability>> {
+    mini_caps::default_capabilities()
+}

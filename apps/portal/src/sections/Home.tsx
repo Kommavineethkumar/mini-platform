@@ -4,7 +4,7 @@ import * as api from "../portal";
 import { isForbidden } from "../host";
 import { Async, EmptyState, Page, useResource } from "../kitx";
 import { useSession } from "../session";
-import { ROLE_LABEL } from "../perms";
+import { ROLE_LABEL, canOpenSection } from "../perms";
 import { bare, firstName, greeting } from "../util";
 import { ago } from "@mini/kit";
 import type { AuditRow } from "../types";
@@ -13,10 +13,9 @@ import { scopeLabel } from "./common";
 function announcementOf(r: AuditRow): { title: string; body: string; kind: "Announcement" | "Policy" } | null {
   const d = r.detail ?? {};
   if (/announce/i.test(r.action)) return { kind: "Announcement", title: String(d.title ?? "Announcement"), body: String(d.message ?? d.body ?? d.text ?? "") };
-  if (/^policy/i.test(r.action)) {
+  if (/^policy\.publish/i.test(r.action)) { // drafts are not news for anyone
     const area = String(d.area ?? r.targetId ?? "").replace(/^.*\//, "");
-    const published = /publish/i.test(r.action);
-    return { kind: "Policy", title: `${area ? area.charAt(0).toUpperCase() + area.slice(1) + " policy" : "Policy"} ${published ? "published" : "updated"}${d.version ? ` (v${d.version})` : ""}`, body: String(d.note ?? d.message ?? (published ? "New rules apply to organisation workspaces on members' devices." : "A draft was saved.")) };
+    return { kind: "Policy", title: `${area ? area.charAt(0).toUpperCase() + area.slice(1) + " policy" : "Policy"} published${d.version ? ` (v${d.version})` : ""}`, body: String(d.note ?? d.message ?? "New rules apply to organisation workspaces on members' devices.") };
   }
   return null;
 }
@@ -30,6 +29,7 @@ export function Home() {
   useEffect(() => { if (wanted && wsList.some((w) => bare(w.id) === wanted)) setWsId(wanted); }, [wanted]);
 
   const notes = useResource(async () => {
+    if (!canOpenSection("audit", s.role, s.isOperator)) return []; // the audit log is for admins and approvers
     try {
       const rows = await api.audit(org, { limit: 60 });
       return rows.map((r) => ({ r, a: announcementOf(r) })).filter((x) => x.a).slice(0, 3) as { r: AuditRow; a: NonNullable<ReturnType<typeof announcementOf>> }[];

@@ -108,10 +108,8 @@ pub fn unpack(state: &HostState, pkg: &ParsedPackage) -> MiniResult<PathBuf> {
     let base = state.packages_dir().join(&pkg.manifest.id);
     let dest = base.join(&pkg.manifest.version);
     let marker = dest.join(".sha256");
-    if dest.is_dir() {
-        if std::fs::read_to_string(&marker).map(|s| s.trim() == pkg.sha256).unwrap_or(false) {
-            return Ok(dest);
-        }
+    if dest.is_dir() && std::fs::read_to_string(&marker).map(|s| s.trim() == pkg.sha256).unwrap_or(false) {
+        return Ok(dest);
     }
     let io = |e: std::io::Error| MiniError::internal(format!("Could not unpack the package: {e}"));
     std::fs::create_dir_all(&base).map_err(io)?;
@@ -308,7 +306,7 @@ pub fn review_json(r: &PendingReview) -> Value {
 }
 
 pub enum InstallOutcome {
-    Installed(InstalledApp),
+    Installed(Box<InstalledApp>),
     Review(Value),
 }
 
@@ -325,7 +323,7 @@ pub fn begin_install(
     let needs_review = pkg.manifest.capabilities.iter().any(|c| !AUTO_GRANTED.contains(&c.id.as_str()));
     if !needs_review || auto_accept {
         let accepted: Vec<String> = pkg.manifest.capabilities.iter().map(|c| c.id.clone()).collect();
-        return Ok(InstallOutcome::Installed(finish_install(state, pkg, scope, source, required, &accepted)?));
+        return Ok(InstallOutcome::Installed(Box::new(finish_install(state, pkg, scope, source, required, &accepted)?)));
     }
     let review = PendingReview {
         id: new_id("rev"),

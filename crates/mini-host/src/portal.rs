@@ -3,7 +3,7 @@
 //! and the cached tree keeps working.
 
 use crate::apps;
-use crate::backends::secret_item;
+use crate::backends::portal_token_item;
 use crate::state::{random_token, S};
 use mini_contract::{
     new_id, now_ms, CapCall, CapOutput, Context, ErrorCode, Event, MiniError, MiniResult, Scope, ScopeKind,
@@ -184,6 +184,12 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
         } else {
             r.into_result()?
         }
+    } else if body["register"].as_bool().unwrap_or(false) {
+        // First-time sign-up on a self-serve portal (or the first operator of a new one).
+        let name = body["name"].as_str().unwrap_or(&email).to_string();
+        request("POST", api(&url, "auth/register"), None, json_body(&json!({ "email": email, "name": name, "password": password })))
+            .await?
+            .into_result()?
     } else {
         request("POST", api(&url, "auth/login"), None, json_body(&json!({ "email": email, "password": password, "device": device })))
             .await?
@@ -202,9 +208,10 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
         let _ = vault.delete(&old);
     }
     let host = url.split("://").nth(1).unwrap_or(&url).to_string();
+    let url_for_item = url.clone();
     let item = {
         let v = vault.clone();
-        let it = secret_item("api_key", &format!("Mini portal ({host})"), Some(&host), "token", portal_token);
+        let it = portal_token_item(&format!("Mini portal ({host})"), &url_for_item, portal_token);
         tokio::task::spawn_blocking(move || v.create(it)).await.map_err(|e| MiniError::internal(e.to_string()))??
     };
     let item_id = item["id"].as_str().ok_or_else(|| MiniError::internal("Vault did not return an item id."))?.to_string();
@@ -301,7 +308,7 @@ pub fn context_known(a: &AccountRow, ctx: &Context) -> bool {
         (ctx.org.is_none() || o["id"].as_str() == ctx.org.as_deref())
             && o["workspaces"].as_array().into_iter().flatten().any(|w| {
                 w["id"].as_str() == Some(raw_ws)
-                    && ctx.project.as_ref().map_or(true, |p| {
+                    && ctx.project.as_ref().is_none_or(|p| {
                         w["projects"].as_array().into_iter().flatten().any(|x| x["id"].as_str() == Some(p))
                     })
             })

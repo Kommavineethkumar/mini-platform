@@ -1,0 +1,48 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.terminal",
+  "name": "Terminal",
+  "version": "1.0.0",
+  "publisher": { "id": "mini", "name": "Mini" },
+  "description": "Real shells in Mini. Sessions keep running when you close the view, and you can hand a selection to the agent.",
+  "icon": "icon.svg",
+  "category": "developer",
+  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+  "views": [
+    { "id": "main", "title": "Terminal", "slots": ["pane", "dock", "full-page"], "default": "pane" }
+  ],
+  "actions": [
+    {
+      "id": "terminal.start.v1",
+      "title": "Open a terminal session",
+      "description": "Starts a shell session and shows it in the Terminal view (open the view first). Returns the session id.",
+      "input": { "type": "object", "properties": { "cwd": { "type": "string", "description": "Folder to start in. Defaults to the workspace folder." } } },
+      "output": { "type": "object", "properties": { "sessionId": { "type": "string" } }, "required": ["sessionId"] },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "terminal.sessions.v1",
+      "title": "List terminal sessions",
+      "description": "Lists open shell sessions with their folder, process id and whether they are still running.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "sessions": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "cwd": { "type": "string" }, "pid": { "type": "integer" }, "status": { "type": "string", "enum": ["running", "ended"] }, "exitCode": { "type": ["integer", "null"] } } } } }, "required": ["sessions"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "terminal.output.v1",
+      "title": "Read terminal output",
+      "description": "The visible text and recent scrollback of a terminal session (the active one by default). Needs the Terminal view to be open.",
+      "input": { "type": "object", "properties": { "sessionId": { "type": "string" }, "lines": { "type": "integer", "minimum": 1, "maximum": 2000, "description": "How many of the last lines to return (default 200)." } } },
+      "output": { "type": "object", "properties": { "sessionId": { "type": "string" }, "title": { "type": "string" }, "text": { "type": "string" } }, "required": ["text"] },
+      "sideEffect": "none",
+      "handler": "ui"
+    }
+  ],
+  "capabilities": [
+    { "id": "host.pty", "reason": "Run shell sessions" }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}

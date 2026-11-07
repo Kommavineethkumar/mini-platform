@@ -107,11 +107,12 @@ export interface DetailView {
   checks: { ok: boolean | "warn"; text: string }[];
 }
 
-const TITLE: Record<string, string> = { input: "Input", args: "Arguments", constraints: "Limits asked for", item: "Item", sideEffect: "Effect", site: "Site", host: "Site", domain: "Site", field: "Field", fields: "Fields", name: "Name", kind: "Kind", reason: "Why", path: "Path", url: "Address", command: "Command", capabilities: "Capabilities", newCapabilities: "New permissions", usedBy: "Used by", loggedTo: "Logged to" };
+const TITLE: Record<string, string> = { taskTitle: "Task", input: "Input", args: "Arguments", constraints: "Limits asked for", item: "Item", sideEffect: "Effect", site: "Site", host: "Site", domain: "Site", field: "Field", fields: "Fields", name: "Name", kind: "Kind", reason: "Why", path: "Path", url: "Address", command: "Command", capabilities: "Capabilities", newCapabilities: "New permissions", usedBy: "Used by", loggedTo: "Logged to" };
 const TEXT_KEYS = ["explanation", "description", "message", "text", "why"];
 const SECRET = /pass(word)?|secret|token|api[-_]?key|otp|totp/i;
 const SKIP = new Set(["checks", ...TEXT_KEYS]);
 
+const EFFECT: Record<string, string> = { none: "Reads or computes", local: "Changes data in Mini", external: "Sends data out of Mini", destructive: "Deletes or overwrites" };
 const label = (k: string) => TITLE[k] ?? k.replace(/([A-Z])/g, " $1").replace(/[_-]/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 export function scalar(v: unknown, depth = 0): string {
@@ -153,7 +154,7 @@ export function detailView(detail: unknown): DetailView {
         continue;
       }
     }
-    out.rows.push([label(k), scalar(v)]);
+    out.rows.push([label(k), k === "sideEffect" ? EFFECT[String(v)] ?? scalar(v) : scalar(v)]);
   }
   return out;
 }

@@ -22,7 +22,8 @@ describe("schemaToFields", () => {
   const f = schemaToFields(schema);
   const by = Object.fromEntries(f.map((x) => [x.key, x]));
   it("maps types", () => {
-    expect(f.map((x) => `${x.key}:${x.type}`)).toEqual(["text:string", "count:integer", "ratio:number", "urgent:boolean", "folder:string", "shell:enum", "level:enum", "tags:json", "when:string", "long:string"]);
+    // required fields (text, shell) first, then schema order
+    expect(f.map((x) => `${x.key}:${x.type}`)).toEqual(["text:string", "shell:enum", "count:integer", "ratio:number", "urgent:boolean", "folder:string", "level:enum", "tags:json", "when:string", "long:string"]);
   });
   it("carries required, labels, constraints", () => {
     expect(by.text).toMatchObject({ required: true, label: "Text", description: "What to write" });

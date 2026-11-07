@@ -1,5 +1,802 @@
 [
   {
+    "packageId": "dev.mini.agent",
+    "version": "1.0.0",
+    "sha256": "adb66239dd2ed3e53115dce836e50a05e8a4739802befe75cd7390de22118edb",
+    "size": 55737,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.agent",
+      "name": "Agent",
+      "version": "1.0.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Mini's built-in agent. Chat with it, and it uses your installed apps' actions to get things done, asking before anything external or destructive.",
+      "icon": "icon.svg",
+      "category": "agent",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Agent",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "full-page"
+        },
+        {
+          "id": "panel",
+          "title": "Agent",
+          "slots": [
+            "pane",
+            "sidebar-panel"
+          ],
+          "default": "pane"
+        },
+        {
+          "id": "run",
+          "title": "Run",
+          "slots": [
+            "pane",
+            "full-page"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "actions": [
+        {
+          "id": "agent.ask.v1",
+          "title": "Ask Mini's agent",
+          "description": "Runs Mini's built-in agent on a prompt with the installed apps' actions as tools, and returns its final answer and the run id. Actions it takes follow the person's agent mode and rules.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "prompt": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What the agent should do or answer."
+              },
+              "maxSteps": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "description": "Most tool calls before it stops. Defaults to the app setting."
+              },
+              "conversationId": {
+                "type": "string",
+                "description": "Continue an existing conversation."
+              },
+              "model": {
+                "type": "string",
+                "description": "Model id from model/models. Defaults to the app setting."
+              }
+            },
+            "required": [
+              "prompt"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "runId": {
+                "type": "string"
+              },
+              "conversationId": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "stopped",
+                  "error"
+                ]
+              },
+              "steps": {
+                "type": "integer"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 600000
+        },
+        {
+          "id": "agent.runs.list.v1",
+          "title": "List agent runs",
+          "description": "Recent runs of Mini's agent with status, step count and tokens.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "runs": {
+                "type": "array"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "agent.conversations.list.v1",
+          "title": "List agent conversations",
+          "description": "Conversations with Mini's agent, newest first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "conversations": {
+                "type": "array"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "model",
+          "reason": "Talk to the model you chose in Settings › Models. Keys stay in Mini."
+        },
+        {
+          "id": "actions.invoke",
+          "as": "agent",
+          "reason": "Can act as your agent: call your apps' actions under your agent mode and rules."
+        },
+        {
+          "id": "storage.kv",
+          "reason": "Keep conversations, runs and recipes."
+        },
+        {
+          "id": "notify",
+          "reason": "Show progress in the island."
+        },
+        {
+          "id": "shell.views",
+          "reason": "Open the run inspector, Requests and Settings."
+        },
+        {
+          "id": "activity.read",
+          "reason": "Show what a run did and touched."
+        }
+      ],
+      "settings": [
+        {
+          "key": "defaultMode",
+          "type": "enum",
+          "title": "Default mode",
+          "description": "Mode the composer starts in. Mini's agent mode setting decides what is enforced.",
+          "options": [
+            "ask",
+            "full",
+            "read"
+          ],
+          "default": "ask"
+        },
+        {
+          "key": "defaultModel",
+          "type": "string",
+          "title": "Default model",
+          "description": "A model id from Settings › Models. Empty uses Mini's default.",
+          "default": ""
+        },
+        {
+          "key": "maxSteps",
+          "type": "number",
+          "title": "Max steps per run",
+          "description": "Most tool calls in one run before the agent stops.",
+          "default": 25
+        },
+        {
+          "key": "research",
+          "type": "boolean",
+          "title": "Research mode by default",
+          "description": "Read more sources and cite them; allows more steps.",
+          "default": false
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
+    "packageId": "dev.mini.browser",
+    "version": "1.0.0",
+    "sha256": "ebd30ae60160420317b229480216e54f6ed1efb3af739efea8af2517b769b077",
+    "size": 52250,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.browser",
+      "name": "Browser",
+      "version": "1.0.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Tabs, groups, private browsing, reader mode and find. The agent can browse in its own tabs.",
+      "icon": "icon.svg",
+      "category": "browser",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Browser",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "pane"
+        },
+        {
+          "id": "sidebar",
+          "title": "Tabs",
+          "slots": [
+            "sidebar-panel"
+          ],
+          "default": "sidebar-panel"
+        }
+      ],
+      "actions": [
+        {
+          "id": "browser.navigate.v1",
+          "title": "Open a page",
+          "description": "Opens a web address in the agent's own tab (or a new agent tab) and waits for it to load.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "Web address, e.g. https://example.com"
+              },
+              "newTab": {
+                "type": "boolean",
+                "description": "Open in a new agent tab instead of reusing the current one"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "tabId": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "sideEffect": "external",
+          "handler": "ui",
+          "timeoutMs": 40000
+        },
+        {
+          "id": "browser.read.v1",
+          "title": "Read the page",
+          "description": "Returns the agent tab's address, title, visible text and its first 100 links.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "tabId": {
+                "type": "string",
+                "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "links": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "href": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.click.v1",
+          "title": "Click on the page",
+          "description": "Clicks the element that matches a CSS selector, or the control whose visible text matches.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "selector": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "tabId": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "clicked": {
+                "type": "object"
+              }
+            }
+          },
+          "sideEffect": "external",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.type.v1",
+          "title": "Type into a field",
+          "description": "Types text into the field matching a CSS selector and optionally submits. Password and payment fields are refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "selector": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "submit": {
+                "type": "boolean"
+              },
+              "tabId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "selector",
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "submitted": {
+                "type": "boolean"
+              }
+            }
+          },
+          "sideEffect": "external",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.screenshot.v1",
+          "title": "Screenshot the page",
+          "description": "Returns a PNG of the agent tab. Not available until the desktop app exposes page capture.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "tabId": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "mime": {
+                "type": "string"
+              },
+              "data": {
+                "type": "string",
+                "description": "base64 PNG"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.tabs.list.v1",
+          "title": "List tabs",
+          "description": "Lists open tabs. Private tabs are never included.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "tabs": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.history.search.v1",
+          "title": "Search history",
+          "description": "Searches pages visited (private tabs are never recorded). Newest first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "q": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "number"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.bookmarks.list.v1",
+          "title": "List bookmarks",
+          "description": "Lists bookmarks and their folders.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "folders": {
+                "type": "array"
+              },
+              "bookmarks": {
+                "type": "array"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.bookmark.add.v1",
+          "title": "Add a bookmark",
+          "description": "Bookmarks a web address, optionally into a folder (created if missing).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "folder": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "created": {
+                "type": "boolean"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "host.webview",
+          "reason": "Show web pages in tabs"
+        },
+        {
+          "id": "storage.kv",
+          "reason": "Keep tabs, history, bookmarks and settings"
+        },
+        {
+          "id": "notify",
+          "reason": "Tell you about downloads and agent activity"
+        },
+        {
+          "id": "vault",
+          "reason": "Offer your saved logins in the page's sign-in form (secrets never reach the Browser)"
+        }
+      ],
+      "settings": [
+        {
+          "key": "searchEngine",
+          "type": "enum",
+          "title": "Search engine",
+          "options": [
+            "duckduckgo",
+            "google",
+            "bing"
+          ],
+          "default": "duckduckgo"
+        },
+        {
+          "key": "homePage",
+          "type": "string",
+          "title": "Home page",
+          "description": "Opened in new tabs. Leave as mini://newtab for the start page.",
+          "default": "mini://newtab"
+        },
+        {
+          "key": "sleepAfterMinutes",
+          "type": "number",
+          "title": "Sleep tabs after (minutes)",
+          "description": "Idle tabs free their memory and wake when you click them. 0 turns this off.",
+          "default": 30
+        },
+        {
+          "key": "blockThirdPartyCookies",
+          "type": "boolean",
+          "title": "Block third-party cookies",
+          "default": true
+        }
+      ],
+      "roles": [
+        "desktop"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
+    "packageId": "dev.mini.editor",
+    "version": "1.0.0",
+    "sha256": "b28246a9312c78108b4f52a52fbfe8317203bdc19473874e08640fde37da1c4a",
+    "size": 281690,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.editor",
+      "name": "Editor",
+      "version": "1.0.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "A small code editor for your workspace folder: file tree, tabs, quick open, find and go to line.",
+      "icon": "icon.svg",
+      "category": "developer",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Editor",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "actions": [
+        {
+          "id": "editor.open.v1",
+          "title": "Open a file in the editor",
+          "description": "Shows a workspace file in the Editor view (open the view first), optionally at a line.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Path relative to the workspace folder"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "opened": {
+                "type": "boolean"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "opened"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "editor.read.v1",
+          "title": "Read a workspace file",
+          "description": "Returns the text of a file inside the workspace folder (up to 1 MB by default).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Path relative to the workspace folder"
+              },
+              "maxBytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5000000
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "content": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "content"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "editor.write.v1",
+          "title": "Write a workspace file",
+          "description": "Creates or replaces a text file inside the workspace folder.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Path relative to the workspace folder"
+              },
+              "content": {
+                "type": "string"
+              },
+              "createDirs": {
+                "type": "boolean",
+                "description": "Create missing parent folders"
+              }
+            },
+            "required": [
+              "path",
+              "content"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "bytes"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "host.fs",
+          "roots": [
+            "${workspace}"
+          ],
+          "mode": "rw",
+          "reason": "Open and save files in your workspace folder"
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.notes",
     "version": "1.0.0",
     "sha256": "9bd4ccd657b45afdb1be1dc3b40409f6541d71b0328d438fd42abd0d127c1037",
@@ -222,6 +1019,252 @@
             "title"
           ],
           "default": "recent"
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
+    "packageId": "dev.mini.portal",
+    "version": "0.1.0",
+    "sha256": "06c822f1d8bcc6b0c8fb4a7349fc67ec0cb314feddd228ccccf7ed6bdad39075",
+    "size": 65369,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.portal",
+      "name": "Portal",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Your organisations on a Mini portal: people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit.",
+      "icon": "icon.svg",
+      "category": "admin",
+      "entry": {
+        "ui": "ui/index.html"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Portal",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "full-page"
+        },
+        {
+          "id": "island",
+          "title": "Portal status",
+          "slots": [
+            "topbar-island"
+          ],
+          "default": "topbar-island"
+        }
+      ],
+      "actions": [
+        {
+          "id": "portal.open.v1",
+          "title": "Open a Portal section",
+          "description": "Shows a section of the Portal app, for example home, members, catalog or approvals.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "portal.api",
+          "reason": "Manage your organisations"
+        },
+        {
+          "id": "notify",
+          "reason": "Show pending approvals in the island"
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
+    "packageId": "dev.mini.terminal",
+    "version": "1.0.0",
+    "sha256": "e868c096008d51602e91784c704c3d3680d56569c47412dee87e6249b66bd16d",
+    "size": 116898,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.terminal",
+      "name": "Terminal",
+      "version": "1.0.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Real shells in Mini. Sessions keep running when you close the view, and you can hand a selection to the agent.",
+      "icon": "icon.svg",
+      "category": "developer",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Terminal",
+          "slots": [
+            "pane",
+            "dock",
+            "full-page"
+          ],
+          "default": "pane"
+        }
+      ],
+      "actions": [
+        {
+          "id": "terminal.start.v1",
+          "title": "Open a terminal session",
+          "description": "Starts a shell session and shows it in the Terminal view (open the view first). Returns the session id.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "cwd": {
+                "type": "string",
+                "description": "Folder to start in. Defaults to the workspace folder."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sessionId"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "terminal.sessions.v1",
+          "title": "List terminal sessions",
+          "description": "Lists open shell sessions with their folder, process id and whether they are still running.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sessions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "cwd": {
+                      "type": "string"
+                    },
+                    "pid": {
+                      "type": "integer"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "running",
+                        "ended"
+                      ]
+                    },
+                    "exitCode": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "sessions"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "terminal.output.v1",
+          "title": "Read terminal output",
+          "description": "The visible text and recent scrollback of a terminal session (the active one by default). Needs the Terminal view to be open.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "lines": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2000,
+                "description": "How many of the last lines to return (default 200)."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "host.pty",
+          "reason": "Run shell sessions"
         }
       ],
       "roles": [

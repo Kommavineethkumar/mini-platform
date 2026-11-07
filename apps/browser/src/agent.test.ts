@@ -1,0 +1,183 @@
+// Agent actions (UI handlers) against a fake host.webview.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const store = new Map<string, unknown>();
+const handlers = new Map<string, (i: any) => Promise<any>>();
+let events: ((e: any) => void) | null = null;
+let n = 0;
+const wv = {
+  create: vi.fn(async (_a: any) => {
+    const id = `wv${++n}`;
+    setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5);
+    return { id };
+  }),
+  navigate: vi.fn(async (id: string) => { setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5); return {}; }),
+  setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})), close: vi.fn(async () => ({})),
+  eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
+  capture: vi.fn(async (_id: string): Promise<any> => { throw new Error("unsupported"); }),
+  onEvent: vi.fn((fn: any) => { events = fn; return () => {}; }),
+};
+
+vi.mock("./host", async (orig) => {
+  const real = await orig<typeof import("./host")>();
+  return {
+    ...real,
+    mini: {
+      standalone: false, visible: true,
+      init: { view: { id: "main", instance: "i1", slot: "pane" }, settings: {} },
+      handle: (a: string, f: any) => handlers.set(a, f),
+      on: () => () => {},
+      kv: {
+        get: async (k: string) => store.get(k),
+        set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
+        delete: async (k: string) => { store.delete(k); },
+        list: async () => [],
+      },
+      ui: { lastRect: { x: 0, y: 0, w: 900, h: 700 }, rect: async () => ({ x: 0, y: 0, w: 900, h: 700 }), toast: vi.fn(), openView: vi.fn() },
+      webview: wv,
+      notify: { toast: vi.fn(async () => ({})) },
+    },
+  };
+});
+
+const P = await import("./pages");
+const S = await import("./state");
+const A = await import("./agent");
+
+const call = (action: string, input: any = {}) => handlers.get(action)!(input);
+const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
+const agentTab = () => S.tabs.value.tabs.find((t) => t.agent);
+
+let stop: (() => void)[] = [];
+beforeEach(async () => {
+  stop.forEach((s) => s()); stop = [];
+  store.clear(); n = 0; events = null;
+  Object.values(wv).forEach((f) => (f as any).mockClear?.());
+  wv.eval.mockReset().mockResolvedValue({});
+  for (const id of Object.keys(P.pages.value)) await P.closePage(id);
+  S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
+  P.mode.value = "unknown"; P.visible.value = true; P.overlays.value = 0; P.cover.value = false;
+  const el = document.createElement("div");
+  (el as any).getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 600, right: 900, bottom: 600 });
+  P.setContainer(el);
+  stop = P.startPageEffects();
+  A.registerAgentActions();
+});
+
+describe("browser.navigate.v1", () => {
+  it("opens an agent tab, waits for load and returns its address", async () => {
+    const r = await call("browser.navigate.v1", { url: "example.com/docs" });
+    expect(r).toMatchObject({ ok: true, url: "https://example.com/docs" });
+    const t = agentTab()!;
+    expect(t).toMatchObject({ agent: true, control: "agent", private: false });
+    expect(r.tabId).toBe(t.id);
+    expect(wv.create).toHaveBeenCalledWith(expect.objectContaining({ agent: true, url: "https://example.com/docs" }));
+  });
+
+  it("does not take the screen from a private tab", async () => {
+    await open("p", "https://p.example/", { private: true });
+    await call("browser.navigate.v1", { url: "https://example.com/" });
+    expect(S.tabs.value.activeId).toBe("p");
+  });
+
+  it("reuses the agent tab, or opens another with newTab", async () => {
+    await call("browser.navigate.v1", { url: "https://a.example/" });
+    const first = agentTab()!.id;
+    const r2 = await call("browser.navigate.v1", { url: "https://b.example/" });
+    expect(r2.tabId).toBe(first);
+    expect(wv.navigate).toHaveBeenCalledWith("wv1", "https://b.example/");
+    const r3 = await call("browser.navigate.v1", { url: "https://c.example/", newTab: true });
+    expect(r3.tabId).not.toBe(first);
+    expect(S.tabs.value.tabs.filter((t) => t.agent)).toHaveLength(2);
+  });
+
+  it("rejects things that are not web addresses", async () => {
+    for (const url of ["javascript:alert(1)", "two words", "", undefined]) {
+      await expect(call("browser.navigate.v1", { url })).rejects.toMatchObject({ code: "invalid_input" });
+    }
+    expect(agentTab()).toBeUndefined();
+  });
+});
+
+describe("browser.read / click / type", () => {
+  beforeEach(async () => { await call("browser.navigate.v1", { url: "https://a.example/" }); });
+
+  it("read returns url, title, text and at most 100 links", async () => {
+    wv.eval.mockResolvedValueOnce({ url: "https://a.example/", title: "A", text: "hello", links: Array.from({ length: 140 }, (_, i) => ({ text: `l${i}`, href: `https://a.example/${i}` })) });
+    const r = await call("browser.read.v1", {});
+    expect(r).toMatchObject({ url: "https://a.example/", title: "A", text: "hello" });
+    expect(r.links).toHaveLength(100);
+  });
+
+  it("click and type report page results and map failures to typed errors", async () => {
+    wv.eval.mockResolvedValueOnce({ ok: true, tag: "button", text: "Comment" });
+    expect(await call("browser.click.v1", { text: "Comment" })).toMatchObject({ ok: true, clicked: { tag: "button" } });
+    wv.eval.mockResolvedValueOnce({ ok: false, reason: "not_found" });
+    await expect(call("browser.click.v1", { selector: "#x" })).rejects.toMatchObject({ code: "not_found" });
+    wv.eval.mockResolvedValueOnce({ ok: true, submitted: true });
+    expect(await call("browser.type.v1", { selector: "#c", text: "hi", submit: true })).toEqual({ ok: true, submitted: true });
+    wv.eval.mockResolvedValueOnce({ ok: false, reason: "guard", detail: "password or payment field" });
+    await expect(call("browser.type.v1", { selector: "#pw", text: "x" })).rejects.toMatchObject({ code: "denied_by_rule", message: expect.stringContaining("Guard is on") });
+  });
+
+  it("validates input", async () => {
+    await expect(call("browser.click.v1", {})).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(call("browser.type.v1", { selector: "#a" })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("only touches agent tabs: personal and private ones are refused", async () => {
+    await open("mine", "https://mine.example/");
+    await open("priv", "https://priv.example/", { private: true });
+    for (const tabId of ["mine", "priv"]) await expect(call("browser.read.v1", { tabId })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(call("browser.read.v1", { tabId: "zzz" })).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("take over and stop", () => {
+  beforeEach(async () => { await call("browser.navigate.v1", { url: "https://a.example/" }); });
+
+  it("Take over pauses every agent action on that tab with an explanation; Resume restores them", async () => {
+    await A.takeOver(agentTab()!.id);
+    for (const [a, i] of [["browser.read.v1", {}], ["browser.click.v1", { text: "x" }], ["browser.type.v1", { selector: "#a", text: "b" }], ["browser.navigate.v1", { url: "https://b.example/" }]] as const) {
+      await expect(call(a, i), a).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("took over") });
+    }
+    // a brand-new agent tab is still allowed
+    await expect(call("browser.navigate.v1", { url: "https://c.example/", newTab: true })).resolves.toMatchObject({ ok: true });
+    await A.resume(S.tabs.value.tabs.find((t) => t.control === "person")!.id);
+    wv.eval.mockResolvedValueOnce({ url: "u", title: "t", text: "x", links: [] });
+    await expect(call("browser.read.v1", {})).resolves.toMatchObject({ text: "x" });
+  });
+
+  it("Stop hands the tab to the person and refuses further agent actions for a while", async () => {
+    const id = agentTab()!.id;
+    await A.stopAgent(id);
+    expect(S.tabs.value.tabs.find((t) => t.id === id)).toMatchObject({ agent: false });
+    await expect(call("browser.navigate.v1", { url: "https://b.example/", newTab: true })).rejects.toMatchObject({ code: "request_denied", message: expect.stringContaining("Stop") });
+    await expect(call("browser.read.v1", {})).rejects.toMatchObject({ code: "request_denied" });
+  });
+});
+
+describe("browser.screenshot.v1", () => {
+  it("is unsupported until the desktop exposes capture", async () => {
+    await call("browser.navigate.v1", { url: "https://a.example/" });
+    await expect(call("browser.screenshot.v1", {})).rejects.toMatchObject({ code: "unsupported_role" });
+  });
+  it("returns the PNG when capture exists", async () => {
+    await call("browser.navigate.v1", { url: "https://a.example/" });
+    wv.capture.mockResolvedValueOnce({ png: "AAAA" });
+    expect(await call("browser.screenshot.v1", {})).toEqual({ ok: true, mime: "image/png", data: "AAAA" });
+  });
+});
+
+describe("hidden view (no window open)", () => {
+  it("wakes the agent tab's page before reading it", async () => {
+    await call("browser.navigate.v1", { url: "https://a.example/" });
+    // the view was torn down: tab survives in storage, webview is gone
+    await P.closePage(agentTab()!.id);
+    P.visible.value = false;
+    wv.create.mockClear();
+    wv.eval.mockResolvedValueOnce({ url: "https://a.example/", title: "A", text: "again", links: [] });
+    expect(await call("browser.read.v1", {})).toMatchObject({ text: "again" });
+    expect(wv.create).toHaveBeenCalledTimes(1);
+  });
+});

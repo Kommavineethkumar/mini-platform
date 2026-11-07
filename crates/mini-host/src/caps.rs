@@ -59,10 +59,13 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
         Err(e) => return Err(e),
     };
 
-    // Agents (and external agents acting through an app) are subject to rules and mode.
+    // Rules and agent mode apply when the agent drives its own app (the agent app's view or
+    // worker). When another app's worker implements an action the agent already got through the
+    // dispatcher, that action's decision covers its implementation; grants still apply.
     let rule_id = format!("cap:{cap}.{op}");
     let side = side_effect_of(state, cap, op);
-    if actor.is_agentic() {
+    let gated = matches!(&actor, Actor::Agent { app_id: a, .. } if a == &app.id);
+    if gated {
         let target = dispatch::where_target(&args);
         match dispatch::evaluate(state, &actor, &rule_id, side, target.as_deref(), &ctx)? {
             Verdict::Allow => {}
@@ -203,12 +206,29 @@ async fn actions_invoke(state: &S, call: CapCall) -> MiniResult<CapOutput> {
                 Actor::External { .. } | Actor::Agent { .. } => call.actor.clone(),
                 _ => Actor::App { app_id: call.app_id.clone().unwrap_or_default() },
             };
-            let resp = Box::pin(dispatch::invoke(state, actor, req)).await?;
+            let mode = call.args.get("mode").and_then(|m| m.as_str()).map(String::from);
+            let resp = Box::pin(dispatch::invoke_with_mode(state, actor, req, mode)).await?;
             Ok(CapOutput::Json(serde_json::to_value(resp).map_err(|e| MiniError::internal(e.to_string()))?))
         }
         "list" => {
             let actions = crate::env::list_actions(state, &call.context)?;
             Ok(CapOutput::Json(json!({ "actions": actions })))
+        }
+        "wait" => {
+            // Same as GET /api/v1/requests/{id}/wait, for workers (no HTTP).
+            let id = call.args.get("request").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("request is required"))?;
+            let r = dispatch::get_request(state, id)?;
+            let mine = call.app_id.as_deref();
+            let owned = match &r.actor {
+                Actor::App { app_id } | Actor::Agent { app_id, .. } => Some(app_id.as_str()) == mine,
+                _ => false,
+            } || r.app_id.as_deref() == mine && r.actor == call.actor;
+            if !owned {
+                return Err(MiniError::not_found("No such request."));
+            }
+            let timeout = call.args.get("timeoutMs").and_then(|v| v.as_u64()).unwrap_or(30_000);
+            let r = dispatch::wait_request(state, id, timeout).await?;
+            Ok(CapOutput::Json(serde_json::to_value(r).map_err(|e| MiniError::internal(e.to_string()))?))
         }
         "endTask" => {
             let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;

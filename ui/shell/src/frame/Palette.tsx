@@ -10,6 +10,16 @@ import { getPages } from "../state/pages";
 import { agentApp, catalogVersion, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
 
 const SCOPES: { value: Scope; label: string }[] = [{ value: "all", label: "All" }, { value: "actions", label: "Actions" }, { value: "apps", label: "Apps" }, { value: "views", label: "Views" }, { value: "settings", label: "Settings" }];
+const SETTINGS_SECTIONS: [string, string, string[]][] = [
+  ["general", "General", ["theme", "appearance", "dark", "light", "sidebar", "start page"]],
+  ["workspaces", "Workspaces", ["folders", "local"]],
+  ["agent", "Agent and access", ["rules", "approvals", "permissions", "ask mode"]],
+  ["models", "Models", ["providers", "api key", "ollama", "anthropic", "openai"]],
+  ["agents", "Connected agents", ["mcp", "external", "cli"]],
+  ["vault", "Vault", ["passwords", "secrets", "keys"]],
+  ["accounts", "Accounts and organisations", ["portal", "join", "organisation", "sign in", "org"]],
+  ["developer", "Developer", ["dev", "link", "publish", "logs"]],
+];
 const SIDE_LABEL: Record<string, string> = { none: "Read only", local: "Local change", external: "Sends data out", destructive: "Destructive" };
 const SIDE_KIND: Record<string, "ok" | "neutral" | "warn" | "danger"> = { none: "ok", local: "neutral", external: "warn", destructive: "danger" };
 
@@ -29,6 +39,10 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   for (const p of pages) {
     const isSetting = p.group === "settings" || p.id === "settings";
     out.push({ id: `page:${p.id}`, kind: isSetting ? "setting" : "view", title: p.id.startsWith("settings/") ? `Settings · ${p.title}` : p.title, sub: isSetting ? `settings › ${p.id.split("/")[1] ?? ""}`.replace(/ › $/, "") : "Mini", keywords: p.keywords, icon: p.icon, data: { route: p.id } });
+  }
+  // Sections of the Settings page (route "settings/<section>").
+  if (pages.some((p) => p.id === "settings") || !have.has("settings")) {
+    for (const [sec, title, kw] of SETTINGS_SECTIONS) out.push({ id: `page:settings/${sec}`, kind: "setting", title: `Settings · ${title}`, sub: `settings › ${sec}`, keywords: kw, icon: "gear", data: { route: `settings/${sec}` } });
   }
   if (!have.has("settings")) out.push({ id: "page:settings", kind: "setting", title: "Settings", sub: "settings", keywords: ["preferences", "appearance", "theme"], icon: "gear", data: { route: "settings" } });
   if (!have.has("library")) out.push({ id: "page:library", kind: "view", title: "Library", sub: "Mini", keywords: ["apps", "install", "catalog"], icon: "grid", data: { route: "library" } });

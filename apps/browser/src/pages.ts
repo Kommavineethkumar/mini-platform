@@ -1,5 +1,5 @@
 // Page hosting: native webviews placed over a measured container (host.webview), or an <iframe> fallback.
-import { effect, signal } from "@preact/signals";
+import { effect, signal, untracked } from "@preact/signals";
 import { findCountScript, clearFindScript } from "./core/scripts";
 import { READER_FETCH_SCRIPT, extractFromHtml, type Article } from "./core/reader";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
@@ -14,7 +14,7 @@ export const mode = signal<Mode>(mini.standalone ? "iframe" : "unknown");
 export const pages = signal<Record<string, PageInfo>>({});
 /** URL each iframe should load (iframe mode). Only changes on explicit navigation. */
 export const iframeSrc = signal<Record<string, string>>({});
-export const visible = signal(true);
+export const visible = signal(mini.visible);
 /** Number of open popovers/dropdowns that overlap the page area; native webviews hide while > 0. */
 export const overlays = signal(0);
 /** True while the app draws over the page area (internal page, reader mode); the native view stays hidden. */
@@ -92,7 +92,9 @@ export function ensurePage(tab: Tab): Promise<void> {
 }
 
 async function createNative(tab: Tab) {
-  const b = (await measure()) ?? lastBounds;
+  let b = (await measure()) ?? lastBounds;
+  // A hidden view (agent work with no window open) measures ~0: give the page a normal-sized viewport.
+  if (b.w < 200 || b.h < 200) b = { x: 0, y: 0, w: 1000, h: 700 };
   try {
     const { id } = await mini.webview.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent });
     mode.value = "native";
@@ -152,9 +154,13 @@ async function sync() {
 export function startPageEffects() {
   return [
     effect(() => {
+      // Only the active tab (and its url/sleep state) should re-run this; creating pages must not re-trigger it.
       const t = activeTab.value;
-      if (t && !t.sleeping) void ensurePage(t);
-      else if (t && t.sleeping && !isInternal(t.url)) void dispatch({ type: "wake", id: t.id });
+      if (!t) return;
+      untracked(() => {
+        if (!t.sleeping) void ensurePage(t);
+        else if (!isInternal(t.url)) void dispatch({ type: "wake", id: t.id });
+      });
     }),
     effect(() => { void [activeTab.value?.id, activeTab.value?.url, visible.value, overlays.value, cover.value, pages.value, mode.value]; scheduleSync(); scheduleBounds(); }),
     effect(() => {
@@ -284,8 +290,32 @@ export function onFrameLoad(tabId: string) {
 
 function fire(tabId: string) { loadWaiters.get(tabId)?.forEach((f) => f()); loadWaiters.delete(tabId); }
 
-/** Resolves when the tab finishes loading, or after timeoutMs (never rejects). */
+/**
+ * After an action that may start a navigation (click, submit): wait `graceMs` for loading to begin; if it does,
+ * wait for it to end (up to timeoutMs). Resolves quickly when nothing navigates. Never rejects.
+ */
+export function settled(tabId: string, graceMs = 600, timeoutMs = 15000): Promise<void> {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    let started = !!pages.value[tabId]?.loading;
+    const tick = () => {
+      const loading = !!pages.value[tabId]?.loading;
+      if (loading) started = true;
+      const el = Date.now() - t0;
+      if ((started && !loading) || (!started && el >= graceMs) || el >= timeoutMs) return resolve();
+      setTimeout(tick, 50);
+    };
+    tick();
+  });
+}
+
+/**
+ * Resolves true when the tab has a page that is not loading (now, or once it finishes), false after timeoutMs.
+ * State-based, so it is safe to call after the load already finished. Never rejects.
+ */
 export function waitLoaded(tabId: string, timeoutMs = 15000): Promise<boolean> {
+  const idle = () => { const i = pages.value[tabId]; return !!i && !i.loading && (!!i.wvId || !!iframeSrc.value[tabId]); };
+  if (idle()) return Promise.resolve(true);
   return new Promise((resolve) => {
     const t = setTimeout(() => { resolve(false); }, timeoutMs);
     const set = loadWaiters.get(tabId) ?? new Set();
