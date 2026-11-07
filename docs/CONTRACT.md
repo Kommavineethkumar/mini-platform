@@ -256,6 +256,69 @@ Overrides for development and tests (`<ID>` = the pack id in upper case with `_`
 
 *Switch.* The result also has `from` and `to`. `migrate` defaults to true. `to` must be `system` or a pack that can open pages (`invalid_input` otherwise). The core setting `browser.engine` (default `"system"`) is checked the same way on `PUT /api/v1/settings`, and both emit `settings.changed`.
 
+### 3.7 Widgets (decided 2026-11-07, for the Dashboard app)
+
+Widgets are **data, not frames**: an app declares widgets, each backed by one of its own actions with side effect `none` that returns `WidgetData`. The Dashboard draws them with Mini's own components, so a dashboard of twenty widgets costs no extra iframes and they all look alike. People also build their own widgets from any `none` action of any app, without code.
+
+Manifest (additive):
+```jsonc
+"widgets": [
+  { "id": "due-soon", "title": "Due soon", "description": "Your tasks due in the next 7 days",
+    "action": "teamboard.widget.due.v1",            // this app's own action, sideEffect "none"
+    "sizes": ["s", "m", "l"], "defaultSize": "m",   // s 1×1, m 2×1, l 2×2, xl 4×2 grid cells
+    "refreshSec": 300,                              // ≥ 30; also refreshed on focus and on demand
+    "input": { "type": "object", "properties": { "limit": { "type": "integer" } } } }   // optional; per-instance settings form
+]
+```
+
+```ts
+type WidgetData = {
+  kind: "metric" | "list" | "chart" | "table" | "markdown" | "progress" | "timeline" | "empty";
+  title?: string; subtitle?: string; updatedAt?: number;
+  value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;   // metric
+  items?: { id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number;
+            tint?: "accent" | "agent" | "ok" | "warn" | "danger";
+            open?: { app: string; view?: string; params?: unknown };              // click opens a view
+            action?: { id: string; input?: unknown; label: string } }[];          // button runs an action (normal rules apply)
+  series?: { name: string; points: [number | string, number][] }[]; chart?: "line" | "bar" | "area";   // chart
+  columns?: string[]; rows?: (string | number)[][];                                // table
+  markdown?: string;                                                               // markdown (no HTML)
+  progress?: { value: number; max: number; label?: string };
+  footer?: { text: string; open?: { app: string; view?: string; params?: unknown } };
+  empty?: { text: string; action?: { id: string; input?: unknown; label: string } };
+};
+```
+`GET /api/v1/widgets?context=current` (S, A with `actions.invoke`) lists every installed app's widgets. A custom widget is `{source: {action, input}, template: kind, map?: {title: "$.name", …}, refreshSec}`, stored by the Dashboard. Its `map` turns any action's JSON output into `WidgetData` with simple JSONPath-like paths.
+
+### 3.8 Intents ("send to …", decided 2026-11-07)
+
+Apps hand content to each other without knowing who handles it.
+- **Declaring:** an app declares the intents it handles. Each one points at its own action (run headless) or its own view (opened with `params: {intent, data}`).
+- **Sending:** a sender calls `mini.intents.send({intent, data})` (bridge `intent.send`). The shell lists the handlers installed in the context and shows a native chooser: icon, app name, title; ⌘-number picks; "Always use this" is remembered per intent.
+- **Delivering:** the shell delivers to the chosen handler and answers the sender with `intent.result {re, ok, handler, output?}`. The sender never learns anything about other installed apps.
+
+Standard intents and their `data`:
+
+| intent | data |
+| --- | --- |
+| `share.text` | `{text, title?}` |
+| `share.url` | `{url, title?, excerpt?}` |
+| `share.file` | `{path}` (host.fs path) or `{name, mime, base64}` (≤ 2 MB) |
+| `open.url` | `{url}` |
+| `create.note` | `{text, title?}` |
+| `create.task` | `{title, notes?, due?}` |
+| `ask.agent` | `{prompt, attachments?: [{kind, title, text?, url?}]}` |
+
+Manifest (additive):
+```jsonc
+"intents": [ { "intent": "share.url", "title": "Save to Notes", "action": "notes.create.v1" },
+             { "intent": "ask.agent", "title": "Ask the Agent", "view": "panel" } ]
+```
+- With `action`, `data` is the action's input. Use `map` to rename fields, e.g. `{"text": "$.url"}`.
+- Delivery goes through the dispatcher as the **sending app**, so the receiver's rules and approvals apply.
+
+`GET /api/v1/intents?intent=&context=current` (S) lists the handlers.
+
 ### 3.2 Agent actor for the agent app
 
 An app that declares `{ "id": "actions.invoke", "as": "agent" }` (only allowed for apps whose grant was approved by the person at install, with the review text "can act as your agent") may pass `task` (the run id) on `actions.invoke/invoke` and on `POST /api/v1/actions/invoke`; the host then uses `Actor::Agent { runId: task, appId }`, so rules, Ask/Full/Read mode and requests apply as for an agent. Without `as: "agent"`, calls are `Actor::App`.
@@ -339,6 +402,22 @@ Pages shown with `host.webview` are native views drawn **above** the shell's own
 While pages are hidden, a page the app shows or creates stays hidden until step 7, and a `setBounds` moves the picture too (`window.__MINI_SHELL__.occlusionMove({seq, id, x, y, w, h})`). Nothing can leave pages hidden for good: if the acknowledgement (5) does not arrive within 600 ms the desktop hides the views anyway, snapshots that take longer than 1.5 s are skipped, a shell reload ends occlusion, and occlusion is a lease: the desktop shows the pages again when it has not heard `on:true` for 3.5 s. Outside the desktop window (`mini serve` in a browser) all of this is a no-op.
 
 The shell also reports its viewport to the desktop, `{type:"viewport", w, h}` (CSS pixels, on load and on resize), so the desktop can check that the shell's CSS `y = 0` is the window's top edge and place pages correctly if WebKit insets the shell under a full-size title bar; and `{type:"window", op:"appearance", value:"light"|"dark"|"system"}` so the macOS window's glass follows the shell's theme.
+
+### Top-bar status items, lifecycle, windows (decided 2026-11-07)
+
+**Status items.** Besides the island (live activities) and the island takeover (voice), an app may show at most one small status item in the top band's right side: a download count, a recording dot, a sync state. `notify/status {icon, text?, tooltip?, progress?: 0..1, tint?: "accent"|"agent"|"ok"|"warn"|"danger", menu?: [{id, label}]}` sets it, and `notify/status {clear: true}` removes it. Clicks reach the app as `command {name: "status.click"}` or `command {name: "status.menu", args: {id}}`. The shell shows at most 4 items, most recent first, with the rest behind an overflow menu.
+
+**Frame lifecycle (no reloads when switching).**
+- **Frames stay put.** App iframes are never re-parented: moving an iframe in the DOM reloads it. They live in one frame layer and are positioned over their slot's placeholder. Switching apps, panes, slots or layouts only moves and shows or hides them.
+- **Hidden frames stay alive,** up to `core.frames.keepAlive` (default 6) app frames beyond the visible ones. The least recently used hidden frame is discarded after the app has been sent `lifecycle {state: "discarding"}` and been given 300 ms to save.
+- **States:** apps get `lifecycle {state: "active"|"hidden"|"discarding"}` (in addition to `visibility`).
+- **Opting out:** a view can set `"keepAlive": true` in its manifest ViewDef (Terminal, Voice Island, a running Agent) so it is never discarded.
+- **Hidden frames stay quiet:** they should stop timers and animations. The shell also throttles them by marking the iframe `inert`.
+
+**Windows.** `openView({…, slot: "window"})` or the pane menu's "Open in new window" opens the view in its own native window. The desktop gets IPC `{type: "window.open", appId, viewId, params, title, nonce}` and opens a window whose shell runs in pop mode (`/?pop=<appId>&view=<viewId>`, token injected like the main window).
+- **Pages follow the window:** native pages (`host.webview`) created by a frame in that window are placed in that window.
+- **Closing:** closing the window closes the view; the pane menu can also move it back to the main window.
+- **Platforms:** macOS, Linux and Windows each get a real window. In `mini serve` it is a browser popup.
 
 ### Microphone (`device.microphone`)
 
