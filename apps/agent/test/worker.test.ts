@@ -45,7 +45,7 @@ describe("worker", () => {
     expect(inv.args).toMatchObject({ action: "notes.create.v1", input: { text: "milk" }, task: out.runId });
     expect(inv.args.waitMs).toBeGreaterThan(0);
     // tools offered exclude the agent's own actions
-    const req = calls.find((c) => c.cap === "model")!.args;
+    const req = calls.find((c) => c.cap === "model" && c.op === "complete")!.args;
     expect(req.tools.map((t: any) => t.name)).toEqual(["notes__create__v1"]);
     expect(calls.some((c) => c.op === "endTask" && c.args.task === out.runId)).toBe(true);
 

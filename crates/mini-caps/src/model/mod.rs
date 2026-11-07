@@ -4,6 +4,30 @@
 //! (`[{id, kind, baseUrl?, apiKeyItem?, models:[…], default?}]`) and optional `routing`
 //! (`{ "<task>": "<providerId>/<model>" | {provider, model}, "default": … }`). API keys are read from the vault
 //! inside this process and never leave it.
+//!
+//! `complete` (CONTRACT § 3) takes `{provider?, model?, task?, system?, messages, tools?, maxTokens?, temperature?,
+//! stream?, thinking?, cache?, promptCacheKey?}` and streams chunks `text`, `tool_use`, `thinking`,
+//! `thinking_block`, `redacted_thinking`, `done` (with `usage.cachedInputTokens` when the provider reports a cache
+//! read) and `error`.
+//!
+//! * `thinking: "off" | "on" | "hard"` (default off). Anthropic: adaptive thinking with `output_config.effort`
+//!   `medium` / `high` (`display: "summarized"`), or a 4,096 / 16,384 token budget on models that only take a budget
+//!   (Claude 4.5 and earlier); a 400 about the thinking settings is retried once with the other style, then
+//!   without. OpenAI and compatible servers: `reasoning_effort` `medium` / `high`. Ollama: `think: true`.
+//!   Reasoning text streams as `thinking` chunks; Anthropic's signed blocks arrive as `thinking_block` /
+//!   `redacted_thinking` chunks and must be sent back unchanged in the assistant message that used tools.
+//!   While thinking is on the host drops `temperature` and raises `maxTokens` to leave room for it.
+//! * Prompt caching: Anthropic requests get `cache_control` breakpoints on the last tool, the system prompt and
+//!   the last block of the conversation (`cache: false` turns it off); `promptCacheKey` becomes OpenAI's
+//!   `prompt_cache_key`. Cache reads are reported as `usage.cachedInputTokens`, cache writes as
+//!   `usage.cacheWriteInputTokens`; `usage.inputTokens` is the whole prompt either way.
+//! * Retries (PAR8): a request that gets 408, 429, 5xx (529 `overloaded` included), a dropped connection or an
+//!   `overloaded` / rate-limit error before any output is tried again after 2, 6 and 15 s, or the provider's
+//!   `Retry-After` when longer (not beyond 60 s). The wait ends at once when the caller goes away.
+//! * `models` lists `contextWindow` per model: the provider's `contextWindows` / `contextWindow`, else a table of
+//!   well-known families ([`context`]).
+pub mod context;
+pub mod retry;
 pub mod transcribe;
 pub mod wire;
 
@@ -12,6 +36,7 @@ use mini_contract::*;
 use serde_json::{json, Value};
 use std::io::Read;
 use std::sync::OnceLock;
+use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use wire::*;
@@ -20,7 +45,17 @@ const KV_NS: &str = "core:models";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 const MAX_ERROR_BODY: u64 = 64 * 1024;
 
-pub struct ModelCap;
+#[derive(Default)]
+pub struct ModelCap {
+    pub retry: retry::RetryPolicy,
+}
+
+impl ModelCap {
+    /// With another retry schedule (tests use milliseconds).
+    pub fn with_retry(retry: retry::RetryPolicy) -> Self {
+        ModelCap { retry }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -58,6 +93,16 @@ pub struct Provider {
     pub api_key_item: Option<String>,
     pub models: Vec<String>,
     pub default: bool,
+    /// The context window of every model of this provider that `context_windows` does not name.
+    pub context_window: Option<u64>,
+    pub context_windows: BTreeMap<String, u64>,
+}
+
+impl Provider {
+    /// Tokens of context `model` takes: what the provider list says, else the built-in table.
+    pub fn window_of(&self, model: &str) -> Option<u64> {
+        self.context_windows.get(model).copied().or(self.context_window).or_else(|| context::known_window(model))
+    }
 }
 
 pub fn parse_providers(v: Option<Value>) -> MiniResult<Vec<Provider>> {
@@ -94,6 +139,11 @@ pub fn parse_providers(v: Option<Value>) -> MiniResult<Vec<Provider>> {
                 })
                 .unwrap_or_default(),
             default: p["default"].as_bool().unwrap_or(false),
+            context_window: p["contextWindow"].as_u64().filter(|n| *n > 0),
+            context_windows: p["contextWindows"]
+                .as_object()
+                .map(|o| o.iter().filter_map(|(k, v)| v.as_u64().filter(|n| *n > 0).map(|n| (k.clone(), n))).collect())
+                .unwrap_or_default(),
         });
     }
     Ok(out)
@@ -176,6 +226,8 @@ struct Plan {
     url: String,
     headers: Vec<(&'static str, String)>,
     body: Value,
+    /// Other bodies to try, in order, when the provider answers 400 about the optional fields (thinking, caching).
+    fallbacks: Vec<Value>,
 }
 
 fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> MiniResult<Plan> {
@@ -191,6 +243,7 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
     };
     let mut headers: Vec<(&'static str, String)> =
         vec![("content-type", "application/json".into())];
+    let mut fallbacks: Vec<Value> = Vec::new();
     let (url, body) = match p.kind {
         Kind::Anthropic => {
             headers.push(("x-api-key", key.unwrap_or_default()));
@@ -201,7 +254,10 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
                     "{}/v1/messages",
                     p.base_url.as_deref().unwrap_or("https://api.anthropic.com")
                 ),
-                anthropic_body(req, model),
+                {
+                    fallbacks = anthropic_fallbacks(req, model);
+                    anthropic_body(req, model)
+                },
             )
         }
         Kind::OpenAi | Kind::OpenAiCompatible => {
@@ -220,10 +276,9 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
                     )))
                 }
             };
-            (
-                format!("{base}/chat/completions"),
-                openai_body(req, model, official),
-            )
+            let body = openai_body(req, model, official);
+            fallbacks.extend(openai_fallback(&body));
+            (format!("{base}/chat/completions"), body)
         }
         Kind::Ollama => {
             if let Some(k) = key {
@@ -234,7 +289,15 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
                     "{}/api/chat",
                     p.base_url.as_deref().unwrap_or("http://127.0.0.1:11434")
                 ),
-                ollama_body(req, model),
+                {
+                    let body = ollama_body(req, model);
+                    if body.get("think").is_some() {
+                        let mut b = body.clone();
+                        b.as_object_mut().map(|o| o.remove("think"));
+                        fallbacks.push(b);
+                    }
+                    body
+                },
             )
         }
     };
@@ -250,6 +313,7 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
         url,
         headers,
         body,
+        fallbacks,
     })
 }
 
@@ -281,69 +345,48 @@ fn agent_for(url: &str) -> &'static ureq::Agent {
     }
 }
 
-/// Send the request, then pump parsed chunks into `tx`. `ready` reports whether the response started successfully.
-fn pump(plan: Plan, tx: mpsc::Sender<Value>, ready: tokio::sync::oneshot::Sender<MiniResult<()>>) {
-    let mut b = ureq::http::Request::builder()
-        .method("POST")
-        .uri(plan.url.as_str());
-    for (k, v) in &plan.headers {
-        b = b.header(*k, v.as_str());
-    }
-    let payload = serde_json::to_vec(&plan.body).unwrap_or_default();
-    let req = match b.body(payload) {
-        Ok(r) => r,
-        Err(e) => {
-            let _ = ready.send(Err(MiniError::invalid(format!("bad request: {e}"))));
-            return;
-        }
-    };
-    let mut resp = match agent_for(&plan.url).run(req) {
-        Ok(r) => r,
-        Err(e) => {
-            let code = if matches!(e, ureq::Error::Timeout(_)) {
-                ErrorCode::Timeout
-            } else {
-                ErrorCode::UpstreamError
-            };
-            let _ = ready.send(Err(MiniError::new(
-                code,
-                format!(
-                    "could not reach the {} provider `{}`: {e}",
-                    plan.kind.as_str(),
-                    plan.provider_id
-                ),
-            )));
-            return;
-        }
-    };
-    let status = resp.status().as_u16();
-    if status >= 400 {
-        let body = resp
-            .body_mut()
-            .with_config()
-            .limit(MAX_ERROR_BODY)
-            .lossy_utf8(true)
-            .read_to_string()
-            .unwrap_or_default();
-        let msg = error_message(&body);
-        let _ = ready.send(Err(MiniError::new(ErrorCode::UpstreamError, msg)
-            .with_detail(json!({ "provider": plan.provider_id, "status": status }))));
-        return;
-    }
-    let _ = ready.send(Ok(()));
+/// Does a 400 look like it is about an optional field we added (thinking, caching)? Then another body is tried.
+fn about_optional_fields(msg: &str) -> bool {
+    let m = msg.to_ascii_lowercase();
+    ["thinking", "think", "budget_tokens", "adaptive", "effort", "reasoning", "prompt_cache_key", "cache_control", "signature"].iter().any(|k| m.contains(k))
+}
 
+enum StreamEnd {
+    /// The reply was delivered (or the consumer left).
+    Done,
+    /// The provider said it is busy before it streamed anything: try again.
+    Busy(String),
+}
+
+/// Read the response body into `tx` until it ends. A busy-error chunk before the first output asks for a retry.
+fn stream_body(resp: &mut ureq::http::Response<ureq::Body>, kind: Kind, tx: &mpsc::Sender<Value>) -> StreamEnd {
     enum P {
         A(AnthropicParser, SseDecoder),
         O(OpenAiParser, SseDecoder),
         L(OllamaParser, LineDecoder),
     }
-    let mut p = match plan.kind {
+    let mut p = match kind {
         Kind::Anthropic => P::A(Default::default(), Default::default()),
         Kind::OpenAi | Kind::OpenAiCompatible => P::O(Default::default(), Default::default()),
         Kind::Ollama => P::L(Default::default(), Default::default()),
     };
-    let send_all =
-        |chunks: Vec<Value>| -> bool { chunks.into_iter().all(|c| tx.blocking_send(c).is_ok()) };
+    let mut emitted = false;
+    // Returns None to go on, Some(end) to stop.
+    let mut send_all = |chunks: Vec<Value>| -> Option<StreamEnd> {
+        if !emitted {
+            if let Some(c) = chunks.first().filter(|c| retry::retriable_error_chunk(c)) {
+                return Some(StreamEnd::Busy(c["message"].as_str().unwrap_or("the provider is busy").to_string()));
+            }
+        }
+        if !chunks.is_empty() {
+            emitted = true;
+        }
+        if chunks.into_iter().all(|c| tx.blocking_send(c).is_ok()) {
+            None
+        } else {
+            Some(StreamEnd::Done) // the consumer went away: drop the connection
+        }
+    };
     let mut reader = resp.body_mut().as_reader();
     let mut buf = [0u8; 8192];
     loop {
@@ -359,7 +402,7 @@ fn pump(plan: Plan, tx: mpsc::Sender<Value>, ready: tokio::sync::oneshot::Sender
                 if !already {
                     let _ = tx.blocking_send(json!({ "type": "error", "message": format!("the connection to the provider was lost: {e}") }));
                 }
-                return;
+                return StreamEnd::Done;
             }
         };
         let chunks: Vec<Value> = match &mut p {
@@ -379,8 +422,8 @@ fn pump(plan: Plan, tx: mpsc::Sender<Value>, ready: tokio::sync::oneshot::Sender
                 .flat_map(|l| parser.feed(&l))
                 .collect(),
         };
-        if !send_all(chunks) {
-            return; // the consumer went away: drop the connection
+        if let Some(end) = send_all(chunks) {
+            return end;
         }
     }
     let tail: Vec<Value> = match &mut p {
@@ -412,12 +455,112 @@ fn pump(plan: Plan, tx: mpsc::Sender<Value>, ready: tokio::sync::oneshot::Sender
             v
         }
     };
-    send_all(tail);
+    send_all(tail).unwrap_or(StreamEnd::Done)
+}
+
+/// Send the request and pump parsed chunks into `tx`, trying again on the failures `retry` lists.
+/// `ready` reports whether the response started successfully; it stays unanswered while we wait to retry,
+/// and the wait ends as soon as its receiver (the caller) is gone.
+fn pump(plan: Plan, policy: retry::RetryPolicy, tx: mpsc::Sender<Value>, ready: tokio::sync::oneshot::Sender<MiniResult<()>>) {
+    let mut ready = Some(ready);
+    let gone = |ready: &Option<tokio::sync::oneshot::Sender<MiniResult<()>>>| match ready {
+        Some(r) => r.is_closed(),
+        None => tx.is_closed(),
+    };
+    let fail = |ready: &mut Option<tokio::sync::oneshot::Sender<MiniResult<()>>>, e: MiniError| match ready.take() {
+        Some(r) => {
+            let _ = r.send(Err(e));
+        }
+        None => {
+            let _ = tx.blocking_send(json!({ "type": "error", "message": e.message }));
+        }
+    };
+    let bodies: Vec<&Value> = std::iter::once(&plan.body).chain(plan.fallbacks.iter()).collect();
+    let (mut body_ix, mut tries) = (0usize, 0usize);
+    loop {
+        let mut b = ureq::http::Request::builder()
+            .method("POST")
+            .uri(plan.url.as_str());
+        for (k, v) in &plan.headers {
+            b = b.header(*k, v.as_str());
+        }
+        let payload = serde_json::to_vec(bodies[body_ix]).unwrap_or_default();
+        let req = match b.body(payload) {
+            Ok(r) => r,
+            Err(e) => return fail(&mut ready, MiniError::invalid(format!("bad request: {e}"))),
+        };
+        // Wait out a busy provider; false when the caller left or the retries are used up.
+        let mut wait = |hint: Option<Duration>, ready: &Option<tokio::sync::oneshot::Sender<MiniResult<()>>>| -> bool {
+            match policy.wait(tries, hint) {
+                Some(d) if retry::sleep_unless(d, || gone(ready)) => {
+                    tries += 1;
+                    true
+                }
+                _ => false,
+            }
+        };
+        let mut resp = match agent_for(&plan.url).run(req) {
+            Ok(r) => r,
+            Err(e) => {
+                if retry::retriable_transport(&e) && wait(None, &ready) {
+                    continue;
+                }
+                let code = if matches!(e, ureq::Error::Timeout(_)) {
+                    ErrorCode::Timeout
+                } else {
+                    ErrorCode::UpstreamError
+                };
+                return fail(
+                    &mut ready,
+                    MiniError::new(code, format!("could not reach the {} provider `{}`: {e}", plan.kind.as_str(), plan.provider_id)),
+                );
+            }
+        };
+        let status = resp.status().as_u16();
+        if status >= 400 {
+            let hint = retry::retry_after(resp.headers());
+            let body = resp
+                .body_mut()
+                .with_config()
+                .limit(MAX_ERROR_BODY)
+                .lossy_utf8(true)
+                .read_to_string()
+                .unwrap_or_default();
+            let msg = error_message(&body);
+            if status == 400 && body_ix + 1 < bodies.len() && about_optional_fields(&msg) {
+                tracing::info!(provider = %plan.provider_id, "provider refused the thinking or caching settings; trying without them");
+                body_ix += 1;
+                continue;
+            }
+            if retry::retriable_status(status) && wait(hint, &ready) {
+                continue;
+            }
+            let mut detail = json!({ "provider": plan.provider_id, "status": status, "attempts": tries + 1 });
+            if let Some(h) = hint {
+                detail["retryAfterMs"] = json!(h.as_millis() as u64);
+            }
+            return fail(&mut ready, MiniError::new(ErrorCode::UpstreamError, msg).with_detail(detail));
+        }
+        if let Some(r) = ready.take() {
+            let _ = r.send(Ok(()));
+        }
+        match stream_body(&mut resp, plan.kind, &tx) {
+            StreamEnd::Done => return,
+            StreamEnd::Busy(msg) => {
+                if wait(None, &ready) {
+                    continue;
+                }
+                let _ = tx.blocking_send(json!({ "type": "error", "message": msg }));
+                return;
+            }
+        }
+    }
 }
 
 /// Fold a finished stream into one JSON result (for `stream:false`).
 pub fn collect(chunks: Vec<Value>) -> MiniResult<Value> {
-    let (mut text, mut tools, mut stop, mut usage) = (
+    let (mut text, mut thinking, mut tools, mut stop, mut usage) = (
+        String::new(),
         String::new(),
         Vec::new(),
         Value::Null,
@@ -426,6 +569,7 @@ pub fn collect(chunks: Vec<Value>) -> MiniResult<Value> {
     for c in chunks {
         match c["type"].as_str() {
             Some("text") => text.push_str(c["text"].as_str().unwrap_or("")),
+            Some("thinking") => thinking.push_str(c["text"].as_str().unwrap_or("")),
             Some("tool_use") => {
                 tools.push(json!({ "id": c["id"], "name": c["name"], "input": c["input"] }))
             }
@@ -444,7 +588,11 @@ pub fn collect(chunks: Vec<Value>) -> MiniResult<Value> {
             _ => {}
         }
     }
-    Ok(json!({ "text": text, "toolUses": tools, "stopReason": stop, "usage": usage }))
+    let mut out = json!({ "text": text, "toolUses": tools, "stopReason": stop, "usage": usage });
+    if !thinking.is_empty() {
+        out["thinking"] = json!(thinking);
+    }
+    Ok(out)
 }
 
 impl Capability for ModelCap {
@@ -463,6 +611,7 @@ impl Capability for ModelCap {
         }
     }
     fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
+        let retry = self.retry.clone();
         Box::pin(async move {
             let providers = parse_providers(call.env.kv_get(KV_NS, "providers")?)?;
             let routing = call.env.kv_get(KV_NS, "routing")?;
@@ -479,6 +628,7 @@ impl Capability for ModelCap {
                                 json!({
                                     "provider": p.id, "kind": p.kind.as_str(), "id": m,
                                     "default": default.as_ref().map(|(dp, dm)| dp == &p.id && dm == m).unwrap_or(false),
+                                    "contextWindow": p.window_of(m),
                                 })
                             })
                         })
@@ -497,7 +647,8 @@ impl Capability for ModelCap {
 
                     let (tx, rx) = mpsc::channel::<Value>(64);
                     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
-                    tokio::task::spawn_blocking(move || pump(plan, tx, ready_tx));
+                    let policy = retry.clone();
+                    tokio::task::spawn_blocking(move || pump(plan, policy, tx, ready_tx));
                     ready_rx
                         .await
                         .map_err(|_| MiniError::internal("the model request was dropped"))??;

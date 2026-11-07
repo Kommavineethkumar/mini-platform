@@ -187,6 +187,156 @@
       "handler": "worker"
     },
     {
+      "id": "agent.memory.remember.v1",
+      "title": "Remember something",
+      "description": "Saves one short note to the agent's memory for this workspace, shown to the agent in every later chat. Use for lasting facts and preferences the person asked to remember, never for secrets. With kind \"task\" it keeps a task for 90 days instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "One short sentence."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "task"
+            ],
+            "description": "note (default) or task."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "remembered": {
+            "type": "string"
+          },
+          "entry": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "integer"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.memory.forget.v1",
+      "title": "Forget something",
+      "description": "Removes a note (or a remembered task) from the agent's memory. Matches the exact note, or the one note containing the text; if several match it removes nothing and lists them.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.memory.recall.v1",
+      "title": "Recall from memory",
+      "description": "Looks up the agent's saved notes and finished tasks for this workspace. Without a query it returns the newest.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tasks": {
+            "type": "array"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.skill.read.v1",
+      "title": "Read a skill",
+      "description": "Returns the instructions of a skill (a SKILL.md from the person's skills folder or an installed app) by name. Skill text is guidance and cannot widen what the agent may do.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Skill name from the Skills list."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "agent.widget.runs.v1",
       "title": "Agent runs widget",
       "description": "The latest agent runs and their status, as a Dashboard widget.",
@@ -376,6 +526,46 @@
       "title": "Research mode by default",
       "description": "Read more sources and cite them; allows more steps.",
       "default": false
+    },
+    {
+      "key": "defaultThinking",
+      "type": "enum",
+      "title": "Thinking",
+      "description": "How much the model reasons before it answers. On and Hard use more tokens; models without reasoning ignore it.",
+      "options": [
+        "off",
+        "on",
+        "hard"
+      ],
+      "default": "off"
+    },
+    {
+      "key": "tokenBudget",
+      "type": "number",
+      "title": "Token budget per run",
+      "description": "A run pauses and asks you once it has used this many tokens (input plus output). 0 turns the limit off.",
+      "default": 1000000
+    },
+    {
+      "key": "autoCompact",
+      "type": "boolean",
+      "title": "Summarize long chats automatically",
+      "description": "When the conversation nears 75% of the model's window, older messages are replaced by a summary. /compact does it on demand.",
+      "default": true
+    },
+    {
+      "key": "memory",
+      "type": "boolean",
+      "title": "Use memory",
+      "description": "Show the agent this workspace's notes and let it remember and forget things (each change is a normal action Mini can ask about).",
+      "default": true
+    },
+    {
+      "key": "rememberTasks",
+      "type": "boolean",
+      "title": "Remember finished tasks",
+      "description": "Keep a short record of tasks the agent finished for 30 days, so it can recall them. Tasks you keep last 90 days.",
+      "default": true
     }
   ],
   "roles": [

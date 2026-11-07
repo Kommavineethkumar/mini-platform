@@ -70,7 +70,11 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
     // worker). When another app's worker implements an action the agent already got through the
     // dispatcher, that action's decision covers its implementation; grants still apply.
     let side = side_effect_of(state, cap, op);
-    let gated = !per_use_vault && matches!(&actor, Actor::Agent { app_id: a, .. } if a == &app.id);
+    // An app's own `storage.kv` is private to it and is only reached from its worker code while running an
+    // action the dispatcher already decided (PAR5: the Agent's `agent.memory.remember.v1` writes its kv);
+    // asking again for that nested write would double every approval, so it is not gated here.
+    let own_kv = cap == "storage.kv";
+    let gated = !per_use_vault && !own_kv && matches!(&actor, Actor::Agent { app_id: a, .. } if a == &app.id);
     if gated {
         let target = dispatch::where_target(&args);
         match dispatch::evaluate(state, &actor, &rule_id, side, target.as_deref(), &ctx)? {
@@ -270,6 +274,12 @@ async fn actions_invoke(state: &S, call: CapCall) -> MiniResult<CapOutput> {
             let timeout = call.args.get("timeoutMs").and_then(|v| v.as_u64()).unwrap_or(30_000);
             let r = dispatch::wait_request(state, id, timeout).await?;
             Ok(CapOutput::Json(serde_json::to_value(r).map_err(|e| MiniError::internal(e.to_string()))?))
+        }
+        // Skills (CONTRACT § 3.9): names and descriptions, then one skill's text by id. No path is ever taken.
+        "skills" => Ok(CapOutput::Json(crate::skills::list_json(state, &call.context)?)),
+        "skill" => {
+            let id = call.args.get("id").or_else(|| call.args.get("name")).and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("id is required"))?;
+            Ok(CapOutput::Json(crate::skills::read_json(state, &call.context, id)?))
         }
         "endTask" => {
             let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;

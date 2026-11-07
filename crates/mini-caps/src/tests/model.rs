@@ -148,7 +148,7 @@ fn anthropic_stream() {
         json!({"type": "text", "text": "Let me "}),
         json!({"type": "text", "text": "check — héllo ✓"}),
         json!({"type": "tool_use", "id": "toolu_01A", "name": "get_weather", "input": {"city": "Chennai", "days": 3}}),
-        json!({"type": "done", "stopReason": "tool_use", "usage": {"inputTokens": 30, "outputTokens": 67}}),
+        json!({"type": "done", "stopReason": "tool_use", "usage": {"inputTokens": 30, "outputTokens": 67, "cachedInputTokens": 5}}),
     ];
     // any chunking of the bytes (including mid-UTF-8) gives the same result
     for step in [1, 2, 3, 7, 64, 100_000] {
@@ -170,7 +170,7 @@ fn anthropic_errors_and_truncation() {
     let err = "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n";
     assert_eq!(
         run_anthropic(err, 5),
-        vec![json!({"type": "error", "message": "Overloaded"})]
+        vec![json!({"type": "error", "message": "Overloaded", "code": "overloaded"})]
     );
     // connection dies mid-stream: exactly one terminal error chunk
     let cut = &ANTHROPIC_TEXT_AND_TOOL[..ANTHROPIC_TEXT_AND_TOOL
@@ -341,7 +341,7 @@ fn request_bodies() {
         ),
         (
             json!("claude-x"),
-            json!("Be brief."),
+            json!([{"type": "text", "text": "Be brief.", "cache_control": {"type": "ephemeral"}}]),
             json!(256),
             json!(true)
         )
@@ -407,7 +407,7 @@ fn request_bodies() {
 
     // system messages in the list are hoisted
     let r = Request::parse(&json!({"messages": [{"role": "system", "content": "S1"}, {"role": "user", "content": "hi"}]})).unwrap();
-    assert_eq!(anthropic_body(&r, "m")["system"], "S1");
+    assert_eq!(anthropic_body(&r, "m")["system"][0]["text"], "S1");
     assert_eq!(
         anthropic_body(&r, "m")["messages"]
             .as_array()
@@ -567,7 +567,7 @@ fn env_with(providers: Value) -> Arc<FakeEnv> {
 async fn complete(env: &Arc<FakeEnv>, args: Value) -> MiniResult<Vec<Value>> {
     match call_raw(
         env,
-        &ModelCap,
+        &ModelCap::default(),
         Some("dev.agent"),
         "w",
         "complete",
@@ -617,7 +617,7 @@ async fn complete_streams_from_anthropic_compatible_server() {
             body["system"].clone(),
             body["max_tokens"].clone()
         ),
-        (json!("claude-test"), json!(true), json!("sys"), json!(100))
+        (json!("claude-test"), json!(true), json!([{"type": "text", "text": "sys", "cache_control": {"type": "ephemeral"}}]), json!(100))
     );
 
     // the key never shows up in anything we return
@@ -640,7 +640,7 @@ async fn complete_non_streaming_and_other_wire_formats() {
     );
     let out = call_cap(
         &env,
-        &ModelCap,
+        &ModelCap::default(),
         Some("dev.agent"),
         "w",
         "complete",
@@ -666,7 +666,7 @@ async fn complete_non_streaming_and_other_wire_formats() {
     );
     let out = call_cap(
         &env,
-        &ModelCap,
+        &ModelCap::default(),
         Some("dev.agent"),
         "w",
         "complete",
@@ -749,7 +749,7 @@ async fn models_lists_configured_models() {
     ]));
     let r = call_cap(
         &env,
-        &ModelCap,
+        &ModelCap::default(),
         Some("dev.agent"),
         "w",
         "models",
@@ -762,7 +762,7 @@ async fn models_lists_configured_models() {
     assert_eq!(ms.len(), 3);
     assert_eq!(
         ms[0],
-        json!({"provider": "claude", "kind": "anthropic", "id": "c1", "default": false})
+        json!({"provider": "claude", "kind": "anthropic", "id": "c1", "default": false, "contextWindow": null})
     );
     assert_eq!(ms[2]["default"], true);
     assert!(!r.to_string().contains("vit_key"));
@@ -780,7 +780,7 @@ mod transcribe {
     }
 
     async fn transcribe(env: &Arc<FakeEnv>, args: Value) -> MiniResult<Value> {
-        call_cap(env, &ModelCap, Some("dev.mini.voice"), "w", "transcribe", args, json!({})).await
+        call_cap(env, &ModelCap::default(), Some("dev.mini.voice"), "w", "transcribe", args, json!({})).await
     }
 
     fn clip() -> Value {
@@ -949,10 +949,519 @@ mod transcribe {
 
     #[test]
     fn transcribe_is_an_external_side_effect() {
-        assert!(ModelCap.ops().contains(&"transcribe"));
-        assert_eq!(ModelCap.op_side_effect("transcribe"), SideEffect::External);
-        assert_eq!(ModelCap.op_side_effect("complete"), SideEffect::External);
-        assert_eq!(ModelCap.op_side_effect("models"), SideEffect::None);
+        assert!(ModelCap::default().ops().contains(&"transcribe"));
+        assert_eq!(ModelCap::default().op_side_effect("transcribe"), SideEffect::External);
+        assert_eq!(ModelCap::default().op_side_effect("complete"), SideEffect::External);
+        assert_eq!(ModelCap::default().op_side_effect("models"), SideEffect::None);
         assert!(is_speech_model("Systran/faster-whisper-small") && is_speech_model("gpt-4o-transcribe") && !is_speech_model("llama3"));
     }
+}
+
+// ---- PAR15: thinking and prompt caching ----
+
+fn user_only() -> Value {
+    json!({"messages": [{"role": "user", "content": "hi"}], "system": "S", "temperature": 0.3,
+           "tools": [{"name": "a", "inputSchema": {"type": "object"}}, {"name": "b", "inputSchema": {"type": "object"}}]})
+}
+
+fn with(mut v: Value, k: &str, x: Value) -> Value {
+    v[k] = x;
+    v
+}
+
+#[test]
+fn thinking_is_parsed_and_validated() {
+    let t = |v: Value| Request::parse(&with(user_only(), "thinking", v)).map(|r| r.thinking);
+    assert_eq!(t(json!("off")).unwrap(), Thinking::Off);
+    assert_eq!(t(json!("on")).unwrap(), Thinking::On);
+    assert_eq!(t(json!("hard")).unwrap(), Thinking::Hard);
+    assert_eq!(t(json!(true)).unwrap(), Thinking::On);
+    assert_eq!(t(json!(null)).unwrap(), Thinking::Off);
+    assert_eq!(Request::parse(&user_only()).unwrap().thinking, Thinking::Off, "off unless asked");
+    assert_eq!(t(json!("max")).unwrap_err().code, ErrorCode::InvalidInput);
+    assert_eq!(t(json!(3)).unwrap_err().code, ErrorCode::InvalidInput);
+    let k = |v: Value| Request::parse(&with(user_only(), "promptCacheKey", v));
+    assert_eq!(k(json!("conv_1")).unwrap().prompt_cache_key.as_deref(), Some("conv_1"));
+    for bad in [json!(""), json!("x".repeat(65)), json!("a\nb"), json!(5)] {
+        assert_eq!(k(bad.clone()).unwrap_err().code, ErrorCode::InvalidInput, "{bad}");
+    }
+    assert!(Request::parse(&with(user_only(), "cache", json!(false))).unwrap().no_cache);
+}
+
+#[test]
+fn which_claude_models_take_only_a_budget() {
+    for m in ["claude-3-7-sonnet-20250219", "claude-sonnet-4-20250514", "claude-opus-4-1-20250805", "claude-sonnet-4-5-20250929", "claude-haiku-4-5", "claude-opus-4-5", "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "claude-3-5-haiku-latest"] {
+        assert!(anthropic_budget_only(m), "{m}");
+    }
+    for m in ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-1", "claude-sonnet-4-6", "claude-opus-4-7", "claude-opus-4-8", "claude-something-new", "gpt-4o", "llama3"] {
+        assert!(!anthropic_budget_only(m), "{m}");
+    }
+}
+
+#[test]
+fn anthropic_thinking_bodies() {
+    let req = |th: &str| Request::parse(&with(user_only(), "thinking", json!(th))).unwrap();
+
+    // adaptive on current models: effort in output_config, summaries asked for, no temperature, room for the reasoning
+    let on = anthropic_body(&req("on"), "claude-sonnet-5-5");
+    assert_eq!(on["thinking"], json!({"type": "adaptive", "display": "summarized"}));
+    assert_eq!(on["output_config"], json!({"effort": "medium"}));
+    assert!(on.get("temperature").is_none());
+    assert_eq!(on["max_tokens"], 8192);
+    let hard = anthropic_body(&req("hard"), "claude-sonnet-5-5");
+    assert_eq!(hard["output_config"]["effort"], "high");
+    assert_eq!(hard["max_tokens"], 16_384);
+
+    // a budget on models that only take one; the budget fits under max_tokens
+    let b = anthropic_body(&req("on"), "claude-sonnet-4-5-20250929");
+    assert_eq!(b["thinking"], json!({"type": "enabled", "budget_tokens": 4096}));
+    assert!(b.get("output_config").is_none());
+    assert!(b["max_tokens"].as_u64().unwrap() > 4096);
+    let bh = anthropic_body(&req("hard"), "claude-sonnet-4-5-20250929");
+    assert_eq!(bh["thinking"]["budget_tokens"], 16_384);
+    assert!(bh["max_tokens"].as_u64().unwrap() > 16_384);
+    let big = anthropic_body(&Request::parse(&with(with(user_only(), "thinking", json!("hard")), "maxTokens", json!(64_000))).unwrap(), "claude-sonnet-4-5");
+    assert_eq!(big["max_tokens"], 64_000, "an explicit larger limit is kept");
+
+    // off: nothing thinking-related, temperature kept
+    let off = anthropic_body(&req("off"), "claude-sonnet-5-5");
+    assert!(off.get("thinking").is_none() && off.get("output_config").is_none());
+    assert_eq!(off["temperature"], 0.3);
+    assert_eq!(off["max_tokens"], 4096);
+
+    // a refusal about thinking is retried with the other style, then without
+    let fb = anthropic_fallbacks(&req("on"), "claude-sonnet-5-5");
+    assert_eq!(fb.len(), 2);
+    assert_eq!(fb[0]["thinking"]["type"], "enabled");
+    assert!(fb[1].get("thinking").is_none());
+    assert_eq!(anthropic_fallbacks(&req("on"), "claude-sonnet-4-5")[0]["thinking"]["type"], "adaptive");
+    assert!(anthropic_fallbacks(&req("off"), "claude-sonnet-5-5").is_empty());
+}
+
+#[test]
+fn thinking_blocks_go_back_unchanged_only_while_thinking() {
+    let convo = json!({"thinking": "on", "messages": [
+        {"role": "user", "content": "weather?"},
+        {"role": "assistant", "content": [
+            {"type": "thinking", "thinking": "I should call the tool", "signature": "SIG1"},
+            {"type": "redacted_thinking", "data": "ENC"},
+            {"type": "text", "text": "Checking."},
+            {"type": "tool_use", "id": "t1", "name": "w", "input": {}}
+        ]},
+        {"role": "user", "content": [{"type": "tool_result", "toolUseId": "t1", "content": "ok"}]}
+    ]});
+    let a = anthropic_body(&Request::parse(&convo).unwrap(), "claude-sonnet-5-5");
+    assert_eq!(a["messages"][1]["content"][0], json!({"type": "thinking", "thinking": "I should call the tool", "signature": "SIG1"}));
+    assert_eq!(a["messages"][1]["content"][1], json!({"type": "redacted_thinking", "data": "ENC"}));
+    assert_eq!(a["messages"][1]["content"][3]["type"], "tool_use", "order is kept");
+
+    // thinking off: signed blocks would be refused, so they are left out
+    let off = anthropic_body(&Request::parse(&with(convo.clone(), "thinking", json!("off"))).unwrap(), "claude-sonnet-5-5");
+    let kinds: Vec<&str> = off["messages"][1]["content"].as_array().unwrap().iter().map(|b| b["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["text", "tool_use"]);
+    // an unsigned thinking block is never sent
+    let unsigned = json!({"thinking": "on", "messages": [{"role": "user", "content": "x"}, {"role": "assistant", "content": [{"type": "thinking", "thinking": "t"}, {"type": "text", "text": "a"}]}, {"role": "user", "content": "y"}]});
+    let u = anthropic_body(&Request::parse(&unsigned).unwrap(), "claude-sonnet-5-5");
+    assert_eq!(u["messages"][1]["content"].as_array().unwrap().len(), 1);
+    // the other providers never see them
+    let o = openai_body(&Request::parse(&convo).unwrap(), "gpt-x", true);
+    assert!(!o.to_string().contains("SIG1") && !o.to_string().contains("ENC"));
+    let l = ollama_body(&Request::parse(&convo).unwrap(), "llama3.2");
+    assert!(!l.to_string().contains("SIG1") && !l.to_string().contains("ENC"));
+}
+
+#[test]
+fn anthropic_cache_breakpoints() {
+    let req = Request::parse(&convo()).unwrap();
+    let a = anthropic_body(&req, "claude-sonnet-5-5");
+    let mark = json!({"type": "ephemeral"});
+    assert_eq!(a["system"][0]["cache_control"], mark);
+    assert_eq!(a["tools"][0]["cache_control"], mark, "the last (here the only) tool");
+    // the last block of the conversation, not an earlier one
+    assert_eq!(a["messages"][2]["content"][1]["cache_control"], mark);
+    assert!(a["messages"][2]["content"][0].get("cache_control").is_none());
+    assert!(a["messages"][0]["content"][0].get("cache_control").is_none());
+    let count = a.to_string().matches("cache_control").count();
+    assert_eq!(count, 3, "three breakpoints, the provider allows four");
+
+    // only the last of several tools is marked
+    let many = anthropic_body(&Request::parse(&user_only()).unwrap(), "claude-sonnet-5-5");
+    assert!(many["tools"][0].get("cache_control").is_none());
+    assert_eq!(many["tools"][1]["cache_control"], mark);
+
+    // a trailing thinking block cannot carry a mark; the block before it does
+    let th = json!({"thinking": "on", "messages": [{"role": "user", "content": "x"}, {"role": "assistant", "content": [{"type": "text", "text": "a"}, {"type": "thinking", "thinking": "t", "signature": "s"}]}]});
+    let b = anthropic_body(&Request::parse(&th).unwrap(), "claude-sonnet-5-5");
+    assert_eq!(b["messages"][1]["content"][0]["cache_control"], mark);
+    assert!(b["messages"][1]["content"][1].get("cache_control").is_none());
+
+    // switched off
+    let off = anthropic_body(&Request::parse(&with(convo(), "cache", json!(false))).unwrap(), "claude-sonnet-5-5");
+    assert!(!off.to_string().contains("cache_control"));
+    assert_eq!(off["system"], "Be brief.");
+}
+
+#[test]
+fn openai_and_ollama_thinking_and_cache_fields() {
+    let req = |th: &str| Request::parse(&with(with(user_only(), "thinking", json!(th)), "promptCacheKey", json!("conv_7"))).unwrap();
+    let o = openai_body(&req("on"), "gpt-x", true);
+    assert_eq!(o["reasoning_effort"], "medium");
+    assert_eq!(openai_body(&req("hard"), "gpt-x", true)["reasoning_effort"], "high");
+    assert!(o.get("temperature").is_none(), "reasoning models refuse a temperature");
+    assert_eq!(o["prompt_cache_key"], "conv_7");
+    // a compatible server gets the effort (it is the field they copy) but not the OpenAI-only cache key
+    let c = openai_body(&req("on"), "m", false);
+    assert_eq!(c["reasoning_effort"], "medium");
+    assert!(c.get("prompt_cache_key").is_none());
+    // off: neither effort nor a dropped temperature
+    let off = openai_body(&req("off"), "gpt-x", true);
+    assert!(off.get("reasoning_effort").is_none());
+    assert_eq!(off["temperature"], 0.3);
+    // the retry body drops both optional fields and nothing else
+    let fb = openai_fallback(&o).unwrap();
+    assert!(fb.get("reasoning_effort").is_none() && fb.get("prompt_cache_key").is_none());
+    assert_eq!(fb["model"], o["model"]);
+    assert!(openai_fallback(&off).is_some() == off.get("prompt_cache_key").is_some());
+
+    let l = ollama_body(&req("on"), "qwen3");
+    assert_eq!(l["think"], true);
+    assert!(ollama_body(&req("off"), "qwen3").get("think").is_none());
+}
+
+#[test]
+fn reasoning_streams_and_cached_usage() {
+    const THINKING_STREAM: &str = "\
+event: message_start
+data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":400,\"output_tokens\":1}}}
+
+event: content_block_start
+data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}
+
+event: content_block_delta
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Let me \"}}
+
+event: content_block_delta
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"think.\"}}
+
+event: content_block_delta
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"EqQB\"}}
+
+event: content_block_stop
+data: {\"type\":\"content_block_stop\",\"index\":0}
+
+event: content_block_start
+data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"redacted_thinking\",\"data\":\"ENCRYPTED\"}}
+
+event: content_block_stop
+data: {\"type\":\"content_block_stop\",\"index\":1}
+
+event: content_block_start
+data: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}
+
+event: content_block_delta
+data: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"text_delta\",\"text\":\"Answer.\"}}
+
+event: content_block_stop
+data: {\"type\":\"content_block_stop\",\"index\":2}
+
+event: message_delta
+data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":90,\"output_tokens_details\":{\"thinking_tokens\":70}}}
+
+event: message_stop
+data: {\"type\":\"message_stop\"}
+
+";
+    let expected = vec![
+        json!({"type": "thinking", "text": "Let me "}),
+        json!({"type": "thinking", "text": "think."}),
+        json!({"type": "thinking_block", "thinking": "Let me think.", "signature": "EqQB"}),
+        json!({"type": "redacted_thinking", "data": "ENCRYPTED"}),
+        json!({"type": "text", "text": "Answer."}),
+        json!({"type": "done", "stopReason": "end_turn", "usage": {
+            "inputTokens": 512, "outputTokens": 90, "cachedInputTokens": 400, "cacheWriteInputTokens": 100, "reasoningTokens": 70}}),
+    ];
+    for step in [1, 17, 100_000] {
+        assert_eq!(run_anthropic(THINKING_STREAM, step), expected, "step {step}");
+    }
+    // `display: omitted`: the text is empty but the signature must still come back
+    let omitted = "data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\n\
+                   data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"signature_delta\",\"signature\":\"SIGONLY\"}}\n\n\
+                   data: {\"type\":\"content_block_stop\"}\n\n";
+    assert_eq!(run_anthropic(omitted, 7)[0], json!({"type": "thinking_block", "thinking": "", "signature": "SIGONLY"}));
+
+    // OpenAI-style servers that show reasoning, and the cached-token counts
+    let oa = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hm\"},\"finish_reason\":null}]}\n\n\
+              data: {\"choices\":[{\"delta\":{\"reasoning\":\"ok\"},\"finish_reason\":null}]}\n\n\
+              data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"},\"finish_reason\":null}]}\n\n\
+              data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+              data: {\"choices\":[],\"usage\":{\"prompt_tokens\":2000,\"completion_tokens\":50,\"prompt_tokens_details\":{\"cached_tokens\":1536},\"completion_tokens_details\":{\"reasoning_tokens\":30}}}\n\n\
+              data: [DONE]\n\n";
+    assert_eq!(
+        run_openai(oa, 11),
+        vec![
+            json!({"type": "thinking", "text": "hm"}),
+            json!({"type": "thinking", "text": "ok"}),
+            json!({"type": "text", "text": "Hi"}),
+            json!({"type": "done", "stopReason": "end_turn", "usage": {"inputTokens": 2000, "outputTokens": 50, "cachedInputTokens": 1536, "reasoningTokens": 30}}),
+        ]
+    );
+    let ol = "{\"message\":{\"thinking\":\"hmm\"},\"done\":false}\n{\"message\":{\"content\":\"Yo\"},\"done\":false}\n{\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":5,\"eval_count\":2}\n";
+    assert_eq!(run_ollama(ol, 9)[0], json!({"type": "thinking", "text": "hmm"}));
+    // collected (stream:false) results carry the reasoning text
+    let c = collect(run_anthropic(THINKING_STREAM, 1000)).unwrap();
+    assert_eq!(c["thinking"], "Let me think.");
+    assert_eq!(c["usage"]["cachedInputTokens"], 400);
+}
+
+// ---- PAR8: context windows ----
+
+#[test]
+fn model_list_carries_context_windows() {
+    let providers = parse_providers(Some(json!([
+        {"id": "a", "kind": "anthropic", "apiKeyItem": "k", "models": ["claude-sonnet-5-5", "claude-sonnet-4-5", "mystery"], "contextWindows": {"mystery": 64000}},
+        {"id": "local", "kind": "ollama", "models": ["llama3", "qwen3"], "contextWindow": 32768, "contextWindows": {"qwen3": 131072}},
+        {"id": "bad", "kind": "ollama", "models": ["x"], "contextWindow": 0, "contextWindows": {"x": "lots"}},
+    ])))
+    .unwrap();
+    assert_eq!(providers[0].window_of("claude-sonnet-5-5"), Some(1_000_000));
+    assert_eq!(providers[0].window_of("claude-sonnet-4-5"), Some(200_000));
+    assert_eq!(providers[0].window_of("mystery"), Some(64_000), "the provider list wins");
+    assert_eq!(providers[1].window_of("llama3"), Some(32_768));
+    assert_eq!(providers[1].window_of("qwen3"), Some(131_072));
+    assert_eq!(providers[2].window_of("x"), None, "nonsense is ignored, not trusted");
+}
+
+#[tokio::test]
+async fn models_op_reports_context_window() {
+    let env = env_with(json!([{"id": "c", "kind": "anthropic", "apiKeyItem": "vit_key", "models": ["claude-opus-5-5", "odd"]}]));
+    let r = call_cap(&env, &ModelCap::default(), Some("dev.agent"), "w", "models", json!({}), json!({})).await.unwrap();
+    assert_eq!(r["models"][0]["contextWindow"], 1_000_000);
+    assert_eq!(r["models"][1]["contextWindow"], Value::Null);
+}
+
+// ---- PAR8: retries ----
+
+struct Reply {
+    status: &'static str,
+    headers: Vec<(&'static str, String)>,
+    body: String,
+}
+
+fn reply(status: &'static str, body: &str) -> Reply {
+    Reply { status, headers: vec![], body: body.to_string() }
+}
+
+fn read_request(s: &mut std::net::TcpStream) -> String {
+    let mut buf = Vec::new();
+    let mut tmp = [0u8; 8192];
+    loop {
+        let n = s.read(&mut tmp).unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&tmp[..n]);
+        if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&buf[..end]).to_ascii_lowercase();
+            let cl = head.lines().find_map(|l| l.strip_prefix("content-length:")).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
+            if buf.len() >= end + 4 + cl {
+                break;
+            }
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+/// A server that answers its connections with `replies` in order (the last one repeats), recording each request.
+fn mock_seq(replies: Vec<Reply>) -> (u16, Arc<Mutex<Vec<String>>>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let seen2 = seen.clone();
+    std::thread::spawn(move || {
+        for i in 0.. {
+            let Ok((mut s, _)) = l.accept() else { return };
+            let req = read_request(&mut s);
+            seen2.lock().unwrap().push(req);
+            let r = &replies[i.min(replies.len() - 1)];
+            let mut head = format!("HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n", r.status, if r.body.starts_with("event:") || r.body.starts_with("data:") { "text/event-stream" } else { "application/json" }, r.body.len());
+            for (k, v) in &r.headers {
+                head.push_str(&format!("{k}: {v}\r\n"));
+            }
+            head.push_str("\r\n");
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.write_all(r.body.as_bytes());
+        }
+    });
+    (port, seen)
+}
+
+fn sse_ok() -> &'static str {
+    "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+}
+
+fn fast(delays_ms: &[u64]) -> ModelCap {
+    ModelCap::with_retry(retry::RetryPolicy { delays: delays_ms.iter().map(|m| Duration::from_millis(*m)).collect(), max_retry_after: Duration::from_secs(1) })
+}
+
+use std::time::Duration;
+
+async fn complete_with(cap: &ModelCap, port: u16, kind: &str, extra: Value) -> MiniResult<Vec<Value>> {
+    let env = env_with(json!([{"id": "p", "kind": kind, "baseUrl": format!("http://127.0.0.1:{port}"), "apiKeyItem": "vit_key", "models": ["m-1"]}]));
+    let mut args = json!({"messages": [{"role": "user", "content": "hi"}]});
+    for (k, v) in extra.as_object().cloned().unwrap_or_default() {
+        args[k] = v;
+    }
+    match call_raw(&env, cap, Some("dev.agent"), "w", "complete", args, json!({})).await? {
+        CapOutput::Stream(s) => Ok(s.collect().await),
+        CapOutput::Json(v) => panic!("expected a stream, got {v}"),
+    }
+}
+
+fn body_of(req: &str) -> Value {
+    serde_json::from_str(&req[req.find("\r\n\r\n").unwrap() + 4..]).unwrap()
+}
+
+#[tokio::test]
+async fn busy_providers_are_retried_and_then_succeed() {
+    for status in ["429 Too Many Requests", "500 Internal Server Error", "502 Bad Gateway", "503 Service Unavailable", "529 Overloaded"] {
+        let (port, seen) = mock_seq(vec![reply(status, "{\"error\":{\"message\":\"busy\"}}"), reply(status, "{}"), reply("200 OK", sse_ok())]);
+        let t = std::time::Instant::now();
+        let chunks = complete_with(&fast(&[20, 40, 60]), port, "openai_compatible", json!({})).await.unwrap_or_else(|e| panic!("{status}: {}", e.message));
+        assert_eq!(chunks[0], json!({"type": "text", "text": "hi"}), "{status}");
+        assert_eq!(seen.lock().unwrap().len(), 3, "{status}: two failures, one success");
+        assert!(t.elapsed() >= Duration::from_millis(60), "{status}: waited 20 + 40 ms");
+    }
+}
+
+#[tokio::test]
+async fn retries_give_up_after_the_schedule_and_say_why() {
+    let (port, seen) = mock_seq(vec![reply("503 Service Unavailable", "{\"error\":{\"message\":\"upstream is down\"}}")]);
+    let e = complete_with(&fast(&[5, 5, 5]), port, "openai", json!({})).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::UpstreamError);
+    assert_eq!(e.message, "upstream is down");
+    assert_eq!(e.detail.as_ref().unwrap()["status"], 503);
+    assert_eq!(e.detail.as_ref().unwrap()["attempts"], 4);
+    assert_eq!(seen.lock().unwrap().len(), 4, "one try and three retries");
+    assert!(!e.message.contains("sk-test-123") && !e.detail.unwrap().to_string().contains("sk-test-123"));
+}
+
+#[tokio::test]
+async fn client_errors_are_not_retried() {
+    for status in ["400 Bad Request", "401 Unauthorized", "404 Not Found", "422 Unprocessable Entity", "501 Not Implemented"] {
+        let (port, seen) = mock_seq(vec![reply(status, "{\"error\":{\"message\":\"no\"}}"), reply("200 OK", sse_ok())]);
+        let e = complete_with(&fast(&[5, 5, 5]), port, "openai_compatible", json!({})).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::UpstreamError, "{status}");
+        assert_eq!(seen.lock().unwrap().len(), 1, "{status}");
+    }
+}
+
+#[tokio::test]
+async fn retry_after_is_respected() {
+    // longer than the schedule: waits for the header
+    let mut r = reply("429 Too Many Requests", "{\"error\":{\"message\":\"slow down\"}}");
+    r.headers.push(("retry-after-ms", "150".into()));
+    let (port, seen) = mock_seq(vec![r, reply("200 OK", sse_ok())]);
+    let t = std::time::Instant::now();
+    complete_with(&fast(&[5]), port, "openai", json!({})).await.unwrap();
+    assert!(t.elapsed() >= Duration::from_millis(150), "waited for Retry-After, not the 5 ms schedule");
+    assert_eq!(seen.lock().unwrap().len(), 2);
+
+    // whole seconds
+    let mut r = reply("429 Too Many Requests", "{}");
+    r.headers.push(("Retry-After", "1".into()));
+    let (port, _) = mock_seq(vec![r, reply("200 OK", sse_ok())]);
+    let t = std::time::Instant::now();
+    complete_with(&fast(&[5]), port, "openai", json!({})).await.unwrap();
+    assert!(t.elapsed() >= Duration::from_millis(1000));
+
+    // beyond what we will wait: reported at once, with the time in the detail
+    let mut r = reply("429 Too Many Requests", "{\"error\":{\"message\":\"daily limit\"}}");
+    r.headers.push(("Retry-After", "3600".into()));
+    let (port, seen) = mock_seq(vec![r, reply("200 OK", sse_ok())]);
+    let t = std::time::Instant::now();
+    let e = complete_with(&fast(&[5, 5]), port, "openai", json!({})).await.unwrap_err();
+    assert!(t.elapsed() < Duration::from_millis(500));
+    assert_eq!(e.detail.unwrap()["retryAfterMs"], 3_600_000);
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_overloaded_stream_before_any_output_is_retried() {
+    let overloaded = "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n";
+    let ok = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":3}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"fine\"}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":2}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+    let (port, seen) = mock_seq(vec![reply("200 OK", overloaded), reply("200 OK", ok)]);
+    let chunks = complete_with(&fast(&[10, 10]), port, "anthropic", json!({})).await.unwrap();
+    assert_eq!(chunks[0], json!({"type": "text", "text": "fine"}));
+    assert!(chunks.iter().all(|c| c["type"] != "error"));
+    assert_eq!(seen.lock().unwrap().len(), 2);
+
+    // out of retries: the error reaches the caller as an error chunk
+    let (port, seen) = mock_seq(vec![reply("200 OK", overloaded)]);
+    let chunks = complete_with(&fast(&[5]), port, "anthropic", json!({})).await.unwrap();
+    assert_eq!(chunks.len(), 1);
+    assert_eq!(chunks[0]["type"], "error");
+    assert_eq!(seen.lock().unwrap().len(), 2);
+
+    // but after output has streamed, nothing is repeated
+    let late = format!("{}event: error\ndata: {{\"type\":\"error\",\"error\":{{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}}}\n\n", &ok[..ok.find("event: message_delta").unwrap()]);
+    let (port, seen) = mock_seq(vec![reply("200 OK", &late), reply("200 OK", ok)]);
+    let chunks = complete_with(&fast(&[5, 5]), port, "anthropic", json!({})).await.unwrap();
+    assert_eq!(chunks[0], json!({"type": "text", "text": "fine"}));
+    assert_eq!(chunks.last().unwrap()["type"], "error");
+    assert_eq!(seen.lock().unwrap().len(), 1, "a retry would repeat the text");
+}
+
+#[test]
+fn a_retry_wait_ends_when_the_caller_goes_away() {
+    let (port, seen) = mock_seq(vec![reply("503 Service Unavailable", "{}")]);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let cap = ModelCap::with_retry(retry::RetryPolicy { delays: vec![Duration::from_secs(30)], max_retry_after: Duration::from_secs(60) });
+    rt.block_on(async {
+        // the caller gives up while the host waits to retry
+        let r = tokio::time::timeout(Duration::from_millis(300), complete_with(&cap, port, "openai", json!({}))).await;
+        assert!(r.is_err(), "still waiting to retry");
+    });
+    // Dropping the runtime waits for blocking work: a 30 s sleep that ignored the caller would hang here.
+    let t = std::time::Instant::now();
+    drop(rt);
+    assert!(t.elapsed() < Duration::from_secs(5), "the wait was cancelled");
+    assert_eq!(seen.lock().unwrap().len(), 1, "and it did not try again");
+}
+
+#[tokio::test]
+async fn a_400_about_thinking_is_retried_in_the_other_style_then_without() {
+    let refuse = |m: &str| reply("400 Bad Request", &format!("{{\"type\":\"error\",\"error\":{{\"type\":\"invalid_request_error\",\"message\":\"{m}\"}}}}"));
+    let ok = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":3}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+    let (port, seen) = mock_seq(vec![refuse("\\\"thinking.type.adaptive\\\" is not supported for this model"), refuse("thinking.budget_tokens: Input should be less than max_tokens"), reply("200 OK", ok)]);
+    let chunks = complete_with(&fast(&[]), port, "anthropic", json!({"thinking": "on", "model": "claude-sonnet-5-5"})).await.unwrap();
+    assert_eq!(chunks[0], json!({"type": "text", "text": "ok"}));
+    let bodies: Vec<Value> = seen.lock().unwrap().iter().map(|r| body_of(r)).collect();
+    assert_eq!(bodies.len(), 3);
+    assert_eq!(bodies[0]["thinking"]["type"], "adaptive");
+    assert_eq!(bodies[1]["thinking"]["type"], "enabled");
+    assert!(bodies[2].get("thinking").is_none(), "last resort: no thinking, the answer still comes");
+
+    // a 400 that is not about thinking is not retried
+    let (port, seen) = mock_seq(vec![refuse("messages: roles must alternate"), reply("200 OK", ok)]);
+    let e = complete_with(&fast(&[]), port, "anthropic", json!({"thinking": "on"})).await.unwrap_err();
+    assert!(e.message.contains("alternate"));
+    assert_eq!(seen.lock().unwrap().len(), 1);
+
+    // OpenAI: refused reasoning_effort, retried without it (and without the cache key)
+    let (port, seen) = mock_seq(vec![refuse("Unrecognized request argument supplied: reasoning_effort"), reply("200 OK", sse_ok())]);
+    complete_with(&fast(&[]), port, "openai", json!({"thinking": "hard", "promptCacheKey": "c1", "model": "gpt-4o"})).await.unwrap();
+    let bodies: Vec<Value> = seen.lock().unwrap().iter().map(|r| body_of(r)).collect();
+    assert_eq!(bodies[0]["reasoning_effort"], "high");
+    assert!(bodies[1].get("reasoning_effort").is_none() && bodies[1].get("prompt_cache_key").is_none());
+}
+
+#[tokio::test]
+async fn thinking_and_cache_reach_the_wire_and_the_key_stays_out_of_results() {
+    let (port, seen) = mock_seq(vec![reply("200 OK", sse_ok())]);
+    let chunks = complete_with(&fast(&[]), port, "openai", json!({"thinking": "on", "promptCacheKey": "conv_9", "model": "o3"})).await.unwrap();
+    let req = seen.lock().unwrap()[0].clone();
+    let b = body_of(&req);
+    assert_eq!((b["reasoning_effort"].clone(), b["prompt_cache_key"].clone()), (json!("medium"), json!("conv_9")));
+    assert!(req.to_ascii_lowercase().contains("authorization: bearer sk-test-123"));
+    assert!(!serde_json::to_string(&chunks).unwrap().contains("sk-test-123"));
 }

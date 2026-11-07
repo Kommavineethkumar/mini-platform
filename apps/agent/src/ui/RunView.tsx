@@ -27,7 +27,7 @@ function Trace({ run }: { run: Run }) {
           <>
             <span class="lab" role="cell" title={s.title}>{label}</span>
             <span class="lane" role="cell" aria-label={`${dur((s.endedAt ?? end) - s.startedAt)}`}>
-              <span class={`bar ${cls}`} style={{ left: `${Math.min(99, left)}%`, width: `${Math.max(0.6, Math.min(100 - left, w))}%` }} title={`${s.title} · ${dur((s.endedAt ?? end) - s.startedAt)}${s.tokens ? ` · ${s.tokens.inputTokens} in / ${s.tokens.outputTokens} out` : ""}`} />
+              <span class={`bar ${cls}`} style={{ left: `${Math.min(99, left)}%`, width: `${Math.max(0.6, Math.min(100 - left, w))}%` }} title={`${s.title} · ${dur((s.endedAt ?? end) - s.startedAt)}${s.tokens ? ` · ${s.tokens.inputTokens} in${s.tokens.cachedInputTokens ? ` (${s.tokens.cachedInputTokens} cached)` : ""} / ${s.tokens.outputTokens} out` : ""}`} />
             </span>
           </>
         );
@@ -128,6 +128,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         </div>
 
         {run.error && <ErrorNote error={run.error} />}
+        {run.reason === "budget" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped at the token budget ({(run.budget ?? 0).toLocaleString("en-US")} tokens).</div>}
         {run.reason === "max_steps" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped at the step limit ({run.maxSteps}).</div>}
 
         <div>
@@ -141,7 +142,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
           <div style={{ display: "flex", alignItems: "center" }}>
             <span class="cap">Trace</span>
             <span style={{ flex: 1 }} />
-            <span class="muted num" style={{ fontSize: 12.5 }}>{dur(elapsed)} · {kTokens(run.tokens.inputTokens)} tokens in · {kTokens(run.tokens.outputTokens)} out</span>
+            <span class="muted num" style={{ fontSize: 12.5 }}>{dur(elapsed)} · {kTokens(run.tokens.inputTokens)} tokens in{run.tokens.cachedInputTokens ? ` (${kTokens(run.tokens.cachedInputTokens)} cached)` : ""} · {kTokens(run.tokens.outputTokens)} out{run.tokens.reasoningTokens ? ` (${kTokens(run.tokens.reasoningTokens)} reasoning)` : ""}{run.thinking ? ` · thinking ${run.thinking}` : ""}</span>
           </div>
           <Trace run={run} />
         </section>

@@ -2,7 +2,10 @@
 //!
 //! Every parser turns provider events into the normalized chunks the `model` capability streams:
 //! `{type:"text", text}`, `{type:"tool_use", id, name, input}`,
-//! `{type:"done", stopReason, usage:{inputTokens, outputTokens}}` and `{type:"error", message}`.
+//! `{type:"done", stopReason, usage:{inputTokens, outputTokens, cachedInputTokens?, cacheWriteInputTokens?, reasoningTokens?}}`
+//! and `{type:"error", message, code?}`. Reasoning (PAR15) adds `{type:"thinking", text}` deltas to show,
+//! `{type:"thinking_block", thinking, signature}` and `{type:"redacted_thinking", data}` to hand back
+//! unchanged on the next request (Anthropic requires it during tool use).
 use mini_contract::{MiniError, MiniResult};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -105,11 +108,44 @@ fn text_chunk(t: &str) -> Value {
 fn error_chunk(m: impl Into<String>) -> Value {
     json!({ "type": "error", "message": m.into() })
 }
+/// An error the caller may retry (`overloaded`, `rate_limit`): `pump` retries it while nothing was streamed yet.
+fn coded_error_chunk(m: impl Into<String>, code: &str) -> Value {
+    json!({ "type": "error", "message": m.into(), "code": code })
+}
+fn thinking_chunk(t: &str) -> Value {
+    json!({ "type": "thinking", "text": t })
+}
 fn tool_chunk(id: &str, name: &str, input: Value) -> Value {
     json!({ "type": "tool_use", "id": id, "name": name, "input": input })
 }
-fn done_chunk(stop: &str, input_tokens: u64, output_tokens: u64) -> Value {
-    json!({ "type": "done", "stopReason": stop, "usage": { "inputTokens": input_tokens, "outputTokens": output_tokens } })
+/// Token counts of one reply. `input` is the whole prompt (cached tokens included), so callers that
+/// ignore the extra fields still see the same total as before.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Usage {
+    pub input: u64,
+    pub output: u64,
+    /// Prompt tokens served from the provider's cache.
+    pub cached: u64,
+    /// Prompt tokens written to the cache (Anthropic only).
+    pub cache_write: u64,
+    /// Output tokens spent reasoning, when the provider says.
+    pub reasoning: u64,
+}
+
+impl Usage {
+    pub fn to_json(self) -> Value {
+        let mut u = json!({ "inputTokens": self.input, "outputTokens": self.output });
+        for (k, v) in [("cachedInputTokens", self.cached), ("cacheWriteInputTokens", self.cache_write), ("reasoningTokens", self.reasoning)] {
+            if v > 0 {
+                u[k] = json!(v);
+            }
+        }
+        u
+    }
+}
+
+fn done_chunk(stop: &str, usage: Usage) -> Value {
+    json!({ "type": "done", "stopReason": stop, "usage": usage.to_json() })
 }
 fn parse_args(raw: &str) -> Result<Value, ()> {
     if raw.trim().is_empty() {
@@ -133,13 +169,44 @@ pub trait StreamParser: Send {
 #[derive(Default)]
 pub struct AnthropicParser {
     tool: Option<(String, String, String)>,
+    /// The thinking block being streamed: (text so far, signature).
+    thinking: Option<(String, String)>,
+    /// `input_tokens` as reported (only what is after the last cache breakpoint).
     input_tokens: u64,
+    cache_read: u64,
+    cache_write: u64,
     output_tokens: u64,
+    reasoning_tokens: u64,
     stop: Option<String>,
     done: bool,
 }
 
 impl AnthropicParser {
+    fn read_usage(&mut self, u_: &Value, start: bool) {
+        // `message_start` carries the prompt side; `message_delta` repeats it on some servers and adds output.
+        if start || u_.get("input_tokens").is_some() {
+            self.input_tokens = self.input_tokens.max(u(&u_["input_tokens"]));
+        }
+        self.cache_write = self.cache_write.max(u(&u_["cache_creation_input_tokens"]));
+        self.cache_read = self.cache_read.max(u(&u_["cache_read_input_tokens"]));
+        if let Some(o) = u_["output_tokens"].as_u64() {
+            self.output_tokens = o;
+        }
+        if let Some(r) = u_["output_tokens_details"]["thinking_tokens"].as_u64() {
+            self.reasoning_tokens = r;
+        }
+    }
+
+    fn usage(&self) -> Usage {
+        Usage {
+            input: self.input_tokens + self.cache_read + self.cache_write,
+            output: self.output_tokens,
+            cached: self.cache_read,
+            cache_write: self.cache_write,
+            reasoning: self.reasoning_tokens,
+        }
+    }
+
     pub fn feed(&mut self, event: Option<&str>, data: &str) -> Vec<Value> {
         let Ok(v) = serde_json::from_str::<Value>(data) else {
             return vec![];
@@ -151,13 +218,7 @@ impl AnthropicParser {
             .unwrap_or("");
         let mut out = Vec::new();
         match kind {
-            "message_start" => {
-                let u_ = &v["message"]["usage"];
-                self.input_tokens = u(&u_["input_tokens"])
-                    + u(&u_["cache_creation_input_tokens"])
-                    + u(&u_["cache_read_input_tokens"]);
-                self.output_tokens = u(&u_["output_tokens"]);
-            }
+            "message_start" => self.read_usage(&v["message"]["usage"], true),
             "content_block_start" => {
                 let b = &v["content_block"];
                 match b["type"].as_str() {
@@ -173,6 +234,18 @@ impl AnthropicParser {
                             out.push(text_chunk(t));
                         }
                     }
+                    Some("thinking") => {
+                        let first = b["thinking"].as_str().unwrap_or("").to_string();
+                        if !first.is_empty() {
+                            out.push(thinking_chunk(&first));
+                        }
+                        self.thinking = Some((first, b["signature"].as_str().unwrap_or("").to_string()));
+                    }
+                    Some("redacted_thinking") => {
+                        if let Some(d) = b["data"].as_str().filter(|d| !d.is_empty()) {
+                            out.push(json!({ "type": "redacted_thinking", "data": d }));
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -182,6 +255,19 @@ impl AnthropicParser {
                     Some("text_delta") => {
                         if let Some(t) = d["text"].as_str().filter(|t| !t.is_empty()) {
                             out.push(text_chunk(t));
+                        }
+                    }
+                    Some("thinking_delta") => {
+                        if let Some(t) = d["thinking"].as_str().filter(|t| !t.is_empty()) {
+                            if let Some((buf, _)) = self.thinking.as_mut() {
+                                buf.push_str(t);
+                            }
+                            out.push(thinking_chunk(t));
+                        }
+                    }
+                    Some("signature_delta") => {
+                        if let (Some((_, sig)), Some(s)) = (self.thinking.as_mut(), d["signature"].as_str()) {
+                            sig.push_str(s);
                         }
                     }
                     Some("input_json_delta") => {
@@ -195,6 +281,9 @@ impl AnthropicParser {
                 }
             }
             "content_block_stop" => {
+                if let Some((text, signature)) = self.thinking.take() {
+                    out.push(json!({ "type": "thinking_block", "thinking": text, "signature": signature }));
+                }
                 if let Some((id, name, buf)) = self.tool.take() {
                     match parse_args(&buf) {
                         Ok(input) => out.push(tool_chunk(&id, &name, input)),
@@ -208,21 +297,12 @@ impl AnthropicParser {
                 if let Some(s) = v["delta"]["stop_reason"].as_str() {
                     self.stop = Some(s.to_string());
                 }
-                if let Some(o) = v["usage"]["output_tokens"].as_u64() {
-                    self.output_tokens = o;
-                }
-                if let Some(i) = v["usage"]["input_tokens"].as_u64() {
-                    self.input_tokens = self.input_tokens.max(i);
-                }
+                self.read_usage(&v["usage"], false);
             }
             "message_stop" => {
                 if !self.done {
                     self.done = true;
-                    out.push(done_chunk(
-                        self.stop.as_deref().unwrap_or("end_turn"),
-                        self.input_tokens,
-                        self.output_tokens,
-                    ));
+                    out.push(done_chunk(self.stop.as_deref().unwrap_or("end_turn"), self.usage()));
                 }
             }
             "error" => {
@@ -230,7 +310,11 @@ impl AnthropicParser {
                 let m = v["error"]["message"]
                     .as_str()
                     .unwrap_or("the provider reported an error");
-                out.push(error_chunk(m));
+                out.push(match v["error"]["type"].as_str() {
+                    Some("overloaded_error") => coded_error_chunk(m, "overloaded"),
+                    Some("rate_limit_error") => coded_error_chunk(m, "rate_limit"),
+                    _ => error_chunk(m),
+                });
             }
             _ => {} // ping and unknown events
         }
@@ -263,6 +347,8 @@ pub struct OpenAiParser {
     finish: Option<String>,
     input_tokens: u64,
     output_tokens: u64,
+    cached_tokens: u64,
+    reasoning_tokens: u64,
     done: bool,
 }
 
@@ -311,7 +397,10 @@ impl OpenAiParser {
         } else {
             openai_stop(self.finish.as_deref().unwrap_or("stop"))
         };
-        out.push(done_chunk(&stop, self.input_tokens, self.output_tokens));
+        out.push(done_chunk(
+            &stop,
+            Usage { input: self.input_tokens, output: self.output_tokens, cached: self.cached_tokens, cache_write: 0, reasoning: self.reasoning_tokens },
+        ));
     }
 
     pub fn feed(&mut self, data: &str) -> Vec<Value> {
@@ -329,17 +418,33 @@ impl OpenAiParser {
                 .as_str()
                 .or_else(|| e.as_str())
                 .unwrap_or("the provider reported an error");
-            out.push(error_chunk(m));
+            let code = e["type"].as_str().or_else(|| e["code"].as_str()).unwrap_or("");
+            out.push(if matches!(code, "rate_limit_exceeded" | "rate_limit_error" | "requests" | "tokens") {
+                coded_error_chunk(m, "rate_limit")
+            } else if code.contains("overloaded") || code == "server_is_overloaded" || code == "service_unavailable_error" {
+                coded_error_chunk(m, "overloaded")
+            } else {
+                error_chunk(m)
+            });
             return out;
         }
         if let Some(usage) = v.get("usage").filter(|u| u.is_object()) {
-            self.input_tokens = u(&usage["prompt_tokens"]);
-            self.output_tokens = u(&usage["completion_tokens"]);
+            self.input_tokens = u(&usage["prompt_tokens"]).max(u(&usage["input_tokens"]));
+            self.output_tokens = u(&usage["completion_tokens"]).max(u(&usage["output_tokens"]));
+            self.cached_tokens = u(&usage["prompt_tokens_details"]["cached_tokens"]).max(u(&usage["input_tokens_details"]["cached_tokens"]));
+            self.reasoning_tokens = u(&usage["completion_tokens_details"]["reasoning_tokens"]).max(u(&usage["output_tokens_details"]["reasoning_tokens"]));
         }
         let Some(choice) = v["choices"].as_array().and_then(|c| c.first()) else {
             return out;
         };
         let delta = &choice["delta"];
+        // Servers that show their reasoning (DeepSeek, vLLM, OpenRouter, LM Studio …) use one of these names.
+        for k in ["reasoning_content", "reasoning"] {
+            if let Some(t) = delta[k].as_str().filter(|t| !t.is_empty()) {
+                out.push(thinking_chunk(t));
+                break;
+            }
+        }
         if let Some(t) = delta["content"].as_str().filter(|t| !t.is_empty()) {
             out.push(text_chunk(t));
         }
@@ -409,6 +514,9 @@ impl OllamaParser {
             ));
             return out;
         }
+        if let Some(t) = v["message"]["thinking"].as_str().filter(|t| !t.is_empty()) {
+            out.push(thinking_chunk(t));
+        }
         if let Some(t) = v["message"]["content"].as_str().filter(|t| !t.is_empty()) {
             out.push(text_chunk(t));
         }
@@ -439,11 +547,7 @@ impl OllamaParser {
                     other => other.to_string(),
                 }
             };
-            out.push(done_chunk(
-                &stop,
-                u(&v["prompt_eval_count"]),
-                u(&v["eval_count"]),
-            ));
+            out.push(done_chunk(&stop, Usage { input: u(&v["prompt_eval_count"]), output: u(&v["eval_count"]), ..Default::default() }));
         }
         out
     }
@@ -490,9 +594,45 @@ pub fn error_message(body: &str) -> String {
 
 // ------------------------------------------------------------------ request model
 
+/// How hard the model should think before it answers (`thinking: "off" | "on" | "hard"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Thinking {
+    #[default]
+    Off,
+    On,
+    Hard,
+}
+
+impl Thinking {
+    pub fn parse(v: &Value) -> MiniResult<Thinking> {
+        match v {
+            Value::Null => Ok(Thinking::Off),
+            Value::Bool(b) => Ok(if *b { Thinking::On } else { Thinking::Off }),
+            Value::String(s) => match s.as_str() {
+                "off" | "" => Ok(Thinking::Off),
+                "on" => Ok(Thinking::On),
+                "hard" => Ok(Thinking::Hard),
+                _ => Err(MiniError::invalid("`thinking` must be off, on or hard")),
+            },
+            _ => Err(MiniError::invalid("`thinking` must be off, on or hard")),
+        }
+    }
+    pub fn is_on(self) -> bool {
+        self != Thinking::Off
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Block {
     Text(String),
+    /// A reasoning block from an earlier reply, with the provider's signature. Only Anthropic uses it.
+    Thinking {
+        text: String,
+        signature: String,
+    },
+    RedactedThinking {
+        data: String,
+    },
     ToolUse {
         id: String,
         name: String,
@@ -528,7 +668,16 @@ pub struct Request {
     pub tools: Vec<Tool>,
     pub max_tokens: Option<u64>,
     pub temperature: Option<f64>,
+    pub thinking: Thinking,
+    /// `cache: false` in the request: do not mark the stable prefix (tools, system, conversation so far) for the
+    /// provider's cache. Marking is the default.
+    pub no_cache: bool,
+    /// OpenAI `prompt_cache_key`: requests that share a prefix share a key. At most 64 characters.
+    pub prompt_cache_key: Option<String>,
 }
+
+/// Longest `promptCacheKey` the capability accepts (the provider's own limit).
+pub const MAX_CACHE_KEY: usize = 64;
 
 fn blocks_text(v: &Value) -> String {
     match v {
@@ -546,7 +695,15 @@ fn blocks_text(v: &Value) -> String {
 impl Request {
     pub fn parse(args: &Value) -> MiniResult<Request> {
         let s = |k: &str| args.get(k).and_then(Value::as_str).map(String::from);
+        let cache_key = match args.get("promptCacheKey") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(k)) if !k.is_empty() && k.chars().count() <= MAX_CACHE_KEY && !k.chars().any(char::is_control) => Some(k.clone()),
+            Some(_) => return Err(MiniError::invalid(format!("`promptCacheKey` must be 1–{MAX_CACHE_KEY} characters of text"))),
+        };
         let mut req = Request {
+            thinking: Thinking::parse(args.get("thinking").unwrap_or(&Value::Null))?,
+            no_cache: args.get("cache").and_then(Value::as_bool) == Some(false),
+            prompt_cache_key: cache_key,
             provider: s("provider"),
             model: s("model"),
             task: s("task"),
@@ -581,6 +738,11 @@ impl Request {
                         match b["type"].as_str() {
                             Some("text") => blocks
                                 .push(Block::Text(b["text"].as_str().unwrap_or("").to_string())),
+                            Some("thinking") => blocks.push(Block::Thinking {
+                                text: b["thinking"].as_str().or_else(|| b["text"].as_str()).unwrap_or("").to_string(),
+                                signature: b["signature"].as_str().unwrap_or("").to_string(),
+                            }),
+                            Some("redacted_thinking") => blocks.push(Block::RedactedThinking { data: b["data"].as_str().unwrap_or("").to_string() }),
                             Some("tool_use") => blocks.push(Block::ToolUse {
                                 id: b["id"].as_str().unwrap_or("").to_string(),
                                 name: b["name"].as_str().unwrap_or("").to_string(),
@@ -662,8 +824,72 @@ impl Request {
 
 // ------------------------------------------------------------------ request builders
 
+/// How an Anthropic request asks for reasoning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnthropicThinking {
+    Off,
+    /// `thinking: {type: "adaptive"}` with `output_config.effort` (Claude 4.6 and later).
+    Adaptive,
+    /// `thinking: {type: "enabled", budget_tokens}` (Claude 4.5 and earlier; 3.7).
+    Budget,
+}
+
+/// Models that only take a thinking budget: Claude 3.x, 4.0, 4.1 and 4.5 (adaptive answers 400 there).
+/// Everything else, including names this table has never seen, gets adaptive thinking; `pump` retries
+/// once with the other style when the provider refuses.
+pub fn anthropic_budget_only(model: &str) -> bool {
+    let m = model.to_ascii_lowercase();
+    let Some(at) = m.find("claude") else { return false };
+    let toks: Vec<&str> = m[at..].split(['-', '.', '@']).collect();
+    let is_date = |t: &str| t.len() == 8 && t.chars().all(|c| c.is_ascii_digit());
+    let num = |t: Option<&&str>| t.and_then(|t| if is_date(t) { None } else { t.parse::<u32>().ok() });
+    let family = |t: &&str| matches!(*t, "opus" | "sonnet" | "haiku");
+    // claude-3-7-sonnet: version first. claude-sonnet-4-5: family first.
+    let (major, minor) = match toks.get(1) {
+        Some(t) if family(t) => (num(toks.get(2)), num(toks.get(3))),
+        Some(_) => (num(toks.get(1)), num(toks.get(2))),
+        None => (None, None),
+    };
+    match (major, minor) {
+        (Some(3), _) => true,
+        (Some(4), None) => true, // claude-opus-4-20250514
+        (Some(4), Some(0 | 1 | 5)) => true,
+        _ => false,
+    }
+}
+
+fn anthropic_style(req: &Request, model: &str) -> AnthropicThinking {
+    match (req.thinking, anthropic_budget_only(model)) {
+        (Thinking::Off, _) => AnthropicThinking::Off,
+        (_, true) => AnthropicThinking::Budget,
+        (_, false) => AnthropicThinking::Adaptive,
+    }
+}
+
+const THINKING_BUDGET_ON: u64 = 4096;
+const THINKING_BUDGET_HARD: u64 = 16_384;
+
 pub fn anthropic_body(req: &Request, model: &str) -> Value {
-    let messages: Vec<Value> = req
+    anthropic_body_with(req, model, anthropic_style(req, model))
+}
+
+/// The request bodies to try, in order, when the provider answers 400 to the first because of the thinking
+/// settings: the other thinking style, then none. Empty when thinking is off.
+pub fn anthropic_fallbacks(req: &Request, model: &str) -> Vec<Value> {
+    match anthropic_style(req, model) {
+        AnthropicThinking::Off => vec![],
+        AnthropicThinking::Adaptive => vec![anthropic_body_with(req, model, AnthropicThinking::Budget), anthropic_body_with(req, model, AnthropicThinking::Off)],
+        AnthropicThinking::Budget => vec![anthropic_body_with(req, model, AnthropicThinking::Adaptive), anthropic_body_with(req, model, AnthropicThinking::Off)],
+    }
+}
+
+fn ephemeral() -> Value {
+    json!({ "type": "ephemeral" })
+}
+
+pub fn anthropic_body_with(req: &Request, model: &str, style: AnthropicThinking) -> Value {
+    let thinking_on = style != AnthropicThinking::Off;
+    let mut messages: Vec<Value> = req
         .convo()
         .map(|m| {
             let content: Vec<Value> = m
@@ -672,6 +898,13 @@ pub fn anthropic_body(req: &Request, model: &str) -> Value {
                 .filter_map(|b| match b {
                     Block::Text(t) if t.is_empty() => None,
                     Block::Text(t) => Some(json!({ "type": "text", "text": t })),
+                    // Reasoning blocks go back unchanged, and only while thinking is on (a signed block
+                    // from another model or from a time thinking was off would be refused).
+                    Block::Thinking { text, signature } if thinking_on && !signature.is_empty() => {
+                        Some(json!({ "type": "thinking", "thinking": text, "signature": signature }))
+                    }
+                    Block::RedactedThinking { data } if thinking_on && !data.is_empty() => Some(json!({ "type": "redacted_thinking", "data": data })),
+                    Block::Thinking { .. } | Block::RedactedThinking { .. } => None,
                     Block::ToolUse { id, name, input } => Some(json!({ "type": "tool_use", "id": id, "name": name, "input": input })),
                     Block::ToolResult { tool_use_id, content, is_error } => {
                         let mut o = json!({ "type": "tool_result", "tool_use_id": tool_use_id, "content": content });
@@ -685,19 +918,62 @@ pub fn anthropic_body(req: &Request, model: &str) -> Value {
             json!({ "role": m.role, "content": content })
         })
         .collect();
+    // Messages that lost every block (thinking-only turns) would be refused.
+    messages.retain(|m| m["content"].as_array().is_some_and(|c| !c.is_empty()));
+    let requested = req.max_tokens.unwrap_or(4096);
+    // Reasoning is paid from `max_tokens`, so leave room for it.
+    let max_tokens = match (style, req.thinking) {
+        (AnthropicThinking::Off, _) => requested,
+        (AnthropicThinking::Budget, Thinking::Hard) => requested.max(THINKING_BUDGET_HARD + 2048),
+        (AnthropicThinking::Budget, _) => requested.max(THINKING_BUDGET_ON + 2048),
+        (AnthropicThinking::Adaptive, Thinking::Hard) => requested.max(16_384),
+        (AnthropicThinking::Adaptive, _) => requested.max(8192),
+    };
     let mut body = json!({
         "model": model,
-        "max_tokens": req.max_tokens.unwrap_or(4096),
+        "max_tokens": max_tokens,
         "messages": messages,
         "stream": true,
     });
+    match style {
+        AnthropicThinking::Off => {}
+        AnthropicThinking::Adaptive => {
+            // `summarized` so the reasoning can be shown; the newest models default to omitting it.
+            body["thinking"] = json!({ "type": "adaptive", "display": "summarized" });
+            body["output_config"] = json!({ "effort": if req.thinking == Thinking::Hard { "high" } else { "medium" } });
+        }
+        AnthropicThinking::Budget => {
+            let budget = if req.thinking == Thinking::Hard { THINKING_BUDGET_HARD } else { THINKING_BUDGET_ON };
+            body["thinking"] = json!({ "type": "enabled", "budget_tokens": budget });
+        }
+    }
+    // With the cache on, mark the end of the stable prefix three times (tools, system, conversation): the
+    // provider caches everything up to each mark and reads it back on the next request of the loop.
+    let cache = !req.no_cache;
     if let Some(s) = req.system_text() {
-        body["system"] = json!(s);
+        body["system"] = if cache { json!([{ "type": "text", "text": s, "cache_control": ephemeral() }]) } else { json!(s) };
     }
     if !req.tools.is_empty() {
-        body["tools"] = req.tools.iter().map(|t| json!({ "name": t.name, "description": t.description, "input_schema": t.schema })).collect();
+        let mut tools: Vec<Value> = req.tools.iter().map(|t| json!({ "name": t.name, "description": t.description, "input_schema": t.schema })).collect();
+        if cache {
+            if let Some(last) = tools.last_mut() {
+                last["cache_control"] = ephemeral();
+            }
+        }
+        body["tools"] = json!(tools);
     }
-    if let Some(t) = req.temperature {
+    if cache {
+        if let Some(block) = body["messages"]
+            .as_array_mut()
+            .and_then(|m| m.last_mut())
+            .and_then(|m| m["content"].as_array_mut())
+            .and_then(|c| c.iter_mut().rev().find(|b| !matches!(b["type"].as_str(), Some("thinking" | "redacted_thinking"))))
+        {
+            block["cache_control"] = ephemeral();
+        }
+    }
+    // Sampling settings are refused while thinking is on.
+    if let (Some(t), false) = (req.temperature, thinking_on) {
         body["temperature"] = json!(t);
     }
     body
@@ -782,8 +1058,15 @@ pub fn openai_body(req: &Request, model: &str, official: bool) -> Value {
             "max_tokens"
         }] = json!(n);
     }
-    if let Some(t) = req.temperature {
-        body["temperature"] = json!(t);
+    // Reasoning models refuse a temperature; `reasoning_effort` is the same field OpenAI and the servers that copy it use.
+    match (req.thinking, req.temperature) {
+        (Thinking::Off, Some(t)) => body["temperature"] = json!(t),
+        (Thinking::Off, None) => {}
+        (th, _) => body["reasoning_effort"] = json!(if th == Thinking::Hard { "high" } else { "medium" }),
+    }
+    // Only OpenAI itself is known to take `prompt_cache_key`; a compatible server may refuse unknown fields.
+    if let (true, Some(k)) = (official, &req.prompt_cache_key) {
+        body["prompt_cache_key"] = json!(k);
     }
     if !req.tools.is_empty() {
         body["tools"] = req
@@ -795,7 +1078,17 @@ pub fn openai_body(req: &Request, model: &str, official: bool) -> Value {
     body
 }
 
+/// The OpenAI body without the optional fields a model may not know (`reasoning_effort`, `prompt_cache_key`),
+/// for the retry after a 400 that names one of them. `None` when there is nothing to take out.
+pub fn openai_fallback(body: &Value) -> Option<Value> {
+    let mut b = body.clone();
+    let o = b.as_object_mut()?;
+    let removed = ["reasoning_effort", "prompt_cache_key"].iter().filter(|k| o.remove(**k).is_some()).count();
+    (removed > 0).then_some(b)
+}
+
 pub fn ollama_body(req: &Request, model: &str) -> Value {
+    // (thinking blocks from earlier replies are text the model already saw as part of the answer; none are sent back)
     let mut tool_names: BTreeMap<String, String> = BTreeMap::new();
     let mut messages: Vec<Value> = Vec::new();
     if let Some(s) = req.system_text() {
@@ -856,6 +1149,10 @@ pub fn ollama_body(req: &Request, model: &str) -> Value {
         }
     }
     let mut body = json!({ "model": model, "messages": messages, "stream": true });
+    // `think` makes models that can reason send it separately as `message.thinking`.
+    if req.thinking.is_on() {
+        body["think"] = json!(true);
+    }
     let mut options = Map::new();
     if let Some(t) = req.temperature {
         options.insert("temperature".into(), json!(t));

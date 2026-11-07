@@ -1,6 +1,7 @@
 // The platform for the agent loop running in the app's UI (iframe): SDK calls with the app token.
 import type { Mini } from "@mini/sdk";
-import type { AgentEvent, AgentPlatform, CompleteRequest, InvokeResponse, ModelChunk, WaitResult } from "../core/types";
+import { asSkillBody, asSkills } from "../core/skills";
+import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, ModelChunk, WaitResult } from "../core/types";
 import { abortable, asActions } from "./common";
 
 export interface UiPlatformOptions {
@@ -8,6 +9,8 @@ export interface UiPlatformOptions {
   token: string;
   hostUrl: string;
   onEvent: (ev: AgentEvent) => void;
+  /** Ask the person whether a run over its token budget may go on. */
+  onBudget: (q: BudgetQuestion, signal?: AbortSignal) => Promise<"continue" | "stop">;
 }
 
 const WAIT_SLICE_MS = 25_000;
@@ -19,6 +22,17 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
       return abortable(mini.capStream<ModelChunk>("model", "complete", req), signal);
     },
+    async listSkills() {
+      try {
+        return asSkills(await mini.cap("actions.invoke", "skills", {}));
+      } catch {
+        return []; // older host: no skills
+      }
+    },
+    async readSkill(id) {
+      return asSkillBody(await mini.cap("actions.invoke", "skill", { id }));
+    },
+    askBudget: (q, signal) => o.onBudget(q, signal),
     async listTools() {
       try {
         return asActions(await mini.cap("actions.invoke", "list", {}));

@@ -1,5 +1,5 @@
 // System prompt and result shaping.
-import type { ActionInfo, Mode, RunOptions, Source } from "./types";
+import { AGENT_APP_ID, type ActionInfo, type Mode, type RunOptions, type Source } from "./types";
 
 const MODE_TEXT: Record<Mode, string> = {
   ask: "Ask mode: actions that change anything may need the person's approval; Mini asks them for you.",
@@ -7,8 +7,15 @@ const MODE_TEXT: Record<Mode, string> = {
   read: "Read mode: you can only read. Only read-only tools are offered; explain what you would do instead of doing it.",
 };
 
-export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date.now()): string {
-  const apps = [...new Set(actions.map((a) => a.appName || a.appId))].sort();
+export interface PromptExtras {
+  /** The memory block (already fenced), see `memoryBlock`. */
+  memory?: string;
+  /** The skills block, see `skillsBlock`. */
+  skills?: string;
+}
+
+export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date.now(), extras: PromptExtras = {}): string {
+  const apps = [...new Set(actions.filter((a) => a.appId !== AGENT_APP_ID).map((a) => a.appName || a.appId))].sort();
   const ctx = opts.context;
   const where = ctx
     ? [ctx.workspaceName || ctx.workspace ? `workspace "${ctx.workspaceName ?? ctx.workspace}"` : "", ctx.projectName || ctx.project ? `project "${ctx.projectName ?? ctx.project}"` : ""].filter(Boolean).join(", ")
@@ -34,6 +41,8 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
       "Research mode is on: gather several independent sources before answering, compare them, note disagreements, and end with a short list of the sources you used.",
     );
   }
+  if (extras.skills) lines.push("", extras.skills);
+  if (extras.memory) lines.push("", extras.memory);
   return lines.filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n").trim();
 }
 

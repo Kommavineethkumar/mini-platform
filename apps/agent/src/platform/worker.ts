@@ -1,6 +1,7 @@
 // The platform for the agent loop running headless in the host's worker runtime (QuickJS).
 // Model streams arrive as one array of chunks (the runtime collects them); invocations wait on the host side.
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { asSkillBody, asSkills } from "../core/skills";
 import type { AgentPlatform, CompleteRequest, InvokeResponse, ModelChunk, WaitResult } from "../core/types";
 import { asActions } from "./common";
 
@@ -15,6 +16,17 @@ export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
       const chunks = Array.isArray(out) ? out : out && typeof out === "object" && Array.isArray((out as { chunks?: unknown }).chunks) ? (out as { chunks: unknown[] }).chunks : [out];
       for (const c of chunks) yield c as ModelChunk;
     },
+    async listSkills() {
+      try {
+        return asSkills(await ctx.cap("actions.invoke", "skills", {}));
+      } catch {
+        return [];
+      }
+    },
+    async readSkill(id) {
+      return asSkillBody(await ctx.cap("actions.invoke", "skill", { id }));
+    },
+    // No askBudget: nobody is there to answer, so a headless run that reaches its budget stops.
     async listTools() {
       return asActions(await ctx.cap("actions.invoke", "list", {}));
     },

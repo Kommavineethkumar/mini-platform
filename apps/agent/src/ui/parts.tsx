@@ -2,7 +2,8 @@
 import { Button, Empty, ErrorNote, Icon, IconButton, Pill, Spinner } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Mode, ModelInfo, Run, Source, Step } from "../core/types";
+import { slashMatches } from "../core/skills";
+import type { Mode, ModelInfo, Run, Source, Step, Thinking } from "../core/types";
 import { modelKey } from "../platform/common";
 import type { AttachSource, Controller, UiState } from "./controller";
 import { Markdown } from "./markdown";
@@ -185,14 +186,31 @@ export function Sources({ sources }: { sources: Source[] }) {
   );
 }
 
+/** The model's reasoning, collapsed: a line to open, plain text inside (it is a summary, not an answer). */
+export function Reasoning({ text, live }: { text: string; live?: boolean }) {
+  return (
+    <details class="think">
+      <summary>
+        {live ? <Spinner size={10} /> : <Icon name="zap" size={12} />}
+        <span>{live ? "Thinking…" : "Reasoning"}</span>
+        <span class="muted">{text.length > 400 ? `${Math.round(text.length / 100) / 10}k characters` : "short"}</span>
+      </summary>
+      <div class="think-body">{text}</div>
+    </details>
+  );
+}
+
 /** One run as it appears in the thread: steps blocks, request card, streamed text, sources. */
 export function RunBody({ run, c, compact }: { run: Run; c: Controller; compact?: boolean }) {
   const stepById = new Map(run.steps.map((s) => [s.id, s]));
-  const groups: ({ kind: "text"; text: string } | { kind: "steps"; steps: Step[] })[] = [];
+  const groups: ({ kind: "text"; text: string } | { kind: "thinking"; text: string } | { kind: "steps"; steps: Step[] })[] = [];
   for (const seg of run.segments) {
     if (seg.type === "text") {
       if (!seg.text.trim()) continue;
       groups.push({ kind: "text", text: seg.text.trim() });
+    } else if (seg.type === "thinking") {
+      if (!seg.text.trim()) continue;
+      groups.push({ kind: "thinking", text: seg.text.trim() });
     } else {
       const st = stepById.get(seg.stepId);
       if (!st) continue;
@@ -207,7 +225,9 @@ export function RunBody({ run, c, compact }: { run: Run; c: Controller; compact?
   return (
     <>
       {groups.map((g, i) =>
-        g.kind === "text" ? (
+        g.kind === "thinking" ? (
+          <Reasoning key={i} text={g.text} live={live && run.status === "running" && i === groups.length - 1} />
+        ) : g.kind === "text" ? (
           <div class="msg-agent" key={i}><Markdown text={g.text} caret={live && run.status === "running" && i === groups.length - 1} /></div>
         ) : (
           <>
@@ -220,7 +240,7 @@ export function RunBody({ run, c, compact }: { run: Run; c: Controller; compact?
         <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--muted)", fontSize: 13 }}><Spinner /> {groups.length ? "Working…" : "Thinking…"}</div>
       )}
       {run.status === "error" && <ErrorNote error={`The run failed: ${run.error ?? "unknown error"}`} />}
-      {run.status === "stopped" && run.reason !== "max_steps" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped.</div>}
+      {run.status === "stopped" && run.reason !== "max_steps" && run.reason !== "budget" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped.</div>}
       {!compact && <Sources sources={run.sources} />}
     </>
   );
@@ -316,6 +336,81 @@ function ModelPicker({ c, s }: { c: Controller; s: UiState }) {
   );
 }
 
+const THINKING_INFO: Record<Thinking, { label: string; sub: string }> = {
+  off: { label: "Off", sub: "Answers directly. Fastest and cheapest" },
+  on: { label: "On", sub: "Reasons before answering when it helps" },
+  hard: { label: "Hard", sub: "Reasons at length. Slower, uses more tokens" },
+};
+
+function ThinkingPicker({ c, s }: { c: Controller; s: UiState }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span style={{ position: "relative" }}>
+      <button type="button" class="pick" aria-haspopup="menu" aria-expanded={open} aria-pressed={s.thinking !== "off"} aria-label={`Thinking: ${THINKING_INFO[s.thinking].label}`} onClick={() => setOpen(!open)}>
+        <Icon name="zap" size={12} />{s.thinking === "off" ? "Thinking" : `Thinking: ${THINKING_INFO[s.thinking].label}`}<Icon name="down" size={11} />
+      </button>
+      {open && (
+        <Menu label="Thinking" onClose={() => setOpen(false)} width={280}>
+          <div class="menu-head">Thinking</div>
+          {(["off", "on", "hard"] as Thinking[]).map((t) => (
+            <button type="button" role="menuitemradio" aria-checked={s.thinking === t} class="mrow" onClick={() => { c.setThinking(t); setOpen(false); }}>
+              <span class="l">{THINKING_INFO[t].label}<span style={{ flex: 1 }} />{s.thinking === t && <Icon name="check" size={13} />}</span>
+              <span class="s">{THINKING_INFO[t].sub}</span>
+            </button>
+          ))}
+          <div class="s muted" style={{ fontSize: 11.5, padding: "6px 8px" }}>Models without reasoning ignore this. Reasoning shows collapsed in the thread.</div>
+        </Menu>
+      )}
+    </span>
+  );
+}
+
+/** How full the model's context is. Click to summarize older messages now. */
+export function ContextMeter({ c, s }: { c: Controller; s: UiState }) {
+  const m = c.contextMeter();
+  if (!m) return null;
+  const pct = Math.min(100, Math.round(m.ratio * 100));
+  const label = `Context ${m.estimated ? "about " : ""}${pct}% full (${kTokens(m.used)} of ${kTokens(m.window)} tokens)`;
+  return (
+    <button type="button" class={`meter${m.near ? " near" : ""}`} title={`${label}. ${m.near ? "Older messages are summarized automatically when you send." : "Click to summarize older messages now."}`} aria-label={`${label}. Summarize older messages`} disabled={s.session.running || s.compacting} onClick={() => void c.compact()}>
+      {s.compacting ? <Spinner size={10} /> : <span class="meter-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>}
+      <span>{pct}%</span>
+    </button>
+  );
+}
+
+/** A run reached its token budget: continue for another budget's worth, or stop. */
+export function BudgetCard({ c, s }: { c: Controller; s: UiState }) {
+  const q = s.budgetAsk;
+  if (!q) return null;
+  return (
+    <div class="req" role="alertdialog" aria-label="Token budget reached">
+      <Icon name="warn" size={16} color="var(--agent-ink)" />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div class="q">This run has used {kTokens(q.used)} tokens</div>
+        <div class="sub">Its budget is {kTokens(q.limit)}. Continue for another {kTokens(Math.max(1, c.budgetStep()))}, or stop here and keep what it found.</div>
+        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+          <Button size="sm" kind="primary" onClick={() => c.answerBudget("continue")}>Continue</Button>
+          <Button size="sm" onClick={() => c.answerBudget("stop")}>Stop</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SlashMenu({ items, onPick }: { items: ReturnType<typeof slashMatches>; onPick: (name: string) => void }) {
+  return (
+    <div class="slash" role="listbox" aria-label="Skills and commands">
+      {items.map((it, i) => (
+        <button type="button" role="option" aria-selected={i === 0} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
+          <span class="l"><Icon name={it.kind === "command" ? "layers" : "wand"} size={12} />/{it.name}</span>
+          {it.description && <span class="s">{it.description}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function AttachPicker({ c, s, sources }: { c: Controller; s: UiState; sources: AttachSource[] }) {
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
@@ -349,6 +444,8 @@ function AttachPicker({ c, s, sources }: { c: Controller; s: UiState; sources: A
 }
 
 // ---------------------------------------------------------------- composer
+
+export const attIcon = (kind: string) => (kind === "page" ? "doc" : kind === "terminal" ? "term" : kind === "skill" ? "wand" : "file");
 
 export function Queue({ c, s }: { c: Controller; s: UiState }) {
   if (!s.session.queue.length) return null;
@@ -391,8 +488,19 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
   }, [pre?.n]);
   const submit = () => {
     if (!text.trim()) return;
-    c.send(text);
+    void c.send(text);
     setText("");
+  };
+  const slash = slashMatches(text, s.skills);
+  const wasSlash = useRef(false);
+  useEffect(() => {
+    // Typing "/" is the cue to refresh the list (an app may have been installed since the view opened).
+    if (text === "/" && !wasSlash.current) void c.loadSkills();
+    wasSlash.current = text.startsWith("/");
+  }, [text]);
+  const pick = (name: string) => {
+    setText(`/${name} `);
+    ta.current?.focus();
   };
   const sources = c.attachSources();
   const noModels = s.modelsLoaded && !s.models.length;
@@ -400,16 +508,19 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
     <div class="composer-wrap">
       <div class="composer-inner">
         <Queue c={c} s={s} />
+        <BudgetCard c={c} s={s} />
         {s.error && <ErrorNote error={s.error} />}
+        {s.info && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{s.info}</div>}
         <div class="composer">
           {(s.attachments.length > 0 || (compact && sources.length > 0)) && (
             <div class="chips">
               {s.attachments.map((a, i) => (
-                <span class="chip" title={`${a.label} · ${a.text.length.toLocaleString()} characters, sent with your next message`}><Icon name={a.kind === "page" ? "doc" : a.kind === "terminal" ? "term" : "file"} size={12} />{a.label}<button type="button" aria-label={`Remove ${a.label}`} onClick={() => c.detach(i)}><Icon name="x" size={11} /></button></span>
+                <span class="chip" title={`${a.label} · ${a.text.length.toLocaleString()} characters, sent with your next message`}><Icon name={attIcon(a.kind)} size={12} />{a.label}<button type="button" aria-label={`Remove ${a.label}`} onClick={() => c.detach(i)}><Icon name="x" size={11} /></button></span>
               ))}
               {compact && <AttachPicker c={c} s={s} sources={sources} />}
             </div>
           )}
+          {slash.length > 0 && <SlashMenu items={slash} onPick={pick} />}
           <label class="visually-hidden" for="ag-input">Message the agent</label>
           <textarea
             id="ag-input"
@@ -420,9 +531,14 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
             placeholder={noModels ? "Add a model in Settings › Models to start" : placeholder ?? (running ? "Reply, or ask something else (sent after this step)" : "Ask the agent to do something")}
             onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+              if (e.key === "Tab" && slash.length && !e.shiftKey) {
                 e.preventDefault();
-                submit();
+                pick(slash[0].name);
+              } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+                e.preventDefault();
+                // "/tri" + Enter completes the name; "/triage" + Enter sends.
+                if (slash.length && text.trim() !== `/${slash[0].name}`) pick(slash[0].name);
+                else submit();
               }
             }}
           />
@@ -430,10 +546,12 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
             {!compact && <AttachPicker c={c} s={s} sources={sources} />}
             <ModePicker c={c} s={s} />
             <ModelPicker c={c} s={s} />
+            <ThinkingPicker c={c} s={s} />
             <button type="button" class="pick" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
               <Icon name="book" size={12} />Research
             </button>
             <span style={{ flex: 1 }} />
+            <ContextMeter c={c} s={s} />
             {running && (
               <button type="button" class="send stop" aria-label="Stop" title="Stop" onClick={() => c.stop()}>
                 <Icon name="stop" size={13} />

@@ -52,3 +52,9 @@ export function parseModelKey(k: string | undefined): { provider?: string; model
   const i = k.indexOf("::");
   return i < 0 ? { model: k } : { provider: k.slice(0, i), model: k.slice(i + 2) };
 }
+
+/** The context window of the model a run will use: the chosen one, else the host's default model. */
+export function windowFor(models: ModelInfo[], provider?: string, model?: string): number | undefined {
+  const m = model ? models.find((x) => x.id === model && (!provider || x.provider === provider)) ?? models.find((x) => x.id === model) : models.find((x) => x.default) ?? models[0];
+  return m?.contextWindow;
+}

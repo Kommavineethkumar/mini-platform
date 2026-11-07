@@ -113,6 +113,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `orgSettings?` | `OrgSettingDef[]` | Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. |
 | `widgets?` | `WidgetDef[]` | Widgets for the Dashboard (CONTRACT § 3.7). |
 | `intents?` | `IntentDef[]` | Intents this app handles (CONTRACT § 3.8). |
+| `skills?` | `string` | Folder inside the package with the app's skills, `<name>/SKILL.md` each (CONTRACT § 3.9), for example "skills/". |
 <!-- sdk:end -->
 
 | Field | Required | Rules |
@@ -306,6 +307,24 @@ A value of the wrong type, or a key you did not declare, is refused. See [Storag
 
 Each intent points at exactly one of your own **actions** (run headless; the intent data is the action's input, reshaped with `map`) or your own **views** (opened with `params: {intent, data}`). Delivery goes through the dispatcher **as the sending app**, so your rules and approvals apply. The standard intents and their data are in [Integrating with Mini](integrating.md#intents-send-to).
 
+## skills
+
+**New** (CONTRACT § 3.9). `skills` is a folder inside your package whose sub-folders each hold a `SKILL.md`: instructions the Mini Agent can follow, shown to the person as `/name` in the Agent's composer and listed (name and one-line description) in the Agent's prompt.
+
+```json
+"skills": "skills/"
+```
+
+```markdown
+---
+name: weekly-report
+description: Write this week's report from the tracker.
+---
+1. Run tracker.list.v1 for the last 7 days ...
+```
+
+The path must stay inside the package (no `..`, no absolute or drive path, no backslashes); the host re-checks every file it reads and skips symlinks, files over 64 KB and anything that is not UTF-8. A skill is guidance only: the Agent still asks Mini before every action it takes, so a skill cannot grant anything. The person's own skills live in `<profile>/skills/<name>/SKILL.md` and win a clashing name.
+
 ## engine (engine packs only)
 
 Browser engine packs add an `engine` block (protocol `mini.webview/1`, per-platform artifacts with `sha256` and `size`). It is raw JSON checked by the host and documented in the repository's `docs/CONTRACT.md` § 3.6. Ordinary apps never use it.
@@ -321,5 +340,6 @@ Browser engine packs add an `engine` block (protocol `mini.webview/1`, per-platf
 | An action id that is not `name.verb.vN`, or appears twice | Build and install |
 | An action `view` that is not one of your views, or set on a worker action | Install |
 | An unknown capability id | Install |
+| A `skills` path that leaves the package (`..`, absolute, drive or backslash) | Install |
 | `minHost` newer than this Mini | Install |
 | An `entry.ui`, `entry.worker` or `icon` file missing from the package | Pack and install |

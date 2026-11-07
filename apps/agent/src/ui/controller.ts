@@ -1,10 +1,14 @@
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 import type { InitInfo, Mini } from "@mini/sdk";
-import { AgentSession, errMessage, type SessionState } from "../core/loop";
+import { estimateTokens, shouldCompact } from "../core/compact";
+import { AgentSession, compactChat, errMessage, type SessionState } from "../core/loop";
 import { hasLaunch, mergeAttachments, parseLaunch, type Launch } from "../core/launch";
+import { MemoryError, MemoryStore, type MemoryEntry, type TaskRecord } from "../core/memory";
+import { readSettings } from "../core/settings";
+import { parseSlash, skillAttachment } from "../core/skills";
 import { AgentStore, K, titleFrom } from "../core/store";
-import type { ActionInfo, AgentEvent, ContextAttachment, Conversation, ConversationSummary, Mode, ModelInfo, Recipe, Run } from "../core/types";
-import { asActions, asModels, modelKey, parseModelKey } from "../platform/common";
+import type { ActionInfo, AgentEvent, AgentPlatform, BudgetQuestion, ContextAttachment, Conversation, ConversationSummary, Mode, ModelInfo, Recipe, Run, SkillInfo, Thinking } from "../core/types";
+import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 
 export interface AttachSource {
@@ -33,24 +37,46 @@ export interface UiState {
   prefill?: { text: string; n: number };
   attaching?: string;
   error?: string;
+  /** A short result line ("Summarized 12 earlier messages."), cleared by the next send. */
+  info?: string;
   workspaceName?: string;
+  thinking: Thinking;
+  skills: SkillInfo[];
+  compacting: boolean;
+  /** A run reached its token budget and waits for the person. */
+  budgetAsk?: BudgetQuestion;
+  memory: { open: boolean; loading: boolean; text: string; entries: MemoryEntry[]; tasks: TaskRecord[]; error?: string };
 }
 
-const MODES: Mode[] = ["ask", "full", "read"];
+export interface ContextMeter {
+  used: number;
+  window: number;
+  /** 0..1+ */
+  ratio: number;
+  estimated: boolean;
+  /** At or past the point where the next message compacts automatically. */
+  near: boolean;
+}
+
 const STOP_KEY = K.stop;
 const LAST_CONV = "ui:lastConversation";
 
 export class Controller {
   readonly store: AgentStore;
+  readonly memory: MemoryStore;
   readonly session: AgentSession;
+  private platform: AgentPlatform;
+  private budgetResolve: ((a: "continue" | "stop") => void) | undefined;
   private listeners = new Set<() => void>();
   private timers: ReturnType<typeof setInterval>[] = [];
   state: UiState;
 
   constructor(readonly mini: Mini, readonly init: InitInfo) {
-    const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e) });
+    const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal) });
+    this.platform = platform;
     this.store = new AgentStore(platform.store);
-    const s = init.settings ?? {};
+    this.memory = new MemoryStore(platform.store);
+    const cfg = readSettings(init.settings);
     this.state = {
       ready: false,
       convs: [],
@@ -59,21 +85,32 @@ export class Controller {
       models: [],
       modelsLoaded: false,
       actions: [],
-      mode: MODES.includes(s.defaultMode as Mode) ? (s.defaultMode as Mode) : "ask",
-      model: typeof s.defaultModel === "string" ? s.defaultModel : "",
-      research: s.research === true,
+      mode: cfg.mode,
+      model: cfg.model,
+      research: cfg.research,
       attachments: [],
+      thinking: cfg.thinking,
+      skills: [],
+      compacting: false,
+      memory: { open: false, loading: false, text: "", entries: [], tasks: [] },
     };
     this.session = new AgentSession(
       platform,
       () => {
         const pm = parseModelKey(this.state.model);
+        const cfg = readSettings(this.mini.settings);
         return {
           mode: this.state.mode,
           provider: pm.provider,
           model: pm.model,
           research: this.state.research,
           maxSteps: this.maxSteps(),
+          thinking: this.state.thinking,
+          contextWindow: this.window(),
+          tokenBudget: cfg.tokenBudget,
+          memory: cfg.memory,
+          rememberTasks: cfg.rememberTasks,
+          autoCompact: cfg.autoCompact,
           context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName },
           origin: "ui",
         };
@@ -82,13 +119,30 @@ export class Controller {
       (st) => this.onSession(st),
     );
     mini.on("settings", (v) => {
-      if (!this.state.session.running && MODES.includes(v.defaultMode as Mode)) this.set({ mode: v.defaultMode as Mode });
+      if (!this.state.session.running) this.set({ mode: readSettings(v).mode });
     });
   }
 
   maxSteps(): number {
-    const n = Number(this.mini.settings?.maxSteps);
-    return Number.isFinite(n) && n > 0 ? Math.min(200, Math.floor(n)) : 25;
+    return readSettings(this.mini.settings).maxSteps;
+  }
+
+  /** The chosen model's context window, when the host says. */
+  window(): number | undefined {
+    const pm = parseModelKey(this.state.model);
+    return windowFor(this.state.models, pm.provider, pm.model);
+  }
+
+  /** How full the open conversation's context is (what the provider reported last, or an estimate). */
+  contextMeter(): ContextMeter | undefined {
+    const conv = this.state.conv;
+    const window = this.window();
+    if (!conv || !window) return undefined;
+    const rec = conv.context;
+    const estimated = !rec || rec.estimated === true;
+    const used = rec && !rec.estimated ? rec.used : Math.max(rec?.used ?? 0, estimateTokens(conv.history));
+    if (!used) return undefined;
+    return { used, window, ratio: used / window, estimated, near: shouldCompact(used, window) };
   }
 
   subscribe(fn: () => void): () => void {
@@ -108,7 +162,7 @@ export class Controller {
   // ---------------------------------------------------------------- loading
 
   async load(opts: { conversationId?: string; openLast?: boolean } = {}) {
-    const [convs] = await Promise.all([this.store.listConversations().catch(() => []), this.loadModels(), this.loadActions()]);
+    const [convs] = await Promise.all([this.store.listConversations().catch(() => []), this.loadModels(), this.loadActions(), this.loadSkills()]);
     this.set({ convs, ready: true });
     let id = opts.conversationId;
     if (!id && opts.openLast) {
@@ -136,6 +190,14 @@ export class Controller {
       this.set({ models, model, modelsLoaded: true, modelsError: undefined });
     } catch (e) {
       this.set({ models: [], modelsLoaded: true, modelsError: errMessage(e) });
+    }
+  }
+
+  async loadSkills() {
+    try {
+      this.set({ skills: (await this.platform.listSkills?.()) ?? [] });
+    } catch {
+      this.set({ skills: [] });
     }
   }
 
@@ -204,7 +266,7 @@ export class Controller {
     const attachments = mergeAttachments(this.state.attachments, l.attachments);
     if (l.send && l.prefill.trim() && this.state.models.length) {
       this.set({ attachments });
-      this.send(l.prefill);
+      void this.send(l.prefill, { literal: true });
       return;
     }
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
@@ -273,18 +335,162 @@ export class Controller {
     if (this.state.conv?.id === id) this.newChat();
   }
 
-  send(text: string) {
+  /**
+   * Send a message. A message that starts with `/name` runs a skill (its instructions go with the message) and
+   * `/compact [focus]` summarises older messages. `literal` skips that (text handed in by other views is never a command).
+   */
+  async send(text: string, opts: { literal?: boolean } = {}): Promise<void> {
     const t = text.trim();
     if (!t) return;
     if (!this.state.models.length) {
       this.set({ error: "Add a model in Settings › Models first." });
       return;
     }
+    let attachments = this.state.attachments;
+    if (!opts.literal) {
+      const slash = parseSlash(t, this.state.skills);
+      if (slash.kind === "command") {
+        await this.compact(slash.arg);
+        return;
+      }
+      if (slash.kind === "unknown") {
+        this.set({ error: `There is no skill or command called /${slash.name}.` });
+        return;
+      }
+      if (slash.kind === "skill") {
+        try {
+          const body = await this.platform.readSkill?.(slash.skill.id);
+          if (!body) throw new Error("The skill is no longer available.");
+          attachments = [...attachments.filter((a) => !(a.kind === "skill" && a.label === body.name)), skillAttachment(body)];
+        } catch (e) {
+          this.set({ error: `Could not read the skill /${slash.skill.name}: ${errMessage(e)}` });
+          return;
+        }
+      }
+    }
     if (!this.state.session.running && this.state.conv && this.state.session.conversationId !== this.state.conv.id) this.session.open(this.state.conv.id);
     if (!this.state.session.running && !this.state.conv) this.session.open(undefined);
-    const attachments = this.state.attachments;
     this.session.send(t, attachments);
-    this.set({ attachments: [], error: undefined });
+    this.set({ attachments: [], error: undefined, info: undefined });
+  }
+
+  /** `/compact`: replace older messages of the open chat by a summary. */
+  async compact(focus = ""): Promise<void> {
+    const conv = this.state.conv;
+    if (!conv) {
+      this.set({ error: "There is nothing to summarize yet." });
+      return;
+    }
+    if (this.state.session.running) {
+      this.set({ error: "Wait for the agent to finish before summarizing the chat." });
+      return;
+    }
+    if (!this.state.models.length) {
+      this.set({ error: "Add a model in Settings › Models first." });
+      return;
+    }
+    this.set({ compacting: true, error: undefined, info: undefined });
+    try {
+      const pm = parseModelKey(this.state.model);
+      const r = await compactChat(this.platform, { conversationId: conv.id, provider: pm.provider, model: pm.model, contextWindow: this.window(), focus: focus || undefined });
+      this.set({
+        info: !r ? "Nothing to summarize yet." : r.replaced ? `Summarized ${r.replaced} earlier message${r.replaced === 1 ? "" : "s"}.` : `Shortened ${r.shrunk} old tool result${r.shrunk === 1 ? "" : "s"}.`,
+      });
+    } catch (e) {
+      this.set({ error: `Could not summarize the chat: ${errMessage(e)}` });
+    } finally {
+      this.set({ compacting: false });
+    }
+  }
+
+  setThinking(thinking: Thinking) {
+    this.set({ thinking });
+  }
+
+  // ---------------------------------------------------------------- token budget
+
+  private askBudget(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop"> {
+    return new Promise((resolve) => {
+      const done = (a: "continue" | "stop") => {
+        signal?.removeEventListener("abort", onAbort);
+        this.budgetResolve = undefined;
+        this.set({ budgetAsk: undefined });
+        resolve(a);
+      };
+      const onAbort = () => done("stop");
+      this.budgetResolve = done;
+      if (signal?.aborted) return done("stop");
+      signal?.addEventListener("abort", onAbort, { once: true });
+      this.set({ budgetAsk: q });
+    });
+  }
+
+  /** How many tokens "Continue" adds: the configured budget. */
+  budgetStep(): number {
+    return readSettings(this.mini.settings).tokenBudget;
+  }
+
+  answerBudget(a: "continue" | "stop") {
+    this.budgetResolve?.(a);
+  }
+
+  // ---------------------------------------------------------------- memory
+
+  async openMemory() {
+    this.set({ memory: { ...this.state.memory, open: true, loading: true, error: undefined } });
+    await this.loadMemory();
+  }
+
+  closeMemory() {
+    this.set({ memory: { ...this.state.memory, open: false } });
+  }
+
+  async loadMemory() {
+    try {
+      const [text, tasks] = await Promise.all([this.memory.text(), this.memory.tasks()]);
+      this.set({ memory: { ...this.state.memory, loading: false, text, entries: await this.memory.entries(), tasks, error: undefined } });
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, loading: false, error: errMessage(e) } });
+    }
+  }
+
+  /** Save the editor's text as the whole memory file. Returns false (and says why) when it was refused. */
+  async saveMemory(text: string): Promise<boolean> {
+    try {
+      await this.memory.write(text);
+      await this.loadMemory();
+      return true;
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: e instanceof MemoryError ? e.message : errMessage(e) } });
+      return false;
+    }
+  }
+
+  /** Add a note from the sheet (same rules as the agent's remember: one short line, no secrets). */
+  async addNote(text: string): Promise<boolean> {
+    try {
+      await this.memory.remember(text);
+      await this.loadMemory();
+      return true;
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: e instanceof MemoryError ? e.message : errMessage(e) } });
+      return false;
+    }
+  }
+
+  async forgetNote(e: MemoryEntry) {
+    await this.memory.forgetLine(e.line, e.text);
+    await this.loadMemory();
+  }
+
+  async forgetTask(id: string) {
+    await this.memory.forgetTask(id);
+    await this.loadMemory();
+  }
+
+  async keepTask(id: string, kept: boolean) {
+    await this.memory.keepTask(id, kept);
+    await this.loadMemory();
   }
 
   stop() {
@@ -341,6 +547,16 @@ export class Controller {
     switch (ev.type) {
       case "run": {
         this.set({ runs: { ...this.state.runs, [ev.run.id]: ev.run } });
+        break;
+      }
+      case "thinking": {
+        const run = this.state.runs[ev.runId];
+        if (!run) break;
+        const segs = [...run.segments];
+        const last = segs[segs.length - 1];
+        if (last && last.type === "thinking") segs[segs.length - 1] = { type: "thinking", text: last.text + ev.delta };
+        else segs.push({ type: "thinking", text: ev.delta });
+        this.set({ runs: { ...this.state.runs, [ev.runId]: { ...run, segments: segs } } });
         break;
       }
       case "text": {

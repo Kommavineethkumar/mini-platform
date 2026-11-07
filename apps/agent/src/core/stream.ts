@@ -1,5 +1,5 @@
 // Stream handling: SSE text → JSON chunks, and chunks → one assistant turn (text + tool calls + usage).
-import type { ModelChunk, Usage } from "./types";
+import type { ContentBlock, ModelChunk, Usage } from "./types";
 
 /** Incremental SSE parser. Feed text as it arrives; get back the JSON payloads of complete events. */
 export class SseParser {
@@ -58,9 +58,23 @@ export interface ToolUse {
 
 export interface Turn {
   text: string;
+  /** Reasoning text for display (summaries; may be empty even when blocks exist). */
+  thinking: string;
+  /** Reasoning blocks to send back unchanged, in the order they arrived. */
+  thinkingBlocks: Extract<ContentBlock, { type: "thinking" | "redacted_thinking" }>[];
   toolUses: ToolUse[];
   stopReason?: string;
   usage: Usage;
+}
+
+/** Add one call's usage to a running total (optional counters appear once anything reports them). */
+export function addUsage(total: Usage, u: Usage): Usage {
+  const out: Usage = { inputTokens: total.inputTokens + u.inputTokens, outputTokens: total.outputTokens + u.outputTokens };
+  for (const k of ["cachedInputTokens", "cacheWriteInputTokens", "reasoningTokens"] as const) {
+    const v = (total[k] ?? 0) + (u[k] ?? 0);
+    if (v > 0) out[k] = v;
+  }
+  return out;
 }
 
 export class ModelStreamError extends Error {
@@ -86,16 +100,39 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0
 /** Collects chunks of one model turn. Tool input may arrive whole (`input`) or as JSON fragments. */
 export class TurnAssembler {
   text = "";
+  thinking = "";
+  private blocks: Turn["thinkingBlocks"] = [];
   private tools: Pending[] = [];
   private lastKey: string | undefined;
   stopReason: string | undefined;
   usage: Usage = { inputTokens: 0, outputTokens: 0 };
   done = false;
 
+  /** Text delta of the last `push` that carried reasoning (so callers can stream it separately). */
+  lastThinking = "";
+
   /** Returns the text delta in this chunk, if any. Throws on `error` chunks. */
   push(chunk: ModelChunk | Record<string, unknown>): string {
     const c = chunk as Record<string, unknown>;
+    this.lastThinking = "";
     switch (c.type) {
+      case "thinking": {
+        const t = str(c.text) ?? str(c.delta) ?? "";
+        this.thinking += t;
+        this.lastThinking = t;
+        return "";
+      }
+      case "thinking_block": {
+        // The signature is what lets the provider accept the block again; a block without one is display-only.
+        const signature = str(c.signature);
+        if (signature) this.blocks.push({ type: "thinking", thinking: str(c.thinking) ?? "", signature });
+        return "";
+      }
+      case "redacted_thinking": {
+        const data = str(c.data);
+        if (data) this.blocks.push({ type: "redacted_thinking", data });
+        return "";
+      }
       case "text":
       case "text_delta": {
         const t = str(c.text) ?? str(c.delta) ?? "";
@@ -134,7 +171,13 @@ export class TurnAssembler {
     const i = num(u.inputTokens) || num(u.input_tokens) || num(u.promptTokens) || num(u.prompt_tokens);
     const o = num(u.outputTokens) || num(u.output_tokens) || num(u.completionTokens) || num(u.completion_tokens);
     // Providers report cumulative usage in the final chunk; keep the max so repeated reports do not double count.
-    this.usage = { inputTokens: Math.max(this.usage.inputTokens, i), outputTokens: Math.max(this.usage.outputTokens, o) };
+    const cur = this.usage;
+    const next: Usage = { inputTokens: Math.max(cur.inputTokens, i), outputTokens: Math.max(cur.outputTokens, o) };
+    for (const k of ["cachedInputTokens", "cacheWriteInputTokens", "reasoningTokens"] as const) {
+      const v = Math.max(cur[k] ?? 0, num(u[k]));
+      if (v > 0) next[k] = v;
+    }
+    this.usage = next;
   }
 
   private tool(c: Record<string, unknown>) {
@@ -177,6 +220,6 @@ export class TurnAssembler {
         if (input === undefined || input === null) input = {};
         return { id: t.id || `toolu_${i}_${Math.random().toString(36).slice(2, 8)}`, name: t.name, input };
       });
-    return { text: this.text, toolUses, stopReason: this.stopReason, usage: this.usage };
+    return { text: this.text, thinking: this.thinking, thinkingBlocks: this.blocks, toolUses, stopReason: this.stopReason, usage: this.usage };
   }
 }

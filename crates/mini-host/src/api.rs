@@ -77,6 +77,8 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/sessions", get(list_sessions))
         .route("/sidebar", get(list_sidebar))
         .route("/widgets", get(list_widgets))
+        .route("/skills", get(list_skills))
+        .route("/skills/read", get(read_skill))
         .route("/intents", get(list_intents))
         .route("/intents/deliver", post(deliver_intent).layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/actions", get(list_actions))
@@ -716,6 +718,28 @@ async fn list_widgets(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
     }
     let ctx = ctx_from_query(&s, &q)?;
     ok(crate::widgets::for_context(&s, &ctx)?)
+}
+
+/// Skills visible in a context (CONTRACT § 3.9), without bodies. S, or an app with `actions.invoke` (the Agent).
+async fn list_skills(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    skills_access(&s, &c)?;
+    ok(crate::skills::list_json(&s, &ctx_from_query(&s, &q)?)?)
+}
+
+/// One skill's text: `?id=profile:name` (or a bare name). Same access as the list.
+async fn read_skill(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    skills_access(&s, &c)?;
+    ok(crate::skills::read_json(&s, &ctx_from_query(&s, &q)?, q.get("id").map(String::as_str).unwrap_or(""))?)
+}
+
+fn skills_access(s: &S, c: &Caller) -> Result<(), ApiError> {
+    if c.is_user() {
+        return Ok(());
+    }
+    let own = c.app_id.clone().ok_or_else(|| forbidden("Only the shell and apps may read skills."))?;
+    let app = apps::find_app(s, &own)?.ok_or_else(|| forbidden("App not installed."))?;
+    dispatch::grant_constraints(s, &app, "actions.invoke")?;
+    Ok(())
 }
 
 /// Intent handlers in a context (CONTRACT § 3.8), for the shell's chooser. `?intent=` narrows, `?from=` leaves out the sender.

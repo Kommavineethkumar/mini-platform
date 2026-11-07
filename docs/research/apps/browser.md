@@ -36,13 +36,13 @@ Priority: **P0** blocks daily use, or is a visible control that does nothing. **
 | Private tabs | separate storage key, never recorded, never read by the worker | `KV.private` in `src/core/types.ts` |
 
 ### 1.3 Gaps confirmed in code
-- No reopen-closed-tab stack. The shortcut handler in `src/ui/Main.tsx` (`shortcut()`) has no Shift+Cmd+T case.
+- ~~No reopen-closed-tab stack.~~ Closed in 1.3.0 (G4).
 - No numbered tab switching (Cmd+1 to 9) and no Ctrl+Tab cycling in `shortcut()`.
 - No split view of two tabs inside the Browser. The "beside" action opens another view.
 - No save-password offer. CONTRACT section 3 `vault` offers `list`, `fill` and `use` only.
-- No print, PDF export, fullscreen, content blocking, or Inspect Element.
-- `blockThirdPartyCookies` is read and shown, but nothing applies it. It appears only in `src/state.ts`, `src/ui/Main.tsx` and `src/core/types.ts`, and CONTRACT section 3.1 `create` has no such option.
-- Permission and HTTP-auth prompts: the Browser handles `permission` and `authRequest` events and calls `permissionDecision` (`src/webview.ts`, `src/pages.ts` around line 606). The desktop does not emit those events yet: CR B6 is open, and CONTRACT section 3.1 lists no such events.
+- No print, PDF export, fullscreen or content blocking. (Inspect Element: closed in 1.3.0, G15.)
+- ~~`blockThirdPartyCookies` is read and shown, but nothing applies it.~~ Closed in 1.3.0 (G1). Before: it It appears only in `src/state.ts`, `src/ui/Main.tsx` and `src/core/types.ts`, and CONTRACT section 3.1 `create` has no such option.
+- ~~Permission and HTTP-auth prompts~~ Closed in 1.3.0 (G2). Before: the Browser handled `permission` and `authRequest` events and calls `permissionDecision` (`src/webview.ts`, `src/pages.ts` around line 606). The desktop does not emit those events yet: CR B6 is open, and CONTRACT section 3.1 lists no such events.
 - `browser.screenshot.v1`: `screenshotAction` in `src/agent.ts` tries native capture only. Off-screen (Chromium) pages fall through to `unsupported_role`, although CONTRACT section 3.6 defines `capture` for off-screen pages. Native capture is missing from section 3.1 (CR B3a).
 - The browser declares `roles: ["desktop"]`; the Chromium pack declares desktop and server.
 
@@ -75,7 +75,7 @@ What to copy:
 
 | Feature | Original Mini (source) | Aside (docs) | Mini today |
 | --- | --- | --- | --- |
-| Reopen closed tab | Shift+Cmd+T; `RecentlyClosedTabStore.swift` (PARITY B1) | Cmd/Ctrl+Shift+T | missing |
+| Reopen closed tab | Shift+Cmd+T; `RecentlyClosedTabStore.swift` (PARITY B1) | Cmd/Ctrl+Shift+T | done (1.3.0) |
 | Tab switching | Ctrl+Tab, Shift+Cmd+[ and ], Cmd+1 to 9 (README shortcuts) | not documented | missing |
 | Split view | Cmd+Shift+backslash, drag to an edge; restored after relaunch (`SplitRestoration.swift`) | Cmd/Ctrl+Shift+backslash | missing inside the view; shell panes partial |
 | Sleep | 30 min idle sleep | not documented | done |
@@ -91,7 +91,7 @@ What to copy:
 | Data controls | time range and site (B17) | six time ranges and six data types (privacy help) | history only |
 | Selection and lasso | right-click Ask, Summarize, Translate, Explain; lasso to Ask, OCR copy (B23) | Summarize and Translate; lasso Copy code and Search image | missing |
 | Find | Cmd+F | not documented | done |
-| Developer tools | Inspect Element; opt-in CDP subset (B19) | CLI, MCP, browser REPL (developers page) | missing in page views |
+| Developer tools | Inspect Element; opt-in CDP subset (B19) | CLI, MCP, browser REPL (developers page) | Inspect element done (1.3.0) |
 | Agent screenshots | page tools (26 tools, H4) | REPL with screenshots | unsupported on desktop |
 
 Aside's developer surface sits outside the Browser UI, so only the agent-facing parts apply here.
@@ -100,33 +100,40 @@ Aside's developer surface sits outside the Browser UI, so only the agent-facing 
 
 | # | Gap | Why it matters | Pri | Size | Acceptance criterion | Host or contract dependency |
 | --- | --- | --- | --- | --- | --- | --- |
-| G1 | Third-party cookie setting does nothing | A visible privacy control that is not applied | P0 | S | With the setting on, a cross-site iframe fixture cannot read or set cookies in the page's engine store (desktop test); off restores them | `host.webview` `create` needs `blockThirdPartyCookies` (CR PAR3); not in CONTRACT 3.1 |
-| G2 | Permission and HTTP-auth prompts never appear | Sites get camera, mic and location with no prompt; HTTP-auth sign-in cannot be answered | P0 | M | A fixture calling `getUserMedia` shows the prompt once; "allow for this site" is remembered and not asked again | Desktop emits `permission` and `authRequest` and accepts `permissionDecision` and `authRespond` (CR B6, PAR3) |
-| G3 | Agent-read page text is not flagged for injection | Pages can steer the Agent; Full mode would act on it | P0 | M | `browser.read.v1` returns `injection: {flagged, rules}`; a fixture with "ignore previous instructions" is flagged | Scanner ported from original `Guard.swift`; the Agent consumes the flag (agent file G1) |
-| G4 | No reopen closed tab | Every reference has it; the original and Aside both do | P1 | S | Shift+Cmd+T reopens the last closed non-private tab with URL and group; the last 20 are kept in kv; private tabs never stored | none |
+| G1 | ~~Third-party cookie setting does nothing~~ Closed in 1.3.0 | A visible privacy control that is not applied | P0 | S | With the setting on, a cross-site iframe fixture cannot read or set cookies in the page's engine store (desktop test); off restores them | `host.webview` `create` needs `blockThirdPartyCookies` (CR PAR3); not in CONTRACT 3.1 **Done:** `setStorePolicy` for the personal and agent stores at start, on change and after an engine change; `create` also carries `thirdPartyCookies` (`src/pages.ts`, tests in `src/features.test.ts`). |
+| G2 | ~~Permission and HTTP-auth prompts never appear~~ Closed in 1.3.0 | Sites get camera, mic and location with no prompt; HTTP-auth sign-in cannot be answered | P0 | M | A fixture calling `getUserMedia` shows the prompt once; "allow for this site" is remembered and not asked again | Desktop emits `permission` and `authRequest` and accepts `permissionDecision` and `authRespond` (CR B6, PAR3) **Done:** `permission`, `authRequest`, `dialog` and `fileChooser` events with `answerPermission`, `answerAuth`, `answerDialog` and `answerFileChooser`; sign-in offers vault logins and never stores a password; remembered answers are listed and revocable per permission in site info (`src/ui/Prompts.tsx`, `src/core/prompts.ts`). |
+| G3 | ~~Agent-read page text is not flagged for injection~~ Closed in 1.3.0 | Pages can steer the Agent; Full mode would act on it | P0 | M | `browser.read.v1` returns `injection: {flagged, rules}`; a fixture with "ignore previous instructions" is flagged | Scanner ported from original `Guard.swift`; the Agent consumes the flag (agent file G1) **Done:** `browser.read.v1` and `browser.snapshot.v1` return `injection: {flagged, reasons[]}` and an `untrusted` envelope; 10 rules ported from `Guard.swift` in `src/core/injection.ts` (20 tests). The Agent should read `injection.flagged` and `untrusted.notice`. |
+| G4 | ~~No reopen closed tab~~ Closed in 1.3.0 | Every reference has it; the original and Aside both do | P1 | S | Shift+Cmd+T reopens the last closed non-private tab with URL and group; the last 20 are kept in kv; private tabs never stored | none **Done:** Shift+Cmd+T and More menu; ring buffer of 20 in `KV.closed` with URL, title, group and scroll (`src/core/closed.ts`, `src/tabActions.ts`). |
 | G5 | No tab cycling or numbered switching | Keyboard flow for heavy tab users | P1 | S | Ctrl+Tab cycles sidebar order; Cmd+1 to 9 selects tab n; both covered in a `shortcut()` test | none |
 | G6 | No split view of two pages | Comparing pages is core to Zen, Dia, Aside and the original | P1 | M | Shift+Cmd+backslash shows two tabs side by side with a divider; layout survives relaunch | Two `host.webview` views with `setBounds` and `show` (CONTRACT 3.1), or a shell-level split (core: shell-frame) |
 | G7 | Agent cannot screenshot pages | Agents verify visual results; original and Aside can | P1 | S-M | `browser.screenshot.v1` returns PNG on native and off-screen pages (fixture) | Native `capture` (CR B3a); off-screen `capture` already in CONTRACT 3.6 |
 | G8 | Downloads show no name or open action; Chromium pack denies downloads | Downloads break when the Chromium engine is chosen | P1 | S | Downloads row shows the file name and "Show in folder" on the system engine; on the pack a clear "not supported in this engine" message | `download` events with `{url, name}` (CR B3d); engine phase 2 |
 | G9 | No save-password offer | Users retype logins the vault could hold | P1 | M | After a sign-in form submit, a card offers "Save login" for that site; the item appears in vault list | Vault needs a `save` op (CONTRACT 3 vault has list, fill, use) |
 | G10 | No selection or lasso actions on pages | Core interaction in Aside and the original (B23) | P1 | M | Selecting text shows Summarize, Translate and Ask; the choice opens the Agent with the selection attached; templates support `{text}` | Selection via `eval` works now; lasso needs capture (CR B3a) |
-| G11 | No visible agent pause or hand-back | Trust: the person sees and steers the Agent (original H8) | P1 | M | While an agent tab is driven, a bar shows Pause, Take over, Hand back, Stop; Pause stops the next browser action (test in `src/agent.test.ts`) | App-only; highlight overlay already in `src/core/scripts.ts` |
+| G11 | ~~No visible agent pause or hand-back~~ Closed in 1.3.0 | Trust: the person sees and steers the Agent (original H8) | P1 | M | While an agent tab is driven, a bar shows Pause, Take over, Hand back, Stop; Pause stops the next browser action (test in `src/agent.test.ts`) | App-only; highlight overlay already in `src/core/scripts.ts` **Done:** Control bar with Pause, Take over, Stop and Hand back/Resume; every automation action checks control and Stop before calling any op; agent cursor, labelled highlight and frame via `overlay` (`src/ui/ControlBar.tsx`, `src/agentGuard.ts`, `src/overlay.ts`). |
 | G12 | Browsing-data clearing is history-only | Expected privacy controls (Aside six ranges; original B17) | P1 | M | "Clear history" offers Last hour, Today, All, with a count before confirm | History: app-only (`clearHistory` predicate). Cookies and cache need a `data.clear` op (PARITY PAR10) |
 | G13 | No ad or tracker blocking | Expected by Dia and the original | P1 | L | With blocking on, a fixture's known tracker request is blocked (network log); toggle per site | Desktop content rules; not in CONTRACT 3.1 |
 | G14 | No browser import | Switching users lose bookmarks (original B13) | P1 | M | A Chromium `Bookmarks` file imports into folders; the dialog shows the count | `host.fs` read outside workspace roots (install review), or a host import op |
-| G15 | No inspector for page views | Developers debug pages (original B19) | P1 | S | Inspect Element opens the engine's inspector for the tab in dev builds | `devtools` option on `host.webview` (not in CONTRACT) |
+| G15 | ~~No inspector for page views~~ Closed in 1.3.0 | Developers debug pages (original B19) | P1 | S | Inspect Element opens the engine's inspector for the tab in dev builds | `devtools` option on `host.webview` (not in CONTRACT) **Done:** Inspect element in the More menu, sidebar and Alt+Cmd+I through `inspect`; hidden when `features.automation.inspect` is false (`src/pages.ts` `inspectTab`). |
 | G16 | Find has no desktop count or index | Avoids an eval fallback | P2 | S | `find` returns `{found, count, index}` from the desktop | CR B3b |
 | G17 | No print or PDF | Expected by the original (B22) | P2 | M | Cmd+P opens print for the page; "Save as PDF" writes a file in Downloads | New `print` op on `host.webview` |
 | G18 | No picture in picture | Original B9 | P2 | M | Ctrl+Cmd+P floats the page's video | Desktop |
 | G19 | Zoom is per tab only | Users expect per-site zoom | P2 | S | Zoom persists per host and applies on the next visit | none (kv map) |
-| G20 | Agent cannot organise tabs | Original `tab_groups` tool | P2 | S | `browser.tabs.group.v1` adds tabs to a named group | none |
+| G20 | ~~Agent cannot organise tabs~~ Closed in 1.3.0 | Original `tab_groups` tool | P2 | S | `browser.tabs.group.v1` adds tabs to a named group | none **Done:** `browser.tabs.group.v1` lists tabs by title and host and files or ungroups them (`src/worker.ts`). |
 | G21 | Omnibox has no background task | Original "Do it in the background" (Opt+Return) | P2 | S | Opt+Return starts `agent.ask.v1` headless; a toast says when done | Agent app (exists) |
 | G22 | Multi-window | Original B5 | P2 | L | Drag a tab out to a new window; both windows restore | core: mini-desktop (decision) |
 | G23 | Sidebar drag to group, reorder and split | Original B2 | P2 | M | Drag a tab onto another to group it | core: shell-frame |
 | G24 | Chromium pack has no extensions or DRM | Limits the advanced engine | P2 | L | Decision only | CONTRACT 3.6; engine pack |
 
+### 4.1 Page automation (Wave 7, Browser 1.3.0)
+Closed gap rows above are struck through and say what shipped. The automation actions code against CONTRACT section 3.1.1 (`snapshot`, `input`, `console`, `network`, `overlay`, `inspect`, `setStorePolicy`, `answer*`).
+- Actions (all `.v1`): `snapshot`, `click` (by `ref`), `fill`, `press`, `select`, `hover`, `scroll`, `wait_for` (text, text gone, ref, navigation, network idle; up to 120 s), `console`, `network`, `tabs.group`.
+- Targets are refs. On `stale_ref` the Browser re-snapshots once and retries when the same role and name still exists exactly once (or in the same order among look-alikes); otherwise it returns `conflict` with fresh refs available.
+- Agent actions run only on agent tabs unless the person said yes to using their own tabs for this run (asked once per run, 90 s to answer). The person's private tabs are never offered. A per-task Incognito tab is a private agent tab (`browser.navigate.v1` with `incognito`).
+- `features.automation` from `GET /api/v1/engines` hides or refuses only what an engine explicitly reports as `false`.
+
 ## 5. Quick wins (each under a day)
-1. Reopen closed tab (G4): keep the last 20 closed non-private tabs in kv and bind Shift+Cmd+T.
+1. ~~Reopen closed tab (G4)~~ Done in 1.3.0.
 2. Tab cycling and numbered switching (G5): add Ctrl+Tab and Cmd+1 to 9 to `shortcut()`.
 3. Cmd/Ctrl+E asks about the current page, reusing `ask()`. Aside uses the same key. Keep Cmd+Enter in the omnibox.
 4. Shift+Cmd+D (duplicate) and Shift+Cmd+C (copy URL): the sidebar actions `duplicate` and `copyLink` already exist; bind keys.

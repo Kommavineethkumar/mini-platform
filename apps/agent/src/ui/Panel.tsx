@@ -1,6 +1,7 @@
 // A2 · Side panel: the current task's steps, what it was allowed for this task, and a compact composer to steer it.
 import { Card, Empty, Icon, IconButton, Pill } from "@mini/kit";
 import type { Controller } from "./controller";
+import { MemorySheet } from "./MemorySheet";
 import { Markdown } from "./markdown";
 import { Composer, NoModels, RequestCard, StatusPill, StepsBlock, openRequests, openRun, openView, useCtl } from "./parts";
 
@@ -21,6 +22,7 @@ export function Panel({ c }: { c: Controller }) {
         <span class="title">Side panel</span>
         <span style={{ flex: 1 }} />
         {run && <IconButton icon="list" label="Open run inspector" onClick={() => openRun(c, run.id)} />}
+        <IconButton icon="note" label="Memory" onClick={() => void c.openMemory()} active={s.memory.open} />
         <IconButton icon="popout" label="Open chat" onClick={() => openView(c, { view: "main", slot: "full-page" })} />
         <IconButton icon="edit" label="New chat" onClick={() => c.newChat()} disabled={s.session.running} />
       </header>
@@ -56,6 +58,7 @@ export function Panel({ c }: { c: Controller }) {
         </div>
       </div>
       <Composer c={c} s={s} compact placeholder={s.session.running ? "Steer the agent" : "Ask the agent"} />
+      <MemorySheet c={c} s={s} />
     </div>
   );
 }

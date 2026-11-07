@@ -2,7 +2,8 @@
 import { Button, Empty, Icon, IconButton, Skeleton, Tile, ago } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Controller, UiState } from "./controller";
-import { Composer, NoModels, RunBody, StatusPill, openRun, useCtl } from "./parts";
+import { MemorySheet } from "./MemorySheet";
+import { Composer, NoModels, RunBody, StatusPill, attIcon, openRun, useCtl } from "./parts";
 
 function useWide(min: number) {
   const [wide, setWide] = useState(() => window.innerWidth >= min);
@@ -114,6 +115,7 @@ export function Chat({ c }: { c: Controller }) {
           <span style={{ flex: 1 }} />
           {s.session.running && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop</Button>}
           {currentRun && <IconButton icon="list" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
+          <IconButton icon="note" label="Memory" onClick={() => void c.openMemory()} active={s.memory.open} />
           <IconButton icon="edit" label="New chat" onClick={() => c.newChat()} disabled={s.session.running} />
         </header>
         <div class="ag-scroll" ref={scroll}>
@@ -129,10 +131,12 @@ export function Chat({ c }: { c: Controller }) {
                 it.kind === "user" ? (
                   <div class="msg-user" key={it.id}>
                     {it.attachments && it.attachments.length > 0 && (
-                      <div class="att">{it.attachments.map((a) => <span class="chip"><Icon name={a.kind === "page" ? "doc" : a.kind === "terminal" ? "term" : "file"} size={11} />{a.label}</span>)}</div>
+                      <div class="att">{it.attachments.map((a) => <span class="chip"><Icon name={attIcon(a.kind)} size={11} />{a.label}</span>)}</div>
                     )}
                     {it.text}
                   </div>
+                ) : it.kind === "note" ? (
+                  <div class="note-line" key={it.id} role="status"><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (
                   <RunBody key={it.id} run={s.runs[it.runId]} c={c} />
                 ) : (
@@ -146,6 +150,7 @@ export function Chat({ c }: { c: Controller }) {
           )}
         </div>
         <Composer c={c} s={s} />
+        <MemorySheet c={c} s={s} />
       </main>
     </div>
   );

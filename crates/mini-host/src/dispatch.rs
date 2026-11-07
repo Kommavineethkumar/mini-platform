@@ -173,6 +173,7 @@ fn dummy_manifest() -> mini_contract::Manifest {
         engine: None,
         widgets: vec![],
         intents: vec![],
+        skills: None,
     }
 }
 

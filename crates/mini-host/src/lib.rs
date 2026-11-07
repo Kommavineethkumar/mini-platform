@@ -26,6 +26,7 @@ pub mod portal;
 pub mod schedule;
 pub mod service;
 pub mod sidebar;
+pub mod skills;
 pub mod state;
 pub mod widgets;
 mod ws;

@@ -32,10 +32,18 @@ export interface ToolMap {
   nameOf: Map<string, string>;
 }
 
+/**
+ * The Agent's own actions the model may call: its memory and skills. Everything else the Agent app exposes
+ * (ask, cancel, lists, widgets) is for other callers and stays out of the model's tools.
+ */
+export const OWN_TOOLS = new Set(["agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.skill.read.v1"]);
+
 export interface ToolFilter {
   mode: Mode;
   /** Never offer these app ids (defaults to the agent app itself). */
   excludeApps?: string[];
+  /** Leave out the memory actions (the person turned memory off). */
+  memory?: boolean;
 }
 
 /** Which actions the model may see. Read mode offers only `sideEffect: "none"`. */
@@ -43,7 +51,10 @@ export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[
   const exclude = new Set(f.excludeApps ?? [AGENT_APP_ID]);
   return actions.filter((a) => {
     if (!a || typeof a.id !== "string") return false;
-    if (exclude.has(a.appId)) return false;
+    if (exclude.has(a.appId)) {
+      const ownTool = a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id) && (f.memory !== false || !a.id.startsWith("agent.memory."));
+      if (!ownTool) return false;
+    }
     if (f.mode === "read" && a.sideEffect !== "none") return false;
     return true;
   });

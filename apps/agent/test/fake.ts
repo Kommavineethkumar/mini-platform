@@ -1,5 +1,5 @@
 import { MemoryKv } from "../src/core/store";
-import type { ActionInfo, AgentEvent, AgentPlatform, CompleteRequest, InvokeResponse, ModelChunk, WaitResult } from "../src/core/types";
+import type { ActionInfo, AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, ModelChunk, SkillBody, SkillInfo, WaitResult } from "../src/core/types";
 
 export type Script = ModelChunk[] | ((req: CompleteRequest, n: number) => ModelChunk[] | Promise<ModelChunk[]>);
 
@@ -15,6 +15,8 @@ export const action = (id: string, sideEffect: ActionInfo["sideEffect"] = "none"
 });
 
 export const text = (t: string): ModelChunk => ({ type: "text", text: t });
+export const thinking = (t: string): ModelChunk => ({ type: "thinking", text: t });
+export const think = (t: string, signature = "sig"): ModelChunk => ({ type: "thinking_block", thinking: t, signature });
 export const done = (stopReason = "end_turn", inputTokens = 10, outputTokens = 5): ModelChunk => ({ type: "done", stopReason, usage: { inputTokens, outputTokens } });
 export const tool = (id: string, name: string, input: unknown): ModelChunk => ({ type: "tool_use", id, name, input });
 
@@ -28,6 +30,10 @@ export class FakePlatform implements AgentPlatform {
   script: Script[];
   invokeImpl: (action: string, input: unknown, n: number) => InvokeResponse | Promise<InvokeResponse>;
   waitImpl: (id: string) => WaitResult | Promise<WaitResult> = () => ({ status: "allowed" });
+  /** Skills the host would list (name, description, body). */
+  skills: (SkillInfo & { body: string })[] = [];
+  /** Answers for runs that reach their token budget (omit to behave like a headless platform). */
+  budgetAnswer: ((q: BudgetQuestion, signal?: AbortSignal) => Promise<"continue" | "stop">) | undefined;
   /** Gate each model call on this promise (to test queueing while running). */
   gate: (() => Promise<void>) | undefined;
   private ids = 0;
@@ -60,6 +66,16 @@ export class FakePlatform implements AgentPlatform {
   }
   async listTools() {
     return this.actions;
+  }
+  async listSkills(): Promise<SkillInfo[]> {
+    return this.skills.map(({ body: _b, ...i }) => i);
+  }
+  async readSkill(id: string): Promise<SkillBody | undefined> {
+    return this.skills.find((x) => x.id === id);
+  }
+  get askBudget() {
+    const f = this.budgetAnswer;
+    return f ? (q: BudgetQuestion, signal?: AbortSignal) => f(q, signal) : undefined;
   }
   async invoke(action: string, input: unknown, task: string) {
     this.invocations.push({ action, input, task });

@@ -41,6 +41,8 @@ export interface Manifest {
   widgets?: WidgetDef[];
   /** Intents this app handles (CONTRACT § 3.8). */
   intents?: IntentDef[];
+  /** Folder inside the package with the app's skills, `<name>/SKILL.md` each (CONTRACT § 3.9), for example "skills/". */
+  skills?: string;
 }
 
 // ---------------------------------------------------------------- widgets (CONTRACT § 3.7)

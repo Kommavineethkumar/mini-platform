@@ -152,7 +152,14 @@ pub struct Manifest {
     /// Intents the app handles ("send to …", CONTRACT § 3.8).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub intents: Vec<IntentDef>,
+    /// Folder of the package that holds the app's agent skills, one `<name>/SKILL.md` each
+    /// (CONTRACT § 3.9). A relative path inside the package such as `skills/`; absent: no skills.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<String>,
 }
+
+/// Longest `skills` path the manifest may name.
+pub const SKILLS_PATH_MAX: usize = 200;
 
 /// Widget sizes in grid cells: `s` 1×1, `m` 2×1, `l` 2×2, `xl` 4×2.
 pub const WIDGET_SIZES: &[&str] = &["s", "m", "l", "xl"];
@@ -393,7 +400,27 @@ impl Manifest {
         }
         self.validate_widgets()?;
         self.validate_intents()?;
+        self.validate_skills()?;
         Ok(())
+    }
+
+    /// § 3.9: `skills` is a plain relative folder inside the package (no `..`, no absolute or drive paths,
+    /// no backslashes); the host re-checks every file it reads from it.
+    fn validate_skills(&self) -> MiniResult<()> {
+        let Some(p) = &self.skills else { return Ok(()) };
+        let t = p.trim_end_matches('/');
+        let ok = !t.is_empty()
+            && p.len() <= SKILLS_PATH_MAX
+            && !p.starts_with('/')
+            && !p.contains('\\')
+            && !p.contains(':')
+            && !p.contains('\0')
+            && !t.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..");
+        if ok {
+            Ok(())
+        } else {
+            Err(MiniError::invalid("skills must be a folder inside the package, like skills/ (no .., no absolute path)"))
+        }
     }
 
     /// § 3.7: unique ids, the action is this app's own with side effect `none`, known sizes, refresh ≥ 30 s.
@@ -1020,6 +1047,23 @@ mod tests {
         let mut dup = m.clone();
         dup.intents.push(dup.intents[0].clone());
         assert!(dup.validate().is_err());
+    }
+
+    #[test]
+    fn skills_path_is_optional_and_confined() {
+        let mut m = sample();
+        assert!(m.skills.is_none());
+        assert!(serde_json::to_value(&m).unwrap().get("skills").is_none(), "absent stays absent");
+        for ok in ["skills", "skills/", "agent/skills/", "a.b/c_d-e"] {
+            m.skills = Some(ok.into());
+            m.validate().unwrap_or_else(|e| panic!("{ok}: {}", e.message));
+        }
+        let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+        assert_eq!(back, m);
+        for bad in ["", "/", "/etc", "../skills", "skills/../../x", "a//b", "./skills", "C:skills", "skills\\x", "a/./b", &"x".repeat(SKILLS_PATH_MAX + 1)] {
+            m.skills = Some(bad.into());
+            assert!(m.validate().is_err(), "{bad:?} must be refused");
+        }
     }
 
     #[test]

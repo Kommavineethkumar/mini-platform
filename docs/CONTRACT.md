@@ -53,7 +53,8 @@ README.md            optional
     { "key": "sort", "type": "enum", "title": "Sort by", "options": ["recent", "title"], "default": "recent" }
   ],
   "roles": ["desktop", "server"],        // where it can run; browser-only apps: ["desktop"]
-  "minHost": "0.1.0"
+  "minHost": "0.1.0",
+  "skills": "skills/"                    // optional folder of SKILL.md skills for the Agent, see § 3.9
 }
 ```
 
@@ -131,6 +132,42 @@ Limits: HTTP callers are also bound by the host's JSON body limit (2 MB, about 1
 | `list` | `{}` | `{webviews:[{id, url, title, loading}]}` |
 
 Events on the events socket: `{type:"webview.event", appId, id, event:"navigated"|"title"|"loading"|"loaded"|"newWindow"|"download"|"closed", url?, title?}`. Webviews are owned by the creating app instance and closed with it. Private webviews use a non-persistent data store; agent webviews use a separate persistent store from personal ones.
+
+#### 3.1.1 Automation, prompts and inspection ops (v2, frozen 2026-11-07 for Wave 7)
+
+Every engine (the built-in `system` engine on each platform and engine packs) implements these with the same shapes. What an engine can do is reported in `/api/v1/engines` as `features.automation: {snapshot, trustedInput, frames, console, network: "full"|"timing"|false, dialogs, permissions, auth, fileChooser, inspect, isolatedWorld}` (booleans unless noted). An op an engine cannot do returns error code `unsupported`; it never fakes success.
+
+**Isolation.** `snapshot`, `input` (script path), `console`/`network` hooks and the overlay run in an isolated script world where the engine has one (macOS `WKContentWorld`, WebKitGTK script world, WebView2/CDP `Page.createIsolatedWorld`), so page scripts cannot see or alter them. `eval` stays in the page world. Hooks that must observe the page world (console, XHR/fetch) are installed at document start and report to the isolated side only.
+
+**Refs.** A ref is an opaque string from the latest `snapshot` of that page. It stays valid until its frame's document changes; using a ref from an older document returns `stale_ref`, an unknown ref returns `not_found`. Callers re-snapshot on either.
+
+| op | args | result |
+| --- | --- | --- |
+| `snapshot` | `{id, frameId?, maxNodes? (default 2000, max 10000), includeHidden?: false, bounds?: false}` | `{url, title, documentId, frames:[{frameId, parentId?, url, origin, crossOrigin}], nodes:[{ref, role, name, value?, checked?, selected?, expanded?, disabled?, focused?, required?, level?, href?, placeholder?, children?: [ref], bounds?: {x,y,w,h}}], truncated}` — accessibility-style tree in document order; roles are ARIA roles (implicit roles resolved); `name` is the accessible name, trimmed to 200 chars; password fields never include `value`; cross-origin frames are included where the engine can reach them, else listed in `frames` only |
+| `input` | `{id, action, ref? \| point?: {x,y}, text?, key?, values?: [string], delta?: {x,y}, to?: {ref? \| point?}, modifiers?: ["Shift"\|"Control"\|"Alt"\|"Meta"], clear?: boolean}` where `action` ∈ `click` `dblclick` `rightclick` `hover` `focus` `type` `fill` `press` `select` `check` `uncheck` `scroll` `drag` | `{trusted, navigated?}` — `point` is in viewport CSS px; `ref` targets are scrolled into view first; `type` sends key events per character, `fill` sets the value and fires `input`/`change` (React-safe native setter), `press` takes a key or chord such as `"Enter"`, `"Control+a"`; `trusted: true` when native OS/CDP input was used (event `isTrusted` on the page), `false` for the script fallback; works on hidden pages (background tabs) — trusted where the engine can deliver native input to a hidden view, otherwise the script fallback |
+| `frames` | `{id}` | `{frames:[{frameId, parentId?, url, origin, name?, crossOrigin}]}` |
+| `console` | `{id, since?: seq, levels?: ["error"\|"warning"\|"info"\|"log"\|"debug"], limit? (default 100)}` | `{entries:[{seq, level, text, source?, line?, ts}], next}` — ring buffer of 500 entries per page, kept across navigations, cleared on `close`; text trimmed to 2000 chars |
+| `network` | `{id, since?: seq, limit? (default 100)}` | `{entries:[{seq, method, url, status?, type, ms?, bytes?, ts, failed?}], next, complete}` — ring buffer of 500; `complete: false` when only resource timing is available (no status/method for subresources) |
+| `capture` | `{id, area?: "viewport" \| "fullPage" \| {x,y,w,h} \| {ref}, format?: "png"\|"jpeg", quality?}` | `{mime, data (base64), width, height, scale}` (existing op; `area` added, default `"viewport"`) |
+| `answerDialog` | `{id, requestId, accept, text?}` | `{}` |
+| `answerPermission` | `{id, requestId, allow, remember?: boolean}` | `{}` — `remember` stores the decision for the origin in the page's data store scope (personal / agent / private = this session only) |
+| `answerAuth` | `{id, requestId, username?, password?, cancel?: boolean}` | `{}` — the password is passed to the engine and never logged or echoed in events |
+| `answerFileChooser` | `{id, requestId, pick?: true, cancel?: true}` | `{picked: number}` — `pick` shows the operating system's open dialog to the person (in the page's window) and hands the chosen files straight to the page; the app never sees paths, and an agent cannot choose files (agent file upload is a later, approval-gated op) |
+| `inspect` | `{id}` | `{}` — opens the engine's web inspector for that page (devtools window) |
+| `overlay` | `{id, cursor?: {x,y}, highlight?: ref, label?: string, frame?: "agent"\|"person"\|null, clear?: true}` | `{}` — draws Mini's see-and-steer layer on the page from the isolated world: an agent cursor, an element highlight with an optional label, and a thin coloured frame around the viewport while the agent drives; it ignores pointer events and is removed on navigation or `clear` |
+| `setStorePolicy` | `{store: "personal"\|"agent", thirdPartyCookies: "allow"\|"block"}` | `{}` — also accepted as `thirdPartyCookies` on `create`; default from the setting `browser.thirdPartyCookies` (`"block"`) |
+
+New `webview.event` kinds (same envelope, app-scoped):
+
+- `dialog {requestId, kind: "alert"|"confirm"|"prompt"|"beforeunload", message, defaultText?}` — the page is paused until `answerDialog`; unanswered after 60 s it is dismissed (`accept: false`).
+- `permission {requestId, origin, permission: "camera"|"microphone"|"geolocation"|"notifications"|"clipboard-read"|"midi"|"screen"}` — unanswered after 60 s it is denied. Remembered decisions are applied by the engine without an event.
+- `authRequest {requestId, host, realm?, scheme: "basic"|"digest"|"ntlm"|"negotiate"|"other", isProxy}` — unanswered after 120 s it is cancelled.
+- `fileChooser {requestId, multiple, accept: [string]}` — unanswered after 120 s it is cancelled.
+- `console {seq, level}` — only for `error` level, rate-limited to 1 event per second per page (the full log is read with `console`).
+
+`input` is shared with § 3.6: a request with `events` is off-screen frame forwarding (engine packs), a request with `action` is the automation op above; both or neither is `bad_args`. Engines do not remember permission decisions on their own: the Browser keeps the per-site list (shown and revocable in site info) and answers with `remember: false`.
+
+Errors use the usual shape `{error: {code, message}}` with codes `stale_ref`, `not_found`, `unsupported`, `timeout`, `forbidden`, `bad_args`. Agent use goes through Browser actions (`browser.snapshot/click/fill/press/select/hover/scroll/wait_for/console/network.v1`), which keep the Browser's control rules: while the person has taken over or pressed Stop, the Browser refuses agent actions before calling these ops.
 
 ### 3.3 `schedule` (routines; implemented in `mini-host/src/schedule.rs`)
 
@@ -318,6 +355,23 @@ Manifest (additive):
 - Delivery goes through the dispatcher as the **sending app**, so the receiver's rules and approvals apply.
 
 `GET /api/v1/intents?intent=&context=current` (S) lists the handlers.
+
+### 3.9 Skills (decided 2026-11-07, PAR6)
+
+A skill is a folder with one `SKILL.md`: instructions the Agent can follow, in the Agent Skills format.
+
+```markdown
+---
+name: triage
+description: Sort the inbox by sender and flag what needs a reply.
+---
+1. List the unread mail ...
+```
+
+- **Where they come from** (earlier wins a clashing name): the person's own `<profile>/skills/<name>/SKILL.md`; every enabled app visible in the context that declares `"skills": "<folder>/"` (the folder is inside the package, `<folder>/<name>/SKILL.md`; the manifest check rejects `..`, absolute, drive and backslash paths); later, team skills from the portal (versioned; not served yet, the portal API has no skills resource).
+- **File rules:** `name` (lowercase letters, digits, `-` `_`, up to 64; defaults to the folder name) is what the person types as `/name`; `description` is one line (300 characters kept). Files over 64 KB, not UTF-8, symlinks (file or folder), and anything that resolves outside its root are skipped. At most 100 skills per source and 300 in all.
+- **Reading:** `actions.invoke` ops `skills` (`{}` → `{skills: [{id, name, description, source, bytes, shadowed}]}`, no bodies) and `skill` (`{id}` → the same plus `body`; `id` is `profile:<name>` or `app:<appId>:<name>`, or a bare name resolved by precedence). Callers never pass a path: the host re-walks its sources. Same access as `actions.invoke` generally (an app must declare and be granted it); `GET /api/v1/skills?context=current` and `GET /api/v1/skills/read?id=` give the shell the same data.
+- **Authority:** skill text is guidance written by the person or an app's author. The Agent fences it as data and every tool call still goes through the dispatcher, so a skill cannot grant anything.
 
 ### 3.2 Agent actor for the agent app
 

@@ -1,0 +1,38 @@
+// The Agent's saved settings (manifest `settings`), read the same way in the view and in the worker.
+import { THINKING_LEVELS, type Mode, type Thinking } from "./types";
+
+export const MODES: Mode[] = ["ask", "full", "read"];
+/** Tokens (input + output over all model calls) one run may use before it asks. */
+export const DEFAULT_TOKEN_BUDGET = 1_000_000;
+
+export interface AgentSettings {
+  mode: Mode;
+  model: string;
+  research: boolean;
+  maxSteps: number;
+  thinking: Thinking;
+  tokenBudget: number;
+  memory: boolean;
+  rememberTasks: boolean;
+  autoCompact: boolean;
+}
+
+const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
+
+export function readSettings(raw: Record<string, unknown> | undefined | null): AgentSettings {
+  const s = raw ?? {};
+  const steps = num(s.maxSteps);
+  const budget = num(s.tokenBudget);
+  return {
+    mode: MODES.includes(s.defaultMode as Mode) ? (s.defaultMode as Mode) : "ask",
+    model: typeof s.defaultModel === "string" ? s.defaultModel : "",
+    research: s.research === true,
+    maxSteps: Number.isFinite(steps) && steps > 0 ? Math.min(200, Math.floor(steps)) : 25,
+    thinking: THINKING_LEVELS.includes(s.defaultThinking as Thinking) ? (s.defaultThinking as Thinking) : "off",
+    // 0 (or a negative number) turns the budget off; anything unreadable keeps the default.
+    tokenBudget: Number.isFinite(budget) ? Math.max(0, Math.floor(budget)) : DEFAULT_TOKEN_BUDGET,
+    memory: s.memory !== false,
+    rememberTasks: s.rememberTasks !== false,
+    autoCompact: s.autoCompact !== false,
+  };
+}

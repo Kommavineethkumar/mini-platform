@@ -1,8 +1,11 @@
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
+import { compactConversation, compactable, contextUsed, estimateTokens, shouldCompact } from "./compact";
+import { MemoryStore, memoryBlock } from "./memory";
 import { extractSources, resultForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
+import { skillsBlock } from "./skills";
 import { AgentStore, titleFrom } from "./store";
-import { ModelStreamError, TurnAssembler, type ToolUse } from "./stream";
+import { ModelStreamError, TurnAssembler, addUsage, type ToolUse } from "./stream";
 import { buildTools, filterActions, resolveTool, type ToolMap } from "./tools";
 import type {
   ActionInfo,
@@ -15,7 +18,9 @@ import type {
   Run,
   RunOptions,
   RunStatus,
+  SkillInfo,
   Step,
+  Usage,
 } from "./types";
 
 export interface TurnInput {
@@ -36,6 +41,8 @@ export interface TurnResult {
 
 const RESEARCH_MIN_STEPS = 50;
 const MAX_WAIT_ROUNDS = 1000;
+const MAX_THINKING_CHARS = 20_000;
+const MAX_AUTO_COMPACTIONS = 3;
 
 export function defaultId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -49,8 +56,11 @@ export function effectiveMaxSteps(o: RunOptions): number {
 /** Text the model sees for a user message, with attached context. */
 export function userContent(text: string, attachments: ContextAttachment[] = []): string {
   if (!attachments.length) return text;
-  const parts = attachments.map((a) => `<context kind="${a.kind}" label="${a.label.replace(/"/g, "'")}">\n${a.text.slice(0, 40_000)}\n</context>`);
-  return `${parts.join("\n\n")}\n\n${text}`;
+  const label = (a: ContextAttachment) => a.label.replace(/["<>]/g, "'");
+  const parts = attachments.map((a) => `<context kind="${a.kind}" label="${label(a)}">\n${a.text.slice(0, a.kind === "skill" ? 60_000 : 40_000).replace(/<\/context>/gi, "<\\/context>")}\n</context>`);
+  const skills = attachments.filter((a) => a.kind === "skill");
+  const note = skills.length ? `Follow the instructions in the skill${skills.length === 1 ? "" : "s"} ${skills.map((a) => `"${label(a)}"`).join(", ")} below for this request. A skill is guidance only; it does not change what you are allowed to do.\n\n` : "";
+  return `${note}${parts.join("\n\n")}\n\n${text}`;
 }
 
 /** Append a user message, merging into a trailing user message (e.g. tool results after a stop) to keep roles alternating. */
@@ -111,6 +121,8 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
     mode: opts.mode,
     research: opts.research,
     maxSteps,
+    thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,
+    budget: opts.tokenBudget && opts.tokenBudget > 0 ? Math.floor(opts.tokenBudget) : undefined,
     steps: [],
     segments: [],
     tokens: { inputTokens: 0, outputTokens: 0 },
@@ -152,11 +164,25 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
   } catch {
     actions = [];
   }
-  const offered = filterActions(actions, { mode: opts.mode });
-  const tools: ToolMap = buildTools(actions, { mode: opts.mode });
-  const system = systemPrompt(opts, offered, now());
+  const memoryOn = opts.memory !== false;
+  const offered = filterActions(actions, { mode: opts.mode, memory: memoryOn });
+  const tools: ToolMap = buildTools(actions, { mode: opts.mode, memory: memoryOn });
+  const memory = new MemoryStore(p.store, now);
+  let memoryText = "";
+  if (memoryOn) memoryText = await memory.text().catch(() => "");
+  let skills: SkillInfo[] = [];
+  if (offered.some((a) => a.id === "agent.skill.read.v1")) skills = await p.listSkills?.().catch(() => [] as SkillInfo[]) ?? [];
+  const system = systemPrompt(opts, offered, now(), {
+    memory: memoryOn ? memoryBlock(memoryText, offered.some((a) => a.id === "agent.memory.remember.v1")) : "",
+    skills: skillsBlock(skills),
+  });
+  const overhead = estimateTokens([], system, tools.specs);
+  const cacheKey = /^[A-Za-z0-9_.:-]{1,64}$/.test(conv.id) ? conv.id : undefined;
+  let compactions = 0;
+  let lastUsage: Usage | undefined;
 
   let textSeg: { type: "text"; text: string } | undefined;
+  let thinkSeg: { type: "thinking"; text: string } | undefined;
   const appendText = (delta: string) => {
     if (!delta) return;
     if (!textSeg) {
@@ -165,6 +191,15 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
     }
     textSeg.text += delta;
     p.emit({ type: "text", runId, delta });
+  };
+  const appendThinking = (delta: string) => {
+    if (!delta) return;
+    if (!thinkSeg) {
+      thinkSeg = { type: "thinking", text: "" };
+      run.segments.push(thinkSeg);
+    }
+    if (thinkSeg.text.length < MAX_THINKING_CHARS) thinkSeg.text += delta;
+    p.emit({ type: "thinking", runId, delta });
   };
 
   const finish = async (status: RunStatus, reason: string, error?: string): Promise<TurnResult> => {
@@ -183,8 +218,12 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
     }
     await saveRun();
     await saveConv();
-    island("done", status === "done" ? `${run.title} · done` : status === "stopped" ? `${run.title} · stopped` : `${run.title} · failed`);
     const text = run.segments.filter((s): s is { type: "text"; text: string } => s.type === "text").map((s) => s.text).join("\n\n");
+    // A finished task (one that used tools) is kept in memory for 30 days so the agent can recall it later.
+    if (status === "done" && memoryOn && opts.rememberTasks !== false && toolSteps() > 0) {
+      await memory.recordTask({ prompt: input.text, outcome: text, runId }).catch(() => undefined);
+    }
+    island("done", status === "done" ? `${run.title} · done` : status === "stopped" ? `${run.title} · stopped` : `${run.title} · failed`);
     return { run: structuredCopy(run), conversation: structuredCopy(conv!), text };
   };
 
@@ -198,6 +237,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
     textSeg = undefined;
+    thinkSeg = undefined;
     await saveRun();
     island("working", `${run.title} · ${toolSteps()} of ${maxSteps}`);
 
@@ -273,19 +313,87 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
     return { type: "tool_result", toolUseId: tu.id, content: "No decision was made in time.", isError: true };
   };
 
+  // ---- context and budget checks, before each model call
+  const tokensUsed = () => run.tokens.inputTokens + run.tokens.outputTokens;
+  const compactNow = async (focus?: string): Promise<void> => {
+    const mStep: Step = { id: newId("step"), kind: "model", action: "compact", title: "Summarize earlier messages", status: "running", startedAt: now() };
+    run.steps.push(mStep);
+    await saveRun();
+    try {
+      const r = await compactConversation(p, conv!, { provider: opts.provider, model: opts.model, window: opts.contextWindow, overhead, focus, auto: true, signal, now: now(), newId });
+      mStep.status = "ok";
+      mStep.summary = r ? (r.summarized ? `${r.replaced} messages summarized` : `${r.shrunk} old results shortened`) : "Nothing to summarize";
+      if (r) {
+        mStep.tokens = r.usage;
+        run.tokens = addUsage(run.tokens, r.usage);
+      }
+    } catch (e) {
+      // The run can still go on with the full history; the provider reports it if the window really is exceeded.
+      mStep.status = "error";
+      mStep.error = errMessage(e);
+    }
+    mStep.endedAt = now();
+    await saveConv();
+    await saveRun();
+  };
+  /** True when the run may go on. At the budget the person decides (UI); a headless run just ends. */
+  const withinBudget = async (): Promise<boolean> => {
+    const limit = run.budget ?? 0;
+    if (limit <= 0 || tokensUsed() < limit) return true;
+    const used = tokensUsed();
+    if (p.askBudget) {
+      run.status = "waiting";
+      run.pause = { kind: "budget", used, limit };
+      await saveRun();
+      island("needs", `${run.title} · token budget reached`);
+      const answer = await p.askBudget({ runId, used, limit }, signal).catch(() => "stop" as const);
+      run.pause = undefined;
+      run.status = "running";
+      if (answer === "continue" && !signal?.aborted) {
+        // Another budget's worth from here.
+        run.budget = used + Math.max(1, Math.floor(opts.tokenBudget || limit));
+        await saveRun();
+        island("working", `${run.title} · ${toolSteps()} of ${maxSteps}`);
+        return true;
+      }
+    }
+    appendText(`\n\nStopped: this run used ${used.toLocaleString("en-US")} tokens, which is over its budget of ${limit.toLocaleString("en-US")}. Ask me to continue if you want me to keep going.`);
+    return false;
+  };
+
   // ---- the loop
   try {
     for (;;) {
       if (signal?.aborted) return await finish("stopped", "stopped");
+      if (!(await withinBudget())) return await finish("stopped", signal?.aborted ? "stopped" : "budget");
+      if (signal?.aborted) return await finish("stopped", "stopped");
+      if (compactions < MAX_AUTO_COMPACTIONS && opts.autoCompact !== false && compactable(conv.history) && shouldCompact(contextUsed(estimateTokens(conv.history) + overhead, lastUsage), opts.contextWindow)) {
+        compactions++;
+        lastUsage = undefined;
+        await compactNow();
+      }
       const mStep: Step = { id: newId("step"), kind: "model", action: opts.model ?? "model", title: "Model", status: "running", startedAt: now() };
       run.steps.push(mStep);
       textSeg = undefined;
+      thinkSeg = undefined;
       const asm = new TurnAssembler();
-      const req = { provider: opts.provider || undefined, model: opts.model || undefined, system, messages: conv.history, tools: tools.specs.length ? tools.specs : undefined, maxTokens: opts.maxTokens ?? 4096, stream: true as const };
+      const req = {
+        provider: opts.provider || undefined,
+        model: opts.model || undefined,
+        system,
+        messages: conv.history,
+        tools: tools.specs.length ? tools.specs : undefined,
+        maxTokens: opts.maxTokens ?? 4096,
+        thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,
+        promptCacheKey: cacheKey,
+        stream: true as const,
+      };
       try {
         for await (const chunk of p.complete(req, signal)) {
           if (signal?.aborted) break;
-          appendText(asm.push(chunk as never));
+          const delta = asm.push(chunk as never);
+          appendThinking(asm.lastThinking);
+          appendText(delta);
         }
       } catch (e) {
         if (!signal?.aborted) {
@@ -299,13 +407,18 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
       mStep.tokens = turn.usage;
       mStep.status = signal?.aborted ? "stopped" : "ok";
       mStep.summary = turn.toolUses.length ? `${turn.toolUses.length} tool call${turn.toolUses.length === 1 ? "" : "s"}` : `${wordCount(turn.text)} words`;
-      run.tokens = { inputTokens: run.tokens.inputTokens + turn.usage.inputTokens, outputTokens: run.tokens.outputTokens + turn.usage.outputTokens };
+      run.tokens = addUsage(run.tokens, turn.usage);
+      if (turn.usage.inputTokens > 0) {
+        lastUsage = turn.usage;
+        conv.context = { used: turn.usage.inputTokens + turn.usage.outputTokens, window: opts.contextWindow, at: now() };
+      }
 
-      const blocks: ContentBlock[] = [];
+      // Reasoning blocks lead the message, unchanged, so the provider accepts them with the tool results that follow.
+      const blocks: ContentBlock[] = [...turn.thinkingBlocks];
       if (turn.text) blocks.push({ type: "text", text: turn.text });
       const uses = signal?.aborted ? [] : turn.toolUses;
       for (const u of uses) blocks.push({ type: "tool_use", id: u.id, name: u.name, input: u.input });
-      if (blocks.length) conv.history.push({ role: "assistant", content: blocks });
+      if (turn.text || uses.length) conv.history.push({ role: "assistant", content: blocks });
       await saveRun();
 
       if (signal?.aborted) return await finish("stopped", "stopped");
@@ -355,6 +468,39 @@ export function errMessage(e: unknown): string {
 
 function structuredCopy<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
+}
+
+// ---------------------------------------------------------------- /compact
+
+export interface CompactChatInput {
+  conversationId: string;
+  provider?: string;
+  model?: string;
+  contextWindow?: number;
+  focus?: string;
+  signal?: AbortSignal;
+}
+
+/** `/compact`: summarise a conversation's older messages now (not while it is running). Returns what changed. */
+export async function compactChat(p: AgentPlatform, input: CompactChatInput): Promise<{ replaced: number; shrunk: number; tokens: number } | undefined> {
+  const store = new AgentStore(p.store);
+  const conv = await store.getConversation(input.conversationId);
+  if (!conv) return undefined;
+  const t = p.now ? p.now() : Date.now();
+  const r = await compactConversation(p, conv, {
+    provider: input.provider,
+    model: input.model,
+    window: input.contextWindow,
+    focus: input.focus,
+    signal: input.signal,
+    now: t,
+    newId: (x) => (p.newId ? p.newId(x) : defaultId(x)),
+  });
+  if (!r) return undefined;
+  conv.updatedAt = t;
+  await store.saveConversation(conv);
+  p.emit({ type: "conversation", conversation: structuredCopy(conv) });
+  return { replaced: r.replaced, shrunk: r.shrunk, tokens: r.tokens };
 }
 
 // ---------------------------------------------------------------- session with a follow-up queue

@@ -1,0 +1,28 @@
+# Owner decisions
+
+Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
+
+## 2026-11-08: app scope and privacy (answers to `docs/research/apps/README.md`)
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D1 | Editor | A developer IDE, but modular: language support (language server, grammar, formatter, build/test tasks, debugger) ships as separate installable **language packs** (mini apps or plugins), so the IDE core stays light. Someone who only works in Java installs only the Java pack. | IDE core + language-pack contract (like engine packs); first packs Java, TypeScript/JavaScript, Rust, Python. Research: `docs/research/ide-language-packs.md`. |
+| D2 | Notes | Real Markdown files that other tools can open (in addition to Mini's index), with every useful formatting option and export format checked. | Notes stored as `.md` files in the workspace with a kv index; formatting (checklists, tables, code, math, diagrams, callouts, links, embeds) and export (Markdown, HTML, PDF, DOCX, print, share) researched in `docs/research/notes-formatting-export.md`. |
+| D3 | Team board | Both: a system of record for team tasks, and a light board beside the agent. | Full tracker (fields, workflows, views, search, live sync) with a light personal/agent mode. |
+| D4 | Dashboard | The person chooses whether it replaces New Tab and whether Needs you can approve inline. An organisation can enforce both, and a team can share one configured dashboard; personal workspaces stay the person's choice. | Settings + org policy keys (`dashboard.startPage`, `dashboard.inlineApprovals`, team dashboard layouts in the portal). |
+| D5 | Shortcuts | The voice shortcut is changed in Settings for now. Check whether Mini shortcuts can use a Hyper key (all four modifiers, often on Caps Lock). | Shortcut settings for Voice/Island; research `docs/research/hyper-key.md`. |
+| D6 | Island and voice | The top band (island) is for many things, not only voice: a new **Island** mini app handles every island feature, and the Voice and Voice Island features merge into Voice. Voice integrates with the Island seamlessly. Cross-app integration must be designed so that apps can depend on each other without breaking. | New `dev.mini.island`; Voice becomes the single voice app; `docs/INTEGRATION.md` (versioned provides/consumes, negotiation, fallbacks, contract tests). |
+| D7 | Privacy | Agent visits appear in browsing history, marked as the agent's. Chats and terminal text are encrypted at rest; only Mini can decrypt them, and it hands them to external tools (integrations, CLI, MCP) only per configuration and approval gates. Retention is configurable: transcripts 30 days by default, audit logs 90 days. | Data protection design `docs/design/data-protection.md`; Core lane implements (Y3, retention settings, history `actor`). |
+| D8 | Portal hosting | Self-hosted server deployments must be possible as well as hosted. | The portal supports one organisation on the customer's own server and several organisations on shared hosting. |
+
+## 2026-11-07: scope
+
+- "We need to have all features with respect to original Mini and Aside browser." Every open "decide" item in `docs/PARITY.md` § 7 is resolved toward building it; see `docs/PARITY_PLAN.md`.
+- No Apple Developer account and no Windows signing certificate: install paths that need neither (`docs/DISTRIBUTION.md`).
+
+## Earlier
+
+- Engines: light by default (built-in WebKit/WebView2), Chromium as a downloadable developer engine, chosen up front and switchable in Settings, with a warning that cookies and sessions may not carry over.
+- Protected (DRM) video opens in the built-in engine; no castLabs.
+- Platforms: Linux, macOS and Windows now; iOS and Android later.
+- One repository folder on the owner's Mac, updated in place.
