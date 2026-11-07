@@ -78,3 +78,25 @@ a{color:var(--link)}a:hover{color:#1d4fb3}
   :root { --t-move: 120ms; --t-glide: 120ms; --t-settle: 120ms; --t-exit: 120ms; --t-stagger: 0ms; }
 }
 :focus-visible { outline: 2px solid var(--progress); outline-offset: 2px; }
+
+/* Motion primitives used by kit components (reduced motion shortens the tokens above). */
+@keyframes mini-fade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes mini-pop { from { opacity: 0; transform: translateX(-50%) scale(.98) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
+[role="menu"] { animation-name: mini-menu !important; }
+@keyframes mini-menu { from { opacity: 0; transform: translateY(-4px) } to { opacity: 1; transform: none } }
+@keyframes mini-sheet { from { transform: translateX(104%) } to { transform: none } }
+@keyframes mini-rise { from { opacity: 0; transform: translateY(16px) } to { opacity: 1; transform: none } }
+@keyframes mini-spin { to { transform: rotate(360deg) } }
+.mini-spin { animation: mini-spin 800ms linear infinite; }
+@media (prefers-reduced-motion: reduce) { .mini-spin { animation: none; border-top-color: var(--hair2) !important; } }
+button { cursor: default; font: inherit; color: inherit; }
+.btn:hover:not(:disabled) { box-shadow: var(--hover-shadow); }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.15); box-shadow: none; }
+.btn:active:not(:disabled), .ib:active { transform: scale(.97); }
+.ib:hover { background: var(--hover); color: var(--ink); }
+.row:hover { background: var(--hover); }
+.tbl tbody tr:hover td { background: var(--hover); }
+.card { transition: box-shadow var(--t-quick) var(--e-quick), transform var(--t-quick) var(--e-quick); }
+select.inp { cursor: default; }
+.inp:focus { outline: none; box-shadow: 0 0 0 2px var(--progress); }
+::selection { background: rgba(47,111,228,.22); }

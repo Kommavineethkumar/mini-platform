@@ -1,0 +1,446 @@
+// Mini UI kit — Preact components mirroring the canvas (F3 design system, F4 components and states).
+// Styles live in tokens.css; components only compose classes and token variables.
+import { ComponentChildren, JSX } from "preact";
+import { ICONS, IconName } from "./icons";
+
+type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
+const KIND: Record<Kind, [string, string]> = {
+  ok: ["var(--ok-wash)", "var(--ok-ink)"],
+  agent: ["var(--agent-wash)", "var(--agent-ink)"],
+  warn: ["var(--warn-wash)", "var(--warn-ink)"],
+  danger: ["var(--danger-wash)", "var(--danger-ink)"],
+  progress: ["var(--progress-wash)", "var(--progress-ink)"],
+  neutral: ["var(--fill2)", "var(--muted)"],
+  private: ["var(--private-wash)", "var(--private)"],
+  ink: ["var(--accent)", "var(--on-accent)"],
+};
+
+export function Icon({ name, size = 16, color = "currentColor", stroke = 1.4, style }: { name: IconName | string; size?: number; color?: string; stroke?: number; style?: JSX.CSSProperties }) {
+  const d = ICONS[name as IconName] ?? ICONS["box"];
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke={color} stroke-width={stroke} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={{ flex: "none", ...style }} dangerouslySetInnerHTML={{ __html: d }} />
+  );
+}
+
+/** Raw SVG markup (e.g. a package's icon.svg) rendered at a size, forced to currentColor strokes. */
+export function SvgIcon({ svg, size = 16 }: { svg: string; size?: number }) {
+  return <span aria-hidden="true" style={{ width: size, height: size, display: "inline-flex", flex: "none" }} dangerouslySetInnerHTML={{ __html: svg.replace("<svg", `<svg width="${size}" height="${size}"`) }} />;
+}
+
+type BtnKind = "" | "primary" | "ghost" | "danger";
+export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string }) {
+  const cls = ["btn", props.kind, props.size].filter(Boolean).join(" ");
+  return (
+    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick as any} disabled={props.disabled} style={{ opacity: props.disabled ? 0.4 : undefined, ...props.style }}>
+      {props.icon && <Icon name={props.icon} size={14} />}
+      {props.children}
+    </button>
+  );
+}
+
+export function IconButton({ icon, label, onClick, active, color, size = 16, disabled }: { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean }) {
+  return (
+    <button type="button" class="ib" aria-label={label} title={label} onClick={onClick as any} disabled={disabled} style={{ background: active ? "var(--sel)" : undefined, color: color ?? "var(--muted)", opacity: disabled ? 0.4 : undefined }}>
+      <Icon name={icon} size={size} />
+    </button>
+  );
+}
+
+export function Pill({ children, kind = "neutral", dot, icon }: { children?: ComponentChildren; kind?: Kind; dot?: boolean; icon?: IconName | string }) {
+  const [bg, fg] = KIND[kind];
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, lineHeight: 1, padding: "4px 8px", borderRadius: 999, background: bg, color: fg, whiteSpace: "nowrap", flex: "none", fontWeight: 500 }}>
+      {dot && <span style={{ width: 6, height: 6, borderRadius: "50%", background: fg }} />}
+      {icon && <Icon name={icon} size={11} />}
+      {children}
+    </span>
+  );
+}
+
+export function Badge({ children, kind = "neutral" }: { children?: ComponentChildren; kind?: Kind }) {
+  const [bg, fg] = KIND[kind];
+  return <span class="num" style={{ fontSize: 11, lineHeight: 1, padding: "3px 6px", borderRadius: 6, background: bg, color: fg, flex: "none" }}>{children}</span>;
+}
+
+export const Kbd = ({ children }: { children?: ComponentChildren }) => <span class="kbd">{children}</span>;
+
+export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange?: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange?.(!on)}
+      style={{ position: "relative", width: 30, height: 18, flex: "none", border: 0, borderRadius: 9, background: on ? "var(--ok)" : "var(--fill2)", padding: 0, boxShadow: "inset 0 0 0 1px var(--hair)", opacity: disabled ? 0.45 : 1, transition: "background var(--t-quick) var(--e-quick)" }}>
+      <span style={{ position: "absolute", left: on ? 14 : 2, top: 2, width: 14, height: 14, borderRadius: "50%", background: "#fff", boxShadow: "0 1px 2px rgba(0,0,0,.25)", transition: "left var(--t-quick) var(--e-quick)" }} />
+    </button>
+  );
+}
+
+export function Checkbox({ checked, onChange, label, sub, disabled }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean }) {
+  return (
+    <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, opacity: disabled ? 0.5 : 1 }}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange?.((e.target as HTMLInputElement).checked)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
+      <span aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: 4, display: "inline-flex", alignItems: "center", justifyContent: "center", ...(checked ? { background: "var(--accent)", color: "var(--on-accent)" } : { boxShadow: "inset 0 0 0 1.5px var(--hair2)" }) }}>
+        {checked && <Icon name="check" size={11} />}
+      </span>
+      <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: 12 }}>{sub}</span>}</span>
+    </label>
+  );
+}
+
+export function Radio({ checked, onChange, label, sub, name }: { checked: boolean; onChange?: () => void; label: ComponentChildren; sub?: ComponentChildren; name?: string }) {
+  return (
+    <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13 }}>
+      <input type="radio" name={name} checked={checked} onChange={() => onChange?.()} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
+      <span aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: "50%", boxShadow: `inset 0 0 0 ${checked ? "5px var(--accent)" : "1.5px var(--hair2)"}` }} />
+      <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: 12 }}>{sub}</span>}</span>
+    </label>
+  );
+}
+
+export function Segmented<T extends string>({ items, value, onChange, label }: { items: { value: T; label: ComponentChildren }[]; value: T; onChange: (v: T) => void; label?: string }) {
+  return (
+    <div role="tablist" aria-label={label} style={{ display: "inline-flex", padding: 2, gap: 2, borderRadius: 9, background: "var(--fill2)", flex: "none" }}>
+      {items.map((it) => {
+        const on = it.value === value;
+        return (
+          <button type="button" role="tab" aria-selected={on} onClick={() => onChange(it.value)}
+            style={{ height: 24, padding: "0 10px", borderRadius: 7, border: 0, display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, whiteSpace: "nowrap", background: on ? "var(--raised)" : "transparent", boxShadow: on ? "var(--pill-shadow)" : "none", fontWeight: on ? 600 : 400, color: on ? "var(--ink)" : "var(--muted)" }}>
+            {it.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Tabs<T extends string>({ items, value, onChange }: { items: { value: T; label: ComponentChildren }[]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div role="tablist" style={{ display: "flex", borderBottom: "1px solid var(--hair)" }}>
+      {items.map((it) => (
+        <button type="button" role="tab" aria-selected={it.value === value} onClick={() => onChange(it.value)}
+          style={{ padding: "8px 2px", marginRight: 18, fontSize: 13, border: 0, background: "transparent", color: it.value === value ? "var(--ink)" : "var(--muted)", fontWeight: it.value === value ? 600 : 400, boxShadow: it.value === value ? "inset 0 -2px 0 var(--ink)" : "none" }}>
+          {it.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+let fieldSeq = 0;
+export function Field(props: { label?: string; value: string; onInput?: (v: string) => void; placeholder?: string; icon?: IconName | string; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string }) {
+  const id = `f${++fieldSeq}`;
+  return (
+    <div style={{ width: props.width }}>
+      {props.label && <label class="lbl" for={id}>{props.label}</label>}
+      <div style={{ position: "relative" }}>
+        {props.icon && <span style={{ position: "absolute", left: 9, top: 7, color: "var(--muted)" }}><Icon name={props.icon} size={15} /></span>}
+        <input id={id} name={props.name} class="inp" type={props.type ?? "text"} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
+          aria-label={props.label ? undefined : props.placeholder}
+          onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
+          onKeyDown={(e) => { if (e.key === "Enter") props.onEnter?.(); }}
+          style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? 'ui-monospace,"SF Mono",Menlo,monospace' : undefined, fontSize: props.mono ? 12 : undefined, boxShadow: props.error ? "0 0 0 1.5px var(--danger)" : undefined, opacity: props.disabled ? 0.55 : 1 }} />
+        {props.trailing && <span style={{ position: "absolute", right: 8, top: 5, display: "flex", gap: 6, alignItems: "center" }}>{props.trailing}</span>}
+      </div>
+      {props.error ? <div class="hint" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div class="hint">{props.hint}</div>}
+    </div>
+  );
+}
+
+export function TextArea(props: { label?: string; value: string; onInput?: (v: string) => void; placeholder?: string; rows?: number; mono?: boolean }) {
+  const id = `f${++fieldSeq}`;
+  return (
+    <div>
+      {props.label && <label class="lbl" for={id}>{props.label}</label>}
+      <textarea id={id} class="inp" rows={props.rows ?? 4} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.placeholder}
+        onInput={(e) => props.onInput?.((e.target as HTMLTextAreaElement).value)}
+        style={{ height: "auto", padding: "8px 10px", resize: "vertical", fontFamily: props.mono ? 'ui-monospace,"SF Mono",Menlo,monospace' : undefined }} />
+    </div>
+  );
+}
+
+export function Select<T extends string>(props: { label?: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; disabled?: boolean }) {
+  const id = `f${++fieldSeq}`;
+  return (
+    <div style={{ width: props.width }}>
+      {props.label && <label class="lbl" for={id}>{props.label}</label>}
+      <div style={{ position: "relative" }}>
+        <select id={id} class="inp" value={props.value} disabled={props.disabled} onChange={(e) => props.onChange((e.target as HTMLSelectElement).value as T)}
+          style={{ appearance: "none", WebkitAppearance: "none", paddingRight: 28 }}>
+          {props.options.map((o) => <option value={o.value}>{o.label}</option>)}
+        </select>
+        <span style={{ position: "absolute", right: 9, top: 8, color: "var(--muted)", pointerEvents: "none" }}><Icon name="down" size={13} /></span>
+      </div>
+      {props.hint && <div class="hint">{props.hint}</div>}
+    </div>
+  );
+}
+
+const AVATAR_COLORS = ["#5b6cf0", "#d9822b", "#2c9f6b", "#c2477d", "#2b8fbd", "#8a5cd6", "#6d7a86"];
+export function Avatar({ name, size = 24, color }: { name: string; size?: number; color?: string }) {
+  const initials = name.split(/\s+|@/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("") || "?";
+  const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length];
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "50%", background: c, color: "#fff", fontSize: Math.round(size * 0.42), fontWeight: 600, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initials}</span>;
+}
+
+export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChildren; size?: number }) {
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: 11.5, display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
+}
+
+export function Tile({ icon, size = 28, color = "var(--ink)", bg = "var(--raised)", radius = 8, svg }: { icon?: IconName | string; size?: number; color?: string; bg?: string; radius?: number; svg?: string }) {
+  return (
+    <span style={{ width: size, height: size, flex: "none", borderRadius: radius, background: bg, boxShadow: "var(--pill-shadow)", display: "inline-flex", alignItems: "center", justifyContent: "center", color }}>
+      {svg ? <SvgIcon svg={svg} size={Math.round(size * 0.52)} /> : <Icon name={icon ?? "box"} size={Math.round(size * 0.52)} />}
+    </span>
+  );
+}
+
+export function Spinner({ size = 11, color = "var(--agent)" }: { size?: number; color?: string }) {
+  return <span class="mini-spin" role="progressbar" aria-label="Working" style={{ width: size, height: size, flex: "none", borderRadius: "50%", border: `1.6px solid var(--hair2)`, borderTopColor: color, boxSizing: "border-box", display: "inline-block" }} />;
+}
+
+export const Dot = ({ color = "var(--agent)", size = 7 }: { color?: string; size?: number }) => <span style={{ width: size, height: size, flex: "none", borderRadius: "50%", background: color, display: "inline-block" }} />;
+
+export function Stat({ n, unit, label, size = 30 }: { n: ComponentChildren; unit?: string; label?: ComponentChildren; size?: number }) {
+  return (
+    <div>
+      <div class="num" style={{ fontSize: size, fontWeight: 600, lineHeight: 1.05 }}>{n}{unit && <span style={{ fontSize: Math.round(size * 0.45), color: "var(--muted)", fontWeight: 500 }}> {unit}</span>}</div>
+      {label && <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>{label}</div>}
+    </div>
+  );
+}
+
+export function StepsBar({ done, total, current, height = 6 }: { done: number; total: number; current?: number; height?: number }) {
+  return (
+    <div style={{ display: "flex", gap: 4 }} role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+      {Array.from({ length: total }, (_, i) => <span style={{ flex: 1, height, borderRadius: height / 2, background: i < done ? "var(--ink)" : i === current ? "var(--agent)" : "var(--hair2)" }} />)}
+    </div>
+  );
+}
+
+export function SegBar({ parts, height = 8 }: { parts: [number, string][]; height?: number }) {
+  return <div style={{ display: "flex", gap: 3 }}>{parts.filter(([f]) => f > 0).map(([f, c]) => <span style={{ flex: f, height, borderRadius: height / 2, background: c }} />)}</div>;
+}
+
+const RAMP = ["var(--fill2)", "rgba(219,102,15,.22)", "rgba(219,102,15,.42)", "rgba(219,102,15,.66)", "rgba(219,102,15,.92)"];
+/** Heat cells: columns are weeks (7 rows each), value 0..4 or raw counts (auto-bucketed). */
+export function HeatGrid({ days, cell = 11, gap = 3 }: { days: number[]; cell?: number; gap?: number }) {
+  const max = Math.max(1, ...days);
+  const bucket = (v: number) => (v <= 0 ? 0 : Math.min(4, Math.ceil((v / max) * 4)));
+  const cols: number[][] = [];
+  for (let i = 0; i < days.length; i += 7) cols.push(days.slice(i, i + 7));
+  return (
+    <div style={{ display: "flex", gap }} role="img" aria-label="Activity per day">
+      {cols.map((c) => <div style={{ display: "flex", flexDirection: "column", gap }}>{c.map((v) => <span title={String(v)} style={{ width: cell, height: cell, borderRadius: 3, background: RAMP[bucket(v)] }} />)}</div>)}
+    </div>
+  );
+}
+
+export function Bars({ values, width = 200, height = 60, highlight }: { values: number[]; width?: number; height?: number; highlight?: number }) {
+  const max = Math.max(1, ...values);
+  return (
+    <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height, width }} role="img" aria-label="Bar chart">
+      {values.map((v, i) => <span style={{ flex: 1, height: Math.max(2, Math.round((v / max) * height)), borderRadius: "2px 2px 1px 1px", background: highlight === i ? "var(--agent)" : "var(--ink)", opacity: highlight === undefined || highlight === i ? 1 : 0.55 }} />)}
+    </div>
+  );
+}
+
+export function Card({ children, style, onClick, selected }: { children?: ComponentChildren; style?: JSX.CSSProperties; onClick?: () => void; selected?: boolean }) {
+  return <div class="card" onClick={onClick} style={{ padding: 14, boxShadow: selected ? "0 0 0 1.5px var(--ink)" : undefined, ...style }}>{children}</div>;
+}
+
+export function Section({ title, sub, right, children, gap = 10 }: { title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; children?: ComponentChildren; gap?: number }) {
+  return (
+    <section style={{ display: "flex", flexDirection: "column", gap }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <h3 style={{ margin: 0, fontSize: 13.5, fontWeight: 650 }}>{title}</h3>
+        {sub && <span class="muted" style={{ fontSize: 12 }}>{sub}</span>}
+        <span style={{ flex: 1 }} />
+        {right}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function SettingRow({ title, sub, control, first }: { title: ComponentChildren; sub?: ComponentChildren; control?: ComponentChildren; first?: boolean }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "12px 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 13, fontWeight: 500 }}>{title}</div>
+        {sub && <div class="muted" style={{ fontSize: 12, marginTop: 2 }}>{sub}</div>}
+      </div>
+      {control}
+    </div>
+  );
+}
+
+export function PageHead({ title, sub, right, icon, count }: { title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; icon?: IconName | string; count?: ComponentChildren }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+      {icon && <Tile icon={icon} size={34} radius={10} />}
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650, letterSpacing: "-.01em" }}>{title}</h1>
+          {count !== undefined && <Badge>{count}</Badge>}
+        </div>
+        {sub && <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{sub}</div>}
+      </div>
+      {right}
+    </div>
+  );
+}
+
+export function SubNav<T extends string>({ title, items, value, onChange, header, footer, width = 206 }: { title?: string; items: ({ group: string } | { value: T; label: string; icon: IconName | string; right?: ComponentChildren })[]; value: T; onChange: (v: T) => void; header?: ComponentChildren; footer?: ComponentChildren; width?: number }) {
+  return (
+    <nav aria-label={title ?? "Sections"} style={{ width, flex: "none", borderRight: "1px solid var(--hair)", display: "flex", flexDirection: "column", paddingBottom: 8, overflow: "auto" }}>
+      {header}
+      {title && <div style={{ padding: "14px 12px 6px", fontWeight: 650, fontSize: 13.5 }}>{title}</div>}
+      <div style={{ flex: 1 }}>
+        {items.map((it) =>
+          "group" in it ? (
+            <div class="sec" style={{ padding: "12px 12px 4px" }}>{it.group}</div>
+          ) : (
+            <button type="button" class="row" onClick={() => onChange(it.value)} aria-current={it.value === value ? "page" : undefined}
+              style={{ margin: "0 6px", width: "calc(100% - 12px)", border: 0, textAlign: "left", background: it.value === value ? "var(--sel)" : "transparent", fontWeight: it.value === value ? 600 : 400 }}>
+              <span style={{ color: it.value === value ? "var(--ink)" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
+              <span class="t">{it.label}</span>
+              {it.right !== undefined && <span style={{ fontSize: 11.5, color: "var(--muted)" }}>{it.right}</span>}
+            </button>
+          ),
+        )}
+      </div>
+      {footer}
+    </nav>
+  );
+}
+
+export function Table<T>({ columns, rows, onRowClick, selected, compact, empty }: { columns: { key: string; title: ComponentChildren; width?: number; render: (row: T) => ComponentChildren; align?: "left" | "right" | "center" }[]; rows: T[]; onRowClick?: (row: T) => void; selected?: (row: T) => boolean; compact?: boolean; empty?: ComponentChildren }) {
+  if (!rows.length && empty) return <>{empty}</>;
+  return (
+    <table class="tbl">
+      <thead><tr>{columns.map((c) => <th style={{ width: c.width, textAlign: c.align }}>{c.title}</th>)}</tr></thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr class={selected?.(r) ? "sel" : ""} onClick={() => onRowClick?.(r)} style={{ cursor: onRowClick ? "default" : undefined }}>
+            {columns.map((c) => <td style={{ height: compact ? 34 : undefined, textAlign: c.align }}>{c.render(r)}</td>)}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function Empty({ icon, title, sub, action }: { icon: IconName | string; title: ComponentChildren; sub?: ComponentChildren; action?: ComponentChildren }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 10, padding: 28 }}>
+      <Tile icon={icon} size={40} color="var(--muted)" bg="var(--wash)" radius={12} />
+      <div style={{ fontSize: 14, fontWeight: 600 }}>{title}</div>
+      {sub && <div class="muted" style={{ fontSize: 12.5, maxWidth: 320 }}>{sub}</div>}
+      {action}
+    </div>
+  );
+}
+
+export const Skeleton = ({ width = "100%", height = 10, radius = 5 }: { width?: number | string; height?: number; radius?: number }) => (
+  <span aria-hidden="true" style={{ display: "block", width, height, borderRadius: radius, background: "var(--fill2)" }} />
+);
+
+export function ErrorNote({ error }: { error: { message?: string; code?: string } | string | null | undefined }) {
+  if (!error) return null;
+  const msg = typeof error === "string" ? error : error.message ?? String(error.code);
+  return <div role="alert" style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "9px 12px", borderRadius: 10, background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: 12.5 }}><Icon name="warn" size={14} />{msg}</div>;
+}
+
+// ---------------------------------------------------------------- overlays
+
+export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void }) {
+  return <div onClick={onClick} style={{ position: "fixed", inset: 0, background: dark ? "var(--scrim-dark)" : "var(--scrim)", backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)", zIndex: 40, animation: "mini-fade var(--t-quick) var(--e-quick)" }} />;
+}
+
+export function Dialog({ title, sub, children, footer, width = 560, onClose, label }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string }) {
+  return (
+    <>
+      <Scrim dark onClick={onClose} />
+      <div role="dialog" aria-modal="true" aria-label={label ?? (typeof title === "string" ? title : "Dialog")}
+        onKeyDown={(e) => { if (e.key === "Escape") onClose?.(); }}
+        style={{ position: "fixed", left: "50%", top: "12vh", transform: "translateX(-50%)", width, maxWidth: "calc(100vw - 32px)", maxHeight: "76vh", borderRadius: 16, background: "var(--sheet)", boxShadow: "var(--pop-shadow)", display: "flex", flexDirection: "column", overflow: "hidden", zIndex: 41, animation: "mini-pop var(--t-quick) var(--e-quick)" }}>
+        {title && (
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "18px 20px 0" }}>
+            <div style={{ flex: 1 }}><div style={{ fontSize: 16, fontWeight: 650 }}>{title}</div>{sub && <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{sub}</div>}</div>
+            {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
+          </div>
+        )}
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "16px 20px", display: "flex", flexDirection: "column", gap: 14 }}>{children}</div>
+        {footer && <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center", padding: "14px 20px", borderTop: "1px solid var(--hair)" }}>{footer}</div>}
+      </div>
+    </>
+  );
+}
+
+export function Sheet({ title, sub, children, footer, width = 440, onClose, label }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string }) {
+  return (
+    <aside aria-label={label ?? (typeof title === "string" ? title : "Details")}
+      style={{ position: "absolute", right: 10, top: 10, bottom: 10, width, maxWidth: "calc(100% - 20px)", borderRadius: 12, background: "var(--sheet)", boxShadow: "var(--pop-shadow)", display: "flex", flexDirection: "column", overflow: "hidden", zIndex: 30, animation: "mini-sheet var(--t-move) var(--e-move)" }}>
+      {title && (
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "16px 18px 12px", borderBottom: "1px solid var(--hair)" }}>
+          <div style={{ flex: 1 }}><div style={{ fontSize: 16, fontWeight: 650 }}>{title}</div>{sub && <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{sub}</div>}</div>
+          {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
+        </div>
+      )}
+      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "14px 18px", display: "flex", flexDirection: "column", gap: 14 }}>{children}</div>
+      {footer && <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", padding: "12px 18px", borderTop: "1px solid var(--hair)" }}>{footer}</div>}
+    </aside>
+  );
+}
+
+export function Popover({ children, x, y, width = 260, onClose, label = "Menu" }: { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string }) {
+  return (
+    <>
+      {onClose && <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 34 }} />}
+      <div role="menu" aria-label={label} style={{ position: "fixed", left: x, top: y, width, borderRadius: 12, background: "var(--pop)", boxShadow: "var(--pop-shadow)", padding: 6, boxSizing: "border-box", zIndex: 35, display: "flex", flexDirection: "column", gap: 2, animation: "mini-pop var(--t-quick) var(--e-quick)" }}>{children}</div>
+    </>
+  );
+}
+
+export function MenuItem({ icon, children, shortcut, onClick, danger, agent, selected, sub }: { icon?: IconName | string; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren }) {
+  const c = danger ? "var(--danger-ink)" : agent ? "var(--agent-ink)" : "var(--ink)";
+  return (
+    <button type="button" role="menuitem" class="row" onClick={onClick} style={{ border: 0, width: "100%", textAlign: "left", background: selected ? "var(--sel)" : "transparent", color: c }}>
+      <span style={{ display: "flex", color: danger ? c : agent ? "var(--agent)" : "var(--muted)" }}>{icon && <Icon name={icon} size={14} />}</span>
+      <span class="t" style={{ color: c }}>{children}{sub && <span class="muted" style={{ fontSize: 11.5, marginLeft: 6 }}>{sub}</span>}</span>
+      {shortcut && <Kbd>{shortcut}</Kbd>}
+    </button>
+  );
+}
+
+export const MenuSep = () => <div style={{ height: 1, background: "var(--hair)", margin: "4px 6px" }} />;
+
+export function Toast({ text, action, onAction, icon = "check" }: { text: ComponentChildren; action?: string; onAction?: () => void; icon?: IconName | string }) {
+  return (
+    <div role="status" style={{ height: 42, borderRadius: 12, background: "var(--ink)", color: "var(--ground)", display: "flex", alignItems: "center", gap: 10, padding: "0 14px", fontSize: 13, minWidth: 300, maxWidth: 480, animation: "mini-rise var(--t-move) var(--e-move)" }}>
+      <Icon name={icon} size={14} />
+      <span style={{ flex: 1 }}>{text}</span>
+      {action && <button type="button" onClick={onAction} style={{ border: 0, background: "transparent", color: "inherit", fontWeight: 600 }}>{action}</button>}
+    </div>
+  );
+}
+
+export function Locked({ text = "Managed by your organisation" }: { text?: string }) {
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: "var(--muted)" }}><Icon name="lock" size={12} />{text}</span>;
+}
+
+export function KV({ rows, keyWidth = 140 }: { rows: [ComponentChildren, ComponentChildren][]; keyWidth?: number }) {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: `${keyWidth}px 1fr`, rowGap: 9, columnGap: 12, fontSize: 12.5 }}>
+      {rows.map(([k, v]) => <><span class="muted">{k}</span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{v}</span></>)}
+    </div>
+  );
+}
+
+/** Relative time like "2 min ago", "Yesterday", "Mon". */
+export function ago(ms: number, now = Date.now()): string {
+  const s = Math.round((now - ms) / 1000);
+  if (s < 45) return "Just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  if (s < 172800) return "Yesterday";
+  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}

@@ -1,0 +1,127 @@
+// Typed client for the host API (docs/HOST_API.md). Shared by the shell frame and pages.
+// Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
+import type {
+  ActionInfo, ActivityEvent, ApprovalRequest, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
+  InvokeRequest, InvokeResponse, Layout, MiniError, Rule,
+} from "@mini/types";
+
+export class HostError extends Error {
+  code: string; status: number; detail?: unknown;
+  constructor(status: number, err: MiniError) {
+    super(err.message);
+    this.code = err.code; this.status = status; this.detail = err.detail;
+  }
+}
+
+let base = "";
+let token = "";
+
+/** Resolve host URL + shell token: desktop injects window.__MINI__; `mini serve --dev` exposes /api/v1/dev/shell-token. */
+export async function bootstrap(): Promise<{ hostUrl: string; token: string }> {
+  const injected = (window as any).__MINI__ as { token: string; hostUrl: string } | undefined;
+  if (injected?.token) {
+    base = injected.hostUrl ?? location.origin; token = injected.token;
+  } else {
+    base = location.origin;
+    const r = await fetch(`${base}/api/v1/dev/shell-token`);
+    if (!r.ok) throw new Error("No shell token. Start the host with `mini serve --dev` or open Mini from the desktop app.");
+    token = (await r.json()).token;
+  }
+  return { hostUrl: base, token };
+}
+
+export const hostUrl = () => base;
+export const shellToken = () => token;
+
+async function req<T>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T> {
+  const r = await fetch(`${base}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    ...init,
+  });
+  const text = await r.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!r.ok) throw new HostError(r.status, data?.error ?? { code: "internal", message: r.statusText });
+  return data as T;
+}
+
+const q = (o: Record<string, string | number | undefined>) => {
+  const s = Object.entries(o).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join("&");
+  return s ? `?${s}` : "";
+};
+
+export interface InstallReview { reviewId: string; app: { id: string; name: string; version: string; publisher: string; icon?: string }; capabilities: { id: string; reason?: string; constraints?: unknown; autoGranted: boolean }[]; scope: { kind: string; id?: string } }
+export interface VaultItemMeta { id: string; kind: "login" | "api_key" | "note" | "portal_token"; title: string; site?: string; username?: string; provider?: string; createdAt: number; updatedAt: number }
+export interface ExternalAgent { id: string; name: string; kind: string; status: string; createdAt: number; lastSeenAt?: number }
+export interface ModelProvider { id: string; kind: "anthropic" | "openai" | "ollama" | "openai_compatible"; baseUrl?: string; apiKeyItem?: string; models: string[]; default?: string }
+
+export const api = {
+  status: () => req<{ version: string; role: string; profile: string; uptimeMs: number; portals: { id: string; url: string; status: string }[] }>("GET", "/api/v1/status"),
+
+  // context
+  contexts: () => req<ContextsTree>("GET", "/api/v1/contexts"),
+  setActive: (c: Context) => req<Context>("PUT", "/api/v1/contexts/active", c),
+  createLocalWorkspace: (name: string, folder?: string) => req<{ id: string; name: string; folder?: string }>("POST", "/api/v1/local/workspaces", { name, folder }),
+  updateLocalWorkspace: (id: string, patch: { name?: string; folder?: string }) => req("PATCH", `/api/v1/local/workspaces/${encodeURIComponent(id)}`, patch),
+  deleteLocalWorkspace: (id: string) => req("DELETE", `/api/v1/local/workspaces/${encodeURIComponent(id)}`),
+
+  // accounts
+  accounts: () => req<any[]>("GET", "/api/v1/accounts"),
+  connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string }) => req<any>("POST", "/api/v1/accounts", b),
+  removeAccount: (id: string) => req("DELETE", `/api/v1/accounts/${id}`),
+  portal: <T = any>(account: string, method: string, path: string, body?: unknown) => req<T>(method, `/api/v1/portal/${account}/${path.replace(/^\//, "")}`, body),
+
+  // apps and catalog
+  apps: () => req<InstalledApp[]>("GET", "/api/v1/apps?context=current"),
+  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number }>("GET", `/api/v1/apps/${id}`),
+  catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),
+  install: (source: unknown, scope: { kind: string; id?: string }) => req<{ status: "installed"; app: InstalledApp } | { status: "review"; review: InstallReview }>("POST", "/api/v1/apps/install", { source, scope }),
+  confirmInstall: (reviewId: string, grants: string[]) => req<{ status: "installed"; app: InstalledApp }>("POST", "/api/v1/apps/install/confirm", { reviewId, grants }),
+  uninstall: (id: string, scope?: string, purge = false) => req("DELETE", `/api/v1/apps/${id}${q({ scope, purge: purge ? 1 : undefined })}`),
+  enable: (id: string, on: boolean) => req("POST", `/api/v1/apps/${id}/${on ? "enable" : "disable"}`),
+  settings: (id: string) => req<Record<string, unknown>>("GET", `/api/v1/apps/${id}/settings`),
+  saveSettings: (id: string, s: Record<string, unknown>) => req("PUT", `/api/v1/apps/${id}/settings`, s),
+  iconUrl: (id: string) => `${base}/api/v1/apps/${id}/icon`,
+  publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string } }) => req<any>("POST", "/api/v1/packages/publish", b),
+  devLink: (path: string) => req<any>("POST", "/api/v1/dev/link", { path }),
+
+  // layout and views
+  layout: (workspace: string) => req<Layout>("GET", `/api/v1/layout${q({ workspace })}`),
+  saveLayout: (workspace: string, l: Layout) => req("PUT", `/api/v1/layout${q({ workspace })}`, l),
+
+  // actions, grants, rules, requests, activity
+  actions: () => req<ActionInfo[]>("GET", "/api/v1/actions?context=current"),
+  invoke: (r: InvokeRequest) => req<InvokeResponse>("POST", "/api/v1/actions/invoke", r),
+  uiResult: (invocation: string, result: { output?: unknown; error?: MiniError }) => req("POST", "/api/v1/actions/ui-result", { invocation, ...result }),
+  grants: (app?: string) => req<Grant[]>("GET", `/api/v1/grants${q({ app })}`),
+  revokeGrant: (id: string) => req("DELETE", `/api/v1/grants/${id}`),
+  rules: () => req<Rule[]>("GET", "/api/v1/rules"),
+  createRule: (r: Omit<Rule, "id" | "createdAt" | "source">) => req<Rule>("POST", "/api/v1/rules", r),
+  updateRule: (id: string, p: Partial<Rule>) => req<Rule>("PATCH", `/api/v1/rules/${id}`, p),
+  deleteRule: (id: string) => req("DELETE", `/api/v1/rules/${id}`),
+  requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status })}`),
+  decide: (id: string, decision: Decision, limits?: unknown, note?: string) => req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note }),
+  activity: (f: { actor?: string; app?: string; q?: string; since?: number; limit?: number } = {}) => req<ActivityEvent[]>("GET", `/api/v1/activity${q(f as any)}`),
+  activityStats: (weeks = 20) => req<{ days: { date: string; count: number }[]; totals: Record<string, number> }>("GET", `/api/v1/activity/stats${q({ weeks })}`),
+
+  // settings, models, vault, agents
+  coreSettings: () => req<Record<string, unknown>>("GET", "/api/v1/settings"),
+  saveCoreSettings: (s: Record<string, unknown>) => req("PUT", "/api/v1/settings", s),
+  providers: () => req<ModelProvider[]>("GET", "/api/v1/models/providers"),
+  addProvider: (p: Omit<ModelProvider, "id" | "apiKeyItem"> & { apiKey?: string }) => req<ModelProvider>("POST", "/api/v1/models/providers", p),
+  deleteProvider: (id: string) => req("DELETE", `/api/v1/models/providers/${id}`),
+  routing: () => req<Record<string, string>>("GET", "/api/v1/models/routing"),
+  saveRouting: (r: Record<string, string>) => req("PUT", "/api/v1/models/routing", r),
+  vaultStatus: () => req<{ initialized: boolean; locked: boolean; itemCount: number }>("GET", "/api/v1/vault/status"),
+  vaultUnlock: (passphrase?: string) => req("POST", "/api/v1/vault/unlock", { passphrase }),
+  vaultItems: () => req<VaultItemMeta[]>("GET", "/api/v1/vault/items"),
+  vaultCreate: (item: Record<string, unknown>) => req<VaultItemMeta>("POST", "/api/v1/vault/items", item),
+  vaultUpdate: (id: string, patch: Record<string, unknown>) => req<VaultItemMeta>("PATCH", `/api/v1/vault/items/${id}`, patch),
+  vaultDelete: (id: string) => req("DELETE", `/api/v1/vault/items/${id}`),
+  vaultReveal: (id: string) => req<Record<string, unknown>>("GET", `/api/v1/vault/items/${id}?reveal=1`),
+  agents: () => req<ExternalAgent[]>("GET", "/api/v1/agents"),
+  revokeAgent: (id: string) => req("DELETE", `/api/v1/agents/${id}`),
+};
+
+export type Api = typeof api;

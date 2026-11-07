@@ -1,7 +1,7 @@
 {
   "name": "mini-platform",
   "private": true,
-  "packageManager": "pnpm@10",
+  "packageManager": "pnpm@10.28.0",
   "scripts": {
     "build": "pnpm -r --filter ./sdk/** --filter ./ui/** build && pnpm -r --filter ./apps/** build && node tools/pack-apps.mjs",
     "build:ui": "pnpm --filter @mini/shell build",
