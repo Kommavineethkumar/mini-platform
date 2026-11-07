@@ -1,0 +1,29 @@
+[package]
+name = "mini"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Mini: one binary for the desktop app, headless host, portal server, MCP bridge and developer CLI."
+
+[[bin]]
+name = "mini"
+path = "src/main.rs"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:mini-desktop"]
+
+[dependencies]
+mini-contract = { workspace = true }
+mini-host = { workspace = true }
+mini-portal = { workspace = true }
+mini-mcp = { workspace = true }
+mini-runtime = { workspace = true }
+mini-desktop = { workspace = true, optional = true }
+tokio = { workspace = true }
+serde_json = { workspace = true }
+lexopt = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+ureq = { workspace = true }

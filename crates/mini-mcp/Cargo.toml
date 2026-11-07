@@ -1,0 +1,16 @@
+[package]
+name = "mini-mcp"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Model Context Protocol server (stdio + streamable HTTP) exposing Mini actions to external agents."
+
+[dependencies]
+mini-contract = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+axum = { workspace = true }
+ureq = { workspace = true }
+futures-util = { workspace = true }
+tracing = { workspace = true }

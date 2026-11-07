@@ -1,0 +1,14 @@
+[package]
+name = "mini-runtime"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Headless JS worker runtime (QuickJS) for Mini app actions."
+
+[dependencies]
+mini-contract = { workspace = true }
+rquickjs = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }

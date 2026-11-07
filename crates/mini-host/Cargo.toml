@@ -1,0 +1,33 @@
+[package]
+name = "mini-host"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "The Mini host service: HTTP API, events, package manager, catalog, dispatch, grants, requests, activity."
+
+[dependencies]
+mini-contract = { workspace = true }
+mini-store = { workspace = true }
+mini-caps = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+tokio = { workspace = true }
+axum = { workspace = true }
+tower-http = { workspace = true }
+futures-util = { workspace = true }
+zip = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+base64 = { workspace = true }
+rand = { workspace = true }
+semver = { workspace = true }
+include_dir = { workspace = true }
+mime_guess = { workspace = true }
+ureq = { workspace = true }
+glob = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

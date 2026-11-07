@@ -1,0 +1,19 @@
+{
+  "name": "mini-platform",
+  "private": true,
+  "packageManager": "pnpm@10",
+  "scripts": {
+    "build": "pnpm -r --filter ./sdk/** --filter ./ui/** build && pnpm -r --filter ./apps/** build && node tools/pack-apps.mjs",
+    "build:ui": "pnpm --filter @mini/shell build",
+    "build:apps": "pnpm -r --filter ./apps/** build && node tools/pack-apps.mjs",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "7.3.7",
+    "@preact/preset-vite": "2.10.6",
+    "vitest": "3.2.7",
+    "playwright-core": "^1.55.0"
+  }
+}

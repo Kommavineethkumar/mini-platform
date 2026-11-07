@@ -1,0 +1,16 @@
+[package]
+name = "mini-desktop"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Mini desktop window (WRY/Tao) and native webviews for host.webview."
+
+[dependencies]
+mini-contract = { workspace = true }
+mini-host = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+wry = { workspace = true }
+tao = { workspace = true }

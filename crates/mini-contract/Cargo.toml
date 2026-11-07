@@ -1,0 +1,14 @@
+[package]
+name = "mini-contract"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Shared types and seams for Mini (manifest, actions, capabilities, scopes, actors, requests, events)."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+semver = { workspace = true }
+futures-core = "0.3"

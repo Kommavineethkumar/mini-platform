@@ -1,0 +1,774 @@
+//! Shared types and seams for the Mini platform. No I/O lives here.
+//!
+//! Source of truth for docs/CONTRACT.md. Owned by the integrator: change only through a reviewed
+//! contract change, then update `sdk/types` to match.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::future::Future;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::Arc;
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub type BoxStream<'a, T> = Pin<Box<dyn futures_core::Stream<Item = T> + Send + 'a>>;
+
+pub const MANIFEST_SCHEMA: &str = "mini.app/v1";
+pub const HOST_API_VERSION: &str = "v1";
+
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Prefixed random id, e.g. `new_id("req")` → `req_01J…` (uuid v7, time ordered).
+pub fn new_id(prefix: &str) -> String {
+    format!("{prefix}_{}", uuid::Uuid::now_v7().simple())
+}
+
+// ---------------------------------------------------------------- errors
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    Unauthenticated,
+    Forbidden,
+    NotFound,
+    InvalidInput,
+    CapabilityNotDeclared,
+    CapabilityNotGranted,
+    DeniedByRule,
+    RequestExpired,
+    RequestDenied,
+    Conflict,
+    UnsupportedRole,
+    WorkerError,
+    Timeout,
+    UpstreamError,
+    Internal,
+}
+
+impl ErrorCode {
+    pub fn http_status(self) -> u16 {
+        match self {
+            ErrorCode::Unauthenticated => 401,
+            ErrorCode::Forbidden
+            | ErrorCode::CapabilityNotDeclared
+            | ErrorCode::CapabilityNotGranted
+            | ErrorCode::DeniedByRule
+            | ErrorCode::RequestDenied => 403,
+            ErrorCode::NotFound => 404,
+            ErrorCode::InvalidInput => 400,
+            ErrorCode::Conflict => 409,
+            ErrorCode::RequestExpired | ErrorCode::Timeout => 408,
+            ErrorCode::UnsupportedRole => 422,
+            ErrorCode::UpstreamError => 502,
+            ErrorCode::WorkerError | ErrorCode::Internal => 500,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, thiserror::Error)]
+#[error("{code:?}: {message}")]
+pub struct MiniError {
+    pub code: ErrorCode,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<Value>,
+}
+
+impl MiniError {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self { code, message: message.into(), detail: None }
+    }
+    pub fn with_detail(mut self, detail: Value) -> Self {
+        self.detail = Some(detail);
+        self
+    }
+    pub fn invalid(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::InvalidInput, message)
+    }
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::NotFound, message)
+    }
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Forbidden, message)
+    }
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Internal, message)
+    }
+    /// JSON body: `{ "error": { code, message, detail } }`
+    pub fn to_body(&self) -> Value {
+        serde_json::json!({ "error": self })
+    }
+}
+
+pub type MiniResult<T> = Result<T, MiniError>;
+
+// ---------------------------------------------------------------- manifest
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Manifest {
+    pub schema: String,
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub publisher: Publisher,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default = "default_category")]
+    pub category: String,
+    #[serde(default)]
+    pub entry: Entry,
+    #[serde(default)]
+    pub views: Vec<ViewDef>,
+    #[serde(default)]
+    pub actions: Vec<ActionDef>,
+    #[serde(default)]
+    pub capabilities: Vec<CapabilityRequest>,
+    #[serde(default)]
+    pub settings: Vec<SettingDef>,
+    #[serde(default = "default_roles")]
+    pub roles: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_host: Option<String>,
+}
+
+fn default_category() -> String {
+    "other".into()
+}
+fn default_roles() -> Vec<String> {
+    vec!["desktop".into()]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Publisher {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker: Option<String>,
+}
+
+pub const SLOTS: &[&str] = &["full-page", "pane", "dock", "sidebar-panel", "topbar-island", "window"];
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewDef {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub slots: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum SideEffect {
+    None,
+    Local,
+    External,
+    Destructive,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Handler {
+    Worker,
+    Ui,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionDef {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default = "empty_object_schema")]
+    pub input: Value,
+    #[serde(default = "empty_object_schema")]
+    pub output: Value,
+    pub side_effect: SideEffect,
+    pub handler: Handler,
+    /// Per-call timeout for worker handlers (ms). Default 30 000, max 600 000.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+}
+
+fn empty_object_schema() -> Value {
+    serde_json::json!({ "type": "object" })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CapabilityRequest {
+    pub id: String,
+    #[serde(default)]
+    pub reason: String,
+    /// Capability-specific constraints, e.g. `{ "hosts": [...] }`, `{ "roots": [...], "mode": "rw" }`.
+    #[serde(flatten)]
+    pub constraints: serde_json::Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingDef {
+    pub key: String,
+    /// string | number | boolean | enum | secret
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<Value>,
+}
+
+/// Every capability id the host knows. Unknown ids in a manifest are an install error.
+pub const CAPABILITIES: &[&str] = &[
+    "storage.kv",
+    "host.fs",
+    "host.pty",
+    "host.process",
+    "net.fetch",
+    "host.webview",
+    "vault",
+    "model",
+    "actions.invoke",
+    "notify",
+    "portal.api",
+    "shell.views",
+    "activity.read",
+    "browser.data",
+];
+
+/// Capabilities granted without a review prompt.
+pub const AUTO_GRANTED: &[&str] = &["storage.kv", "notify", "shell.views"];
+
+impl Manifest {
+    /// Structural validation shared by host install and portal scan.
+    pub fn validate(&self) -> MiniResult<()> {
+        if self.schema != MANIFEST_SCHEMA {
+            return Err(MiniError::invalid(format!("schema must be {MANIFEST_SCHEMA}")));
+        }
+        let id_ok = self.id.len() >= 3
+            && self.id.len() <= 100
+            && self.id.contains('.')
+            && self.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-');
+        if !id_ok {
+            return Err(MiniError::invalid("id must be reverse-DNS: [a-z0-9.-], 3–100 chars"));
+        }
+        if self.name.trim().is_empty() {
+            return Err(MiniError::invalid("name is required"));
+        }
+        if semver::Version::parse(&self.version).is_err() {
+            return Err(MiniError::invalid("version must be semver"));
+        }
+        for v in &self.views {
+            for s in &v.slots {
+                if !SLOTS.contains(&s.as_str()) {
+                    return Err(MiniError::invalid(format!("unknown slot {s} in view {}", v.id)));
+                }
+            }
+        }
+        if !self.views.is_empty() && self.entry.ui.is_none() {
+            return Err(MiniError::invalid("views need entry.ui"));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for a in &self.actions {
+            if !seen.insert(a.id.clone()) {
+                return Err(MiniError::invalid(format!("duplicate action {}", a.id)));
+            }
+            let parts: Vec<&str> = a.id.split('.').collect();
+            if parts.len() < 3 || !parts.last().map(|p| p.starts_with('v')).unwrap_or(false) {
+                return Err(MiniError::invalid(format!("action id {} must look like name.verb.v1", a.id)));
+            }
+            if a.handler == Handler::Worker && self.entry.worker.is_none() {
+                return Err(MiniError::invalid(format!("action {} uses a worker but entry.worker is missing", a.id)));
+            }
+        }
+        for c in &self.capabilities {
+            if !CAPABILITIES.contains(&c.id.as_str()) {
+                return Err(MiniError::invalid(format!("unknown capability {}", c.id)));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn declares(&self, capability: &str) -> Option<&CapabilityRequest> {
+        self.capabilities.iter().find(|c| c.id == capability)
+    }
+
+    pub fn action(&self, id: &str) -> Option<&ActionDef> {
+        self.actions.iter().find(|a| a.id == id)
+    }
+}
+
+// ---------------------------------------------------------------- context and scopes
+
+/// Where something is installed or listed.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum ScopeKind {
+    User,
+    Project,
+    Workspace,
+    Org,
+    Public,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub struct Scope {
+    pub kind: ScopeKind,
+    /// `None` for `user` (the local person) and `public`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+/// The active place a person is working in (sidebar switcher).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Context {
+    /// Portal account id; `None` for local workspaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org: Option<String>,
+    /// `local:ws_…` or a portal workspace id.
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+impl Context {
+    pub fn is_local(&self) -> bool {
+        self.account.is_none()
+    }
+}
+
+// ---------------------------------------------------------------- actors
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum Actor {
+    /// The person using this Mac (shell or CLI).
+    User,
+    /// An app acting on its own behalf (UI or worker).
+    App { app_id: String },
+    /// The built-in agent running a task for the person.
+    Agent { run_id: String, app_id: String },
+    /// An external agent connected through MCP or the API.
+    External { agent_id: String, name: String },
+    System,
+}
+
+impl Actor {
+    pub fn kind_str(&self) -> &'static str {
+        match self {
+            Actor::User => "user",
+            Actor::App { .. } => "app",
+            Actor::Agent { .. } => "agent",
+            Actor::External { .. } => "external",
+            Actor::System => "system",
+        }
+    }
+    pub fn is_agentic(&self) -> bool {
+        matches!(self, Actor::Agent { .. } | Actor::External { .. })
+    }
+    pub fn label(&self) -> String {
+        match self {
+            Actor::User => "You".into(),
+            Actor::App { app_id } => app_id.clone(),
+            Actor::Agent { run_id, .. } => format!("Agent ({run_id})"),
+            Actor::External { name, .. } => name.clone(),
+            Actor::System => "Mini".into(),
+        }
+    }
+}
+
+// ---------------------------------------------------------------- installed apps
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledApp {
+    pub id: String,
+    pub version: String,
+    pub manifest: Manifest,
+    pub scope: Scope,
+    pub enabled: bool,
+    /// Installed because an org/workspace template requires it.
+    #[serde(default)]
+    pub required: bool,
+    /// `local` | `portal:<accountId>` | `file` | `dev`
+    pub source: String,
+    pub sha256: String,
+    pub installed_at: i64,
+    /// Absolute path of the unpacked package.
+    pub dir: PathBuf,
+}
+
+// ---------------------------------------------------------------- actions
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvokeRequest {
+    pub action: String,
+    #[serde(default)]
+    pub input: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<Context>,
+    /// Agent task/run id: lets `allow_task` decisions cover the whole run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// Wait for a pending request up to this long before returning `pending` (ms). 0 = return at once.
+    #[serde(default)]
+    pub wait_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum InvokeResponse {
+    Ok { output: Value, invocation: String },
+    Pending { request: String, expires_at: i64, invocation: String },
+    Denied { error: MiniError, invocation: String },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionInfo {
+    pub id: String,
+    pub app_id: String,
+    pub app_name: String,
+    #[serde(flatten)]
+    pub def: ActionDef,
+}
+
+// ---------------------------------------------------------------- grants, rules, requests
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleDecision {
+    Allow,
+    Ask,
+    Deny,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Grant {
+    pub id: String,
+    pub app_id: String,
+    pub capability: String,
+    #[serde(default)]
+    pub constraints: Value,
+    pub scope: Scope,
+    pub decision: RuleDecision,
+    pub granted_by: String,
+    pub created_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rule {
+    pub id: String,
+    /// user | agent | external | any
+    pub actor_kind: String,
+    /// glob on action id, e.g. `terminal.*`, or `cap:vault.fill`
+    pub action_pattern: String,
+    /// domain, path or `*`
+    #[serde(default = "star")]
+    pub r#where: String,
+    pub decision: RuleDecision,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<Scope>,
+    /// `local` or `org:<orgId>` (locked)
+    pub source: String,
+    pub created_at: i64,
+}
+
+fn star() -> String {
+    "*".into()
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RequestKind {
+    Action,
+    Capability,
+    Credential,
+    AgentConnect,
+    Install,
+    Update,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RequestStatus {
+    Pending,
+    Allowed,
+    Denied,
+    Expired,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    AllowOnce,
+    AllowTask,
+    AllowAlways,
+    Deny,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Risk {
+    Low,
+    Medium,
+    High,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalRequest {
+    pub id: String,
+    pub kind: RequestKind,
+    pub actor: Actor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capability: Option<String>,
+    pub summary: String,
+    #[serde(default)]
+    pub detail: Value,
+    pub risk: Risk,
+    pub status: RequestStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<Decision>,
+    #[serde(default)]
+    pub limits: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    pub created_at: i64,
+    pub expires_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_at: Option<i64>,
+    /// `user` or `org:<orgId>` when policy routes to admins.
+    pub routed_to: String,
+}
+
+// ---------------------------------------------------------------- activity
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityEvent {
+    pub id: String,
+    pub at: i64,
+    pub actor: Actor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
+    /// e.g. `action.invoke`, `capability.call`, `request.decided`, `app.installed`
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    pub summary: String,
+    /// ok | denied | pending | error
+    pub result: String,
+    #[serde(default)]
+    pub detail: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<Context>,
+}
+
+// ---------------------------------------------------------------- events
+
+/// Server → client message on `/api/v1/events`. Serialized as `{ "type": "...", "at": ms, ...payload }`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Event {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub at: i64,
+    /// When set, only this app's tokens (and the shell) receive it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
+    #[serde(flatten)]
+    pub payload: serde_json::Map<String, Value>,
+}
+
+impl Event {
+    pub fn new(kind: &str, payload: Value) -> Self {
+        let payload = match payload {
+            Value::Object(m) => m,
+            Value::Null => serde_json::Map::new(),
+            other => {
+                let mut m = serde_json::Map::new();
+                m.insert("value".into(), other);
+                m
+            }
+        };
+        Self { kind: kind.into(), at: now_ms(), app_id: None, payload }
+    }
+    pub fn for_app(mut self, app_id: &str) -> Self {
+        self.app_id = Some(app_id.into());
+        self
+    }
+}
+
+// ---------------------------------------------------------------- capability seam
+
+/// Output of a capability call: JSON, or a stream of JSON chunks (sent to clients as SSE).
+pub enum CapOutput {
+    Json(Value),
+    Stream(BoxStream<'static, Value>),
+}
+
+/// One capability call, already authorized by the host (declared + granted).
+#[derive(Clone)]
+pub struct CapCall {
+    pub actor: Actor,
+    pub app_id: Option<String>,
+    pub context: Context,
+    pub op: String,
+    pub args: Value,
+    /// Constraints from the grant (manifest constraints narrowed by the person or org).
+    pub constraints: Value,
+    pub env: Arc<dyn HostEnv>,
+}
+
+/// A host service an app can use. Implemented in `mini-caps` (and `mini-desktop` for `host.webview`).
+pub trait Capability: Send + Sync {
+    fn id(&self) -> &'static str;
+    fn ops(&self) -> &'static [&'static str];
+    /// Side-effect class of an op, used for agent rules (`cap:<id>.<op>`).
+    fn op_side_effect(&self, op: &str) -> SideEffect;
+    fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>>;
+}
+
+/// What the host lends to capability providers and the worker runtime.
+pub trait HostEnv: Send + Sync {
+    fn profile_dir(&self) -> PathBuf;
+    /// Folder bound to a workspace (local workspaces can have one), used for `${workspace}` roots.
+    fn workspace_folder(&self, context: &Context) -> Option<PathBuf>;
+    fn emit(&self, event: Event);
+    fn log_activity(&self, event: ActivityEvent);
+
+    /// Namespaced key-value storage: namespace is usually `app:<id>:<scope>`.
+    fn kv_get(&self, namespace: &str, key: &str) -> MiniResult<Option<Value>>;
+    fn kv_set(&self, namespace: &str, key: &str, value: &Value) -> MiniResult<()>;
+    fn kv_delete(&self, namespace: &str, key: &str) -> MiniResult<()>;
+    fn kv_list(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<String>>;
+
+    /// Read a secret field from the vault for host-side use only (model keys, fills). Never return it to apps.
+    fn vault_secret(&self, item_id: &str, field: &str) -> MiniResult<String>;
+
+    /// Invoke an action through the full dispatcher (grants, rules, requests).
+    fn invoke(&self, actor: Actor, request: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>>;
+
+    /// Call a capability through the checked path (used by workers: `ctx.cap`).
+    fn cap(&self, actor: Actor, app_id: String, context: Context, capability: String, op: String, args: Value)
+        -> BoxFuture<'static, MiniResult<CapOutput>>;
+
+    /// Ask the person (or org) and wait for the decision.
+    fn ask(&self, request: ApprovalRequest, wait_ms: u64) -> BoxFuture<'static, MiniResult<ApprovalRequest>>;
+}
+
+// ---------------------------------------------------------------- worker seam
+
+/// Runs `worker.js` actions headless. Implemented by `mini-runtime`.
+pub trait WorkerExecutor: Send + Sync {
+    fn run(&self, app: InstalledApp, action: String, input: Value, actor: Actor, context: Context, task: Option<String>, env: Arc<dyn HostEnv>)
+        -> BoxFuture<'static, MiniResult<Value>>;
+}
+
+// ---------------------------------------------------------------- gateway seam (MCP, CLI)
+
+/// The action surface external agents and the CLI use. Implemented by `mini-host` (in-process)
+/// and by an HTTP client (for `mini mcp` talking to a running host).
+pub trait ActionGateway: Send + Sync {
+    fn list_actions(&self, actor: Actor) -> BoxFuture<'static, MiniResult<Vec<ActionInfo>>>;
+    fn invoke(&self, actor: Actor, request: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>>;
+    fn list_apps(&self, actor: Actor) -> BoxFuture<'static, MiniResult<Value>>;
+    fn activity(&self, actor: Actor, limit: usize) -> BoxFuture<'static, MiniResult<Vec<ActivityEvent>>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> Manifest {
+        serde_json::from_value(serde_json::json!({
+            "schema": "mini.app/v1", "id": "dev.mini.notes", "name": "Notes", "version": "1.0.0",
+            "publisher": {"id": "mini", "name": "Mini"},
+            "entry": {"ui": "ui/index.html", "worker": "worker.js"},
+            "views": [{"id": "main", "title": "Notes", "slots": ["pane"]}],
+            "actions": [{"id": "notes.create.v1", "title": "Create", "sideEffect": "local", "handler": "worker"}],
+            "capabilities": [{"id": "storage.kv", "reason": "Keep notes"}, {"id": "net.fetch", "hosts": ["a.example.com"]}]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn manifest_round_trip_and_validate() {
+        let m = sample();
+        m.validate().unwrap();
+        assert_eq!(m.declares("net.fetch").unwrap().constraints["hosts"][0], "a.example.com");
+        let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+        assert_eq!(back, m);
+    }
+
+    #[test]
+    fn rejects_bad_action_id() {
+        let mut m = sample();
+        m.actions[0].id = "create".into();
+        assert!(m.validate().is_err());
+    }
+
+    #[test]
+    fn invoke_response_shape() {
+        let r = InvokeResponse::Pending { request: "req_1".into(), expires_at: 5, invocation: "inv_1".into() };
+        let v = serde_json::to_value(&r).unwrap();
+        assert_eq!(v["status"], "pending");
+        assert_eq!(v["expiresAt"], 5);
+    }
+
+    #[test]
+    fn event_flattens() {
+        let e = Event::new("island", serde_json::json!({"state": "working"}));
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(v["type"], "island");
+        assert_eq!(v["state"], "working");
+    }
+
+    #[test]
+    fn actor_tagging() {
+        let a = Actor::External { agent_id: "ag_1".into(), name: "Claude Code".into() };
+        let v = serde_json::to_value(&a).unwrap();
+        assert_eq!(v["kind"], "external");
+        assert_eq!(v["agentId"], "ag_1");
+    }
+}
