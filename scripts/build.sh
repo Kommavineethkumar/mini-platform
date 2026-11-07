@@ -34,6 +34,6 @@ pnpm build
 echo "==> mini binary"
 cargo build "${profile[@]}" -p mini "${features[@]}"
 
-out=target/$([ ${#profile[@]} -eq 0 ] && echo debug || echo release)/mini
+out=${CARGO_TARGET_DIR:-target}/$([ ${#profile[@]} -eq 0 ] && echo debug || echo release)/mini
 ls -lh "$out"
 echo "Done: $out"
