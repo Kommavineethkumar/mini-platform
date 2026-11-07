@@ -204,3 +204,67 @@ describe("host events", () => {
     expect(ws.readyState).toBe(3);
   });
 });
+
+describe("typed actions", () => {
+  it("mini.typed() forwards to invoke/call with the same wire format", async () => {
+    type Acts = { "notes.create.v1": { input: { text: string }; output: { id: string } } };
+    const { mini, calls } = await readyMini(() => ({ json: { status: "ok", output: { id: "n1" }, invocation: "i" } }));
+    const notes = mini.typed<Acts>();
+    expect(await notes.call("notes.create.v1", { text: "hi" })).toEqual({ id: "n1" });
+    expect((await notes.invoke("notes.create.v1", { text: "x" })).status).toBe("ok");
+    expect(calls[0]!.body).toEqual({ action: "notes.create.v1", input: { text: "hi" }, waitMs: 0 });
+  });
+});
+
+describe("webview", () => {
+  const fakeDoc = () => {
+    const kids: any[] = [];
+    const mk = () => { const el: any = { style: {}, attrs: {} as Record<string, string>, listeners: {} as Record<string, () => void>, setAttribute(k: string, v: string) { el.attrs[k] = v; }, addEventListener(k: string, f: () => void) { el.listeners[k] = f; }, remove() { kids.splice(kids.indexOf(el), 1); } }; return el; };
+    const container: any = { appendChild: (e: any) => kids.push(e), getBoundingClientRect: () => ({ left: 10, top: 20, width: 300, height: 200 }) };
+    return { container, kids, doc: { createElement: mk } as any };
+  };
+
+  it("uses the native webview when the host supports it, placing it in window coordinates", async () => {
+    const f = fakeDoc();
+    const { mini, calls, shell } = await readyMini((c) => c.url.endsWith("/host.webview/create") ? { json: { id: "wv_1" } } : { json: {} }, { document: undefined });
+    const p = mini.webview.create({ url: "https://example.com", container: f.container });
+    await tick();
+    const rq = shell.fromApp.find((m: any) => m.type === "requestRect");
+    shell.send({ type: "rect", x: 100, y: 50, w: 900, h: 600, re: rq.id });
+    const wv = await p;
+    expect(wv.native).toBe(true);
+    expect(calls[0]!.body).toEqual({ url: "https://example.com", bounds: { x: 110, y: 70, w: 300, h: 200 } });
+    await wv.navigate("https://example.org/");
+    await wv.setBounds({ x: 1, y: 2, w: 3, h: 4 });
+    await wv.close();
+    expect(calls.slice(1).map((c) => [c.url.split("/cap/")[1], c.body])).toEqual([
+      ["host.webview/navigate", { id: "wv_1", url: "https://example.org/" }],
+      ["host.webview/setBounds", { id: "wv_1", bounds: { x: 1, y: 2, w: 3, h: 4 } }],
+      ["host.webview/close", { id: "wv_1" }],
+    ]);
+  });
+
+  it("falls back to an <iframe> in the container on unsupported_role", async () => {
+    const f = fakeDoc();
+    const { mini } = await readyMini(() => ({ status: 400, json: { error: { code: "unsupported_role", message: "no desktop" } } }), { document: f.doc });
+    const p = mini.webview.create({ url: "https://example.com", bounds: { x: 0, y: 0, w: 1, h: 1 }, container: f.container });
+    const wv = await p;
+    expect(wv.native).toBe(false);
+    expect(f.kids).toHaveLength(1);
+    expect(f.kids[0].src).toBe("https://example.com");
+    expect(f.kids[0].attrs.sandbox).toContain("allow-scripts");
+    const events: string[] = [];
+    wv.on((e) => events.push(e.kind));
+    await wv.navigate("https://example.org/");
+    expect(f.kids[0].src).toBe("https://example.org/");
+    expect(events).toContain("navigated");
+    await expect(wv.back()).rejects.toMatchObject({ code: "unsupported_role" });
+    await wv.close();
+    expect(f.kids).toHaveLength(0);
+  });
+
+  it("rethrows unsupported_role when there is nowhere to put a fallback iframe", async () => {
+    const { mini } = await readyMini(() => ({ status: 400, json: { error: { code: "unsupported_role", message: "no desktop" } } }));
+    await expect(mini.webview.create({ url: "https://x", bounds: { x: 0, y: 0, w: 1, h: 1 } })).rejects.toMatchObject({ code: "unsupported_role" });
+  });
+});

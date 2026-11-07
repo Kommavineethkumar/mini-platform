@@ -28,8 +28,8 @@ export function makeUi(bridge: Bridge): MiniUi {
     openView: (o) => bridge.post("openView", { ...o }),
     focus: () => bridge.post("focus"),
     async contextMenu(items, at) {
-      const r = await bridge.request("contextMenu", { items, ...(at ? { at } : {}) }, 60_000);
-      const item = (r as any).item ?? (r as any).output?.item ?? (r as any).output?.id;
+      const r = await bridge.request("contextMenu", { items, ...(at ? { x: at.x, y: at.y, at } : {}) }, 60_000);
+      const item = (r as any).item ?? (r as any).output?.selected ?? (r as any).output?.item ?? (r as any).output?.id;
       return typeof item === "string" ? item : null;
     },
     async rect() {

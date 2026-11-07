@@ -15,7 +15,7 @@ export async function setup() {
   const errors = [];
   /** Open app view `app` in the fake shell. Returns { page, frame }. */
   async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main" } = {}) {
-    const page = await browser.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: 1.5 });
+    const page = await browser.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: Number(process.env.MINI_DSF ?? 1) });
     page.setDefaultTimeout(8000);
     page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(`[${app}] ${m.type()}: ${m.text()}`); });
     page.on("pageerror", (e) => errors.push(`[${app}] pageerror: ${e.message}`));
@@ -29,7 +29,8 @@ export async function setup() {
   return { host, browser, open, errors, close: async () => { await browser.close(); await host.close(); } };
 }
 
-export const snap = async (page, name) => { await page.screenshot({ path: join(shots, `${name}.png`) }); await page.bringToFront(); await page.waitForTimeout(250); };
+// Let overlay animations finish before shooting: a screenshot taken mid-animation of a backdrop-filter overlay makes headless Chrome drop later mouse input.
+export const snap = async (page, name) => { if (process.env.MINI_NOSNAP) return; await page.waitForTimeout(400); await page.screenshot({ path: join(shots, `${name}.png`) }); await page.waitForTimeout(100); };
 
 let failed = 0;
 export async function check(name, fn) {

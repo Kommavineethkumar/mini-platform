@@ -91,7 +91,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `activity.read` | — | list | install review |
 | `browser.data` | — | history.*, bookmarks.*, downloads.* | first-party Browser app |
 
-Grants: `{ id, app_id, capability, constraints, scope, decision: "allow"|"deny", granted_by, created_at, expires_at? }`.
+Grants (JSON is camelCase): `{ id, appId, capability, constraints, scope, decision: "allow"|"deny", grantedBy, createdAt, expiresAt? }`.
 
 ### 3.1 `host.webview` ops (desktop; implemented by `mini-desktop`)
 
@@ -130,9 +130,9 @@ An app that declares `{ "id": "actions.invoke", "as": "agent" }` (only allowed f
 
 Actor comes from the token: shell token → `user`; app token → `app:<id>`; agent run token (minted by the Agent app's worker per run) → `agent:<run>` acting for the user; external agent token → `external:<agentId>`; CLI token → `user` unless `--as-agent`.
 
-A **request** (A3) is `{ id, kind, actor, action?, capability?, summary, detail, risk: low|medium|high, status: pending|allowed|denied|expired, decision?, limits?, created_at, expires_at, decided_by, routed_to: "user"|"org:<id>" }`. Kinds: `action`, `capability`, `credential`, `agent.connect`, `install`, `update`. Decisions: `allow_once`, `allow_task` (until the task/run ends), `allow_always` (creates a rule), `deny`. Invocations waiting on a request resume when it is decided (long-poll `GET /api/v1/requests/{id}/wait`).
+A **request** (A3) is `{ id, kind, actor, appId?, action?, capability?, summary, detail, risk: low|medium|high, status: pending|allowed|denied|expired, decision?, limits, task?, createdAt, expiresAt, decidedBy?, decidedAt?, routedTo: "user"|"org:<id>" }`. Kinds: `action`, `capability`, `credential`, `agent_connect`, `install`, `update`. Decisions: `allow_once`, `allow_task` (until the task/run ends; without a task it acts as `allow_once`), `allow_always` (creates a rule, or a grant for an app's capability request), `deny`. `limits` `{expiresInMs?, where?: "site"|"any"}` narrows an `allow_always` result only (HOST_API `decide`). For `agent_connect` the shell's "Allow" is `allow_always`; `deny` marks the pending agent `denied`. Invocations waiting on a request resume when it is decided (long-poll `GET /api/v1/requests/{id}/wait`).
 
-**Rules** (A7): `{ id, actor_kind: user|agent|external|any, action_pattern ("terminal.*"), where (domain/path or "*"), decision: allow|ask|deny, scope, source: "local"|"org" }`. Org rules are locked in the UI.
+**Rules** (A7): `{ id, actorKind: user|agent|external|any, actionPattern ("terminal.*", or "cap:<capability>.<op>"), where (domain/path or "*"), decision: allow|ask|deny, scope?, source: "local"|"org:<id>", createdAt }`. Org rules are locked in the UI.
 
 ## 5. Bridge (app UI ⇄ shell ⇄ host)
 
@@ -141,7 +141,25 @@ A **request** (A3) is `{ id, kind, actor, action?, capability?, summary, detail,
 3. Shell answers `{ "mini": 1, "type": "init", "hostUrl", "token", "app": {id, version}, "view": {id, instance, slot}, "context": {...}, "theme": "light"|"dark", "settings": {...} }`.
 4. The app then calls the host directly over HTTP/WS with `Authorization: Bearer <token>` (CORS allows origin `null`).
 
-Shell-mediated messages (app → shell): `setTitle {title, subtitle}`, `island {state, text, progress?}`, `openView {app?, view, slot?, params?}`, `toast {text, action?}`, `focus`, `requestRect` (for webview placement), `contextMenu {items}`. Shell → app: `theme`, `context` (on switch), `visibility {visible}`, `rect {x,y,w,h}` (iframe rect in window coordinates), `settings`, `command {name, args}`.
+Shell-mediated messages (app → shell). The shell validates every message (source window, `"mini": 1`, field types and lengths: title 200, text 500, id 200, ≤ 30 menu items) and silently drops anything invalid.
+
+| message | fields | shell does |
+| --- | --- | --- |
+| `hello` | `id?` | answers `init` |
+| `setTitle` | `title`, `subtitle?` | pane title |
+| `island` | `state`, `text`, `progress?` | topbar island entry for the app (`rest` clears it) |
+| `openView` | `app?`, `view`, `slot?`, `params?` | opens a view; `app: "core"` opens a Mini page (`settings`, `library`, …) with no grant; another app goes through `POST /api/v1/views/open` with the app's token |
+| `toast` | `text`, `action?` | toast; `action` is the button label, and a click sends the app `command toast.action {action}` |
+| `focus` | | focuses the view |
+| `requestRect` | `id?` | sends `rect`, then keeps sending it on layout changes |
+| `contextMenu` | `id?`, `items:[{id?, label?, icon?, danger?, disabled?, separator?}]`, `x?`, `y?` | shows a menu at `x,y` (iframe coordinates, default 24,24). With an `id`, the shell answers `commandResult {re: <id>, output: {selected: <item id> \| null}}` (item id defaults to its index; `null` = dismissed) |
+| `commandResult` | `re`, `output?`, `error?{code, message}` | reply to a shell → app `command` |
+
+Shell → app: `init` (reply to `hello`), `theme`, `context` (on switch), `visibility {visible}`, `rect {x,y,w,h}` (iframe rect in window coordinates), `settings`, `slot {slot}`, `token {token}`, `command {name, args, task?}`. `command` is used for: UI-handled actions (`name` = the action id, `args` = input; the app replies `commandResult {re, output | error}`, see `POST /api/v1/actions/ui-result` for the host side); `toast.action {action}`; and the palette hand-off to the agent app (`name: "palette.ask"`, `args: {text}`, sent only when the agent view is already running; a newly opened agent view instead gets `init.view.params = {prompt, source: "palette"}`). A `slot` message for slot changes is not implemented (the iframe keeps its first `init.view.slot`).
+
+`slot {slot}` and `token {token}` keep an iframe that is not reloaded up to date. When a person drags a view to another slot the iframe keeps running (its pane id is stable), so the shell sends `slot` with the new slot (`pane`, `dock`, `sidebar-panel`, `full-page`, `window`) after every move; `init.view.slot` is only the slot at start. App tokens last 24 h: the shell mints a new one about an hour before the old one expires and pushes it as `token`; the app should use it for later calls and reconnects. Both messages are additive: an app that ignores them keeps working until its token expires.
+
+`command` for a UI-handled action also carries `task` (the agent run id, when the caller is an agent run) beside `args`, so the app can tie the action to a run. A manifest may name the view that answers a UI action with `ActionDef.view` (a view id, only for `handler: "ui"`). The shell asks open frames of the app best-first (that view, then the main view `views[0]`, and sidebar-panel frames last); a frame without a handler answers `commandResult` with `error.code = "not_found"` and the shell asks the next one. Only when none handled it does the shell mount the handler view hidden.
 
 Every message carries `"mini": 1` and an optional `"id"`; replies carry `"re": id`.
 
@@ -151,7 +169,7 @@ Every message carries `"mini": 1` and an optional `"id"`; replies carry `"re": i
 // worker.js — runs in the host's QuickJS runtime
 export default {
   async "notes.create.v1"(input, ctx) {
-    const list = (await ctx.cap("storage.kv", "get", { key: "notes" })) ?? [];
+    const list = (await ctx.cap("storage.kv", "get", { key: "notes" })).value ?? [];
     const id = "n_" + Date.now();
     list.push({ id, text: input.text, at: Date.now() });
     await ctx.cap("storage.kv", "set", { key: "notes", value: list });
@@ -161,11 +179,43 @@ export default {
 };
 ```
 
-`ctx`: `{ actor, context, task, cap(capability, op, args) → Promise, invoke(action, input) → Promise, log(...), settings }`. Limits: 30 s per call (configurable per action up to 10 min), 64 MB heap, no direct network or filesystem — only through `ctx.cap`. Long-running work (agent runs) uses `ctx.cap("notify", …)` for progress and stores state in `storage.kv`.
+`ctx`: `{ actor, context, task, cap(capability, op, args) → Promise, invoke(action, input) → Promise, log(...), settings }`. `ctx.settings` is the person's saved app settings merged over the manifest defaults (`secret` settings included; see `HostEnv::app_settings`), read when the call starts. Limits: 30 s per call (configurable per action up to 10 min), 64 MB heap, no direct network or filesystem — only through `ctx.cap`. Long-running work (agent runs) uses `ctx.cap("notify", …)` for progress and stores state in `storage.kv`.
+
+`ctx.cap` passes capability results through unchanged (`storage.kv/get` → `{value}`, not the bare value). A streaming op (e.g. `model/complete`) resolves to an **array of chunks**. Host errors reject with an `Error` carrying `code` (a § 8 code) and `detail`. `ctx.invoke` resolves to the action's output; a denial rejects with the error `code`; if the person has not decided within the call's remaining time (waits at most 120 s) it rejects with `code: "timeout"` and `detail.request` (the request id, for `actions.invoke/wait`).
 
 ## 7. Events (WebSocket `GET /api/v1/events`)
 
-Server → client JSON: `{ "type": "...", "at": ms, ...payload }`. Types: `context.changed`, `apps.changed`, `request.created`, `request.decided`, `activity.appended`, `island` `{appId, state, text, progress}`, `toast`, `badge` `{appId, count}` (also persisted in kv `core:badges`/`<appId>`), `run.updated`, `pty.exit`, `webview.event`, `catalog.changed`, `portal.status`. Clients receive events for their actor's visibility (apps only get their own island/toast echoes and `context.changed`).
+Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
+
+| type | payload | notes |
+| --- | --- | --- |
+| `hello` | `{actor}` | first frame, every client |
+| `events.lagged` | `{missed}` | the client fell behind; refetch state |
+| `context.changed` | `{context}` | active context switched or its workspace was deleted |
+| `contexts.changed` | `{workspace, deleted?}` | local workspaces changed |
+| `apps.changed` | `{appId, change: installed\|uninstalled\|enabled\|disabled\|stopped}` | `stopped` after `POST /api/v1/apps/{id}/stop` |
+| `install.review` | `{review}` | an install needs review (also when started from the CLI) |
+| `app.settings` | `{appId, settings}` | app-scoped |
+| `settings.changed` | `{keys}` | core settings |
+| `models.changed` | `{provider, deleted?}` | |
+| `rules.changed` | `{rule}` | |
+| `vault.status` | `{locked}` | |
+| `catalog.changed` | `{workspace, installed, suggested}` | |
+| `portal.status` | `{account, portalUrl?, status: online\|offline\|signed_out\|removed}` | |
+| `request.created` · `request.decided` | `{request}` | |
+| `activity.appended` | `{activity}` | |
+| `view.open` | `{appId, version, viewId, slot, params, by}`; for `appId: "core"`: `{appId, viewId, params, by}` | `slot: "window"` makes the shell open a pop-out window `/?pop=<appId>/<viewId>&params=<json>`: works in `mini serve` (any browser); the desktop shell's `window.open` is not handled yet (needs code in `mini-desktop`) |
+| `action.ui_invoke` | `{invocation, appId, action, input, actor, context, task?, view?}` | app-scoped; answer with `POST /api/v1/actions/ui-result` |
+| `island` | `{appId, state, text, progress}` | from `notify/island`. The host takes any `state` of 1–32 chars and `progress` as a fraction 0..1 (or null). The shell understands `needs`, `listening`, `working`, `done`, `admin`, `rest` (clears the app's entry) plus a few aliases (`running`, `complete`, `idle` …); anything else shows as `working`. The shell also accepts `progress` as a percent (> 1) or `{done, total}` |
+| `toast` | `{appId, text, action}` | from `notify/toast`; `action` is the button label or null. The shell also understands `undo: {action, input?}` (a click invokes that action) and `view: {appId, viewId?, slot?, params?}` (a click opens it), but no host path sets them today |
+| `badge` | `{appId, count}` | also persisted in kv `core:badges`/`<appId>` |
+| `pty.exit` | `{id, exitCode}` | |
+| `sessions.changed` | `{appId?}` | a terminal started or ended: refetch `GET /api/v1/sessions` |
+| `webview.event` | § 3.1 | desktop only, app-scoped |
+
+Not emitted by the host today: `view.move`, `view.close`, `run.updated`.
+
+Visibility: the shell and CLI tokens get every event; an app token (or agent run) gets events tagged with its own `appId` (`island`, `toast`, `badge`, `app.settings`, `action.ui_invoke`, `webview.event`), `context.changed`, and request events whose actor is that app or its runs; an external agent gets `context.changed`, `apps.changed` and its own request events.
 
 ## 8. Errors
 

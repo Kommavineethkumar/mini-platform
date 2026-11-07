@@ -1,0 +1,30 @@
+{
+  "schema": "mini.app/v1",
+  "id": "__ID__",
+  "name": "__TITLE__",
+  "version": "0.1.0",
+  "publisher": { "id": "__PUBLISHER_ID__", "name": "__PUBLISHER_NAME__" },
+  "description": "__TITLE__: a Mini app.",
+  "icon": "icon.svg",
+  "category": "other",
+  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+  "views": [
+    { "id": "main", "title": "__TITLE__", "slots": ["pane", "full-page", "sidebar-panel"], "default": "pane" }
+  ],
+  "actions": [
+    {
+      "id": "__NS__.greet.v1",
+      "title": "Greet someone",
+      "description": "Returns a greeting and counts how many greetings this app has given.",
+      "input": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] },
+      "output": { "type": "object", "properties": { "message": { "type": "string" }, "count": { "type": "integer" } }, "required": ["message", "count"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    }
+  ],
+  "capabilities": [
+    { "id": "storage.kv", "reason": "Remember how many greetings were given" }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}

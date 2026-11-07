@@ -35,7 +35,10 @@ export async function indexFiles(limit = 8000, maxDepth = 10): Promise<{ files: 
 /** The host says there is no workspace folder, as plainly as it can. */
 export function isNoWorkspace(e: unknown): boolean {
   const x = e as { code?: string; message?: string; detail?: { reason?: string } };
-  return x?.detail?.reason === "no_workspace_folder" || ((x?.code === "not_found" || x?.code === "invalid_input") && /workspace/i.test(x?.message ?? ""));
+  if (x?.detail?.reason === "no_workspace_folder") return true;
+  // What the real host says today (mini-caps roots.rs): forbidden, "no folder is available for this app (the workspace has no folder, ...)".
+  if (x?.code === "forbidden") return /no folder is available/i.test(x?.message ?? "");
+  return (x?.code === "not_found" || x?.code === "invalid_input") && /workspace/i.test(x?.message ?? "");
 }
 
 export function explain(e: unknown): string {

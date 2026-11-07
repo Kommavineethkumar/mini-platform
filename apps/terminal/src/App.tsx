@@ -212,7 +212,7 @@ export function App() {
       )}
 
       {menu && (
-        <Popover x={Math.min(menu.x, window.innerWidth - 250)} y={Math.min(menu.y, window.innerHeight - 140)} width={236} onClose={() => setMenu(null)} label="Terminal menu">
+        <Popover x={Math.min(menu.x, window.innerWidth - 250)} y={Math.min(menu.y, window.innerHeight - 140)} width={284} onClose={() => setMenu(null)} label="Terminal menu">
           <MenuItem icon="copy" onClick={doCopy} shortcut="⌘C">{selection ? "Copy" : "Copy (nothing selected)"}</MenuItem>
           <MenuItem icon="doc" onClick={doPaste} shortcut="⌘V">Paste</MenuItem>
           <MenuItem icon="agent" agent onClick={() => { setMenu(null); askAgent(); }} shortcut="⌘⇧A" sub={agent === false ? "not installed" : undefined}>Ask the agent about this…</MenuItem>

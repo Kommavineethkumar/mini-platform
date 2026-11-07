@@ -17,7 +17,7 @@ Mini must be running (the desktop app or `mini serve`). `mini mcp` finds it thro
 claude mcp add mini -- mini mcp --name "Claude Code"
 ```
 
-The first time Claude Code starts the server, Mini shows the request **“Claude Code wants to connect to Mini”** and the terminal prints `Approve “Claude Code” in Mini (Requests)`. Until you approve it, the server answers with only the core tools. After you approve, it tells Claude Code that the tool list changed, and the app actions appear. You do not need to restart anything.
+The first time Claude Code starts the server, Mini shows the request (kind `agent_connect`) **“Claude Code wants to connect to Mini”** and the terminal prints `Approve “Claude Code” in Mini (Requests)`. Until you approve it, the server answers with only the core tools. After you approve, it tells Claude Code that the tool list changed, and the app actions appear. You do not need to restart anything.
 
 To use HTTP instead, pass the agent token in a header:
 

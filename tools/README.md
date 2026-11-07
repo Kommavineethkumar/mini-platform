@@ -1,0 +1,84 @@
+# tools
+
+Build, pack and test helpers for Mini apps. Everything here is plain Node (ESM, no build step).
+
+| Path | What it does |
+| --- | --- |
+| `pack-apps.mjs` | Zips built apps into `packages/<appId>.minipkg` and writes `packages/catalog.json` |
+| `create-app.mjs` | Scaffolds a new app from `templates/app` |
+| `dev-host/` | A stand-in host plus a fake shell page, for developing and testing apps without the Rust host |
+| `e2e/` | Headless-Chrome checks of Notes, Terminal and Editor against the dev host (also take screenshots) |
+
+`fflate` (the zip library) is a devDependency of `@mini/sdk` and is resolved from there, so no root dependency is needed. The same goes for `ws` (dev host). `playwright-core` (root) drives Chrome for `e2e/`.
+
+## Build and pack
+
+```sh
+pnpm --filter "./apps/**" build        # every app: dist/manifest.json, dist/icon.svg, dist/ui/, dist/worker.js
+node tools/pack-apps.mjs               # -> packages/*.minipkg + packages/catalog.json
+```
+
+The root `pnpm build` runs the same two steps (plus the shell).
+
+`pack-apps.mjs` options:
+
+* `--apps notes,terminal` pack only these (folder names under `apps/`). Default: every app that has a `dist/`.
+* `--out <dir>` output folder (default `packages`).
+* `--quiet` print nothing but errors.
+
+Behaviour worth knowing:
+
+* **Deterministic.** Entries are sorted, timestamps and attributes are fixed, deflate level is 9. The same `dist/` always produces the same bytes and sha256, on any machine and in any time zone.
+* **Validated.** It refuses a `dist/` without `manifest.json`, with a manifest whose `entry` or `icon` files are missing, with symlinks, or bigger than 50 MB. The error names the app and the file.
+* **The catalog is rebuilt from the `.minipkg` files in the output folder**, not from the apps packed in this run. Packing one app never drops the others, and other agents' packages are kept.
+
+## Create an app
+
+```sh
+node tools/create-app.mjs my-app --id dev.acme.my-app --title "My App" --publisher acme:Acme
+pnpm install
+pnpm --filter @mini-app/my-app build
+node tools/pack-apps.mjs --apps my-app
+```
+
+Options: `--id` (default `dev.local.<name>`), `--title`, `--publisher id:Name`, `--dir` (default `apps`). It refuses to overwrite an existing folder. The result is a working Preact view, one worker action `<name>.greet.v1`, and a vitest test. See `sdk/js/README.md` for what to do next.
+
+## Dev host
+
+```sh
+node tools/dev-host/server.mjs [--port 7411] [--packages packages] [--workspace /tmp/mini-ws]
+```
+
+Then open `http://127.0.0.1:7411/shell?app=dev.mini.notes&theme=dark&slot=pane` (query: `app`, `view`, `slot`, `theme`, `w`, `h`, `params` as JSON).
+
+What it mocks, from `docs/HOST_API.md`:
+
+* Unzips `packages/*.minipkg` and serves `/apps/{id}/{version}/...` with the real CSP (`default-src 'self' 'unsafe-inline' data: blob:`) and CORS `*`, so apps run in the same sandboxed iframe (opaque origin) they get in the product.
+* App tokens, `Authorization: Bearer` checks, and capability checks against the manifest (`capability_not_declared`).
+* `storage.kv` (in memory), `host.fs` (real files, confined to the workspace folder; the `${workspace}` placeholder is expanded), `host.pty` (real shells through `python3` and `pty-helper.py`, with the PTY WebSocket, resize and scrollback replay), `actions/invoke` (worker actions run `worker.js` in Node with a `ctx`; UI actions are sent to the open view through the fake shell), the events WebSocket.
+* The fake shell page does the bridge handshake (`hello` / `init`) and records what the app sends in `window.__shell` (`messages`, `toasts`, `opened`, `send`, `setTheme`).
+
+What it does not do: approvals (everything declared is granted), vault, model, net.fetch, webview, accounts, the portal, or any persistence. It is for developing and testing; the product is the Rust host.
+
+## End-to-end checks
+
+```sh
+node tools/e2e/notes.e2e.mjs
+node tools/e2e/terminal.e2e.mjs
+node tools/e2e/editor.e2e.mjs
+```
+
+Each starts a dev host on a free port, opens the app in headless Chrome inside the fake shell, drives it like a person would, asserts on what happens, and fails the process if the browser logged an error. Screenshots (light and dark) land in `/tmp/mini-sdk-shots`.
+
+Environment variables:
+
+* `CHROME` path to Chrome/Chromium (default `/usr/bin/google-chrome`).
+* `MINI_SHOTS` screenshot folder (default `/tmp/mini-sdk-shots`).
+* `MINI_DSF` device scale factor (default `1`; higher values made headless Chrome drop input in our runs).
+* `MINI_NOSNAP=1` skip screenshots.
+
+Build and pack first: the dev host serves `packages/`.
+
+## Tests
+
+`pnpm --filter @mini/sdk test` includes the tooling tests (`sdk/js/test/tools.test.ts`): deterministic packing (also across time zones), catalog rebuild, validation errors, and the scaffold.

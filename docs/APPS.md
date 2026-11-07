@@ -14,7 +14,7 @@ apps/<name>/
 dist/                 build output = package root: manifest.json, icon.svg, worker.js?, ui/**
 ```
 
-`node tools/pack-apps.mjs` zips every `apps/*/dist` into `packages/<appId>.minipkg` and writes `packages/catalog.json` (`[{packageId, version, sha256, size, manifest}]`). The host embeds `packages/` as the **local catalog**; `mini portal --seed-demo` publishes the same files to a portal.
+`node tools/pack-apps.mjs` zips every `apps/*/dist` into `packages/<appId>.minipkg` and writes `packages/catalog.json` (`[{packageId, version, sha256, size, manifest}]`). The host embeds `packages/` as the **local catalog**; `mini portal --seed-demo` publishes the same files to a portal. Catalog entries carry `publisher` as a display-name string (the manifest keeps `{id, name}`).
 
 ## SDK (`@mini/sdk`) at a glance
 
@@ -43,4 +43,6 @@ export default {
 
 ## Publishing
 
-`mini app pack apps/notes` → `notes.minipkg`; `mini app publish notes.minipkg --scope project:<id>` (or from Library › Publish in the shell). User scope is private to you; project, workspace and org scopes wait for an approver (PORTAL_API.md § Roles).
+Pack with `node tools/pack-apps.mjs --apps notes` (→ `packages/<appId>.minipkg`); scaffold a new app with `node tools/create-app.mjs <name>`. Install locally with `mini app install <file.minipkg> [--scope user|workspace|project] [--yes]`. Publish from Library › Publish in the shell, or `POST /api/v1/packages/publish` with `scope: {kind, id}` (kind `personal`/`user`, `project`, `workspace`, `org`, `public`; `id` as shown in the contexts tree; HOST_API § Apps). `mini app new|dev|pack|publish` are not implemented yet. User scope is private to you; project, workspace and org scopes wait for an approver (PORTAL_API.md § Roles). For hot reload, start `mini serve --dev` and `POST /api/v1/dev/link {path}`.
+
+Regression: `python3 tools/e2e-demo.py` (end-to-end through the real binary) and `node tools/shell-shots.mjs` (shell screenshots); per-app browser tests live in `tools/e2e/`.

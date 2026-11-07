@@ -623,8 +623,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "b28246a9312c78108b4f52a52fbfe8317203bdc19473874e08640fde37da1c4a",
-    "size": 281690,
+    "sha256": "1c828996db0cda1316d1a72dc82dbec1141f377f4507a0929fa4c19195c23d25",
+    "size": 281751,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -799,8 +799,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.0.0",
-    "sha256": "9bd4ccd657b45afdb1be1dc3b40409f6541d71b0328d438fd42abd0d127c1037",
-    "size": 30618,
+    "sha256": "f32c98834b47a12f2a593d8c686df0790ae3b7739d7e1375fef519c2a2bb071a",
+    "size": 30658,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -1112,8 +1112,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.0.0",
-    "sha256": "e868c096008d51602e91784c704c3d3680d56569c47412dee87e6249b66bd16d",
-    "size": 116898,
+    "sha256": "acecd6351b5fe9fb21273319a770f9d8aad1278249a6fb87d270a9d2d52123dd",
+    "size": 116938,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",

@@ -101,6 +101,7 @@ try {
     await frame.locator('[role="dialog"] button.danger').dispatchEvent("click");
     await frame.waitForFunction(() => !document.querySelector('button[aria-label="Close manifest.rs"]'));
     assert.equal(readFileSync(join(ws, "crates/mini-host/manifest.rs"), "utf8"), "// manifest\npub struct Manifest;\n");
+    await page.waitForTimeout(300); // let Chrome settle hit-testing after the backdrop-filter scrim goes away
   });
 
   await check("files changed outside the editor are picked up (clean tab reloads)", async () => {
@@ -145,7 +146,7 @@ try {
     await frame.fill('[role="dialog"] input', "fresh.md");
     await frame.click('[role="dialog"] button:has-text("Create")');
     await frame.waitForSelector('.tab:has-text("fresh.md")');
-    assert.equal(readFileSync(join(ws, "fresh.md"), "utf8"), "");
+    assert.equal(readFileSync(join(ws, "src/fresh.md"), "utf8"), "");
   });
 
   await check("dark theme", async () => {

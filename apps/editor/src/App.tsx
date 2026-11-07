@@ -236,6 +236,7 @@ export function App() {
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
     if (rootRef.current) ro.observe(rootRef.current);
     const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return; // the editor's own keymap already handled it (avoids a double save)
       const mod = e.metaKey || e.ctrlKey;
       if (mod && !e.shiftKey && e.key.toLowerCase() === "p") { e.preventDefault(); void openQuick(); }
       else if (mod && !e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); }

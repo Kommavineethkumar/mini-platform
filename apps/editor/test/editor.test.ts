@@ -65,6 +65,7 @@ describe("no-workspace detection", () => {
     expect(isNoWorkspace({ code: "not_found", message: "The workspace has no folder" })).toBe(true);
     expect(isNoWorkspace({ code: "internal", message: "x", detail: { reason: "no_workspace_folder" } })).toBe(true);
     expect(isNoWorkspace({ code: "forbidden", message: "nope" })).toBe(false);
+    expect(isNoWorkspace({ code: "forbidden", message: "no folder is available for this app (the workspace has no folder, or the granted folders do not exist)" })).toBe(true);
   });
 });
 

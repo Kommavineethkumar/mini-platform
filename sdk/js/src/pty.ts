@@ -3,7 +3,7 @@ import type { CapCaller } from "./caps";
 export interface PtySpawnOptions { cwd?: string; shell?: string; cols?: number; rows?: number; env?: Record<string, string> }
 export interface PtySession {
   id: string; pid?: number; cwd?: string; shell?: string; title?: string; cols?: number; rows?: number;
-  status?: "running" | "exited" | string; exitCode?: number | null; createdAt?: number; [k: string]: unknown;
+  status?: "running" | "exited" | string; exitCode?: number | null; createdAt?: number; startedAt?: number; [k: string]: unknown;
 }
 
 export interface PtyConnection {

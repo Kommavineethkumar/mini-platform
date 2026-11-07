@@ -1,0 +1,145 @@
+# @mini/sdk
+
+The app SDK for Mini. It has no runtime dependencies. Your app's page runs in a sandboxed iframe inside the Mini shell; the SDK does the handshake with the shell, then calls the host's API with the app token the shell hands over.
+
+Exports:
+
+| Import | What it is |
+| --- | --- |
+| `@mini/sdk` | `mini` (the singleton), `createMini`, error helpers, the SSE parser, the shared types from `@mini/types` |
+| `@mini/sdk/worker` | Types and `defineWorker` for `src/worker.ts` (headless actions) |
+| `@mini/sdk/vite` | `defineMiniApp`, the Vite preset that builds a whole app |
+
+## Build your own app in 5 minutes
+
+```sh
+node tools/create-app.mjs my-app --id dev.acme.my-app --title "My App" --publisher acme:Acme
+pnpm install
+pnpm --filter @mini-app/my-app build
+node tools/pack-apps.mjs --apps my-app        # -> packages/dev.acme.my-app.minipkg
+```
+
+That gives you `apps/my-app/` with a manifest, a Preact view, one worker action (`myapp.greet.v1`), and a test. The rest of this page explains each piece.
+
+### 1. The manifest (`manifest.json`)
+
+```json
+{
+  "schema": "mini.app/v1",
+  "id": "dev.acme.my-app",
+  "name": "My App",
+  "version": "0.1.0",
+  "publisher": { "id": "acme", "name": "Acme" },
+  "icon": "icon.svg",
+  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+  "views": [{ "id": "main", "title": "My App", "slots": ["pane", "full-page"], "default": "pane" }],
+  "actions": [{ "id": "myapp.greet.v1", "title": "Greet", "sideEffect": "local", "handler": "worker",
+                "input": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] } }],
+  "capabilities": [{ "id": "storage.kv", "reason": "Remember things" }]
+}
+```
+
+Every capability you use must be declared here with a plain-words `reason`; the person sees it when installing. An action is either `handler: "worker"` (runs headless in the host's QuickJS runtime, so agents and the CLI can call it with your app closed) or `handler: "ui"` (answered by your open view through `mini.handle`).
+
+### 2. The view (`src/main.tsx`)
+
+```tsx
+import { render } from "preact";
+import { mini } from "@mini/sdk";
+
+await mini.ready();                  // handshake with the shell; also applies the theme (adds/removes `dark` on <html>)
+const count = (await mini.kv.get<number>("count")) ?? 0;
+await mini.kv.set("count", count + 1);
+render(<p>Opened {count + 1} times</p>, document.getElementById("app")!);
+```
+
+`mini.ready()` rejects with `not_in_mini` when the page is not inside the shell. For development without the shell, pass `{ standalone: { hostUrl, token } }`, or use the dev host (below).
+
+What you get after `ready()`:
+
+* `mini.context`, `mini.app`, `mini.view` (`{id, slot, params}`), `mini.theme` (`"light" | "dark"`), `mini.settings`, `mini.hostUrl`.
+* `mini.on("theme" | "context" | "visibility" | "rect" | "settings" | "command", fn)`. Also host events (for example `"apps.changed"`); the first one you subscribe to opens the events WebSocket lazily. Returns an unsubscribe function.
+* `mini.kv.get/set/delete/list`.
+* `mini.fs.list/read/write/stat/mkdir/remove` for `host.fs`.
+* `mini.pty.spawn/list/write/resize/kill` and `mini.pty.connect(id)` for `host.pty`.
+* `mini.net.fetch(url, init)` for `net.fetch` (returns `{status, headers, body, url}`).
+* `mini.model.complete(req)` (async iterator of chunks) and `mini.model.models()`.
+* `mini.webview` for `host.webview` (falls back to an `<iframe>` when the host is not a desktop).
+* `mini.vault`, `mini.portal.request(...)`, `mini.activity.list(...)`.
+* `mini.ui.setTitle`, `island`, `toast`, `openView`, `focus`, `contextMenu` and `rect()`: requests to the shell.
+* `mini.cap(capability, op, args)` and `mini.capStream(...)` (Server-Sent Events as an async iterator): the generic form of everything above.
+* `mini.invoke(action, input)` returns the dispatcher's `InvokeResponse` (`ok`, `pending`, or `denied`). `mini.invokeOrWait(action, input)` waits for the person to decide on a pending request, then runs it. `mini.call(action, input)` returns just the output and throws on anything else.
+* `mini.handle(actionId, fn)` answers a `handler: "ui"` action.
+
+### 3. Typed actions
+
+Declare the input and output shape once, share it between worker and view:
+
+```ts
+// core.ts
+export type MyActions = {
+  "myapp.greet.v1": { input: { name: string }; output: { message: string; count: number } };
+};
+// UI
+const api = mini.typed<MyActions>();
+const { message } = await api.call("myapp.greet.v1", { name: "Ada" });
+```
+
+### 4. The worker (`src/worker.ts`)
+
+One dependency-free ES module whose default export is the action table. It must export every action declared with `handler: "worker"`; the build checks this.
+
+```ts
+import { defineWorker } from "@mini/sdk/worker";
+import type { MyActions } from "./core";
+
+export default defineWorker<MyActions>({
+  async "myapp.greet.v1"({ name }, ctx) {
+    const n = ((await ctx.cap("storage.kv", "get", { key: "n" })).value ?? 0) + 1;
+    await ctx.cap("storage.kv", "set", { key: "n", value: n });
+    return { message: `Hello, ${name}`, count: n };
+  },
+});
+```
+
+Workers have no DOM, no `fetch`, no Node. They reach the world only through `ctx.cap(capability, op, args)` and `ctx.invoke(action, input)`. `ctx.actor`, `ctx.context`, `ctx.task`, `ctx.settings` and `ctx.log` are also available. Throw an `Error` with a message that makes sense to a person: it is shown as-is.
+
+### 5. The Vite preset (`vite.config.ts`)
+
+```ts
+import { defineMiniApp } from "@mini/sdk/vite";
+export default defineMiniApp({ root: import.meta.dirname });
+```
+
+`vite build` then produces exactly what a `.minipkg` contains:
+
+```
+dist/manifest.json   dist/icon.svg   dist/ui/index.html (+ assets, relative base)   dist/worker.js
+```
+
+The preset validates the manifest (ids, slots, handlers, capabilities) and fails the build when a worker action is declared but not exported by `worker.js`. `vite` (dev server) works too; open it through the dev host so the bridge has something to talk to.
+
+### 6. Pack, run, test
+
+* `node tools/pack-apps.mjs` zips every `apps/*/dist` into `packages/<appId>.minipkg` and writes `packages/catalog.json`. The output is deterministic (same bytes every time).
+* The real host installs the package: `mini app install packages/dev.acme.my-app.minipkg`.
+* Without the host: `tools/dev-host` is a small stand-in (storage, `host.fs`, `host.pty`, action invoke, events, a fake shell). `tools/README.md` has the details. Your own app tests are plain vitest; the template shows how to test the worker with a fake `ctx`.
+
+## Errors
+
+Everything that fails throws a `MiniApiError` (`code`, `message`, `detail`) with a code from the contract:
+
+`unauthenticated`, `forbidden`, `not_found`, `invalid_input`, `capability_not_declared`, `capability_not_granted`, `denied_by_rule`, `request_expired`, `request_denied`, `conflict`, `unsupported_role`, `worker_error`, `timeout`, `upstream_error`, `internal`
+
+plus three client-side codes: `not_in_mini` (no shell around the page, or it never answered the handshake), `not_ready` (you used `mini` before `await mini.ready()`) and `network_error` (the host is unreachable). `timeout` is also raised client-side when a bridge request or an approval wait runs out. Show `error.message` to people; branch on `error.code`. Use `isMiniError(e)` to narrow.
+
+## Theming
+
+The SDK sets the `dark` class on `<html>` before your first paint after `ready()` and follows later changes. Use the kit's CSS variables (`ui/kit/src/tokens.css`) and your app gets light and dark for free.
+
+## Tests
+
+```sh
+pnpm --filter @mini/sdk test        # SSE parser, bridge handshake (MessageChannel), message validation, kv request shapes, ...
+pnpm --filter @mini/sdk typecheck
+```

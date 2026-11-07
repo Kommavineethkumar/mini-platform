@@ -218,7 +218,7 @@ export function App() {
       {showEditor && (
         <section class="editor" aria-label="Note editor">
           {!editing ? (
-            <div class="center"><Empty icon="note" title={notes?.length ? "Select a note" : "Write something"} sub="Pick a note on the left, or start a new one." action={<Button icon="plus" onClick={startNew}>New note <Kbd>⌘N</Kbd></Button>} /></div>
+            <div class="center">{notes && notes.length > 0 ? <Empty icon="note" title="Select a note" sub="Pick a note on the left, or start a new one." action={<Button icon="plus" onClick={startNew}>New note <Kbd>⌘N</Kbd></Button>} /> : <span class="muted">Press <Kbd>⌘N</Kbd> to start a note</span>}</div>
           ) : (
             <>
               <div class="bar">
@@ -233,7 +233,7 @@ export function App() {
                 {save === "saving" && <><Spinner /> Saving…</>}
                 {save === "saved" && <><Icon name="check" size={11} /> Saved</>}
                 {save === "error" && <span class="err">Not saved: {saveErr} <button type="button" class="btn sm" onClick={() => void flush()}>Retry</button></span>}
-                {save === "idle" && current && <>Edited {ago(current.updatedAt)}</>}
+                {save === "idle" && current && <>Last edited · {ago(current.updatedAt)}</>}
                 <span style={{ flex: 1 }} />
                 <span class="num">{wordCount(draft)} words</span>
               </div>

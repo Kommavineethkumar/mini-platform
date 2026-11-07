@@ -2,7 +2,7 @@
 
 Base: `http://127.0.0.1:{port}`. JSON in/out. Auth: `Authorization: Bearer <token>` (shell, app, agent-run, external-agent or CLI token). Errors as in CONTRACT.md § 8. Times are unix milliseconds. Ids are prefixed strings (`ws_`, `app_`, `req_` …).
 
-Who may call: **S** shell token, **A** app token (own app only), **X** external agent token, **C** CLI token. Most management endpoints are S/C only.
+Who may call: **S** shell token, **A** app token (own app only), **X** external agent token, **C** CLI token. Most management endpoints are S/C only. The CLI token with header `x-mini-as-agent: <name>` acts as `Actor::External {agentId: "cli", name}` (`mini call --as-agent`).
 
 ## Status and context
 
@@ -21,7 +21,8 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 | Method | Path | Who | Purpose |
 | --- | --- | --- | --- |
 | GET | `/api/v1/accounts` | S | Connected portals |
-| POST | `/api/v1/accounts` | S | `{portalUrl, email, password}` or `{portalUrl, inviteToken, email, name, password}` → signs in or accepts invite + registers; stores portal token in vault |
+| POST | `/api/v1/accounts` | S | Returns the account `{id, portalUrl, user, status, createdAt, updatedAt}`; stores the portal token in the vault. Body: `{portalUrl, email, password}` signs in; `{…, inviteToken, name}` registers (or, if the email exists, signs in) and accepts the invite; `{…, register: true, name?}` first-time sign-up with no invite (works only on a self-serve portal, or for the first operator of a new one; a closed portal refuses). The shell client does not send `register` yet |
+| POST | `/api/v1/accounts/{id}/refresh` | S | Re-fetch the portal `/me`; returns the account's tree entry (as in `/contexts`) |
 | DELETE | `/api/v1/accounts/{id}` | S | Sign out / leave this Mac (removes cached org data and org-scoped installs) |
 | ANY | `/api/v1/portal/{accountId}/{*path}` | S, A with `portal.api` | Proxy to `{portalUrl}/portal/v1/{path}` with the account's portal token |
 
@@ -31,16 +32,17 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 | --- | --- | --- | --- |
 | GET | `/api/v1/apps?context=current` | S C X | Installed apps visible in a context: `[{id, version, name, icon, manifest, scope, enabled, required, source}]` |
 | GET | `/api/v1/apps/{id}` | S C | One app + grants + settings + storage usage |
-| GET | `/api/v1/catalog?context=current&q=` | S | Listings visible in the context (local bundled catalog + each portal): `[{packageId, version, name, publisher, description, icon, category, scopeKind, scopeId, availability: available|required, installed, updateAvailable, source: "local"|"portal:<acct>"}]` |
-| POST | `/api/v1/apps/install` | S C | `{source: {kind:"catalog", from:"local"|"<acct>", packageId, version?} | {kind:"file", path}, scope: {kind:"user"|"workspace"|"project", id?}}` → `{status:"installed", app}` or `{status:"review", review}` when permissions need confirmation |
-| POST | `/api/v1/apps/install/confirm` | S | `{reviewId, grants:[capabilityIds accepted]}` |
-| DELETE | `/api/v1/apps/{id}?scope=` | S C | Uninstall (keeps data for 30 days unless `purge=1`) |
+| GET | `/api/v1/catalog?context=current&q=` | S | Listings visible in the context (local bundled catalog + each portal): `[{packageId, version, name, publisher, description, icon, category, scopeKind, scopeId, availability: available|required, sha256, manifest, installed, installedVersion, updateAvailable, suggested, source: "local"|"portal:<acct>"}]`. `publisher` is the display-name **string** (portal entries are flattened from `{id, name}`). Local entries are `scopeKind: "public"`, `availability: "available"`. `suggested` is true for packages in the workspace's template suggestions |
+| POST | `/api/v1/apps/install` | S C | `{source: {kind:"catalog", from:"local"|"<acct>", packageId, version?} | {kind:"file", path}, scope: {kind:"user"|"workspace"|"project", id?}}` → `{status:"installed", app}` or `{status:"review", review}` when permissions need confirmation (also emits `install.review {review}`). `source` may also be `{kind:"bytes", base64}`; `scope.kind` is `user`, `workspace`, `project` or `org` (`public` is refused; ids default to the active context). `review`: `{id, appId, name, version, publisher (display-name string), description, category, sha256, scope, source, capabilities:[{id, reason, constraints, label, autoGranted}], expiresAt}` (valid 1 h) |
+| POST | `/api/v1/apps/install/confirm` | S C | `{reviewId, grants:[capabilityIds accepted]}` → `{status:"installed", app}`. C is the person at the terminal (`mini app install` asks y/N, or `--yes`) |
+| DELETE | `/api/v1/apps/{id}?scope=&purge=` | S C | Uninstall → `{removed, scope, purged}`. `scope` is `kind` or `kind:id` (`user`, `workspace:local:ws_1`, `project:p_12`, `org:acme`), the same form `mini app publish --scope` is meant to take (that CLI command is not implemented yet); default: the app's existing install. `purge=1` (or `keepData=0`/`false`) also deletes the app's stored data and settings; otherwise data is kept until the app is installed again or purged (there is no 30-day expiry). The shell client sends `purge=1` to delete data |
 | POST | `/api/v1/apps/{id}/enable` · `/disable` | S | Toggle |
-| GET/PUT | `/api/v1/apps/{id}/settings` | S, A (own) | Settings object validated against manifest settings |
+| GET/PUT | `/api/v1/apps/{id}/settings` | S, A (own) | Settings object validated against manifest settings. `secret` settings read back as `{set: bool}`. Workers read the saved values (secrets unmasked) as `ctx.settings`: stored values merged over manifest defaults (`HostEnv::app_settings`) |
+| POST | `/api/v1/apps/{id}/stop` | S | End what the app is doing without turning it off: cancels its running worker calls, hangs up the terminals it owns, fails UI-handled invocations waiting on its views (`conflict`), revokes its app and agent-run tokens (open views fetch new ones when they reload) and clears its island. Emits `island` (`rest`) and `apps.changed` (`change: "stopped"`), logs `app.stopped`. → `{id, stopped:{workerCalls, terminals, uiInvocations, tokens}}` (F5) |
 | POST | `/api/v1/apps/{id}/token` | S | Mint an app token for an iframe instance: body `{instance?}` → `{token, expiresAt}` (valid while the shell runs; revoked on uninstall/disable) |
 | GET | `/api/v1/apps/{id}/icon` | any | SVG |
-| GET | `/apps/{id}/{version}/{*path}` | any | Serves unpacked package files (ui/…), CSP: `default-src 'self' 'unsafe-inline' data: blob:; connect-src http://127.0.0.1:{port} ws://127.0.0.1:{port}` + manifest `net.fetch` hosts |
-| POST | `/api/v1/packages/publish` | S C | `{path or base64 pkg, account, scope:{kind, id}}` → forwards to portal publish (L4, UF8) |
+| GET | `/apps/{id}/{version}/{*path}` | any | Serves unpacked package files (ui/…), CSP: `default-src 'self' 'unsafe-inline' data: blob:; connect-src http://127.0.0.1:{port} ws://127.0.0.1:{port}` + manifest `net.fetch` hosts; apps that declare `host.webview` also get `frame-src http: https:` (the Browser's iframe fallback frames arbitrary sites) |
+| POST | `/api/v1/packages/publish` | S C, A with `portal.api` | `{path or pkg (base64), account?, scope:{kind, id?}, availability?}` → forwards to portal publish (L4, UF8). `scope.kind` is `personal` (alias of `user`), `user`, `project`, `workspace`, `org` or `public`; `scope.id` is the id shown in the contexts tree (`org.id`, `workspace.id`, `project.id`; an `acct_…/` prefix is stripped) and is required for project/workspace/org. `account` defaults to the active context's account |. An app token needs the `portal.api` grant, and its `path` must name a `.minipkg` file (the host reads it from disk)
 | POST | `/api/v1/dev/link` | S C | Dev mode: link an app folder for hot reload (`mini app dev`) |
 
 ## Views and layout
@@ -49,14 +51,15 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 | --- | --- | --- | --- |
 | GET | `/api/v1/layout?workspace=` | S | `{panes:[{id, appId, viewId, slot, size}], dock?, sidebarPanel?, mode:"1"|"2"|"3"}` |
 | PUT | `/api/v1/layout?workspace=` | S | Save layout |
-| POST | `/api/v1/views/open` | S A X C | `{appId, viewId, slot?, params?}` → emits `view.open` to the shell |
+| POST | `/api/v1/views/open` | S A X C | `{appId, viewId, slot?, params?}` → emits `view.open` to the shell and returns its payload. `appId: "core"` opens one of Mini's own pages: `viewId` is `settings`, `library`, `requests`, `activity`, `onboarding`, `map` or `vault` (optionally with a sub-route, `settings/models`); no slot or grant. Any other app must be installed and enabled in the context; `slot: "window"` (pop-out) is always allowed. An app token opening another app's view needs `shell.views` |
+| GET | `/api/v1/sessions?context=current` | S C | Running sessions of the enabled apps visible in the context, oldest first: `[{appId, id, title, status:"running", startedAt, kind:"terminal", cwd}]`. Today these are the PTYs spawned through `host.pty` (`title` is `shell · folder`); the shell lists them under Sessions in the sidebar and refreshes on `sessions.changed` (F4) |
 
 ## Actions, grants, rules, requests, activity
 
 | Method | Path | Who | Purpose |
 | --- | --- | --- | --- |
 | GET | `/api/v1/actions?context=current` | S C X A | Invocable actions: `[{id, appId, title, description, input, output, sideEffect, handler}]` |
-| POST | `/api/v1/actions/invoke` | S C X A | See CONTRACT.md § 4 |
+| POST | `/api/v1/actions/invoke` | S C X A | See CONTRACT.md § 4. Optional `mode: "read"\|"ask"\|"full"` for agent and external actors is a downgrade only: the stricter of `mode` and the core `agent.mode` applies (read < ask < full); rules still win. `actions.invoke/invoke` takes the same field |
 | POST | `/api/v1/actions/ui-result` | S, A (own) | `{invocation, output? , error?}` completes a `handler: "ui"` invocation |
 | GET | `/api/v1/grants?app=` | S | Grants |
 | DELETE | `/api/v1/grants/{id}` | S | Revoke |
@@ -65,9 +68,9 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 | GET | `/api/v1/requests?status=pending` | S | Inbox (A3) |
 | GET | `/api/v1/requests/{id}` | S, requester | One request |
 | GET | `/api/v1/requests/{id}/wait?timeoutMs=` | requester | Long-poll until decided/expired |
-| POST | `/api/v1/requests/{id}/decide` | S | `{decision:"allow_once"|"allow_task"|"allow_always"|"deny", limits?, note?}` |
-| GET | `/api/v1/activity?actor=&app=&q=&since=&limit=` | S, A with `activity.read` | Activity log (A5) |
-| GET | `/api/v1/activity/stats?weeks=20` | S | Heat-grid counts per day + totals |
+| POST | `/api/v1/requests/{id}/decide` | S | `{decision:"allow_once"|"allow_task"|"allow_always"|"deny", limits?, note?}`. `limits` is `{expiresInMs?: number, where?: "site"|"any"}`: it is stored on the request, but only narrows the result of `allow_always` (the new rule or grant expires after `expiresInMs`; `where: "site"` limits a rule to the request's site) and is ignored for `deny`. `allow_task` without a task behaves as `allow_once`. `allow_always` creates a rule for agentic actors and a grant for an app's own capability request. For an `agent_connect` request, `allow_always` is what Settings › Connected agents and the Requests page use for "Allow" (any allow activates the agent); `deny` sets the agent to `denied`, and its connect poll then fails with `request_denied` |
+| GET | `/api/v1/activity?actor=&app=&q=&since=&before=&limit=` | S, A with `activity.read`, X (own rows) | Activity log (A5). An external-agent token (X) gets only the rows written by that agent: the actor filter is forced; `app`, `q`, `since`, `before`, `limit` still apply |
+| GET | `/api/v1/activity/stats?weeks=20` | S | `{weeks, days:[{day, date, count, byActor}], totals:{actions, allowed, denied, runs, all}, byActor}`; `weeks` is 1–104; `totals` counts the same window as `days` (`all` = events in the window) |
 
 ## Capabilities (called by apps through the SDK)
 
@@ -84,7 +87,7 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 * `model/complete {provider?, model?, system?, messages, tools?, maxTokens?, stream:true}` → SSE stream of `{type:"text"|"tool_use"|"done"|"error", ...}` (keys injected by host)
 * `model/models` → configured models
 * `vault/list {site?}` → metadata only; `vault/fill {webviewId, itemId}`
-* `actions.invoke/list` → invocable actions; `actions.invoke/endTask {task}` ends `allow_task` grants for a run; `actions.invoke/wait {request, timeoutMs}` → same as `GET /api/v1/requests/{id}/wait` (for workers)
+* `actions.invoke/list` → invocable actions; `actions.invoke/endTask {task}` ends `allow_task` grants for a run; `actions.invoke/wait {request, timeoutMs}` → same as `GET /api/v1/requests/{id}/wait` (for workers, which have no HTTP). Only requests raised by the calling app or its agent runs are visible (`not_found` otherwise); `timeoutMs` defaults to 30 000 and is capped at 120 000
 
 ### `model/complete` wire format
 Request `{provider?, model?, system?, messages, tools?, maxTokens?, temperature?, stream?: true}`. Messages `{role: "user"|"assistant", content: string | Block[]}` with blocks `{type:"text", text}`, `{type:"tool_use", id, name, input}`, `{type:"tool_result", toolUseId, content, isError?}`. Tools `{name, description, inputSchema}`. Stream chunks: `{type:"text", text}`, `{type:"tool_use", id, name, input}`, `{type:"done", stopReason, usage:{inputTokens, outputTokens}}`, `{type:"error", message}`. With `stream:false` the result is `{text, toolUses, stopReason, usage}`.
@@ -95,15 +98,21 @@ Request `{provider?, model?, system?, messages, tools?, maxTokens?, temperature?
 
 ## Settings, models, vault, agents
 
+Core keys in use: `agent.mode`; `general.startPage` (shell: `restore` keeps the saved layout, `library`, or `app:<appId>`; anything else, including the host default `home`, opens nothing extra); `onboarding` (`{done, …}`); `appearance` (the shell writes the person's theme here as a string `light`\|`dark`\|`system`; an object with `theme` is also read, and kept on write; the shell falls back to `theme` when `appearance` is absent, and caches the choice in `localStorage` to avoid a flash before the first request). The host does not validate `appearance`.
+
 | Method | Path | Who | Purpose |
 | --- | --- | --- | --- |
-| GET/PUT | `/api/v1/settings` | S | Core settings (appearance, agent mode, privacy) |
+| GET | `/api/v1/settings` · `/api/v1/settings/core` | S C | Flat object of core settings, with defaults filled in: `agent.mode` `"ask"`, `theme` `"system"`, `general.startPage` `"home"`, `onboarding` `{done:false}` |
+| PUT | `/api/v1/settings` · `/api/v1/settings/core` | S | Body: object of key → value (`null` deletes the key). Keys: ≤ 100 chars of `A-Za-z0-9._-`. Validated: `agent.mode` is `ask`\|`full`\|`read`; `theme` is `light`\|`dark`\|`system`. Other keys are stored as given. Returns the full settings and emits `settings.changed {keys}` |
 | GET/POST/DELETE | `/api/v1/models/providers[/{id}]` | S | `{kind: anthropic|openai|ollama|openai_compatible, baseUrl?, apiKey? (stored in vault), models:[…], default}` |
-| GET/PUT | `/api/v1/models/routing` | S | Task-type → model (V2) |
+| GET/PUT | `/api/v1/models/routing` | S | Object stored as given (V2): task type (or `default`) → model. A value is a plain model name (`"claude-sonnet-4"`, the form Settings › Models writes: the provider that lists the model, else the default provider), a `"provider/model"` string, or `{provider, model}`. `model/complete` with a `task` looks the task up, then `default` |
 | GET | `/api/v1/vault/status` · POST `/unlock` `/lock` | S | Vault state |
-| GET/POST/PATCH/DELETE | `/api/v1/vault/items[/{id}]` | S | Logins, notes, API keys (secrets returned only on explicit `reveal=1` from S) |
-| GET/POST/DELETE | `/api/v1/agents[/{id}]` | S | External agents: list, pre-authorize, revoke; `POST /api/v1/agents/connect {name, kind}` from an external client creates a pending `agent.connect` request and returns `{requestId}`; `GET /api/v1/agents/connect/{requestId}` returns the token once allowed |
-| POST | `/mcp` | X | MCP streamable HTTP endpoint |
+| GET/POST/PATCH/DELETE | `/api/v1/vault/items[/{id}]` | S | Logins, notes, API keys. Create/update body `{kind: "login"\|"api_key"\|"note", title, site?, username?, provider?, secret}` (`site` is required for a login; `secret` for any create). Responses are metadata with `title` (= `name`) and **never** the secret |
+| POST | `/api/v1/vault/items/{id}/reveal` | S | Same as `GET …/items/{id}?reveal=1`; writes a `vault.revealed` activity row. Returns the item with its secret: `secret` (alias) plus the kind's own field: `password` (login), `key` (api_key), `text` (note), `token` (portal token) |
+| GET/POST/DELETE | `/api/v1/agents[/{id}]` | S | External agents: list, pre-authorize (`POST {name, kind?}` → `{agent, token}`), revoke |
+| POST | `/api/v1/agents/connect` | loopback | `{name, kind?}` from an external client creates a pending `agent_connect` request → 202 `{requestId, agentId, expiresAt}` (max 20 pending) |
+| GET | `/api/v1/agents/connect/{requestId}?waitMs=` | loopback | Long-poll (≤ 60 s). 202 `{status:"pending"}`; once allowed, 200 `{status:"allowed", token, agentId, name}` **once** (a second call is `conflict`); denied → `request_denied`; unanswered → `request_expired` |
+| POST · DELETE | `/mcp` | X | MCP streamable HTTP endpoint (see EXTERNAL_AGENTS.md), mounted by the `mini` binary at the host root; `GET` returns 405. A host built without it answers `unsupported_role` |
 
 ## WebSockets
 

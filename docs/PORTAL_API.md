@@ -1,6 +1,6 @@
 # Portal server (v1)
 
-`mini portal --data <dir> --listen 127.0.0.1:7420 [--public-url https://…] [--seed-demo]`. SQLite (`portal.db`, WAL) + `blobs/` for packages. All SQL stays portable to Postgres: no SQLite-only types, `TEXT` ids, `INTEGER` unix-ms timestamps, `TEXT` JSON columns, explicit indexes, repository layer behind a trait so a Postgres implementation can be added.
+`mini portal [--data <dir>] [--listen 127.0.0.1:7420] [--public-url https://…] [--seed-demo]` (`--data` defaults to `<profile>/portal`). SQLite (`portal.db`, WAL) + `blobs/` for packages. All SQL stays portable to Postgres: no SQLite-only types, `TEXT` ids, `INTEGER` unix-ms timestamps, `TEXT` JSON columns, explicit indexes, repository layer behind a trait so a Postgres implementation can be added.
 
 Base path `/portal/v1`. Auth: `Authorization: Bearer <portal token>` (from login). Errors as CONTRACT.md § 8. Every mutating call writes an audit row.
 
@@ -24,6 +24,42 @@ Effective permissions (subset enforced in v1):
 | publish (submit) | any member except guest (org policy can restrict to developer+) |
 | edit templates, policies | org owner/admin |
 | read audit | org owner/admin/approver |
+
+## Response envelopes
+
+Single objects are wrapped under their name and lists under the plural name; there is no bare array. Mutations return the changed object in the same wrapper. Errors are CONTRACT § 8.
+
+| Endpoint | Response |
+| --- | --- |
+| `POST /auth/register` | `{token, user, invite}` (`invite` = the accepted invite result, or null) |
+| `POST /auth/login` | `{token, user, device}` |
+| `POST /auth/logout`, `DELETE` on workspaces/projects/templates | `{ok: true}` |
+| `GET /me` | `{user, orgs:[…]}` (tree as in HOST_API contexts); `GET /me/devices` → `{devices}` |
+| `GET /orgs` · `GET/POST/PATCH /orgs/{o}` | `{orgs}` · `{org}` (`{id, slug, name, logoSvg, color, createdAt, createdBy, role}`) |
+| `GET /orgs/{o}/members` · `PATCH/DELETE …/members/{u}` · `POST …/offboard` | `{members}` · `{member}` |
+| `GET /orgs/{o}/invites` · `POST` · `DELETE …/{id}` | `{invites}` · `{invite, token, url}` · `{invite}` |
+| `GET /invites/{token}/preview` (no auth) | `{org, inviter, email, role, message, workspaces, expiresAt, status}` |
+| `POST /invites/accept` | `{org, membership, workspaces, installs}` (`installs` = the effective template items) |
+| `GET/POST /orgs/{o}/workspaces` · `GET/PATCH /workspaces/{ws}` | `{workspaces}` · `{workspace}` |
+| `GET/PUT /workspaces/{ws}/members`, `/projects/{p}/members` | `{members}` |
+| `GET/POST /workspaces/{ws}/projects` · `GET/PATCH /projects/{p}` | `{projects}` · `{project}` |
+| `POST /packages` | `{package, version, listing}` |
+| `GET /packages/{id}` · `…/versions` | `{package, publisher, latestVersion, isPublisher}` · `{versions}` |
+| `POST /packages/{id}/versions/{v}/listings`, `…/listings/{id}/decide`, `…/withdraw` | `{listing}` |
+| `GET /catalog` | `{context:{org, workspace, project}, items}` |
+| `GET /listings/pending`, `GET /orgs/{o}/listings` | `{listings}` |
+| `GET/POST /orgs/{o}/templates` · `PUT /templates/{id}` | `{templates}` · `{template}` |
+| `GET /orgs/{o}/templates/effective` | `{orgId, workspaceId, items}` |
+| `GET /orgs/{o}/policies` · `PUT …/{area}` · `POST …/{area}/publish` | `{policies:[{area, published, draft}]}` · `{policy}` |
+| `GET /orgs/{o}/audit` | `{audit}` |
+| `GET /orgs/{o}/devices` · `POST …/approve` · `…/revoke` | `{devices}` · `{device}` |
+| `GET/POST /orgs/{o}/agent-requests` · `GET /agent-requests/{id}` · `POST …/decide` | `{requests}` · `{request}` |
+| `GET /orgs/{o}/overview` | `{orgId, members:{total, active, offboarding, byRole}, invited, devices:{total, byStatus}, pendingApprovals:{listings, agentRequests, total}, listings, activity:[{day, count}]}` |
+| `GET /admin/orgs` · `GET /admin/stats` | `{orgs}` · counts object |
+
+The invite `token` and `url` are returned **once**, by `POST /orgs/{o}/invites`; later reads (`GET …/invites`) never include them.
+
+Not implemented (so clients must not offer them): any endpoint for **org join settings** (open join, domain allow-list, default role) and for **single sign-on** (SAML/OIDC). The Portal app shows join-by-invitation and "Single sign-on: Not configured" as read-only text. First-time sign-up without an invite is `POST /auth/register` without `inviteToken` (open on a self-serve portal, refused when `MINI_PORTAL_CLOSED=1`; the first user becomes the operator).
 
 ## Data model
 
@@ -99,4 +135,4 @@ Operator
 
 ## Seeding (`--seed-demo`)
 
-Creates operator `admin@acme.test` (password printed once), org **Acme** with workspaces *Engineering* (projects *Mini 1.4*, *Parity*) and *Support*, members with each role, an org template (Team board required, others suggested), and publishes every first-party package from the embedded `packages/` set to the public catalog, all through the same code paths as the API (no fixtures written straight into tables).
+Creates operator `admin@acme.test` (password printed once), org **Acme** with workspaces *Engineering* (projects *Mini 1.4*, *Parity*) and *Support*, members with each role, an org template (Team board and Agent required; Notes, Terminal, Editor and Browser suggested), and publishes every first-party package from the embedded `packages/` set to the public catalog, all through the same code paths as the API (no fixtures written straight into tables). Demo accounts (`admin`, `priya`, `sara`, `rahul`, `lena`, `vinny` `@acme.test`) and their passwords are printed once on first seed; a second run leaves existing accounts unchanged.

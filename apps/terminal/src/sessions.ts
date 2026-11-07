@@ -27,7 +27,7 @@ export function toView(s: PtySession): SessionView {
 
 /** Running sessions first, then ended ones; stable by creation order. */
 export function orderSessions(list: PtySession[]): SessionView[] {
-  return list.map((s, i) => ({ v: toView(s), i, at: Number(s.createdAt ?? 0) })).sort((a, b) => Number(a.v.ended) - Number(b.v.ended) || a.at - b.at || a.i - b.i).map((x) => x.v);
+  return list.map((s, i) => ({ v: toView(s), i, at: Number(s.startedAt ?? s.createdAt ?? 0) })).sort((a, b) => Number(a.v.ended) - Number(b.v.ended) || a.at - b.at || a.i - b.i).map((x) => x.v);
 }
 
 export function subline(v: SessionView, active: boolean): string {

@@ -10,12 +10,15 @@ Everything ships as one Rust binary, `mini`, with the shell UI and first-party p
 
 | Command | Role | What runs |
 | --- | --- | --- |
-| `mini` | desktop | Host (in-process) + native window (WRY/Tao) showing the shell; native child webviews for browser tabs |
-| `mini serve` | headless host | Host only, on `127.0.0.1`; open the shell in any browser for development |
-| `mini portal` | portal server | Multi-org Portal server (on-prem or hosted), SQLite, blob store on disk |
-| `mini mcp` | MCP bridge | stdio Model Context Protocol server that connects external agents to a running host |
-| `mini call <action> [json]` | CLI client | Invokes a typed action on the running host |
-| `mini app new/dev/pack/install/publish` | developer CLI | Scaffold, run, package and publish mini apps |
+| `mini [--profile DIR] [--dev]` | desktop | Host (in-process) + native window (WRY/Tao) showing the shell; native child webviews for browser tabs |
+| `mini serve [--port N] [--profile DIR] [--dev]` | headless host | Host only, on `127.0.0.1` (default port 7410); open the shell in any browser. `--dev` enables `GET /api/v1/dev/shell-token` and `POST /api/v1/dev/link` |
+| `mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo]` | portal server | Multi-org Portal server (on-prem or hosted), SQLite, blob store on disk; default `127.0.0.1:7420`, data in `<profile>/portal`. `--seed-demo` creates the Acme org, publishes the bundled packages and prints the demo accounts `admin`, `priya`, `sara`, `rahul`, `lena`, `vinny` `@acme.test` once |
+| `mini mcp [--name NAME]` | MCP bridge | stdio Model Context Protocol server that connects external agents to a running host |
+| `mini call <action> [json] [--as-agent NAME] [--no-wait]` | CLI client | Invokes a typed action on the running host |
+| `mini app install <file.minipkg> [--scope user\|workspace\|project] [--yes]` | CLI client | Installs a package through the host; shows the permission review and asks y/N (`--yes` accepts) |
+| `mini --version` | | |
+
+`mini app new`, `dev`, `pack` and `publish` are **not implemented**. Use `node tools/create-app.mjs` (scaffold), `node tools/pack-apps.mjs` (pack), `POST /api/v1/packages/publish` or Library › Publish (publish) and `POST /api/v1/dev/link` on a `--dev` host (hot reload). Regression scripts: `python3 tools/e2e-demo.py [mini]` (real binary: portal + host + apps + agents + MCP over HTTP) and `node tools/shell-shots.mjs [mini]` (screenshots of the real shell with a seeded portal; fails on console errors).
 
 Resource budget (targets): binary ≤ 25 MB, host idle RSS ≤ 40 MB (excluding webviews), idle CPU ≈ 0. Prefer small crates; no Node runtime in production; no Electron.
 
@@ -33,7 +36,7 @@ crates/
   mini-portal     Portal server: users, orgs, workspaces, projects, roles, invites, packages, listings,
                   approvals, templates, policies, devices, audit.
   mini-desktop    WRY/Tao window, native webviews for the host.webview capability, menus (macOS, Linux).
-  mini            The binary: argument parsing and role selection.
+  mini            The binary: argument parsing and role selection (desktop, serve, portal, mcp, call, app install).
 ui/
   kit             Design tokens + Preact components shared by shell and first-party apps (from the canvas).
   shell           The core interface (Preact + Vite), embedded into the binary.
@@ -42,7 +45,7 @@ sdk/
   types           TypeScript mirror of mini-contract.
 apps/
   <name>/         One folder per first-party app: manifest.json, ui/ (Vite), optional worker.js, icon.svg.
-tools/            pack scripts, e2e tests.
+tools/            pack-apps.mjs, create-app.mjs, e2e-demo.py, shell-shots.mjs, e2e/ (per-app browser tests), dev-host/.
 ```
 
 ## Process and data model
@@ -76,8 +79,8 @@ tools/            pack scripts, e2e tests.
 ## Portal
 
 * `mini portal` runs the portal server (SQLite now, schema kept portable to Postgres). First registered user becomes the portal operator.
-* Publishing: a developer uploads a `.minipkg` and requests a scope (`user` (private), `project`, `workspace`, `org`, `public`). Approval routing: project → project manager, or workspace/org admin; workspace → workspace admin or org admin; org → org admin/owner; public → portal operator. Approved listings become visible in the catalog of that scope and below.
-* **Templates**: an org (or workspace) template lists apps to install by default (required or suggested) when someone joins the org/workspace or a workspace is created.
+* Publishing: a developer uploads a `.minipkg` (catalog and install-review `publisher` is the publisher's display-name string) and requests a scope (`user` (private), `project`, `workspace`, `org`, `public`). Approval routing: project → project manager, or workspace/org admin; workspace → workspace admin or org admin; org → org admin/owner; public → portal operator. Approved listings become visible in the catalog of that scope and below.
+* **Templates**: an org (or workspace) template lists apps to install by default (required or suggested) when someone joins the org/workspace or a workspace is created. The demo org template requires Agent (and Team board) and suggests Notes, Terminal, Editor and Browser.
 * Admin features (PA1–PA11) are served by the Portal **app**, which calls the portal API through the host proxy (capability `portal.api`).
 
 ## Desktop
@@ -87,4 +90,4 @@ tools/            pack scripts, e2e tests.
 
 ## External agents
 
-* `mini mcp` (stdio) and `POST /mcp` (streamable HTTP) expose every invocable action as an MCP tool plus core tools (list apps, list actions, read activity, open a view). A new external agent must be approved once in the shell (a request of kind `agent.connect`); it then gets an agent token and acts as `external:<id>` under the same rules.
+* `mini mcp` (stdio) and the host's `/mcp` endpoint (streamable HTTP, mounted by the `mini` binary) expose every invocable action as an MCP tool plus four core tools (`mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_wait_request`). A new external agent must be approved once in the shell (a request of kind `agent_connect`); it then gets an agent token and acts as `external:<id>` under the same rules. Views are opened with `POST /api/v1/views/open`, which also accepts `appId: "core"` for Mini's own pages (`settings`, `library`, `requests`, `activity`, `onboarding`, `map`, `vault`).
