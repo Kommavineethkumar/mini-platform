@@ -2,6 +2,7 @@
 name = "mini-mcp"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish = false
 description = "Model Context Protocol server (stdio + streamable HTTP) exposing Mini actions to external agents."
 

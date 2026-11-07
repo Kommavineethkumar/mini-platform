@@ -2,6 +2,7 @@
 name = "mini-contract"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish = false
 description = "Shared types and seams for Mini (manifest, actions, capabilities, scopes, actors, requests, events)."
 

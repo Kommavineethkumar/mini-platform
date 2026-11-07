@@ -2,6 +2,7 @@
 name = "mini-seal"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish = false
 description = "Sealing for Mini's personal data at rest: XChaCha20-Poly1305 fields, key slots, recovery key, OS key stores."
 

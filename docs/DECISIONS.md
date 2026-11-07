@@ -2,6 +2,13 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-11-08: page prompts and developer tools
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D20 | Page prompts during agent runs | Holding a site-permission request until someone answers is fine, but no page prompt may stall or silently derail an agent run. | Agent actions report pending prompts and blocking dialogs at once; the agent may answer alerts and deny permissions, needs the person (or Ask-mode approval) for the rest; prompts stay alive while the person is asked. |
+| D21 | Inspect Element | An explicit developer mode in Settings, which Mini offers to turn on when someone picks Inspect Element. | `developer.mode` setting (off by default) and org key `devices.allowDeveloperMode`; inspect on every engine only in developer mode; Chromium's inspector connection allowed for Mini's own loopback origin only, never a wildcard. |
+
 ## 2026-11-08: agent memory (answers to `docs/research/agent-memory.md` § 8)
 
 | # | Topic | Decision | Consequence |

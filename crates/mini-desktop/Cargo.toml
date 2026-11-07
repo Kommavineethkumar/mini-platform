@@ -2,6 +2,7 @@
 name = "mini-desktop"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish = false
 description = "Mini desktop window (WRY/Tao) and native webviews for host.webview."
 
