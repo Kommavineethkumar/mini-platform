@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { Rule } from "@mini/types";
 import { getSetting, withSetting, asMode } from "../settings/core";
 import { ACTOR_KINDS, draftOf, emptyDraft, isOrgRule, normalise, orderRules, ruleSource, scopeText, validateRule } from "../settings/rules";
-import { connectBody, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "../settings/accounts";
-import { modelOptions, parseModels, providerBody, validateProvider, ROUTING_TASKS } from "../settings/models";
-import { emptyItem, filterItems, itemBody, mask, revealedFields, validateItem } from "../settings/vault";
-import { validateWorkspace } from "../settings/workspaces";
+import { connectBody, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "../settings/accountsLogic";
+import { modelOptions, parseModels, providerBody, validateProvider, ROUTING_TASKS } from "../settings/modelsLogic";
+import { emptyItem, filterItems, itemBody, mask, revealedFields, validateItem } from "../settings/vaultLogic";
+import { validateWorkspace } from "../settings/workspacesLogic";
 import { mcpHelp } from "../settings/mcp";
 
 const rule = (o: Partial<Rule> = {}): Rule => ({ id: "r1", actorKind: "agent", actionPattern: "terminal.*", where: "*", decision: "ask", source: "local", createdAt: 1, ...o });

@@ -9,7 +9,7 @@ import { useAction, useLoad } from "../common/hooks";
 import { plural } from "../common/format";
 import { ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { connectBody, connectDoneText, connectLabel, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "./accounts";
+import { connectBody, connectDoneText, connectLabel, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "./accountsLogic";
 import { SectionHead } from "./SettingsUi";
 
 export function Accounts(props: PageProps) {

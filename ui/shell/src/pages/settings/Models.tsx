@@ -5,7 +5,7 @@ import { api, type ModelProvider } from "../../api/client";
 import { useAction, useLoad } from "../common/hooks";
 import { ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { PROVIDER_KINDS, ROUTING_TASKS, kindLabel, modelOptions, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./models";
+import { PROVIDER_KINDS, ROUTING_TASKS, kindLabel, modelOptions, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
 import { Choice, SectionHead } from "./SettingsUi";
 
 export function Models(props: PageProps) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeReview } from "../api/client";
 import { acceptedIds, reviewLines } from "../pages/library/logic";
-import { connectBody, connectDoneText, connectLabel, validateConnect, type ConnectForm } from "../pages/settings/accounts";
+import { connectBody, connectDoneText, connectLabel, validateConnect, type ConnectForm } from "../pages/settings/accountsLogic";
 
 // What the host really sends for an install that needs a permission review (apps::review_json).
 const hostReview = {

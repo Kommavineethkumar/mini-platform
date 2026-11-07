@@ -6,7 +6,7 @@ import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { SectionHead } from "./SettingsUi";
-import { KINDS, emptyItem, filterItems, itemBody, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vault";
+import { KINDS, emptyItem, filterItems, itemBody, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
 
 export function Vault(props: PageProps) {
   const status = useLoad(() => api.vaultStatus(), []);

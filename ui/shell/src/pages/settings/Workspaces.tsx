@@ -8,7 +8,7 @@ import { useAction } from "../common/hooks";
 import { ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { SectionHead, RowMenu } from "./SettingsUi";
-import { validateWorkspace, type WsForm } from "./workspaces";
+import { validateWorkspace, type WsForm } from "./workspacesLogic";
 
 type Local = { id: string; name: string; folder?: string };
 
