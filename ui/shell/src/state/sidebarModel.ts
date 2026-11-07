@@ -1,0 +1,370 @@
+// Pure logic for the core sidebar's three layouts (CONTRACT § 3.4). No signals, no DOM: unit-tested.
+//
+//   Arc-style ("browser"): favourites, the workspace's tabs (folders from `group`, lineage from `parentId`, tabs
+//                          untouched since this part of the day folded into "Earlier today"), then Tasks,
+//                          Sessions, Chats and runs, and one section per app for its items.
+//   Day:                   a time spine for today with a Now line; earlier hours fold into one row; snoozed
+//                          entries wait in "Later" (Tonight / Tomorrow / Next week …).
+//   Stacks:                the active pile's entries on top, the other piles (tab groups, then categories) with
+//                          thumbnails and counts, and the loose tabs with a Tidy button.
+//
+// Times are local (Date), like the clock the person sees.
+
+export type SidebarLayout = "browser" | "day" | "stacks";
+export const LAYOUTS: { id: SidebarLayout; label: string; hint: string }[] = [
+  { id: "browser", label: "Browser", hint: "Favourites, tabs and folders, then your apps' sections" },
+  { id: "day", label: "Day", hint: "Today on a timeline, with snoozed items under Later" },
+  { id: "stacks", label: "Stacks", hint: "One pile on screen, the rest waiting with thumbnails" },
+];
+export const isLayout = (v: unknown): v is SidebarLayout => v === "browser" || v === "day" || v === "stacks";
+
+export type EntryKind = "tab" | "task" | "session" | "chat" | "run" | "item";
+export interface SbEntry {
+  appId: string;
+  id: string;
+  kind: EntryKind;
+  title: string;
+  subtitle?: string;
+  icon?: string;
+  /** Resolved by the host for package-path icons. */
+  iconUrl?: string;
+  url?: string;
+  group?: { id: string; title: string; color?: string };
+  parentId?: string;
+  pinned?: boolean;
+  openedAt?: number;
+  lastActiveAt?: number;
+  snoozedUntil?: number;
+  state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; badge?: number | string };
+  thumbnail?: string;
+  order?: number;
+  actions?: { id: string; label: string; destructive?: boolean }[];
+}
+
+/** A stable key across apps. */
+export const keyOf = (e: Pick<SbEntry, "appId" | "id">) => `${e.appId}\u001f${e.id}`;
+export const timeOf = (e: SbEntry) => e.lastActiveAt ?? e.openedAt;
+export const isSnoozed = (e: SbEntry, now: number) => (e.snoozedUntil ?? 0) > now;
+
+/** `https://www.example.com/x` → `example.com`. */
+export function domainOf(url?: string): string {
+  if (!url) return "";
+  const m = /^[a-z][a-z0-9+.-]*:\/\/([^/?#:]+)/i.exec(url);
+  return (m?.[1] ?? "").replace(/^www\./, "").toLowerCase();
+}
+
+// ---------------------------------------------------------------- time
+
+const HOUR = 3_600_000;
+export const startOfDay = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const at = (t: number, h: number, m = 0, plusDays = 0) => { const d = new Date(t); d.setDate(d.getDate() + plusDays); d.setHours(h, m, 0, 0); return d.getTime(); };
+
+export type DayPart = "morning" | "afternoon" | "evening" | "night";
+/** Morning 05–12, afternoon 12–17, evening 17–24, night 00–05. */
+export function dayPart(t: number): DayPart {
+  const h = new Date(t).getHours();
+  return h < 5 ? "night" : h < 12 ? "morning" : h < 17 ? "afternoon" : "evening";
+}
+const PART_START: Record<DayPart, number> = { night: 0, morning: 5, afternoon: 12, evening: 17 };
+/** Start of the current part of the day: what has not been touched since then folds away. */
+export function foldCutoff(now: number): number {
+  return at(now, PART_START[dayPart(now)]);
+}
+const PART_NAME: Record<DayPart, string> = { night: "Last night", morning: "Morning", afternoon: "Afternoon", evening: "Evening" };
+
+/** `9 AM`, `1 PM`, `12 PM`. */
+export function hourLabel(t: number): string {
+  const h = new Date(t).getHours();
+  return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "AM" : "PM"}`;
+}
+/** The Now line's clock: `3:42` (12-hour, no suffix, as in Calendar). */
+export function nowLabel(t: number): string {
+  const d = new Date(t);
+  const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
+  return `${h}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** `Saturday, October 24`. */
+export function dateLabel(t: number): string {
+  const d = new Date(t);
+  return `${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+const clock = (t: number) => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const ampm = (t: number) => { const d = new Date(t); const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12; return `${h}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "AM" : "PM"}`; };
+
+/** When a snoozed entry comes back, in the words of Day's "Later" list: Tonight, Tomorrow, `Mon 9:00`, `Nov 12`. */
+export function snoozeLabel(until: number, now: number): string {
+  const today = startOfDay(now);
+  const day = startOfDay(until);
+  const days = Math.round((day - today) / (24 * HOUR));
+  if (days <= 0) return new Date(until).getHours() >= 17 ? "Tonight" : `Today ${clock(until)}`;
+  if (days === 1) return "Tomorrow";
+  if (days < 7) return `${DAYS[new Date(until).getDay()]!.slice(0, 3)} ${clock(until)}`;
+  return `${MONTHS[new Date(until).getMonth()]!.slice(0, 3)} ${new Date(until).getDate()}`;
+}
+
+export interface SnoozeChoice { id: "tonight" | "tomorrow" | "weekend" | "nextweek"; label: string; hint: string; icon: string; until: number }
+/** The snooze menu (direction 06): Tonight 8 PM, Tomorrow 9 AM, This Weekend (Sat 9 AM), Next Week (Mon 9 AM). */
+export function snoozeChoices(now: number): SnoozeChoice[] {
+  const d = new Date(now);
+  const dow = d.getDay();
+  let tonight = at(now, 20);
+  if (tonight <= now + 15 * 60_000) tonight = Math.max(now + HOUR, at(now, 22));
+  if (tonight <= now) tonight = now + HOUR;
+  const tomorrow = at(now, 9, 0, 1);
+  const toSat = dow === 6 ? 1 : 6 - dow;
+  const weekend = at(now, 9, 0, toSat);
+  const toMon = (8 - dow) % 7 || 7;
+  const nextweek = at(now, 9, 0, toMon);
+  return [
+    { id: "tonight", label: "Tonight", hint: ampm(tonight), icon: "clock", until: tonight },
+    { id: "tomorrow", label: "Tomorrow Morning", hint: ampm(tomorrow), icon: "clock", until: tomorrow },
+    { id: "weekend", label: "This Weekend", hint: DAYS[new Date(weekend).getDay()]!.slice(0, 3), icon: "cal", until: weekend },
+    { id: "nextweek", label: "Next Week", hint: DAYS[new Date(nextweek).getDay()]!.slice(0, 3), icon: "cal", until: nextweek },
+  ];
+}
+
+// ---------------------------------------------------------------- shared
+
+/** Not snoozed; entries with an `order` first (ascending), the rest as published. */
+export function present(entries: readonly SbEntry[], now: number): SbEntry[] {
+  const cmp = (a: { e: SbEntry; i: number }, b: { e: SbEntry; i: number }) => {
+    const ao = a.e.order, bo = b.e.order;
+    if (ao !== undefined && bo !== undefined && ao !== bo) return ao - bo;
+    if (ao !== undefined && bo === undefined) return -1;
+    if (ao === undefined && bo !== undefined) return 1;
+    return a.i - b.i;
+  };
+  return entries.map((e, i) => ({ e, i })).filter(({ e }) => !isSnoozed(e, now)).sort(cmp).map(({ e }) => e);
+}
+
+export interface Node { entry: SbEntry; children: Node[] }
+
+/**
+ * Lineage: an entry whose `parentId` names another entry in `list` nests under it (same app first, then any app,
+ * so agent tabs can nest under their chat). Cycles and missing parents make roots. Order is kept.
+ */
+export function tree(list: readonly SbEntry[], parents: readonly SbEntry[] = list): Node[] {
+  const nodes = new Map<string, Node>();
+  for (const e of [...parents, ...list]) if (!nodes.has(keyOf(e))) nodes.set(keyOf(e), { entry: e, children: [] });
+  const parentOf = (e: SbEntry): SbEntry | undefined => {
+    if (!e.parentId) return undefined;
+    return parents.find((p) => p.appId === e.appId && p.id === e.parentId) ?? parents.find((p) => p.id === e.parentId && p.appId !== e.appId);
+  };
+  const roots: Node[] = [];
+  for (const e of list) {
+    let p = parentOf(e);
+    // Walk up to make sure we do not nest into our own descendant.
+    const seen = new Set([keyOf(e)]);
+    let q = p;
+    while (q) { if (seen.has(keyOf(q))) { p = undefined; break; } seen.add(keyOf(q)); q = parentOf(q); }
+    const n = nodes.get(keyOf(e))!;
+    if (p && p !== e) nodes.get(keyOf(p))!.children.push(n);
+    else roots.push(n);
+  }
+  return roots;
+}
+
+/** Every entry under a node, the node included. */
+export const flatten = (ns: readonly Node[]): SbEntry[] => ns.flatMap((n) => [n.entry, ...flatten(n.children)]);
+const anyActive = (ns: readonly Node[]) => flatten(ns).some((e) => e.state?.active);
+
+// ---------------------------------------------------------------- Arc-style
+
+export interface Folder { id: string; title: string; color?: string; nodes: Node[]; count: number }
+export type TabRow = { type: "tab"; node: Node } | { type: "folder"; folder: Folder };
+export interface Section { id: string; title: string; nodes: Node[]; count: number }
+export interface ArcModel {
+  /** Pinned entries: the favourites grid. */
+  pins: SbEntry[];
+  /** Today's tabs: folders and single tabs, in their order. */
+  tabs: TabRow[];
+  /** Tabs untouched since this part of the day began (`foldCutoff`). */
+  earlier: Node[];
+  earlierLabel: string;
+  /** Tasks, Sessions, Chats and runs, then one per app for its items. Only non-empty ones. */
+  sections: Section[];
+}
+
+export const SECTION_TITLES: Record<string, string> = { task: "Tasks", session: "Sessions", chat: "Chats and runs" };
+
+function folderRows(roots: readonly Node[]): TabRow[] {
+  const rows: TabRow[] = [];
+  const byGroup = new Map<string, Folder>();
+  for (const n of roots) {
+    const g = n.entry.group;
+    if (!g) { rows.push({ type: "tab", node: n }); continue; }
+    let f = byGroup.get(g.id);
+    if (!f) { f = { id: g.id, title: g.title, color: g.color, nodes: [], count: 0 }; byGroup.set(g.id, f); rows.push({ type: "folder", folder: f }); }
+    f.nodes.push(n);
+    f.count += flatten([n]).length;
+  }
+  return rows;
+}
+
+export function buildArc(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a): ArcModel {
+  const live = present(entries, now);
+  const pins = live.filter((e) => e.pinned && (e.kind === "tab" || e.kind === "item"));
+  const pinKeys = new Set(pins.map(keyOf));
+  const rest = live.filter((e) => !pinKeys.has(keyOf(e)));
+  const tabs = rest.filter((e) => e.kind === "tab");
+  const chatsAndRuns = rest.filter((e) => e.kind === "chat" || e.kind === "run");
+  // Tabs opened by a chat nest under it in "Chats and runs" (lineage); the rest form the tab list.
+  const chatKids = tabs.filter((t) => t.parentId && chatsAndRuns.some((c) => c.id === t.parentId) && !tabs.some((p) => p.appId === t.appId && p.id === t.parentId));
+  const ownTabs = tabs.filter((t) => !chatKids.includes(t));
+  const roots = tree(ownTabs);
+  const cutoff = foldCutoff(now);
+  const old = (n: Node) => !n.entry.group && !anyActive([n]) && flatten([n]).every((e) => { const t = timeOf(e); return t !== undefined && t < cutoff; });
+  const earlier = roots.filter(old);
+  const fresh = roots.filter((n) => !old(n));
+  const earliest = Math.min(...flatten(earlier).map((e) => timeOf(e) ?? now));
+  const earlierLabel = earlier.length && earliest < startOfDay(now) ? "Earlier" : "Earlier today";
+
+  const sections: Section[] = [];
+  const push = (id: string, title: string, nodes: Node[]) => { if (nodes.length) sections.push({ id, title, nodes, count: flatten(nodes).length }); };
+  push("task", SECTION_TITLES.task!, tree(rest.filter((e) => e.kind === "task")));
+  push("session", SECTION_TITLES.session!, tree(rest.filter((e) => e.kind === "session")));
+  const chats = [...chatsAndRuns].sort((a, b) => (b.state?.active ? 1 : 0) - (a.state?.active ? 1 : 0) || (timeOf(b) ?? 0) - (timeOf(a) ?? 0));
+  push("chat", SECTION_TITLES.chat!, tree([...chats, ...chatKids], [...chats, ...chatKids]));
+  const items = rest.filter((e) => e.kind === "item");
+  for (const appId of [...new Set(items.map((e) => e.appId))]) push(`item:${appId}`, appName(appId), tree(items.filter((e) => e.appId === appId)));
+  return { pins, tabs: folderRows(fresh), earlier, earlierLabel, sections };
+}
+
+// ---------------------------------------------------------------- Day
+
+export interface DaySlot { hour: number; label: string; entries: SbEntry[] }
+export interface DayModel {
+  title: string;
+  date: string;
+  /** Hours before this part of the day (and anything older), as one foldable row. */
+  folded: { label: string; time: string; entries: SbEntry[] } | null;
+  /** Hours since the fold, before the current hour. */
+  slots: DaySlot[];
+  now: { label: string };
+  /** The current hour and entries with no time: below the Now line. */
+  current: SbEntry[];
+  /** Snoozed entries, soonest first. */
+  later: { entry: SbEntry; label: string }[];
+}
+
+export function buildDay(entries: readonly SbEntry[], now: number): DayModel {
+  const later = entries
+    .filter((e) => isSnoozed(e, now))
+    .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0))
+    .map((entry) => ({ entry, label: snoozeLabel(entry.snoozedUntil!, now) }));
+  // Pinned tabs stay in the favourites (they are kept every day); everything else sits on the spine.
+  const live = present(entries, now).filter((e) => !(e.pinned && e.kind === "tab"));
+  const cutoff = foldCutoff(now);
+  const hourStart = (t: number) => { const d = new Date(t); d.setMinutes(0, 0, 0); return d.getTime(); };
+  const thisHour = hourStart(now);
+  const foldedList: SbEntry[] = [];
+  const slots = new Map<number, SbEntry[]>();
+  const current: SbEntry[] = [];
+  for (const e of live) {
+    const t = timeOf(e);
+    if (t === undefined || t >= thisHour || e.state?.active) current.push(e);
+    else if (t < cutoff) foldedList.push(e);
+    else { const h = hourStart(t); slots.set(h, [...(slots.get(h) ?? []), e]); }
+  }
+  const byTime = (a: SbEntry, b: SbEntry) => (timeOf(a) ?? Infinity) - (timeOf(b) ?? Infinity);
+  foldedList.sort(byTime);
+  current.sort(byTime);
+  const firstFolded = foldedList[0] ? timeOf(foldedList[0])! : now;
+  const foldName = firstFolded < startOfDay(now) ? "Earlier" : dayPart(firstFolded) === dayPart(cutoff - 1) ? PART_NAME[dayPart(firstFolded)] : "Earlier today";
+  return {
+    title: "Today",
+    date: dateLabel(now),
+    folded: foldedList.length ? { label: foldName, time: firstFolded < startOfDay(now) ? "" : hourLabel(firstFolded), entries: foldedList } : null,
+    slots: [...slots.entries()].sort((a, b) => a[0] - b[0]).map(([hour, list]) => ({ hour, label: hourLabel(hour), entries: list.sort(byTime) })),
+    now: { label: nowLabel(now) },
+    current,
+    later,
+  };
+}
+
+// ---------------------------------------------------------------- Stacks
+
+export interface Pile {
+  /** `g:<appId>:<groupId>` for tab groups, `k:<kind>` / `i:<appId>` for categories. */
+  id: string;
+  title: string;
+  entries: SbEntry[];
+  /** Up to two sites or app names, for the pile's subtitle. */
+  sites: string[];
+  /** Up to three, front first: a thumbnail, else a coloured page with the entry's icon. */
+  thumbs: { thumbnail?: string; icon?: string; color: string; entry: SbEntry }[];
+  noun: string;
+}
+export interface StacksModel {
+  active: Pile | null;
+  piles: Pile[];
+  loose: SbEntry[];
+}
+
+const PILE_COLORS = ["#5e6ad2", "#1a73e8", "#a259ff", "#ea4335", "#34a853", "#ff9500", "#635bff", "#2f363d"];
+const NAMED: Record<string, string> = { grey: "#8e8e93", gray: "#8e8e93", red: "#ff3b30", orange: "#ff9500", yellow: "#ffcc00", green: "#34c759", teal: "#30b0c7", blue: "#0a84ff", indigo: "#5856d6", purple: "#af52de", pink: "#ff2d55", brown: "#a2845e" };
+export function colorOf(seed: string, named?: string): string {
+  if (named) return NAMED[named.toLowerCase()] ?? named;
+  let h = 0;
+  for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return PILE_COLORS[h % PILE_COLORS.length]!;
+}
+
+function pile(id: string, title: string, list: SbEntry[], noun: string, appName: (a: string) => string, color?: string): Pile {
+  const sites = [...new Set(list.map((e) => (e.kind === "tab" ? prettySite(domainOf(e.url)) : appName(e.appId))).filter(Boolean))].slice(0, 2);
+  const front = [...list].sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0)).slice(0, 3);
+  return { id, title, entries: list, sites, noun, thumbs: front.map((e) => ({ thumbnail: e.thumbnail, icon: e.iconUrl ?? e.icon, color: colorOf(domainOf(e.url) || e.appId + e.id, color), entry: e })) };
+}
+
+/** `github.com` → `GitHub`-ish: the registrable name, capitalised. Good enough for a subtitle. */
+export function prettySite(domain: string): string {
+  if (!domain) return "";
+  const parts = domain.split(".");
+  const name = parts.length > 2 && parts[parts.length - 2]!.length <= 3 ? parts[parts.length - 3]! : parts[parts.length - 2] ?? parts[0]!;
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/**
+ * Tab groups become piles; other kinds become category piles (Tasks, Sessions, Chats and runs, each app's items).
+ * The active pile is the one the person picked (`chosen`), else the one holding the active tab, else the first.
+ */
+export function buildStacks(entries: readonly SbEntry[], now: number, chosen?: string | null, appName: (appId: string) => string = (a) => a): StacksModel {
+  const live = present(entries, now).filter((e) => !(e.pinned && e.kind === "tab"));
+  const tabs = live.filter((e) => e.kind === "tab");
+  const piles: Pile[] = [];
+  const groups = new Map<string, SbEntry[]>();
+  for (const t of tabs) if (t.group) { const k = `g:${t.appId}:${t.group.id}`; groups.set(k, [...(groups.get(k) ?? []), t]); }
+  for (const [k, list] of groups) piles.push(pile(k, list[0]!.group!.title, list, "tab", appName, list[0]!.group!.color));
+  const loose = tabs.filter((t) => !t.group);
+  const cat = (id: string, title: string, list: SbEntry[], noun: string) => { if (list.length) piles.push(pile(id, title, list, noun, appName)); };
+  cat("k:task", "Tasks", live.filter((e) => e.kind === "task"), "task");
+  cat("k:chat", "Chats and runs", live.filter((e) => e.kind === "chat" || e.kind === "run").sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0)), "item");
+  cat("k:session", "Sessions", live.filter((e) => e.kind === "session"), "session");
+  const items = live.filter((e) => e.kind === "item");
+  for (const appId of [...new Set(items.map((e) => e.appId))]) cat(`i:${appId}`, appName(appId), items.filter((e) => e.appId === appId), "item");
+
+  let active = (chosen && piles.find((p) => p.id === chosen)) || piles.find((p) => p.id.startsWith("g:") && p.entries.some((e) => e.state?.active)) || null;
+  if (!active && !loose.some((e) => e.state?.active)) active = piles[0] ?? null;
+  return { active, piles: piles.filter((p) => p !== active), loose };
+}
+
+/** "3 tabs · GitHub, Linear". */
+export function pileSubtitle(p: Pile): string {
+  const n = p.entries.length;
+  const noun = p.noun === "item" ? (n === 1 ? "item" : "items") : `${p.noun}${n === 1 ? "" : "s"}`;
+  return [`${n} ${noun}`, p.sites.join(", ")].filter(Boolean).join(" · ");
+}
+
+/** The prompt Tidy hands the Agent app: sort these loose tabs into piles by task. */
+export function tidyPrompt(loose: readonly SbEntry[], piles: readonly Pile[]): string {
+  const lines = loose.slice(0, 60).map((t) => `- ${t.title}${t.url ? ` (${t.url})` : ""} [tab id ${t.id}]`);
+  const existing = piles.filter((p) => p.id.startsWith("g:")).map((p) => `"${p.title}"`);
+  return [
+    `Tidy my loose browser tabs into piles by task. There ${loose.length === 1 ? "is 1 loose tab" : `are ${loose.length} loose tabs`}:`,
+    ...lines,
+    existing.length ? `Existing piles: ${existing.join(", ")}. Put a tab into one of these when it fits; otherwise make a new pile with a short name.` : "Make a few piles with short names.",
+    "Use the Browser's actions to group the tabs. Do not close any tab.",
+  ].join("\n");
+}

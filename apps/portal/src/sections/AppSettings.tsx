@@ -1,0 +1,326 @@
+// Admin > App settings: the settings an app declares in its manifest (`orgSettings`), set for the whole organisation and
+// overridden per workspace or project. Every value shows where it comes from; "Reset to inherited" removes an override.
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, PageHead, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
+import * as api from "../portal";
+import { Async, Note, Page, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { useSession } from "../session";
+import { bare } from "../util";
+import { toPortalError } from "../host";
+import { LEVEL_LABEL, changedEdits, checkInput, columnsInUse, isSetHere, isTeamBoard, settingsAt, templateName, shownValue, sourceWords, summarize } from "../appsettings";
+import type { AppConfig, AppWithSettings, BoardTemplate, ConfigLevel, OrgSetting } from "../types";
+
+export function AppSettings() {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const res = useResource(() => api.orgApps(org), [org]);
+  const [appId, setAppId] = useState<string | null>(s.nav.params.app ?? null);
+
+  return (
+    <Page>
+      <PageHead title="App settings" sub="Settings that apps ask your organisation to decide. Set a default for everyone, then override it for a workspace or a single project." />
+      <Async res={res} rows={4}
+        isEmpty={(apps) => apps.length === 0}
+        empty={<Empty icon="puzzle" title="No app has settings yet" sub="Apps list the settings they let an organisation choose in their manifest (orgSettings). Install one from the catalog and it shows up here." />}>
+        {(apps) => {
+          const current = apps.find((a) => a.appId === appId) ?? apps[0]!;
+          return (
+            <div style={{ display: "grid", gridTemplateColumns: "230px minmax(0,1fr)", gap: 26, alignItems: "start" }}>
+              <nav aria-label="Apps with settings" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                {apps.map((a) => <AppRow key={a.appId} app={a} selected={a.appId === current.appId} onPick={() => setAppId(a.appId)} />)}
+              </nav>
+              <AppEditor key={current.appId} app={current} onChanged={() => res.reload()} />
+            </div>
+          );
+        }}
+      </Async>
+    </Page>
+  );
+}
+
+function AppRow({ app, selected, onPick }: { app: AppWithSettings; selected: boolean; onPick: () => void }) {
+  const n = app.configured.org + app.configured.workspaces + app.configured.projects;
+  return (
+    <button type="button" onClick={onPick} aria-current={selected ? "true" : undefined}
+      style={{ display: "flex", flexDirection: "column", gap: 3, textAlign: "left", border: 0, borderRadius: 10, padding: "9px 12px", background: selected ? "var(--raised)" : "transparent", color: "var(--ink)", boxShadow: selected ? "0 0 0 1px var(--hair2)" : "none", cursor: "pointer" }}>
+      <span style={{ fontWeight: 600, fontSize: 13 }}>{app.name}</span>
+      <span class="muted" style={{ fontSize: 11.5 }}>{app.schema.length} {app.schema.length === 1 ? "setting" : "settings"}{n > 0 ? ` · ${n} ${n === 1 ? "level" : "levels"} customised` : " · defaults only"}</span>
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------- one app
+
+function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => void }) {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const [level, setLevel] = useState<ConfigLevel>("org");
+  const [wsId, setWsId] = useState<string>(bare(s.org.workspaces[0]?.id ?? ""));
+  const [projectId, setProjectId] = useState<string>("");
+  const ws = s.org.workspaces.find((w) => bare(w.id) === wsId);
+  const projects = ws?.projects ?? [];
+  useEffect(() => { if (level === "project" && !projects.some((p) => bare(p.id) === projectId)) setProjectId(bare(projects[0]?.id ?? "")); }, [level, wsId]);
+
+  const ready = level === "org" || (level === "workspace" && !!wsId) || (level === "project" && !!wsId && !!projectId);
+  const scopeName = level === "org" ? s.org.name : level === "workspace" ? ws?.name : projects.find((p) => bare(p.id) === projectId)?.name;
+  const targetId = level === "org" ? org : level === "workspace" ? wsId : projectId;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 18, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 16, fontWeight: 650 }}>{app.name}</div>
+          <div class="muted" style={{ fontSize: 12 }}>Version {app.version}</div>
+        </div>
+        <span style={{ flex: 1 }} />
+        <Segmented<ConfigLevel> label="Level to edit" value={level} onChange={setLevel}
+          items={(["org", "workspace", "project"] as const).map((l) => ({ value: l, label: LEVEL_LABEL[l] }))} />
+      </div>
+      {level !== "org" && (
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+          <Select<string> label="Workspace" value={wsId} onChange={(v) => { setWsId(v); setProjectId(""); }} width={240}
+            options={s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))} />
+          {level === "project" && (
+            projects.length ? <Select<string> label="Project" value={projectId} onChange={setProjectId} width={240} options={projects.map((p) => ({ value: bare(p.id), label: p.name }))} />
+              : <div class="muted" style={{ alignSelf: "end", fontSize: 12.5, paddingBottom: 8 }}>This workspace has no projects yet.</div>
+          )}
+        </div>
+      )}
+      {!ready ? <Note>Choose a project to see its settings.</Note> : (
+        // keyed by scope, so a scope never shows another scope's values while it loads
+        <ScopedConfig key={`${app.appId}:${level}:${targetId}`} app={app} level={level} wsId={wsId} projectId={projectId} scopeName={scopeName} targetId={targetId} onChanged={onChanged} />
+      )}
+    </div>
+  );
+}
+
+function ScopedConfig({ app, level, wsId, projectId, scopeName, targetId, onChanged }: { app: AppWithSettings; level: ConfigLevel; wsId: string; projectId: string; scopeName?: string; targetId: string; onChanged: () => void }) {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const scope = level === "org" ? {} : level === "workspace" ? { workspace: wsId } : { workspace: wsId, project: projectId };
+  const res = useResource(() => api.appConfig(org, app.appId, scope), [org, app.appId, level, wsId, projectId]);
+  const refresh = async () => { await res.reload(); onChanged(); };
+  return <Async res={res} rows={5}>{(cfg) => <ConfigForm app={app} cfg={cfg} scopeName={scopeName} targetId={targetId} onSaved={refresh} />}</Async>;
+}
+
+// ---------------------------------------------------------------- the form
+
+function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSettings; cfg: AppConfig; scopeName?: string; targetId: string; onSaved: () => Promise<void> }) {
+  const s = useSession();
+  const level = cfg.level;
+  const writable = !!(level === "org" ? cfg.can.org : level === "workspace" ? cfg.can.workspace : cfg.can.project);
+  const defs = settingsAt(cfg.schema, level);
+  const [edits, setEdits] = useState<Record<string, unknown>>({});
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const [busy, wrap] = useBusy();
+  const pending = changedEdits(cfg, edits);
+  const dirty = Object.keys(pending).length > 0;
+
+  const setEdit = (key: string, v: unknown) => { setEdits((e) => ({ ...e, [key]: v })); setProblems((p) => { const { [key]: _, ...rest } = p; return rest; }); };
+  const dropEdit = (key: string) => setEdits((e) => { const { [key]: _, ...rest } = e; return rest; });
+
+  const save = async () => {
+    const out: Record<string, unknown> = {};
+    const bad: Record<string, string> = {};
+    for (const [k, raw] of Object.entries(pending)) {
+      const def = defs.find((d) => d.key === k)!;
+      const r = checkInput(def, raw);
+      if (r.ok) out[k] = r.value; else bad[k] = r.problem;
+    }
+    setProblems(bad);
+    if (Object.keys(bad).length) { toast("Fix the highlighted settings first.", "error"); return; }
+    await wrap(() => run({ done: `Saved for ${scopeName ?? "this scope"}` }, () => api.putAppConfig(level, targetId, app.appId, out), async () => { setEdits({}); await onSaved(); }));
+  };
+  const reset = async (def: OrgSetting) => {
+    const ok = await confirmDialog({ title: `Reset "${def.title}" to inherited?`, body: `${scopeName ?? "This scope"} will use the value it inherits again. The value set here is removed.`, confirmLabel: "Reset", danger: false });
+    if (!ok) return;
+    await wrap(() => run({ done: "Reset to inherited" }, () => api.putAppConfig(level, targetId, app.appId, { [def.key]: null }), async () => { dropEdit(def.key); await onSaved(); }));
+  };
+
+  const teamBoard = isTeamBoard(app.appId);
+  const onboarded = cfg.values.onboarded !== false;
+  const inheritedFrom = (key: string) => cfg.sources[key];
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {!writable && (
+        <Note icon="lock">
+          {level === "org" ? "Only organisation owners and admins can change these." : level === "workspace" ? "Only admins of this workspace (and organisation admins) can change these." : "Only managers of this project (and workspace or organisation admins) can change these."} You are seeing the settings that apply.
+        </Note>
+      )}
+
+      {teamBoard && (
+        <TemplatesCard cfg={cfg} writable={writable} scopeName={scopeName} targetId={targetId} openByDefault={!onboarded} onApplied={onSaved} />
+      )}
+
+      <div style={{ display: "flex", flexDirection: "column" }}>
+        {defs.length === 0 && <div class="muted" style={{ padding: 12 }}>This app has no settings for this level.</div>}
+        {defs.map((def, i) => {
+          const src = sourceWords(inheritedFrom(def.key), level, level === "project" ? (s.org.workspaces.find((w) => w.projects.some((p) => bare(p.id) === targetId))?.name) : undefined);
+          const setHere = isSetHere(cfg, def.key);
+          const edited = Object.prototype.hasOwnProperty.call(edits, def.key);
+          return (
+            <div key={def.key} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.25fr)", gap: 18, padding: "14px 0", borderTop: i === 0 ? "1px solid var(--hair)" : undefined, borderBottom: "1px solid var(--hair)", alignItems: "start" }}>
+              <div style={{ minWidth: 0 }}>
+                <label id={`as-${def.key}-l`} for={`as-${def.key}`} style={{ fontWeight: 600, fontSize: 13 }}>{def.title}</label>
+                {def.description && <div class="muted" style={{ fontSize: 12, marginTop: 2 }}>{def.description}</div>}
+                <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
+                  <Pill kind={edited ? "warn" : src.own ? "progress" : "neutral"} dot>{edited ? "Unsaved change" : src.text}</Pill>
+                  {setHere && writable && <Button size="sm" kind="ghost" icon="refresh" disabled={busy} onClick={() => void reset(def)}>Reset to inherited</Button>}
+                </div>
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <SettingControl def={def} value={shownValue(cfg, edits, def.key)} disabled={!writable || busy} problem={problems[def.key]} onChange={(v) => setEdit(def.key, v)} />
+                {problems[def.key] && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{problems[def.key]}</div>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {writable && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", position: "sticky", bottom: 0, padding: "10px 0", background: "var(--ground)" }}>
+          <Button kind="primary" disabled={!dirty || busy} onClick={() => void save()}>{busy ? "Saving…" : `Save for ${scopeName ?? "this scope"}`}</Button>
+          <Button disabled={!dirty || busy} onClick={() => { setEdits({}); setProblems({}); }}>Discard changes</Button>
+          {dirty && <span class="muted" style={{ fontSize: 12 }}>{Object.keys(pending).length} {Object.keys(pending).length === 1 ? "change" : "changes"} not saved</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- controls by type
+
+function SettingControl({ def, value, disabled, problem, onChange }: { def: OrgSetting; value: unknown; disabled: boolean; problem?: string; onChange: (v: unknown) => void }) {
+  const id = `as-${def.key}`;
+  switch (def.type) {
+    case "boolean":
+      return <Toggle on={value === true} disabled={disabled} label={def.title} onChange={onChange} />;
+    case "enum":
+      return <Select<string> value={String(value ?? "")} disabled={disabled} width="100%" options={(def.options ?? []).map((o) => ({ value: o, label: o }))} onChange={onChange} />;
+    case "number":
+    case "integer":
+      return <input id={id} class="inp" type="number" step={def.type === "integer" ? 1 : "any"} min={def.min} max={def.max} disabled={disabled} aria-invalid={!!problem}
+        value={value === undefined || value === null ? "" : String(value)} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
+    case "text":
+      return <TextArea value={String(value ?? "")} rows={3} onInput={onChange} />;
+    case "json":
+      return <JsonControl def={def} value={value} disabled={disabled} onChange={onChange} />;
+    default:
+      return <input id={id} class="inp" value={String(value ?? "")} maxLength={def.maxLength} disabled={disabled} aria-invalid={!!problem} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
+  }
+}
+
+/** Structured settings: a summary line, with the raw JSON one click away for admins who want it. */
+function JsonControl({ def, value, disabled, onChange }: { def: OrgSetting; value: unknown; disabled: boolean; onChange: (v: unknown) => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const show = () => { setText(JSON.stringify(value ?? null, null, 2)); setProblem(null); setOpen(true); };
+  const apply = () => {
+    const r = checkInput(def, text);
+    if (!r.ok) { setProblem(r.problem); return; }
+    onChange(r.value);
+    setOpen(false);
+  };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ fontSize: 12.5 }}>{summarize(def, value)}</div>
+      {!open && <div><Button size="sm" kind="ghost" icon="code" disabled={disabled} onClick={show}>Advanced: edit JSON</Button></div>}
+      {open && (
+        <>
+          <TextArea mono rows={10} value={text} onInput={(v) => { setText(v); setProblem(null); }} />
+          {problem && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{problem}</div>}
+          <div style={{ display: "flex", gap: 6 }}><Button size="sm" kind="primary" onClick={apply}>Use this JSON</Button><Button size="sm" onClick={() => setOpen(false)}>Cancel</Button></div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Team board templates
+
+/** "Choose a template for your boards": until one is chosen it is open; afterwards it is a quiet row that opens on request. */
+function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onApplied }: { cfg: AppConfig; writable: boolean; scopeName?: string; targetId: string; openByDefault: boolean; onApplied: () => Promise<void> }) {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const level = cfg.level;
+  const [open, setOpen] = useState(openByDefault);
+  const [resetBelow, setResetBelow] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [ask, setAsk] = useState<{ tpl: BoardTemplate; lines: string[]; first: string } | null>(null);
+  const res = useResource(() => api.boardTemplates(org), [org], !open);
+  const current = typeof cfg.values.template === "string" ? cfg.values.template : "simple";
+  const where = level === "org" ? "the whole organisation (the default for every board)" : level === "workspace" ? `the ${scopeName ?? "chosen"} workspace` : `the ${scopeName ?? "chosen"} project board`;
+
+  const body = (tpl: BoardTemplate, moveTasks: boolean) => ({
+    level, moveTasks, resetBelow: level !== "project" && resetBelow ? true : undefined,
+    ...(level === "workspace" ? { workspaceId: targetId } : level === "project" ? { projectId: targetId } : {}),
+  });
+  const apply = async (tpl: BoardTemplate, moveTasks = false) => {
+    setBusy(tpl.id); setProblem(null);
+    try {
+      await api.applyBoardTemplate(org, tpl.id, body(tpl, moveTasks));
+      setAsk(null);
+      toast(`${tpl.name} applied to ${scopeName ?? "the organisation"}`);
+      await onApplied();
+    } catch (e) {
+      const d = columnsInUse(e);
+      if (d && !moveTasks) setAsk({ tpl, first: d.boards?.[0]?.firstColumn ?? "the first column", lines: (d.boards ?? []).map((b) => `${b.tasks} ${b.tasks === 1 ? "task" : "tasks"} in "${b.column}" on ${b.board}`) });
+      else setProblem(toPortalError(e).message);
+    } finally { setBusy(null); }
+  };
+  const keep = () => run({ done: "Kept the simple default" }, () => api.putAppConfig(level, targetId, "dev.mini.teamboard", { onboarded: true }), onApplied);
+
+  return (
+    <section aria-label="Choose a template for your boards" style={{ borderRadius: 12, padding: "14px 16px", background: "var(--raised)", boxShadow: "0 0 0 1px var(--hair2), 0 1px 2px rgba(0,0,0,.04)", display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ fontWeight: 650, fontSize: 14 }}>{cfg.values.onboarded === false ? "Choose a template for your boards" : "Board templates"}</div>
+          <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+            {cfg.values.onboarded === false
+              ? "Pick the columns and fields your teams work with. Everything stays editable in the Team board's settings."
+              : <>Boards here use <b>{templateName(current)}</b>. Applying a template replaces the columns and fields set for {where}. Tasks and their values are kept.</>}
+          </div>
+        </div>
+        {writable && cfg.values.onboarded === false && <Button kind="ghost" size="sm" onClick={() => void keep()}>Keep the simple default</Button>}
+        <Button size="sm" icon={open ? "up" : "down"} onClick={() => setOpen(!open)}>{open ? "Hide templates" : "Browse templates"}</Button>
+      </div>
+      {open && (
+        <>
+          {writable && <div style={{ fontSize: 12.5 }} class="muted">Applies to {where}. Change the level above to apply to a workspace or a single project instead.</div>}
+          {writable && level !== "project" && <Checkbox checked={resetBelow} onChange={setResetBelow} label="Also replace setups that individual boards changed" sub="Otherwise boards with their own setup keep it." />}
+          <Async res={res} rows={2}>
+            {(list) => (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 10 }}>
+                {list.map((t) => (
+                  <div key={t.id} style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, borderRadius: 10, background: "var(--wash)", boxShadow: current === t.id ? "inset 0 0 0 2px var(--ink)" : "inset 0 0 0 1px var(--hair)", minWidth: 0 }}>
+                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}><b style={{ fontSize: 13 }}>{t.name}</b>{!t.builtin && <Pill kind="agent">Yours</Pill>}{current === t.id && <Pill kind="ok">In use</Pill>}</div>
+                    {t.description && <div class="muted" style={{ fontSize: 12 }}>{t.description}</div>}
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 3, alignItems: "center", fontSize: 11.5 }} aria-label="Columns">
+                      {t.columns.map((c, i) => <span key={c.id} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>{i > 0 && <Icon name="right" size={10} color="var(--faint)" />}{c.name}</span>)}
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4, flex: 1, alignContent: "flex-start" }} aria-label="Fields">
+                      {t.fields.length ? t.fields.map((f) => <Pill key={f.id}>{f.name}</Pill>) : <span class="muted" style={{ fontSize: 12 }}>No custom fields</span>}
+                    </div>
+                    <Button size="sm" disabled={!writable || busy !== null} onClick={() => void apply(t)}>{busy === t.id ? "Applying…" : "Use this template"}</Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Async>
+          {problem && <ErrorNote error={problem} />}
+        </>
+      )}
+      {ask && (
+        <Dialog title="Move tasks to a column that exists?" width={440} onClose={() => setAsk(null)}
+          footer={<><Button onClick={() => setAsk(null)}>Cancel</Button><Button kind="primary" disabled={busy !== null} onClick={() => void apply(ask.tpl, true)}>Move tasks and apply</Button></>}>
+          <div style={{ fontSize: 13 }}>{ask.tpl.name} does not have the columns these tasks are in:</div>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>{ask.lines.map((l) => <li key={l}>{l}</li>)}</ul>
+          <div class="muted" style={{ fontSize: 12.5 }}>They move to {ask.first}, keeping their order. Nothing is deleted and field values are kept.</div>
+        </Dialog>
+      )}
+    </section>
+  );
+}

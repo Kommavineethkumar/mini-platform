@@ -418,7 +418,11 @@ function later(key: string, fn: () => Promise<unknown>, ms = 120) {
 }
 const s = (v: unknown) => (typeof v === "string" ? v : undefined);
 
+/** Extra listeners for host events (the core sidebar listens for `sidebar.changed`, state/sidebar.ts). */
+export const eventTaps = new Set<(ev: MiniEvent) => void>();
+
 export function handleEvent(ev: MiniEvent) {
+  for (const tap of eventTaps) { try { tap(ev); } catch (e) { console.warn("[mini] event tap failed", e); } }
   switch (ev.type) {
     case "apps.changed": {
       // Act on stop/disable/remove at once (the microphone is let go), not after the debounce below.
@@ -451,7 +455,12 @@ export function handleEvent(ev: MiniEvent) {
     }
     case "view.open": {
       const appId = s(ev.appId);
-      if (appId) openView({ appId, viewId: s(ev.viewId) ?? s(ev.view), slot: s(ev.slot) as Slot | undefined, params: ev.params ?? undefined });
+      if (!appId) break;
+      const req = { appId, viewId: s(ev.viewId) ?? s(ev.view), slot: s(ev.slot) as Slot | undefined, params: ev.params ?? undefined };
+      // An app installed a moment ago may not be in the list yet (its apps.changed can arrive after
+      // this event): refresh once before deciding it is unavailable.
+      if (appId !== CORE && !appById.value.get(appId)) void refreshApps().then(() => openView(req));
+      else openView(req);
       break;
     }
     case "badge": {

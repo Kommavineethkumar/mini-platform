@@ -3,6 +3,7 @@
 import { ComponentChildren, JSX, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ICONS, IconName } from "./icons";
+import { useOverlayHold } from "./overlay";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -427,6 +428,7 @@ export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void 
 export function Dialog({ title, sub, children, footer, width = 560, onClose, label }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: onClose, trap: true });
+  useOverlayHold("dialog");
   return (
     <>
       <Scrim dark onClick={onClose} />
@@ -448,6 +450,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
 export function Sheet({ title, sub, children, footer, width = 440, onClose, label }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string }) {
   const ref = useRef<HTMLElement>(null);
   useFocusScope(ref, { onEscape: onClose });
+  useOverlayHold("sheet");
   return (
     <aside ref={ref} tabIndex={-1} aria-label={label ?? (typeof title === "string" ? title : "Details")}
       style={{ position: "absolute", right: 10, top: 10, bottom: 10, width, maxWidth: "calc(100% - 20px)", borderRadius: 12, background: "var(--sheet)", boxShadow: "var(--pop-shadow)", display: "flex", flexDirection: "column", overflow: "hidden", zIndex: 30, animation: "mini-sheet var(--t-move) var(--e-move)" }}>
@@ -468,6 +471,7 @@ export function Popover({ children, x, y, width = 260, onClose, label = "Menu", 
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   useFocusScope(ref, { onEscape: onClose, menu: true });
+  useOverlayHold("menu");
   // Keep the menu inside the window: measure after layout and nudge it back.
   useLayoutEffect(() => {
     const el = ref.current;
@@ -481,7 +485,7 @@ export function Popover({ children, x, y, width = 260, onClose, label = "Menu", 
   return (
     <>
       {onClose && <div onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} style={{ position: "fixed", inset: 0, zIndex: 34 }} />}
-      <div ref={ref} role="menu" aria-label={label} style={{ position: "fixed", left: pos.left, top: pos.top, width, maxHeight: "calc(100vh - 16px)", overflowY: "auto", borderRadius: 12, background: "var(--pop)", boxShadow: "var(--pop-shadow)", padding: 6, boxSizing: "border-box", zIndex: 35, display: "flex", flexDirection: "column", gap: 2, animation: "mini-pop var(--t-quick) var(--e-quick)" }}>{children}</div>
+      <div ref={ref} role="menu" aria-label={label} class="mini-menu" style={{ left: pos.left, top: pos.top, width }}>{children}</div>
     </>
   );
 }
@@ -489,17 +493,17 @@ export function Popover({ children, x, y, width = 260, onClose, label = "Menu", 
 export function MenuItem({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconName | string; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
   const c = danger ? "var(--danger-ink)" : agent ? "var(--agent-ink)" : "var(--ink)";
   return (
-    <button type="button" role="menuitem" class="row" onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
-      style={{ border: 0, width: "100%", textAlign: "left", background: selected || check ? "var(--sel)" : "transparent", color: c, paddingLeft: indent ? 8 + indent : undefined, opacity: disabled ? 0.45 : undefined }}>
-      <span style={{ display: "flex", color: danger ? c : agent ? "var(--agent)" : "var(--muted)" }}>{icon && <Icon name={icon} size={14} />}</span>
-      <span class="t" style={{ color: c }}>{children}{sub && <span class="muted" style={{ fontSize: 11.5, marginLeft: 6 }}>{sub}</span>}</span>
-      {check && <Icon name="check" size={13} />}
-      {shortcut && <Kbd>{shortcut}</Kbd>}
+    <button type="button" role="menuitem" class={`mi${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
+      style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
+      <span class="mi-ic" style={{ color: danger ? c : agent ? "var(--agent)" : undefined }}>{icon && <Icon name={icon} size={14} />}</span>
+      <span class="t">{children}{sub && <span class="mi-sub">{sub}</span>}</span>
+      {check && <span class="mi-ic"><Icon name="check" size={13} /></span>}
+      {shortcut && <span class="mi-k">{shortcut}</span>}
     </button>
   );
 }
 
-export const MenuSep = () => <div style={{ height: 1, background: "var(--hair)", margin: "4px 6px" }} />;
+export const MenuSep = () => <div role="separator" class="mi-sep" />;
 
 export function Toast({ text, action, onAction, icon = "check" }: { text: ComponentChildren; action?: string; onAction?: () => void; icon?: IconName | string }) {
   return (

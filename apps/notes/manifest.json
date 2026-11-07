@@ -59,7 +59,8 @@
     }
   ],
   "capabilities": [
-    { "id": "storage.kv", "reason": "Keep your notes on this device" }
+    { "id": "storage.kv", "reason": "Keep your notes on this device" },
+    { "id": "shell.sidebar", "reason": "Show your pinned notes in Mini's sidebar" }
   ],
   "settings": [
     { "key": "sort", "type": "enum", "title": "Sort notes by", "options": ["recent", "title"], "default": "recent" }

@@ -5,6 +5,7 @@ import { dayString, dueInfo, explain } from "./core";
 import type { Ctx, MyTask } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { AssigneeMark } from "./parts";
+import { onSidebarActivate, publishSidebar } from "./sidebar";
 
 const POLL_MS = 15_000;
 
@@ -19,7 +20,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const [adding, setAdding] = useState(false);
 
   const load = useCallback(async (silent = false) => {
-    try { setTasks(await api.orgTasks({ assignee: "me" })); setError(null); }
+    try { const list = await api.orgTasks({ assignee: "me" }); setTasks(list); setError(null); void publishSidebar(list, ctx); }
     catch (e) { if (!silent) { setError(explain(e)); setTasks((t) => t ?? []); } }
   }, [api]);
 
@@ -64,6 +65,8 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   };
 
   const openTask = (t: MyTask) => mini.ui.openView({ view: "main", params: { task: t.id } });
+  // picking one of my tasks in the shell's sidebar opens it on the board
+  useEffect(() => onSidebarActivate((id) => mini.ui.openView({ view: "main", params: { task: id } })), []);
 
   return (
     <div class="tb mini-root panel">

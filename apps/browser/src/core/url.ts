@@ -152,3 +152,29 @@ export function normalizeWebUrl(raw: string): string | null {
   const p = parseInput(raw);
   return p.kind === "url" ? p.url : null;
 }
+
+/** What a tab is called in lists: its title, else its host, else the address. Internal pages have fixed names. */
+export function pageTitle(t: { title: string; url: string }): string {
+  if (t.url.startsWith(INTERNAL_SCHEME)) {
+    const p = t.url.slice(INTERNAL_SCHEME.length);
+    return p === "history" ? "History" : p === "bookmarks" ? "Bookmarks" : "New tab";
+  }
+  return t.title || hostOf(t.url) || t.url;
+}
+
+export type Security = "secure" | "insecure" | "local" | "internal" | "none";
+/** What the lock in the address field says about a page. */
+export function securityOf(url: string): Security {
+  if (!url) return "none";
+  if (isInternal(url)) return "internal";
+  if (/^https:\/\//i.test(url)) return "secure";
+  if (/^http:\/\//i.test(url)) return isLocalHost(hostOf(url).replace(/:\d+$/, "")) ? "local" : "insecure";
+  return "none";
+}
+
+/** The address field shows the domain only (full address while it is being edited). */
+export function fieldText(url: string): string {
+  if (!url || url === INTERNAL_SCHEME + "newtab") return "";
+  if (isInternal(url)) return pageTitle({ title: "", url });
+  return hostOf(url) || url;
+}

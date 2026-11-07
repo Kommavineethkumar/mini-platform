@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import type { BridgeEnv } from "../src/bridge";
+import { criticallyDamped, makeIsland, parseIslandModeEvent, sampleCurve, span } from "../src/island";
+
+const rects = { bar: { x: 56, y: 0, w: 900, h: 48 }, stage: { x: 56, y: 0, w: 900, h: 700 } };
+const ev = (o: Record<string, unknown> = {}) => ({ mini: 1, type: "island.mode", mode: "bar", from: "rest", phase: "start", durationMs: 540, reduceMotion: false, safeLeft: 12, chip: { right: 196, width: 100 }, ...rects, ...o });
+
+function fakeShell() {
+  const sent: any[] = [];
+  let cb: ((data: unknown, fromParent: boolean) => void) | null = null;
+  const env: BridgeEnv = {
+    parent: { postMessage: (m) => { sent.push(m); } },
+    isTop: false,
+    listen: (f) => { cb = f; return () => { cb = null; }; },
+  };
+  return { env, sent, send: (d: unknown, fromParent = true) => cb?.(d, fromParent) };
+}
+
+describe("island.setMode handshake", () => {
+  it("posts island.mode with an id and resolves with the shell's first answer", async () => {
+    const s = fakeShell();
+    const island = makeIsland(s.env, 200);
+    const p = island.setMode("bar");
+    expect(s.sent).toEqual([{ mini: 1, type: "island.mode", id: expect.any(String), mode: "bar" }]);
+    s.send(ev({ re: s.sent[0].id }));
+    const a = await p;
+    expect(a).toMatchObject({ mode: "bar", from: "rest", phase: "start", durationMs: 540, safeLeft: 12, unsolicited: false });
+    expect(island.mode).toBe("bar");
+  });
+
+  it("delivers the unsolicited `end` to listeners, not to the pending request", async () => {
+    const s = fakeShell();
+    const island = makeIsland(s.env, 200);
+    const seen: string[] = [];
+    island.on((e) => seen.push(`${e.phase}:${e.mode}`));
+    const p = island.setMode("stage");
+    s.send(ev({ mode: "stage", from: "bar", re: s.sent[0].id }));
+    await p;
+    s.send(ev({ mode: "stage", from: "bar", phase: "end" }));
+    expect(seen).toEqual(["start:stage", "end:stage"]);
+    expect(island.info?.unsolicited).toBe(true);
+  });
+
+  it("a refused request keeps the current mode and says why", async () => {
+    const s = fakeShell();
+    const island = makeIsland(s.env, 200);
+    island.on(() => {});
+    s.send(ev({ phase: "end", mode: "bar" }));
+    const p = island.setMode("stage");
+    s.send(ev({ mode: "bar", from: "bar", phase: "refused", reason: "not_allowed", re: s.sent[0].id }));
+    expect(await p).toMatchObject({ phase: "refused", mode: "bar", reason: "not_allowed" });
+    expect(island.mode).toBe("bar");
+  });
+
+  it("ignores messages from anywhere but the parent, malformed ones, and other types", async () => {
+    const s = fakeShell();
+    const island = makeIsland(s.env, 40);
+    const seen: unknown[] = [];
+    island.on((e) => seen.push(e));
+    const p = island.setMode("bar");
+    s.send(ev({ re: s.sent[0].id }), false);
+    s.send(ev({ re: s.sent[0].id, mode: "sideways" }));
+    s.send(ev({ re: s.sent[0].id, bar: { x: 1 } }));
+    s.send({ ...ev({ re: s.sent[0].id }), type: "theme" });
+    s.send({ ...ev({ re: s.sent[0].id }), mini: 2 });
+    await expect(p).rejects.toMatchObject({ code: "timeout" });
+    expect(seen).toEqual([]);
+  });
+
+  it("rejects an unknown mode before sending, and outside the shell", async () => {
+    const s = fakeShell();
+    await expect(makeIsland(s.env).setMode("full" as any)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(s.sent).toEqual([]);
+    await expect(makeIsland({ parent: null, isTop: true, listen: () => () => {} }).setMode("bar")).rejects.toMatchObject({ code: "not_in_mini" });
+  });
+});
+
+describe("parseIslandModeEvent", () => {
+  it("fills the chip with zeros when the shell sends none", () => {
+    const { chip: _c, ...rest } = ev();
+    expect(parseIslandModeEvent(rest)?.chip).toEqual({ right: 0, width: 0 });
+  });
+  it("clamps a negative duration", () => { expect(parseIslandModeEvent(ev({ durationMs: -5 }))?.durationMs).toBe(0); });
+});
+
+describe("the fold curve", () => {
+  it("starts at 0, ends at 1, never overshoots, never goes backwards", () => {
+    const s = sampleCurve(60);
+    expect(s[0]!.value).toBe(0);
+    expect(s.at(-1)!.value).toBe(1);
+    for (let i = 1; i < s.length; i++) { expect(s[i]!.value).toBeGreaterThanOrEqual(s[i - 1]!.value); expect(s[i]!.value).toBeLessThanOrEqual(1); }
+  });
+  it("starts with zero velocity and covers most of the way in the first half", () => {
+    expect(criticallyDamped(0.01)).toBeLessThan(0.01);
+    expect(criticallyDamped(0.5)).toBeGreaterThan(0.8);
+  });
+  it("span is a smooth 0..1 ramp", () => {
+    expect(span(0, 0.45, 1)).toBe(0);
+    expect(span(1, 0.45, 1)).toBe(1);
+    expect(span(0.725, 0.45, 1)).toBeCloseTo(0.5, 5);
+  });
+});

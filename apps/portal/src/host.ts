@@ -24,11 +24,14 @@ export async function boot(): Promise<InitInfo> {
 export class PortalError extends Error {
   code: string;
   status: number;
-  constructor(code: string, message: string, status = 0) {
+  /** Structured facts from the portal (for example which columns still hold tasks). */
+  detail?: unknown;
+  constructor(code: string, message: string, status = 0, detail?: unknown) {
     super(message);
     this.name = "PortalError";
     this.code = code;
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -37,7 +40,7 @@ export function toPortalError(e: unknown): PortalError {
   const code = (e as any)?.code ?? "internal";
   const status = (e as any)?.status ?? 0;
   const raw = String((e as any)?.message ?? e ?? "");
-  return new PortalError(String(code), explain(String(code), raw), status);
+  return new PortalError(String(code), explain(String(code), raw), status, (e as any)?.detail);
 }
 
 /** Plain-words reason for an error code. Server messages are kept when they say something useful. */

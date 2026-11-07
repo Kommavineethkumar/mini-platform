@@ -125,6 +125,27 @@ CREATE TABLE task_comments(
   id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
   author_id TEXT NOT NULL, via TEXT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE INDEX task_comments_task ON task_comments(task_id, created_at);
+"#,
+// 4: per-app organisation configuration (org / workspace / project levels), custom board templates, typed task fields.
+// Boards that already exist keep their columns: they are pinned at their own level so a later org default cannot move them.
+r#"
+CREATE TABLE app_config(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, app_id TEXT NOT NULL,
+  level TEXT NOT NULL, scope_id TEXT NOT NULL, values_json TEXT NOT NULL,
+  updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL,
+  UNIQUE(org_id, app_id, level, scope_id));
+CREATE INDEX app_config_scope ON app_config(level, scope_id);
+CREATE TABLE board_templates(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, name TEXT NOT NULL,
+  description TEXT NOT NULL, config_json TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX board_templates_org ON board_templates(org_id);
+ALTER TABLE tasks ADD COLUMN fields_json TEXT NOT NULL DEFAULT '{}';
+INSERT INTO app_config(id, org_id, app_id, level, scope_id, values_json, updated_by, updated_at)
+  SELECT 'acf_' || id, org_id, 'dev.mini.teamboard',
+         CASE WHEN project_id IS NULL THEN 'workspace' ELSE 'project' END,
+         COALESCE(project_id, workspace_id),
+         '{"columns":' || columns_json || '}', 'system', updated_at
+  FROM task_boards;
 "#];
 
 pub struct SqliteBackend {
@@ -455,7 +476,7 @@ fn board_row(r: &Row) -> rusqlite::Result<Board> {
     })
 }
 const TASK_COLS: &str = "id, board_id, org_id, workspace_id, project_id, title, notes, column_id, position, assignee_kind, \
-    assignee_id, due, labels_json, created_by, via, created_at, updated_at, updated_by";
+    assignee_id, due, labels_json, created_by, via, created_at, updated_at, updated_by, fields_json";
 fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
     let labels: Value = json_col(r, 12)?;
     Ok(TaskRow {
@@ -477,10 +498,43 @@ fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
         created_at: r.get(15)?,
         updated_at: r.get(16)?,
         updated_by: r.get(17)?,
+        fields: match json_col(r, 18)? {
+            Value::Object(m) => m,
+            _ => Default::default(),
+        },
     })
 }
 fn comment_row(r: &Row) -> rusqlite::Result<TaskComment> {
     Ok(TaskComment { id: r.get(0)?, task_id: r.get(1)?, author_id: r.get(2)?, via: r.get(3)?, body: r.get(4)?, created_at: r.get(5)? })
+}
+
+const APPCFG_COLS: &str = "id, org_id, app_id, level, scope_id, values_json, updated_by, updated_at";
+fn appcfg_row(r: &Row) -> rusqlite::Result<AppConfigRow> {
+    Ok(AppConfigRow {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        app_id: r.get(2)?,
+        level: r.get(3)?,
+        scope_id: r.get(4)?,
+        values: match json_col(r, 5)? {
+            Value::Object(m) => m,
+            _ => Default::default(),
+        },
+        updated_by: r.get(6)?,
+        updated_at: r.get(7)?,
+    })
+}
+const BTPL_COLS: &str = "id, org_id, name, description, config_json, created_by, created_at";
+fn btpl_row(r: &Row) -> rusqlite::Result<BoardTemplateRow> {
+    Ok(BoardTemplateRow {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        name: r.get(2)?,
+        description: r.get(3)?,
+        config: json_col(r, 4)?,
+        created_by: r.get(5)?,
+        created_at: r.get(6)?,
+    })
 }
 
 fn member_table(s: MemberScope) -> (&'static str, &'static str) {
@@ -1141,10 +1195,11 @@ impl Tx for SqliteTx<'_> {
     }
     fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()> {
         self.exec(
-            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)"),
+            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)"),
             params![
                 t.id, t.board_id, t.org_id, t.workspace_id, t.project_id, t.title, t.notes, t.column_id, t.position,
-                t.assignee_kind, t.assignee_id, t.due, js(&t.labels), t.created_by, t.via, t.created_at, t.updated_at, t.updated_by
+                t.assignee_kind, t.assignee_id, t.due, js(&t.labels), t.created_by, t.via, t.created_at, t.updated_at, t.updated_by,
+                js(&t.fields)
             ],
         )?;
         Ok(())
@@ -1152,8 +1207,8 @@ impl Tx for SqliteTx<'_> {
     fn update_task(&mut self, t: &TaskRow) -> MiniResult<()> {
         self.exec(
             "UPDATE tasks SET title = ?2, notes = ?3, column_id = ?4, position = ?5, assignee_kind = ?6, assignee_id = ?7, \
-             due = ?8, labels_json = ?9, updated_at = ?10, updated_by = ?11 WHERE id = ?1",
-            params![t.id, t.title, t.notes, t.column_id, t.position, t.assignee_kind, t.assignee_id, t.due, js(&t.labels), t.updated_at, t.updated_by],
+             due = ?8, labels_json = ?9, updated_at = ?10, updated_by = ?11, fields_json = ?12 WHERE id = ?1",
+            params![t.id, t.title, t.notes, t.column_id, t.position, t.assignee_kind, t.assignee_id, t.due, js(&t.labels), t.updated_at, t.updated_by, js(&t.fields)],
         )?;
         Ok(())
     }
@@ -1186,6 +1241,78 @@ impl Tx for SqliteTx<'_> {
             params![board_id, org_id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
+    }
+
+    fn boards_in_scope(&mut self, org_id: &str, workspace_id: Option<&str>, project_id: Option<&str>) -> MiniResult<Vec<Board>> {
+        self.many(
+            &format!(
+                "SELECT {BOARD_COLS} FROM task_boards WHERE org_id = ?1 AND (?2 IS NULL OR workspace_id = ?2) \
+                 AND (?3 IS NULL OR project_id = ?3) ORDER BY created_at, id"
+            ),
+            params![org_id, workspace_id, project_id],
+            board_row,
+        )
+    }
+
+    fn app_config(&mut self, org_id: &str, app_id: &str, level: &str, scope_id: &str) -> MiniResult<Option<AppConfigRow>> {
+        self.one(
+            &format!("SELECT {APPCFG_COLS} FROM app_config WHERE org_id = ?1 AND app_id = ?2 AND level = ?3 AND scope_id = ?4"),
+            params![org_id, app_id, level, scope_id],
+            appcfg_row,
+        )
+    }
+    fn put_app_config(&mut self, row: &AppConfigRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO app_config(id, org_id, app_id, level, scope_id, values_json, updated_by, updated_at) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8) \
+             ON CONFLICT(org_id, app_id, level, scope_id) DO UPDATE SET values_json = excluded.values_json, \
+             updated_by = excluded.updated_by, updated_at = excluded.updated_at",
+            params![row.id, row.org_id, row.app_id, row.level, row.scope_id, js(&row.values), row.updated_by, row.updated_at],
+        )?;
+        Ok(())
+    }
+    fn delete_app_config(&mut self, org_id: &str, app_id: &str, level: &str, scope_id: &str) -> MiniResult<()> {
+        self.exec(
+            "DELETE FROM app_config WHERE org_id = ?1 AND app_id = ?2 AND level = ?3 AND scope_id = ?4",
+            params![org_id, app_id, level, scope_id],
+        )?;
+        Ok(())
+    }
+    fn app_configs_for_app(&mut self, org_id: &str, app_id: &str) -> MiniResult<Vec<AppConfigRow>> {
+        self.many(
+            &format!("SELECT {APPCFG_COLS} FROM app_config WHERE org_id = ?1 AND app_id = ?2 ORDER BY level, scope_id"),
+            params![org_id, app_id],
+            appcfg_row,
+        )
+    }
+    fn app_configs_for_org(&mut self, org_id: &str) -> MiniResult<Vec<AppConfigRow>> {
+        self.many(&format!("SELECT {APPCFG_COLS} FROM app_config WHERE org_id = ?1 ORDER BY app_id, level, scope_id"), [org_id], appcfg_row)
+    }
+    fn delete_app_config_scope(&mut self, level: &str, scope_id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM app_config WHERE level = ?1 AND scope_id = ?2", params![level, scope_id])?;
+        Ok(())
+    }
+
+    fn board_templates(&mut self, org_id: &str) -> MiniResult<Vec<BoardTemplateRow>> {
+        self.many(
+            &format!("SELECT {BTPL_COLS} FROM board_templates WHERE org_id = ?1 ORDER BY created_at, id"),
+            [org_id],
+            btpl_row,
+        )
+    }
+    fn board_template(&mut self, id: &str) -> MiniResult<Option<BoardTemplateRow>> {
+        self.one(&format!("SELECT {BTPL_COLS} FROM board_templates WHERE id = ?1"), [id], btpl_row)
+    }
+    fn insert_board_template(&mut self, t: &BoardTemplateRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO board_templates(id, org_id, name, description, config_json, created_by, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![t.id, t.org_id, t.name, t.description, js(&t.config), t.created_by, t.created_at],
+        )?;
+        Ok(())
+    }
+    fn delete_board_template(&mut self, id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM board_templates WHERE id = ?1", [id])?;
+        Ok(())
     }
 
     fn table_count(&mut self, table: CountTable) -> MiniResult<i64> {

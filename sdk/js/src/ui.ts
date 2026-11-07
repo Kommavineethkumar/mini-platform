@@ -1,12 +1,13 @@
 import type { Slot } from "@mini/types";
 import type { Bridge } from "./bridge";
 import type { Bounds } from "./webview";
+import { makeOcclude, type OccludeUi } from "./occlude";
 
 export interface ContextMenuItem { id: string; label: string; icon?: string; shortcut?: string; danger?: boolean; disabled?: boolean }
 export interface OpenViewOptions { /** App id; defaults to this app. */ app?: string; view: string; slot?: Slot; params?: unknown }
 
 /** Shell-mediated UI: title, island, toasts, opening views, focus, context menus, the iframe rectangle. */
-export interface MiniUi {
+export interface MiniUi extends OccludeUi {
   setTitle(title: string, subtitle?: string): void;
   /** Dynamic-island content: state is a short word ("working", "done", …). */
   island(state: string, text: string, progress?: number): void;
@@ -22,6 +23,7 @@ export interface MiniUi {
 
 export function makeUi(bridge: Bridge): MiniUi {
   return {
+    ...makeOcclude(bridge),
     setTitle: (title, subtitle) => bridge.post("setTitle", { title, ...(subtitle !== undefined ? { subtitle } : {}) }),
     island: (state, text, progress) => bridge.post("island", { state, text, ...(progress !== undefined ? { progress } : {}) }),
     toast: (text, action) => bridge.post("toast", { text, ...(action ? { action } : {}) }),

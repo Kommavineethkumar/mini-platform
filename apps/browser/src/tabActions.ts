@@ -1,24 +1,14 @@
-// Tab operations shared by the main view and the sidebar view.
-import { useEffect } from "preact/hooks";
-import { KV } from "./core/types";
+// Tab operations shared by the main view and the sidebar commands.
 import { INTERNAL_SCHEME, isInternal } from "./core/url";
-import { mini, viewId } from "./mini";
-import { closePage, navigate, overlays, sleepTab } from "./pages";
-import { activeTab, dispatch, homeUrl, instanceId, tabs, uid } from "./state";
+import { mini } from "./mini";
+import { closePage, navigate, sleepTab } from "./pages";
+import { dispatch, homeUrl, tabs, uid } from "./state";
+import { occlude } from "./shell";
+import { useEffect } from "preact/hooks";
 
-const isSidebar = () => viewId() === "sidebar";
-
-/** Ask the main view the person last used to show `tabId` (sidebar -> main), or open one. */
-export async function requestShow(tabId: string) {
-  const focus = await mini.kv.get<{ instance: string; at: number }>(KV.focus);
-  if (focus && Date.now() - focus.at < 6000) await mini.kv.set(KV.nav, { target: focus.instance, tabId, n: Date.now() });
-  else mini.ui.openView({ view: "main", slot: "pane", params: { tabId } });
-}
-
-export async function openTab(url: string, opts: { private?: boolean; after?: string; activate?: boolean; group?: string | null } = {}) {
+export async function openTab(url: string, opts: { private?: boolean; after?: string; activate?: boolean; group?: string | null; parentId?: string | null } = {}) {
   const id = uid("t");
-  await dispatch({ type: "open", id, url, private: !!opts.private, after: opts.after, group: opts.group, activate: opts.activate ?? true, now: Date.now() });
-  if (isSidebar()) await requestShow(id);
+  await dispatch({ type: "open", id, url, private: !!opts.private, after: opts.after, group: opts.group, activate: opts.activate ?? true, now: Date.now(), parentId: opts.parentId });
   return id;
 }
 
@@ -27,7 +17,6 @@ export const newHomeTab = () => openTab(homeUrl());
 
 export async function activate(id: string) {
   await dispatch({ type: "activate", id, now: Date.now() });
-  if (isSidebar()) await requestShow(id);
 }
 
 export async function closeTab(id: string) {
@@ -35,7 +24,6 @@ export async function closeTab(id: string) {
   if (!t) return;
   await dispatch({ type: "close", id });
   await closePage(id);
-  if (isSidebar() && tabs.value.activeId) await requestShow(tabs.value.activeId);
 }
 
 export async function duplicateTab(id: string) {
@@ -47,20 +35,13 @@ export const pinTab = (id: string, pinned: boolean) => dispatch({ type: "pin", i
 export const sleepNow = (id: string) => sleepTab(id);
 export const reopenOrNavigate = (id: string, url: string) => (isInternal(url) ? dispatch({ type: "update", id, patch: { url } }) : navigate(id, url));
 
-export async function addToNewGroup(tabId: string, name = "New group") {
-  await dispatch({ type: "createGroup", id: uid("g"), name, tabId });
-}
-
-/** Registers an open popover so native webviews step aside while it is shown. */
-export function useOverlay(open: boolean) {
+/** While `open`, the shell shows snapshots in place of the native pages so this view's popups can be seen over them. */
+export function useOcclusion(open: boolean, reason: string) {
   useEffect(() => {
     if (!open) return;
-    overlays.value = overlays.value + 1;
-    return () => { overlays.value = Math.max(0, overlays.value - 1); };
+    return occlude(reason);
   }, [open]);
 }
-
-export { instanceId };
 
 /** Copy text; falls back to a hidden textarea when the Clipboard API is blocked in the sandbox. */
 export async function copyText(text: string): Promise<boolean> {
@@ -74,3 +55,5 @@ export async function copyText(text: string): Promise<boolean> {
     return ok;
   } catch { return false; }
 }
+
+void mini;

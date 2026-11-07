@@ -1,8 +1,8 @@
 // Pure helpers for session lists (no DOM, no SDK): titles, status words, ordering, output slicing.
-import type { PtySession } from "@mini/sdk";
+import type { PtySession, SidebarEntry } from "@mini/sdk";
 
 export interface SessionView {
-  id: string; title: string; cwd: string; pid?: number; ended: boolean; exitCode: number | null;
+  id: string; title: string; cwd: string; pid?: number; ended: boolean; exitCode: number | null; startedAt?: number;
 }
 
 export const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() || "/";
@@ -22,7 +22,8 @@ export function titleFor(s: PtySession): string {
 
 export function toView(s: PtySession): SessionView {
   const ended = s.status === "exited" || s.status === "ended" || (s.exitCode !== undefined && s.exitCode !== null && s.status !== "running");
-  return { id: s.id, title: titleFor(s), cwd: String(s.cwd ?? ""), pid: typeof s.pid === "number" ? s.pid : undefined, ended, exitCode: typeof s.exitCode === "number" ? s.exitCode : null };
+  const at = Number(s.startedAt ?? s.createdAt ?? 0);
+  return { id: s.id, title: titleFor(s), cwd: String(s.cwd ?? ""), pid: typeof s.pid === "number" ? s.pid : undefined, ended, exitCode: typeof s.exitCode === "number" ? s.exitCode : null, ...(at > 0 ? { startedAt: at } : {}) };
 }
 
 /** Running sessions first, then ended ones; stable by creation order. */
@@ -44,4 +45,16 @@ export function lastLines(text: string, n: number): string {
 /** Prompt text handed to the agent for a selection. */
 export function agentPrompt(selection: string, title: string): string {
   return `Here is some output from my terminal (${title}). Explain it and tell me what to do next:\n\n\`\`\`\n${selection.replace(/\n+$/, "")}\n\`\`\``;
+}
+
+/** Running sessions as entries for Mini's sidebar (`shell.sidebar`, kind `session`). */
+export function sidebarEntries(list: SessionView[], activeId: string | null): SidebarEntry[] {
+  return list.filter((v) => !v.ended).map((v) => ({
+    id: v.id,
+    kind: "session" as const,
+    title: v.title,
+    ...(v.cwd ? { subtitle: v.cwd } : {}),
+    ...(v.startedAt ? { openedAt: v.startedAt } : {}),
+    state: { active: v.id === activeId },
+  }));
 }

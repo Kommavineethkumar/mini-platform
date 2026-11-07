@@ -75,6 +75,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/layout", get(get_layout).put(put_layout))
         .route("/views/open", post(views_open))
         .route("/sessions", get(list_sessions))
+        .route("/sidebar", get(list_sidebar))
         .route("/actions", get(list_actions))
         .route("/actions/invoke", post(invoke))
         .route("/actions/ui-result", post(ui_result))
@@ -694,6 +695,13 @@ async fn list_sessions(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<
     c.need_sc()?;
     let ctx = ctx_from_query(&s, &q)?;
     ok(apps::list_sessions(&s, &ctx)?)
+}
+
+/// Every visible app's `shell.sidebar` entries in a context (CONTRACT § 3.4), for the shell.
+async fn list_sidebar(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let ctx = ctx_from_query(&s, &q)?;
+    ok(crate::sidebar::for_context(&s, &ctx)?)
 }
 
 async fn views_open(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {

@@ -105,13 +105,23 @@ pub fn parse_fill_reply(raw: &str) -> MiniResult<Value> {
 /// `window.webkit.messageHandlers` in the shell's window with one whose `ipc` handler wraps each message as
 /// `{"n": <nonce>, "m": <message>}`; the desktop drops messages without the per-launch nonce
 /// (see [`crate::ipc::open_envelope`]).
-pub fn shell_init_script(token: &str, host_url: &str, platform: &str, dev: bool, ipc_nonce: &str) -> String {
+///
+/// `vibrant`: the window is glass (macOS `NSVisualEffectView` behind a transparent shell); the shell then
+/// keeps its chrome transparent and paints only its cards. Also reported as `window.__MINI__.vibrant`.
+pub fn shell_init_script(token: &str, host_url: &str, platform: &str, dev: bool, ipc_nonce: &str, vibrant: bool) -> String {
     let mut s = format!(
-        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {} }});",
+        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {}, vibrant: {} }});",
         js_string(token),
         js_string(host_url),
-        js_string(platform)
+        js_string(platform),
+        vibrant
     );
+    // Class on <html> before the first paint, so a glass window never flashes an opaque sidebar.
+    s.push_str(&format!(
+        "document.documentElement.classList.add('mini-desktop', {});{}",
+        js_string(&format!("mini-{platform}")),
+        if vibrant { "document.documentElement.classList.add('mini-vibrant');" } else { "" }
+    ));
     s.push_str(&ipc_nonce_script(ipc_nonce));
     if !dev {
         s.push_str("window.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);");
@@ -119,21 +129,42 @@ pub fn shell_init_script(token: &str, host_url: &str, platform: &str, dev: bool,
     s
 }
 
-/// See [`shell_init_script`].
+/// See [`shell_init_script`]. The wrapper goes on `UserMessageHandler.prototype.postMessage` of the shell's
+/// own realm: WebKit may hand out a fresh `window.webkit.messageHandlers` namespace (after a garbage
+/// collection), so patching that object alone silently stops working after a while. App iframes are other
+/// realms and keep the unwrapped prototype, so their messages still lack the nonce.
 pub fn ipc_nonce_script(nonce: &str) -> String {
     format!(
         r#"(function(n){{
   var w = window.webkit, mh = w && w.messageHandlers, h = mh && mh.ipc;
   if (!h) return;
-  var post = h.postMessage.bind(h);
-  var ipc = Object.freeze({{ postMessage: function (x) {{ post(JSON.stringify({{ n: n, m: String(x) }})); }} }});
-  var handlers = new Proxy(mh, {{ get: function (t, k) {{ return k === 'ipc' ? ipc : Reflect.get(t, k); }} }});
-  // `window.webkit` itself is read-only, but its `messageHandlers` can be shadowed (else the handler).
-  try {{ Object.defineProperty(w, 'messageHandlers', {{ value: handlers, writable: false, configurable: false }}); }} catch (e) {{}}
-  if (w.messageHandlers.ipc !== ipc) {{ try {{ Object.defineProperty(mh, 'ipc', {{ value: ipc, writable: false, configurable: false }}); }} catch (e) {{}} }}
+  var wrap = function (post) {{ return function (x) {{ return post.call(this, JSON.stringify({{ n: n, m: String(x) }})); }}; }};
+  var proto = Object.getPrototypeOf(h), orig = proto && proto.postMessage;
+  if (typeof orig === 'function') {{
+    try {{ Object.defineProperty(proto, 'postMessage', {{ value: wrap(orig), writable: false, configurable: false }}); return; }} catch (e) {{}}
+  }}
+  // Fallback: shadow this namespace's handler.
+  var ipc = Object.freeze({{ postMessage: wrap(h.postMessage.bind(h)) }});
+  try {{ Object.defineProperty(mh, 'ipc', {{ value: ipc, writable: false, configurable: false }}); }} catch (e) {{}}
 }})({});"#,
         js_string(nonce)
     )
+}
+
+/// Hand occlusion snapshots (or the end of occlusion) to the shell: `window.__MINI_SHELL__.occlusion(msg)`.
+/// `msg` is `{seq, pages:[{id,x,y,w,h,png}], done?}` (CONTRACT § 5). JSON is valid JavaScript, and the
+/// separators older engines reject in string literals are escaped.
+pub fn occlusion_script(msg: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.occlusion && window.__MINI_SHELL__.occlusion({})", js_json(msg))
+}
+
+/// A page moved while occluded: `window.__MINI_SHELL__.occlusionMove({seq, id, x, y, w, h})`.
+pub fn occlusion_move_script(msg: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.occlusionMove && window.__MINI_SHELL__.occlusionMove({})", js_json(msg))
+}
+
+fn js_json(v: &Value) -> String {
+    v.to_string().replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029")
 }
 
 /// The hook the shell exposes for native menu commands.
@@ -195,13 +226,24 @@ mod tests {
 
     #[test]
     fn shell_init_script_sets_the_global_and_gates_the_context_menu() {
-        let prod = shell_init_script("msh_abc", "http://127.0.0.1:7410", "macos", false, "nonce123");
-        assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\" });"));
+        let prod = shell_init_script("msh_abc", "http://127.0.0.1:7410", "macos", false, "nonce123", true);
+        assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\", vibrant: true });"));
         assert!(prod.contains("contextmenu"));
-        let dev = shell_init_script("t", "h", "linux", true, "nonce123");
+        assert!(prod.contains("mini-vibrant") && prod.contains("\"mini-macos\""));
+        let dev = shell_init_script("t", "h", "linux", true, "nonce123", false);
         assert!(!dev.contains("contextmenu"));
+        assert!(!dev.contains("mini-vibrant") && dev.contains("vibrant: false"));
         // the IPC wrapper carries the nonce
         assert!(prod.contains("\"nonce123\"") && prod.contains("messageHandlers"));
+    }
+
+    #[test]
+    fn occlusion_scripts_call_the_shell_hooks_with_json() {
+        let s = occlusion_script(&json!({"seq": 2, "pages": [{"id": "wv_1", "x": 1, "y": 2, "w": 3, "h": 4, "png": "iVBO\u{2028}"}]}));
+        assert!(s.starts_with("window.__MINI_SHELL__ && window.__MINI_SHELL__.occlusion && window.__MINI_SHELL__.occlusion({"));
+        assert!(s.contains("\"seq\":2") && !s.contains('\u{2028}'));
+        let m = occlusion_move_script(&json!({"seq": 2, "id": "wv_1", "x": 5, "y": 6, "w": 7, "h": 8}));
+        assert!(m.contains("occlusionMove({") && m.contains("\"id\":\"wv_1\""));
     }
 
     #[test]

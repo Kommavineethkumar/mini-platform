@@ -4,7 +4,7 @@ import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
 export const emptyTabs = (): TabsState => ({ tabs: [], groups: [], activeId: null, rev: 0 });
 
 export type TabAction =
-  | { type: "open"; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; activate?: boolean; now: number; after?: string }
+  | { type: "open"; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; activate?: boolean; now: number; after?: string; parentId?: string | null }
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
   | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom">> }
@@ -20,6 +20,11 @@ export type TabAction =
   | { type: "wake"; id: string }
   | { type: "control"; id: string; control: "agent" | "person" }
   | { type: "release"; id: string }
+  | { type: "snooze"; id: string; until: number; now: number }
+  | { type: "unsnooze"; id: string; now: number }
+  | { type: "wakeDue"; now: number }
+  /** Sidebar drag: `groupId` string = into that group (made when missing), null = out of any group, undefined = unchanged; `order` = index in the tab list. */
+  | { type: "moveTo"; id: string; groupId?: string | null; order?: number; now?: number }
   | { type: "closePrivate" }
   | { type: "replace"; state: TabsState };
 
@@ -27,7 +32,7 @@ const bump = (s: TabsState, patch: Partial<TabsState>): TabsState => ({ ...s, ..
 
 /** Tab to show after `id` closes: the most recently used tab in the same privacy mode, else any. */
 function neighbour(s: TabsState, closing: Tab): string | null {
-  const rest = s.tabs.filter((t) => t.id !== closing.id);
+  const rest = s.tabs.filter((t) => t.id !== closing.id && !t.snoozedUntil);
   if (!rest.length) return null;
   const same = rest.filter((t) => t.private === closing.private && !t.agent);
   const pool = same.length ? same : rest.filter((t) => !t.agent).length ? rest.filter((t) => !t.agent) : rest;
@@ -43,6 +48,7 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
       const tab: Tab = {
         id: a.id, url: a.url, title: a.title ?? "", group: a.group ?? null, pinned: !!a.pinned,
         private: !!a.private, agent: !!a.agent, control: a.agent ? "agent" : undefined, lastActive: a.now,
+        openedAt: a.now, ...(a.parentId ? { parentId: a.parentId } : {}),
       };
       let tabs = [...s.tabs];
       const at = a.after ? tabs.findIndex((t) => t.id === a.after) : -1;
@@ -60,7 +66,8 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
     case "activate": {
       const t = s.tabs.find((x) => x.id === a.id);
       if (!t) return s;
-      const tabs = s.tabs.map((x) => (x.id === a.id ? { ...x, lastActive: a.now, sleeping: false } : x));
+      // Showing a snoozed tab brings it back.
+      const tabs = s.tabs.map((x) => (x.id === a.id ? { ...x, lastActive: a.now, sleeping: false, snoozedUntil: null } : x));
       return bump(s, { tabs, activeId: a.id });
     }
     case "touch":
@@ -109,6 +116,43 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
       return bump(s, { tabs: s.tabs.map((t) => (t.id === a.id && t.agent ? { ...t, control: a.control } : t)) });
     case "release":
       return bump(s, { tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, agent: false, control: undefined } : t)) });
+    case "snooze": {
+      const t = s.tabs.find((x) => x.id === a.id);
+      if (!t || !(a.until > a.now)) return s;
+      const hidden = { ...s, tabs: s.tabs.map((x) => (x.id === a.id ? { ...x, snoozedUntil: a.until, sleeping: false } : x)) };
+      // The active tab steps aside to the next most recent one.
+      const activeId = s.activeId === a.id ? neighbour(hidden, t) : s.activeId;
+      return bump(hidden, { activeId });
+    }
+    case "unsnooze": {
+      if (!s.tabs.some((x) => x.id === a.id && x.snoozedUntil)) return s;
+      return bump(s, { tabs: s.tabs.map((x) => (x.id === a.id ? { ...x, snoozedUntil: null, lastActive: a.now } : x)) });
+    }
+    case "wakeDue": {
+      if (!s.tabs.some((x) => x.snoozedUntil && x.snoozedUntil <= a.now)) return s;
+      return bump(s, { tabs: s.tabs.map((x) => (x.snoozedUntil && x.snoozedUntil <= a.now ? { ...x, snoozedUntil: null, lastActive: a.now } : x)) });
+    }
+    case "moveTo": {
+      const t = s.tabs.find((x) => x.id === a.id);
+      if (!t) return s;
+      let groups = s.groups;
+      let moved: Tab = t;
+      if (a.groupId !== undefined) {
+        if (a.groupId === null) moved = { ...t, group: null };
+        else {
+          if (!groups.some((g) => g.id === a.groupId)) groups = [...groups, { id: a.groupId, name: "Group", color: GROUP_COLORS[groups.length % GROUP_COLORS.length]!, collapsed: false }];
+          moved = { ...t, group: a.groupId, pinned: false };
+        }
+      }
+      let tabs = s.tabs.filter((x) => x.id !== a.id);
+      let at = typeof a.order === "number" && Number.isFinite(a.order) ? Math.max(0, Math.min(tabs.length, Math.floor(a.order))) : s.tabs.findIndex((x) => x.id === a.id);
+      // Moving a tab into a group without a position puts it at the end of that group.
+      if (typeof a.order !== "number" && a.groupId) { const last = tabs.map((x) => x.group).lastIndexOf(a.groupId); at = last >= 0 ? last + 1 : tabs.length; }
+      tabs.splice(at, 0, moved);
+      // Pinned tabs lead the list.
+      tabs = [...tabs.filter((x) => x.pinned), ...tabs.filter((x) => !x.pinned)];
+      return bump(s, { tabs, groups });
+    }
     case "closePrivate": {
       const tabs = s.tabs.filter((t) => !t.private);
       const active = s.tabs.find((t) => t.id === s.activeId);
@@ -122,16 +166,17 @@ export function tabsToSleep(s: TabsState, now: number, minutes: number): string[
   if (minutes <= 0) return [];
   const limit = minutes * 60_000;
   return s.tabs
-    .filter((t) => t.id !== s.activeId && !t.sleeping && !t.agent && now - t.lastActive >= limit)
+    .filter((t) => t.id !== s.activeId && !t.sleeping && !t.snoozedUntil && !t.agent && now - t.lastActive >= limit)
     .map((t) => t.id);
 }
 
 /** Split into the sections the tab list shows: pinned, groups (in order), loose, private. Agent tabs sit among the others and carry a mark. */
 export function sections(s: TabsState) {
-  const pinned = s.tabs.filter((t) => t.pinned && !t.private);
-  const grouped = s.groups.map((g) => ({ group: g, tabs: s.tabs.filter((t) => t.group === g.id && !t.private && !t.pinned) }));
-  const loose = s.tabs.filter((t) => !t.private && !t.pinned && !t.group);
-  const priv = s.tabs.filter((t) => t.private);
+  const shown = s.tabs.filter((t) => !t.snoozedUntil);
+  const pinned = shown.filter((t) => t.pinned && !t.private);
+  const grouped = s.groups.map((g) => ({ group: g, tabs: shown.filter((t) => t.group === g.id && !t.private && !t.pinned) }));
+  const loose = shown.filter((t) => !t.private && !t.pinned && !t.group);
+  const priv = shown.filter((t) => t.private);
   return { pinned, grouped, loose, priv };
 }
 

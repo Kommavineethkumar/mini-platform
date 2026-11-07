@@ -23,6 +23,7 @@ pub const OPS: &[&str] = &[
     "fillCredentials",
     "zoom",
     "list",
+    "capture",
 ];
 
 pub const MAX_URL_LEN: usize = 8192;
@@ -124,6 +125,8 @@ pub enum Op {
     FillCredentials { id: String, username: Secret, password: Secret, app_id: String, site: String },
     Zoom { id: String, factor: f64 },
     List,
+    /// A PNG of the page as it is on screen (CR B3a).
+    Capture { id: String },
 }
 
 impl Op {
@@ -215,6 +218,7 @@ impl Op {
                 Ok(Op::Zoom { id: id_of(args)?, factor: f.clamp(MIN_ZOOM, MAX_ZOOM) })
             }
             "list" => Ok(Op::List),
+            "capture" => Ok(Op::Capture { id: id_of(args)? }),
             other => Err(MiniError::not_found(format!("host.webview has no operation {other}."))),
         }
     }
@@ -234,7 +238,8 @@ impl Op {
             | Op::Eval { id, .. }
             | Op::Find { id, .. }
             | Op::FillCredentials { id, .. }
-            | Op::Zoom { id, .. } => Some(id),
+            | Op::Zoom { id, .. }
+            | Op::Capture { id } => Some(id),
             Op::Create { .. } | Op::CloseAll { .. } | Op::List => None,
         }
     }
@@ -596,6 +601,9 @@ mod tests {
         assert_eq!(code(Op::parse("close", &json!({"id": 5}))), ErrorCode::InvalidInput);
         assert!(matches!(Op::parse("closeAll", &json!({"viewInstance": "v1"})).unwrap(), Op::CloseAll { view_instance: Some(_) }));
         assert!(matches!(Op::parse("closeAll", &json!({})).unwrap(), Op::CloseAll { view_instance: None }));
+        assert_eq!(Op::parse("capture", &json!({"id": "wv_2"})).unwrap(), Op::Capture { id: "wv_2".into() });
+        assert_eq!(Op::parse("capture", &json!({"id": "wv_2"})).unwrap().target_id(), Some("wv_2"));
+        assert_eq!(code(Op::parse("capture", &json!({}))), ErrorCode::InvalidInput);
     }
 
     #[test]

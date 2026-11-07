@@ -1,5 +1,5 @@
 // Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, Toast } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision } from "@mini/types";
 import { api, explain } from "../api/client";
@@ -10,11 +10,39 @@ import {
   appById, confirmDlg, contexts, createWorkspace, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, refreshRequests, reviewRequestId, shortcutsOpen, toasts, toast,
 } from "../state/store";
 import { findItem } from "../state/layout";
+import { occlude, snapshots } from "../state/occlusion";
+import { intersects, toWindowRect } from "./rect";
+
+// ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
+/** Pictures of the native pages, painted exactly where the pages are while an overlay holds occlusion.
+ *  Above the panes, below every overlay; never takes clicks. */
+export function OcclusionLayer() {
+  const s = snapshots.value;
+  if (!s || !s.pages.length) return null;
+  return (
+    <div class="occlusion-layer" aria-hidden="true">
+      {s.pages.map((p) => (
+        <img key={p.id} data-occlusion={p.id} alt="" draggable={false} src={`data:image/png;base64,${p.png}`}
+          style={{ left: p.x, top: p.y, width: p.w, height: p.h }} />
+      ))}
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------- toasts
 export function Toasts() {
+  const ref = useRef<HTMLDivElement>(null);
+  const n = toasts.value.length;
+  // Toasts occlude native pages only when they actually overlap one (pages sit over `iframe[data-native]`).
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!n || !el) return;
+    const box = toWindowRect(el.getBoundingClientRect());
+    const over = [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-native]")].some((f) => intersects(box, toWindowRect(f.getBoundingClientRect())));
+    return over ? occlude("toast") : undefined;
+  }, [n]);
   return (
-    <div class="toasts" aria-live="polite" aria-atomic="false">
+    <div ref={ref} class="toasts" aria-live="polite" aria-atomic="false">
       {toasts.value.map((t) => <Toast key={t.id} text={t.text} icon={t.icon} action={t.action} onAction={() => { t.onAction?.(); dismissToast(t.id); }} />)}
     </div>
   );

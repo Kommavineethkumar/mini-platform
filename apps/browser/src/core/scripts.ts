@@ -79,3 +79,23 @@ export const clearFindScript = `(function(){try{window.getSelection().removeAllR
 
 /** Reads title and href for sync after navigation events that lack them. */
 export const pageInfoScript = `({url:location.href,title:document.title||''})`;
+
+/** The page's icon as a small data URL, read with a synchronous request from inside the page (so it works with the page's own cookies). */
+export const faviconScript = `(function(){
+try{
+var l=document.querySelector('link[rel~="icon"],link[rel="shortcut icon"]')||document.querySelector('link[rel="apple-touch-icon"]');
+var href=l&&l.href?l.href:(location.origin+'/favicon.ico');
+if(/^data:image\\//i.test(href))return {data:href.slice(0,12000)};
+if(!/^https?:/i.test(href))return {};
+var x=new XMLHttpRequest();x.open('GET',href,false);x.overrideMimeType('text/plain; charset=x-user-defined');x.send();
+if(x.status!==200)return {};
+var t=x.responseText;if(!t||t.length>6000)return {};
+var ct=((x.getResponseHeader('content-type')||'').split(';')[0]||'').trim().toLowerCase();
+if(ct.indexOf('image/')!==0)return {};
+var b='';for(var i=0;i<t.length;i++)b+=String.fromCharCode(t.charCodeAt(i)&255);
+return {mime:ct,b64:btoa(b)};
+}catch(e){return {};}
+})()`;
+
+/** True while a playing, unmuted video or audio element is in the page. */
+export const audibleScript = `(function(){var m=document.querySelectorAll('video,audio');for(var i=0;i<m.length;i++){var e=m[i];if(!e.paused&&!e.ended&&!e.muted&&e.volume>0&&e.readyState>2)return true;}return false;})()`;

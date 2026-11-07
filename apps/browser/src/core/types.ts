@@ -14,6 +14,12 @@ export interface Tab {
   sleeping?: boolean;
   /** Per-tab zoom factor (1 = 100%). */
   zoom?: number;
+  /** When the tab was opened (ms). Day places tabs on its time spine with it. */
+  openedAt?: number;
+  /** The tab that opened this one (link, pop-up, agent follow-up), so the sidebar can nest it. */
+  parentId?: string | null;
+  /** Hidden from every list until this time (ms); the tab then comes back. */
+  snoozedUntil?: number | null;
 }
 
 export interface Group { id: string; name: string; color: string; collapsed: boolean }
@@ -31,12 +37,15 @@ export interface BookmarkFolder { id: string; name: string }
 export interface Bookmark { id: string; url: string; title: string; folder: string | null; addedAt: number }
 export interface BookmarksState { folders: BookmarkFolder[]; items: Bookmark[] }
 
+export type TabStripMode = "auto" | "always" | "never";
 export type SearchEngine = "duckduckgo" | "google" | "bing";
 export interface Settings {
   searchEngine: SearchEngine;
   homePage: string;
   sleepAfterMinutes: number;
   blockThirdPartyCookies: boolean;
+  /** Compact tab strip inside the Browser: `auto` shows it only while Mini's own sidebar is hidden. */
+  tabStrip: TabStripMode;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -44,6 +53,7 @@ export const DEFAULT_SETTINGS: Settings = {
   homePage: "mini://newtab",
   sleepAfterMinutes: 30,
   blockThirdPartyCookies: true,
+  tabStrip: "auto",
 };
 
 export const KV = {
@@ -53,19 +63,21 @@ export const KV = {
   history: "browser.history",
   bookmarks: "browser.bookmarks",
   settings: "browser.settings",
-  /** Sidebar heartbeat (ms) so the main view knows whether the tab list is already on screen. */
-  sidebarAlive: "browser.sidebarAlive",
-  /** Request from the sidebar to a main-view instance: show this tab. */
-  nav: "browser.nav",
   /** Last main-view instance the person interacted with. */
   focus: "browser.focus",
   /** Time (ms) the person pressed Stop on an agent tab; agent actions are refused for a while after. */
   agentStop: "browser.agentStop",
-  /** Mailbox: the sidebar view forwards UI-handled agent actions to the main view (the shell may pick either frame). */
-  sidebarOffered: "browser.sidebarOffered",
-  rpc: "browser.rpc",
-  rpcResult: "browser.rpcResult",
   readerPrefs: "browser.readerPrefs",
+  /** Which main view holds the page of each tab, so two Browser views never both place the same page. */
+  owners: "browser.owners",
+  /** Recent downloads (never from private tabs). */
+  downloads: "browser.downloads",
+  /** Site icons by host: small data URLs the sidebar shows. */
+  icons: "browser.icons",
+  /** Tiny page thumbnails by tab (Stacks piles). */
+  thumbs: "browser.thumbs",
+  /** Remembered permission answers by origin. */
+  sitePerms: "browser.sitePerms",
 } as const;
 
 export const HISTORY_CAP = 5000;

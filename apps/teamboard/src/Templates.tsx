@@ -1,0 +1,172 @@
+// Board templates: choosing one for the organisation, a workspace or a board, and saving a board's setup as a new one.
+import { useEffect, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import { Button, Checkbox, Dialog, ErrorNote, Icon, Select, Skeleton } from "@mini/kit";
+import { explain } from "./core";
+import type { Board, BoardCan, SettingsLevel, Template } from "./core";
+import { columnsInUse } from "./portal";
+import { focusOnMount } from "./parts";
+import type { BoardApi, LevelTarget } from "./portal";
+
+/** The levels the person may write on this board, widest last, with words for the picker. */
+export function levelChoices(board: Board, can: BoardCan | undefined): { value: SettingsLevel; label: string }[] {
+  const lv = can?.levels;
+  const out: { value: SettingsLevel; label: string }[] = [];
+  if (lv?.project && board.project) out.push({ value: "project", label: `This project only (${board.project.name})` });
+  if (lv?.workspace) out.push({ value: "workspace", label: `${board.workspace?.name ?? "This"} workspace${board.project ? " and its projects" : ""}` });
+  if (lv?.org) out.push({ value: "org", label: "Whole organisation (the default for every board)" });
+  return out;
+}
+
+/** Where an edit most likely belongs: the level the setting already comes from, else the board's own level, else the narrowest allowed. */
+export function defaultLevel(board: Board, can: BoardCan | undefined, source?: string): SettingsLevel {
+  const choices = levelChoices(board, can).map((c) => c.value);
+  if (source && (source === "org" || source === "workspace" || source === "project") && choices.includes(source)) return source;
+  const own: SettingsLevel = board.project ? "project" : "workspace";
+  if (choices.includes(own)) return own;
+  return choices[0] ?? own;
+}
+
+export function targetOf(board: Board, level: SettingsLevel): LevelTarget {
+  return { level, workspaceId: board.workspaceId ?? board.workspace?.id, projectId: board.projectId ?? board.project?.id ?? undefined };
+}
+
+export function useTemplates(api: BoardApi) {
+  const [list, setList] = useState<Template[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = () => api.templates().then((t) => { setList(t); setError(null); }).catch((e) => setError(explain(e)));
+  useEffect(() => { void load(); }, [api]);
+  return { list, error, reload: load };
+}
+
+/** One template as a tile: its columns in order and its fields. */
+function Tile({ t, selected, onPick, busy }: { t: Template; selected: boolean; onPick: () => void; busy: boolean }) {
+  return (
+    <div class={`tpl${selected ? " sel" : ""}`}>
+      <div class="tpl-head">
+        <b>{t.name}</b>
+        {!t.builtin && <span class="tpl-own">Yours</span>}
+      </div>
+      {t.description && <div class="tpl-desc">{t.description}</div>}
+      <div class="tpl-cols" aria-label="Columns">{t.columns.map((c, i) => <span key={c.id}>{i > 0 && <Icon name="right" size={10} />}{c.name}</span>)}</div>
+      <div class="tpl-fields" aria-label="Fields">
+        {t.fields.length === 0 ? <span class="muted">No custom fields</span> : t.fields.map((f) => <span class="tag" key={f.id}>{f.name}</span>)}
+      </div>
+      <Button size="sm" kind={selected ? "primary" : ""} onClick={onPick} disabled={busy}>{busy ? "Applying…" : "Use this template"}</Button>
+    </div>
+  );
+}
+
+/**
+ * The template tiles with the "apply to" choice. Applying asks first when it would leave tasks in columns the template does not have
+ * (the portal says which), and moves them to the first column if the person agrees.
+ */
+export function TemplatePicker({ api, board, can, onApplied, compact }: { api: BoardApi; board: Board; can: BoardCan; onApplied: () => void; compact?: boolean }) {
+  const { list, error } = useTemplates(api);
+  const choices = levelChoices(board, can);
+  const [level, setLevel] = useState<SettingsLevel>(() => defaultLevel(board, can));
+  const [resetBelow, setResetBelow] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [ask, setAsk] = useState<{ id: string; name: string; moves: { board: string; column: string; tasks: number }[]; first: string } | null>(null);
+
+  const run = async (id: string, moveTasks: boolean) => {
+    setBusy(id); setProblem(null);
+    try {
+      await api.applyTemplate(id, { ...targetOf(board, level), moveTasks, resetBelow: level !== "project" && resetBelow ? true : undefined });
+      setAsk(null);
+      mini.ui.toast("Template applied");
+      onApplied();
+    } catch (e) {
+      const d = columnsInUse(e);
+      if (d && !moveTasks) {
+        const name = list?.find((t) => t.id === id)?.name ?? "That template";
+        setAsk({ id, name, moves: (d.boards ?? []).map((b) => ({ board: b.board, column: b.column, tasks: b.tasks })), first: d.boards?.[0]?.firstColumn ?? "the first column" });
+      } else setProblem(explain(e));
+    } finally { setBusy(null); }
+  };
+
+  if (choices.length === 0) return <div class="muted">Only an admin can choose a template.</div>;
+  return (
+    <div class={`tpl-picker${compact ? " compact" : ""}`}>
+      <div class="tpl-level">
+        <Select<SettingsLevel> label="Use it for" value={level} onChange={setLevel} options={choices} width={compact ? "100%" : 360} />
+        {level !== "project" && <Checkbox checked={resetBelow} onChange={setResetBelow} label="Also replace setups that individual boards changed" sub="Otherwise boards with their own setup keep it." />}
+      </div>
+      {error && <ErrorNote error={error} />}
+      {!list && !error && <div class="tpl-grid"><Skeleton height={120} radius={10} /><Skeleton height={120} radius={10} /></div>}
+      {list && (
+        <div class="tpl-grid">
+          {list.map((t) => <Tile key={t.id} t={t} selected={board.template === t.id} busy={busy === t.id} onPick={() => void run(t.id, false)} />)}
+        </div>
+      )}
+      {problem && <ErrorNote error={problem} />}
+      {ask && (
+        <Dialog title="Move tasks to a column that exists?" width={420} onClose={() => setAsk(null)}
+          footer={<><Button onClick={() => setAsk(null)}>Cancel</Button><Button kind="primary" disabled={busy !== null} onClick={() => void run(ask.id, true)}>Move tasks and apply</Button></>}>
+          <span>{ask.name} does not have {ask.moves.length === 1 ? "this column" : "these columns"}, and tasks are in {ask.moves.length === 1 ? "it" : "them"}:</span>
+          <ul class="plain">{ask.moves.map((m, i) => <li key={i}><b>{m.column}</b> on {m.board}: {m.tasks} {m.tasks === 1 ? "task" : "tasks"}</li>)}</ul>
+          <span class="muted">They move to {ask.first}, keeping their order. Nothing is deleted, and field values are kept.</span>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+/** The one-time card admins see until a template is chosen (or the default is kept). */
+export function ChooseTemplateCard({ api, board, can, onDone }: { api: BoardApi; board: Board; can: BoardCan; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const choices = levelChoices(board, can);
+  const keep = async () => {
+    try {
+      await api.putConfig(targetOf(board, defaultLevel(board, can, board.sources?.onboarded)), { onboarded: true });
+      onDone();
+    } catch (e) { mini.ui.toast(explain(e)); }
+  };
+  if (choices.length === 0) return null;
+  return (
+    <section class="tpl-card" aria-label="Choose a template for your boards">
+      <div class="tpl-card-head">
+        <div>
+          <div class="tpl-card-title">Choose a template for your boards</div>
+          <div class="muted">Pick the columns and fields your team works with. You can change everything later in the board settings.</div>
+        </div>
+        <span class="grow" />
+        <Button kind="ghost" size="sm" onClick={() => void keep()}>Keep the simple default</Button>
+        <Button size="sm" icon={open ? "up" : "down"} onClick={() => setOpen(!open)}>{open ? "Hide templates" : "Browse templates"}</Button>
+      </div>
+      {open && <TemplatePicker api={api} board={board} can={can} onApplied={onDone} compact />}
+    </section>
+  );
+}
+
+/** Saves the board's current setup as a template every board in the organisation can start from. */
+export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; board: Board; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    if (!name.trim() || saving) return;
+    setSaving(true); setError(null);
+    try {
+      await api.saveTemplate(name.trim(), description.trim() || undefined, { workspaceId: board.workspaceId ?? board.workspace?.id, projectId: board.projectId ?? board.project?.id ?? undefined });
+      mini.ui.toast(`Saved as "${name.trim()}"`);
+      onClose();
+    } catch (e) { setError(explain(e)); setSaving(false); }
+  };
+  return (
+    <Dialog title="Save as an organisation template" sub="Everyone who sets up a board can start from it. It copies this board's columns, fields and card fields as they are saved now." width={440} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={() => void save()} disabled={!name.trim() || saving}>{saving ? "Saving…" : "Save template"}</Button></>}>
+      <div>
+        <label class="lbl" for="tpl-name">Name</label>
+        <input id="tpl-name" class="inp" value={name} maxLength={60} ref={focusOnMount} placeholder="e.g. Design requests" onInput={(e) => setName((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") void save(); }} />
+      </div>
+      <div>
+        <label class="lbl" for="tpl-desc">Description (optional)</label>
+        <input id="tpl-desc" class="inp" value={description} maxLength={200} placeholder="What it is for" onInput={(e) => setDescription((e.target as HTMLInputElement).value)} />
+      </div>
+      <ErrorNote error={error} />
+    </Dialog>
+  );
+}

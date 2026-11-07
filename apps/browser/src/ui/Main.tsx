@@ -1,22 +1,31 @@
 import { effect, signal, untracked } from "@preact/signals";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner } from "@mini/kit";
 import { isReadable, type Article } from "../core/reader";
 import { findBookmark } from "../core/bookmarks";
+import { forget } from "../core/prompts";
+import { snoozeLabel } from "../core/snooze";
 import { tabsToSleep } from "../core/tabs";
 import { KV } from "../core/types";
-import { displayUrl, hostOf, isInternal, isWebUrl, internalPage } from "../core/url";
+import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
 import { MiniApiError } from "@mini/sdk";
-import { isVisible, mini, standalone, viewParams } from "../mini";
-import { cover, control, evalIn, fetchArticle, findIn, frameRef, iframeSrc, mode, onFrameLoad, pages, navigate, scheduleBounds, setContainer, setZoom, sleepTab, startPageEffects, visible } from "../pages";
-import { resume, startRpcServer, stopAgent, takeOver } from "../agent";
-import { activeTab, bm, bookmarks, dispatch, homeUrl, instanceId, mutateBookmarks, ready, refreshTabs, settings, tabs, uid } from "../state";
-import { activate, closeTab, copyText, newTab, openTab, useOverlay } from "../tabActions";
+import { isVisible, iframeRect, mini, onSlot, sidebarGuess, standalone, viewParams } from "../mini";
+import { cover, control, evalIn, fetchArticle, findIn, frameRef, iframeSrc, mode, onFrameLoad, pages, navigate, retryPage, scheduleBounds, setContainer, setZoom, sleepTab, startPageEffects, takePage, visible } from "../pages";
+import { resume, stopAgent, takeOver } from "../agent";
+import { downloads, downloadsUnseen, dismissToast, prompts, queuePrompt, sitePerms, toasts } from "../live";
+import { activeTab, bm, bookmarks, dispatch, homeUrl, instanceId, mutateBookmarks, ready, refreshTabs, settings, tabs, uid, wakeSnoozed } from "../state";
+import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
+import { activate, closeTab, copyText, newTab, openTab } from "../tabActions";
 import { BookmarksPage, HistoryPage, StartPage } from "./Pages";
 import { Omnibox, type OmniApi } from "./Omnibox";
 import { DEFAULT_READER, ReaderControls, ReaderView, type ReaderPrefs } from "./Reader";
-import { Popup, SiteTile, titleOf } from "./common";
+import { LoadBar } from "./LoadBar";
+import { DownloadsPopover } from "./Downloads";
+import { AuthDialog, PermissionBar } from "./Prompts";
+import { PageNote } from "./PageNotes";
+import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { TabStrip } from "./TabStrip";
+import { inProgress } from "../core/downloads";
 
 type ReaderState = { state: "loading" } | { state: "ready"; article: Article & { url: string }; at: string } | { state: "error"; message: string };
 const readers = signal<Record<string, ReaderState>>({});
@@ -25,21 +34,21 @@ const setReader = (id: string, r: ReaderState | null) => {
   readers.value = r ? { ...rest, [id]: r } : rest;
 };
 
+/** Whether Mini's own sidebar is drawn beside this view (null = not known). Decides the compact tab strip. */
+const shellSidebar = signal<boolean | null>(null);
+
+type Menu = null | { kind: "more" | "site" | "reader" | "downloads"; x: number; y: number };
+
 export function Main() {
   const omni = useRef<OmniApi | null>(null);
-  const [menu, setMenu] = useState<null | "more" | "site" | "reader">(null);
+  const [menu, setMenu] = useState<Menu>(null);
   const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
   const [prefs, setPrefsState] = useState<ReaderPrefs>(DEFAULT_READER);
   const setPrefs = (p: ReaderPrefs) => { setPrefsState(p); void mini.kv.set(KV.readerPrefs, p).catch(() => {}); };
   const [narrow, setNarrow] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [sidebarAlive, setSidebarAlive] = useState(false);
   const findInput = useRef<HTMLInputElement>(null);
-  const iAmFocus = useRef(true);
-  useOverlay(menu !== null);
   useEffect(() => { if (find.open) { findInput.current?.focus(); findInput.current?.select(); } }, [find.open]);
-  // The sidebar view forwards agent actions here (the shell may hand them to either frame).
-  useEffect(() => (sidebarAlive ? startRpcServer(() => iAmFocus.current) : undefined), [sidebarAlive]);
 
   const tab = activeTab.value;
   const info = tab ? pages.value[tab.id] : undefined;
@@ -51,20 +60,23 @@ export function Main() {
   // --- one-time wiring
   useEffect(() => {
     const stops = startPageEffects();
+    stops.push(startSidebarPublisher());
+    registerSidebarCommands();
     stops.push(effect(() => { cover.value = !!(activeTab.value && (isInternal(activeTab.value.url) || readers.value[activeTab.value.id])); }));
     stops.push(effect(() => {
       const t = activeTab.value;
       if (!t) { mini.ui.setTitle("Browser", `${tabs.value.tabs.length} tabs`); return; }
       const g = tabs.value.groups.find((x) => x.id === t.group);
-      mini.ui.setTitle(titleOf(t), `${t.private ? "Private" : g?.name ?? "Browser"} · ${tabs.value.tabs.filter((x) => !x.private).length} tabs`);
+      mini.ui.setTitle(t.private ? "Private tab" : titleOf(t), `${t.private ? "Private" : g?.name ?? "Browser"} · ${tabs.value.tabs.filter((x) => !x.private && !x.snoozedUntil).length} tabs`);
     }));
     stops.push(effect(() => {
       // Keep at least one tab, and always a selected one.
       if (!ready.value || !visible.value) return; // a hidden instance (agent work) never invents tabs
       const s = tabs.value;
-      if (s.tabs.length === 0) { void openTab(homeUrl()); return; }
-      if (!s.activeId) {
-        const pick = [...s.tabs].sort((a, b) => b.lastActive - a.lastActive)[0];
+      const open = s.tabs.filter((t) => !t.snoozedUntil);
+      if (open.length === 0) { void openTab(homeUrl()); return; }
+      if (!s.activeId || !open.some((t) => t.id === s.activeId)) {
+        const pick = [...open].sort((a, b) => b.lastActive - a.lastActive)[0];
         if (pick) void dispatch({ type: "activate", id: pick.id, now: Date.now() });
       }
     }));
@@ -75,46 +87,38 @@ export function Main() {
     }));
     visible.value = isVisible(); // the shell reports visibility right after init, before this view mounted
     const offVis = mini.on("visibility", (v: boolean) => { visible.value = v; if (v) scheduleBounds(); });
-    const offRect = mini.on("rect", () => scheduleBounds());
+    // Every layout change reports the page rect again: the shell's `rect` pushes (move, resize, slot, split), the
+    // container's own ResizeObserver (in pages.ts), a slot change, and a coming back to visible.
+    const offRect = mini.on("rect", () => { shellSidebar.value = sidebarGuess(); scheduleBounds(); });
+    const offSlot = onSlot(() => { void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); }); });
+    void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); });
     const offCmd = mini.on("command", (c: { name: string }) => runCommand(c.name));
     const onResize = () => { setNarrow(innerWidth < 520); scheduleBounds(); };
     onResize();
     addEventListener("resize", onResize);
-    // Opened beside with a URL
     mini.kv.get<ReaderPrefs>(KV.readerPrefs).then((p) => { if (p && p.font && p.theme && p.size) setPrefsState({ ...DEFAULT_READER, ...p }); }).catch(() => {});
     const url = viewParams().url;
     if (typeof url === "string") void openTab(url);
+    if (standalone) demoFromQuery();
 
     const me = instanceId();
-    let lastNav = 0, lastInteract = Date.now(), tick = 0, offered = false;
+    let lastInteract = Date.now(), tick = 0;
     const touch = () => { lastInteract = Date.now(); };
     for (const ev of ["pointerdown", "keydown", "focus"]) addEventListener(ev, touch, true);
-    // Tell the sidebar right away which tab this view shows.
+    // Tell other views which tab this one shows.
     stops.push(effect(() => {
       const id = activeTab.value?.id ?? null;
       untracked(() => { if (ready.value && visible.value) void mini.kv.set(KV.focus, { instance: me, tabId: id, at: Date.now() }).catch(() => {}); });
     }));
     const poll = async () => {
-      if (!visible.value) return;
+      if (!visible.value && !tabs.value.tabs.some((t) => t.snoozedUntil)) return;
       tick++;
       try {
         await refreshTabs();
-        const nav = await mini.kv.get<{ target: string; tabId: string; n: number }>(KV.nav);
-        if (nav && nav.n > lastNav) {
-          lastNav = nav.n;
-          if (nav.target === me && tabs.value.tabs.some((t) => t.id === nav.tabId)) await dispatch({ type: "activate", id: nav.tabId, now: Date.now() });
-        }
-        const alive = await mini.kv.get<number>(KV.sidebarAlive);
-        const live = !!alive && Date.now() - alive < 8000;
-        setSidebarAlive(live);
-        if (!live && !offered && tick > 1) {
-          // First run: show the tab list in the sidebar panel once (the person can close it for good).
-          offered = true;
-          if (!(await mini.kv.get(KV.sidebarOffered))) { await mini.kv.set(KV.sidebarOffered, Date.now()); mini.ui.openView({ view: "sidebar", slot: "sidebar-panel" }); }
-        }
-        if (tick % 2 === 0) {
+        for (const back of await wakeSnoozed()) mini.ui.toast(`${titleOf(back)} is back`);
+        if (tick % 5 === 0) void dropWakeScheduleIfIdle();
+        if (visible.value && tick % 2 === 0) {
           const f = await mini.kv.get<{ instance: string; at: number }>(KV.focus);
-          iAmFocus.current = !f || f.instance === me || Date.now() - f.at > 6000;
           if (!f || f.instance === me || Date.now() - f.at > 6000 || Date.now() - lastInteract < 2500) await mini.kv.set(KV.focus, { instance: me, tabId: activeTab.value?.id ?? null, at: Date.now() });
         }
       } catch { /* host busy: next tick */ }
@@ -131,7 +135,7 @@ export function Main() {
     const onKey = (e: KeyboardEvent) => shortcut(e);
     addEventListener("keydown", onKey);
     return () => {
-      stops.forEach((s) => s()); offVis(); offRect(); offCmd(); clearInterval(pt); clearInterval(sleepT);
+      stops.forEach((s) => s()); offVis(); offRect(); offSlot(); offCmd(); clearInterval(pt); clearInterval(sleepT);
       removeEventListener("resize", onResize); removeEventListener("keydown", onKey);
       for (const ev of ["pointerdown", "keydown", "focus"]) removeEventListener(ev, touch, true);
     };
@@ -163,6 +167,9 @@ export function Main() {
     else if (k === "d") { e.preventDefault(); void toggleBookmark(); }
     else if (e.key === "[") { e.preventDefault(); if (tab) void control(tab.id, "back").catch(toastErr); }
     else if (e.key === "]") { e.preventDefault(); if (tab) void control(tab.id, "forward").catch(toastErr); }
+    else if (e.key === "=" || e.key === "+") { e.preventDefault(); if (tab && web) void setZoom(tab.id, (tab.zoom ?? 1) + 0.1); }
+    else if (e.key === "-") { e.preventDefault(); if (tab && web) void setZoom(tab.id, (tab.zoom ?? 1) - 0.1); }
+    else if (e.key === "0") { e.preventDefault(); if (tab && web) void setZoom(tab.id, 1); }
   }
   const toastErr = (e: unknown) => setNote((e as Error).message);
 
@@ -209,7 +216,7 @@ export function Main() {
       // Selecting a match can pull keyboard focus into the page; keep typing in the find field.
       if (document.activeElement !== findInput.current) findInput.current?.focus({ preventScroll: true });
       setFind((f) => {
-        let idx = r.count === 0 ? 0 : fresh ? 1 : backwards ? (f.idx <= 1 ? r.count : f.idx - 1) : f.idx >= r.count ? 1 : f.idx + 1;
+        let idx = r.count === 0 ? 0 : typeof r.index === "number" ? r.index : fresh ? 1 : backwards ? (f.idx <= 1 ? r.count : f.idx - 1) : f.idx >= r.count ? 1 : f.idx + 1;
         if (r.count === 0) idx = 0;
         return { ...f, count: r.count, idx, msg: undefined };
       });
@@ -229,54 +236,35 @@ export function Main() {
   const zoomed = tab?.zoom ?? 1;
   const agentDriving = !!tab?.agent && tab.control !== "person";
   const agentPaused = !!tab?.agent && tab.control === "person";
-  const showStrip = !sidebarAlive;
+  const stripMode = settings.value.tabStrip;
+  const showStrip = stripMode === "always" || (stripMode === "auto" && (standalone || shellSidebar.value === false));
+  const snoozed = tabs.value.tabs.filter((t) => t.snoozedUntil).sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
+  const waiting = tab ? prompts.value.filter((p) => p.tabId === tab.id) : [];
+  const perm = waiting.find((p) => p.kind === "permission");
+  const auth = waiting.find((p) => p.kind === "auth");
+  const unseen = downloadsUnseen.value, busy = inProgress(downloads.value);
+  const sec = tab ? securityOf(tab.url) : "none";
+  const open = (kind: NonNullable<Menu>["kind"], el: Element, width: number) => setMenu(menu?.kind === kind ? null : { kind, ...anchorBelow(el, width) });
 
   return (
     <div class="br" onKeyDown={(e) => { if (e.key === "Escape" && find.open && !menu) closeFind(); }}>
-      <div class="br-head">
+      <div class="br-bar">
         {!narrow && <>
-          <IconButton icon="left" label="Back" onClick={() => tab && control(tab.id, "back").catch(toastErr)} disabled={!web} />
-          <IconButton icon="right" label="Forward" onClick={() => tab && control(tab.id, "forward").catch(toastErr)} disabled={!web} />
+          <IconButton icon="left" label="Back" onClick={() => tab && control(tab.id, "back").catch(toastErr)} disabled={!web || info?.canBack === false} />
+          <IconButton icon="right" label="Forward" onClick={() => tab && control(tab.id, "forward").catch(toastErr)} disabled={!web || info?.canForward === false} />
         </>}
         <IconButton icon={info?.loading ? "x" : "refresh"} label={info?.loading ? "Stop loading" : "Reload"} onClick={() => tab && control(tab.id, info?.loading ? "stop" : "reload").catch(toastErr)} disabled={!web} />
-        <Omnibox tab={tab} loading={!!info?.loading} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id) => void activate(id)} />
+        <Omnibox tab={tab} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id) => void activate(id)} onSite={(el) => open("site", el, 300)} />
         {agentDriving && !narrow && <span class="agent-pill"><span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--agent)" }} />Agent is using this tab</span>}
-        {rd?.state === "ready" && <button type="button" class="chip" aria-label="Reader settings" onClick={() => setMenu("reader")} style={{ border: 0 }}><Icon name="reader" size={12} />Reader</button>}
+        {web && zoomed !== 1 && <button type="button" class="chip zoom-chip" aria-label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)}><Icon name="search" size={12} /><span class="num">{Math.round(zoomed * 100)}%</span></button>}
+        {rd?.state === "ready" && <button type="button" class="chip" aria-label="Reader settings" onClick={(e) => open("reader", e.currentTarget, 280)} style={{ border: 0 }}><Icon name="reader" size={12} />Reader</button>}
         <IconButton icon="reader" label={rd ? "Leave reader mode" : "Reader mode"} active={!!rd} onClick={() => void toggleReader()} disabled={!web} />
         <IconButton icon="star" label={bookmarked ? "Remove bookmark" : "Bookmark this page"} active={!!bookmarked} color={bookmarked ? "var(--agent)" : undefined} onClick={() => void toggleBookmark()} disabled={!web} />
-        <IconButton icon="search" label="Find in page" onClick={openFind} disabled={!web} />
-        <IconButton icon="shield" label="Site information" onClick={() => setMenu(menu === "site" ? null : "site")} disabled={!web} />
-        <IconButton icon="more" label="More" onClick={() => setMenu(menu === "more" ? null : "more")} />
-
-        {menu === "more" && (
-          <Popup label="More" onClose={() => setMenu(null)} style={{ right: 8, top: 40, width: 244 }}>
-            <MenuItem icon="plus" shortcut="⌘T" onClick={() => { setMenu(null); runCommand("browser.newTab"); }}>New tab</MenuItem>
-            <MenuItem icon="eyeoff" shortcut="⇧⌘N" onClick={() => { setMenu(null); runCommand("browser.newPrivateTab"); }}>New private tab</MenuItem>
-            <MenuSep />
-            <MenuItem icon="history" onClick={() => { setMenu(null); void openInternal("history"); }}>History</MenuItem>
-            <MenuItem icon="bookmark" onClick={() => { setMenu(null); void openInternal("bookmarks"); }}>Bookmarks</MenuItem>
-            <MenuSep />
-            {web && (
-              <div class="row" style={{ justifyContent: "space-between" }}>
-                <span style={{ display: "flex", color: "var(--muted)" }}><Icon name="search" size={14} /></span>
-                <span class="t">Zoom</span>
-                <IconButton icon="minus" label="Zoom out" onClick={() => tab && void setZoom(tab.id, zoomed - 0.1)} />
-                <button type="button" class="num" aria-label="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)} style={{ border: 0, background: "transparent", minWidth: 42, fontSize: 12 }}>{Math.round(zoomed * 100)}%</button>
-                <IconButton icon="plus" label="Zoom in" onClick={() => tab && void setZoom(tab.id, zoomed + 0.1)} />
-              </div>
-            )}
-            <MenuItem icon="link" onClick={async () => { setMenu(null); if (tab) mini.ui.toast((await copyText(tab.url)) ? "Link copied" : "Couldn't copy the link"); }}>Copy link</MenuItem>
-            <MenuItem icon="popout" onClick={() => { setMenu(null); if (tab && web) window.open(tab.url, "_blank", "noopener"); }}>Open in system browser</MenuItem>
-            <MenuItem icon="search" shortcut="⌘F" onClick={() => { setMenu(null); openFind(); }}>Find in page</MenuItem>
-            {tabs.value.tabs.some((t) => t.private) && <><MenuSep /><MenuItem icon="eyeoff" danger onClick={() => { setMenu(null); void dispatch({ type: "closePrivate" }); }}>Close all private tabs</MenuItem></>}
-          </Popup>
-        )}
-        {menu === "site" && tab && <SitePanel tab={tab} onClose={() => setMenu(null)} />}
-        {menu === "reader" && (
-          <Popup label="Reader settings" onClose={() => setMenu(null)} style={{ right: 8, top: 40 }}>
-            <ReaderControls prefs={prefs} onChange={setPrefs} onAsk={() => { setMenu(null); if (rd?.state === "ready") ask(`Summarise "${rd.article.title}"`, rd.article); }} />
-          </Popup>
-        )}
+        <span class="tb-dl">
+          <IconButton icon="download" label={busy ? "Downloads, one in progress" : "Downloads"} active={menu?.kind === "downloads"} onClick={(e) => open("downloads", e.currentTarget as Element, 340)} />
+          {(unseen > 0 || busy > 0) && <span class={`tb-dot ${busy ? "busy" : ""}`} aria-hidden="true" />}
+        </span>
+        <IconButton icon="more" label="More" active={menu?.kind === "more"} onClick={(e) => open("more", e.currentTarget as Element, 252)} />
       </div>
 
       {showStrip && <TabStrip />}
@@ -284,31 +272,45 @@ export function Main() {
       {find.open && (
         <div class="find-bar" role="search">
           <Icon name="search" size={14} />
-          <input ref={findInput} class="inp" aria-label="Find in page" placeholder="Find in page" value={find.text}
+          <input ref={findInput} class="find-inp" aria-label="Find in page" placeholder="Find in page" value={find.text}
             onInput={(e) => typeFind((e.target as HTMLInputElement).value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void runFind(find.text, e.shiftKey); } else if (e.key === "Escape") { e.stopPropagation(); closeFind(); } }} />
-          <span class="num muted" aria-live="polite" style={{ fontSize: 12, minWidth: 64 }}>{find.msg ? "" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
+          <span class="num muted find-count" aria-live="polite">{find.msg ? "" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
           <IconButton icon="up" label="Previous match" onClick={() => void runFind(find.text, true)} disabled={!find.count} />
           <IconButton icon="down" label="Next match" onClick={() => void runFind(find.text)} disabled={!find.count} />
-          {find.msg && <span class="muted" style={{ fontSize: 12, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{find.msg}</span>}
+          {find.msg && <span class="muted find-msg">{find.msg}</span>}
           <span style={{ flex: 1 }} />
           <IconButton icon="x" label="Close find" onClick={closeFind} />
         </div>
       )}
 
-      <div class={`br-page ${agentDriving ? "agent" : ""}`} ref={(el) => setContainer(el)}>
-        {mode.value === "iframe" && tabs.value.tabs.filter((t) => iframeSrc.value[t.id] && !t.sleeping).map((t) => (
-          <iframe key={t.id} ref={frameRef(t.id)} title={titleOf(t)} src={iframeSrc.value[t.id]} onLoad={() => onFrameLoad(t.id)}
-            sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-same-origin"
-            style={{ display: t.id === tab?.id && !covered ? "block" : "none", zoom: t.zoom ?? 1 }} />
-        ))}
-        {internal === "newtab" && <StartPage privateTab={!!tab?.private} onOpen={go} />}
-        {internal === "history" && <HistoryPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
-        {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
-        {rd?.state === "ready" && !internal && <ReaderView article={rd.article} prefs={prefs} />}
-        {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
-        {info?.failed && web && !covered && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center" }}><div style={{ maxWidth: 360, textAlign: "center" }}><div style={{ fontWeight: 600, marginBottom: 6 }}>This page didn't open</div><div class="muted">{info.failed}</div></div></div>}
-        {!tab && <StartPage privateTab={false} onOpen={go} />}
+      {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} />}
+
+      <div class={`br-card ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : ""}`}>
+        <LoadBar loading={!!info?.loading && web} start={info?.loadStart} progress={info?.progress} />
+        <div class="br-page" ref={(el) => setContainer(el)}>
+          {mode.value === "iframe" && tabs.value.tabs.filter((t) => iframeSrc.value[t.id] && !t.sleeping && !t.snoozedUntil).map((t) => (
+            <iframe key={t.id} ref={frameRef(t.id)} title={titleOf(t)} src={iframeSrc.value[t.id]} onLoad={() => onFrameLoad(t.id)}
+              sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-same-origin"
+              style={{ display: t.id === tab?.id && !covered ? "block" : "none", zoom: t.zoom ?? 1 }} />
+          ))}
+          {internal === "newtab" && <StartPage privateTab={!!tab?.private} onOpen={go} />}
+          {internal === "history" && <HistoryPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
+          {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
+          {rd?.state === "ready" && !internal && <ReaderView article={rd.article} prefs={prefs} />}
+          {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
+          {info?.failed && web && !covered && <PageNote icon="warn" title="This page didn't open" action={{ label: "Try again", run: () => void retryPage(tab!.id) }}>{info.failed}</PageNote>}
+          {info?.elsewhere && web && !covered && tab && <PageNote icon="split" title="This tab is open in another Browser view" action={{ label: "Show it here", run: () => void takePage(tab.id) }}>A page can only be shown once. Move it here to use it in this view.</PageNote>}
+          {!tab && <StartPage privateTab={false} onOpen={go} />}
+        </div>
+        <div class="quiet-toasts" aria-live="polite">
+          {toasts.value.map((t) => (
+            <div class="quiet-toast" key={t.id} role="status">
+              <span>{t.text}</span>
+              {t.action && <button type="button" onClick={() => { t.action!.run(); dismissToast(t.id); }}>{t.action.label}</button>}
+            </div>
+          ))}
+        </div>
       </div>
 
       {mode.value === "iframe" && web && !standalone && (
@@ -337,6 +339,57 @@ export function Main() {
           <Button size="sm" icon="stop" onClick={() => { void stopAgent(tab.id); }}>Stop</Button>
         </div>
       )}
+
+      {auth && auth.kind === "auth" && <AuthDialog key={auth.requestId} prompt={auth} />}
+
+      {menu?.kind === "more" && (
+        <Popup label="More" x={menu.x} y={menu.y} width={252} onClose={() => setMenu(null)}>
+          <MenuItem icon="plus" shortcut="⌘T" onClick={() => { setMenu(null); runCommand("browser.newTab"); }}>New tab</MenuItem>
+          <MenuItem icon="eyeoff" shortcut="⇧⌘N" onClick={() => { setMenu(null); runCommand("browser.newPrivateTab"); }}>New private tab</MenuItem>
+          <MenuSep />
+          <MenuItem icon="history" onClick={() => { setMenu(null); void openInternal("history"); }}>History</MenuItem>
+          <MenuItem icon="bookmark" onClick={() => { setMenu(null); void openInternal("bookmarks"); }}>Bookmarks</MenuItem>
+          <MenuSep />
+          {web && (
+            <div class="row" style={{ justifyContent: "space-between" }}>
+              <span style={{ display: "flex", color: "var(--muted)" }}><Icon name="search" size={14} /></span>
+              <span class="t">Zoom</span>
+              <IconButton icon="minus" label="Zoom out" onClick={() => tab && void setZoom(tab.id, zoomed - 0.1)} />
+              <button type="button" class="num" aria-label="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)} style={{ border: 0, background: "transparent", minWidth: 42, fontSize: 12 }}>{Math.round(zoomed * 100)}%</button>
+              <IconButton icon="plus" label="Zoom in" onClick={() => tab && void setZoom(tab.id, zoomed + 0.1)} />
+            </div>
+          )}
+          <MenuItem icon="link" onClick={async () => { setMenu(null); if (tab) mini.ui.toast((await copyText(tab.url)) ? "Link copied" : "Couldn't copy the link"); }}>Copy link</MenuItem>
+          <MenuItem icon="popout" onClick={() => { setMenu(null); if (tab && web) window.open(tab.url, "_blank", "noopener"); }}>Open in system browser</MenuItem>
+          <MenuItem icon="search" shortcut="⌘F" onClick={() => { setMenu(null); openFind(); }}>Find in page</MenuItem>
+          {tab && !tab.agent && !tab.private && (
+            <>
+              <MenuSep />
+              <div class="sec-title">Snooze this tab</div>
+              {([["tonight", "Tonight"], ["tomorrow", "Tomorrow"], ["nextweek", "Next week"]] as const).map(([id, label]) => (
+                <MenuItem key={id} icon="clock" onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: tab.id, action: `snooze:${id}` }).catch((e) => setNote((e as Error).message)); }}>{label}</MenuItem>
+              ))}
+            </>
+          )}
+          {snoozed.length > 0 && (
+            <>
+              <MenuSep />
+              <div class="sec-title">Snoozed ({snoozed.length})</div>
+              {snoozed.slice(0, 6).map((t) => (
+                <MenuItem key={t.id} icon="clock" sub={snoozeLabel(t.snoozedUntil!)} onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: t.id, action: "unsnooze" }).catch(() => {}); }}>{titleOf(t).slice(0, 26)}</MenuItem>
+              ))}
+            </>
+          )}
+          {tabs.value.tabs.some((t) => t.private) && <><MenuSep /><MenuItem icon="eyeoff" danger onClick={() => { setMenu(null); void dispatch({ type: "closePrivate" }); }}>Close all private tabs</MenuItem></>}
+        </Popup>
+      )}
+      {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {menu?.kind === "reader" && (
+        <Popup label="Reader settings" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
+          <ReaderControls prefs={prefs} onChange={setPrefs} onAsk={() => { setMenu(null); if (rd?.state === "ready") ask(`Summarise "${rd.article.title}"`, rd.article); }} />
+        </Popup>
+      )}
+      {menu?.kind === "downloads" && <DownloadsPopover x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </div>
   );
 
@@ -349,12 +402,26 @@ export function Main() {
 
 const sameDoc = (a: string, b: string) => { try { const x = new URL(a), y = new URL(b); return x.origin + x.pathname + x.search === y.origin + y.pathname + y.search; } catch { return a === b; } };
 
-function SitePanel({ tab, onClose }: { tab: { id: string; url: string; title: string; private: boolean }; onClose(): void }) {
+/** `?demo=prompt,auth` in a standalone preview: queue sample page prompts so they can be looked at (there is no desktop to send real ones). */
+function demoFromQuery() {
+  const want = new URLSearchParams(location.search).get("demo")?.split(",") ?? [];
+  if (!want.length) return;
+  const wait = setInterval(() => {
+    const id = activeTab.value?.id; if (!id) return;
+    clearInterval(wait);
+    if (want.includes("prompt")) queuePrompt({ kind: "permission", requestId: "demo1", wvId: "demo", tabId: id, origin: "https://maps.example.com", permission: "geolocation", at: Date.now() });
+    if (want.includes("auth")) queuePrompt({ kind: "auth", requestId: "demo2", wvId: "demo", tabId: id, host: "intranet.example.com", realm: "Staging", at: Date.now() });
+  }, 200);
+}
+
+function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; title: string; private: boolean }; x: number; y: number; onClose(): void }) {
   const host = hostOf(tab.url);
-  const secure = tab.url.startsWith("https://");
+  const sec = securityOf(tab.url);
   const [logins, setLogins] = useState<{ id: string; title: string; username?: string }[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const native = mode.value === "native";
+  const origin = (() => { try { return new URL(tab.url).origin; } catch { return ""; } })();
+  const remembered = Object.entries(sitePerms.value[origin] ?? {});
   useEffect(() => {
     if (!native) return;
     mini.vault.list({ site: host }).then((arr) => {
@@ -366,19 +433,27 @@ function SitePanel({ tab, onClose }: { tab: { id: string; url: string; title: st
     if (!wv) return;
     try { await mini.vault.fill({ webviewId: wv, itemId: id }); mini.ui.toast("Login filled"); onClose(); } catch (e) { setMsg((e as Error).message); }
   };
+  const status = sec === "secure" ? "Connection is secure" : sec === "insecure" ? "Connection is not secure" : sec === "local" ? "Local address on this device" : "Built-in page";
   return (
-    <Popup label="Site information" onClose={onClose} style={{ right: 8, top: 40, width: 300, padding: 0 }}>
-      <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "12px 14px" }}>
+    <Popup label="Site information" x={x} y={y} width={300} onClose={onClose}>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 8px 10px" }}>
         <SiteTile url={tab.url} title={tab.title} size={24} />
         <div style={{ minWidth: 0 }}><div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis" }}>{host}</div>
-          <div class="muted" style={{ fontSize: 12 }}>{secure ? "Connection is secure" : "Connection is not secure"}</div></div>
+          <div style={{ fontSize: 12, color: sec === "secure" ? "var(--ok-ink)" : sec === "insecure" ? "var(--warn-ink)" : "var(--muted)" }}>{status}</div></div>
       </div>
-      <div style={{ borderTop: "1px solid var(--hair)", padding: "10px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ borderTop: "1px solid var(--hair)", padding: "10px 8px", display: "flex", flexDirection: "column", gap: 6 }}>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><span>Third-party cookies</span><Pill kind={settings.value.blockThirdPartyCookies ? "ok" : "warn"}>{settings.value.blockThirdPartyCookies ? "Blocked" : "Allowed"}</Pill></div>
         <div class="muted" style={{ fontSize: 12 }}>Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
-      {native && (
+      {remembered.length > 0 && (
         <div style={{ borderTop: "1px solid var(--hair)", padding: "8px 8px 6px" }}>
+          <div class="sec-title" style={{ padding: "0 0 4px" }}>Permissions you answered</div>
+          {remembered.map(([p, d]) => <div key={p} style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, padding: "2px 0" }}><span>{p}</span><Pill kind={d === "allow" ? "ok" : "warn"}>{d === "allow" ? "Allowed" : "Blocked"}</Pill></div>)}
+          <Button size="sm" kind="ghost" onClick={() => { sitePerms.value = forget(sitePerms.value, origin); void mini.kv.set(KV.sitePerms, sitePerms.value).catch(() => {}); }}>Ask again</Button>
+        </div>
+      )}
+      {native && (
+        <div style={{ borderTop: "1px solid var(--hair)", padding: "8px 0 6px" }}>
           <div class="sec-title">Saved logins</div>
           {logins === null && <div class="muted" style={{ padding: "4px 8px", fontSize: 12.5 }}>Looking…</div>}
           {logins?.length === 0 && <div class="muted" style={{ padding: "4px 8px", fontSize: 12.5 }}>No saved login for {host}.</div>}
@@ -386,9 +461,9 @@ function SitePanel({ tab, onClose }: { tab: { id: string; url: string; title: st
           {msg && <div style={{ padding: "4px 8px", fontSize: 12, color: "var(--danger-ink)" }}>{msg}</div>}
         </div>
       )}
-      <div style={{ borderTop: "1px solid var(--hair)", padding: 4 }}>
+      <div style={{ borderTop: "1px solid var(--hair)", padding: "4px 0 0" }}>
         <MenuItem icon="link" onClick={async () => { onClose(); mini.ui.toast((await copyText(tab.url)) ? "Link copied" : "Couldn't copy the link"); }}>Copy link</MenuItem>
-        <div class="muted" style={{ padding: "4px 8px 6px", fontSize: 11.5 }} title={tab.url}>{displayUrl(tab.url)}</div>
+        <div class="muted" style={{ padding: "4px 8px 6px", fontSize: 11.5, wordBreak: "break-all" }} title={tab.url}>{displayUrl(tab.url)}</div>
       </div>
     </Popup>
   );

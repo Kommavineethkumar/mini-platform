@@ -7,6 +7,8 @@
 
 use crate::cap::NativeCmd;
 use crate::events::{Emitter, EventSink};
+use crate::geometry::{self, Viewport};
+use crate::occlusion::{Effect, Occlusion, Shot};
 use crate::ops::{allow_child_navigation, allow_shell_navigation, host_of, scheme_of, Bounds, Store};
 use crate::registry::Registry;
 use crate::scripts;
@@ -16,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use tao::window::Window;
 use wry::{NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder};
 
@@ -29,6 +32,21 @@ use wry::{WebViewBuilderExtDarwin, WebViewExtMacOS};
 /// Reply channel for one native command.
 pub type Reply = tokio::sync::oneshot::Sender<MiniResult<Value>>;
 type ReplySlot = Arc<Mutex<Option<Reply>>>;
+
+/// Things that finish later on the main thread and must come back to [`Native`] through the event loop.
+#[derive(Debug)]
+pub enum NativeNote {
+    /// A snapshot for occlusion: base64 PNG, or why it failed.
+    Shot { gen: u64, id: String, png: Result<String, String> },
+    /// The shell page started loading (a reload): whatever it held is gone.
+    ShellLoading,
+}
+
+/// Posts a [`NativeNote`] to the event loop.
+pub type Notify = Arc<dyn Fn(NativeNote) + Send + Sync>;
+
+/// Done callback of a snapshot: base64 PNG or an error message.
+type SnapDone = Box<dyn FnOnce(Result<String, String>) + 'static>;
 
 /// Fixed identifiers of the persistent website data stores on macOS 14+ (older systems share the default store).
 #[cfg(target_os = "macos")]
@@ -77,10 +95,19 @@ fn restrict(dir: &Path) {
 struct Child {
     view: WebView,
     store: Store,
+    /// Last bounds the app asked for, in shell CSS pixels (where a snapshot is painted).
+    bounds: Bounds,
 }
 
+/// Linux: the overlay holding the shell view and the pages, and where each page goes. GtkOverlay asks
+/// `get-child-position` for every child, so a page gets exactly its rect (alignment plus a size request
+/// lets the webview's natural width win, so a page could not shrink).
 #[cfg(target_os = "linux")]
-type Layer = gtk::Overlay;
+#[derive(Clone)]
+struct Layer {
+    overlay: gtk::Overlay,
+    positions: Rc<std::cell::RefCell<HashMap<String, gtk::gdk::Rectangle>>>,
+}
 #[cfg(target_os = "macos")]
 type Layer = ();
 
@@ -103,6 +130,9 @@ pub struct Native {
     sink: Arc<dyn EventSink>,
     active: ActiveMap,
     downloads: Option<PathBuf>,
+    notify: Notify,
+    occlusion: Occlusion,
+    viewport: Viewport,
 }
 
 pub struct MainView<'a> {
@@ -112,6 +142,7 @@ pub struct MainView<'a> {
     pub token: String,
     pub dev_tools: bool,
     pub ipc: Box<dyn Fn(String) + 'static>,
+    pub notify: Notify,
 }
 
 /// `$HOME/Downloads`, created on demand.
@@ -137,7 +168,7 @@ pub fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
 
 impl Native {
     pub fn new(view: MainView<'_>, registry: Registry, sink: Arc<dyn EventSink>) -> anyhow::Result<Native> {
-        let MainView { window, profile, host_url, token, dev_tools, ipc } = view;
+        let MainView { window, profile, host_url, token, dev_tools, ipc, notify } = view;
         #[allow(unused_mut)]
         let mut contexts = Contexts::new(profile);
 
@@ -150,6 +181,8 @@ impl Native {
         // Per-launch secret the shell's init script (main frame only) adds to every IPC message.
         let ipc_nonce = crate::ipc::new_nonce();
         let ipc_check = ipc_nonce.clone();
+        let reload_note = notify.clone();
+        let vibrant = cfg!(target_os = "macos");
         let builder = {
             #[cfg(target_os = "linux")]
             let b = WebViewBuilder::new_with_web_context(&mut contexts.shell);
@@ -158,8 +191,15 @@ impl Native {
             b
         }
         .with_url(&host_url)
-        .with_initialization_script(scripts::shell_init_script(&token, &host_url, platform, dev_tools, &ipc_nonce))
+        .with_initialization_script(scripts::shell_init_script(&token, &host_url, platform, dev_tools, &ipc_nonce, vibrant))
         .with_devtools(dev_tools)
+        // macOS: the window is glass (NSVisualEffectView behind it); the shell paints only its cards.
+        .with_transparent(vibrant)
+        .with_on_page_load_handler(move |event, _url| {
+            if matches!(event, PageLoadEvent::Started) {
+                reload_note(NativeNote::ShellLoading);
+            }
+        })
         .with_clipboard(true)
         .with_accept_first_mouse(true)
         .with_bounds(full.to_rect())
@@ -202,6 +242,11 @@ impl Native {
             use objc2_app_kit::NSAutoresizingMaskOptions;
             let wk = main.webview();
             wk.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+            // CSS y = 0 must be the window's top edge, not below the (transparent) title bar.
+            crate::macos::no_content_insets(&wk);
+            // Glass behind the transparent shell, and the traffic lights on the sidebar's first row.
+            crate::macos::install_vibrancy(&window);
+            crate::macos::place_traffic_lights(&window);
         }
         let _ = main.focus();
 
@@ -216,6 +261,9 @@ impl Native {
             sink,
             active: Arc::new(Mutex::new(HashMap::new())),
             downloads: downloads_dir(),
+            notify,
+            occlusion: Occlusion::new(),
+            viewport: Viewport::default(),
         })
     }
 
@@ -233,7 +281,19 @@ impl Native {
         vbox.pack_start(&overlay, true, true, 0);
         overlay.show();
         let view = builder.build_gtk(&overlay)?;
-        Ok((view, overlay))
+        // Diagnostics: MINI_WEBVIEW_CONSOLE=1 prints the shell's and app frames' console to stdout.
+        if std::env::var("MINI_WEBVIEW_CONSOLE").is_ok_and(|v| v == "1") {
+            use webkit2gtk::SettingsExt as _;
+            if let Some(settings) = webkit2gtk::WebViewExt::settings(&view.webview()) {
+                settings.set_enable_write_console_messages_to_stdout(true);
+            }
+        }
+        let positions: Rc<std::cell::RefCell<HashMap<String, gtk::gdk::Rectangle>>> = Rc::default();
+        {
+            let positions = positions.clone();
+            overlay.connect_get_child_position(move |_, child| positions.borrow().get(child.widget_name().as_str()).copied());
+        }
+        Ok((view, Layer { overlay, positions }))
     }
 
     pub fn window(&self) -> &Window {
@@ -244,12 +304,159 @@ impl Native {
         !self.children.is_empty()
     }
 
-    /// Keep the shell view as large as the window (macOS child views do not follow the window by themselves).
-    pub fn resize_main(&self) {
+    /// Keep the shell view as large as the window (macOS child views do not follow the window by themselves),
+    /// and re-place the pages: their AppKit frames are measured from the bottom, which moved.
+    pub fn resize_main(&mut self) {
         #[cfg(target_os = "macos")]
         {
             let size = self.window.inner_size().to_logical::<f64>(self.window.scale_factor());
             let _ = self.main.set_bounds(Bounds { x: 0.0, y: 0.0, w: size.width, h: size.height }.to_rect());
+            crate::macos::place_traffic_lights(&self.window);
+        }
+        self.replace_all();
+    }
+
+    /// Follow the shell's theme (macOS window appearance; nothing to do elsewhere).
+    pub fn set_appearance(&self, appearance: crate::ipc::Appearance) {
+        #[cfg(target_os = "macos")]
+        crate::macos::set_appearance(&self.window, appearance);
+        #[cfg(not(target_os = "macos"))]
+        let _ = appearance;
+    }
+
+    /// The shell reported its viewport size: learn WebKit's top inset (if any) and re-place the pages.
+    pub fn set_viewport(&mut self, css_w: f64, css_h: f64) {
+        let size = self.window.inner_size().to_logical::<f64>(self.window.scale_factor());
+        if self.viewport.learn(size.width, size.height, css_w, css_h) {
+            if self.viewport.top_inset > 0.0 {
+                tracing::warn!(inset = self.viewport.top_inset, "the shell starts below the window's top; pages are placed with that offset");
+            }
+            self.replace_all();
+        }
+    }
+
+    fn replace_all(&mut self) {
+        let all: Vec<(String, Bounds)> = self.children.iter().map(|(id, c)| (id.clone(), c.bounds)).collect();
+        for (id, b) in all {
+            let _ = self.place(&id, b);
+        }
+    }
+
+    /// Where the pages really are (window logical pixels, top-left origin) and whether they are shown.
+    /// For tests and tools (the Linux alignment check).
+    pub fn frames(&self) -> Value {
+        let mut out: Vec<Value> = self
+            .children
+            .iter()
+            .map(|(id, c)| {
+                let (b, shown) = native_frame(&c.view, &self.main);
+                json!({ "id": id, "x": b.x, "y": b.y, "w": b.w, "h": b.h, "visible": shown, "want": { "x": c.bounds.x, "y": c.bounds.y, "w": c.bounds.w, "h": c.bounds.h } })
+            })
+            .collect();
+        out.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+        json!({ "frames": out, "occluded": self.occlusion.hiding(), "occlusion": { "active": self.occlusion.active(), "seq": self.occlusion.generation() }, "viewport": { "zoom": self.viewport.zoom, "topInset": self.viewport.top_inset } })
+    }
+
+    /// Run a script in the shell and hand its JSON result to `done` (tests and tools only).
+    pub fn eval_shell(&self, script: &str, done: Box<dyn FnOnce(String) + Send + 'static>) {
+        let slot = Arc::new(Mutex::new(Some(done)));
+        let r = self.main.evaluate_script_with_callback(script, move |raw| {
+            if let Some(f) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                f(raw);
+            }
+        });
+        if let Err(e) = r {
+            tracing::debug!("shell script failed: {e}");
+        }
+    }
+
+    // ------------------------------------------------------------ occlusion (CONTRACT § 5)
+
+    /// The shell holds (`on`, also its heartbeat) or releases occlusion.
+    pub fn occlude(&mut self, on: bool) {
+        let fx = if on {
+            let visible: Vec<String> = {
+                let mut v: Vec<String> = self.children.keys().filter(|id| self.registry.get(id).is_some_and(|e| e.visible)).cloned().collect();
+                v.sort();
+                v
+            };
+            self.occlusion.on(visible, Instant::now())
+        } else {
+            self.occlusion.off()
+        };
+        self.apply(fx);
+    }
+
+    pub fn occlusion_painted(&mut self, seq: u64) {
+        let fx = self.occlusion.painted(seq);
+        self.apply(fx);
+    }
+
+    pub fn note(&mut self, note: NativeNote) {
+        match note {
+            NativeNote::Shot { gen, id, png } => {
+                let shot = match (png, self.children.get(&id)) {
+                    (Ok(png), Some(c)) => Some(Shot { id: id.clone(), x: c.bounds.x, y: c.bounds.y, w: c.bounds.w, h: c.bounds.h, png }),
+                    (Err(e), _) => {
+                        tracing::debug!(page = %id, "snapshot failed: {e}");
+                        None
+                    }
+                    _ => None,
+                };
+                let fx = self.occlusion.shot(gen, &id, shot, Instant::now());
+                self.apply(fx);
+            }
+            NativeNote::ShellLoading => {
+                // A reloaded shell holds nothing: never leave pages hidden behind it.
+                let fx = self.occlusion.off();
+                self.apply(fx);
+            }
+        }
+    }
+
+    /// Occlusion timers (lost acknowledgement, slow snapshots, expired lease).
+    pub fn tick_occlusion(&mut self) {
+        let fx = self.occlusion.tick(Instant::now());
+        self.apply(fx);
+    }
+
+    pub fn next_deadline(&self) -> Option<Instant> {
+        self.occlusion.next_deadline()
+    }
+
+    fn apply(&mut self, effects: Vec<Effect>) {
+        for fx in effects {
+            match fx {
+                Effect::Snapshot { gen, ids } => {
+                    for id in ids {
+                        let Some(c) = self.children.get(&id) else {
+                            let more = self.occlusion.forget(&id, Instant::now());
+                            self.apply(more);
+                            continue;
+                        };
+                        let notify = self.notify.clone();
+                        let page = id.clone();
+                        snapshot(&c.view, Box::new(move |png| notify(NativeNote::Shot { gen, id: page, png })));
+                    }
+                }
+                Effect::Paint { gen, shots } => {
+                    let pages: Vec<Value> = shots.iter().map(Shot::to_json).collect();
+                    self.run_in_shell(&scripts::occlusion_script(&json!({ "seq": gen, "pages": pages })));
+                }
+                Effect::Hide => {
+                    for c in self.children.values() {
+                        let _ = c.view.set_visible(false);
+                    }
+                }
+                Effect::Show => {
+                    for (id, c) in &self.children {
+                        if self.registry.get(id).is_some_and(|e| e.visible) {
+                            let _ = c.view.set_visible(true);
+                        }
+                    }
+                }
+                Effect::Clear { gen } => self.run_in_shell(&scripts::occlusion_script(&json!({ "seq": gen, "pages": [], "done": true }))),
+            }
         }
     }
 
@@ -346,6 +553,20 @@ impl Native {
                     answer(&slot, Err(e));
                 }
             }
+            NativeCmd::Capture { id } => match self.child(&id) {
+                Ok(c) => {
+                    let slot = slot.clone();
+                    snapshot(
+                        &c.view,
+                        Box::new(move |png| {
+                            if let Some(tx) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                                let _ = tx.send(png.map(|p| json!({ "png": p })).map_err(|e| MiniError::internal(format!("Could not capture the page: {e}"))));
+                            }
+                        }),
+                    );
+                }
+                Err(e) => answer(&slot, Err(e)),
+            },
             other => {
                 let r = self.exec_sync(other);
                 answer(&slot, r);
@@ -371,7 +592,9 @@ impl Native {
                 Ok(json!({}))
             }
             NativeCmd::SetVisible { id, visible } => {
-                self.child(&id)?.view.set_visible(visible).map_err(to_mini)?;
+                // While occluded a shown page stays hidden natively until the overlay closes.
+                let native = visible && !self.occlusion.hiding();
+                self.child(&id)?.view.set_visible(native).map_err(to_mini)?;
                 self.registry.set_visible(&id, visible);
                 if visible {
                     self.mark_active(&id);
@@ -402,26 +625,44 @@ impl Native {
                 self.child(&id)?.view.zoom(factor).map_err(to_mini)?;
                 Ok(json!({}))
             }
-            NativeCmd::Eval { .. } | NativeCmd::Find { .. } | NativeCmd::Fill { .. } => Err(MiniError::internal("deferred command in the synchronous path")),
+            NativeCmd::Eval { .. } | NativeCmd::Find { .. } | NativeCmd::Fill { .. } | NativeCmd::Capture { .. } => {
+                Err(MiniError::internal("deferred command in the synchronous path"))
+            }
         }
     }
 
-    fn place(&self, id: &str, bounds: Bounds) -> MiniResult<()> {
-        let c = self.child(id)?;
+    /// Put a page where the app asked (`bounds` in shell CSS pixels): shell zoom and top inset, then whole
+    /// device pixels, then (macOS) AppKit's bottom-left origin. See [`crate::geometry`].
+    fn place(&mut self, id: &str, bounds: Bounds) -> MiniResult<()> {
+        let scale = self.window.scale_factor();
+        let target = geometry::snap(self.viewport.to_window(bounds), scale);
+        let c = self.children.get_mut(id).ok_or_else(|| MiniError::not_found("That page is not open."))?;
+        c.bounds = bounds;
         #[cfg(target_os = "macos")]
         {
-            c.view.set_bounds(bounds.to_rect()).map_err(to_mini)?;
+            crate::macos::set_frame(&c.view.webview(), target);
         }
         #[cfg(target_os = "linux")]
         {
             let gw = c.view.webview();
-            place_gtk(&gw, bounds);
+            place_gtk(&self.layer, id, &gw, target);
+        }
+        if self.occlusion.hiding() {
+            // Keep the picture where the page would be.
+            if let Some(seq) = self.occlusion.generation() {
+                let mv = json!({ "seq": seq, "id": id, "x": bounds.x, "y": bounds.y, "w": bounds.w, "h": bounds.h });
+                self.run_in_shell(&scripts::occlusion_move_script(&mv));
+            }
         }
         Ok(())
     }
 
     fn close(&mut self, id: &str) -> MiniResult<()> {
         let removed = self.children.remove(id);
+        #[cfg(target_os = "linux")]
+        self.layer.positions.borrow_mut().remove(id);
+        let fx = self.occlusion.forget(id, Instant::now());
+        self.apply(fx);
         let entry = self.registry.remove(id);
         self.active.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, v| v != id);
         // Dropping the WebView destroys it (removes it from the window).
@@ -445,11 +686,14 @@ impl Native {
         #[cfg(target_os = "linux")]
         let layer = self.layer.clone();
 
+        // While occluded a new page starts hidden; it appears when the overlay closes.
+        let shown = visible && !self.occlusion.hiding();
+        let first = geometry::snap(self.viewport.to_window(bounds), self.window.scale_factor());
         // The builder borrows `self.contexts` (Linux); everything else is a clone or a disjoint field.
         let builder = builder_for(&mut self.contexts, store)
             .with_url(url)
-            .with_bounds(bounds.to_rect())
-            .with_visible(visible)
+            .with_bounds(first.to_rect())
+            .with_visible(shown)
             .with_focused(false)
             .with_accept_first_mouse(true)
             .with_back_forward_navigation_gestures(true)
@@ -502,24 +746,27 @@ impl Native {
         #[cfg(target_os = "macos")]
         let view = builder.build_as_child(&*window);
         #[cfg(target_os = "linux")]
-        let view = build_overlay_child(builder, &layer, id, bounds, visible);
+        let view = build_overlay_child(builder, &layer, id, first, shown);
         #[cfg(target_os = "linux")]
         let _ = &window;
         let view = view.map_err(|e| MiniError::internal(format!("Could not open the page: {e}")))?;
 
-        self.children.insert(id.to_string(), Child { view, store });
+        self.children.insert(id.to_string(), Child { view, store, bounds });
         self.active.lock().unwrap_or_else(|e| e.into_inner()).insert(store, id.to_string());
+        // wry rounds the first frame to whole points; put it exactly where `place` would.
+        #[cfg(target_os = "macos")]
+        self.place(id, bounds)?;
         Ok(())
     }
 }
 
-/// Position an overlay child: alignment is START/START, so margins are x/y and the size request is w/h.
+/// Position an overlay child exactly (see [`Layer`]): the rect is handed to `get-child-position`.
 #[cfg(target_os = "linux")]
-fn place_gtk(widget: &impl IsA<gtk::Widget>, b: Bounds) {
+fn place_gtk(layer: &Layer, id: &str, widget: &impl IsA<gtk::Widget>, b: Bounds) {
     let (x, y, w, h) = b.to_px();
-    widget.set_margin_start(x.clamp(0, 32_000));
-    widget.set_margin_top(y.clamp(0, 32_000));
-    widget.set_size_request(w, h);
+    layer.positions.borrow_mut().insert(id.to_string(), gtk::gdk::Rectangle::new(x.clamp(-32_000, 32_000), y.clamp(-32_000, 32_000), w, h));
+    widget.queue_resize();
+    layer.overlay.queue_resize();
 }
 
 #[cfg(target_os = "macos")]
@@ -595,18 +842,69 @@ fn with_download_hooks<'a>(
 /// wry puts a GtkFixed child at a size request; we want an overlay child, so build into a scratch box
 /// and move the widget over.
 #[cfg(target_os = "linux")]
-fn build_overlay_child(builder: WebViewBuilder<'_>, overlay: &gtk::Overlay, id: &str, bounds: Bounds, visible: bool) -> wry::Result<WebView> {
+fn build_overlay_child(builder: WebViewBuilder<'_>, layer: &Layer, id: &str, bounds: Bounds, visible: bool) -> wry::Result<WebView> {
     let scratch = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let view = builder.build_gtk(&scratch)?;
     let gw = view.webview();
     scratch.remove(&gw);
     gw.set_widget_name(id);
-    gw.set_halign(gtk::Align::Start);
-    gw.set_valign(gtk::Align::Start);
-    place_gtk(&gw, bounds);
-    overlay.add_overlay(&gw);
+    // FILL: the widget takes exactly the rect `get-child-position` gives it (START would shrink it to its
+    // natural size inside that rect).
+    gw.set_halign(gtk::Align::Fill);
+    gw.set_valign(gtk::Align::Fill);
+    place_gtk(layer, id, &gw, bounds);
+    layer.overlay.add_overlay(&gw);
     view.set_visible(visible)?;
     Ok(view)
+}
+
+/// Take a PNG snapshot of a page as it is on screen. The callback runs later, on the main thread.
+/// macOS: `WKWebView takeSnapshotWithConfiguration`. Linux: `webkit_web_view_get_snapshot`.
+fn snapshot(view: &WebView, done: SnapDone) {
+    #[cfg(target_os = "macos")]
+    {
+        crate::macos::snapshot(&view.webview(), done);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use webkit2gtk::WebViewExt as _;
+        let wk = view.webview();
+        wk.snapshot(webkit2gtk::SnapshotRegion::Visible, webkit2gtk::SnapshotOptions::NONE, None::<&gtk::gio::Cancellable>, move |res| {
+            done(res.map_err(|e| e.to_string()).and_then(|surface| surface_to_png(&surface)));
+        });
+    }
+}
+
+/// A cairo surface (WebKitGTK snapshot) as base64 PNG.
+#[cfg(target_os = "linux")]
+fn surface_to_png(surface: &gtk::cairo::Surface) -> Result<String, String> {
+    use base64::Engine as _;
+    let image = gtk::cairo::ImageSurface::try_from(surface.clone()).map_err(|_| "the snapshot is not an image".to_string())?;
+    let (w, h) = (image.width(), image.height());
+    if w <= 0 || h <= 0 {
+        return Err("the snapshot is empty".into());
+    }
+    let pixbuf = gtk::gdk::pixbuf_get_from_surface(surface, 0, 0, w, h).ok_or("could not read the snapshot")?;
+    let png = pixbuf.save_to_bufferv("png", &[]).map_err(|e| e.to_string())?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(png))
+}
+
+/// Where a page's native view is (window logical pixels, top-left) and whether it is shown.
+fn native_frame(view: &WebView, main: &WebView) -> (Bounds, bool) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = main;
+        crate::macos::frame_of(&view.webview())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // Relative to the shell view, whose (0, 0) is the shell's CSS (0, 0).
+        let gw = view.webview();
+        let a = gw.allocation();
+        let (x, y) = gw.translate_coordinates(&main.webview(), 0, 0).unwrap_or((a.x(), a.y()));
+        let shown = gw.is_visible() && gw.is_mapped();
+        (Bounds { x: x as f64, y: y as f64, w: a.width() as f64, h: a.height() as f64 }, shown)
+    }
 }
 
 fn to_mini(e: wry::Error) -> MiniError {

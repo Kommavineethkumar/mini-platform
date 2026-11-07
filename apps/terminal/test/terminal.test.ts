@@ -44,7 +44,7 @@ describe("terminal manifest and worker", () => {
   it("ui actions are the ones the view answers", () => {
     expect(manifest.actions.filter((a) => a.handler === "ui").map((a) => a.id).sort()).toEqual(["terminal.output.v1", "terminal.start.v1"]);
   });
-  it("asks only for host.pty and, for the Ask-agent hand-off, shell.views", () => expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "shell.views"]));
+  it("asks only for host.pty, shell.views for the Ask-agent hand-off and shell.sidebar for its sessions", () => expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "shell.views", "shell.sidebar"]));
 
   it("terminal.sessions.v1 reads host.pty/list through ctx.cap (array or {sessions})", async () => {
     const calls: unknown[][] = [];

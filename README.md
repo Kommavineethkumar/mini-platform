@@ -1,6 +1,6 @@
 # Mini
 
-Mini is a small desktop core plus mini apps. The core is the shell: workspaces, layout, approvals, activity, settings. Everything else is an app installed from a catalog: Browser, Agent, Terminal, Editor, Notes and Portal. Organisations run a **Portal** that hosts their catalog, members, policies and templates. Anyone can build an app, keep it local or submit it. A project manager or an org admin approves the submission, depending on its scope.
+Mini is a small desktop core plus mini apps. The core is the shell: workspaces, layout, the sidebar (Browser, Day or Stacks layout), approvals, activity, settings. Everything else is an app installed from a catalog: Browser, Agent, Terminal, Editor, Notes, Portal, Team board, Recipes, Voice, Voice Island and a preview Chromium engine. Organisations run a **Portal** that hosts their catalog, members, policies and templates. Anyone can build an app, keep it local or submit it. A project manager or an org admin approves the submission, depending on its scope.
 
 Mini ships as **one native binary**, `mini`:
 
@@ -35,6 +35,8 @@ target/release/mini
 
 In Mini, open **Settings › Accounts › Connect a portal**. Enter `http://127.0.0.1:7420`, then `admin@acme.test` and the password the portal printed. Use the workspace switcher in the sidebar to move between **Personal** (local, only yours) and **Acme › Engineering › Mini 1.4**. Joining Acme installs the org's required app (Agent) from the org template and suggests the others. The **Portal** app is where an org is run: members, approvals, catalog review, policies, audit.
 
+Pick a sidebar layout from the sidebar's ⋯ menu (Browser, Day, Stacks). Install **Voice Island** from the Library and press ⌥Space for voice in the top bar. Team board fields and templates are set by org admins in the Portal app (App settings) or in the board's settings.
+
 Data lives in `~/Library/Application Support/Mini` on macOS and `~/.local/share/mini` on Linux. Set `MINI_HOME` to use another folder.
 
 ## External agents
@@ -59,7 +61,7 @@ ui/       kit (tokens, components) · shell (the core UI)
 sdk/      js (@mini/sdk) · types
 apps/     agent · browser · editor · notes · portal · terminal
 packages/ built .minipkg files embedded into the binary as the bundled catalog
-docs/     ARCHITECTURE · CONTRACT · HOST_API · PORTAL_API · APPS · EXTERNAL_AGENTS
+docs/     ARCHITECTURE · CONTRACT · HOST_API · PORTAL_API · APPS · EXTERNAL_AGENTS · research/BROWSER_ENGINES
 tools/    pack-apps.mjs · e2e-demo.py · shell-shots.mjs · dev-host
 ```
 
@@ -70,4 +72,5 @@ cargo test --workspace --exclude mini-desktop
 pnpm -r test
 python3 tools/e2e-demo.py target/debug/mini    # portal + host + apps + agents + MCP, through the real binary
 node tools/shell-shots.mjs target/debug/mini   # the real shell in headless Chrome, with screenshots
+tools/desktop-check.sh target/debug/mini       # the real desktop window (WebKit) under Xvfb (Linux)
 ```

@@ -1,27 +1,45 @@
-// Compact horizontal tab strip, shown by the main view only when the sidebar tab list is not on screen.
-import { Icon, IconButton } from "@mini/kit";
-import { mini } from "../mini";
+// Compact horizontal tab strip inside the Browser. Shown only when Mini's own sidebar is not showing the tabs (see Main).
+import { useState } from "preact/hooks";
+import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
+import { tabActions } from "../core/sidebar";
+import { handleSidebarCommand } from "../sidebar";
 import { activeTab, tabs } from "../state";
 import { activate, closeTab, newTab } from "../tabActions";
-import { SiteTile, titleOf } from "./common";
+import { Popup, SiteTile, titleOf } from "./common";
 
 export function TabStrip() {
   const cur = activeTab.value?.id;
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const shown = tabs.value.tabs.filter((t) => !t.snoozedUntil);
+  const mt = menu ? tabs.value.tabs.find((t) => t.id === menu.id) : undefined;
   return (
     <div class="br-strip" role="tablist" aria-label="Tabs">
-      {tabs.value.tabs.map((t) => (
-        <div key={t.id} role="tab" aria-selected={t.id === cur} class={`br-chip ${t.private ? "private" : ""}`} title={t.url} onClick={() => activate(t.id)} tabIndex={0}
-          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void activate(t.id); } }}
-          onAuxClick={(e: MouseEvent) => { if (e.button === 1) void closeTab(t.id); }}>
-          {t.private ? <Icon name="eyeoff" size={12} /> : <SiteTile url={t.url} title={t.title} size={14} />}
-          <span class="t" style={{ opacity: t.sleeping ? 0.55 : 1 }}>{titleOf(t)}</span>
-          {t.agent && <span style={{ color: "var(--agent)", display: "flex" }}><Icon name="agent" size={12} /></span>}
-          <button type="button" class="x" aria-label={`Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); void closeTab(t.id); }}><Icon name="x" size={10} /></button>
-        </div>
-      ))}
+      {shown.map((t) => {
+        const g = t.group ? tabs.value.groups.find((x) => x.id === t.group) : undefined;
+        return (
+          <div key={t.id} role="tab" aria-selected={t.id === cur} class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.url} onClick={() => activate(t.id)} tabIndex={0}
+            onContextMenu={(e: MouseEvent) => { e.preventDefault(); setMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void activate(t.id); } }}
+            onAuxClick={(e: MouseEvent) => { if (e.button === 1) void closeTab(t.id); }}>
+            {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
+            {t.private ? <Icon name="eyeoff" size={12} /> : <SiteTile url={t.url} title={t.title} size={14} />}
+            <span class="t" style={{ opacity: t.sleeping ? 0.55 : 1 }}>{t.private ? "Private tab" : titleOf(t)}</span>
+            {t.agent && <span style={{ color: "var(--agent)", display: "flex" }}><Icon name="agent" size={12} /></span>}
+            <button type="button" class="x" aria-label={`Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); void closeTab(t.id); }}><Icon name="x" size={10} /></button>
+          </div>
+        );
+      })}
       <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
-      <span style={{ flex: 1 }} />
-      <IconButton icon="sidebar" label="Show the tab list in the sidebar" onClick={() => mini.ui.openView({ view: "sidebar", slot: "sidebar-panel" })} />
+      {menu && mt && (
+        <Popup label="Tab options" x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>
+          {tabActions(mt, tabs.value).map((a, i, all) => (
+            <div key={a.id}>
+              {(a.id === "close" || (i > 0 && all[i - 1]!.id.startsWith("snooze:") && !a.id.startsWith("snooze:")) || (a.id.startsWith("snooze:") && !all[i - 1]!.id.startsWith("snooze:") && i > 0)) && <MenuSep />}
+              <MenuItem danger={a.destructive} onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: mt.id, action: a.id }).catch(() => {}); }}>{a.label}</MenuItem>
+            </div>
+          ))}
+        </Popup>
+      )}
     </div>
   );
 }

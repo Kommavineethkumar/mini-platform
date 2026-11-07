@@ -1,13 +1,16 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
+import { effect } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { columns } from "../state/layout";
 import {
   closeView, confirmDlg, dragging, finishOnboarding, focusView, focused, hiddenFrames, appById, itemTitle, layout, moveDialogFor, navigate, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId,
-  setMode, shortcutsOpen, sidebarMode, sidebarSheet, sidebarWidth, titles, activeLabel,
+  setMode, shortcutsOpen, sidebarMode, sidebarSheet, sidebarWidth, titles, activeLabel, islandOpen, resolvedTheme,
 } from "../state/store";
+import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
+import "./native.css";
 import { resolvePage } from "../state/pages";
-import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
+import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
 import { Palette } from "./Palette";
@@ -17,6 +20,14 @@ import { TopBand, toggleSidebar } from "./TopBand";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const desktop = !!(window as any).__MINI__?.token;
+
+// Pop-ups over native pages: kit overlays hold occlusion; the island card (its own element) too.
+installOcclusion();
+effect(() => (islandOpen.value ? occlude("island") : undefined));
+// The sidebar as a floating sheet (rail / hidden modes) sits over the panes too.
+effect(() => (sidebarSheet.value && sidebarMode.value !== "full" ? occlude("sidebar-sheet") : undefined));
+// The window's glass and traffic lights follow the shell's theme (macOS appearance).
+effect(() => postDesktop({ type: "window", op: "appearance", value: resolvedTheme.value }));
 
 function useGlobalKeys() {
   useEffect(() => {
@@ -46,6 +57,7 @@ function useGlobalKeys() {
 export function Overlays() {
   return (
     <>
+      <OcclusionLayer />
       {paletteOpen.value && <Palette />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}

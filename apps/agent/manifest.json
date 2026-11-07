@@ -74,6 +74,7 @@
     { "id": "model", "reason": "Talk to the model you chose in Settings › Models. Keys stay in Mini." },
     { "id": "actions.invoke", "as": "agent", "reason": "Can act as your agent: call your apps' actions under your agent mode and rules." },
     { "id": "storage.kv", "reason": "Keep conversations, runs and recipes." },
+    { "id": "shell.sidebar", "reason": "Show your chats and running tasks in Mini's sidebar" },
     { "id": "notify", "reason": "Show progress in the island." },
     { "id": "shell.views", "reason": "Open the run inspector, Requests and Settings." },
     { "id": "activity.read", "reason": "Show what a run did and touched." }

@@ -1,7 +1,7 @@
 // One place that knows the portal API. Every endpoint the app uses is a function here;
 // every failure is a PortalError with words for people (see host.ts).
 import { mini, toPortalError } from "./host";
-import type { AgentRequest, AuditRow, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Workspace } from "./types";
+import type { AgentRequest, AppConfig, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Workspace } from "./types";
 import { activityDays, bare } from "./util";
 
 let account = "";
@@ -217,3 +217,17 @@ export const adminStats = () => req<Record<string, unknown>>("GET", "/admin/stat
 export const adminOrgs = async () => asList<any>(await req("GET", "/admin/orgs"), "orgs");
 
 export { bare };
+
+// ---------------------------------------------------------------- app settings
+
+export const orgApps = async (o: string) => asList<AppWithSettings>(await req("GET", `/orgs/${enc(o)}/apps`), "apps");
+/** Effective settings of an app at an organisation, a workspace (`workspace`) or a project (`project`). */
+export const appConfig = (o: string, appId: string, scope: { workspace?: string; project?: string } = {}) =>
+  req<AppConfig>("GET", `/orgs/${enc(o)}/apps/${enc(appId)}/config${qs({ workspace: scope.workspace, project: scope.project })}`);
+/** Sets keys at one level; a `null` value clears the key there so it is inherited again. */
+export const putAppConfig = (level: ConfigLevel, id: string, appId: string, values: Record<string, unknown>) =>
+  req<AppConfig>("PUT", `${level === "org" ? "/orgs" : level === "workspace" ? "/workspaces" : "/projects"}/${enc(id)}/apps/${enc(appId)}/config`, { values });
+
+export const boardTemplates = async (o: string) => asList<BoardTemplate>(await req("GET", `/orgs/${enc(o)}/board-templates`), "templates");
+export const applyBoardTemplate = (o: string, templateId: string, body: { level: ConfigLevel; workspaceId?: string; projectId?: string; moveTasks?: boolean; resetBelow?: boolean; dryRun?: boolean }) =>
+  req<any>("POST", `/orgs/${enc(o)}/board-templates/${enc(templateId)}/apply`, body);

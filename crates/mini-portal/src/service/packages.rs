@@ -103,7 +103,10 @@ pub fn publish(tx: &mut dyn Tx, user: &User, scan: &ScanResult, input: PublishIn
     check_publish(tx, user, scan, &input)?;
     let m = scan.manifest.clone().ok_or_else(|| MiniError::invalid("Package has no valid manifest."))?;
     let now = now_ms();
-    let manifest_json = serde_json::to_value(&m).map_err(|e| MiniError::internal(e.to_string()))?;
+    let mut manifest_json = serde_json::to_value(&m).map_err(|e| MiniError::internal(e.to_string()))?;
+    if let (Some(os), Some(o)) = (&scan.org_settings, manifest_json.as_object_mut()) {
+        o.insert("orgSettings".into(), os.clone());
+    }
     // A package first published into an org scope is owned by that org (see `may_publish_version`).
     let owner_org = scope_org(tx, input.scope_kind, normalized_scope_id(user, &input)?.as_deref())?;
     match tx.package_by_id(&m.id)? {

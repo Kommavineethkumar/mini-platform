@@ -7,6 +7,7 @@ import { hasLaunch, parseLaunch } from "./core/launch";
 import { Controller } from "./ui/controller";
 import { Panel } from "./ui/Panel";
 import { RunView } from "./ui/RunView";
+import { publishSidebar } from "./ui/sidebar";
 
 const root = document.getElementById("app")!;
 document.documentElement.classList.add("mini");
@@ -35,6 +36,7 @@ async function boot() {
   await c.load({ conversationId: params.conversationId, openLast: !hasLaunch(launch) || !!params.conversationId });
   c.applyLaunch(launch);
   c.watchHandoffs();
+  publishSidebar(mini, c);
 }
 
 void boot();

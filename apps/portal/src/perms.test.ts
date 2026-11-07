@@ -21,6 +21,12 @@ describe("sections by role", () => {
     expect(ids("owner", true).at(-1)).toBe("server");
     expect(ids("owner")).not.toContain("server");
   });
+  it("App settings is for owners and admins, not approvers or members", () => {
+    for (const r of ["owner", "admin"]) expect(ids(r)).toContain("appsettings");
+    for (const r of ["approver", "developer", "member", "guest"]) expect(ids(r)).not.toContain("appsettings");
+    expect(canOpenSection("appsettings", "admin")).toBe(true);
+    expect(canOpenSection("appsettings", "approver")).toBe(false);
+  });
   it("unknown role gets the member view", () => {
     expect(ids("")).toEqual(["home", "people", "workspaces", "requests"]);
     expect(canOpenSection("members", undefined)).toBe(false);

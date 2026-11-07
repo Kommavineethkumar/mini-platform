@@ -3,7 +3,7 @@
 use crate::cap::{janitor, Core, MainThread, NativeCmd, Timeouts, WebviewCap};
 use crate::events::{EventSink, HostSink};
 use crate::ipc::{self, ShellIpc, WindowOp};
-use crate::native::{MainView, Native, Reply};
+use crate::native::{MainView, Native, NativeNote, Notify, Reply};
 use crate::registry::Registry;
 use crate::window_state::{MonitorRect, WindowState, MIN_HEIGHT, MIN_WIDTH};
 use crate::{scripts, DesktopOptions};
@@ -39,7 +39,18 @@ pub(crate) enum UserEvent {
     Native(NativeCmd, Reply),
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Menu(MenuAction),
+    /// A shell message that needs the window state (occlusion, viewport, appearance).
+    Shell(ShellIpc),
+    /// Something finished on the main thread (a snapshot, a shell reload).
+    Note(NativeNote),
+    /// Tests and tools: look at the window from another thread.
+    Probe(Probe),
     Quit,
+}
+
+pub(crate) enum Probe {
+    ShellEval(String, tokio::sync::oneshot::Sender<String>),
+    Frames(tokio::sync::oneshot::Sender<Value>),
 }
 
 /// Sends native commands to the event loop and waits for the answer.
@@ -70,9 +81,25 @@ pub struct Ready {
     /// The shell token (full access to the host API). Only for tests and tools in the same process.
     pub shell_token: String,
     quit: Arc<dyn Fn() + Send + Sync>,
+    proxy: Mutex<EventLoopProxy<UserEvent>>,
 }
 
 impl Ready {
+    /// Run a script in the shell page and get its JSON result text (tests and tools only).
+    pub async fn shell_eval(&self, script: &str) -> Option<String> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Probe(Probe::ShellEval(script.to_string(), tx))).ok()?;
+        tokio::time::timeout(Duration::from_secs(10), rx).await.ok()?.ok()
+    }
+
+    /// Where the native pages really are: `{frames:[{id,x,y,w,h,visible,want}], occluded, viewport}` in window
+    /// logical pixels (tests and tools only).
+    pub async fn frames(&self) -> Option<Value> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Probe(Probe::Frames(tx))).ok()?;
+        tokio::time::timeout(Duration::from_secs(10), rx).await.ok()?.ok()
+    }
+
     /// Ask the app to quit (same as closing the window).
     pub fn quit(&self) {
         (self.quit)()
@@ -149,6 +176,8 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
         use tao::platform::macos::WindowBuilderExtMacOS;
         // Traffic lights float over the sidebar; the shell draws the rest of the title bar.
         wb = wb.with_titlebar_transparent(true).with_fullsize_content_view(true).with_title_hidden(true);
+        // Glass window: NSVisualEffectView behind a transparent shell (see native.rs / macos.rs).
+        wb = wb.with_transparent(true);
     }
     let window = Rc::new(wb.build(&event_loop).context("opening the window")?);
 
@@ -170,7 +199,17 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     tracing::debug!("could not open a link: {}", e.message);
                 }
             }
+            // These need the pages: handled in the event loop (we are inside a webview callback here).
+            Ok(msg @ (ShellIpc::Occlude { .. } | ShellIpc::OcclusionPainted { .. } | ShellIpc::Viewport { .. } | ShellIpc::Window(WindowOp::Appearance(_)))) => {
+                let _ = proxy.send_event(UserEvent::Shell(msg));
+            }
             Err(e) => tracing::debug!("ignored a shell message: {}", e.message),
+        })
+    };
+    let notify: Notify = {
+        let proxy = Mutex::new(proxy.clone());
+        Arc::new(move |note| {
+            let _ = proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Note(note));
         })
     };
 
@@ -183,6 +222,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             token: running.shell_token.clone(),
             dev_tools: opts.dev_tools,
             ipc: ipc_handler,
+            notify,
         },
         registry.clone(),
         sink_dyn,
@@ -201,6 +241,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             quit: Arc::new(move || {
                 let _ = quit_proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Quit);
             }),
+            proxy: Mutex::new(proxy.clone()),
         });
     }
 
@@ -230,6 +271,20 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 native.resize_main();
             }
             Event::UserEvent(UserEvent::Native(cmd, reply)) => native.exec(cmd, reply),
+            Event::UserEvent(UserEvent::Shell(msg)) => match msg {
+                ShellIpc::Occlude { on } => native.occlude(on),
+                ShellIpc::OcclusionPainted { seq } => native.occlusion_painted(seq),
+                ShellIpc::Viewport { w, h } => native.set_viewport(w, h),
+                ShellIpc::Window(WindowOp::Appearance(a)) => native.set_appearance(a),
+                _ => {}
+            },
+            Event::UserEvent(UserEvent::Note(note)) => native.note(note),
+            Event::UserEvent(UserEvent::Probe(Probe::ShellEval(script, tx))) => native.eval_shell(&script, Box::new(move |r| {
+                let _ = tx.send(r);
+            })),
+            Event::UserEvent(UserEvent::Probe(Probe::Frames(tx))) => {
+                let _ = tx.send(native.frames());
+            }
             Event::UserEvent(UserEvent::Menu(action)) => match action {
                 MenuAction::Settings => sink.emit(HostEvent::new("view.open", json!({ "appId": "core", "viewId": "settings", "slot": "pane" }))),
                 MenuAction::ToggleSidebar => native.run_in_shell(&scripts::shell_command_script("toggleSidebar")),
@@ -257,6 +312,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             *control_flow = ControlFlow::Exit;
             return;
         }
+        native.tick_occlusion();
         let now = Instant::now();
         if now >= next_tick {
             next_tick = now + TICK;
@@ -269,6 +325,14 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
         }
         if native.has_children() || dirty {
             *control_flow = ControlFlow::WaitUntil(next_tick);
+        }
+        // Occlusion timers (paint acknowledgement, lease) are finer than the tick.
+        if let Some(t) = native.next_deadline() {
+            let until = match *control_flow {
+                ControlFlow::WaitUntil(u) => u.min(t),
+                _ => t,
+            };
+            *control_flow = ControlFlow::WaitUntil(until);
         }
     });
 

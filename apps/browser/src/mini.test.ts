@@ -37,3 +37,12 @@ describe("standalone preview on the SDK", () => {
     expect((await M.standaloneFetch("http://x/api/v1/actions/invoke", {})).status).toBe(404);
   });
 });
+
+describe("role detection without a shell", () => {
+  it("a bare preview has no role: the first create decides, and unsupported_role leads to iframes", async () => {
+    expect(await M.hostRole()).toBeNull();
+  });
+  it("sidebarGuess is unknown until the shell has said where the iframe is", () => {
+    expect(M.sidebarGuess()).toBeNull();
+  });
+});

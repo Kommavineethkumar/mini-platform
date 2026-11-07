@@ -1,0 +1,264 @@
+// The admin's board settings: fields, columns and card fields, with a live preview of a card. Saved at the level the admin picks.
+import { useMemo, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import { Button, Checkbox, Dialog, ErrorNote, Icon, IconButton, Pill, Select, Sheet } from "@mini/kit";
+import { FIELD_TYPES, NEW_ID, OPTION_COLORS, cardFieldDefs, cleanSetup, colorHue, explain, fieldTypeIcon, fieldTypeLabel, moveEntry, sampleValue, setupProblems, slugId, templateName, visibleFields } from "./core";
+import type { BoardData, Column, FieldDef, FieldOption, FieldType, SettingsLevel } from "./core";
+import type { BoardApi } from "./portal";
+import { CardField } from "./fields";
+import { focusOnMount } from "./parts";
+import { SaveTemplateDialog, TemplatePicker, defaultLevel, levelChoices, targetOf } from "./Templates";
+
+const SOURCE_WORDS: Record<string, string> = {
+  default: "the built-in default",
+  org: "the organisation's default",
+  workspace: "this workspace's setup",
+  project: "this project's own setup",
+};
+
+export function BoardSettings({ api, data, today, onClose, onSaved }: { api: BoardApi; data: BoardData; today: string; onClose: () => void; onSaved: () => void }) {
+  const { board, can } = data;
+  const choices = levelChoices(board, can);
+  const [level, setLevel] = useState<SettingsLevel>(() => defaultLevel(board, can, board.sources?.fields));
+  const [columns, setColumns] = useState<Column[]>(board.columns);
+  const [fields, setFields] = useState<FieldDef[]>(board.fields ?? []);
+  const [cardFields, setCardFields] = useState<string[]>(board.cardFields ?? []);
+  const [editing, setEditing] = useState<{ index: number; def: FieldDef } | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [saveTpl, setSaveTpl] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [discard, setDiscard] = useState(false);
+
+  const draft = { columns, fields, cardFields };
+  const problems = useMemo(() => setupProblems(draft), [columns, fields, cardFields]);
+  const dirty = JSON.stringify(cleanSetup(draft)) !== JSON.stringify(cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] }));
+  const tasksIn = (id: string) => data.tasks.filter((t) => t.column === id).length;
+
+  const save = async () => {
+    if (!dirty || problems.length || saving) return;
+    setSaving(true); setError(null);
+    try {
+      const clean = cleanSetup(draft);
+      const was = cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] });
+      // only what changed is written, so a field edit does not also pin the columns at this level (they keep following the level above)
+      const values: Record<string, unknown> = { onboarded: true };
+      if (JSON.stringify(clean.columns) !== JSON.stringify(was.columns)) values.columns = clean.columns;
+      if (JSON.stringify(clean.fields) !== JSON.stringify(was.fields)) values.fields = clean.fields;
+      if (JSON.stringify(clean.cardFields) !== JSON.stringify(was.cardFields)) values.cardFields = clean.cardFields;
+      await api.putConfig(targetOf(board, level), values);
+      mini.ui.toast("Board settings saved");
+      onSaved();
+      onClose();
+    } catch (e) { setError(explain(e)); setSaving(false); }
+  };
+  const close = () => { if (dirty && !discard) setDiscard(true); else onClose(); };
+
+  const setColumn = (i: number, name: string) => setColumns((cs) => cs.map((c, k) => (k === i ? { ...c, name } : c)));
+  const addColumn = () => setColumns((cs) => [...cs, { id: slugId("New column", cs.map((c) => c.id), "column"), name: "" }]);
+  const removeField = (i: number) => {
+    const gone = fields[i]!;
+    setFields((fs) => fs.filter((_, k) => k !== i));
+    setCardFields((c) => c.filter((id) => id !== gone.id));
+  };
+
+  // preview: the first task-like card with the chosen card fields
+  const previewDefs = cardFieldDefs({ fields: cleanSetup(draft).fields, cardFields: cleanSetup(draft).cardFields });
+
+  return (
+    <>
+      <Sheet label="Board settings" width={580} onClose={close}
+        title="Board settings"
+        sub={<>This board uses {SOURCE_WORDS[board.sources?.fields ?? "default"] ?? "its setup"}.{board.template ? ` Last template: ${templateName(board.template)}.` : ""}</>}
+        footer={discard ? (
+          <><span class="grow muted">Discard your changes?</span><Button onClick={() => setDiscard(false)}>Keep editing</Button><Button kind="danger" onClick={onClose}>Discard</Button></>
+        ) : (
+          <>
+            {can.levels?.org && <Button kind="ghost" icon="copy" onClick={() => setSaveTpl(true)} disabled={dirty}>Save as template</Button>}
+            <span class="grow" />
+            <Button onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
+            <Button kind="primary" onClick={() => void save()} disabled={!dirty || problems.length > 0 || saving}>{saving ? "Saving…" : "Save"}</Button>
+          </>
+        )}>
+        <div class="bs">
+          <section class="bs-sec">
+            <div class="bs-row">
+              <div class="grow">
+                <div class="bs-h">Save changes for</div>
+                <div class="muted">{level === "org" ? "Every board that has no setup of its own follows this." : level === "workspace" ? "Every board in the workspace that has no setup of its own follows this." : "Only this project's board."}</div>
+              </div>
+              <Select<SettingsLevel> value={level} onChange={setLevel} options={choices} width={250} />
+            </div>
+            <div class="bs-row">
+              <div class="grow"><div class="bs-h">Start from a template</div><div class="muted">Replaces the columns and fields below. Tasks are kept.</div></div>
+              <Button size="sm" icon="layers" onClick={() => setPicking(true)} disabled={dirty}>Templates…</Button>
+            </div>
+            {dirty && <div class="hint">Save or cancel your edits to use templates.</div>}
+          </section>
+
+          <section class="bs-sec" aria-label="Preview">
+            <div class="bs-h">Preview</div>
+            <div class="bs-prev">
+              <div class="bs-prev-cols">{columns.slice(0, 5).map((c) => <span key={c.id}>{c.name || "Untitled"}</span>)}{columns.length > 5 && <span>+{columns.length - 5}</span>}</div>
+              <div class="task prev" aria-hidden="true">
+                <span class="t-title">Example task</span>
+                {previewDefs.length > 0 && <span class="t-cf">{previewDefs.map((d) => <CardField key={d.id} def={d} value={sampleValue(d, today)} people={[]} today={today} />)}</span>}
+                <span class="t-meta"><span class="no-assignee" style={{ width: 20, height: 20 }} /><span class="who">Unassigned</span></span>
+              </div>
+            </div>
+          </section>
+
+          <section class="bs-sec">
+            <div class="bs-title"><span class="bs-h">Fields</span><span class="muted">{fields.length} of 30</span><span class="grow" /><Button size="sm" icon="plus" onClick={() => setEditing({ index: -1, def: { id: "", name: "", type: "text" } })} disabled={fields.length >= 30}>Add field</Button></div>
+            <div class="muted">Title, status, assignee and due date are always there. These come on top, and each task keeps its own values.</div>
+            {fields.length === 0 && <div class="bs-none">No custom fields yet.</div>}
+            <ul class="bs-list">
+              {fields.map((f, i) => (
+                <li key={f.id} class={f.hidden ? "off" : ""}>
+                  <span class="bs-ico"><Icon name={fieldTypeIcon(f.type)} size={14} /></span>
+                  <button type="button" class="bs-name" onClick={() => setEditing({ index: i, def: structuredClone(f) })} aria-label={`Edit ${f.name || "field"}`}>
+                    <span class="n">{f.name || "Untitled field"}</span>
+                    <span class="m">{fieldTypeLabel(f.type)}{f.type === "select" || f.type === "multiselect" ? ` · ${(f.options ?? []).length} options` : ""}{f.required ? " · Required" : ""}{f.hidden ? " · Hidden" : ""}</span>
+                  </button>
+                  {(f.type === "select" || f.type === "multiselect") && <span class="bs-dots" aria-hidden="true">{(f.options ?? []).slice(0, 6).map((o) => <i key={o.id} style={{ background: colorHue(o.color) }} />)}</span>}
+                  <IconButton icon="up" size={13} label={`Move ${f.name} up`} disabled={i === 0} onClick={() => setFields((fs) => moveEntry(fs, i, -1))} />
+                  <IconButton icon="down" size={13} label={`Move ${f.name} down`} disabled={i === fields.length - 1} onClick={() => setFields((fs) => moveEntry(fs, i, 1))} />
+                  <IconButton icon={f.hidden ? "eyeoff" : "eye"} size={13} label={f.hidden ? `Show ${f.name}` : `Hide ${f.name}`} onClick={() => setFields((fs) => fs.map((x, k) => (k === i ? { ...x, hidden: !x.hidden } : x)))} />
+                  <IconButton icon="trash" size={13} label={`Remove ${f.name}`} onClick={() => removeField(i)} />
+                </li>
+              ))}
+            </ul>
+            {fields.length > 0 && <div class="hint">Hiding or removing a field keeps what people entered. It comes back if you show or add the field again.</div>}
+          </section>
+
+          <section class="bs-sec">
+            <div class="bs-title"><span class="bs-h">Shown on cards</span></div>
+            <div class="bs-card-pick">
+              {[0, 1].map((slot) => (
+                <Select<string> key={slot} label={slot === 0 ? "First" : "Second"} value={cardFields[slot] ?? ""} width={200}
+                  onChange={(v) => setCardFields((c) => { const next = c.slice(0, 2); next[slot] = v; return next.filter(Boolean).filter((x, k, a) => a.indexOf(x) === k); })}
+                  options={[{ value: "", label: "Nothing" }, ...visibleFields(fields).map((f) => ({ value: f.id, label: f.name || "Untitled field" }))]} />
+              ))}
+            </div>
+          </section>
+
+          <section class="bs-sec">
+            <div class="bs-title"><span class="bs-h">Columns</span><span class="muted">{columns.length} of 8</span><span class="grow" /><Button size="sm" icon="plus" onClick={addColumn} disabled={columns.length >= 8}>Add column</Button></div>
+            <div class="muted">A task's status is its column. A column with tasks in it cannot be removed until they are moved.</div>
+            <ul class="bs-list">
+              {columns.map((c, i) => {
+                const n = tasksIn(c.id);
+                return (
+                  <li key={c.id}>
+                    <input class="inp bs-in" value={c.name} aria-label={`Column ${i + 1} name`} maxLength={40} placeholder="Column name" ref={!c.name ? focusOnMount : undefined} onInput={(e) => setColumn(i, (e.target as HTMLInputElement).value)} />
+                    {n > 0 && <span class="muted num" title={`${n} tasks on this board`}>{n}</span>}
+                    <IconButton icon="up" size={13} label={`Move ${c.name || "column"} up`} disabled={i === 0} onClick={() => setColumns((cs) => moveEntry(cs, i, -1))} />
+                    <IconButton icon="down" size={13} label={`Move ${c.name || "column"} down`} disabled={i === columns.length - 1} onClick={() => setColumns((cs) => moveEntry(cs, i, 1))} />
+                    <IconButton icon="trash" size={13} label={n > 0 ? `Move the ${n} tasks out of ${c.name} first` : `Remove ${c.name || "column"}`} disabled={columns.length <= 1 || n > 0} onClick={() => setColumns((cs) => cs.filter((_, k) => k !== i))} />
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+
+          {problems.length > 0 && <ul class="bs-problems" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+          <ErrorNote error={error} />
+        </div>
+      </Sheet>
+
+      {editing && (
+        <FieldEditor def={editing.def} isNew={editing.index < 0} others={fields.filter((_, k) => k !== editing.index)}
+          onCancel={() => setEditing(null)}
+          onDone={(d) => {
+            const def = editing.index < 0 ? { ...d, id: slugId(d.name, fields.map((f) => f.id), "field") } : d;
+            setFields((fs) => (editing.index < 0 ? [...fs, def] : fs.map((f, k) => (k === editing.index ? def : f))));
+            if (editing.index < 0 && cardFields.length < 2 && (def.type === "select" || def.type === "multiselect")) setCardFields((c) => [...c, def.id]);
+            setEditing(null);
+          }} />
+      )}
+      {picking && (
+        <Dialog title="Start from a template" sub="Replaces the board's columns and fields at the level you choose. Tasks and their values are kept." width={760} onClose={() => setPicking(false)}>
+          <TemplatePicker api={api} board={board} can={can} onApplied={() => { setPicking(false); onSaved(); onClose(); }} />
+        </Dialog>
+      )}
+      {saveTpl && <SaveTemplateDialog api={api} board={board} onClose={() => setSaveTpl(false)} />}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- one field
+
+function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; isNew: boolean; others: FieldDef[]; onCancel: () => void; onDone: (d: FieldDef) => void }) {
+  const [d, setD] = useState<FieldDef>(def);
+  const set = (p: Partial<FieldDef>) => setD((cur) => ({ ...cur, ...p }));
+  const hasOptions = d.type === "select" || d.type === "multiselect";
+  const options = d.options ?? [];
+  const setOption = (i: number, p: Partial<FieldOption>) => set({ options: options.map((o, k) => (k === i ? { ...o, ...p } : o)) });
+  const addOption = () => set({ options: [...options, { id: `${NEW_ID}${options.length}_${Date.now() % 100000}`, label: "", color: OPTION_COLORS[(options.length % (OPTION_COLORS.length - 1)) + 1]!.id }] });
+  const name = d.name.trim();
+  const clash = others.some((o) => o.name.trim().toLowerCase() === name.toLowerCase());
+  const reserved = ["title", "status", "column", "assignee", "due", "labels", "notes"].includes(name.toLowerCase());
+  const nameError = !name ? undefined : clash ? "Another field has this name." : reserved ? `"${d.name.trim()}" is already built in.` : undefined;
+  const ok = !!name && !nameError;
+  const typeChanged = !isNew && d.type !== def.type;
+  const bad = d.min !== undefined && d.max !== undefined && d.min > d.max;
+
+  return (
+    <Dialog title={isNew ? "Add a field" : `Edit ${def.name || "field"}`} width={500} onClose={onCancel}
+      footer={<><Button onClick={onCancel}>Cancel</Button><Button kind="primary" disabled={!ok || bad} onClick={() => onDone({ ...d, name })}>{isNew ? "Add field" : "Done"}</Button></>}>
+      <div>
+        <label class="lbl" for="fe-name">Name</label>
+        <input id="fe-name" class="inp" value={d.name} maxLength={40} ref={focusOnMount} placeholder="e.g. Priority" aria-invalid={!!nameError} onInput={(e) => set({ name: (e.target as HTMLInputElement).value })} />
+        {nameError && <div class="hint err">{nameError}</div>}
+      </div>
+      <div>
+        <div class="lbl" id="fe-type-l">Type</div>
+        <div class="types" role="radiogroup" aria-labelledby="fe-type-l">
+          {FIELD_TYPES.map((t) => (
+            <button key={t.type} type="button" role="radio" aria-checked={d.type === t.type} class={`ty${d.type === t.type ? " on" : ""}`} title={t.hint}
+              onClick={() => set({ type: t.type as FieldType, ...(t.type === "select" || t.type === "multiselect" ? { options: options.length ? options : [{ id: `${NEW_ID}0`, label: "", color: "blue" }] } : {}) })}>
+              <Icon name={t.icon} size={13} /> {t.label}
+            </button>
+          ))}
+        </div>
+        {typeChanged && <div class="hint">Values that do not fit the new type stop showing. They are kept, and show again if you change the type back.</div>}
+      </div>
+      {hasOptions && (
+        <div>
+          <div class="lbl">Options</div>
+          <ul class="opts">
+            {options.map((o, i) => (
+              <li key={o.id}>
+                <span class="swatch" style={{ background: colorHue(o.color) }} aria-hidden="true" />
+                <select class="inp sm" aria-label={`Colour of option ${i + 1}`} value={o.color} onChange={(e) => setOption(i, { color: (e.target as HTMLSelectElement).value })}>
+                  {OPTION_COLORS.map((c) => <option value={c.id}>{c.label}</option>)}
+                </select>
+                <input class="inp" value={o.label} maxLength={40} aria-label={`Option ${i + 1} label`} placeholder="Option label" ref={!o.label && i === options.length - 1 && options.length > 1 ? focusOnMount : undefined}
+                  onInput={(e) => setOption(i, { label: (e.target as HTMLInputElement).value })} />
+                <IconButton icon="up" size={12} label="Move up" disabled={i === 0} onClick={() => set({ options: moveEntry(options, i, -1) })} />
+                <IconButton icon="down" size={12} label="Move down" disabled={i === options.length - 1} onClick={() => set({ options: moveEntry(options, i, 1) })} />
+                <IconButton icon="x" size={12} label={`Remove option ${o.label || i + 1}`} onClick={() => set({ options: options.filter((_, k) => k !== i) })} />
+              </li>
+            ))}
+          </ul>
+          <div class="row-gap"><Button size="sm" icon="plus" onClick={addOption} disabled={options.length >= 50}>Add option</Button></div>
+          {!isNew && <div class="hint">Removing an option hides it on tasks that use it. It shows again if you add the option back.</div>}
+        </div>
+      )}
+      {d.type === "number" && (
+        <div class="two">
+          <div><label class="lbl" for="fe-min">Smallest (optional)</label><input id="fe-min" class="inp" type="number" step="any" value={d.min ?? ""} onInput={(e) => { const v = (e.target as HTMLInputElement).value; set({ min: v === "" ? undefined : Number(v) }); }} /></div>
+          <div><label class="lbl" for="fe-max">Largest (optional)</label><input id="fe-max" class="inp" type="number" step="any" value={d.max ?? ""} onInput={(e) => { const v = (e.target as HTMLInputElement).value; set({ max: v === "" ? undefined : Number(v) }); }} /></div>
+          {bad && <div class="hint err">The smallest value is larger than the largest.</div>}
+        </div>
+      )}
+      <div>
+        <label class="lbl" for="fe-desc">Hint for people (optional)</label>
+        <input id="fe-desc" class="inp" value={d.description ?? ""} maxLength={200} placeholder="Shown when someone hovers the field name" onInput={(e) => set({ description: (e.target as HTMLInputElement).value || undefined })} />
+      </div>
+      <Checkbox checked={!!d.required} onChange={(v) => set({ required: v })} label="Required when adding a task" sub="Existing tasks without a value can still be edited." />
+      <Checkbox checked={!!d.hidden} onChange={(v) => set({ hidden: v })} label="Hidden" sub="Not shown on the board or in tasks. Values are kept." />
+      {d.hidden && d.required && <Pill kind="warn" icon="warn">A hidden field is not asked for, even when required.</Pill>}
+    </Dialog>
+  );
+}

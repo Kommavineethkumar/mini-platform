@@ -32,10 +32,16 @@ returns an error that tells the person to use `mini serve`.
 ## The window
 
 * Size is remembered in `<profile>/window.json` (logical pixels, position only if still on a screen). Minimum 960 x 600.
-* macOS: transparent full-size title bar, hidden title; the traffic lights float over the sidebar and the shell
-  draws the rest of the title bar. Linux: normal decorations.
+* macOS: a glass window. The window and the shell webview are transparent and an `NSVisualEffectView` (sidebar
+  material, behind-window blending, follows the window's active state and appearance) sits under everything, so
+  the sidebar shows vibrancy and the panes are opaque inset cards. Transparent full-size title bar, hidden title;
+  the traffic lights are moved to the sidebar's first row (centre 25 pt below the top, 16 pt from the left; the
+  title bar container is grown to 50 pt) and put back after every resize (not in full screen). The shell's theme
+  sets the window's `NSAppearance` (`{type:"window",op:"appearance"}`). WebKit's automatic content insets are switched
+  off on the shell webview so CSS `y = 0` is the window's top. Linux: normal decorations, opaque.
 * The shell webview loads the host URL. An initialization script (main frame only, so app iframes never see it) sets
-  `window.__MINI__ = { token, hostUrl, desktop: true, platform: "macos" | "linux" }`. The token is never in a URL.
+  `window.__MINI__ = { token, hostUrl, desktop: true, platform: "macos" | "linux", vibrant }` and the classes
+  `mini-desktop mini-<platform>` (plus `mini-vibrant` on macOS) on `<html>` before the first paint. The token is never in a URL.
 * The context menu is disabled except with `dev_tools`; the web inspector is only available with `dev_tools`
   (and, for macOS release builds, wry's `devtools` feature, which uses a private API and is not enabled).
 * The shell can only navigate within the host origin. `target="_blank"` links in the shell open in the system
@@ -64,7 +70,15 @@ host origin; anything else is ignored.
 | `{"type":"window","op":"zoom"}` | toggle maximized (macOS zoom) |
 | `{"type":"window","op":"close"}` | quit the app cleanly |
 | `{"type":"window","op":"startDrag"}` | start moving the window (call from `mousedown` on a custom title-bar area; `-webkit-app-region` is not supported by WKWebView) |
+| `{"type":"window","op":"appearance","value":"system\|light\|dark"}` | macOS: the window's appearance (glass, traffic lights); no-op elsewhere |
 | `{"type":"openExternal","url":"https://…"}` | open the link in the system browser (`open` / `xdg-open`); only `http` and `https` |
+| `{"type":"occlude","on":bool}` | pop-ups over native pages: hold (repeated every second as a lease) or release; see below |
+| `{"type":"occlusionPainted","seq":n}` | the shell painted the snapshots of occlusion `seq`; the pages are hidden |
+| `{"type":"viewport","w":n,"h":n}` | the shell's CSS viewport, so the desktop can detect a top inset and place pages under it |
+
+The per-launch nonce is added by wrapping `UserMessageHandler.prototype.postMessage` in the shell's own realm
+(WebKit may hand out a fresh `messageHandlers` namespace after a garbage collection, which silently dropped later
+messages when only that object was patched). App iframes are other realms: their messages carry no nonce and are dropped.
 
 Note: WRY injects `window.ipc` into every frame it controls, and on Linux WebKitGTK reports the main frame's URL
 for iframe messages. App iframes could therefore post these same messages. They cannot do more than the table
@@ -89,6 +103,7 @@ which equal logical pixels because the shell fills the window.
 | `fillCredentials` | `{id, username, password, appId}` | `{filled}` | host-internal: only `Actor::System`, and `appId` must own `id`; the page must be http(s); fills the focused or first visible login form in the top frame; secrets are never logged and never returned |
 | `zoom` | `{id, factor}` | `{}` | factor clamped to 0.25 to 5 |
 | `list` | `{}` | `{webviews:[{id,url,title,loading}]}` | only the caller's own pages |
+| `capture` | `{id}` | `{png}` | base64 PNG (no `data:` prefix) of the page as it is on screen: macOS `takeSnapshotWithConfiguration:`, Linux `webkit_web_view_get_snapshot` (CR B3a) |
 
 Side effects: `navigate`, `eval`, `fillCredentials` are `external`; the rest `none`.
 
@@ -101,6 +116,26 @@ Side effects: `navigate`, `eval`, `fillCredentials` are `external`; the rest `no
 * **Lifetime**: pages close on `close`/`closeAll`, when the app is uninstalled, disabled or loses the capability (a
   janitor asks the host every 5 s while pages exist), and on quit. Apps should call `closeAll {viewInstance}` when
   their view goes away.
+
+### Where pages go
+
+`bounds` are the app iframe rect the shell reports (window CSS px at zoom 1; the shell multiplies by any zoom of its
+own and rounds edges, `ui/shell/src/frame/rect.ts`) plus the app's container offset. The desktop maps them with
+`src/geometry.rs`: `Viewport::to_window` (shell page zoom and the top inset learned from the shell's `viewport`
+message, normally 0), `snap` to whole device pixels at the backing scale, and on macOS `appkit_frame` (bottom-left
+origin unless the parent view is flipped), set directly with `setFrame` in f64. Pages are re-placed on every window
+resize. Linux: each page is a `GtkOverlay` child whose exact rect is returned from `get-child-position` (with FILL
+alignment; START alignment let the webview's natural width win, so pages could not shrink). The shell re-sends the
+rect on every layout change: ResizeObserver, layout and sidebar signals, drags, CSS transitions, window resize and
+full screen, coalesced per animation frame and only when it changed.
+
+### Pop-ups over native pages (occlusion)
+
+Protocol in CONTRACT § 5. `src/occlusion.rs` is the state machine (pure, unit tested): `on` snapshots the visible
+pages, hands them to the shell (`window.__MINI_SHELL__.occlusion({seq, pages})`), waits for `occlusionPainted`
+(at most 600 ms), then hides the views; `off` shows them first and then clears the pictures. While hidden, shown
+and new pages stay hidden and `setBounds` moves the picture. A lease (no `on` for 3.5 s), a shell reload and slow
+snapshots (1.5 s) can never leave pages hidden.
 
 ### Events
 
@@ -123,6 +158,19 @@ Capability calls arrive on tokio threads. Each is validated and ownership-checke
 All window and webview objects live on the main thread. The routing sits behind the `MainThread` trait so it is
 unit tested without a window.
 
+## Alignment and occlusion check (Linux)
+
+```
+crates/mini-desktop/scripts/align-linux.sh [output-dir]
+```
+
+Runs `examples/align.rs` under Xvfb with the real shell (`ui/shell/dist`) and a tiny app that covers its iframe
+with a native page the way the SDK does. Drags the sidebar, collapses it (rail, hidden, full), splits into two and
+three panes and drags a pane grip; after each step the page's real GTK frame must match the iframe rect within
+1 px. Then checks `capture`, opens the palette and a pane menu (the page is swapped for its snapshot and comes back),
+and the lease. Screenshots `1-page.png`, `2-palette.png`, `3-menu.png`, `4-after.png`. `Ready::shell_eval` and
+`Ready::frames` exist for this.
+
 ## Smoke test (Linux)
 
 ```
@@ -142,9 +190,11 @@ uninstall closes pages), checks that shell IPC reaches a fake `xdg-open`, and sa
 | `src/native.rs` | main-thread window and webview code (macOS `build_as_child`, Linux `GtkOverlay`) |
 | `src/cap.rs` | the `host.webview` capability, routing, janitor |
 | `src/ops.rs` | op parsing and validation, bounds, URL policy |
+| `src/geometry.rs` | shell CSS rect → native frame (zoom, inset, device pixels, AppKit flip), traffic light origins |
+| `src/occlusion.rs` | the pop-ups-over-native-pages state machine |
 | `src/registry.rs` | ownership and page state |
 | `src/scripts.rs` | injected JavaScript (init, eval wrapper, find, fill) |
 | `src/events.rs` | `webview.event` |
 | `src/ipc.rs` | shell IPC messages, `openExternal` |
 | `src/window_state.rs` | `window.json` |
-| `src/macos.rs` | menu bar (`cfg(target_os = "macos")`) |
+| `src/macos.rs` | menu bar, glass (`NSVisualEffectView`), traffic lights, appearance, page frames, snapshots (`cfg(target_os = "macos")`) |

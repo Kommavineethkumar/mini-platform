@@ -1,0 +1,419 @@
+//! `shell.sidebar`: entries an app shows in Mini's sidebar (CONTRACT § 3.4).
+//!
+//! The sidebar is core UI. Apps only publish **entries** (tabs, tasks, sessions, chats, runs, items);
+//! the shell draws them in the layout the person picked. Entries are kept per app × workspace in the
+//! host kv (`core:sidebar`, one row per app × workspace), so a window shows them before the app's view
+//! has loaded. Every change emits `sidebar.changed {appId, workspace}` to the shell.
+//!
+//! Inputs are validated and normalised: unknown fields are dropped, text is trimmed and cut to a
+//! length, icons are a small `data:` image or a path inside the app's package, thumbnails a `data:`
+//! image of at most 64 KB, and an app keeps at most 500 entries (and 4 MB) per workspace.
+
+use crate::apps;
+use crate::state::{HostState, S};
+use mini_contract::{now_ms, Actor, BoxFuture, CapCall, CapOutput, Capability, Context, Event, InstalledApp, MiniError, MiniResult, SideEffect};
+use serde_json::{json, Map, Value};
+use std::sync::{Arc, OnceLock, Weak};
+
+pub const CAPABILITY: &str = "shell.sidebar";
+pub const OPS: &[&str] = &["set", "upsert", "remove", "list"];
+const NAMESPACE: &str = "core:sidebar";
+const SEP: char = '\u{1f}';
+
+pub const MAX_ENTRIES: usize = 500;
+pub const MAX_ICON_BYTES: usize = 8 * 1024;
+pub const MAX_THUMBNAIL_BYTES: usize = 64 * 1024;
+/// All of one app's entries in one workspace, serialised.
+pub const MAX_TOTAL_BYTES: usize = 4 * 1024 * 1024;
+const MAX_ID: usize = 200;
+const MAX_TITLE: usize = 300;
+const MAX_URL: usize = 4096;
+const MAX_ACTIONS: usize = 12;
+pub const KINDS: &[&str] = &["tab", "task", "session", "chat", "run", "item"];
+
+fn row_key(app: &str, workspace: &str) -> String {
+    format!("{app}{SEP}{workspace}")
+}
+
+// ---------------------------------------------------------------- validation
+
+fn bad(msg: impl Into<String>) -> MiniError {
+    MiniError::invalid(msg.into())
+}
+
+fn clip(s: &str, max: usize) -> String {
+    let t = s.trim();
+    if t.chars().count() <= max {
+        t.to_string()
+    } else {
+        let mut out: String = t.chars().take(max.saturating_sub(1)).collect();
+        out.push('…');
+        out
+    }
+}
+
+fn id_str(v: Option<&Value>, what: &str) -> MiniResult<String> {
+    let s = v.and_then(Value::as_str).map(str::trim).unwrap_or("");
+    if s.is_empty() || s.len() > MAX_ID || s.chars().any(char::is_control) {
+        return Err(bad(format!("{what} must be 1–{MAX_ID} characters")));
+    }
+    Ok(s.to_string())
+}
+
+fn opt_text(o: &Map<String, Value>, k: &str, max: usize) -> MiniResult<Option<String>> {
+    match o.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(clip(s, max)).filter(|s| !s.is_empty())),
+        Some(_) => Err(bad(format!("{k} must be a string"))),
+    }
+}
+
+fn opt_time(o: &Map<String, Value>, k: &str) -> MiniResult<Option<i64>> {
+    match o.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v.as_f64().filter(|n| n.is_finite() && *n >= 0.0 && *n < 1e15).map(|n| Some(n as i64)).ok_or_else(|| bad(format!("{k} must be a time in milliseconds"))),
+    }
+}
+
+fn opt_bool(o: &Map<String, Value>, k: &str) -> MiniResult<Option<bool>> {
+    match o.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(bad(format!("{k} must be true or false"))),
+    }
+}
+
+/// A `data:` image URL of an allowed type, at most `max` bytes.
+fn data_image(s: &str, max: usize, svg: bool) -> bool {
+    if s.len() > max {
+        return false;
+    }
+    let Some(rest) = s.strip_prefix("data:") else { return false };
+    let mime = rest.split([';', ',']).next().unwrap_or("").to_ascii_lowercase();
+    matches!(mime.as_str(), "image/png" | "image/jpeg" | "image/webp" | "image/gif") || (svg && mime == "image/svg+xml")
+}
+
+/// A relative path inside the package: no scheme, no leading `/`, no `..`, no backslashes.
+fn package_path(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 200
+        && !s.starts_with('/')
+        && !s.contains("..")
+        && !s.contains('\\')
+        && !s.contains(':')
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-'))
+}
+
+fn color(s: &str) -> bool {
+    const NAMED: &[&str] = &["grey", "gray", "red", "orange", "yellow", "green", "teal", "blue", "indigo", "purple", "pink", "brown"];
+    let hex = s.strip_prefix('#').is_some_and(|h| matches!(h.len(), 3 | 6 | 8) && h.chars().all(|c| c.is_ascii_hexdigit()));
+    hex || NAMED.contains(&s.to_ascii_lowercase().as_str())
+}
+
+/// One entry, normalised to the contract's shape (camelCase, known fields only).
+pub fn normalize(v: &Value) -> MiniResult<Value> {
+    let o = v.as_object().ok_or_else(|| bad("every entry must be an object"))?;
+    let id = id_str(o.get("id"), "id")?;
+    let kind = o.get("kind").and_then(Value::as_str).unwrap_or("");
+    if !KINDS.contains(&kind) {
+        return Err(bad(format!("kind must be one of {}", KINDS.join(", "))));
+    }
+    let title = match o.get("title") {
+        Some(Value::String(s)) if !s.trim().is_empty() => clip(s, MAX_TITLE),
+        _ => return Err(bad(format!("entry {id}: title is required"))),
+    };
+    let mut out = Map::new();
+    out.insert("id".into(), json!(id));
+    out.insert("kind".into(), json!(kind));
+    out.insert("title".into(), json!(title));
+    if let Some(s) = opt_text(o, "subtitle", MAX_TITLE)? {
+        out.insert("subtitle".into(), json!(s));
+    }
+    if let Some(icon) = opt_text(o, "icon", MAX_ICON_BYTES + 1)? {
+        if !(data_image(&icon, MAX_ICON_BYTES, true) || package_path(&icon)) {
+            return Err(bad(format!("entry {id}: icon must be a data: image of at most 8 KB or a path inside the app's package")));
+        }
+        out.insert("icon".into(), json!(icon));
+    }
+    if let Some(url) = opt_text(o, "url", MAX_URL + 1)? {
+        let lower = url.to_ascii_lowercase();
+        let ok = url.len() <= MAX_URL
+            && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+            && ["http://", "https://", "about:", "file://", "mini:"].iter().any(|p| lower.starts_with(p));
+        if !ok {
+            return Err(bad(format!("entry {id}: url must be an http(s), about: or file: URL")));
+        }
+        out.insert("url".into(), json!(url));
+    }
+    match o.get("group") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(g)) => {
+            let gid = id_str(g.get("id"), "group.id")?;
+            let gtitle = match g.get("title") {
+                Some(Value::String(s)) if !s.trim().is_empty() => clip(s, 120),
+                _ => return Err(bad(format!("entry {id}: group.title is required"))),
+            };
+            let mut gm = Map::new();
+            gm.insert("id".into(), json!(gid));
+            gm.insert("title".into(), json!(gtitle));
+            if let Some(c) = opt_text(g, "color", 32)? {
+                if !color(&c) {
+                    return Err(bad(format!("entry {id}: group.color must be a colour name or #hex")));
+                }
+                gm.insert("color".into(), json!(c));
+            }
+            out.insert("group".into(), Value::Object(gm));
+        }
+        Some(_) => return Err(bad(format!("entry {id}: group must be an object"))),
+    }
+    if let Some(p) = o.get("parentId").filter(|v| !v.is_null()) {
+        let p = id_str(Some(p), "parentId")?;
+        if p != id {
+            out.insert("parentId".into(), json!(p));
+        }
+    }
+    if let Some(b) = opt_bool(o, "pinned")? {
+        out.insert("pinned".into(), json!(b));
+    }
+    for k in ["openedAt", "lastActiveAt", "snoozedUntil"] {
+        if let Some(t) = opt_time(o, k)? {
+            out.insert(k.into(), json!(t));
+        }
+    }
+    match o.get("state") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(s)) => {
+            let mut sm = Map::new();
+            for k in ["active", "loading", "audible", "agent", "unread"] {
+                if let Some(b) = opt_bool(s, k)? {
+                    sm.insert(k.into(), json!(b));
+                }
+            }
+            match s.get("badge") {
+                None | Some(Value::Null) => {}
+                Some(Value::Number(n)) => {
+                    let n = n.as_f64().filter(|n| n.is_finite() && *n >= 0.0).ok_or_else(|| bad("state.badge must be a count or short text"))?;
+                    sm.insert("badge".into(), json!(n.min(99_999.0) as i64));
+                }
+                Some(Value::String(t)) if t.chars().count() <= 8 => {
+                    sm.insert("badge".into(), json!(t.trim()));
+                }
+                Some(_) => return Err(bad("state.badge must be a count or text of at most 8 characters")),
+            }
+            out.insert("state".into(), Value::Object(sm));
+        }
+        Some(_) => return Err(bad(format!("entry {id}: state must be an object"))),
+    }
+    if let Some(t) = opt_text(o, "thumbnail", MAX_THUMBNAIL_BYTES + 1)? {
+        if !data_image(&t, MAX_THUMBNAIL_BYTES, false) {
+            return Err(bad(format!("entry {id}: thumbnail must be a PNG, JPEG, WebP or GIF data: URL of at most 64 KB")));
+        }
+        out.insert("thumbnail".into(), json!(t));
+    }
+    match o.get("order") {
+        None | Some(Value::Null) => {}
+        Some(v) => {
+            let n = v.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad("order must be a number"))?;
+            out.insert("order".into(), json!(n));
+        }
+    }
+    match o.get("actions") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(list)) => {
+            if list.len() > MAX_ACTIONS {
+                return Err(bad(format!("entry {id}: at most {MAX_ACTIONS} actions")));
+            }
+            let mut acts = Vec::new();
+            for a in list {
+                let a = a.as_object().ok_or_else(|| bad("each action must be an object"))?;
+                let aid = id_str(a.get("id"), "action id")?;
+                let label = match a.get("label") {
+                    Some(Value::String(s)) if !s.trim().is_empty() => clip(s, 80),
+                    _ => return Err(bad(format!("entry {id}: every action needs a label"))),
+                };
+                let mut am = Map::new();
+                am.insert("id".into(), json!(aid));
+                am.insert("label".into(), json!(label));
+                if opt_bool(a, "destructive")? == Some(true) {
+                    am.insert("destructive".into(), json!(true));
+                }
+                acts.push(Value::Object(am));
+            }
+            out.insert("actions".into(), Value::Array(acts));
+        }
+        Some(_) => return Err(bad(format!("entry {id}: actions must be a list"))),
+    }
+    Ok(Value::Object(out))
+}
+
+fn entries_arg(args: &Value) -> MiniResult<Vec<Value>> {
+    let list = args.get("entries").and_then(Value::as_array).ok_or_else(|| bad("entries must be a list"))?;
+    if list.len() > MAX_ENTRIES {
+        return Err(bad(format!("An app can show at most {MAX_ENTRIES} entries per workspace.")));
+    }
+    let mut out: Vec<Value> = Vec::with_capacity(list.len());
+    for e in list {
+        let n = normalize(e)?;
+        // The last entry with an id wins within one call.
+        if let Some(i) = out.iter().position(|x| x["id"] == n["id"]) {
+            out.remove(i);
+        }
+        out.push(n);
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------- storage
+
+pub fn load(state: &HostState, app: &str, workspace: &str) -> MiniResult<(Vec<Value>, i64)> {
+    let row = state.store.kv_get(NAMESPACE, &row_key(app, workspace))?;
+    let entries = row.as_ref().and_then(|r| r["entries"].as_array().cloned()).unwrap_or_default();
+    let at = row.as_ref().and_then(|r| r["updatedAt"].as_i64()).unwrap_or(0);
+    Ok((entries, at))
+}
+
+fn save(state: &HostState, app: &str, workspace: &str, entries: &[Value]) -> MiniResult<()> {
+    if entries.len() > MAX_ENTRIES {
+        return Err(bad(format!("An app can show at most {MAX_ENTRIES} entries per workspace.")));
+    }
+    let row = json!({ "entries": entries, "updatedAt": now_ms() });
+    if serde_json::to_vec(&row).map(|b| b.len()).unwrap_or(usize::MAX) > MAX_TOTAL_BYTES {
+        return Err(bad("These entries are larger than 4 MB together; use smaller icons and thumbnails."));
+    }
+    let key = row_key(app, workspace);
+    if entries.is_empty() {
+        state.store.kv_delete(NAMESPACE, &key)?;
+    } else {
+        state.store.kv_set(NAMESPACE, &key, &row)?;
+    }
+    state.emit(Event::new("sidebar.changed", json!({ "appId": app, "workspace": workspace })));
+    Ok(())
+}
+
+/// Drop every entry an app published (all workspaces). Used when its data is purged.
+pub fn purge_app(state: &HostState, app: &str) -> MiniResult<usize> {
+    let mut n = 0;
+    for k in state.store.kv_list(NAMESPACE, &format!("{app}{SEP}"))? {
+        if state.store.kv_delete(NAMESPACE, &k)? {
+            n += 1;
+        }
+    }
+    if n > 0 {
+        state.emit(Event::new("sidebar.changed", json!({ "appId": app })));
+    }
+    Ok(n)
+}
+
+// ---------------------------------------------------------------- ops
+
+/// Run one op for `app_id` in `ctx`. The caller must already be the app itself.
+pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &Value) -> MiniResult<Value> {
+    let app = apps::visible_app(state, ctx, app_id)?.ok_or_else(|| MiniError::forbidden("This app is not installed here."))?;
+    if !app.enabled {
+        return Err(MiniError::forbidden(format!("{} is turned off.", app.manifest.name)));
+    }
+    let ws = ctx.workspace.as_str();
+    match op {
+        "list" => {
+            let (entries, _) = load(state, app_id, ws)?;
+            Ok(json!({ "entries": entries }))
+        }
+        "set" => {
+            let entries = entries_arg(args)?;
+            save(state, app_id, ws, &entries)?;
+            Ok(json!({ "count": entries.len() }))
+        }
+        "upsert" => {
+            let incoming = entries_arg(args)?;
+            let (mut entries, _) = load(state, app_id, ws)?;
+            for e in incoming {
+                match entries.iter().position(|x| x["id"] == e["id"]) {
+                    Some(i) => entries[i] = e,
+                    None => entries.push(e),
+                }
+            }
+            if entries.len() > MAX_ENTRIES {
+                return Err(bad(format!("An app can show at most {MAX_ENTRIES} entries per workspace.")));
+            }
+            save(state, app_id, ws, &entries)?;
+            Ok(json!({ "count": entries.len() }))
+        }
+        "remove" => {
+            let ids = args.get("ids").and_then(Value::as_array).ok_or_else(|| bad("ids must be a list"))?;
+            let ids: Vec<&str> = ids.iter().filter_map(Value::as_str).collect();
+            let (mut entries, _) = load(state, app_id, ws)?;
+            let before = entries.len();
+            entries.retain(|e| !e["id"].as_str().is_some_and(|i| ids.contains(&i)));
+            if entries.len() != before {
+                save(state, app_id, ws, &entries)?;
+            }
+            Ok(json!({ "count": entries.len() }))
+        }
+        other => Err(MiniError::not_found(format!("shell.sidebar has no operation {other}."))),
+    }
+}
+
+/// Entries of every enabled app visible in `ctx` that declares `shell.sidebar`, for the shell
+/// (`GET /api/v1/sidebar`). Each entry carries `appId`; a package-path icon also gets `iconUrl`.
+pub fn for_context(state: &HostState, ctx: &Context) -> MiniResult<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    let mut summary: Vec<Value> = Vec::new();
+    let mut visible: Vec<InstalledApp> = apps::visible_apps(state, ctx)?.into_iter().filter(|a| a.enabled && a.manifest.declares(CAPABILITY).is_some()).collect();
+    visible.sort_by(|a, b| a.id.cmp(&b.id));
+    for app in visible {
+        let (entries, at) = load(state, &app.id, &ctx.workspace)?;
+        summary.push(json!({ "appId": app.id, "name": app.manifest.name, "count": entries.len(), "updatedAt": at }));
+        for mut e in entries {
+            e["appId"] = json!(app.id);
+            if let Some(icon) = e["icon"].as_str().filter(|i| !i.starts_with("data:")) {
+                e["iconUrl"] = json!(format!("/apps/{}/{}/{}", app.id, app.version, icon));
+            }
+            out.push(e);
+        }
+    }
+    Ok(json!({ "workspace": ctx.workspace, "apps": summary, "entries": out }))
+}
+
+// ---------------------------------------------------------------- provider
+
+/// The capability provider registered by `HostBuilder::build` (bound to the host state after it exists).
+#[derive(Default)]
+pub struct SidebarCap {
+    state: OnceLock<Weak<HostState>>,
+}
+
+impl SidebarCap {
+    pub fn bind(&self, state: &S) {
+        let _ = self.state.set(Arc::downgrade(state));
+    }
+}
+
+impl Capability for SidebarCap {
+    fn id(&self) -> &'static str {
+        CAPABILITY
+    }
+    fn ops(&self) -> &'static [&'static str] {
+        OPS
+    }
+    fn op_side_effect(&self, op: &str) -> SideEffect {
+        match op {
+            "list" => SideEffect::None,
+            _ => SideEffect::Local,
+        }
+    }
+    fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
+        let state = self.state.get().and_then(Weak::upgrade);
+        Box::pin(async move {
+            let state = state.ok_or_else(|| MiniError::internal("the host is not running"))?;
+            // The app whose code runs: its view (app token) or its worker, whoever invoked the action the worker
+            // implements (an agent pinning a note publishes the Notes app's entries). `caps::call` already checked
+            // that this app declares `shell.sidebar` and is enabled; apps only ever touch their own entries.
+            let app_id = match (&call.app_id, &call.actor) {
+                (Some(a), _) => a.clone(),
+                (None, Actor::App { app_id }) => app_id.clone(),
+                _ => return Err(MiniError::forbidden("Only the app itself can change its sidebar entries.")),
+            };
+            handle(&state, &app_id, &call.context, &call.op, &call.args).map(CapOutput::Json)
+        })
+    }
+}

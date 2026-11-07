@@ -10,7 +10,9 @@ pub use mini_contract;
 
 pub mod cap;
 pub mod events;
+pub mod geometry;
 pub mod ipc;
+pub mod occlusion;
 pub mod ops;
 pub mod registry;
 pub mod scripts;

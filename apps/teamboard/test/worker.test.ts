@@ -14,8 +14,10 @@ describe("manifest", () => {
     expect(Object.keys(declared).sort()).toEqual(Object.keys(worker).sort());
     expect(declared["teamboard.tasks.list.v1"]!.sideEffect).toBe("none");
     for (const id of ["teamboard.task.create.v1", "teamboard.task.update.v1", "teamboard.task.comment.v1"]) expect(declared[id]!.sideEffect).toBe("external");
+    expect(declared["teamboard.fields.list.v1"]!.sideEffect).toBe("none");
+    for (const id of ["teamboard.tasks.list.v1", "teamboard.task.create.v1", "teamboard.task.update.v1"]) expect(Object.keys((declared[id]!.input as any).properties)).toContain("fields");
     for (const a of manifest.actions) expect(a.handler).toBe("worker");
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["portal.api"]);
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["portal.api", "shell.sidebar"]);
     expect(manifest.views.find((v) => v.id === "mine")!.slots).toEqual(["sidebar-panel"]);
   });
 });

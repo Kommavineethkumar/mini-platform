@@ -173,7 +173,8 @@ fn empty_board_has_default_columns_and_tasks_flow_through_columns() {
     let cols: Vec<&str> = board["board"]["columns"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
     assert_eq!(cols, ["To do", "Doing", "Review", "Done"]);
     assert_eq!(board["tasks"].as_array().unwrap().len(), 0);
-    assert_eq!(board["can"], json!({"write": true, "delete": false, "columns": false}));
+    assert_eq!((board["can"]["write"].clone(), board["can"]["delete"].clone(), board["can"]["columns"].clone()), (json!(true), json!(false), json!(false)));
+    assert_eq!(board["board"]["fields"][0]["name"], "Priority", "a fresh org gets the Simple template");
     assert_eq!(board["board"]["workspace"]["name"], "Engineering");
     assert!(board["board"]["project"].is_null());
 

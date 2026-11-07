@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon, Kbd } from "@mini/kit";
 import { completion, suggest, type Suggestion } from "../core/suggest";
-import { displayUrl, hostOf, isInternal, isLocalHost, parseInput } from "../core/url";
+import { displayUrl, fieldText, parseInput, securityOf } from "../core/url";
 import type { Tab } from "../core/types";
 import { bookmarks, history, settings, tabs } from "../state";
-import { useOverlay } from "../tabActions";
+import { useOcclusion } from "../tabActions";
 import { SiteTile } from "./common";
 
 export interface OmniApi { focus(): void }
 
-export function Omnibox({ tab, loading, apiRef, onGo, onBeside, onAsk, onSwitch }: {
-  tab: Tab | null; loading: boolean; apiRef?: { current: OmniApi | null };
-  onGo(url: string): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string): void;
+export function Omnibox({ tab, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: {
+  tab: Tab | null; apiRef?: { current: OmniApi | null };
+  onGo(url: string): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string): void; onSite(el: HTMLElement): void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
@@ -26,15 +26,15 @@ export function Omnibox({ tab, loading, apiRef, onGo, onBeside, onAsk, onSwitch 
 
   const rows = useMemo<Suggestion[]>(() => {
     if (!focused || !edited || !text.trim()) return [];
-    return suggest(text, { tabs: tabs.value.tabs.filter((t) => !t.agent && t.private === !!tab?.private), history: tab?.private ? [] : history.value, bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id });
+    return suggest(text, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: tab?.private ? [] : history.value, bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id });
   }, [focused, edited, text, tabs.value, history.value, bookmarks.value, settings.value.searchEngine]);
   const open = rows.length > 0;
-  useOverlay(open);
+  // The suggestions drop over the page: the shell shows a snapshot of a native page instead of hiding it.
+  useOcclusion(open, "omnibox");
   useEffect(() => { setSel(0); moved.current = false; }, [rows.length, text]);
 
-  const shown = focused ? text : blank ? "" : displayUrl(url);
-  const secure = url.startsWith("https://");
-  const local = url.startsWith("http://") && isLocalHost(hostOf(url).replace(/:\d+$/, ""));
+  const sec = securityOf(url);
+  const shown = focused ? text : fieldText(url);
 
   const commit = (r: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }) => {
     const raw = text.trim();
@@ -69,21 +69,25 @@ export function Omnibox({ tab, loading, apiRef, onGo, onBeside, onAsk, onSwitch 
     }
   };
 
+  const lockLabel = sec === "secure" ? "Connection is secure. Site information" : sec === "insecure" ? "Connection is not secure. Site information" : "Site information";
   return (
     <div class="omni">
-      <div class={`omni-field ${tab?.private ? "private" : ""} ${tab?.agent && tab.control !== "person" ? "agent" : ""}`}>
-        <span style={{ display: "flex", color: tab?.private ? "var(--private)" : secure ? "var(--ok)" : "var(--muted)" }}>
-          <Icon name={focused ? "search" : tab?.private ? "eyeoff" : blank ? "search" : secure ? "lock" : isInternal(url) || local ? "globe" : "warn"} size={13} />
-        </span>
+      <div class={`omni-field ${focused ? "focused" : ""} ${tab?.private ? "private" : ""} ${tab?.agent && tab.control !== "person" ? "agent" : ""} ${sec}`}>
+        {focused || sec === "none" || blank
+          ? <span class="omni-ind" aria-hidden="true"><Icon name={tab?.private && !focused ? "eyeoff" : "search"} size={13} /></span>
+          : <button type="button" class={`omni-ind sec-${sec}`} aria-label={lockLabel} title={lockLabel} onMouseDown={(e) => e.preventDefault()} onClick={(e) => onSite(e.currentTarget as HTMLElement)}>
+              <Icon name={sec === "secure" ? "lock" : sec === "insecure" ? "warn" : sec === "internal" ? "globe" : "globe"} size={13} />
+              {sec === "insecure" && <span class="omni-warn">Not secure</span>}
+            </button>}
         <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={open} aria-controls="omni-list" aria-autocomplete="list"
-          aria-activedescendant={open ? `sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
+          aria-activedescendant={open ? `sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off" title={url || undefined}
           placeholder={tab?.private ? "Private tab: search or type an address" : "Search or type an address"} value={shown}
+          class={focused ? "" : "idle"}
           onFocus={(e) => { setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
           onBlur={() => { setTimeout(() => { setFocused(false); setEdited(false); }, 120); }}
           onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }}
           onKeyDown={onKey} />
-        {tab?.private && <span style={{ fontSize: 11, color: "var(--private)", fontWeight: 600 }}>Private</span>}
-        {loading && <span class="omni-load" aria-hidden="true" />}
+        {tab?.private && !focused && <span class="omni-tag">Private</span>}
       </div>
       {open && (
         <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>

@@ -4,7 +4,10 @@
 use crate::http::{hash_password, publish_bytes, PortalState};
 use crate::model::*;
 use crate::service::{self, admin, orgs, packages};
-use crate::tasks::{self, AssigneeIn, CommentIn, ScopeRef, TaskIn};
+use crate::appconfig::{self, Level};
+use crate::boardcfg::TEAMBOARD_ID;
+use crate::boardtpl::{self, ApplyIn};
+use crate::tasks::{self, AssigneeIn, CommentIn, ScopeRef, TaskIn, TaskPatch};
 use crate::scan;
 use mini_contract::{MiniError, MiniResult, ScopeKind};
 use serde::Serialize;
@@ -253,7 +256,10 @@ pub async fn seed(s: &PortalState, seed_packages: &[Vec<u8>]) -> MiniResult<Demo
         })
         .await?;
 
-    seed_team_board(s, &eng.id, &users).await?;
+    // Engineering works in sprints: its boards (and its projects') get the Software team template. Support keeps the
+    // default (Simple), so the demo shows a board with rich fields next to one a template has not been chosen for.
+    let applied_now = seed_board_setup(s, &op, &org.id, &eng.id).await?;
+    seed_team_board(s, &op, &eng.id, &users, applied_now).await?;
 
     // vinny submits a small app for the Mini 1.4 project → pending for the project manager
     if let Some(vinny) = users.get("vinny") {
@@ -277,20 +283,70 @@ pub async fn seed(s: &PortalState, seed_packages: &[Vec<u8>]) -> MiniResult<Demo
     Ok(DemoCredentials { org_id: org.id, accounts })
 }
 
+/// Applies the Software team template to the Engineering workspace unless an admin has set it up already.
+/// Returns whether it did, so the tasks seeded before the template existed can be filled in once.
+async fn seed_board_setup(s: &PortalState, op: &User, org_id: &str, eng_id: &str) -> MiniResult<bool> {
+    let (op, org_id, eng_id) = (op.clone(), org_id.to_string(), eng_id.to_string());
+    s.store
+        .write(move |tx| {
+            let row = appconfig::load_layer(tx, &org_id, TEAMBOARD_ID, Level::Workspace, &eng_id)?;
+            if row.map(|r| r.contains_key("template")).unwrap_or(false) {
+                return Ok(false);
+            }
+            boardtpl::apply_template(
+                tx,
+                &op,
+                &org_id,
+                "software",
+                ApplyIn { level: "workspace".into(), workspace_id: Some(eng_id.clone()), move_tasks: false, ..Default::default() },
+            )?;
+            Ok(true)
+        })
+        .await
+}
+
+/// Software team field values of the seeded tasks, by task title.
+fn seed_fields(title: &str) -> Option<serde_json::Map<String, serde_json::Value>> {
+    let v = match title {
+        "Port reader mode to the new host" => json!({"Type": "Feature", "Priority": "Medium", "Story points": 5, "Sprint": "Sprint 42", "Component": ["Backend"]}),
+        "Release notes for 1.4" => json!({"Type": "Chore", "Priority": "High", "Story points": 2, "Sprint": "Sprint 42", "Component": ["Docs"]}),
+        "Migration guide for portal accounts" => json!({"Type": "Chore", "Priority": "Medium", "Story points": 3, "Sprint": "Sprint 43", "Component": ["Docs", "Backend"]}),
+        "Triage parity rows 40–60" => json!({"Type": "Chore", "Priority": "Medium", "Story points": 8, "Sprint": "Sprint 42", "Component": ["Backend"]}),
+        "Vault import from 1Password" => json!({"Type": "Feature", "Priority": "High", "Story points": 8, "Sprint": "Sprint 42", "Component": ["Backend", "Frontend"]}),
+        "Fix focus ring in the context switcher" => json!({"Type": "Bug", "Priority": "High", "Story points": 1, "Sprint": "Sprint 42", "Component": ["Frontend", "Design"]}),
+        "Push release branch" => json!({"Type": "Chore", "Priority": "Urgent", "Story points": 2, "Sprint": "Sprint 42", "Component": ["Infra"]}),
+        "Tab sleeping" => json!({"Type": "Feature", "Priority": "Low", "Story points": 5, "Sprint": "Sprint 41", "Component": ["Frontend"]}),
+        "Require Team board in the Acme template" => json!({"Type": "Feature", "Priority": "Medium", "Story points": 2, "Sprint": "Sprint 41", "Component": ["Backend"]}),
+        _ => return None,
+    };
+    v.as_object().cloned()
+}
+
 /// A few realistic Team board tasks for Engineering / Mini 1.4, created through the service layer as
-/// the people who would create them. Runs only while that project has no board: once anyone has
-/// used the board (even to delete every task) a second seed leaves it alone.
-async fn seed_team_board(s: &PortalState, eng_id: &str, users: &std::collections::HashMap<&'static str, User>) -> MiniResult<()> {
-    let (eng_id, users) = (eng_id.to_string(), users.clone());
+/// the people who would create them, with the Software team fields filled in. Runs only while that project
+/// has no board: once anyone has used the board (even to delete every task) a second seed leaves it alone.
+/// When the Software team template was applied by this very run to a board that already exists (a portal seeded
+/// before fields existed), tasks that still have no field values at all get theirs, once.
+async fn seed_team_board(s: &PortalState, op: &User, eng_id: &str, users: &std::collections::HashMap<&'static str, User>, backfill: bool) -> MiniResult<()> {
+    let (eng_id, users, op) = (eng_id.to_string(), users.clone(), op.clone());
     s.store
         .write(move |tx| {
             let Some(project) = tx.projects_for_workspace(&eng_id)?.into_iter().find(|p| p.slug == "mini-1-4") else {
                 return Ok(());
             };
+            let scope = ScopeRef::Project(project.id.clone());
             if tx.board_by_key(&project.id)?.is_some() {
+                if backfill {
+                    let board = tasks::get_board(tx, &op, &scope, &Default::default())?;
+                    for t in board["tasks"].as_array().cloned().unwrap_or_default() {
+                        let empty = t["fields"].as_object().map(|m| m.is_empty()).unwrap_or(true);
+                        if let (true, Some(f), Some(id)) = (empty, seed_fields(t["title"].as_str().unwrap_or("")), t["id"].as_str()) {
+                            tasks::update_task(tx, &op, id, TaskPatch { fields: Some(f), ..Default::default() })?;
+                        }
+                    }
+                }
                 return Ok(());
             }
-            let scope = ScopeRef::Project(project.id.clone());
             let now = mini_contract::now_ms();
             let who = |k: &str| users.get(k).cloned().ok_or_else(|| MiniError::internal(format!("seed user {k} missing")));
             let person = |k: &str| -> MiniResult<Option<AssigneeIn>> { Ok(Some(AssigneeIn::User { id: who(k)?.id })) };
@@ -298,7 +354,8 @@ async fn seed_team_board(s: &PortalState, eng_id: &str, users: &std::collections
             let labels = |l: &[&str]| Some(l.iter().map(|x| x.to_string()).collect::<Vec<_>>());
             let due = |d: i64| Some(tasks::date_after(now, d));
             // (creator, task, comments as (author, text))
-            let mut add = |creator: &str, t: TaskIn, comments: &[(&str, &str)]| -> MiniResult<()> {
+            let mut add = |creator: &str, mut t: TaskIn, comments: &[(&str, &str)]| -> MiniResult<()> {
+                t.fields = seed_fields(&t.title);
                 let made = tasks::create_task(tx, &who(creator)?, &scope, t)?;
                 let id = made["task"]["id"].as_str().unwrap_or_default().to_string();
                 for (author, body) in comments {

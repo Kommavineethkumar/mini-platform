@@ -11,6 +11,7 @@ export type AppMessage =
   | { type: "toast"; text: string; action?: string }
   | { type: "focus" }
   | { type: "requestRect"; id?: string }
+  | { type: "occlude"; on: boolean }
   | { type: "contextMenu"; id?: string; items: MenuSpec[]; x?: number; y?: number }
   | { type: "commandResult"; re: string; output?: unknown; error?: { code?: string; message?: string } }
   | MicMessage;
@@ -46,6 +47,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return { type: "focus" };
     case "requestRect":
       return { type: "requestRect", id };
+    case "occlude": // pop-up room over the app's native pages (CONTRACT § 5)
+      return typeof d.on === "boolean" ? { type: "occlude", on: d.on } : null;
     case "setTitle": {
       const title = str(d.title, LIMITS.title);
       const sub = optStr(d.subtitle, LIMITS.title);

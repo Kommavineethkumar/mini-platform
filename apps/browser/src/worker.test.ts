@@ -68,3 +68,56 @@ describe("bookmarks", () => {
     await expect(worker["browser.bookmark.add.v1"]({}, ctx())).rejects.toMatchObject({ code: "invalid_input" });
   });
 });
+
+describe("browser.snooze.wake.v1", () => {
+  function wctx(initial: Record<string, unknown>, held: unknown[] = []) {
+    const kv = new Map<string, unknown>(Object.entries(initial));
+    const calls: { cap: string; op: string; args: any }[] = [];
+    return {
+      kv, calls,
+      cap: async (cap: string, op: string, args: any) => {
+        calls.push({ cap, op, args });
+        if (cap === "storage.kv") { if (op === "get") return { value: kv.get(args.key) ?? null }; if (op === "set") { kv.set(args.key, JSON.parse(JSON.stringify(args.value))); return {}; } }
+        if (cap === "shell.sidebar" && op === "list") return { entries: held };
+        return {};
+      },
+    };
+  }
+  const base = (until: number | null, until2: number | null = null): TabsState => ({
+    rev: 1, activeId: "a", groups: [],
+    tabs: [
+      { id: "a", url: "https://a.example/", title: "A", group: null, pinned: false, private: false, agent: false, lastActive: 1 },
+      { id: "s", url: "https://s.example/", title: "Slow read", group: null, pinned: false, private: false, agent: false, lastActive: 2, snoozedUntil: until },
+      { id: "t", url: "https://t.example/", title: "Later", group: null, pinned: false, private: false, agent: false, lastActive: 3, snoozedUntil: until2 },
+    ],
+  });
+
+  it("brings due tabs back with no Browser view open: tab list, sidebar entry and a toast", async () => {
+    const c = wctx({ [KV.tabs]: base(Date.now() - 1000, Date.now() + 3_600_000) }, [{ id: "s", kind: "tab", title: "Slow read", icon: "data:image/png;base64,REAL", snoozedUntil: 1 }]);
+    const out = await worker["browser.snooze.wake.v1"]({}, c);
+    expect(out).toEqual({ woken: 1 });
+    const saved = c.kv.get(KV.tabs) as TabsState;
+    expect(saved.tabs.find((t) => t.id === "s")!.snoozedUntil).toBeNull();
+    expect(saved.tabs.find((t) => t.id === "t")!.snoozedUntil).toBeGreaterThan(Date.now());
+    const up = c.calls.find((x) => x.cap === "shell.sidebar" && x.op === "upsert")!;
+    expect(up.args.entries[0]).toMatchObject({ id: "s", icon: "data:image/png;base64,REAL" });
+    expect(up.args.entries[0].snoozedUntil).toBeUndefined();
+    expect(c.calls.find((x) => x.cap === "notify")!.args.text).toBe("Slow read is back");
+    expect(c.calls.some((x) => x.cap === "schedule" && x.op === "remove")).toBe(false); // another tab is still snoozed
+  });
+
+  it("removes its own schedule once nothing is snoozed; does nothing when nothing is due", async () => {
+    const c = wctx({ [KV.tabs]: base(Date.now() - 1000) });
+    await worker["browser.snooze.wake.v1"]({}, c);
+    expect(c.calls.find((x) => x.cap === "schedule")).toMatchObject({ op: "remove", args: { id: "snooze.wake" } });
+    const idle = wctx({ [KV.tabs]: base(Date.now() + 9e6) });
+    expect(await worker["browser.snooze.wake.v1"]({}, idle)).toEqual({ woken: 0 });
+    expect(idle.calls.filter((x) => x.cap !== "storage.kv")).toEqual([]);
+  });
+
+  it("never touches private tabs (their list is not the worker's to read)", async () => {
+    const s = base(null); s.tabs.push({ id: "p", url: "https://p.example/", title: "P", group: null, pinned: false, private: true, agent: false, lastActive: 4, snoozedUntil: Date.now() - 5 });
+    const c = wctx({ [KV.tabs]: s });
+    expect((await worker["browser.snooze.wake.v1"]({}, c)).woken).toBe(0);
+  });
+});

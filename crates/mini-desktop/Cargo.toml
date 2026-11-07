@@ -15,18 +15,23 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 wry = { workspace = true }
 tao = { workspace = true }
+# PNG snapshots (occlusion, `capture`) travel as base64; already a workspace dependency.
+base64 = { workspace = true }
 
 # Linux: the shell and the child webviews live in a GtkOverlay inside tao's window (wry's `build_gtk`).
 # Same version wry/tao already use (gtk 0.18.2 in Cargo.lock).
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
+# `webkit_web_view_get_snapshot` for occlusion and `capture`: the exact version wry already links (Cargo.lock).
+webkit2gtk = "=2.0.2"
 
 # macOS: the menu bar (no muda: hand-rolled NSMenu is ~150 lines and avoids a new dependency tree) and
 # native in-page search. Versions are exactly the ones already pinned in Cargo.lock for wry/tao.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
 block2 = "0.6.2"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSObject", "NSURL", "NSThread"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSObject", "NSURL", "NSThread", "NSGeometry", "NSData", "NSDictionary", "NSError", "objc2-core-foundation"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "std",
   "NSApplication",
@@ -35,6 +40,16 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "NSMenuItem",
   "NSResponder",
   "NSView",
+  "NSWindow",
+  "NSButton",
+  "NSControl",
+  "NSAppearance",
+  "NSVisualEffectView",
+  "NSGraphics",
+  "NSImage",
+  "NSImageRep",
+  "NSBitmapImageRep",
+  "objc2-core-foundation",
 ] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = [
   "std",
@@ -42,6 +57,8 @@ objc2-web-kit = { version = "0.3.2", default-features = false, features = [
   "WKFindConfiguration",
   "WKFindResult",
   "WKWebView",
+  "WKSnapshotConfiguration",
+  "objc2-app-kit",
 ] }
 
 [dev-dependencies]

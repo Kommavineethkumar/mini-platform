@@ -1,0 +1,176 @@
+// Controls and read-outs for the board's custom fields. One control per field type; the same file draws the chips on cards.
+import { useState } from "preact/hooks";
+import { Checkbox, Icon, IconButton } from "@mini/kit";
+import { colorHue, dueInfo, hostOf, isEmptyValue, isWebUrl, optionById, valueWords } from "./core";
+import type { FieldDef, FieldOption, FieldValue, Person } from "./core";
+
+/** A coloured option, as on a card or in a picker. */
+export function OptionChip({ option, pressed, onClick, small }: { option: Pick<FieldOption, "label" | "color">; pressed?: boolean; onClick?: () => void; small?: boolean }) {
+  const style = { "--hue": colorHue(option.color) } as Record<string, string>;
+  const cls = `opt${small ? " sm" : ""}${pressed ? " on" : ""}`;
+  if (!onClick) return <span class={cls} style={style}>{option.label}</span>;
+  return <button type="button" class={cls} style={style} aria-pressed={!!pressed} onClick={onClick}>{pressed && <Icon name="check" size={11} />}{option.label}</button>;
+}
+
+interface ControlProps {
+  def: FieldDef;
+  value: FieldValue;
+  onChange: (v: FieldValue) => void;
+  people: Person[];
+  agents: string[];
+  meId?: string;
+  disabled?: boolean;
+  /** For labelling: the id of the element a `<label for>` points at. */
+  id: string;
+  invalid?: boolean;
+}
+
+/** The edit control for a field. Empty is `undefined`. */
+export function FieldControl(p: ControlProps) {
+  const { def, value, onChange, disabled, id } = p;
+  switch (def.type) {
+    case "text":
+      return <input id={id} class="inp" value={typeof value === "string" ? value : ""} maxLength={200} disabled={disabled} aria-invalid={p.invalid} onInput={(e) => onChange((e.target as HTMLInputElement).value || undefined)} />;
+    case "longtext":
+      return <textarea id={id} class="inp notes" rows={3} maxLength={10000} value={typeof value === "string" ? value : ""} disabled={disabled} onInput={(e) => onChange((e.target as HTMLTextAreaElement).value || undefined)} />;
+    case "number":
+      return (
+        <input id={id} class="inp" type="number" step="any" min={def.min} max={def.max} inputMode="decimal" value={typeof value === "number" ? value : ""} disabled={disabled} aria-invalid={p.invalid}
+          placeholder={def.min !== undefined && def.max !== undefined ? `${def.min} to ${def.max}` : undefined}
+          onInput={(e) => { const raw = (e.target as HTMLInputElement).value; const n = Number(raw); onChange(raw === "" || Number.isNaN(n) ? undefined : n); }} />
+      );
+    case "select":
+      return (
+        <div class="chips" role="group" aria-labelledby={`${id}-l`} id={id}>
+          {(def.options ?? []).map((o) => <OptionChip key={o.id} option={o} pressed={value === o.id} onClick={disabled ? undefined : () => onChange(value === o.id ? undefined : o.id)} />)}
+          {!def.options?.length && <span class="muted">No options yet</span>}
+        </div>
+      );
+    case "multiselect": {
+      const on = Array.isArray(value) ? value : [];
+      return (
+        <div class="chips" role="group" aria-labelledby={`${id}-l`} id={id}>
+          {(def.options ?? []).map((o) => <OptionChip key={o.id} option={o} pressed={on.includes(o.id)} onClick={disabled ? undefined : () => onChange(on.includes(o.id) ? on.filter((x) => x !== o.id) : (def.options ?? []).map((x) => x.id).filter((x) => x === o.id || on.includes(x)))} />)}
+          {!def.options?.length && <span class="muted">No options yet</span>}
+        </div>
+      );
+    }
+    case "date":
+      return (
+        <div class="due-row">
+          <input id={id} class="inp" type="date" value={typeof value === "string" ? value : ""} disabled={disabled} min="1970-01-01" max="2200-12-31" onInput={(e) => onChange((e.target as HTMLInputElement).value || undefined)} />
+          {value && !disabled && <button type="button" class="btn ghost sm" onClick={() => onChange(undefined)}>Clear</button>}
+        </div>
+      );
+    case "person": {
+      const known = p.people.some((x) => x.id === value);
+      return (
+        <select id={id} class="inp" value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => onChange((e.target as HTMLSelectElement).value || undefined)}>
+          <option value="">No one</option>
+          {p.people.map((x) => <option value={x.id}>{x.id === p.meId ? `${x.name} (you)` : x.name}</option>)}
+          {typeof value === "string" && value && !known && <option value={value}>Someone who left</option>}
+        </select>
+      );
+    }
+    case "agent":
+      return (
+        <>
+          <input id={id} class="inp" list={`${id}-agents`} value={typeof value === "string" ? value : ""} maxLength={60} disabled={disabled} placeholder="Agent name" onInput={(e) => onChange((e.target as HTMLInputElement).value.trim() ? (e.target as HTMLInputElement).value : undefined)} />
+          <datalist id={`${id}-agents`}>{p.agents.map((a) => <option value={a} />)}</datalist>
+        </>
+      );
+    case "checkbox":
+      return <Checkbox checked={value === true} disabled={disabled} label={value === true ? "Yes" : "No"} onChange={(v) => onChange(v ? true : undefined)} />;
+    case "url":
+      return (
+        <div class="due-row">
+          <input id={id} class="inp" type="url" value={typeof value === "string" ? value : ""} disabled={disabled} placeholder="https://" aria-invalid={p.invalid} onInput={(e) => onChange((e.target as HTMLInputElement).value.trim() || undefined)} />
+          {typeof value === "string" && isWebUrl(value) && <a class="btn ghost sm" href={value} target="_blank" rel="noopener noreferrer" aria-label={`Open ${hostOf(value)}`}>Open</a>}
+        </div>
+      );
+    case "tags":
+      return <TagsInput id={id} value={Array.isArray(value) ? value : []} disabled={disabled} onChange={(t) => onChange(t.length ? t : undefined)} />;
+  }
+}
+
+/** Tags as removable chips and an input: Enter or a comma adds, Backspace on an empty input removes the last. */
+function TagsInput({ id, value, onChange, disabled }: { id: string; value: string[]; onChange: (t: string[]) => void; disabled?: boolean }) {
+  const [text, setText] = useState("");
+  const add = (raw: string) => {
+    const next = [...value];
+    for (const part of raw.split(",")) {
+      const t = part.trim();
+      if (t && next.length < 12 && !next.some((x) => x.toLowerCase() === t.toLowerCase())) next.push(t);
+    }
+    if (next.length !== value.length) onChange(next);
+    setText("");
+  };
+  return (
+    <div class="tags">
+      {value.map((t) => (
+        <span class="tag" key={t}>{t}{!disabled && <IconButton icon="x" size={10} label={`Remove ${t}`} onClick={() => onChange(value.filter((x) => x !== t))} />}</span>
+      ))}
+      {!disabled && (
+        <input id={id} class="tag-in" value={text} placeholder={value.length ? "" : "Add a tag"} maxLength={40} aria-label="Add a tag"
+          onInput={(e) => { const v = (e.target as HTMLInputElement).value; if (v.includes(",")) add(v); else setText(v); }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") { e.preventDefault(); add(text); }
+            else if (e.key === "Backspace" && !text && value.length) onChange(value.slice(0, -1));
+          }}
+          onBlur={() => text.trim() && add(text)} />
+      )}
+      {disabled && value.length === 0 && <span class="muted">None</span>}
+    </div>
+  );
+}
+
+/** A value for reading: chips for options and tags, a link for a URL, words otherwise. Empty shows a dash. */
+export function FieldReadout({ def, value, people, today }: { def: FieldDef; value: FieldValue; people: Person[]; today?: string }) {
+  if (isEmptyValue(value) && def.type !== "checkbox") return <span class="muted">—</span>;
+  switch (def.type) {
+    case "select": {
+      const o = optionById(def, value);
+      return o ? <OptionChip option={o} /> : <span class="muted">—</span>;
+    }
+    case "multiselect":
+      return <span class="chips">{(Array.isArray(value) ? value : []).flatMap((v) => optionById(def, v) ?? []).map((o) => <OptionChip key={o.id} option={o} />)}</span>;
+    case "tags":
+      return <span class="tags">{(Array.isArray(value) ? value : []).map((t) => <span class="tag" key={t}>{t}</span>)}</span>;
+    case "url":
+      return typeof value === "string" && isWebUrl(value) ? <a href={value} target="_blank" rel="noopener noreferrer">{hostOf(value)}</a> : <span>{String(value)}</span>;
+    case "date": {
+      const d = today ? dueInfo(String(value), today) : null;
+      return <span class={d ? `due ${d.tone}` : undefined}>{d ? d.label.replace(/^Due /, "") : String(value)}</span>;
+    }
+    default:
+      return <span class="pre">{valueWords(def, value, people).join(", ")}</span>;
+  }
+}
+
+const SHORT = { month: "short", day: "numeric", timeZone: "UTC" } as const;
+const DUE_WORDS = /due|deadline|sla|by when/i;
+
+/** What a card shows for one of its (up to two) fields; nothing when the task has no value. */
+export function CardField({ def, value, people, today }: { def: FieldDef; value: FieldValue; people: Person[]; today: string }) {
+  if (isEmptyValue(value) && !(def.type === "checkbox" && value === true)) return null;
+  if (def.type === "select") {
+    const o = optionById(def, value);
+    return o ? <OptionChip option={o} small /> : null;
+  }
+  if (def.type === "multiselect") {
+    const os = (Array.isArray(value) ? value : []).flatMap((v) => optionById(def, v) ?? []);
+    if (!os.length) return null;
+    return <>{os.slice(0, 2).map((o) => <OptionChip key={o.id} option={o} small />)}{os.length > 2 && <span class="cf-more">+{os.length - 2}</span>}</>;
+  }
+  let text: string;
+  let tone = "";
+  if (def.type === "date") {
+    const s = String(value);
+    const d = DUE_WORDS.test(def.name) ? dueInfo(s, today) : null;
+    if (d) { text = d.label.replace(/^Due /, ""); tone = d.tone; }
+    else { const [y, m, dd] = s.split("-").map(Number); text = new Date(Date.UTC(y!, m! - 1, dd!)).toLocaleDateString("en-US", SHORT); }
+  } else if (def.type === "checkbox") text = "";
+  else if (def.type === "tags") text = (value as string[]).slice(0, 2).join(", ") + ((value as string[]).length > 2 ? ` +${(value as string[]).length - 2}` : "");
+  else text = valueWords(def, value, people).join(", ");
+  return <span class={`cf${tone ? ` due ${tone}` : ""}`} title={`${def.name}: ${text || "Yes"}`}><span class="cf-k">{def.name}</span> {text}</span>;
+}

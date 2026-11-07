@@ -7,3 +7,6 @@ export function AssigneeMark({ task, size = 20 }: { task: Pick<Task, "assignee">
   if (a.kind === "agent") return <span class="agent-av" style={{ width: size, height: size }} title={`Agent: ${a.name}`} aria-hidden="true"><Icon name="agent" size={Math.round(size * 0.6)} /></span>;
   return <Avatar name={a.name} size={size} />;
 }
+
+/** Ref callback that focuses an element when it appears. (The `autofocus` attribute is blocked inside the app's sandboxed frame.) */
+export const focusOnMount = (el: HTMLElement | null): void => { if (el) el.focus({ preventScroll: false }); };

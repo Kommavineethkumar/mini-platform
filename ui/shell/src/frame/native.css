@@ -1,0 +1,38 @@
+/* Native window behaviour and pop-ups over native pages. Owned by the desktop agent; imported by Frame.tsx
+   after styles.css and sidebar.css (kept apart from styles.css so concurrent edits there cannot drop it). */
+
+/* ---------------------------------------------------------------- pop-ups over native pages (CONTRACT § 5)
+   Pictures of the native pages while an overlay holds occlusion: above the panes, below every overlay. */
+.occlusion-layer { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+.occlusion-layer img { position: fixed; display: block; max-width: none; -webkit-user-drag: none; user-select: none; }
+
+/* ---------------------------------------------------------------- the chrome behaves like a Mac app's
+   No text selection outside content, the arrow cursor. Fields and code stay selectable. */
+.shell { -webkit-user-select: none; user-select: none; cursor: default; }
+.shell input, .shell textarea, .shell [contenteditable="true"], .shell .mono, .shell .mono-box, .shell pre, .shell code, .shell .selectable { -webkit-user-select: text; user-select: text; }
+.shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .shell textarea { cursor: text; }
+
+/* ---------------------------------------------------------------- macOS glass window
+   html.mini-vibrant is set by the desktop before the first paint: an NSVisualEffectView (sidebar material)
+   shows through everything the shell does not paint, so only the cards (panes, menus, dialogs) are opaque.
+   The sidebar itself goes transparent through its own `.glass` class (sidebar.css). */
+html.mini-vibrant, html.mini-vibrant body, html.mini-vibrant #root, html.mini-vibrant .shell { background: transparent; }
+html.mini-vibrant .shell .pane { box-shadow: var(--canvas-shadow); }
+html.mini-vibrant .shell .slot-empty { background: color-mix(in srgb, var(--ground) 35%, transparent); }
+@media (prefers-reduced-transparency: reduce) {
+  html.mini-vibrant body, html.mini-vibrant .shell { background: var(--side); }
+}
+
+/* ---------------------------------------------------------------- Spotlight-like palette
+   Translucent material, accent selection, a light scrim. */
+.palette { background: color-mix(in srgb, var(--sheet) 92%, transparent); -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8); box-shadow: var(--menu-shadow), 0 24px 60px rgba(0,0,0,.22); border-radius: 14px; }
+.pal-item[aria-selected="true"] { background: var(--sys-accent); color: #fff; }
+.pal-item[aria-selected="true"] .tl .b { color: rgba(255,255,255,.78); }
+.pal-item[aria-selected="true"] .kbd { color: rgba(255,255,255,.85); box-shadow: inset 0 0 0 1px rgba(255,255,255,.4); }
+.pal-scrim { background: color-mix(in srgb, var(--scrim-dark) 60%, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .palette { background: var(--sheet); } }
+@media (prefers-reduced-transparency: reduce) { .palette { background: var(--sheet); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+
+/* Pane headers and grips: quiet hover, the system accent while resizing. */
+.grip:hover::after, .grip:focus-visible::after, .grip.on::after { background: var(--sys-accent); opacity: .45; }
+.phead .ib { width: 24px; height: 24px; border-radius: 6px; }

@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { changedEdits, checkInput, columnsInUse, isSetHere, settingsAt, shownValue, sourceWords, summarize, templateName } from "./appsettings";
+import type { AppConfig, OrgSetting } from "./types";
+
+const def = (p: Partial<OrgSetting> & { key: string }): OrgSetting => ({ type: "string", title: p.key, ...p });
+const cfg = (p: Partial<AppConfig> = {}): AppConfig => ({
+  appId: "a", name: "A", version: "1", orgId: "o", workspaceId: "w", projectId: null, level: "workspace", schema: [],
+  values: { color: "blue", limit: 5 }, sources: { color: "org", limit: "workspace" }, layers: { org: { color: "blue" }, workspace: { limit: 5 }, project: {} },
+  can: { org: false, workspace: true, project: null }, ...p,
+});
+
+describe("which settings show at a level", () => {
+  it("a setting with no levels shows everywhere; others only where allowed", () => {
+    const schema = [def({ key: "a" }), def({ key: "b", levels: ["org"] }), def({ key: "c", levels: ["workspace", "project"] })];
+    expect(settingsAt(schema, "org").map((d) => d.key)).toEqual(["a", "b"]);
+    expect(settingsAt(schema, "workspace").map((d) => d.key)).toEqual(["a", "c"]);
+    expect(settingsAt(schema, "project").map((d) => d.key)).toEqual(["a", "c"]);
+  });
+});
+
+describe("where a value comes from", () => {
+  it("says set here, inherited from, or default", () => {
+    expect(sourceWords("workspace", "workspace")).toEqual({ text: "Set for this workspace", own: true });
+    expect(sourceWords("org", "workspace")).toEqual({ text: "Inherited from the organisation", own: false });
+    expect(sourceWords("workspace", "project", "Engineering")).toEqual({ text: "Inherited from the workspace (Engineering)", own: false });
+    expect(sourceWords("default", "org").text).toBe("App default");
+    expect(sourceWords(undefined, "org").text).toBe("App default");
+    expect(sourceWords("org", "org").text).toBe("Set for this organisation");
+  });
+  it("knows what is set at the level being edited", () => {
+    const c = cfg();
+    expect(isSetHere(c, "limit")).toBe(true);
+    expect(isSetHere(c, "color")).toBe(false);
+    expect(shownValue(c, {}, "color")).toBe("blue");
+    expect(shownValue(c, { color: "red" }, "color")).toBe("red");
+  });
+  it("only sends edits that change something", () => {
+    const c = cfg();
+    expect(changedEdits(c, { color: "blue" })).toEqual({});           // same as inherited, not set here: nothing to store
+    expect(changedEdits(c, { color: "red" })).toEqual({ color: "red" });
+    expect(changedEdits(c, { limit: 5 })).toEqual({});                 // already stored here with this value
+    expect(changedEdits(c, { limit: 6, color: "blue" })).toEqual({ limit: 6 });
+  });
+});
+
+describe("checking typed input", () => {
+  it("numbers", () => {
+    const n = def({ key: "n", title: "Limit", type: "integer", min: 1, max: 10 });
+    expect(checkInput(n, "4")).toEqual({ ok: true, value: 4 });
+    expect(checkInput(n, "")).toMatchObject({ ok: false });
+    expect(checkInput(n, "2.5")).toEqual({ ok: false, problem: "Limit needs a whole number." });
+    expect(checkInput(n, "0")).toEqual({ ok: false, problem: "Limit must be at least 1." });
+    expect(checkInput(n, 11)).toEqual({ ok: false, problem: "Limit must be at most 10." });
+    expect(checkInput(def({ key: "x", type: "number" }), "2.5")).toEqual({ ok: true, value: 2.5 });
+    expect(checkInput(def({ key: "x", title: "X", type: "number" }), "abc")).toEqual({ ok: false, problem: "X needs a number." });
+  });
+  it("enums, strings, booleans and JSON", () => {
+    const e = def({ key: "e", title: "Mode", type: "enum", options: ["a", "b"] });
+    expect(checkInput(e, "a")).toEqual({ ok: true, value: "a" });
+    expect(checkInput(e, "z")).toEqual({ ok: false, problem: "Mode must be one of: a, b." });
+    expect(checkInput(def({ key: "s", title: "S", maxLength: 3 }), "abcd")).toEqual({ ok: false, problem: "S can be at most 3 characters." });
+    expect(checkInput(def({ key: "b", type: "boolean" }), true)).toEqual({ ok: true, value: true });
+    const j = def({ key: "j", title: "Rules", type: "json" });
+    expect(checkInput(j, '[{"a":1}]')).toEqual({ ok: true, value: [{ a: 1 }] });
+    expect(checkInput(j, "[1,")).toEqual({ ok: false, problem: "Rules is not valid JSON." });
+    expect(checkInput(j, { a: 1 })).toEqual({ ok: true, value: { a: 1 } });
+  });
+});
+
+describe("summaries", () => {
+  it("reads the Team board's structured settings as sentences", () => {
+    const d = (key: string) => def({ key, type: "json" });
+    expect(summarize(d("columns"), [{ id: "a", name: "To do" }, { id: "b", name: "Done" }])).toBe("2 columns: To do → Done");
+    expect(summarize(d("fields"), [{ id: "p", name: "Priority" }])).toBe("1 field: Priority");
+    expect(summarize(d("fields"), [])).toBe("No custom fields");
+    expect(summarize(d("cardFields"), ["priority"])).toBe("Shown on cards: priority");
+    expect(summarize(d("other"), { a: 1 })).toBe('{"a":1}');
+    expect(summarize(d("other"), undefined)).toBe("Not set");
+    expect(summarize(d("other"), "x".repeat(200)).length).toBeLessThanOrEqual(90);
+  });
+  it("finds the columns-in-use detail on an error", () => {
+    expect(columnsInUse({ detail: { reason: "columns_in_use", boards: [] } })).toEqual({ reason: "columns_in_use", boards: [] });
+    expect(columnsInUse({ detail: { reason: "other" } })).toBeNull();
+    expect(columnsInUse(null)).toBeNull();
+  });
+});
+
+describe("template names", () => {
+  it("names the shipped templates and leaves custom ids alone", () => {
+    expect(templateName("support")).toBe("Support desk");
+    expect(templateName("tpl_abc")).toBe("tpl_abc");
+  });
+});

@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.0.0",
-    "sha256": "2b30005f0eda8cd512ee032f182092b594e04d201069f71ffd1d40ef78547e5f",
-    "size": 57188,
+    "sha256": "e5e2b617d90a951320428716e551a6f9f1eee21551558695110335dba43ec74d",
+    "size": 59746,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -206,6 +206,10 @@
           "reason": "Keep conversations, runs and recipes."
         },
         {
+          "id": "shell.sidebar",
+          "reason": "Show your chats and running tasks in Mini's sidebar"
+        },
+        {
           "id": "notify",
           "reason": "Show progress in the island."
         },
@@ -262,19 +266,19 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.0.0",
-    "sha256": "0bf53639f726d1c41c355afe8a729a305bddb36c65c34527d36c07e8a7ed727d",
-    "size": 59421,
+    "version": "1.1.0",
+    "sha256": "96e9892dceb564e9f2f0a72e0762db73b0fca61442109e7683879eac7c1367c8",
+    "size": 77343,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Tabs, groups, private browsing, reader mode and find. The agent can browse in its own tabs.",
+      "description": "Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. The agent can browse in its own tabs.",
       "icon": "icon.svg",
       "category": "browser",
       "entry": {
@@ -290,14 +294,6 @@
             "pane"
           ],
           "default": "pane"
-        },
-        {
-          "id": "sidebar",
-          "title": "Tabs",
-          "slots": [
-            "sidebar-panel"
-          ],
-          "default": "sidebar-panel"
         }
       ],
       "actions": [
@@ -591,6 +587,25 @@
           },
           "sideEffect": "local",
           "handler": "worker"
+        },
+        {
+          "id": "browser.snooze.wake.v1",
+          "title": "Bring snoozed tabs back",
+          "description": "Brings back tabs whose snooze time has come. Runs by itself every minute while a tab is snoozed.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "woken": {
+                "type": "number"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
         }
       ],
       "capabilities": [
@@ -613,6 +628,14 @@
         {
           "id": "vault",
           "reason": "Offer your saved logins in the page's sign-in form (secrets never reach the Browser)"
+        },
+        {
+          "id": "shell.sidebar",
+          "reason": "Show your tabs in Mini's sidebar."
+        },
+        {
+          "id": "schedule",
+          "reason": "Bring a snoozed tab back at the time you picked, even when the Browser is closed."
         }
       ],
       "settings": [
@@ -646,6 +669,18 @@
           "type": "boolean",
           "title": "Block third-party cookies",
           "default": true
+        },
+        {
+          "key": "tabStrip",
+          "type": "enum",
+          "title": "Tab strip inside the Browser",
+          "description": "Auto shows a compact strip only while Mini's sidebar is hidden.",
+          "options": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "default": "auto"
         }
       ],
       "roles": [
@@ -655,10 +690,90 @@
     }
   },
   {
+    "packageId": "dev.mini.browser-chromium",
+    "version": "0.1.0",
+    "sha256": "9266e48a405d11aa428c73506e8d377ef3efb3bb6fd4c46ee5336a581bd49e15",
+    "size": 33103,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.browser-chromium",
+      "name": "Chromium engine (preview)",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Browse with a Chromium engine that runs as its own helper process. Preview: pages are streamed into Mini over the DevTools protocol. Uninstall it to free the engine's disk space.",
+      "icon": "icon.svg",
+      "category": "browser",
+      "entry": {
+        "ui": "ui/index.html"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Chromium",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "host.service",
+          "commands": [
+            "${dataDir}/engine/chrome-linux64/chrome",
+            "${dataDir}/engine/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+            "${dataDir}/engine/chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+            "google-chrome",
+            "google-chrome-stable",
+            "chromium",
+            "chromium-browser"
+          ],
+          "reason": "Run the Chromium engine in the background while you browse"
+        },
+        {
+          "id": "storage.kv",
+          "reason": "Remember your open tabs"
+        }
+      ],
+      "settings": [
+        {
+          "key": "stopWhenClosed",
+          "type": "boolean",
+          "title": "Stop the engine when the view closes",
+          "description": "Frees the engine's memory right away. Off keeps tabs alive in the background.",
+          "default": true
+        },
+        {
+          "key": "noSandbox",
+          "type": "boolean",
+          "title": "Run without Chromium's sandbox",
+          "description": "Only for containers that run as root. Less safe.",
+          "default": false
+        },
+        {
+          "key": "quality",
+          "type": "number",
+          "title": "Frame quality (10–100)",
+          "description": "JPEG quality of the streamed frames. Lower uses less CPU.",
+          "default": 70
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "1c828996db0cda1316d1a72dc82dbec1141f377f4507a0929fa4c19195c23d25",
-    "size": 281751,
+    "sha256": "81e74d89e99d352f2c599b424af34cea0697f252bcecaf7619ef15e8966b1687",
+    "size": 283785,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -833,8 +948,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.0.0",
-    "sha256": "f32c98834b47a12f2a593d8c686df0790ae3b7739d7e1375fef519c2a2bb071a",
-    "size": 30658,
+    "sha256": "e00746e10ddeb6678d6b58fa10c79e36da98b8a622fb29220f7bc42c2babf41d",
+    "size": 33107,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -1041,6 +1156,10 @@
         {
           "id": "storage.kv",
           "reason": "Keep your notes on this device"
+        },
+        {
+          "id": "shell.sidebar",
+          "reason": "Show your pinned notes in Mini's sidebar"
         }
       ],
       "settings": [
@@ -1065,8 +1184,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "7cc472a61a12c21568e3a31eead58d7307220590f3262b3cff6d378ad7edf84b",
-    "size": 65466,
+    "sha256": "985a6babf28d5a5ffa82aa01b00e604b8f33267bd5c6bf03e44aa0ae8fbe3a96",
+    "size": 72315,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -1146,8 +1265,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.0.0",
-    "sha256": "71b88af1f5ca9594c43f22009bf8dbb5210a83a8b0586ee0891fbde34a1566b2",
-    "size": 49088,
+    "sha256": "be0da511d360cb4e1a1596a7c85ca4323478bc4d4f9486add6afd9b5ac7bdc0c",
+    "size": 51049,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -1474,8 +1593,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.0.0",
-    "sha256": "00b3636cad7eec9147c1b4fbf424e2ac54fdae5bbe68d3fd418a9a7c624f0337",
-    "size": 38736,
+    "sha256": "93f90f4a53660cc4b75d613643b789da4fe6eaee844908410ed60d458368928b",
+    "size": 57250,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -1515,7 +1634,7 @@
         {
           "id": "teamboard.tasks.list.v1",
           "title": "List team board tasks",
-          "description": "Lists the tasks on the board of the current workspace (or project), grouped by column order. Filter by assignee, column, label or words in the title or notes. Returns the board's columns too.",
+          "description": "Lists the tasks on the board of the current workspace (or project), grouped by column order. Filter by assignee, column, label or words in the title or notes. Returns the board's columns too. Tasks carry their custom field values; filter with fields, e.g. {\"Priority\": \"High\"}.",
           "input": {
             "type": "object",
             "properties": {
@@ -1538,6 +1657,10 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 500
+              },
+              "fields": {
+                "type": "object",
+                "description": "Only tasks whose custom fields match, keyed by field id or name, e.g. {\"Priority\": \"High\"}. Use \"none\" for tasks with no value."
               }
             }
           },
@@ -1564,9 +1687,53 @@
           "handler": "worker"
         },
         {
+          "id": "teamboard.fields.list.v1",
+          "title": "List team board fields",
+          "description": "Lists the board's columns and custom fields (id, name, type, options, required) for the current workspace (or project), as set by the organisation. Call it before creating or updating tasks with custom fields.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "cardFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "template": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "columns",
+              "fields"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "teamboard.task.create.v1",
           "title": "Create a team board task",
-          "description": "Adds a task to the board of the current workspace (or project). It is shared with everyone in the workspace. Assign it to a person (name or email, or \"me\") or to an agent (\"agent:<name>\").",
+          "description": "Adds a task to the board of the current workspace (or project). It is shared with everyone in the workspace. Assign it to a person (name or email, or \"me\") or to an agent (\"agent:<name>\"). Fields configured for this board (Priority, Story points…) go in fields; required ones must be given.",
           "input": {
             "type": "object",
             "properties": {
@@ -1594,6 +1761,10 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "fields": {
+                "type": "object",
+                "description": "Custom field values, keyed by field id or name, e.g. {\"Priority\": \"High\", \"Story points\": 5}. Select fields take an option label or id, multi select and tags a list, person an email, name or \"me\", agent \"agent:<name>\", date YYYY-MM-DD, checkbox true or false. Use teamboard.fields.list.v1 to see the board's fields."
               }
             },
             "required": [
@@ -1617,7 +1788,7 @@
         {
           "id": "teamboard.task.update.v1",
           "title": "Update a team board task",
-          "description": "Changes a task: title, notes, column (moving it), assignee, due date or labels. Only the fields you pass change; pass null for assignee or due to clear them.",
+          "description": "Changes a task: title, notes, column (moving it), assignee, due date, labels or custom fields. Only the fields you pass change; pass null for assignee, due or a custom field to clear it.",
           "input": {
             "type": "object",
             "properties": {
@@ -1654,6 +1825,10 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "fields": {
+                "type": "object",
+                "description": "Custom field values, keyed by field id or name, e.g. {\"Priority\": \"High\", \"Story points\": 5}. Select fields take an option label or id, multi select and tags a list, person an email, name or \"me\", agent \"agent:<name>\", date YYYY-MM-DD, checkbox true or false. Use teamboard.fields.list.v1 to see the board's fields. Pass null for a field to clear it."
               }
             },
             "required": [
@@ -1710,10 +1885,99 @@
           "handler": "worker"
         }
       ],
+      "orgSettings": [
+        {
+          "default": "simple",
+          "description": "The board template last applied here. Informational: the columns and fields below are what counts.",
+          "key": "template",
+          "maxLength": 80,
+          "title": "Template",
+          "type": "string"
+        },
+        {
+          "default": false,
+          "description": "Set once an admin has chosen (or kept) a template, which hides the 'Choose a template for your boards' card.",
+          "key": "onboarded",
+          "title": "Template chosen",
+          "type": "boolean"
+        },
+        {
+          "default": [
+            {
+              "id": "todo",
+              "name": "To do"
+            },
+            {
+              "id": "doing",
+              "name": "Doing"
+            },
+            {
+              "id": "review",
+              "name": "Review"
+            },
+            {
+              "id": "done",
+              "name": "Done"
+            }
+          ],
+          "description": "The board's columns, in order: a list of {id, name}. 1 to 8 columns.",
+          "key": "columns",
+          "title": "Workflow columns",
+          "type": "json"
+        },
+        {
+          "default": [
+            {
+              "id": "priority",
+              "name": "Priority",
+              "options": [
+                {
+                  "color": "gray",
+                  "id": "low",
+                  "label": "Low"
+                },
+                {
+                  "color": "blue",
+                  "id": "medium",
+                  "label": "Medium"
+                },
+                {
+                  "color": "orange",
+                  "id": "high",
+                  "label": "High"
+                },
+                {
+                  "color": "red",
+                  "id": "urgent",
+                  "label": "Urgent"
+                }
+              ],
+              "type": "select"
+            }
+          ],
+          "description": "The custom fields every task on the board has: a list of {id, name, type, options, required, hidden}.",
+          "key": "fields",
+          "title": "Task fields",
+          "type": "json"
+        },
+        {
+          "default": [
+            "priority"
+          ],
+          "description": "Up to two field ids shown on the board's cards.",
+          "key": "cardFields",
+          "title": "Card fields",
+          "type": "json"
+        }
+      ],
       "capabilities": [
         {
           "id": "portal.api",
           "reason": "Read and change your team's tasks on your organisation's portal"
+        },
+        {
+          "id": "shell.sidebar",
+          "reason": "Show your open tasks in the sidebar"
         }
       ],
       "roles": [
@@ -1726,8 +1990,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.0.0",
-    "sha256": "ac2eeb8ad5b1e23c387b80bbcca04af4173376502c095e30ec9467469bd998f9",
-    "size": 116969,
+    "sha256": "90c8595030e86d63a1299c8ae9f2c2225218d4be782f9e0b642fae5821f2ff71",
+    "size": 119184,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -1883,6 +2147,10 @@
         {
           "id": "shell.views",
           "reason": "Send a selection or an error to the Agent."
+        },
+        {
+          "id": "shell.sidebar",
+          "reason": "List your running shells in Mini's sidebar"
         }
       ],
       "roles": [
@@ -1895,8 +2163,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "1.0.0",
-    "sha256": "485e1895253485e435c1c7b1fdd6b0277644d1dd938930442274fba70b239800",
-    "size": 37645,
+    "sha256": "e08fca2feb5d602ca291a4cf69c3c6ea4246ca174214cfb15c77c552a29f13da",
+    "size": 39589,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
@@ -2042,6 +2310,218 @@
           "title": "Speak replies",
           "description": "Read confirmations and answers aloud.",
           "default": true
+        },
+        {
+          "key": "voice",
+          "type": "string",
+          "title": "Voice",
+          "description": "Name of a voice installed on this device. Empty uses the default.",
+          "default": ""
+        },
+        {
+          "key": "rate",
+          "type": "number",
+          "title": "Speaking rate",
+          "description": "1 is normal speed.",
+          "default": 1
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
+    "packageId": "dev.mini.voice-island",
+    "version": "1.0.0",
+    "sha256": "ba2801d3263a53184e7e0a627d55f42362442b1698bfa79706b5ca94f7140dd3",
+    "size": 41032,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.voice-island",
+      "name": "Voice Island",
+      "version": "1.0.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Talk to Mini from anywhere. While a voice session is on, the whole top bar turns into the voice island: an orb that moves with your voice, your words across the bar, Mute and Done. It opens into a full-window stage and folds back into the bar.",
+      "icon": "icon.svg",
+      "category": "agent",
+      "entry": {
+        "ui": "ui/index.html"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Voice Island",
+          "slots": [
+            "pane",
+            "full-page",
+            "sidebar-panel"
+          ],
+          "default": "pane"
+        },
+        {
+          "id": "bar",
+          "title": "Voice Island",
+          "slots": [
+            "topbar-island"
+          ],
+          "default": "topbar-island"
+        }
+      ],
+      "actions": [
+        {
+          "id": "voiceisland.say.v1",
+          "title": "Say something in the voice island",
+          "description": "Opens the voice island and reads a short text aloud (if spoken replies are on), then folds it away. Use it for a brief spoken answer or confirmation, not for long text.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "description": "What to say. Plain sentences; markdown is stripped."
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "spoken": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "spoken"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui",
+          "view": "bar"
+        },
+        {
+          "id": "voiceisland.stop.v1",
+          "title": "End the voice session",
+          "description": "Stops listening and speaking and folds the voice island away.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "stopped": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "stopped"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui",
+          "view": "bar"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "model",
+          "reason": "Turn your speech into text with the voice model you chose in Settings › Models. Audio goes only to that provider."
+        },
+        {
+          "id": "shell.views",
+          "reason": "Hand what you said to the Agent and open Settings › Models."
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Check that the Agent started on what you said, so Voice Island can confirm out loud."
+        },
+        {
+          "id": "device.microphone",
+          "reason": "Hear you while a voice session is listening. Mini shows \"Mic in use\" whenever it does."
+        }
+      ],
+      "settings": [
+        {
+          "key": "shortcut",
+          "type": "enum",
+          "title": "Voice shortcut",
+          "description": "Hold to talk and let go to send; a quick press keeps listening. Works wherever Mini has the keyboard.",
+          "options": [
+            "Alt+Space",
+            "Ctrl+Space",
+            "Ctrl+Alt+Space",
+            "F9"
+          ],
+          "default": "Alt+Space"
+        },
+        {
+          "key": "wake",
+          "type": "enum",
+          "title": "When a session starts",
+          "description": "listen: start listening at once. tap: open the island and wait until you tap the orb. (A spoken wake word is not available yet.)",
+          "options": [
+            "listen",
+            "tap"
+          ],
+          "default": "listen"
+        },
+        {
+          "key": "afterReply",
+          "type": "enum",
+          "title": "After Mini answers",
+          "description": "close: fold the island away. listen: keep listening for a follow-up.",
+          "options": [
+            "close",
+            "listen"
+          ],
+          "default": "close"
+        },
+        {
+          "key": "autoSend",
+          "type": "boolean",
+          "title": "Send after I stop talking",
+          "description": "Send what you said after 2 seconds of silence, without pressing Done.",
+          "default": true
+        },
+        {
+          "key": "speakReplies",
+          "type": "boolean",
+          "title": "Speak replies",
+          "description": "Read confirmations and answers aloud.",
+          "default": true
+        },
+        {
+          "key": "inputDevice",
+          "type": "string",
+          "title": "Input device",
+          "description": "Microphone to record from. Empty uses the system default.",
+          "default": ""
+        },
+        {
+          "key": "provider",
+          "type": "string",
+          "title": "Transcription provider",
+          "description": "A provider id from Settings › Models, \"browser\" for the browser's speech recognition, or empty for automatic.",
+          "default": ""
+        },
+        {
+          "key": "language",
+          "type": "string",
+          "title": "Language",
+          "description": "Language code such as en-US or de-DE. Empty follows the browser.",
+          "default": ""
         },
         {
           "key": "voice",

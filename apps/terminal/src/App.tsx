@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PtySession, mini } from "@mini/sdk";
 import { Button, Empty, ErrorNote, Icon, IconButton, MenuItem, Pill, Popover, Spinner } from "@mini/kit";
 import { LiveSession, copyToClipboard } from "./live";
-import { SessionView, agentPrompt, orderSessions, subline } from "./sessions";
+import { SessionView, agentPrompt, orderSessions, sidebarEntries, subline } from "./sessions";
 
 const AGENT_APP = "dev.mini.agent";
 
@@ -139,6 +139,25 @@ export function App() {
     window.addEventListener("keydown", key);
     return () => { dead = true; offTheme(); offVis(); offStart(); offOut(); clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key); live.current.forEach((s) => s.dispose()); live.current.clear(); };
   }, []);
+
+  // Mini's sidebar lists the running sessions (shell.sidebar); clicking one shows it here, × ends it.
+  const published = useRef("");
+  useEffect(() => {
+    if (sessions === null || !mini.sidebar) return;
+    const entries = sidebarEntries(sessions, activeId);
+    const json = JSON.stringify(entries);
+    if (json === published.current) return;
+    published.current = json;
+    mini.sidebar.set(entries).catch(() => { published.current = ""; });
+  }, [sessions, activeId]);
+  useEffect(() => {
+    if (!mini.sidebar) return;
+    const offs = [
+      mini.sidebar.on("activate", ({ id }) => { if (sessionsRef.current.some((s) => s.id === id)) { select(id); return { shown: true }; } return { shown: false }; }),
+      mini.sidebar.on("close", async ({ id }) => { await close(id); return { closed: true }; }),
+    ];
+    return () => offs.forEach((f) => f());
+  }, [select, close]);
 
   const active = sessions?.find((s) => s.id === activeId);
   useEffect(() => { mini.ui.setTitle("Terminal", active?.title); }, [active?.title]);

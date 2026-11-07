@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
+let roleNow: string | null = null;
 let handler: ((e: any) => void) | null = null;
 let n = 0;
 const wv = {
@@ -19,6 +20,8 @@ vi.mock("./mini", () => ({
   standalone: false,
   isVisible: () => true,
   iframeRect: async () => ({ x: 100, y: 50, w: 900, h: 700 }),
+  refreshRect: async () => ({ x: 100, y: 50, w: 900, h: 700 }),
+  hostRole: async () => roleNow,
   viewId: () => "main",
   viewInstance: () => "i1",
   viewParams: () => ({}),
@@ -46,13 +49,13 @@ const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S
 let stop: (() => void)[] = [];
 beforeEach(async () => {
   stop.forEach((s) => s()); stop = [];
-  store.clear(); n = 0; handler = null;
+  store.clear(); n = 0; handler = null; roleNow = null;
   Object.values(wv).forEach((f) => (f as any).mockClear?.());
   wv.create.mockImplementation(async () => ({ id: `wv${++n}` }));
-  for (const id of Object.keys(P.pages.value)) await P.closePage(id);
+  for (const id of new Set([...Object.keys(P.pages.value), ...Object.keys(P.iframeSrc.value)])) await P.closePage(id);
   S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
   S.history.value = [];
-  P.mode.value = "unknown"; P.visible.value = true; P.overlays.value = 0; P.cover.value = false;
+  P.mode.value = "unknown"; P.visible.value = true; P.cover.value = false;
   const el = document.createElement("div");
   (el as any).getBoundingClientRect = () => ({ left: 10, top: 40, width: 800, height: 600, right: 810, bottom: 640 });
   P.setContainer(el);
@@ -75,22 +78,31 @@ describe("native webview placement", () => {
     await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv1"));
   });
 
-  it("hides while a popover is open or the view is not visible, and while the app covers the page", async () => {
+  it("hides when the view is not visible or the app covers the page; popovers do not hide it (the shell occludes instead)", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalled());
     wv.hide.mockClear();
-    P.overlays.value = 1;
-    await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv1"));
-    wv.show.mockClear();
-    P.overlays.value = 0;
-    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
-    wv.hide.mockClear();
     P.visible.value = false;
     await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv1"));
+    wv.show.mockClear();
     P.visible.value = true;
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
     wv.hide.mockClear();
     P.cover.value = true;
     await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv1"));
+    // no `overlays` signal any more: opening a menu must not touch the page
+    expect((P as Record<string, unknown>).overlays).toBeUndefined();
+  });
+
+  it("sends bounds and visibility only when they changed", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    await flush(); await flush();
+    wv.setBounds.mockClear(); wv.show.mockClear();
+    P.scheduleSync(); P.scheduleBounds();
+    await new Promise((r) => setTimeout(r, 400)); // ensurePage resumes from its ownership wait (about 80 ms) in this time
+    expect(wv.setBounds).not.toHaveBeenCalled();
+    expect(wv.show).not.toHaveBeenCalled();
   });
 
   it("does not create webviews for internal pages and closes pages of closed tabs", async () => {
@@ -229,10 +241,182 @@ describe("iframe fallback", () => {
     expect(wv.show).not.toHaveBeenCalled();
   });
 
+  it("a server host (role from /status) gets iframes without ever asking for a native view", async () => {
+    roleNow = "server";
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.iframeSrc.value["a"]).toBe("https://a.example/"));
+    expect(P.mode.value).toBe("iframe");
+    expect(wv.create).not.toHaveBeenCalled();
+  });
+
   it("other failures are shown on the page, not swallowed into a fallback", async () => {
     wv.create.mockRejectedValue(new MiniApiError("upstream_error", "The desktop refused."));
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.pages.value["a"]?.failed).toBe("The desktop refused."));
     expect(P.mode.value).toBe("unknown");
+  });
+
+  it("a navigation that loads before the page finished acquiring ownership does not leave the tab loading", async () => {
+    roleNow = "server";
+    await open("a", "https://a.example/");
+    // Typing an address: navigate places the frame and it loads while ensurePage is still waiting on ownership.
+    await P.navigate("a", "https://a.example/two");
+    expect(P.iframeSrc.value["a"]).toBe("https://a.example/two");
+    P.onFrameLoad("a");
+    expect(P.pages.value["a"]?.loading).toBe(false);
+    await new Promise((r) => setTimeout(r, 400)); // ensurePage resumes from its ownership wait (about 80 ms) in this time
+    expect(P.pages.value["a"]?.loading).toBe(false);
+    expect(P.iframeSrc.value["a"]).toBe("https://a.example/two");
+  });
+});
+
+describe("role detection: the desktop window never falls back to an iframe", () => {
+  it("role desktop means native pages from the first tab on", async () => {
+    roleNow = "desktop";
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBe("wv1"));
+    expect(P.mode.value).toBe("native");
+    expect(P.iframeSrc.value["a"]).toBeUndefined();
+  });
+
+  it("a refused create in the desktop is shown as an error with a way to retry, not as an iframe", async () => {
+    roleNow = "desktop";
+    wv.create.mockRejectedValue(new MiniApiError("capability_not_granted", "not granted"));
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value["a"]?.failed).toMatch(/allowed the Browser to show web pages/));
+    expect(P.mode.value).toBe("native");
+    expect(P.iframeSrc.value["a"]).toBeUndefined();
+    wv.create.mockImplementation(async () => ({ id: `wv${++n}` }));
+    await P.retryPage("a");
+    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBeTruthy());
+    expect(P.pages.value["a"]?.failed).toBeUndefined();
+  });
+
+  it("without a role, only unsupported_role switches to iframes (not capability_not_granted)", async () => {
+    roleNow = null;
+    wv.create.mockRejectedValue(new MiniApiError("capability_not_granted", "not granted"));
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value["a"]?.failed).toBeTruthy());
+    expect(P.mode.value).toBe("unknown");
+  });
+});
+
+describe("several Browser views never place the same page twice", () => {
+  it("a tab held by another live view is not created here; taking it moves it", async () => {
+    store.set("browser.owners", { a: { instance: "other", at: Date.now() } });
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value["a"]?.elsewhere).toBe(true));
+    expect(wv.create).not.toHaveBeenCalled();
+    await P.takePage("a");
+    await vi.waitFor(() => expect(wv.create).toHaveBeenCalledTimes(1));
+    expect(P.pages.value["a"]?.elsewhere).toBe(false);
+    expect((store.get("browser.owners") as any).a.instance).toBe("i1");
+  });
+
+  it("a stale holder (no heartbeat) does not block", async () => {
+    store.set("browser.owners", { a: { instance: "other", at: Date.now() - 60_000 } });
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.create).toHaveBeenCalledTimes(1));
+  });
+
+  it("the heartbeat gives up a page another view took over, and keeps what it still holds", async () => {
+    await open("a", "https://a.example/");
+    await open("b", "https://b.example/");
+    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBeTruthy());
+    await S.dispatch({ type: "activate", id: "b", now: Date.now() });
+    await vi.waitFor(() => expect(P.pages.value["b"]?.wvId).toBeTruthy());
+    const o = store.get("browser.owners") as Record<string, { instance: string; at: number }>;
+    store.set("browser.owners", { ...o, a: { instance: "other", at: Date.now() } });
+    await P.ownershipBeat();
+    expect(wv.close).toHaveBeenCalledWith("wv1");
+    expect(P.pages.value["a"]).toMatchObject({ elsewhere: true });
+    expect((store.get("browser.owners") as any).b.instance).toBe("i1");
+  });
+});
+
+describe("pop-ups, downloads, prompts", () => {
+  const L = async () => await import("./live");
+  it("a pop-up opens a tab next to its opener (parentId), with a quiet toast, and takes the front when the opener is on screen", async () => {
+    const live = await L();
+    live.toasts.value = [];
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(handler).toBeTruthy());
+    handler!({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://pop.example/x" });
+    await vi.waitFor(() => expect(S.tabs.value.tabs.some((t) => t.url === "https://pop.example/x")).toBe(true));
+    const pop = S.tabs.value.tabs.find((t) => t.url === "https://pop.example/x")!;
+    expect(pop.parentId).toBe("a");
+    expect(S.tabs.value.activeId).toBe(pop.id);
+    expect(live.toasts.value.map((t) => t.text)).toContain("pop.example opened in a new tab");
+  });
+
+  it("a pop-up from a page nobody is looking at opens in the background", async () => {
+    const live = await L();
+    live.toasts.value = [];
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(handler).toBeTruthy());
+    await open("b", "https://b.example/");
+    await vi.waitFor(() => expect(P.pages.value["b"]?.wvId).toBe("wv2"));
+    handler!({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://bg.example/" });
+    await vi.waitFor(() => expect(S.tabs.value.tabs.some((t) => t.url === "https://bg.example/")).toBe(true));
+    expect(S.tabs.value.activeId).toBe("b");
+    expect(live.toasts.value.at(-1)!.text).toMatch(/in the background/);
+  });
+
+  it("download events fill the downloads list; private downloads are not stored", async () => {
+    const live = await L();
+    live.downloads.value = [];
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(handler).toBeTruthy());
+    handler!({ type: "webview.event", id: "wv1", event: "download", state: "started", url: "https://a.example/f.zip", filename: "f.zip", path: "/dl/f.zip" });
+    expect(live.downloads.value[0]).toMatchObject({ name: "f.zip", state: "started" });
+    handler!({ type: "webview.event", id: "wv1", event: "download", state: "completed", url: "https://a.example/f.zip", path: "/dl/f.zip" });
+    expect(live.downloads.value[0]).toMatchObject({ name: "f.zip", state: "completed", path: "/dl/f.zip" });
+    expect(live.downloads.value).toHaveLength(1);
+  });
+
+  it("a permission request is queued for the tab; a remembered answer is given at once", async () => {
+    const live = await L();
+    live.prompts.value = []; live.sitePerms.value = {};
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(handler).toBeTruthy());
+    handler!({ type: "webview.event", id: "wv1", event: "permission", requestId: "r1", permission: "geolocation", origin: "https://a.example" });
+    expect(live.prompts.value).toEqual([expect.objectContaining({ kind: "permission", tabId: "a", requestId: "r1" })]);
+    live.prompts.value = [];
+    live.rememberAnswer("https://a.example", "geolocation", "deny");
+    (wv as any).permissionDecision = vi.fn(async () => ({}));
+    handler!({ type: "webview.event", id: "wv1", event: "permission", requestId: "r2", permission: "geolocation", origin: "https://a.example" });
+    expect(live.prompts.value).toEqual([]);
+    expect((wv as any).permissionDecision).toHaveBeenCalledWith("wv1", "r2", false);
+  });
+
+  it("an authentication request is queued; navigating away drops the questions of that page", async () => {
+    const live = await L();
+    live.prompts.value = [];
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(handler).toBeTruthy());
+    handler!({ type: "webview.event", id: "wv1", event: "authRequest", requestId: "u1", host: "a.example", realm: "Staging" });
+    expect(live.prompts.value[0]).toMatchObject({ kind: "auth", realm: "Staging" });
+    handler!({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/elsewhere" });
+    await vi.waitFor(() => expect(live.prompts.value).toEqual([]));
+  });
+
+  it("navigated carries back/forward availability and progress events are kept", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(handler).toBeTruthy());
+    handler!({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/", canGoBack: false, canGoForward: true });
+    expect(P.pages.value["a"]).toMatchObject({ canBack: false, canForward: true });
+    handler!({ type: "webview.event", id: "wv1", event: "loading", loading: true });
+    handler!({ type: "webview.event", id: "wv1", event: "progress", progress: 0.4 });
+    expect(P.pages.value["a"]!.progress).toBe(0.4);
+    handler!({ type: "webview.event", id: "wv1", event: "loaded" });
+    expect(P.pages.value["a"]!.progress).toBeUndefined();
+  });
+
+  it("find uses the host's count and index when it sends them", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBe("wv1"));
+    wv.find.mockResolvedValueOnce({ found: true, count: 7, index: 3 } as any);
+    expect(await P.findIn("a", "x")).toEqual({ found: true, count: 7, index: 3 });
+    expect(wv.eval).not.toHaveBeenCalled();
   });
 });

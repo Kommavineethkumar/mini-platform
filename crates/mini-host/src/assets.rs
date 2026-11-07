@@ -104,7 +104,15 @@ pub async fn app_asset(State(s): State<S>, Path((id, version, path)): Path<(Stri
             }
         }
     }
-    let mut csp = format!("default-src 'self' 'unsafe-inline' data: blob:; connect-src {connect}");
+    // `'self'` alone is not enough: the content runs in a sandboxed (opaque-origin) document, and
+    // WebKit (WKWebView, WebKitGTK) matches `'self'` against that opaque origin, so it would block
+    // the app's own scripts and styles. Name the app's own package path explicitly (path-scoped, so
+    // an app cannot load another app's code); images may come from anywhere on the host (app icons).
+    let own = format!("/apps/{}/{}/", app.id, app.version);
+    let mut csp = format!(
+        "default-src 'self' 'unsafe-inline' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own}; \
+         img-src 'self' data: blob: http://127.0.0.1:{port} http://localhost:{port}; connect-src {connect}"
+    );
     // The Browser's iframe fallback (mini serve) frames arbitrary sites.
     if app.manifest.declares("host.webview").is_some() {
         csp.push_str("; frame-src http: https:");

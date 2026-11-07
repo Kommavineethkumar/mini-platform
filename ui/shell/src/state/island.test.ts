@@ -71,3 +71,35 @@ describe("requestEntry", () => {
     expect(pickIsland([e("agent", "working", 99), need], 100)?.kind).toBe("needs");
   });
 });
+
+import { isTakeoverMode, parseModeRequest, planMode, voiceIslandApp, VOICE_ISLAND_ID } from "./island";
+
+describe("island takeover requests", () => {
+  it("accepts only the three modes, from a well-formed bridge message", () => {
+    expect(parseModeRequest({ mini: 1, type: "island.mode", mode: "stage", id: "a1" })).toEqual({ mode: "stage", id: "a1" });
+    expect(parseModeRequest({ mini: 1, type: "island.mode", mode: "bar" })).toEqual({ mode: "bar", id: undefined });
+    for (const bad of [null, "bar", [], { mini: 1, type: "island.mode", mode: "full" }, { mini: 2, type: "island.mode", mode: "bar" }, { mini: 1, type: "island", mode: "bar" },
+      { mini: 1, type: "island.mode", mode: "bar", id: 5 }, { mini: 1, type: "island.mode", mode: "bar", id: "" }, { mini: 1, type: "island.mode", mode: "bar", id: "x".repeat(201) }]) {
+      expect(parseModeRequest(bad)).toBeNull();
+    }
+    expect(isTakeoverMode("rest")).toBe(true);
+    expect(isTakeoverMode("Bar")).toBe(false);
+  });
+  it("plans what the shell does for each change", () => {
+    expect(planMode("rest", "rest", false)).toBeNull();
+    expect(planMode("rest", "bar", false)).toMatchObject({ kind: "enter", during: "band", after: "band" });
+    expect(planMode("bar", "stage", false)).toMatchObject({ kind: "unfold", durationMs: 540, during: "stage", after: "stage", amount: 1 });
+    expect(planMode("stage", "bar", false)).toMatchObject({ kind: "fold", durationMs: 540, during: "stage", after: "band", amount: 0 });
+    expect(planMode("stage", "rest", false)).toMatchObject({ kind: "leave", during: "stage", after: "none" });
+    expect(planMode("bar", "rest", false)).toMatchObject({ kind: "leave", during: "band", after: "none" });
+    expect(planMode("rest", "stage", false)).toMatchObject({ kind: "enter", during: "stage", after: "stage" });
+    expect(planMode("bar", "stage", true)?.durationMs).toBe(160);
+  });
+  it("finds Voice Island only when it is enabled and has a topbar-island view", () => {
+    const app = (o: object = {}) => ({ id: VOICE_ISLAND_ID, enabled: true, manifest: { entry: { ui: "ui/index.html" }, views: [{ id: "bar", slots: ["topbar-island"] }] }, ...o });
+    expect(voiceIslandApp([app()])?.id).toBe(VOICE_ISLAND_ID);
+    expect(voiceIslandApp([app({ enabled: false })])).toBeNull();
+    expect(voiceIslandApp([app({ id: "dev.mini.voice" })])).toBeNull();
+    expect(voiceIslandApp([app({ manifest: { entry: { ui: "x" }, views: [{ id: "main", slots: ["pane"] }] } })])).toBeNull();
+  });
+});

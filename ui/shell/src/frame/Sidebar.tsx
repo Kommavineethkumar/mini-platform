@@ -1,24 +1,36 @@
-// Sidebar (S1): search pill, app row, context switcher, open views / recents, panel slot, run card, footer.
-import { useState } from "preact/hooks";
+// The core sidebar (S1). Mini draws it; apps only publish entries (`shell.sidebar`, CONTRACT § 3.4).
+// Three layouts the person switches between from the sidebar's menu or Settings › General (`sidebar.layout`, per
+// window): Arc-style ("Browser"), Day and Stacks. Around them: the workspace switcher, search, apps, the sidebar
+// panel slot, the run card and the footer. Styles: sidebar.css.
+import { useEffect, useState } from "preact/hooks";
 import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import type { InstalledApp } from "@mini/types";
-import { api, type SessionInfo } from "../api/client";
-import { ISLAND_LABEL } from "../state/island";
-import { CORE, sidePanelOf, type ViewItem } from "../state/layout";
+import { api } from "../api/client";
+import { sidePanelOf } from "../state/layout";
 import {
-  activeLabel, apps, askConfirm, badges, closeView, contexts, contextFor, dragging, focusView, focused, island, islands, itemTitle, launchable, layout, newWorkspaceOpen, openCore, openView,
-  paletteOpen, recents, sessions, signOut, sidebarMode, sidebarSheet, sidebarWidth, slotsOf, switchContext, toast,
+  activeLabel, askConfirm, badges, contexts, contextFor, dragging, focusView, focused, island, islands, launchable, layout, newWorkspaceOpen, openCore, openView,
+  paletteOpen, sidebarCollapsed, sidebarMode, sidebarSheet, sidebarWidth, signOut, slotsOf, switchContext, toggleAgentPanel as toAgent, toast,
 } from "../state/store";
 import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
-import { pageIcon, pageTitle } from "../state/pages";
+import { LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
+import { setSidebarLayout, sidebarLayout, wireSidebar } from "../state/sidebar";
+import { ArcList, PinButton, usePins } from "./sidebar/Arc";
+import { DayHeader, DayList } from "./sidebar/Day";
+import { StacksList } from "./sidebar/Stacks";
+import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 
 const ALL_ICON: Record<string, string> = { browser: "globe", agent: "agent", developer: "term", productivity: "note", communication: "mail", data: "db", admin: "org", other: "box" };
 const iconFor = (a: InstalledApp) => ALL_ICON[a.manifest.category ?? ""] ?? "box";
+const MINI = (window as unknown as { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
+/** The desktop window provides vibrancy on macOS: the sidebar is then transparent. */
+const GLASS = !!(MINI?.desktop && MINI.platform === "macos");
+const TRAFFIC = !!MINI?.desktop && MINI.platform === "macos";
 
 function openApp(app: InstalledApp) {
-  const it = layout.value.items.find((i) => i.appId === app.id);
+  const it = layout.value.items.find((i) => i.appId === app.id && i.slot !== "sidebar-panel") ?? layout.value.items.find((i) => i.appId === app.id);
   if (it) focusView(it.id); else openView({ appId: app.id });
 }
+const attention = (id: string) => (islands.value[id] && islands.value[id]!.kind !== "rest") || !!badges.value[id];
 
 // ---------------------------------------------------------------- context switcher
 function ContextMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
@@ -27,12 +39,12 @@ function ContextMenu({ x, y, onClose }: { x: number; y: number; onClose: () => v
   const go = (c: Parameters<typeof contextFor>[0]) => () => { onClose(); if (c.workspace !== act?.workspace || c.project !== act?.project) void switchContext(contextFor(c)); };
   return (
     <Popover x={x} y={y} width={284} onClose={onClose} label="Switch workspace">
-      <div class="sb-sec" style={{ padding: "6px 8px 2px" }}>Local</div>
-      {t?.local.map((w) => <MenuItem key={w.id} icon="laptop" check={act?.workspace === w.id} sub={w.folder ? undefined : undefined} onClick={go({ workspace: w.id })}>{w.name}</MenuItem>)}
+      <div class="sb-mh">Local</div>
+      {t?.local.map((w) => <MenuItem key={w.id} icon="laptop" check={act?.workspace === w.id} onClick={go({ workspace: w.id })}>{w.name}</MenuItem>)}
       {t?.accounts.map((a) => (
         <div key={a.id}>
           <MenuSep />
-          <div class="sb-sec" style={{ padding: "4px 8px 2px" }}><span class="grow" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.user.email}</span>{a.status && a.status !== "ok" && a.status !== "connected" && <span style={{ color: "var(--warn-ink)", fontWeight: 500 }}>{a.status}</span>}</div>
+          <div class="sb-mh"><span class="grow" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.user.email}</span>{a.status && a.status !== "ok" && a.status !== "connected" && <span style={{ color: "var(--warn-ink)", fontWeight: 500 }}>{a.status}</span>}</div>
           {a.orgs.map((o) => (
             <div key={o.id}>
               <div style={{ padding: "6px 8px 2px", fontSize: 12, display: "flex", alignItems: "center", gap: 6 }}><Icon name="org" size={13} /><b style={{ fontWeight: 600 }}>{o.name}</b><span class="muted">{o.role}</span></div>
@@ -62,7 +74,7 @@ function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: () => v
   const firstLocal = t?.local[0];
   return (
     <Popover x={x} y={y} width={290} up onClose={onClose} label="Account and organisation">
-      <div class="sb-sec cap" style={{ padding: "6px 10px 4px", textTransform: "uppercase", letterSpacing: ".06em", fontSize: 11 }}>{t?.accounts.length ? `Signed in as ${name}` : "This Mac"}</div>
+      <div class="sb-mh">{t?.accounts.length ? `Signed in as ${name}` : "This Mac"}</div>
       <MenuItem icon="user" check={personal} sub="Your own workspaces" onClick={() => { onClose(); if (!personal && firstLocal) void switchContext({ workspace: firstLocal.id }); }}>Personal</MenuItem>
       {t?.accounts.flatMap((a) => a.orgs.map((o) => (
         <MenuItem key={`${a.id}${o.id}`} icon="org" check={act?.org === o.id && act?.account === a.id} sub={`${o.role} · ${o.workspaces.length} workspace${o.workspaces.length === 1 ? "" : "s"}`}
@@ -80,50 +92,23 @@ function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: () => v
   );
 }
 
-// ---------------------------------------------------------------- rows
-function ViewRow({ item }: { item: ViewItem }) {
-  const t = itemTitle(item);
-  const st = islands.value[item.appId];
-  const isFocus = focused.value?.id === item.id;
+// ---------------------------------------------------------------- sidebar menu (layouts)
+function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
+  const cur = sidebarLayout.value;
+  const pick = (l: SidebarLayout) => () => { onClose(); setSidebarLayout(l, "window"); };
+  const ICON: Record<SidebarLayout, string> = { browser: "list", day: "clock", stacks: "layers" };
   return (
-    <div class="vr" style={{ position: "relative" }}>
-      <button type="button" class="sb-row" aria-current={isFocus ? "true" : undefined} onClick={() => focusView(item.id)} title={`${t.app}${t.title ? ` · ${t.title}` : ""}`}>
-        <span style={{ display: "flex", color: item.appId === CORE ? "var(--muted)" : "var(--ink)" }}>
-          {item.appId === CORE ? <Icon name={pageIcon(item.viewId)} size={14} /> : <AppIcon src={api.iconUrl(item.appId)} size={14} fallback={t.icon} />}
-        </span>
-        <span class="t">{t.title || t.app}</span>
-        <span class="r hide-hover" style={{ color: st?.kind === "working" || st?.kind === "needs" ? "var(--agent-ink)" : undefined }}>{item.slot === "dock" ? "Dock" : st && st.kind !== "rest" ? ISLAND_LABEL[st.kind] : ""}</span>
-      </button>
-      <button type="button" class="x" aria-label={`Close ${t.title || t.app}`} onClick={() => closeView(item.id)} style={{ position: "absolute", right: 6, top: 4 }}><Icon name="x" size={12} /></button>
-    </div>
+    <Popover x={x} y={y} width={268} onClose={onClose} label="Sidebar">
+      <div class="sb-mh">Sidebar layout</div>
+      {LAYOUTS.map((l) => <MenuItem key={l.id} icon={ICON[l.id]} check={cur === l.id} sub={l.hint} onClick={pick(l.id)}>{l.label}</MenuItem>)}
+      <MenuSep />
+      <MenuItem icon="sidebar" onClick={() => { onClose(); sidebarCollapsed.value = true; }}>Collapse to a rail</MenuItem>
+      <MenuItem icon="gear" onClick={() => { onClose(); openCore("settings", "general"); }}>Sidebar settings…</MenuItem>
+    </Popover>
   );
 }
 
-/** A running session (a terminal) of an app; opens or focuses that app. */
-function SessionRow({ s }: { s: SessionInfo }) {
-  const app = apps.value.find((a) => a.id === s.appId);
-  const go = () => { const it = layout.value.items.find((i) => i.appId === s.appId); if (it) focusView(it.id); else openView({ appId: s.appId }); };
-  return (
-    <button type="button" class="sb-row" onClick={go} title={`${s.title}${app ? ` · ${app.manifest.name}` : ""}`}>
-      <span style={{ display: "flex", color: "var(--muted)" }}><Icon name="term" size={14} /></span>
-      <span class="t">{s.title}</span>
-      <span class="r" style={{ color: "var(--ok-ink, var(--muted))" }}>Running</span>
-    </button>
-  );
-}
-
-function RecentRow({ appId, viewId, params }: { appId: string; viewId: string; params?: unknown }) {
-  const app = apps.value.find((a) => a.id === appId);
-  const label = appId === CORE ? pageTitle(viewId) : app ? `${app.manifest.name}${app.manifest.views.find((v) => v.id === viewId && v.title !== app.manifest.name)?.title ? ` · ${app.manifest.views.find((v) => v.id === viewId)!.title}` : ""}` : appId;
-  return (
-    <button type="button" class="sb-row" onClick={() => openView({ appId, viewId, params })} title={`Reopen ${label}`}>
-      <span style={{ display: "flex", color: "var(--muted)" }}>{appId === CORE ? <Icon name={pageIcon(viewId)} size={14} /> : <AppIcon src={api.iconUrl(appId)} size={14} fallback="box" />}</span>
-      <span class="t" style={{ color: "var(--muted)" }}>{label}</span>
-      <span class="r">Reopen</span>
-    </button>
-  );
-}
-
+// ---------------------------------------------------------------- run card, side panel
 function RunCard() {
   const e = island.value;
   if (!e || e.kind !== "working") return null;
@@ -156,22 +141,39 @@ function SidePanel() {
   );
 }
 
+function AppButton({ a, big }: { a: InstalledApp; big?: boolean }) {
+  const focusApp = focused.value?.appId;
+  const n = badges.value[a.id];
+  return (
+    <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={a.manifest.name} aria-pressed={focusApp === a.id} onClick={() => openApp(a)}>
+      <AppIcon src={api.iconUrl(a.id)} size={big ? 18 : 15} fallback={iconFor(a)} />
+      {big && n ? <span class="sb-badge num">{n > 99 ? "99+" : n}</span> : attention(a.id) && <span class="dot" role="img" aria-label="Needs attention" />}
+    </button>
+  );
+}
+
 // ---------------------------------------------------------------- the sidebar
+type Menu = { kind: "ctx" | "acct" | "apps" | "layout"; x: number; y: number } | null;
+
 export function Sidebar({ sheet }: { sheet?: boolean }) {
+  useEffect(() => { wireSidebar(); }, []);
   const mode = sheet ? "full" : sidebarMode.value;
   const rail = mode === "rail";
-  const [menu, setMenu] = useState<{ kind: "ctx" | "acct" | "apps"; x: number; y: number } | null>(null);
+  const lay = sidebarLayout.value;
+  const [menu, setMenu] = useState<Menu>(null);
+  const [entryMenu, setEntryMenu] = useState<MenuAt | null>(null);
   const t = contexts.value;
   const label = activeLabel.value;
   const apps_ = launchable.value;
-  const shown = apps_.slice(0, 6);
-  const focusApp = focused.value?.appId;
-  const open = layout.value.items.filter((i) => i.slot !== "sidebar-panel");
-  const reopen = recents.value.filter((r) => !layout.value.items.some((i) => i.appId === r.appId && i.viewId === r.viewId)).slice(0, 4);
+  const pins = usePins();
   const at = (e: MouseEvent, dx = 0) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: r.left + dx, y: r.bottom + 4 }; };
   const upAt = (e: MouseEvent, w: number) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)), y: r.top - 6 }; };
   const acctLabel = t?.accounts.find((a) => a.id === t.active?.account)?.orgs.find((o) => o.id === t.active?.org)?.name ?? "Personal";
   const userName = t?.accounts[0]?.user.name ?? t?.accounts[0]?.user.email ?? "You";
+  const onMenu = (m: MenuAt) => setEntryMenu(m);
+  // Favourites: pinned entries, then apps, 4 to a row, at most two rows (the rest are under All apps).
+  const favApps = apps_.slice(0, Math.max(0, 8 - pins.length - (apps_.length + pins.length > 8 ? 1 : 0)));
+  const more = apps_.length > favApps.length;
 
   const dragResize = (e: PointerEvent) => {
     e.preventDefault();
@@ -184,60 +186,67 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
   };
 
   return (
-    <aside class={`sidebar${sheet ? " sheet" : ""}${rail ? " rail" : ""}`} aria-label="Sidebar" style={sheet ? undefined : undefined}>
-      <div class="drag" />
-      <div class="sb-top">
-        {rail ? (
-          <IconButton icon="search" label="Search, open or ask" onClick={() => { paletteOpen.value = true; }} />
-        ) : (
-          <button type="button" class="search-pill" onClick={() => { sidebarSheet.value = false; paletteOpen.value = true; }} aria-label="Search, open or ask (⌘K)">
-            <Icon name="search" size={14} /><span class="t">Search, open or ask</span><span class="kbd">⌘K</span>
-          </button>
-        )}
-        <div class="app-row" role="toolbar" aria-label="Apps">
-          {shown.map((a) => (
-            <button key={a.id} type="button" class="app-btn" aria-label={a.manifest.name} title={a.manifest.name} aria-pressed={focusApp === a.id} onClick={() => openApp(a)}>
-              <AppIcon src={api.iconUrl(a.id)} size={15} fallback={iconFor(a)} />
-              {((islands.value[a.id] && islands.value[a.id]!.kind !== "rest") || badges.value[a.id]) && <span class="dot" role="img" aria-label="Needs attention" />}
-            </button>
-          ))}
-          <button type="button" class="app-btn" aria-label="All apps" title="All apps" aria-haspopup="menu" onClick={(e) => setMenu({ kind: "apps", ...at(e as any, rail ? 36 : 0) })}><Icon name="grid" size={15} /></button>
-        </div>
-        {!rail && (
-          <div class="ctx-row">
-            <button type="button" class="ctx-btn" aria-haspopup="menu" aria-label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
-              <span class="t">{label.workspace}</span><Icon name="down" size={12} color="var(--muted)" />
-            </button>
-            <span style={{ flex: 1 }} />
-            <IconButton icon="plus" label="New local workspace" onClick={() => { newWorkspaceOpen.value = true; }} />
-          </div>
-        )}
-        {rail && <IconButton icon="layers" label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any, 40) })} />}
-      </div>
-
-      <nav class="sb-scroll" aria-label="Open views">
+    <aside class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar">
+      <div class={`drag${TRAFFIC ? " traffic" : ""}`}>
         {!rail && (
           <>
-            {open.length > 0 && <div class="sb-sec"><span class="grow">Views</span></div>}
-            {open.map((it) => <ViewRow key={it.id} item={it} />)}
-            {sessions.value.length > 0 && <div class="sb-sec"><span class="grow">Sessions</span></div>}
-            {sessions.value.map((x) => <SessionRow key={x.id} s={x} />)}
-            {reopen.length > 0 && <div class="sb-sec"><span class="grow">Recent</span></div>}
-            {reopen.map((r) => <RecentRow key={`${r.appId}/${r.viewId}`} {...r} />)}
+            <button type="button" class="ctx-btn" aria-haspopup="menu" aria-label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
+              <span class="t">{label.workspace}</span><Icon name="down" size={11} color="var(--sb-label3)" />
+            </button>
+            <span class="grow" />
+            <button type="button" class="sb-ib" aria-haspopup="menu" aria-label="Sidebar menu: layout" title="Sidebar layout" onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })}><Icon name="more" size={15} /></button>
           </>
         )}
+      </div>
+
+      {rail ? (
+        <div class="sb-top">
+          <IconButton icon="search" label="Search, open or ask" onClick={() => { paletteOpen.value = true; }} />
+          <div class="app-row" role="toolbar" aria-label="Apps">
+            {apps_.slice(0, 7).map((a) => <AppButton key={a.id} a={a} />)}
+            <button type="button" class="app-btn" aria-label="All apps" title="All apps" aria-haspopup="menu" onClick={(e) => setMenu({ kind: "apps", ...at(e as any, 36) })}><Icon name="grid" size={15} /></button>
+          </div>
+          <IconButton icon="layers" label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any, 40) })} />
+        </div>
+      ) : (
+        <div class="sb-top">
+          {lay === "day" ? <DayHeader /> : (
+            <button type="button" class="search-pill" onClick={() => { sidebarSheet.value = false; paletteOpen.value = true; }} aria-label="Search, open or ask (⌘K)">
+              <Icon name="search" size={13} /><span class="t">Search, open or ask</span><span class="kbd">⌘K</span>
+            </button>
+          )}
+          {lay === "browser" && (favApps.length + pins.length > 0 || more) && (
+            <div class="sb-pins" role="toolbar" aria-label="Favourites and apps">
+              {pins.map((e) => <PinButton key={`${e.appId}/${e.id}`} e={e} />)}
+              {favApps.map((a) => <AppButton key={a.id} a={a} big />)}
+              {more && <button type="button" class="app-btn sb-pin" aria-label="All apps" title="All apps" aria-haspopup="menu" onClick={(e) => setMenu({ kind: "apps", ...at(e as any) })}><Icon name="grid" size={17} /></button>}
+            </div>
+          )}
+        </div>
+      )}
+
+      <nav class="sb-scroll" aria-label={lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
+        {!rail && (lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />)}
       </nav>
 
       {!rail && <SidePanel />}
       {!rail && <RunCard />}
 
+      {!rail && lay !== "browser" && apps_.length > 0 && (
+        <div class="sb-apps" role="toolbar" aria-label="Apps">
+          {apps_.slice(0, 7).map((a) => <AppButton key={a.id} a={a} />)}
+          {apps_.length > 7 && <button type="button" class="app-btn" aria-label="All apps" title="All apps" aria-haspopup="menu" onClick={(e) => setMenu({ kind: "apps", ...upAt(e as any, 240) })}><Icon name="grid" size={15} /></button>}
+        </div>
+      )}
+
       <div class="sb-foot">
+        <IconButton icon="agent" label="Agent" onClick={toAgent} />
         <IconButton icon="grid" label="Library" onClick={() => openCore("library")} />
         <IconButton icon="gear" label="Settings" onClick={() => openCore("settings")} />
-        {!rail && <span style={{ flex: 1 }} />}
+        {!rail && <span class="grow" />}
         <button type="button" class="acct-btn" aria-haspopup="menu" aria-label={`Account and organisation: ${acctLabel}`} onClick={(e) => setMenu({ kind: "acct", ...upAt(e as any, 290) })}>
           <Avatar name={userName} size={20} />
-          {!rail && <><span class="t">{acctLabel}</span><Icon name="down" size={11} color="var(--muted)" /></>}
+          {!rail && <><span class="t">{acctLabel}</span><Icon name="down" size={11} color="var(--sb-label3)" /></>}
         </button>
       </div>
 
@@ -247,6 +256,7 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
 
       {menu?.kind === "ctx" && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "acct" && <AccountMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {menu?.kind === "layout" && <LayoutMenu x={Math.max(8, menu.x)} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "apps" && (
         <Popover x={menu.x} y={menu.y} width={240} onClose={() => setMenu(null)} label="All apps">
           {apps_.length === 0 && <div class="muted" style={{ padding: "6px 8px", fontSize: 12.5 }}>No apps are installed in this workspace.</div>}
@@ -255,6 +265,8 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
           <MenuItem icon="grid" onClick={() => { setMenu(null); openCore("library"); }}>Library…</MenuItem>
         </Popover>
       )}
+      {entryMenu && !entryMenu.snooze && <EntryMenu m={entryMenu} snooze={lay === "day"} onClose={() => setEntryMenu(null)} onSnooze={(m) => setEntryMenu(m)} />}
+      {entryMenu?.snooze && <SnoozeMenu e={entryMenu.e} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} />}
     </aside>
   );
 }

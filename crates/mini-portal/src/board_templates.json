@@ -1,0 +1,115 @@
+[
+  {
+    "id": "simple",
+    "name": "Simple",
+    "description": "A plain board with one field, Priority. The starting point for every organisation.",
+    "columns": [
+      { "id": "todo", "name": "To do" },
+      { "id": "doing", "name": "Doing" },
+      { "id": "review", "name": "Review" },
+      { "id": "done", "name": "Done" }
+    ],
+    "fields": [
+      { "id": "priority", "name": "Priority", "type": "select", "options": [
+        { "id": "low", "label": "Low", "color": "gray" },
+        { "id": "medium", "label": "Medium", "color": "blue" },
+        { "id": "high", "label": "High", "color": "orange" },
+        { "id": "urgent", "label": "Urgent", "color": "red" }
+      ] }
+    ],
+    "cardFields": ["priority"]
+  },
+  {
+    "id": "software",
+    "name": "Software team",
+    "description": "Sprint-based work: Type, Priority, Story points, Sprint and Component, with a Backlog and a Review step.",
+    "columns": [
+      { "id": "backlog", "name": "Backlog" },
+      { "id": "todo", "name": "To do" },
+      { "id": "doing", "name": "In progress" },
+      { "id": "review", "name": "In review" },
+      { "id": "done", "name": "Done" }
+    ],
+    "fields": [
+      { "id": "type", "name": "Type", "type": "select", "options": [
+        { "id": "feature", "label": "Feature", "color": "purple" },
+        { "id": "bug", "label": "Bug", "color": "red" },
+        { "id": "chore", "label": "Chore", "color": "gray" },
+        { "id": "spike", "label": "Spike", "color": "teal" }
+      ] },
+      { "id": "priority", "name": "Priority", "type": "select", "options": [
+        { "id": "low", "label": "Low", "color": "gray" },
+        { "id": "medium", "label": "Medium", "color": "blue" },
+        { "id": "high", "label": "High", "color": "orange" },
+        { "id": "urgent", "label": "Urgent", "color": "red" }
+      ] },
+      { "id": "points", "name": "Story points", "type": "number", "min": 0, "max": 100 },
+      { "id": "sprint", "name": "Sprint", "type": "select", "options": [
+        { "id": "s41", "label": "Sprint 41", "color": "gray" },
+        { "id": "s42", "label": "Sprint 42", "color": "blue" },
+        { "id": "s43", "label": "Sprint 43", "color": "teal" }
+      ] },
+      { "id": "component", "name": "Component", "type": "multiselect", "options": [
+        { "id": "frontend", "label": "Frontend", "color": "blue" },
+        { "id": "backend", "label": "Backend", "color": "green" },
+        { "id": "infra", "label": "Infra", "color": "orange" },
+        { "id": "design", "label": "Design", "color": "pink" },
+        { "id": "docs", "label": "Docs", "color": "gray" }
+      ] }
+    ],
+    "cardFields": ["type", "priority"]
+  },
+  {
+    "id": "support",
+    "name": "Support desk",
+    "description": "Customer requests: Priority, Customer, Channel and an SLA due date, from New to Resolved.",
+    "columns": [
+      { "id": "new", "name": "New" },
+      { "id": "open", "name": "Open" },
+      { "id": "waiting", "name": "Waiting on customer" },
+      { "id": "resolved", "name": "Resolved" }
+    ],
+    "fields": [
+      { "id": "priority", "name": "Priority", "type": "select", "options": [
+        { "id": "low", "label": "Low", "color": "gray" },
+        { "id": "normal", "label": "Normal", "color": "blue" },
+        { "id": "high", "label": "High", "color": "orange" },
+        { "id": "urgent", "label": "Urgent", "color": "red" }
+      ] },
+      { "id": "customer", "name": "Customer", "type": "text" },
+      { "id": "channel", "name": "Channel", "type": "select", "options": [
+        { "id": "email", "label": "Email", "color": "blue" },
+        { "id": "chat", "label": "Chat", "color": "green" },
+        { "id": "phone", "label": "Phone", "color": "purple" },
+        { "id": "web", "label": "Web form", "color": "gray" }
+      ] },
+      { "id": "sla_due", "name": "SLA due", "type": "date" }
+    ],
+    "cardFields": ["priority", "sla_due"]
+  },
+  {
+    "id": "marketing",
+    "name": "Marketing",
+    "description": "Content and campaigns: Channel, Campaign, Publish date and an Owner, from Ideas to Published.",
+    "columns": [
+      { "id": "idea", "name": "Ideas" },
+      { "id": "planned", "name": "Planned" },
+      { "id": "inprogress", "name": "In progress" },
+      { "id": "review", "name": "In review" },
+      { "id": "published", "name": "Published" }
+    ],
+    "fields": [
+      { "id": "channel", "name": "Channel", "type": "multiselect", "options": [
+        { "id": "blog", "label": "Blog", "color": "blue" },
+        { "id": "email", "label": "Email", "color": "teal" },
+        { "id": "social", "label": "Social", "color": "pink" },
+        { "id": "video", "label": "Video", "color": "purple" },
+        { "id": "event", "label": "Event", "color": "orange" }
+      ] },
+      { "id": "campaign", "name": "Campaign", "type": "text" },
+      { "id": "publish_date", "name": "Publish date", "type": "date" },
+      { "id": "owner", "name": "Owner", "type": "person" }
+    ],
+    "cardFields": ["channel", "publish_date"]
+  }
+]

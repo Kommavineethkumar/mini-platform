@@ -340,3 +340,30 @@ pub struct AuditQuery {
     pub since: Option<i64>,
     pub limit: i64,
 }
+
+/// One level of an app's organisation configuration (docs/PORTAL_API.md § App configuration).
+/// `level` is `org`, `workspace` or `project`; `scope_id` is that org, workspace or project id.
+#[derive(Debug, Clone)]
+pub struct AppConfigRow {
+    pub id: String,
+    pub org_id: String,
+    pub app_id: String,
+    pub level: String,
+    pub scope_id: String,
+    pub values: serde_json::Map<String, Value>,
+    pub updated_by: String,
+    pub updated_at: i64,
+}
+
+/// A custom board template an org admin saved from a board's setup.
+#[derive(Debug, Clone)]
+pub struct BoardTemplateRow {
+    pub id: String,
+    pub org_id: String,
+    pub name: String,
+    pub description: String,
+    /// `{columns, fields, cardFields}`.
+    pub config: Value,
+    pub created_by: String,
+    pub created_at: i64,
+}

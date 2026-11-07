@@ -22,6 +22,8 @@ pub mod env;
 pub mod error;
 pub mod portal;
 pub mod schedule;
+pub mod service;
+pub mod sidebar;
 pub mod state;
 mod ws;
 
@@ -175,6 +177,11 @@ impl HostBuilder {
         // The host's own scheduler provider (`schedule`), unless the caller brought one.
         let schedule_cap = Arc::new(schedule::ScheduleCap::default());
         caps.entry(schedule::CAPABILITY.to_string()).or_insert_with(|| schedule_cap.clone() as Arc<dyn Capability>);
+        // Long-running helpers owned by apps (`host.service`, service.rs).
+        let services = service::Services::new(&self.profile_dir);
+        caps.entry(service::CAPABILITY.to_string()).or_insert_with(|| Arc::new(service::ServiceCap(services.clone())) as Arc<dyn Capability>);
+        let sidebar_cap = Arc::new(sidebar::SidebarCap::default());
+        caps.entry(sidebar::CAPABILITY.to_string()).or_insert_with(|| sidebar_cap.clone() as Arc<dyn Capability>);
         let session_token = |kind: TokenKind, prefix: &str| -> anyhow::Result<String> {
             let t = state::random_token(prefix);
             store
@@ -215,7 +222,9 @@ impl HostBuilder {
         });
         state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
         schedule_cap.bind(&state);
-        Ok(Host { state, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file })
+        services.bind(&state);
+        sidebar_cap.bind(&state);
+        Ok(Host { state, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services })
     }
 }
 
@@ -225,6 +234,7 @@ pub struct Host {
     extra: Option<axum::Router>,
     routes_with: Option<RoutesWith>,
     write_runtime: bool,
+    services: Arc<service::Services>,
 }
 
 impl Host {
@@ -265,7 +275,7 @@ impl Host {
             });
             app = app.merge(f(gateway, auth));
         }
-        let app = app.layer(cors);
+        let app = app.merge(service::router(state.clone(), self.services.clone())).layer(cors);
 
         let runtime_file = state.profile.join("runtime.json");
         if self.write_runtime {
@@ -305,6 +315,9 @@ impl Host {
         // Routines: one task, woken at most once a minute (schedule.rs).
         let scheduler = schedule::Scheduler::new(state.clone());
         scheduler.spawn(stop_rx.clone());
+        // Helpers die with their app (stop/disable/uninstall) and with the host.
+        self.services.watch(state.clone(), stop_rx.clone());
+        let services = self.services.clone();
         let server = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async move {
             while !*stop_rx.borrow() {
                 if stop_rx.changed().await.is_err() {
@@ -316,6 +329,7 @@ impl Host {
         let write_runtime = self.write_runtime;
         let join = tokio::spawn(async move {
             let r = server.await;
+            services.kill_all_now();
             if write_runtime {
                 let _ = std::fs::remove_file(&rf);
             }

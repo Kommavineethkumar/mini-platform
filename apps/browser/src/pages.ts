@@ -1,26 +1,48 @@
 // Page hosting: native webviews placed over a measured container (host.webview), or an <iframe> fallback.
+//
+// Which one is not guessed from error codes: the host says what it is (`GET /api/v1/status` → `role`). A desktop
+// window always gets native pages (a refused `create` is shown as an error, never swapped for an iframe); any other
+// host (`mini serve`, a plain browser, headless Chrome) gets the iframe fallback.
 import { effect, signal, untracked } from "@preact/signals";
-import { findCountScript, clearFindScript } from "./core/scripts";
+import { audibleScript, findCountScript, clearFindScript } from "./core/scripts";
 import { READER_FETCH_SCRIPT, extractFromHtml, type Article } from "./core/reader";
+import { canPlace, claim, heartbeat, lostTabs, ownerOf, type Owners } from "./core/ownership";
+import { parsePrompt } from "./core/prompts";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
-import type { Tab } from "./core/types";
+import { KV, type Tab } from "./core/types";
 import { MiniApiError, type Bounds } from "@mini/sdk";
-import { iframeRect, isVisible, mini, standalone } from "./mini";
+import { dropThumbs, maybeCapture } from "./thumbs";
+import { fetchIcon } from "./icons";
+import { dropTabPrompts, noteDownload, queuePrompt, quietToast, rememberedAnswer } from "./live";
+import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
+import { occlusionHolders } from "./shell";
 import { wv, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, tabs, uid } from "./state";
 
 export type Mode = "unknown" | "native" | "iframe";
-export interface PageInfo { wvId?: string; loading: boolean; failed?: string }
+export interface PageInfo {
+  wvId?: string;
+  loading: boolean;
+  failed?: string;
+  /** Another Browser view holds this tab's page; this one shows a card instead of placing it a second time. */
+  elsewhere?: boolean;
+  /** From `navigated` events when the host sends them (CR B3c); undefined = unknown, the buttons stay enabled. */
+  canBack?: boolean;
+  canForward?: boolean;
+  /** When the current load began (ms) and the host's own progress 0..1 when it reports one. */
+  loadStart?: number;
+  progress?: number;
+}
 
 export const mode = signal<Mode>(standalone ? "iframe" : "unknown");
 export const pages = signal<Record<string, PageInfo>>({});
 /** URL each iframe should load (iframe mode). Only changes on explicit navigation. */
 export const iframeSrc = signal<Record<string, string>>({});
 export const visible = signal(isVisible());
-/** Number of open popovers/dropdowns that overlap the page area; native webviews hide while > 0. */
-export const overlays = signal(0);
 /** True while the app draws over the page area (internal page, reader mode); the native view stays hidden. */
 export const cover = signal(false);
+/** Tabs with a playing, unmuted media element. */
+export const audible = signal<ReadonlySet<string>>(new Set());
 
 let container: HTMLElement | null = null;
 let ro: ResizeObserver | null = null;
@@ -29,12 +51,17 @@ const creating = new Map<string, Promise<void>>();
 const frames = new Map<string, HTMLIFrameElement>();
 const loadWaiters = new Map<string, Set<() => void>>();
 let lastBounds: Bounds = { x: 0, y: 0, w: 800, h: 600 };
+/** What was last sent for each native view, so layout churn does not turn into host calls. */
+const sentBounds = new Map<string, string>();
+const sentVis = new Map<string, boolean>();
 
 const setPage = (tabId: string, patch: Partial<PageInfo>) => {
   pages.value = { ...pages.value, [tabId]: { ...pages.value[tabId], loading: pages.value[tabId]?.loading ?? false, ...patch } };
 };
 
 export const frameRef = (tabId: string) => (el: HTMLIFrameElement | null) => { if (el) frames.set(tabId, el); else frames.delete(tabId); };
+const held = (tabId: string) => !!pages.value[tabId]?.wvId || !!iframeSrc.value[tabId];
+const heldTabs = () => [...new Set([...Object.entries(pages.value).filter(([, p]) => p.wvId).map(([id]) => id), ...Object.keys(iframeSrc.value)])];
 
 // ---------------------------------------------------------------- geometry
 
@@ -54,44 +81,114 @@ export function scheduleBounds() {
   boundsRaf = requestAnimationFrame(() => { boundsRaf = 0; void applyBounds(); });
 }
 
-async function measure(): Promise<Bounds | null> {
+async function measure(fresh = false): Promise<Bounds | null> {
   if (!container) return null;
   const box = container.getBoundingClientRect();
   if (standalone) return { x: box.left, y: box.top, w: box.width, h: box.height };
-  const r = await iframeRect();
+  const r = fresh ? await refreshRect() : await iframeRect();
   if (!r) return null;
   return { x: r.x + box.left, y: r.y + box.top, w: box.width, h: box.height };
 }
 
-async function applyBounds() {
+const boundsKey = (b: Bounds) => `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}`;
+async function place(id: string, b: Bounds) {
+  const k = boundsKey(b);
+  if (sentBounds.get(id) === k) return;
+  sentBounds.set(id, k);
+  await wv.setBounds(id, b).catch(() => { sentBounds.delete(id); });
+}
+
+async function applyBounds(fresh = false) {
   if (mode.value !== "native") return;
-  const b = await measure();
+  const b = await measure(fresh);
   if (!b || b.w < 2 || b.h < 2) return;
   lastBounds = b;
   const t = activeTab.value;
   const id = t && pages.value[t.id]?.wvId;
-  if (id) await wv.setBounds(id, b).catch(() => {});
+  if (id) await place(id, b);
+}
+
+// ---------------------------------------------------------------- role and ownership
+
+let resolving: Promise<void> | null = null;
+/** Settle `mode` from what the host says it is. Leaves it "unknown" when the host did not say (the first create decides). */
+export function resolveMode(): Promise<void> {
+  if (mode.value !== "unknown") return Promise.resolve();
+  resolving ??= hostRole().then((role) => {
+    if (mode.value !== "unknown") return;
+    if (role === "desktop") mode.value = "native";
+    else if (role) mode.value = "iframe";
+  }).finally(() => { resolving = null; });
+  return resolving;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+let ownerQueue: Promise<unknown> = Promise.resolve();
+const serial = <T>(fn: () => Promise<T>): Promise<T> => { const p = ownerQueue.then(fn, fn); ownerQueue = p.catch(() => {}); return p; };
+const readOwners = async () => ((await mini.kv.get<Owners>(KV.owners).catch(() => undefined)) ?? {}) as Owners;
+
+/** Claim the right to place `tabId`'s page. False when another live Browser view already holds it. */
+function acquire(tabId: string): Promise<boolean> {
+  return serial(async () => {
+    const me = viewInstance();
+    const o = await readOwners();
+    if (!canPlace(o, tabId, me, Date.now())) return false;
+    await mini.kv.set(KV.owners, claim(o, tabId, me, Date.now())).catch(() => {});
+    await sleep(80);
+    return ownerOf(await readOwners(), tabId, Date.now()) === me;
+  });
+}
+
+/** Keep this view's claims fresh, give up pages another view took over, and retry the active tab once its holder is gone. */
+export async function ownershipBeat() {
+  const me = viewInstance();
+  const now = Date.now();
+  const o = await readOwners();
+  const mine = heldTabs();
+  for (const id of lostTabs(o, mine, me, now)) { await closePage(id, { keepClaim: true }); setPage(id, { elsewhere: true }); }
+  const still = heldTabs();
+  const next = heartbeat(o, still, me, now, new Set(tabs.value.tabs.map((t) => t.id)));
+  await mini.kv.set(KV.owners, next).catch(() => {});
+  const act = activeTab.value;
+  if (act && pages.value[act.id]?.elsewhere && canPlace(next, act.id, me, now)) { setPage(act.id, { elsewhere: false }); void ensurePage(act); }
+}
+
+/** The person (or an agent action) wants this tab's page in this view: take it from the view that has it. */
+export async function takePage(tabId: string) {
+  const t = tabs.value.tabs.find((x) => x.id === tabId);
+  if (!t) return;
+  await serial(async () => { const o = await readOwners(); await mini.kv.set(KV.owners, claim(o, tabId, viewInstance(), Date.now())).catch(() => {}); });
+  setPage(tabId, { elsewhere: false });
+  await ensurePage(t);
 }
 
 // ---------------------------------------------------------------- lifecycle
 
 /** Make sure `tab` has a live page (webview or iframe entry). Safe to call repeatedly. */
 export function ensurePage(tab: Tab): Promise<void> {
-  if (isInternal(tab.url) || !isWebUrl(tab.url) || tab.sleeping) return Promise.resolve();
-  if (mode.value === "iframe") {
-    if (!iframeSrc.value[tab.id]) {
-      iframeSrc.value = { ...iframeSrc.value, [tab.id]: tab.url };
-      setPage(tab.id, { loading: true });
-    }
-    return Promise.resolve();
-  }
-  if (pages.value[tab.id]?.wvId) return Promise.resolve();
+  if (isInternal(tab.url) || !isWebUrl(tab.url) || tab.sleeping || tab.snoozedUntil) return Promise.resolve();
+  if (held(tab.id)) return Promise.resolve();
   const inflight = creating.get(tab.id);
   if (inflight) return inflight;
-  const p = createNative(tab).finally(() => creating.delete(tab.id));
+  const p = (async () => {
+    if (mode.value === "unknown") await resolveMode();
+    if (held(tab.id)) return;
+    if (!(await acquire(tab.id))) { setPage(tab.id, { elsewhere: true }); return; }
+    if (pages.value[tab.id]?.elsewhere) setPage(tab.id, { elsewhere: false });
+    // A navigation that ran while we waited for ownership has already placed (and maybe loaded) the page.
+    if (held(tab.id)) return;
+    if (mode.value === "iframe") {
+      iframeSrc.value = { ...iframeSrc.value, [tab.id]: tab.url };
+      setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined });
+      return;
+    }
+    await createNative(tab);
+  })().finally(() => creating.delete(tab.id));
   creating.set(tab.id, p);
   return p;
 }
+
+const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Settings, then Apps, then Browser, and allow “Show web pages”.";
 
 async function createNative(tab: Tab) {
   let b = (await measure()) ?? lastBounds;
@@ -101,27 +198,44 @@ async function createNative(tab: Tab) {
     const { id } = await wv.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent });
     mode.value = "native";
     wvToTab.set(id, tab.id);
-    setPage(tab.id, { wvId: id, loading: true });
+    sentBounds.set(id, boundsKey(b));
+    setPage(tab.id, { wvId: id, loading: true, loadStart: Date.now(), failed: undefined });
     lastBounds = b;
     wv.onEvent(onEvent);
+    if (tab.zoom && tab.zoom !== 1) void wv.zoom(id, tab.zoom).catch(() => {});
     scheduleSync();
   } catch (e) {
     const code = (e as MiniApiError).code;
-    if (mode.value !== "native" && (code === "unsupported_role" || code === "capability_not_granted" || code === "capability_not_declared" || code === "forbidden" || code === "not_found")) {
+    // Only a host that is not a desktop switches to the iframe fallback. In the desktop window a refusal is an error to show.
+    if (mode.value === "unknown" && code === "unsupported_role") {
       mode.value = "iframe";
-      for (const t of tabs.value.tabs) if (!t.sleeping && isWebUrl(t.url)) void ensurePage(t);
+      // This tab's own creation is still in flight, so place its frame here; the others go through ensurePage.
+      iframeSrc.value = { ...iframeSrc.value, [tab.id]: tab.url };
+      setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined });
+      for (const t of tabs.value.tabs) if (t.id !== tab.id && !t.sleeping && !t.snoozedUntil && isWebUrl(t.url)) void ensurePage(t);
     } else {
-      setPage(tab.id, { failed: (e as Error).message });
+      setPage(tab.id, { failed: code === "capability_not_granted" || code === "capability_not_declared" || code === "forbidden" ? GRANT_HINT : (e as Error).message });
     }
   }
 }
 
-export async function closePage(tabId: string) {
+/** Try again after a failure (the card's button). */
+export function retryPage(tabId: string) {
+  const t = tabs.value.tabs.find((x) => x.id === tabId);
+  if (!t) return Promise.resolve();
+  setPage(tabId, { failed: undefined });
+  return ensurePage(t);
+}
+
+export async function closePage(tabId: string, opts: { keepClaim?: boolean } = {}) {
   const info = pages.value[tabId];
-  if (info?.wvId) { wvToTab.delete(info.wvId); await wv.close(info.wvId).catch(() => {}); }
+  if (info?.wvId) { wvToTab.delete(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); await wv.close(info.wvId).catch(() => {}); }
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loadWaiters.delete(tabId);
+  dropTabPrompts(tabId);
+  if (audible.value.has(tabId)) { const n = new Set(audible.value); n.delete(tabId); audible.value = n; }
+  void opts;
 }
 
 export async function sleepTab(tabId: string) {
@@ -141,20 +255,39 @@ async function sync() {
       syncAgain = false;
       if (mode.value !== "native") continue;
       const act = activeTab.value;
-      const showActive = visible.value && overlays.value === 0 && !cover.value && !!act && !isInternal(act.url);
+      // Popups the Browser draws over the page do not hide it: the shell swaps it for a snapshot (see shell.ts `occlude`).
+      const showActive = visible.value && !cover.value && !!act && !isInternal(act.url) && !pages.value[act.id]?.failed;
       for (const [tabId, info] of Object.entries(pages.value)) {
         if (!info.wvId) continue;
         const want = showActive && tabId === act!.id;
-        if (want) { await wv.setBounds(info.wvId, lastBounds).catch(() => {}); await wv.show(info.wvId).catch(() => {}); }
-        else await wv.hide(info.wvId).catch(() => {});
+        if (want) {
+          await place(info.wvId, lastBounds);
+          if (sentVis.get(info.wvId) !== true) { sentVis.set(info.wvId, true); await wv.show(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
+        } else if (sentVis.get(info.wvId) !== false) { sentVis.set(info.wvId, false); await wv.hide(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
       }
     } while (syncAgain);
   } finally { syncing = false; }
 }
 
+/** Hide every native page (the view is going away or hidden). Best effort and synchronous in intent. */
+export function hideAllPages() {
+  for (const info of Object.values(pages.value)) if (info.wvId) { sentVis.set(info.wvId, false); void wv.hide(info.wvId).catch(() => {}); }
+}
+
 /** Wire reactive behaviour: wake/create the active tab's page and keep native views in step with state. */
 export function startPageEffects() {
+  const timers: ReturnType<typeof setInterval>[] = [];
+  // Layout safety net: the shell pushes `rect` on layout changes and the container is observed, but a missed message
+  // would leave the page misplaced, so re-ask now and then (only costs a call when something changed).
+  timers.push(setInterval(() => { if (mode.value === "native" && visible.value) void applyBounds(true); }, 2000));
+  timers.push(setInterval(() => { void ownershipBeat().catch(() => {}); }, 2500));
+  timers.push(setInterval(() => { void pollAudible(); }, 5000));
+  timers.push(setInterval(() => { const t = activeTab.value; if (t) scheduleThumb(t.id, 0); }, 60_000));
+  const onHide = () => hideAllPages();
+  if (typeof window !== "undefined") window.addEventListener("pagehide", onHide);
+  const timersStop = () => { timers.forEach(clearInterval); if (typeof window !== "undefined") window.removeEventListener("pagehide", onHide); };
   return [
+    timersStop,
     effect(() => {
       // Only the active tab (and its url/sleep state) should re-run this; creating pages must not re-trigger it.
       const t = activeTab.value;
@@ -164,12 +297,13 @@ export function startPageEffects() {
         else if (!isInternal(t.url)) void dispatch({ type: "wake", id: t.id });
       });
     }),
-    effect(() => { void [activeTab.value?.id, activeTab.value?.url, visible.value, overlays.value, cover.value, pages.value, mode.value]; scheduleSync(); scheduleBounds(); }),
+    effect(() => { void [activeTab.value?.id, activeTab.value?.url, visible.value, cover.value, pages.value, mode.value]; scheduleSync(); scheduleBounds(); }),
     effect(() => {
-      // Pages of tabs that were closed (here or from the sidebar) go away.
-      const live = new Set(tabs.value.tabs.map((t) => t.id));
+      // Pages of tabs that were closed (here or from the sidebar) or snoozed go away.
+      const live = new Set(tabs.value.tabs.filter((t) => !t.snoozedUntil).map((t) => t.id));
       for (const id of Object.keys(pages.value)) if (!live.has(id)) void closePage(id);
       for (const id of Object.keys(iframeSrc.value)) if (!live.has(id)) void closePage(id);
+      dropThumbs(new Set(tabs.value.tabs.map((t) => t.id)));
     }),
   ];
 }
@@ -182,14 +316,15 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
   await dispatch({ type: "update", id: tabId, patch: { url } }, { type: "wake", id: tabId });
   const t = tabs.value.tabs.find((x) => x.id === tabId)!;
   if (isInternal(url)) return;
+  if (pages.value[tabId]?.failed) setPage(tabId, { failed: undefined });
   if (mode.value === "iframe") {
     iframeSrc.value = { ...iframeSrc.value, [tabId]: url };
-    setPage(tabId, { loading: true });
+    setPage(tabId, { loading: true, loadStart: Date.now() });
     if (opts.record !== false) noteVisit(t, url, hostOf(url));
     return;
   }
   const info = pages.value[tabId];
-  if (info?.wvId) { setPage(tabId, { loading: true }); await wv.navigate(info.wvId, url); }
+  if (info?.wvId) { setPage(tabId, { loading: true, loadStart: Date.now() }); await wv.navigate(info.wvId, url); }
   else await ensurePage(t);
 }
 
@@ -199,14 +334,14 @@ const sameOrigin = (tabId: string): Window | null => { try { const w = frame(tab
 export async function control(tabId: string, op: "back" | "forward" | "reload" | "stop") {
   const info = pages.value[tabId];
   if (mode.value === "native" && info?.wvId) {
-    if (op === "reload" || op === "back" || op === "forward") setPage(tabId, { loading: true });
+    if (op === "reload" || op === "back" || op === "forward") setPage(tabId, { loading: true, loadStart: Date.now() });
     await wv[op](info.wvId);
     return;
   }
   const w = sameOrigin(tabId);
   if (op === "reload") {
     if (w) { w.location.reload(); } else { const src = iframeSrc.value[tabId]; if (src) { iframeSrc.value = { ...iframeSrc.value, [tabId]: "about:blank" }; setTimeout(() => { iframeSrc.value = { ...iframeSrc.value, [tabId]: src }; }, 30); } }
-    setPage(tabId, { loading: true });
+    setPage(tabId, { loading: true, loadStart: Date.now() });
   } else if (op === "stop") { try { w?.stop(); } catch { /* ignore */ } setPage(tabId, { loading: false }); }
   else if (w) { op === "back" ? w.history.back() : w.history.forward(); }
   else throw new MiniApiError("unsupported_role", "Back and forward need the Mini desktop app. This preview can't control other sites.");
@@ -230,12 +365,17 @@ export async function evalIn<T = any>(tabId: string, script: string): Promise<T>
   throw new MiniApiError("not_found", "The page is not open yet.");
 }
 
-export async function findIn(tabId: string, text: string, backwards = false): Promise<{ found: boolean; count: number }> {
+export async function findIn(tabId: string, text: string, backwards = false): Promise<{ found: boolean; count: number; index?: number }> {
   const info = pages.value[tabId];
   if (!text) { if (mode.value === "native" && info?.wvId) await evalIn(tabId, clearFindScript).catch(() => {}); return { found: false, count: 0 }; }
   let found = false;
-  if (mode.value === "native" && info?.wvId) found = (await wv.find(info.wvId, text, backwards)).found;
-  else { const w = sameOrigin(tabId); if (w) found = (w as any).find?.(text, false, backwards, true) ?? false; else throw new MiniApiError("unsupported_role", "Find in page needs the Mini desktop app (or a same-site page in the preview)."); }
+  let hostCount: number | undefined, hostIndex: number | undefined;
+  if (mode.value === "native" && info?.wvId) {
+    const r = await wv.find(info.wvId, text, backwards);
+    found = r.found; hostCount = r.count; hostIndex = r.index;
+  } else { const w = sameOrigin(tabId); if (w) found = (w as any).find?.(text, false, backwards, true) ?? false; else throw new MiniApiError("unsupported_role", "Find in page needs the Mini desktop app (or a same-site page in the preview)."); }
+  // The host may report the count itself (CR B3b); otherwise count the visible text.
+  if (typeof hostCount === "number") return { found, count: hostCount, index: hostIndex };
   let count = found ? 1 : 0;
   try { count = (await evalIn<{ count: number }>(tabId, findCountScript(text))).count; } catch { /* keep estimate */ }
   return { found, count };
@@ -247,7 +387,43 @@ export async function fetchArticle(tabId: string): Promise<Article & { url: stri
   return { ...extractFromHtml(r.html), url: r.url };
 }
 
+// ---------------------------------------------------------------- background chores (icon, thumbnail, sound)
+
+async function pollAudible() {
+  if (!visible.value && !tabs.value.tabs.some((t) => t.agent)) return;
+  const next = new Set<string>();
+  for (const [id, info] of Object.entries(pages.value)) {
+    if (info.loading || (!info.wvId && !iframeSrc.value[id])) continue;
+    try { if (await evalIn<boolean>(id, audibleScript)) next.add(id); } catch { /* not readable */ }
+  }
+  const cur = audible.value;
+  if (next.size !== cur.size || [...next].some((i) => !cur.has(i))) audible.value = next;
+}
+
+const thumbTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Capture the tab's thumbnail a moment from now, if it is still the one on screen. A host without `capture` makes this a no-op. */
+export function scheduleThumb(tabId: string, delay = 1800) {
+  if (mode.value !== "native") return;
+  clearTimeout(thumbTimers.get(tabId));
+  thumbTimers.set(tabId, setTimeout(() => {
+    thumbTimers.delete(tabId);
+    const t = tabs.value.tabs.find((x) => x.id === tabId);
+    const id = pages.value[tabId]?.wvId;
+    if (!t || !id || t.private || tabId !== activeTab.value?.id || !visible.value || cover.value || occlusionHolders().length > 0) return;
+    void maybeCapture(tabId, () => wv.capture(id));
+  }, delay));
+}
+
+function afterLoad(tabId: string) {
+  const t = tabs.value.tabs.find((x) => x.id === tabId);
+  if (!t || t.private) return;
+  void fetchIcon(t.url, (s) => evalIn(tabId, s));
+  scheduleThumb(tabId);
+}
+
 // ---------------------------------------------------------------- events
+
+const answerRemembered = (e: WebviewEvent, allow: boolean) => { if (e.requestId) void wv.permissionDecision(e.id, e.requestId, allow).catch(() => {}); };
 
 function onEvent(e: WebviewEvent) {
   const tabId = wvToTab.get(e.id);
@@ -256,22 +432,55 @@ function onEvent(e: WebviewEvent) {
   if (!tab) return;
   switch (e.event) {
     case "navigated":
+      if (typeof e.canGoBack === "boolean" || typeof e.canGoForward === "boolean") setPage(tabId, { canBack: e.canGoBack, canForward: e.canGoForward });
       if (e.url && e.url !== tab.url) {
         void dispatch({ type: "update", id: tabId, patch: { url: e.url } });
         if (isWebUrl(e.url)) noteVisit(tab, e.url);
+        dropTabPrompts(tabId);
       } else if (e.url && isWebUrl(e.url)) noteVisit(tab, e.url);
       break;
     case "title":
       if (e.title != null) { void dispatch({ type: "update", id: tabId, patch: { title: e.title } }); noteTitle(tab, e.url ?? tab.url, e.title); }
       break;
-    case "loading": setPage(tabId, { loading: e.loading ?? true }); break;
-    case "loaded": setPage(tabId, { loading: false }); fire(tabId); break;
-    case "newWindow":
-      if (e.url && isWebUrl(e.url)) void dispatch({ type: "open", id: uid("t"), url: e.url, private: tab.private, agent: tab.agent, activate: !tab.agent, now: Date.now(), after: tabId });
+    case "loading": {
+      const on = e.loading ?? true;
+      setPage(tabId, on ? { loading: true, loadStart: pages.value[tabId]?.loading ? pages.value[tabId]?.loadStart : Date.now(), progress: undefined } : { loading: false, progress: undefined });
       break;
-    case "download": mini.ui.toast("Download started"); break;
+    }
+    case "progress": if (typeof e.progress === "number") setPage(tabId, { progress: Math.max(0, Math.min(1, e.progress)) }); break;
+    case "loaded": setPage(tabId, { loading: false, progress: undefined }); fire(tabId); afterLoad(tabId); break;
+    case "audible": { const n = new Set(audible.value); if (e.audible) n.add(tabId); else n.delete(tabId); audible.value = n; break; }
+    case "newWindow":
+      if (e.url && isWebUrl(e.url)) {
+        // A pop-up becomes a tab next to the page that opened it, with a quiet note and a way back. It takes the front only
+        // when the person is looking at the opener (they most likely clicked it); agent and background pages stay quiet.
+        const id = uid("t");
+        const front = !tab.agent && visible.value && activeTab.value?.id === tabId;
+        void dispatch({ type: "open", id, url: e.url, private: tab.private, agent: tab.agent, activate: front, now: Date.now(), after: tabId, parentId: tabId });
+        const host = hostOf(e.url) || "a page";
+        quietToast(front ? `${host} opened in a new tab` : `${host} opened a pop-up in the background`, front ? { label: "Back", run: () => { void dispatch({ type: "activate", id: tabId, now: Date.now() }); } } : { label: "Show", run: () => { void dispatch({ type: "activate", id, now: Date.now() }); } });
+      }
+      break;
+    case "download": {
+      const row = noteDownload(e, { private: tab.private, tabId });
+      if (e.state === "completed") quietToast(`${row.name} downloaded`);
+      else if (e.state === "failed") quietToast(`${row.name} didn't download`);
+      else quietToast(`Downloading ${row.name}`);
+      break;
+    }
+    case "permission": case "authRequest": {
+      const p = parsePrompt(e as unknown as Record<string, unknown>, { wvId: e.id, tabId, now: Date.now() });
+      if (!p) break;
+      if (p.kind === "permission" && !tab.private) {
+        const known = rememberedAnswer(p.origin, p.permission);
+        if (known) { answerRemembered(e, known === "allow"); break; }
+      }
+      queuePrompt(p);
+      break;
+    }
     case "closed": {
       wvToTab.delete(e.id);
+      sentBounds.delete(e.id); sentVis.delete(e.id);
       const { wvId: _w, ...rest } = pages.value[tabId] ?? { loading: false };
       pages.value = { ...pages.value, [tabId]: { ...rest, loading: false } };
       break;
@@ -287,6 +496,9 @@ export function onFrameLoad(tabId: string) {
   try { title = frame(tabId)?.contentDocument?.title ?? ""; } catch { /* cross-origin */ }
   if (tab && title && title !== tab.title) { void dispatch({ type: "update", id: tabId, patch: { title } }); noteTitle(tab, tab.url, title); }
   else if (tab && !tab.title) { const h = hostOf(tab.url); if (h) void dispatch({ type: "update", id: tabId, patch: { title: h } }); }
+  // A same-origin frame can also be read for its address and icon.
+  try { const href = frame(tabId)?.contentWindow?.location.href; if (tab && href && href !== "about:blank" && isWebUrl(href) && href !== tab.url) void dispatch({ type: "update", id: tabId, patch: { url: href } }); } catch { /* cross-origin */ }
+  afterLoad(tabId);
   fire(tabId);
 }
 

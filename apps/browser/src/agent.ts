@@ -5,7 +5,7 @@ import { KV, type Tab } from "./core/types";
 import { MiniApiError } from "@mini/sdk";
 import { mini } from "./mini";
 import { wv } from "./webview";
-import { ensurePage, evalIn, mode, navigate, pages, settled, waitLoaded, webviewIdOf } from "./pages";
+import { ensurePage, evalIn, mode, navigate, pages, settled, takePage, waitLoaded, webviewIdOf } from "./pages";
 import { activeTab, dispatch, tabs, uid } from "./state";
 
 /** Tabs the agent is allowed to drive: agent tabs only, never personal or private ones. */
@@ -48,14 +48,16 @@ async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: s
     const id = uid("t");
     const act = activeTab.value;
     // Show the new agent tab unless the person is in a private tab.
-    await dispatch({ type: "open", id, url, agent: true, activate: !act?.private, now: Date.now() });
+    // A follow-up agent tab nests under the agent tab it grew from.
+    const parent = agentTabs().sort((a, b) => b.lastActive - a.lastActive)[0]?.id;
+    await dispatch({ type: "open", id, url, agent: true, activate: !act?.private, now: Date.now(), parentId: parent ?? null });
     void mini.cap("notify", "toast", { text: `The agent opened ${hostOf(url)} in its own tab` }).catch(() => {});
     tab = tabs.value.tabs.find((t) => t.id === id)!;
     // A tab that isn't on screen has no page yet: create it (hidden) and wait for it.
     await ensurePage(tab);
     await waitLoaded(id, 20000);
   } else {
-    await dispatch({ type: "touch", id: tab.id, now: Date.now() });
+    await dispatch({ type: "touch", id: tab.id, now: Date.now() }, { type: "unsnooze", id: tab.id, now: Date.now() });
     await navigate(tab.id, url);
     await waitLoaded(tab.id, 20000);
   }
@@ -66,6 +68,9 @@ async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: s
 /** Make sure the agent tab has a live page (a hidden view starts with none), and wait for it to load. */
 async function ensureLive(t: Tab) {
   if (t.sleeping) await dispatch({ type: "wake", id: t.id });
+  if (t.snoozedUntil) await dispatch({ type: "unsnooze", id: t.id, now: Date.now() });
+  // Another Browser view holds this agent tab's page: the agent works in the view it was asked in, so bring the page here.
+  if (pages.value[t.id]?.elsewhere) await takePage(t.id);
   const fresh = tabs.value.tabs.find((x) => x.id === t.id)!;
   await ensurePage(fresh);
   await waitLoaded(t.id, 20000);
@@ -138,72 +143,6 @@ const ACTIONS: Record<string, (input: any) => Promise<unknown>> = {
 /** Main view: answers the actions itself. */
 export function registerAgentActions() {
   for (const [name, fn] of Object.entries(ACTIONS)) mini.handle(name, fn);
-}
-
-// ---------------------------------------------------------------- sidebar -> main forwarding
-// The shell asks "an open frame of the app" to run a UI action; if that is the sidebar frame, it hands the call to the
-// main view through a kv mailbox (one request at a time) and returns the main view's answer.
-
-interface Rpc { id: string; action: string; input: unknown; at: number }
-interface RpcResult { id: string; output?: unknown; error?: { code: string; message: string; detail?: unknown } }
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const mainAlive = async () => { const f = await mini.kv.get<{ at: number }>(KV.focus).catch(() => undefined); return !!f && Date.now() - f.at < 6000; };
-
-let rpcBusy: Promise<unknown> = Promise.resolve();
-async function forward(action: string, input: unknown): Promise<unknown> {
-  const run = async () => {
-    if (!(await mainAlive())) {
-      mini.ui.openView({ view: "main", slot: "pane" });
-      for (let i = 0; i < 40 && !(await mainAlive()); i++) await sleep(250);
-      if (!(await mainAlive())) throw new MiniApiError("timeout", "The Browser view did not open in time.");
-    }
-    const id = uid("rpc");
-    await mini.kv.set(KV.rpc, { id, action, input, at: Date.now() } satisfies Rpc);
-    const deadline = Date.now() + 55_000;
-    while (Date.now() < deadline) {
-      await sleep(150);
-      const res = await mini.kv.get<RpcResult>(KV.rpcResult);
-      if (res?.id === id) {
-        await mini.kv.delete(KV.rpcResult).catch(() => {});
-        if (res.error) throw new MiniApiError(res.error.code as any, res.error.message, 0, res.error.detail);
-        return res.output;
-      }
-    }
-    throw new MiniApiError("timeout", "The Browser did not answer in time.");
-  };
-  const p = rpcBusy.then(run, run);
-  rpcBusy = p.catch(() => {});
-  return p;
-}
-
-/** Sidebar view: forward every UI action to the main view. */
-export function registerForwarders() {
-  for (const name of Object.keys(ACTIONS)) mini.handle(name, (input) => forward(name, input));
-}
-
-/** Main view: serve forwarded requests. Returns a stop function. */
-export function startRpcServer(isFocused: () => boolean) {
-  let last = "";
-  const t = setInterval(async () => {
-    try {
-      const req = await mini.kv.get<Rpc>(KV.rpc);
-      if (!req || req.id === last || Date.now() - req.at > 60_000) return;
-      if (!isFocused()) return; // another main pane is the focused one and answers
-      last = req.id;
-      await mini.kv.delete(KV.rpc).catch(() => {});
-      const fn = ACTIONS[req.action];
-      let res: RpcResult;
-      try {
-        if (!fn) throw new MiniApiError("not_found", `Unknown action ${req.action}.`);
-        res = { id: req.id, output: await fn(req.input) };
-      } catch (e) {
-        const er = e as Partial<MiniApiError>;
-        res = { id: req.id, error: { code: er.code ?? "internal", message: er.message ?? String(e), detail: er.detail } };
-      }
-      await mini.kv.set(KV.rpcResult, res);
-    } catch { /* host busy: next tick */ }
-  }, 400);
-  return () => clearInterval(t);
 }
 
 /** Person pressed Take over / Resume / Stop on an agent tab. */

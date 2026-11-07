@@ -26,6 +26,8 @@ pub enum NativeCmd {
     Find { id: String, text: String, backwards: bool },
     Fill { id: String, username: Secret, password: Secret },
     Zoom { id: String, factor: f64 },
+    /// `{png}`: base64 PNG of the page (no `data:` prefix).
+    Capture { id: String },
 }
 
 /// Runs native commands on the thread that owns the window. The reply carries the op result.
@@ -174,6 +176,7 @@ impl Core {
                 Ok(json!({}))
             }
             Op::List => Ok(json!({ "webviews": self.registry.list_json(&app) })),
+            Op::Capture { id } => self.send(NativeCmd::Capture { id }, script).await,
         }
     }
 
@@ -286,6 +289,7 @@ mod tests {
                     NativeCmd::Find { id, text, backwards } => format!("find {id} {text} {backwards}"),
                     NativeCmd::Fill { id, .. } => format!("fill {id}"),
                     NativeCmd::Zoom { id, factor } => format!("zoom {id} {factor}"),
+                    NativeCmd::Capture { id } => format!("capture {id}"),
                 };
                 this.seen.lock().unwrap().push(label);
                 if *this.hang.lock().unwrap() {
@@ -296,6 +300,7 @@ mod tests {
                     NativeCmd::Eval { .. } => Ok(json!({ "result": 42 })),
                     NativeCmd::Find { .. } => Ok(json!({ "found": true })),
                     NativeCmd::Fill { .. } => Ok(json!({ "filled": true })),
+                    NativeCmd::Capture { .. } => Ok(json!({ "png": "iVBORw0KGgo=" })),
                     _ => Ok(json!({})),
                 }
             })
@@ -394,7 +399,7 @@ mod tests {
         for op in ["navigate", "eval", "fillCredentials"] {
             assert_eq!(cap.op_side_effect(op), SideEffect::External, "{op}");
         }
-        for op in ["create", "setBounds", "show", "hide", "back", "forward", "reload", "stop", "close", "closeAll", "find", "zoom", "list"] {
+        for op in ["create", "setBounds", "show", "hide", "back", "forward", "reload", "stop", "close", "closeAll", "find", "zoom", "list", "capture"] {
             assert_eq!(cap.op_side_effect(op), SideEffect::None, "{op}");
         }
         assert_eq!(cap.id(), "host.webview");
@@ -430,6 +435,7 @@ mod tests {
             ("setBounds", json!({"id": id, "bounds": {"x":0,"y":0,"w":1,"h":1}})),
             ("show", json!({"id": id})),
             ("zoom", json!({"id": id, "factor": 2})),
+            ("capture", json!({"id": id})),
         ] {
             let e = run(&cap, app_call("b", op, args)).await.unwrap_err();
             assert_eq!(e.code, ErrorCode::Forbidden, "{op}");
@@ -501,6 +507,15 @@ mod tests {
         assert_eq!(n, json!({"closed": 1}));
         assert!(reg.is_empty());
         assert!(mock.seen().iter().filter(|s| s.starts_with("close ")).count() == 3);
+    }
+
+    #[tokio::test]
+    async fn capture_returns_a_png_of_the_owners_page() {
+        let (cap, mock, _) = setup();
+        let id = create(&cap, "a", "v").await;
+        let v = run(&cap, app_call("a", "capture", json!({"id": id}))).await.unwrap();
+        assert!(v["png"].as_str().unwrap().starts_with("iVBOR"));
+        assert_eq!(mock.seen().last().unwrap(), &format!("capture {id}"));
     }
 
     #[tokio::test]

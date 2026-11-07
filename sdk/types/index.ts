@@ -35,6 +35,17 @@ export interface Manifest {
   entry: { ui?: string; worker?: string };
   views: ViewDef[]; actions: ActionDef[]; capabilities: CapabilityRequest[]; settings?: SettingDef[];
   roles?: string[]; minHost?: string;
+  /** Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. */
+  orgSettings?: OrgSettingDef[];
+}
+
+export interface OrgSettingDef {
+  key: string;
+  type: "string" | "text" | "number" | "integer" | "boolean" | "enum" | "json";
+  title: string; description?: string;
+  options?: (string | { value: string; label?: string })[];
+  default?: unknown; min?: number; max?: number; maxLength?: number;
+  levels?: ("org" | "workspace" | "project")[];
 }
 
 export type ScopeKind = "user" | "project" | "workspace" | "org" | "public";

@@ -4,7 +4,16 @@
 // them — menus, the palette, dialogs, sheets, the voice stage — calls `occlude(reason)` while it is
 // open and the returned function when it closes. The desktop then swaps the native pages for
 // snapshots until the last overlay closes. Outside the desktop window this is a no-op.
-import { computed, signal } from "@preact/signals";
+//
+// Wire protocol (desktop IPC, `window.ipc.postMessage`):
+//   shell → desktop  {type:"occlude", on:true}      first hold, then every HEARTBEAT_MS while held (a lease)
+//   desktop → shell  __MINI_SHELL__.occlusion({seq, pages:[{id,x,y,w,h,png}]})   snapshots, CSS px of the shell
+//   shell → desktop  {type:"occlusionPainted", seq}  after the pictures are on screen; the desktop hides the views
+//   shell → desktop  {type:"occlude", on:false}     last overlay closed (after RELEASE_DELAY_MS, so menu → dialog does not flicker)
+//   desktop → shell  __MINI_SHELL__.occlusion({seq, pages:[], done:true})        views are back; drop the pictures
+//   desktop → shell  __MINI_SHELL__.occlusionMove({seq, id, x, y, w, h})          a page moved while hidden
+import { computed, effect, signal } from "@preact/signals";
+import { setOverlayHold } from "@mini/kit";
 
 const holders = signal<ReadonlyMap<symbol, string>>(new Map());
 
@@ -28,4 +37,149 @@ export function occlude(reason: string): () => void {
     after.delete(key);
     holders.value = after;
   };
+}
+
+// ---------------------------------------------------------------- snapshots painted by the shell
+
+export interface SnapshotPage { id: string; x: number; y: number; w: number; h: number; png: string }
+export interface OcclusionMsg { seq: number; pages: SnapshotPage[]; done?: boolean }
+
+/** The pictures standing in for hidden native pages (rendered by `<OcclusionLayer/>`). */
+export const snapshots = signal<{ seq: number; pages: SnapshotPage[] } | null>(null);
+
+const MAX_PAGES = 64;
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/** Validate a message from the desktop (it comes from our own process, but stay strict). */
+export function parseOcclusionMsg(raw: unknown): OcclusionMsg | null {
+  if (!raw || typeof raw !== "object") return null;
+  const m = raw as Record<string, unknown>;
+  const seq = num(m.seq);
+  if (seq === null || !Array.isArray(m.pages) || m.pages.length > MAX_PAGES) return null;
+  const pages: SnapshotPage[] = [];
+  for (const p of m.pages as unknown[]) {
+    if (!p || typeof p !== "object") return null;
+    const r = p as Record<string, unknown>;
+    const [x, y, w, h] = [num(r.x), num(r.y), num(r.w), num(r.h)];
+    if (typeof r.id !== "string" || typeof r.png !== "string" || x === null || y === null || w === null || h === null) return null;
+    if (!/^[A-Za-z0-9+/=]*$/.test(r.png.slice(0, 64))) return null;
+    pages.push({ id: r.id, x, y, w: Math.max(0, w), h: Math.max(0, h), png: r.png });
+  }
+  return { seq, pages, done: m.done === true };
+}
+
+// ---------------------------------------------------------------- the link to the desktop (testable)
+
+export const HEARTBEAT_MS = 1000;
+export const RELEASE_DELAY_MS = 90;
+
+export interface LinkDeps {
+  post(msg: Record<string, unknown>): void;
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(t: unknown): void;
+  setInterval(fn: () => void, ms: number): unknown;
+  clearInterval(t: unknown): void;
+}
+
+/** Turns "is anything held" into the IPC conversation: on (+ heartbeat), a short-delayed off. */
+export function createLink(d: LinkDeps) {
+  let on = false;
+  let beat: unknown = null;
+  let pendingOff: unknown = null;
+  return {
+    get on() { return on; },
+    set(held: boolean) {
+      if (held) {
+        if (pendingOff !== null) { d.clearTimeout(pendingOff); pendingOff = null; }
+        if (on) return;
+        on = true;
+        d.post({ type: "occlude", on: true });
+        beat = d.setInterval(() => d.post({ type: "occlude", on: true }), HEARTBEAT_MS);
+        return;
+      }
+      if (!on || pendingOff !== null) return;
+      pendingOff = d.setTimeout(() => {
+        pendingOff = null;
+        on = false;
+        if (beat !== null) { d.clearInterval(beat); beat = null; }
+        d.post({ type: "occlude", on: false });
+      }, RELEASE_DELAY_MS);
+    },
+  };
+}
+
+// ---------------------------------------------------------------- desktop wiring
+
+type Ipc = { postMessage(s: string): void };
+const w = (typeof window !== "undefined" ? window : undefined) as (Window & { __MINI__?: { desktop?: boolean }; ipc?: Ipc; __MINI_SHELL__?: Record<string, unknown> }) | undefined;
+
+/** True inside the Mini desktop window (native pages exist only there). */
+export const isDesktop = () => !!w?.__MINI__?.desktop && !!w?.ipc;
+
+/** Post a message to the desktop (no-op elsewhere). */
+export function postDesktop(msg: Record<string, unknown>): void {
+  if (!isDesktop()) return;
+  try { w!.ipc!.postMessage(JSON.stringify(msg)); } catch { /* the window is closing */ }
+}
+
+/** After the pictures are decoded and two frames have been painted, tell the desktop it may hide the views. */
+async function acknowledge(seq: number, pages: SnapshotPage[]) {
+  const imgs = pages.map((p) => document.querySelector<HTMLImageElement>(`img[data-occlusion="${CSS.escape(p.id)}"]`));
+  await Promise.all(imgs.map((i) => (i && i.decode ? i.decode().catch(() => {}) : Promise.resolve())));
+  await new Promise<void>((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())));
+  if (snapshots.value?.seq === seq) postDesktop({ type: "occlusionPainted", seq });
+}
+
+/** Called by the desktop with snapshots (or `done`). Exposed as `window.__MINI_SHELL__.occlusion`. */
+export function receiveOcclusion(raw: unknown): boolean {
+  const m = parseOcclusionMsg(raw);
+  if (!m) return false;
+  if (m.done) {
+    if (!snapshots.value || snapshots.value.seq <= m.seq) snapshots.value = null;
+    return true;
+  }
+  snapshots.value = { seq: m.seq, pages: m.pages };
+  // Wait for the DOM to have the images (the layer renders on the next microtask/frame).
+  requestAnimationFrame(() => { void acknowledge(m.seq, m.pages); });
+  return true;
+}
+
+/** A page moved while hidden. Exposed as `window.__MINI_SHELL__.occlusionMove`. */
+export function moveSnapshot(raw: unknown): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const r = raw as Record<string, unknown>;
+  const cur = snapshots.value;
+  const [x, y, ww, h] = [num(r.x), num(r.y), num(r.w), num(r.h)];
+  if (!cur || r.seq !== cur.seq || typeof r.id !== "string" || x === null || y === null || ww === null || h === null) return false;
+  snapshots.value = { seq: cur.seq, pages: cur.pages.map((p) => (p.id === r.id ? { ...p, x, y, w: ww, h } : p)) };
+  return true;
+}
+
+let installed = false;
+
+/** Wire occlusion to the desktop and the kit overlays. Idempotent; call once at startup. */
+export function installOcclusion(): void {
+  if (installed || !w) return;
+  installed = true;
+  // Every kit Popover, Dialog and Sheet holds occlusion while open (also when not on the desktop: harmless).
+  setOverlayHold(occlude);
+  const hook = () => { w.__MINI_SHELL__ = Object.assign(w.__MINI_SHELL__ ?? {}, { occlusion: receiveOcclusion, occlusionMove: moveSnapshot }); };
+  hook();
+  // main.tsx replaces `__MINI_SHELL__` after the imports ran: add ours again once it did.
+  queueMicrotask(hook);
+  setTimeout(hook, 0);
+  if (!isDesktop()) return;
+  const link = createLink({
+    post: postDesktop,
+    setTimeout: (f, ms) => setTimeout(f, ms),
+    clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+    setInterval: (f, ms) => setInterval(f, ms),
+    clearInterval: (t) => clearInterval(t as ReturnType<typeof setInterval>),
+  });
+  effect(() => link.set(occluded.value));
+  // The desktop learns the shell's viewport (CSS px) to check that CSS y = 0 is the window's top.
+  let raf = 0;
+  const viewport = () => { raf = 0; postDesktop({ type: "viewport", w: window.innerWidth, h: window.innerHeight }); };
+  window.addEventListener("resize", () => { if (!raf) raf = requestAnimationFrame(viewport); });
+  viewport();
 }

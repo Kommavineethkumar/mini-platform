@@ -1,9 +1,11 @@
+import { Fragment } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
-import { assigneeFromValue, assigneeValue, explain, labelKind, parseLabels } from "./core";
-import type { BoardData, Comment, Task } from "./core";
+import { assigneeFromValue, assigneeValue, explain, fieldsPatch, labelKind, parseLabels, visibleFields } from "./core";
+import type { BoardData, Comment, FieldValues, Task } from "./core";
 import type { BoardApi, TaskPatch } from "./portal";
-import { AssigneeMark } from "./parts";
+import { AssigneeMark, focusOnMount } from "./parts";
+import { FieldControl, FieldReadout } from "./fields";
 
 const NEW_AGENT = "agent:+new";
 
@@ -20,6 +22,9 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
   const [agentName, setAgentName] = useState("");
   const [due, setDue] = useState(task.due ?? "");
   const [labels, setLabels] = useState(task.labels.join(", "));
+  const defs = data.board.fields ?? [];
+  const shownFields = visibleFields(defs);
+  const [values, setValues] = useState<FieldValues>({ ...(task.fields ?? {}) });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -51,10 +56,14 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
     if ((due || null) !== task.due) p.due = due || null;
     const l = parseLabels(labels);
     if (l.join("\u0000") !== task.labels.join("\u0000")) p.labels = l;
+    const f = fieldsPatch(defs, task.fields, values);
+    if (Object.keys(f).length) p.fields = f;
     return p;
-  }, [title, notes, column, assignee, agentName, due, labels, task]);
+  }, [title, notes, column, assignee, agentName, due, labels, values, task]);
   const dirty = Object.keys(patch).length > 0;
-  const invalid = !title.trim() || (assignee === NEW_AGENT && !agentName.trim());
+  // a required value can be changed but not cleared (tasks made before the field existed may lack it and still be edited)
+  const cleared = shownFields.filter((d) => d.required && d.type !== "checkbox" && patch.fields?.[d.id] === null);
+  const invalid = !title.trim() || (assignee === NEW_AGENT && !agentName.trim()) || cleared.length > 0;
 
   const save = async () => {
     if (!dirty || invalid || saving) return;
@@ -126,7 +135,7 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
               <select id="ts-who" class="inp" value={assignee} disabled={!canEdit} onChange={(e) => setAssignee((e.target as HTMLSelectElement).value)}>
                 {assigneeOptions.map((o) => <option value={o.value}>{o.label}</option>)}
               </select>
-              {assignee === NEW_AGENT && <input class="inp" aria-label="Agent name" placeholder="Agent name, e.g. Release agent" value={agentName} maxLength={60} autoFocus onInput={(e) => setAgentName((e.target as HTMLInputElement).value)} />}
+              {assignee === NEW_AGENT && <input class="inp" aria-label="Agent name" placeholder="Agent name, e.g. Release agent" value={agentName} maxLength={60} ref={focusOnMount} onInput={(e) => setAgentName((e.target as HTMLInputElement).value)} />}
             </div>
             <label for="ts-due">Due</label>
             <div class="due-row">
@@ -135,6 +144,21 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
             </div>
             <label for="ts-labels">Labels</label>
             <input id="ts-labels" class="inp" value={labels} disabled={!canEdit} placeholder="Docs, Bug" onInput={(e) => setLabels((e.target as HTMLInputElement).value)} />
+            {shownFields.map((d) => {
+              const id = `ts-f-${d.id}`;
+              const bad = cleared.some((x) => x.id === d.id);
+              return (
+                <Fragment key={d.id}>
+                  <label id={`${id}-l`} for={id} class="fld" title={d.description}>{d.name}{d.required ? <span class="req" aria-label="required"> *</span> : null}</label>
+                  <div class="fld-c">
+                    {canEdit
+                      ? <FieldControl def={d} value={values[d.id]} onChange={(v) => setValues((cur) => ({ ...cur, [d.id]: v }))} people={people} agents={agents} meId={meId} id={id} invalid={bad} />
+                      : <FieldReadout def={d} value={values[d.id]} people={people} today={today} />}
+                    {bad && <span class="hint err">{d.name} is required.</span>}
+                  </div>
+                </Fragment>
+              );
+            })}
             <span class="k">Created by</span>
             <span class="v">{task.createdBy.name}{task.via ? <> <Pill kind="agent" icon="agent">via {task.via}</Pill></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
           </div>

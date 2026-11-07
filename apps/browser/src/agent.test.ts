@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
+let roleNow: string | null = null;
 const handlers = new Map<string, (i: any) => Promise<any>>();
 let events: ((e: any) => void) | null = null;
 let n = 0;
@@ -23,6 +24,8 @@ vi.mock("./mini", () => ({
   standalone: false,
   isVisible: () => true,
   iframeRect: async () => ({ x: 0, y: 0, w: 900, h: 700 }),
+  refreshRect: async () => ({ x: 0, y: 0, w: 900, h: 700 }),
+  hostRole: async () => roleNow,
   viewId: () => "main",
   viewInstance: () => "i1",
   viewParams: () => ({}),
@@ -52,12 +55,12 @@ const agentTab = () => S.tabs.value.tabs.find((t) => t.agent);
 let stop: (() => void)[] = [];
 beforeEach(async () => {
   stop.forEach((s) => s()); stop = [];
-  store.clear(); n = 0; events = null;
+  store.clear(); n = 0; events = null; roleNow = null;
   Object.values(wv).forEach((f) => (f as any).mockClear?.());
   wv.eval.mockReset().mockResolvedValue({});
   for (const id of Object.keys(P.pages.value)) await P.closePage(id);
   S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
-  P.mode.value = "unknown"; P.visible.value = true; P.overlays.value = 0; P.cover.value = false;
+  P.mode.value = "unknown"; P.visible.value = true; P.cover.value = false;
   const el = document.createElement("div");
   (el as any).getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 600, right: 900, bottom: 600 });
   P.setContainer(el);

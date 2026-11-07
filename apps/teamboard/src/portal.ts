@@ -2,7 +2,7 @@
 // It talks through a `PortalClient`: the view uses the host proxy (`mini.portal.request`), the worker uses the
 // `portal.api` capability. Both reach the same portal as the signed-in person.
 import { bare, scopeBase } from "./core";
-import type { AssigneeIn, BoardData, Comment, Ctx, MyTask, Task } from "./core";
+import type { AssigneeIn, BoardData, Comment, Ctx, MyTask, SettingsLevel, Task, Template } from "./core";
 
 export interface PortalClient {
   request<T = any>(method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T>;
@@ -14,15 +14,48 @@ export function qs(o: Record<string, string | number | undefined | null>): strin
   return p.length ? `?${p.join("&")}` : "";
 }
 
-export interface ListFilter { assignee?: string; column?: string; label?: string; q?: string }
-export interface NewTask { title: string; notes?: string; column?: string; assignee?: AssigneeIn | null; due?: string | null; labels?: string[]; via?: string }
-export interface TaskPatch { title?: string; notes?: string; column?: string; index?: number; assignee?: AssigneeIn | null; due?: string | null; labels?: string[] }
+export const APP_ID = "dev.mini.teamboard";
+
+export interface ListFilter { assignee?: string; column?: string; label?: string; q?: string; field?: string }
+/** `fields` are keyed by field id or name; the portal checks every value against the field's type. */
+export interface NewTask { title: string; notes?: string; column?: string; assignee?: AssigneeIn | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown>; via?: string }
+export interface TaskPatch { title?: string; notes?: string; column?: string; index?: number; assignee?: AssigneeIn | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown> }
+
+/** Where a board setting is stored: the whole organisation, one workspace, or one project. */
+export interface LevelTarget { level: SettingsLevel; workspaceId?: string; projectId?: string }
+export interface ApplyOptions extends LevelTarget { moveTasks?: boolean; resetBelow?: boolean; dryRun?: boolean }
+export interface ApplyResult {
+  applied?: { template: string; level: SettingsLevel };
+  moves?: unknown[];
+  dryRun?: boolean;
+  overridesCleared?: number;
+  config?: { values: Record<string, unknown> };
+}
+/** A 409 `columns_in_use` from the portal: tasks that would be left in columns the new setup does not have. */
+export interface ColumnsInUse { reason: "columns_in_use"; boards?: { board: string; column: string; firstColumn: string; tasks: number }[]; columns?: { id?: string; name: string; tasks?: number }[] }
+export function columnsInUse(e: unknown): ColumnsInUse | null {
+  const d = (e as { detail?: ColumnsInUse } | null)?.detail;
+  return d && d.reason === "columns_in_use" ? d : null;
+}
 
 export class NoBoardError extends Error {
   code = "invalid_input";
   constructor() {
     super("Team board works in an organisation workspace. Switch to one in the sidebar first.");
   }
+}
+
+function orgOf(ctx: Ctx): string {
+  const org = bare(ctx.org);
+  if (!org) throw new NoBoardError();
+  return org;
+}
+
+/** The config endpoint of a level. The workspace and project come from the board's own ids when given, else the context. */
+export function levelPath(ctx: Ctx, t: LevelTarget): string {
+  if (t.level === "org") return `/orgs/${enc(orgOf(ctx))}/apps/${APP_ID}/config`;
+  if (t.level === "workspace") return `/workspaces/${enc(t.workspaceId || bare(ctx.workspace))}/apps/${APP_ID}/config`;
+  return `/projects/${enc(t.projectId || bare(ctx.project))}/apps/${APP_ID}/config`;
 }
 
 export function boardApi(c: PortalClient, ctx: Ctx) {
@@ -40,6 +73,15 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     task: (id: string) => c.request<{ task: Task; comments: Comment[] }>("GET", `/tasks/${enc(id)}`),
     comments: (id: string) => c.request<{ comments: Comment[] }>("GET", `/tasks/${enc(id)}/comments`).then((r) => r.comments),
     addComment: (id: string, body: string, via?: string) => c.request<{ comment: Comment }>("POST", `/tasks/${enc(id)}/comments`, { body, via }).then((r) => r.comment),
+    /** The board's effective setup (`values`), where each key comes from (`sources`) and what each level stores (`layers`). */
+    config: () => c.request<{ values: Record<string, unknown>; sources: Record<string, string>; layers: Record<string, Record<string, unknown>> }>("GET", `${base()}/apps/${APP_ID}/config`),
+    /** Writes (or, with `null`, clears) settings at one level. Unchanged keys are no-ops. */
+    putConfig: (t: LevelTarget, values: Record<string, unknown>) => c.request("PUT", levelPath(ctx, t), { values }),
+    templates: () => c.request<{ templates: Template[] }>("GET", `/orgs/${enc(orgOf(ctx))}/board-templates`).then((r) => r.templates),
+    saveTemplate: (name: string, description: string | undefined, from: { workspaceId?: string; projectId?: string }) =>
+      c.request<{ template: Template }>("POST", `/orgs/${enc(orgOf(ctx))}/board-templates`, { name, description, ...from }).then((r) => r.template),
+    deleteTemplate: (id: string) => c.request("DELETE", `/orgs/${enc(orgOf(ctx))}/board-templates/${enc(id)}`),
+    applyTemplate: (id: string, o: ApplyOptions) => c.request<ApplyResult>("POST", `/orgs/${enc(orgOf(ctx))}/board-templates/${enc(id)}/apply`, o),
     /** Tasks across the org's boards that the caller can read (the My tasks panel). */
     orgTasks: (f: ListFilter = {}) => {
       const org = bare(ctx.org);

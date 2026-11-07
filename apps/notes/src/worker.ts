@@ -2,7 +2,7 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { KEY_PREFIX, NotesActions, Note, clampLimit, newId, requireId, requireText, searchNotes, sortNotes, view } from "./core";
+import { KEY_PREFIX, NotesActions, Note, clampLimit, newId, requireId, requireText, searchNotes, sidebarEntries, sortNotes, view } from "./core";
 
 const kv = {
   get: async (ctx: WorkerCtx, id: string): Promise<Note | null> => {
@@ -17,6 +17,11 @@ const kv = {
   },
 };
 
+/** Keep Mini's sidebar showing the pinned notes. Never fails the action: the sidebar is a view, not the data. */
+async function publishPinned(ctx: WorkerCtx) {
+  try { await ctx.cap("shell.sidebar", "set", { entries: sidebarEntries(await kv.all(ctx)) }); } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
+}
+
 export default defineWorker<NotesActions>({
   async "notes.create.v1"(input, ctx) {
     const text = requireText(input?.text);
@@ -24,6 +29,7 @@ export default defineWorker<NotesActions>({
     const note: Note = { id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now };
     await kv.set(ctx, note);
     ctx.log("created", note.id);
+    if (note.pinned) await publishPinned(ctx);
     return { id: note.id, note: view(note) };
   },
 
@@ -47,7 +53,11 @@ export default defineWorker<NotesActions>({
     const next: Note = { ...cur };
     if (input.text !== undefined) next.text = requireText(input.text);
     if (input.pinned !== undefined) next.pinned = input.pinned === true;
-    if (next.text !== cur.text || next.pinned !== cur.pinned) { next.updatedAt = Date.now(); await kv.set(ctx, next); }
+    if (next.text !== cur.text || next.pinned !== cur.pinned) {
+      next.updatedAt = Date.now();
+      await kv.set(ctx, next);
+      if (next.pinned || cur.pinned) await publishPinned(ctx);
+    }
     return { note: view(next) };
   },
 
@@ -57,6 +67,7 @@ export default defineWorker<NotesActions>({
     if (!cur) return { deleted: false };
     await ctx.cap("storage.kv", "delete", { key: KEY_PREFIX + id });
     ctx.log("deleted", id);
+    if (cur.pinned) await publishPinned(ctx);
     return { deleted: true };
   },
 });

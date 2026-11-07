@@ -1,6 +1,7 @@
 import { render } from "preact";
 import "@mini/kit";
 import "./styles.css";
+import "./sidebar.css";
 import { App } from "./App";
 import { toggleSidebar } from "./frame/TopBand";
 import { paletteOpen, toggleAgentPanel } from "./state/store";

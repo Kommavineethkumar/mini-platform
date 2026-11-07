@@ -102,3 +102,18 @@ export function clampLimit(v: unknown, def: number, max: number): number {
   if (typeof v !== "number" || !Number.isFinite(v) || v < 1) throw new Error('"limit" must be a positive number');
   return Math.min(max, Math.floor(v));
 }
+
+/** A pinned note as an entry in Mini's sidebar (`shell.sidebar`, kind `item`). Structural type: no imports here. */
+export interface NoteEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[] }
+
+/** Pinned notes, most recently edited first, at most 50, for the sidebar's "Notes" section. */
+export function sidebarEntries(notes: Note[]): NoteEntry[] {
+  return notes
+    .filter((n) => n.pinned)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, 50)
+    .map((n) => {
+      const sub = previewOf(n.text, 80);
+      return { id: n.id, kind: "item" as const, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: [{ id: "unpin", label: "Unpin" }] };
+    });
+}

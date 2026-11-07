@@ -34,6 +34,9 @@ pub struct ScanResult {
     pub size: usize,
     pub manifest: Option<Manifest>,
     pub icon_svg: Option<String>,
+    /// The manifest's `orgSettings` as declared (checked by the scan). `mini_contract::Manifest` does not model
+    /// them, so the portal keeps them next to it and puts them back into the stored manifest.
+    pub org_settings: Option<Value>,
     pub findings: Vec<Finding>,
 }
 
@@ -80,6 +83,7 @@ pub fn scan(bytes: &[u8]) -> ScanResult {
         size: bytes.len(),
         manifest: None,
         icon_svg: None,
+        org_settings: None,
         findings: Vec::new(),
     };
     if bytes.len() > MAX_PACKAGE_BYTES {
@@ -162,6 +166,20 @@ pub fn scan(bytes: &[u8]) -> ScanResult {
     if let Err(e) = manifest.validate() {
         r.add(Level::Block, "invalid_manifest", e.message);
         return r;
+    }
+    // `orgSettings`: what org admins configure for the app (docs/PORTAL_API.md § App configuration)
+    if let Ok(raw) = serde_json::from_slice::<Value>(&manifest_bytes) {
+        match crate::appconfig::parse_org_settings(&raw) {
+            Ok(defs) if !defs.is_empty() => {
+                r.add(Level::Info, "org_settings", format!("Declares {} organization setting{}.", defs.len(), if defs.len() == 1 { "" } else { "s" }));
+                r.org_settings = raw.get("orgSettings").cloned();
+            }
+            Ok(_) => {}
+            Err(e) => {
+                r.add(Level::Block, "invalid_org_settings", e);
+                return r;
+            }
+        }
     }
     for (label, path) in [("entry.ui", &manifest.entry.ui), ("entry.worker", &manifest.entry.worker)] {
         if let Some(p) = path {
@@ -317,6 +335,31 @@ mod tests {
         let m = manifest(json!({"entry": {"ui": "ui/missing.html"}}));
         let r = scan(&build_package(&[("manifest.json", &m)]).unwrap());
         assert!(r.findings.iter().any(|f| f.code == "missing_entry"));
+    }
+
+    #[test]
+    fn org_settings_are_validated_and_kept() {
+        let good = manifest(json!({"orgSettings": [
+            {"key": "region", "type": "enum", "title": "Region", "options": ["eu", "us"], "default": "eu"},
+            {"key": "limit", "type": "integer", "title": "Limit", "min": 1, "max": 10, "levels": ["org", "workspace"]},
+            {"key": "rules", "type": "json", "title": "Rules"}
+        ]}));
+        let r = scan(&build_package(&[("manifest.json", &good), ("ui/index.html", b"x")]).unwrap());
+        assert!(r.ok(), "{:?}", r.findings);
+        assert_eq!(r.org_settings.as_ref().and_then(|v| v.as_array()).map(|a| a.len()), Some(3));
+        for bad in [
+            json!([{"key": "a", "type": "nope", "title": "A"}]),
+            json!([{"key": "a", "type": "string", "title": "A"}, {"key": "a", "type": "string", "title": "B"}]),
+            json!([{"key": "1a", "type": "string", "title": "A"}]),
+            json!([{"key": "a", "type": "enum", "title": "A"}]),
+            json!([{"key": "a", "type": "enum", "title": "A", "options": ["x"], "default": "y"}]),
+            json!([{"key": "a", "type": "string", "title": "A", "levels": ["galaxy"]}]),
+            json!({"key": "a"}),
+        ] {
+            let m = manifest(json!({ "orgSettings": bad }));
+            let r = scan(&build_package(&[("manifest.json", &m), ("ui/index.html", b"x")]).unwrap());
+            assert!(!r.ok() && r.findings.iter().any(|f| f.code == "invalid_org_settings"), "{bad}");
+        }
     }
 
     #[test]

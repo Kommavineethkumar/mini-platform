@@ -52,3 +52,33 @@ export interface Overview {
 }
 
 export interface InviteCreated { invite?: Invite; token?: string; url?: string; email: string }
+
+// ---------------------------------------------------------------- app settings (docs/PORTAL_API.md "App configuration")
+
+export type SettingType = "string" | "text" | "number" | "integer" | "boolean" | "enum" | "json";
+export type ConfigLevel = "org" | "workspace" | "project";
+/** One setting an app declares in its manifest's `orgSettings`. */
+export interface OrgSetting {
+  key: string; type: SettingType | string; title: string; description?: string;
+  options?: string[]; default?: unknown; min?: number; max?: number; maxLength?: number; levels?: ConfigLevel[];
+}
+export interface AppWithSettings {
+  appId: string; name: string; version: string; icon?: string | null; schema: OrgSetting[];
+  configured: { org: number; workspaces: number; projects: number };
+}
+/** `GET /orgs/{o}/apps/{app}/config`: effective values at a scope, where each came from, and what each level stores. */
+export interface AppConfig {
+  appId: string; name: string; version: string; orgId: string; workspaceId: string | null; projectId: string | null; level: ConfigLevel;
+  schema: OrgSetting[];
+  values: Record<string, unknown>;
+  sources: Record<string, "default" | ConfigLevel | string>;
+  layers: Record<ConfigLevel, Record<string, unknown>>;
+  can: { org: boolean; workspace: boolean | null; project: boolean | null };
+}
+
+export interface BoardTemplateColumn { id: string; name: string }
+export interface BoardTemplateField { id: string; name: string; type: string; required?: boolean; options?: { id: string; label: string; color?: string }[] }
+export interface BoardTemplate {
+  id: string; name: string; description?: string; builtin: boolean;
+  columns: BoardTemplateColumn[]; fields: BoardTemplateField[]; cardFields: string[];
+}

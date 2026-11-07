@@ -1,0 +1,198 @@
+import { describe, expect, it } from "vitest";
+import { buildEntries, CommandError, diffEntries, planCommand, tabActions, tabToEntry, wakeEntries, MAX_ENTRIES } from "./sidebar";
+import { emptyTabs, tabsReducer as r } from "./tabs";
+import type { TabAction } from "./tabs";
+import type { TabsState } from "./types";
+
+const open = (s: TabsState, id: string, extra: Record<string, unknown> = {}, now = 1000) =>
+  r(s, { type: "open", id, url: `https://${id}.example/page`, title: `Title ${id}`, now, ...extra } as TabAction);
+const uid = (p: string) => `${p}_new`;
+const env = { now: 5000, uid };
+const apply = (s: TabsState, ...a: TabAction[]) => a.reduce(r, s);
+
+describe("entries", () => {
+  it("publishes a tab with every field the sidebar uses", () => {
+    let s = open(emptyTabs(), "a", {}, 1000);
+    s = r(s, { type: "createGroup", id: "g1", name: "Research", tabId: "a", color: "#2f6fe4" });
+    s = open(s, "b", { parentId: "a", agent: true, activate: false }, 2000);
+    const entries = buildEntries(s, { now: 9000, activeId: "a", loading: new Set(["a"]), audible: new Set(["a"]), icons: { "a.example": "data:image/png;base64,AAAA" }, thumbs: { b: "data:image/jpeg;base64,/9j/xx" } });
+    const a = entries.find((e) => e.id === "a")!;
+    expect(a).toMatchObject({
+      kind: "tab", title: "Title a", url: "https://a.example/page", icon: "data:image/png;base64,AAAA", openedAt: 1000, lastActiveAt: 1000, order: 0,
+      group: { id: "g1", title: "Research", color: "#2f6fe4" }, state: { active: true, loading: true, audible: true },
+    });
+    expect(a.thumbnail).toBeUndefined(); // the tab on screen needs none
+    const b = entries.find((e) => e.id === "b")!;
+    expect(b).toMatchObject({ parentId: "a", subtitle: "Agent", state: { agent: true }, thumbnail: "data:image/jpeg;base64,/9j/xx" });
+    expect(b.icon).toMatch(/^data:image\/svg\+xml,/); // letter tile until the page gives a real icon
+  });
+
+  it("pinned and snoozed tabs say so; a snoozed tab is never active", () => {
+    let s = open(open(emptyTabs(), "a"), "b");
+    s = apply(s, { type: "pin", id: "a", pinned: true }, { type: "snooze", id: "b", until: 99_000, now: 2000 });
+    const e = Object.fromEntries(buildEntries(s, { now: 3000, activeId: "b" }).map((x) => [x.id, x]));
+    expect(e.a!.pinned).toBe(true);
+    expect(e.b!.snoozedUntil).toBe(99_000);
+    expect(e.b!.state?.active).toBeUndefined();
+  });
+
+  it("private tabs publish no address, title, icon or thumbnail", () => {
+    const s = open(emptyTabs(), "p", { private: true, title: "Secret plans" });
+    const e = buildEntries(s, { now: 1, thumbs: { p: "data:image/jpeg;base64,xx" }, icons: { "p.example": "data:image/png;base64,AA" } })[0]!;
+    expect(JSON.stringify(e)).not.toMatch(/p\.example|Secret/);
+    expect(e).toMatchObject({ title: "Private tab", subtitle: "Private" });
+    expect(e.url).toBeUndefined(); expect(e.thumbnail).toBeUndefined();
+  });
+
+  it("drops a parent that is gone and a self-parent, and never outgrows the host's 500", () => {
+    let s = open(open(emptyTabs(), "a", { parentId: "ghost" }), "b", { parentId: "b" });
+    expect(buildEntries(s, { now: 1 }).map((e) => e.parentId)).toEqual([undefined, undefined]);
+    s = emptyTabs();
+    for (let i = 0; i < MAX_ENTRIES + 20; i++) s = open(s, `t${i}`, { activate: false }, i);
+    const out = buildEntries(s, { now: 1 });
+    expect(out).toHaveLength(MAX_ENTRIES);
+    expect(out.some((e) => e.id === "t519")).toBe(true); // newest kept
+  });
+
+  it("keeps thumbnails inside a size budget", () => {
+    let s = emptyTabs();
+    for (let i = 0; i < 30; i++) s = open(s, `t${i}`, { activate: false }, i);
+    const big = "data:image/jpeg;base64," + "A".repeat(60_000);
+    const thumbs = Object.fromEntries(s.tabs.map((t) => [t.id, big]));
+    const withThumb = buildEntries(s, { now: 1, thumbs }).filter((e) => e.thumbnail);
+    expect(withThumb.length).toBeGreaterThan(5);
+    expect(withThumb.length * big.length).toBeLessThanOrEqual(900_000);
+    expect(buildEntries(s, { now: 1, thumbs: { t1: "data:image/jpeg;base64," + "A".repeat(70_000) } }).some((e) => e.thumbnail)).toBe(false); // over 64 KB
+  });
+
+  it("the context menu follows the tab's state", () => {
+    let s = open(open(emptyTabs(), "a"), "b");
+    const ids = (id: string) => tabActions(s.tabs.find((t) => t.id === id)!, s).map((x) => x.id);
+    expect(ids("a")).toEqual(expect.arrayContaining(["pin", "snooze:tonight", "snooze:tomorrow", "snooze:nextweek", "group:new", "copyLink", "duplicate", "sleep", "close"]));
+    expect(ids("b")).not.toContain("sleep"); // the active tab
+    s = apply(s, { type: "createGroup", id: "g1", name: "R", tabId: "a" }, { type: "snooze", id: "a", until: 99_999, now: 2 });
+    expect(ids("a")).toEqual(expect.arrayContaining(["unsnooze", "group:none", "pin"]));
+    expect(ids("a")).not.toContain("snooze:tonight");
+    expect(ids("b")).toContain("group:g1");
+    expect(tabActions(s.tabs[0]!, s).find((x) => x.id === "close")!.destructive).toBe(true);
+  });
+});
+
+describe("diffing against what the host holds", () => {
+  it("sends only changed entries and the ids that vanished", () => {
+    let s = open(open(emptyTabs(), "a"), "b");
+    const first = buildEntries(s, { now: 1 });
+    const d1 = diffEntries(new Map(), first);
+    expect(d1.upsert).toHaveLength(2);
+    s = apply(s, { type: "update", id: "a", patch: { title: "New" } }, { type: "close", id: "b" });
+    const d2 = diffEntries(d1.json, buildEntries(s, { now: 1 }));
+    expect(d2.upsert.map((e) => e.id)).toEqual(["a"]);
+    expect(d2.remove).toEqual(["b"]);
+    expect(diffEntries(d2.json, buildEntries(s, { now: 1 })).upsert).toEqual([]);
+  });
+});
+
+describe("sidebar commands", () => {
+  const base = () => apply(emptyTabs(), { type: "open", id: "a", url: "https://a.example/", now: 1 }, { type: "open", id: "b", url: "https://b.example/", now: 2 }, { type: "open", id: "p", url: "https://p.example/", private: true, now: 3, activate: false });
+
+  it("activate and close", () => {
+    expect(planCommand(base(), "sidebar.activate", { id: "a" }, env)).toEqual({ actions: [{ type: "activate", id: "a", now: 5000 }], effects: [{ kind: "activate", id: "a" }] });
+    expect(planCommand(base(), "sidebar.close", { id: "b" }, env).effects).toEqual([{ kind: "close", id: "b" }]);
+  });
+
+  it("unknown tab and bad input are typed errors", () => {
+    expect(() => planCommand(base(), "sidebar.activate", { id: "zzz" }, env)).toThrowError(expect.objectContaining({ code: "not_found" }));
+    expect(() => planCommand(base(), "sidebar.activate", {}, env)).toThrowError(expect.objectContaining({ code: "invalid_input" }));
+    expect(() => planCommand(base(), "sidebar.activate", null, env)).toThrow(CommandError);
+    expect(() => planCommand(base(), "sidebar.nope", { id: "a" }, env)).toThrowError(expect.objectContaining({ code: "not_found" }));
+  });
+
+  it("snooze validates the time, hides the tab and moves the active tab aside", () => {
+    expect(() => planCommand(base(), "sidebar.snooze", { id: "a", until: 10 }, env)).toThrowError(expect.objectContaining({ code: "invalid_input" }));
+    expect(() => planCommand(base(), "sidebar.snooze", { id: "a", until: "tomorrow" }, env)).toThrowError(expect.objectContaining({ code: "invalid_input" }));
+    const until = 5000 + 3_600_000;
+    const plan = planCommand(base(), "sidebar.snooze", { id: "b", until }, env);
+    expect(plan.effects).toEqual([{ kind: "snoozed", id: "b", until }]);
+    const s = apply(base(), ...plan.actions);
+    expect(s.tabs.find((t) => t.id === "b")!.snoozedUntil).toBe(until);
+    expect(s.activeId).toBe("a");
+  });
+
+  it("an agent tab that is being driven refuses to snooze, but one the person took over may", () => {
+    let s = apply(base(), { type: "open", id: "g", url: "https://g.example/", agent: true, now: 4, activate: false });
+    expect(() => planCommand(s, "sidebar.snooze", { id: "g", until: 5000 + 5_000_000 }, env)).toThrowError(expect.objectContaining({ code: "conflict" }));
+    s = apply(s, { type: "control", id: "g", control: "person" });
+    expect(planCommand(s, "sidebar.snooze", { id: "g", until: 5000 + 5_000_000 }, env).effects[0]).toMatchObject({ kind: "snoozed" });
+  });
+
+  it("actions: snooze presets, pin, groups, copy, duplicate", () => {
+    const s = base();
+    const tonight = planCommand(s, "sidebar.action", { id: "a", action: "snooze:tomorrow" }, { now: 5000, uid });
+    expect(tonight.actions[0]).toMatchObject({ type: "snooze", id: "a" });
+    expect((tonight.actions[0] as any).until).toBeGreaterThan(5000);
+    expect(planCommand(s, "sidebar.action", { id: "a", action: "pin" }, env).actions).toEqual([{ type: "pin", id: "a", pinned: true }]);
+    expect(planCommand(s, "sidebar.action", { id: "a", action: "group:new" }, { now: 1, uid }).actions[0]).toMatchObject({ type: "createGroup", id: "g_new", tabId: "a" });
+    expect(planCommand(s, "sidebar.action", { id: "a", action: "duplicate" }, env).effects).toEqual([{ kind: "duplicate", id: "a" }]);
+    expect(planCommand(s, "sidebar.action", { id: "a", action: "copyLink" }, env).effects).toEqual([{ kind: "copyLink", id: "a" }]);
+    expect(() => planCommand(s, "sidebar.action", { id: "a", action: "snooze:never" }, env)).toThrowError(expect.objectContaining({ code: "invalid_input" }));
+    expect(() => planCommand(s, "sidebar.action", { id: "a", action: "explode" }, env)).toThrowError(expect.objectContaining({ code: "not_found" }));
+    expect(() => planCommand(s, "sidebar.action", { id: "a", action: "group:ghost" }, env)).toThrowError(expect.objectContaining({ code: "not_found" }));
+  });
+
+  it("private tabs stay out of groups", () => {
+    expect(() => planCommand(base(), "sidebar.action", { id: "p", action: "group:new" }, env)).toThrowError(expect.objectContaining({ code: "conflict" }));
+    expect(() => planCommand(base(), "sidebar.move", { id: "p", groupId: "g1" }, env)).toThrowError(expect.objectContaining({ code: "conflict" }));
+  });
+
+  describe("move (groups and order)", () => {
+    const run = (s: TabsState, args: unknown) => apply(s, ...planCommand(s, "sidebar.move", args, env).actions);
+    it("into an existing group", () => {
+      let s = apply(base(), { type: "createGroup", id: "g1", name: "Research", tabId: "a" });
+      s = run(s, { id: "b", groupId: "g1" });
+      expect(s.tabs.find((t) => t.id === "b")!.group).toBe("g1");
+      expect(s.groups).toHaveLength(1);
+    });
+    it("into a group that does not exist yet makes the group (Stacks drops a tab on a new pile)", () => {
+      const s = run(base(), { id: "b", groupId: "pile_9" });
+      expect(s.groups).toEqual([expect.objectContaining({ id: "pile_9", name: "Group", collapsed: false })]);
+      expect(s.tabs.find((t) => t.id === "b")!.group).toBe("pile_9");
+    });
+    it("groupId null takes the tab out; a pinned tab joining a group is unpinned", () => {
+      let s = apply(base(), { type: "createGroup", id: "g1", name: "R", tabId: "a" });
+      s = run(s, { id: "a", groupId: null });
+      expect(s.tabs.find((t) => t.id === "a")!.group).toBeNull();
+      s = apply(s, { type: "pin", id: "b", pinned: true });
+      s = run(s, { id: "b", groupId: "g1" });
+      expect(s.tabs.find((t) => t.id === "b")).toMatchObject({ group: "g1", pinned: false });
+    });
+    it("order places the tab at that index and keeps its group when none is given", () => {
+      let s = apply(base(), { type: "open", id: "c", url: "https://c.example/", now: 9 }, { type: "createGroup", id: "g1", name: "R", tabId: "c" });
+      s = run(s, { id: "c", order: 0 });
+      expect(s.tabs.map((t) => t.id)[0]).toBe("c");
+      expect(s.tabs[0]!.group).toBe("g1");
+      s = run(s, { id: "c", order: 99 });
+      expect(s.tabs.at(-1)!.id).toBe("c");
+    });
+    it("rejects an empty or malformed move", () => {
+      expect(() => planCommand(base(), "sidebar.move", { id: "a" }, env)).toThrowError(expect.objectContaining({ code: "invalid_input" }));
+      expect(() => planCommand(base(), "sidebar.move", { id: "a", order: -1 }, env)).toThrowError(expect.objectContaining({ code: "invalid_input" }));
+      expect(() => planCommand(base(), "sidebar.move", { id: "a", groupId: 7 }, env)).toThrowError(expect.objectContaining({ code: "invalid_input" }));
+    });
+  });
+});
+
+describe("waking snoozed tabs without a view", () => {
+  it("brings back due tabs and keeps the icon and thumbnail the host already holds", () => {
+    let s = apply(emptyTabs(), { type: "open", id: "a", url: "https://a.example/", now: 1 }, { type: "open", id: "b", url: "https://b.example/", now: 2 });
+    s = apply(s, { type: "snooze", id: "a", until: 5000, now: 10 }, { type: "snooze", id: "b", until: 90_000, now: 10 });
+    const held = buildEntries(s, { now: 10, icons: { "a.example": "data:image/png;base64,REAL" }, thumbs: { a: "data:image/jpeg;base64,THUMB" } });
+    const woken = apply(s, { type: "wakeDue", now: 6000 });
+    expect(woken.tabs.find((t) => t.id === "a")!.snoozedUntil).toBeNull();
+    expect(woken.tabs.find((t) => t.id === "b")!.snoozedUntil).toBe(90_000);
+    const [e, ...rest] = wakeEntries(woken, held, ["a"], 6000);
+    expect(rest).toEqual([]);
+    expect(e).toMatchObject({ id: "a", icon: "data:image/png;base64,REAL", thumbnail: "data:image/jpeg;base64,THUMB", lastActiveAt: 6000 });
+    expect(e!.snoozedUntil).toBeUndefined();
+    expect(tabToEntry(woken.tabs[1]!, woken, 1, { now: 1 }).snoozedUntil).toBe(90_000);
+  });
+});

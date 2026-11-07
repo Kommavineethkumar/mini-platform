@@ -574,6 +574,7 @@ pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> Min
     if purge {
         state.store.kv_delete_namespace_prefix(&format!("app:{id}:"))?;
         state.store.kv_delete("core:app-settings", id)?;
+        crate::sidebar::purge_app(state, id)?;
     }
     if app.source != "dev" {
         remove_dir_if_unused(state, &app.dir);

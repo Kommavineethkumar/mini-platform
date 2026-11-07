@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { intersects, sameRect, toWindowRect } from "./rect";
+
+const box = (left: number, top: number, w: number, h: number) => ({ left, top, right: left + w, bottom: top + h });
+
+describe("iframe rect → window rect", () => {
+  it("rounds edges, not sizes", () => {
+    expect(toWindowRect(box(248.4, 84.5, 600.2, 400.4))).toEqual({ x: 248, y: 85, w: 601, h: 400 });
+    // two panes split by an 8 px grip stay exactly 8 px apart
+    const a = toWindowRect(box(248, 84, 511.3, 700)), b = toWindowRect(box(248 + 511.3 + 8, 84, 511.3, 700));
+    expect(b.x - (a.x + a.w)).toBe(8);
+  });
+  it("applies the shell's own zoom", () => {
+    expect(toWindowRect(box(200, 40, 400, 300), 1.25)).toEqual({ x: 250, y: 50, w: 500, h: 375 });
+    expect(toWindowRect(box(200, 40, 400, 300), 0)).toEqual({ x: 200, y: 40, w: 400, h: 300 });
+    expect(toWindowRect(box(200, 40, 400, 300), Number.NaN)).toEqual({ x: 200, y: 40, w: 400, h: 300 });
+  });
+  it("never reports a negative size", () => {
+    expect(toWindowRect({ left: 10, top: 10, right: 5, bottom: 5 })).toEqual({ x: 10, y: 10, w: 0, h: 0 });
+  });
+  it("compares and intersects", () => {
+    expect(sameRect({ x: 1, y: 2, w: 3, h: 4 }, { x: 1, y: 2, w: 3, h: 4 })).toBe(true);
+    expect(sameRect({ x: 1, y: 2, w: 3, h: 4 }, null)).toBe(false);
+    expect(intersects({ x: 0, y: 0, w: 10, h: 10 }, { x: 9, y: 9, w: 10, h: 10 })).toBe(true);
+    expect(intersects({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 0, w: 10, h: 10 })).toBe(false);
+  });
+});

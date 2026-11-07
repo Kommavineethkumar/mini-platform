@@ -1,0 +1,78 @@
+// What the person does in the sidebar reaches the app as a `command` (CONTRACT § 3.4 / § 5):
+// `sidebar.activate {id}`, `sidebar.close {id}`, `sidebar.snooze {id, until}`, `sidebar.move {id, groupId?, order?}`,
+// `sidebar.action {id, action}`. Frames are tried best-first (state/uiFrames.ts: main view first, sidebar-panel last);
+// a frame that answers `not_found` (or does not answer) passes it on. `activate` opens the app's main view first.
+import { framesOf, frameById, callFrame, waitReady, type FrameCtx } from "../bridge";
+import { appById, focusView, hiddenFrames, layout, openView, toast } from "../../state/store";
+import { isNoHandler, orderFrames } from "../../state/uiFrames";
+import { hideOptimistically, isSynthetic, snoozeOptimistically } from "../../state/sidebar";
+import type { SbEntry } from "../../state/sidebarModel";
+
+export type SidebarCmd = "activate" | "close" | "snooze" | "move" | "action";
+
+function locate(appId: string) {
+  return framesOf(appId).map((ctx) => {
+    const item = layout.value.items.find((i) => i.id === ctx.itemId);
+    if (item) return { ctx, viewId: item.viewId, slot: item.slot as string, ready: ctx.ready };
+    const h = hiddenFrames.value.find((x) => x.id === ctx.itemId);
+    return { ctx, viewId: h?.viewId ?? "", slot: "hidden", ready: ctx.ready };
+  });
+}
+
+async function frameFor(itemId: string, ms = 6000): Promise<FrameCtx | null> {
+  for (let i = 0; i < ms / 50; i++) {
+    const c = frameById(itemId);
+    if (c) return (await waitReady(c, ms)) ? c : null;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return null;
+}
+
+let hn = 0;
+/** Send a sidebar command for `e`. Resolves with the app's answer, or null when nobody answered. */
+export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<string, unknown> = {}): Promise<unknown> {
+  const app = appById.value.get(e.appId);
+  if (!app || !app.enabled) { toast("That app is not available in this workspace.", { icon: "warn" }); return null; }
+  const mainView = app.manifest.views[0]?.id;
+  if (cmd === "close") hideOptimistically(e);
+  if (cmd === "snooze" && typeof extra.until === "number") snoozeOptimistically(e, extra.until);
+
+  // Activating: show the app's main view (open it if needed, focus it otherwise).
+  if (cmd === "activate") {
+    const main = layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
+      ?? layout.value.items.find((i) => i.appId === e.appId && i.slot !== "sidebar-panel");
+    if (main) focusView(main.id);
+    else {
+      const id = openView({ appId: e.appId, viewId: mainView });
+      if (id) await frameFor(id, 8000);
+    }
+    // A running session the app did not publish (GET /sessions): opening the app is all we can do.
+    if (isSynthetic(e)) return null;
+  }
+
+  const args = { id: e.id, ...extra };
+  const tried = new Set<string>();
+  for (;;) {
+    const next = orderFrames(locate(e.appId), { mainView }).find((f) => !tried.has(f.ctx.itemId));
+    if (!next) break;
+    tried.add(next.ctx.itemId);
+    if (!(await waitReady(next.ctx, 8000))) continue;
+    const res = await callFrame(next.ctx, `sidebar.${cmd}`, args, 5000);
+    if (isNoHandler(res.error) || res.error?.code === "timeout") continue;
+    if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { icon: "warn" }); return null; }
+    return res.output ?? null;
+  }
+  if (cmd === "activate" || tried.size) return null;
+  // No frame at all (close, snooze, move, action with the app not open): mount its main view hidden for this one call.
+  if (!mainView || !app.manifest.entry?.ui) return null;
+  const id = `hs_${Date.now().toString(36)}${++hn}`;
+  hiddenFrames.value = [...hiddenFrames.value, { id, appId: e.appId, viewId: mainView }];
+  try {
+    const ctx = await frameFor(id, 8000);
+    if (!ctx) return null;
+    const res = await callFrame(ctx, `sidebar.${cmd}`, args, 5000);
+    return res.output ?? null;
+  } finally {
+    setTimeout(() => { hiddenFrames.value = hiddenFrames.value.filter((h) => h.id !== id); }, 3000);
+  }
+}

@@ -1,0 +1,190 @@
+//! Coordinate math from a rectangle the shell measured (an app iframe's `getBoundingClientRect`, CSS
+//! pixels of the shell's viewport) to the frame of a native child view. Pure, so it is unit tested.
+//!
+//! The pipeline: the shell reports the iframe rect (already multiplied by any zoom the shell applies to
+//! itself) → the app adds its container offset and calls `host.webview/setBounds` → [`Viewport::to_window`]
+//! (shell webview zoom and any top inset WebKit adds under a full-size title bar) → [`snap`] to device
+//! pixels (backing scale) → on macOS [`appkit_frame`] flips y when the parent view is not flipped.
+
+use crate::ops::Bounds;
+
+/// How the shell's CSS pixels map to the window's logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Viewport {
+    /// Page zoom of the shell webview (1.0: CSS px = logical px).
+    pub zoom: f64,
+    /// Logical pixels between the window's top and the shell's CSS `y = 0` (WebKit's automatic content
+    /// inset under a full-size content view title bar; 0 when it is switched off, which is the goal).
+    pub top_inset: f64,
+}
+
+impl Default for Viewport {
+    fn default() -> Self {
+        Viewport { zoom: 1.0, top_inset: 0.0 }
+    }
+}
+
+impl Viewport {
+    /// Shell CSS rect → window logical rect (origin top-left).
+    pub fn to_window(&self, b: Bounds) -> Bounds {
+        let z = if self.zoom.is_finite() && self.zoom > 0.0 { self.zoom } else { 1.0 };
+        Bounds { x: b.x * z, y: b.y * z + self.top_inset, w: b.w * z, h: b.h * z }
+    }
+
+    /// Window logical rect → shell CSS rect (for snapshots painted by the shell).
+    pub fn to_css(&self, b: Bounds) -> Bounds {
+        let z = if self.zoom.is_finite() && self.zoom > 0.0 { self.zoom } else { 1.0 };
+        Bounds { x: b.x / z, y: (b.y - self.top_inset) / z, w: b.w / z, h: b.h / z }
+    }
+
+    /// Learn the inset from the shell's reported viewport (`innerWidth`, `innerHeight`) and the native
+    /// content size (logical). Only when the widths agree (the sizes belong to the same moment and no
+    /// zoom is involved) and the difference is title-bar-like; otherwise keep what we had.
+    pub fn learn(&mut self, native_w: f64, native_h: f64, css_w: f64, css_h: f64) -> bool {
+        if !(native_w.is_finite() && native_h.is_finite() && css_w.is_finite() && css_h.is_finite()) || css_w <= 0.0 || css_h <= 0.0 {
+            return false;
+        }
+        let zoom = native_w / css_w;
+        if (zoom - 1.0).abs() > 0.01 {
+            return false; // mid-resize or a zoomed shell: not a reliable sample
+        }
+        let inset = (native_h - css_h).max(0.0);
+        let inset = if inset < 0.5 { 0.0 } else { inset };
+        if inset > 80.0 {
+            return false;
+        }
+        let changed = (inset - self.top_inset).abs() >= 0.5;
+        self.top_inset = inset;
+        changed
+    }
+}
+
+/// Snap a logical rect to whole device pixels at `scale` (backing scale factor): each edge is rounded,
+/// so neighbouring rects never overlap or leave a hairline gap, and sizes are never negative.
+pub fn snap(b: Bounds, scale: f64) -> Bounds {
+    let s = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    let r = |v: f64| (v * s).round() / s;
+    let (x0, y0, x1, y1) = (r(b.x), r(b.y), r(b.x + b.w.max(0.0)), r(b.y + b.h.max(0.0)));
+    Bounds { x: x0, y: y0, w: (x1 - x0).max(0.0), h: (y1 - y0).max(0.0) }
+}
+
+/// AppKit frame `(x, y, w, h)` inside a parent view of height `parent_h`. AppKit's origin is bottom-left
+/// unless the parent `isFlipped`; our rects are top-left.
+pub fn appkit_frame(b: Bounds, parent_h: f64, flipped: bool) -> (f64, f64, f64, f64) {
+    if flipped {
+        (b.x, b.y, b.w, b.h)
+    } else {
+        (b.x, parent_h - b.y - b.h, b.w, b.h)
+    }
+}
+
+/// Inverse of [`appkit_frame`]: an AppKit frame back to a top-left rect.
+pub fn from_appkit_frame(frame: (f64, f64, f64, f64), parent_h: f64, flipped: bool) -> Bounds {
+    let (x, y, w, h) = frame;
+    if flipped {
+        Bounds { x, y, w, h }
+    } else {
+        Bounds { x, y: parent_h - y - h, w, h }
+    }
+}
+
+/// Do two rects agree within `tol` logical pixels on every edge?
+pub fn close_to(a: Bounds, b: Bounds, tol: f64) -> bool {
+    (a.x - b.x).abs() <= tol && (a.y - b.y).abs() <= tol && ((a.x + a.w) - (b.x + b.w)).abs() <= tol && ((a.y + a.h) - (b.y + b.h)).abs() <= tol
+}
+
+/// Where the traffic lights go (macOS): `(x, y)` origins in the title bar view for buttons of height
+/// `button_h`, centred `centre_from_top` below the window's top, `x0` from the left and `spacing` apart,
+/// inside a title bar container that is `container_h` tall (non-flipped coordinates).
+pub fn traffic_light_origins(container_h: f64, button_h: f64, centre_from_top: f64, x0: f64, spacing: f64) -> [(f64, f64); 3] {
+    let y = container_h - centre_from_top - button_h / 2.0;
+    [(x0, y), (x0 + spacing, y), (x0 + 2.0 * spacing, y)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn b(x: f64, y: f64, w: f64, h: f64) -> Bounds {
+        Bounds { x, y, w, h }
+    }
+
+    #[test]
+    fn css_to_window_with_zoom_and_inset() {
+        let v = Viewport::default();
+        assert_eq!(v.to_window(b(10.0, 20.0, 300.0, 200.0)), b(10.0, 20.0, 300.0, 200.0));
+        let z = Viewport { zoom: 1.25, top_inset: 0.0 };
+        assert_eq!(z.to_window(b(8.0, 48.0, 400.0, 320.0)), b(10.0, 60.0, 500.0, 400.0));
+        let inset = Viewport { zoom: 1.0, top_inset: 28.0 };
+        assert_eq!(inset.to_window(b(248.0, 48.0, 600.0, 400.0)), b(248.0, 76.0, 600.0, 400.0));
+        // round trip
+        let both = Viewport { zoom: 1.5, top_inset: 12.0 };
+        let r = both.to_css(both.to_window(b(3.0, 5.0, 7.0, 11.0)));
+        assert!(close_to(r, b(3.0, 5.0, 7.0, 11.0), 1e-9));
+        // a nonsense zoom is treated as 1
+        assert_eq!(Viewport { zoom: 0.0, top_inset: 0.0 }.to_window(b(1.0, 2.0, 3.0, 4.0)), b(1.0, 2.0, 3.0, 4.0));
+    }
+
+    #[test]
+    fn learning_the_title_bar_inset() {
+        let mut v = Viewport::default();
+        // WebKit pushed the page under a 28 pt title bar: the shell sees a shorter viewport
+        assert!(v.learn(1280.0, 800.0, 1280.0, 772.0));
+        assert_eq!(v.top_inset, 28.0);
+        // mid-resize samples (widths differ) are ignored
+        assert!(!v.learn(1300.0, 800.0, 1280.0, 700.0));
+        assert_eq!(v.top_inset, 28.0);
+        // insets switched off: back to 0
+        assert!(v.learn(1280.0, 800.0, 1280.0, 800.0));
+        assert_eq!(v.top_inset, 0.0);
+        // absurd differences are not insets
+        assert!(!v.learn(1280.0, 800.0, 1280.0, 400.0));
+        assert!(!v.learn(1280.0, 800.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn snapping_to_device_pixels() {
+        // 1x: whole points; edges round independently so neighbours stay flush
+        assert_eq!(snap(b(10.4, 20.6, 100.2, 50.0), 1.0), b(10.0, 21.0, 101.0, 50.0));
+        let left = snap(b(0.0, 0.0, 100.3, 10.0), 1.0);
+        let right = snap(b(100.3, 0.0, 50.0, 10.0), 1.0);
+        assert_eq!(left.x + left.w, right.x);
+        // Retina: half points survive
+        assert_eq!(snap(b(10.5, 20.25, 99.5, 50.0), 2.0), b(10.5, 20.5, 99.5, 50.0));
+        assert_eq!(snap(b(0.3, 0.0, 10.0, 10.0), 2.0), b(0.5, 0.0, 10.0, 10.0));
+        // never negative
+        assert_eq!(snap(b(5.0, 5.0, -3.0, -1.0), 2.0), b(5.0, 5.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn macos_convention_bottom_left_origin() {
+        // Window content view 800 pt tall (full-size content view: it includes the title bar).
+        // A page under a 48 pt top band, 10 pt gutter: CSS rect (248, 84, 1022, 706).
+        let css = b(248.0, 84.0, 1022.0, 706.0);
+        let (x, y, w, h) = appkit_frame(css, 800.0, false);
+        assert_eq!((x, y, w, h), (248.0, 10.0, 1022.0, 706.0));
+        // flipped parents keep top-left coordinates
+        assert_eq!(appkit_frame(css, 800.0, true), (248.0, 84.0, 1022.0, 706.0));
+        // and back
+        assert_eq!(from_appkit_frame((x, y, w, h), 800.0, false), css);
+        // the whole pipeline on a Retina Mac with WebKit's 28 pt inset still on
+        let v = Viewport { zoom: 1.0, top_inset: 28.0 };
+        let frame = appkit_frame(snap(v.to_window(b(248.25, 48.0, 600.0, 400.0)), 2.0), 800.0, false);
+        assert_eq!(frame, (248.5, 324.0, 600.0, 400.0));
+    }
+
+    #[test]
+    fn traffic_lights_sit_on_the_first_row() {
+        // container grown to 50 pt, 14 pt buttons centred 25 pt below the top, 20 pt apart from x = 16
+        let o = traffic_light_origins(50.0, 14.0, 25.0, 16.0, 20.0);
+        assert_eq!(o, [(16.0, 18.0), (36.0, 18.0), (56.0, 18.0)]);
+        // centre line from the top = container_h - (y + h/2)
+        assert_eq!(50.0 - (o[0].1 + 7.0), 25.0);
+    }
+
+    #[test]
+    fn closeness() {
+        assert!(close_to(b(0.0, 0.0, 10.0, 10.0), b(0.6, -0.4, 10.0, 10.9), 1.0));
+        assert!(!close_to(b(0.0, 0.0, 10.0, 10.0), b(0.0, 0.0, 12.0, 10.0), 1.0));
+    }
+}

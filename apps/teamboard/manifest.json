@@ -3,37 +3,132 @@
   "id": "dev.mini.teamboard",
   "name": "Team board",
   "version": "1.0.0",
-  "publisher": { "id": "mini", "name": "Mini" },
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
   "description": "Your organisation's shared task board. Tasks belong to a workspace or project and are assigned to people or to agents, who can add, update and comment on them too.",
   "icon": "icon.svg",
   "category": "productivity",
-  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
   "views": [
-    { "id": "main", "title": "Team board", "slots": ["full-page", "pane"], "default": "full-page" },
-    { "id": "mine", "title": "My tasks", "slots": ["sidebar-panel"], "default": "sidebar-panel" }
+    {
+      "id": "main",
+      "title": "Team board",
+      "slots": [
+        "full-page",
+        "pane"
+      ],
+      "default": "full-page"
+    },
+    {
+      "id": "mine",
+      "title": "My tasks",
+      "slots": [
+        "sidebar-panel"
+      ],
+      "default": "sidebar-panel"
+    }
   ],
   "actions": [
     {
       "id": "teamboard.tasks.list.v1",
       "title": "List team board tasks",
-      "description": "Lists the tasks on the board of the current workspace (or project), grouped by column order. Filter by assignee, column, label or words in the title or notes. Returns the board's columns too.",
+      "description": "Lists the tasks on the board of the current workspace (or project), grouped by column order. Filter by assignee, column, label or words in the title or notes. Returns the board's columns too. Tasks carry their custom field values; filter with fields, e.g. {\"Priority\": \"High\"}.",
       "input": {
         "type": "object",
         "properties": {
-          "assignee": { "type": "string", "description": "\"me\", \"unassigned\", \"agents\" (any agent), a person's name or email, or \"agent:<name>\"" },
-          "column": { "type": "string", "description": "Column name or id, e.g. \"Doing\"" },
-          "label": { "type": "string" },
-          "query": { "type": "string", "description": "Words that must appear in the title or notes" },
-          "limit": { "type": "integer", "minimum": 1, "maximum": 500 }
+          "assignee": {
+            "type": "string",
+            "description": "\"me\", \"unassigned\", \"agents\" (any agent), a person's name or email, or \"agent:<name>\""
+          },
+          "column": {
+            "type": "string",
+            "description": "Column name or id, e.g. \"Doing\""
+          },
+          "label": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string",
+            "description": "Words that must appear in the title or notes"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "fields": {
+            "type": "object",
+            "description": "Only tasks whose custom fields match, keyed by field id or name, e.g. {\"Priority\": \"High\"}. Use \"none\" for tasks with no value."
+          }
         }
       },
       "output": {
         "type": "object",
         "properties": {
-          "board": { "type": "object", "description": "{workspace, project, columns:[{id,name}]}" },
-          "tasks": { "type": "array", "items": { "type": "object" } }
+          "board": {
+            "type": "object",
+            "description": "{workspace, project, columns:[{id,name}]}"
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
         },
-        "required": ["board", "tasks"]
+        "required": [
+          "board",
+          "tasks"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "teamboard.fields.list.v1",
+      "title": "List team board fields",
+      "description": "Lists the board's columns and custom fields (id, name, type, options, required) for the current workspace (or project), as set by the organisation. Call it before creating or updating tasks with custom fields.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "cardFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "template": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "columns",
+          "fields"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -41,41 +136,119 @@
     {
       "id": "teamboard.task.create.v1",
       "title": "Create a team board task",
-      "description": "Adds a task to the board of the current workspace (or project). It is shared with everyone in the workspace. Assign it to a person (name or email, or \"me\") or to an agent (\"agent:<name>\").",
+      "description": "Adds a task to the board of the current workspace (or project). It is shared with everyone in the workspace. Assign it to a person (name or email, or \"me\") or to an agent (\"agent:<name>\"). Fields configured for this board (Priority, Story points…) go in fields; required ones must be given.",
       "input": {
         "type": "object",
         "properties": {
-          "title": { "type": "string", "description": "What needs doing (up to 200 characters)" },
-          "notes": { "type": "string" },
-          "column": { "type": "string", "description": "Column name or id (default: the first column, To do)" },
-          "assignee": { "type": "string", "description": "\"me\", a person's name or email, or \"agent:<name>\"" },
-          "due": { "type": "string", "description": "Due date, YYYY-MM-DD" },
-          "labels": { "type": "array", "items": { "type": "string" } }
+          "title": {
+            "type": "string",
+            "description": "What needs doing (up to 200 characters)"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "column": {
+            "type": "string",
+            "description": "Column name or id (default: the first column, To do)"
+          },
+          "assignee": {
+            "type": "string",
+            "description": "\"me\", a person's name or email, or \"agent:<name>\""
+          },
+          "due": {
+            "type": "string",
+            "description": "Due date, YYYY-MM-DD"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fields": {
+            "type": "object",
+            "description": "Custom field values, keyed by field id or name, e.g. {\"Priority\": \"High\", \"Story points\": 5}. Select fields take an option label or id, multi select and tags a list, person an email, name or \"me\", agent \"agent:<name>\", date YYYY-MM-DD, checkbox true or false. Use teamboard.fields.list.v1 to see the board's fields."
+          }
         },
-        "required": ["title"]
+        "required": [
+          "title"
+        ]
       },
-      "output": { "type": "object", "properties": { "task": { "type": "object" } }, "required": ["task"] },
+      "output": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "task"
+        ]
+      },
       "sideEffect": "external",
       "handler": "worker"
     },
     {
       "id": "teamboard.task.update.v1",
       "title": "Update a team board task",
-      "description": "Changes a task: title, notes, column (moving it), assignee, due date or labels. Only the fields you pass change; pass null for assignee or due to clear them.",
+      "description": "Changes a task: title, notes, column (moving it), assignee, due date, labels or custom fields. Only the fields you pass change; pass null for assignee, due or a custom field to clear it.",
       "input": {
         "type": "object",
         "properties": {
-          "id": { "type": "string", "description": "Task id from the list action" },
-          "title": { "type": "string" },
-          "notes": { "type": "string" },
-          "column": { "type": "string", "description": "Move the task to this column (name or id)" },
-          "assignee": { "type": ["string", "null"], "description": "\"me\", a person's name or email, \"agent:<name>\", or null to unassign" },
-          "due": { "type": ["string", "null"], "description": "YYYY-MM-DD, or null to clear" },
-          "labels": { "type": "array", "items": { "type": "string" } }
+          "id": {
+            "type": "string",
+            "description": "Task id from the list action"
+          },
+          "title": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "column": {
+            "type": "string",
+            "description": "Move the task to this column (name or id)"
+          },
+          "assignee": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "\"me\", a person's name or email, \"agent:<name>\", or null to unassign"
+          },
+          "due": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "YYYY-MM-DD, or null to clear"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fields": {
+            "type": "object",
+            "description": "Custom field values, keyed by field id or name, e.g. {\"Priority\": \"High\", \"Story points\": 5}. Select fields take an option label or id, multi select and tags a list, person an email, name or \"me\", agent \"agent:<name>\", date YYYY-MM-DD, checkbox true or false. Use teamboard.fields.list.v1 to see the board's fields. Pass null for a field to clear it."
+          }
         },
-        "required": ["id"]
+        "required": [
+          "id"
+        ]
       },
-      "output": { "type": "object", "properties": { "task": { "type": "object" } }, "required": ["task"] },
+      "output": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "task"
+        ]
+      },
       "sideEffect": "external",
       "handler": "worker"
     },
@@ -86,19 +259,133 @@
       "input": {
         "type": "object",
         "properties": {
-          "id": { "type": "string", "description": "Task id from the list action" },
-          "body": { "type": "string", "description": "The comment (up to 4000 characters)" }
+          "id": {
+            "type": "string",
+            "description": "Task id from the list action"
+          },
+          "body": {
+            "type": "string",
+            "description": "The comment (up to 4000 characters)"
+          }
         },
-        "required": ["id", "body"]
+        "required": [
+          "id",
+          "body"
+        ]
       },
-      "output": { "type": "object", "properties": { "comment": { "type": "object" } }, "required": ["comment"] },
+      "output": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "comment"
+        ]
+      },
       "sideEffect": "external",
       "handler": "worker"
     }
   ],
-  "capabilities": [
-    { "id": "portal.api", "reason": "Read and change your team's tasks on your organisation's portal" }
+  "orgSettings": [
+    {
+      "default": "simple",
+      "description": "The board template last applied here. Informational: the columns and fields below are what counts.",
+      "key": "template",
+      "maxLength": 80,
+      "title": "Template",
+      "type": "string"
+    },
+    {
+      "default": false,
+      "description": "Set once an admin has chosen (or kept) a template, which hides the 'Choose a template for your boards' card.",
+      "key": "onboarded",
+      "title": "Template chosen",
+      "type": "boolean"
+    },
+    {
+      "default": [
+        {
+          "id": "todo",
+          "name": "To do"
+        },
+        {
+          "id": "doing",
+          "name": "Doing"
+        },
+        {
+          "id": "review",
+          "name": "Review"
+        },
+        {
+          "id": "done",
+          "name": "Done"
+        }
+      ],
+      "description": "The board's columns, in order: a list of {id, name}. 1 to 8 columns.",
+      "key": "columns",
+      "title": "Workflow columns",
+      "type": "json"
+    },
+    {
+      "default": [
+        {
+          "id": "priority",
+          "name": "Priority",
+          "options": [
+            {
+              "color": "gray",
+              "id": "low",
+              "label": "Low"
+            },
+            {
+              "color": "blue",
+              "id": "medium",
+              "label": "Medium"
+            },
+            {
+              "color": "orange",
+              "id": "high",
+              "label": "High"
+            },
+            {
+              "color": "red",
+              "id": "urgent",
+              "label": "Urgent"
+            }
+          ],
+          "type": "select"
+        }
+      ],
+      "description": "The custom fields every task on the board has: a list of {id, name, type, options, required, hidden}.",
+      "key": "fields",
+      "title": "Task fields",
+      "type": "json"
+    },
+    {
+      "default": [
+        "priority"
+      ],
+      "description": "Up to two field ids shown on the board's cards.",
+      "key": "cardFields",
+      "title": "Card fields",
+      "type": "json"
+    }
   ],
-  "roles": ["desktop", "server"],
+  "capabilities": [
+    {
+      "id": "portal.api",
+      "reason": "Read and change your team's tasks on your organisation's portal"
+    },
+    {
+      "id": "shell.sidebar",
+      "reason": "Show your open tasks in the sidebar"
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
   "minHost": "0.1.0"
 }

@@ -3,26 +3,66 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
-import { resolveAssignee, resolveColumn, serverAssignee, slimTask } from "./core";
-import type { Comment, Ctx, SlimTask, Task } from "./core";
+import { findField, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
+import type { Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
 import { boardApi } from "./portal";
 import type { PortalClient } from "./portal";
 
 export type Actions = {
   "teamboard.tasks.list.v1": {
-    input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number };
+    input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number; fields?: Record<string, unknown> };
     output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[] }; tasks: SlimTask[] };
   };
+  "teamboard.fields.list.v1": {
+    input: Record<string, never>;
+    output: { columns: { id: string; name: string }[]; fields: FieldInfo[]; cardFields: string[]; template: string | null };
+  };
   "teamboard.task.create.v1": {
-    input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[] };
+    input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[]; fields?: Record<string, unknown> };
     output: { task: SlimTask };
   };
   "teamboard.task.update.v1": {
-    input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[] };
+    input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown> };
     output: { task: SlimTask };
   };
   "teamboard.task.comment.v1": { input: { id: string; body: string }; output: { comment: Comment } };
 };
+
+/** A field as the fields action describes it: names and option labels, which is what `fields` accepts. */
+export interface FieldInfo { id: string; name: string; type: string; required: boolean; description?: string; options?: { id: string; label: string }[]; min?: number; max?: number }
+
+export function fieldInfo(d: FieldDef): FieldInfo {
+  const out: FieldInfo = { id: d.id, name: d.name, type: d.type, required: !!d.required };
+  if (d.description) out.description = d.description;
+  if (d.options?.length) out.options = d.options.map((o) => ({ id: o.id, label: o.label }));
+  if (d.min !== undefined) out.min = d.min;
+  if (d.max !== undefined) out.max = d.max;
+  return out;
+}
+
+/**
+ * `fields` as an agent wrote them -> the portal's `fields` keyed by id. Unknown names say which fields exist; people and
+ * agents are resolved here ("me", a first name, "agent:<name>"); the portal checks every value against its type.
+ */
+export function fieldsInput(defs: FieldDef[], input: unknown, people: Person[], meId: string): Record<string, unknown> | undefined {
+  if (input === undefined || input === null) return undefined;
+  if (typeof input !== "object" || Array.isArray(input)) throw new Error('"fields" must be an object like {"Priority": "High"}.');
+  const out: Record<string, unknown> = {};
+  for (const [key, raw] of Object.entries(input as Record<string, unknown>)) {
+    const def = findField(visibleFields(defs), key);
+    if (!def) throw new Error(`This board has no field "${key}". Fields: ${visibleFields(defs).map((d) => d.name).join(", ") || "none (an admin can add some in the board settings)"}.`);
+    let v = raw;
+    if (def.type === "person" && typeof raw === "string" && raw.trim()) {
+      const who = resolveAssignee(raw, people, meId);
+      if (!who || who.kind !== "user") throw new Error(`${def.name} needs a person on this board, not "${raw}".`);
+      v = who.id;
+    } else if (def.type === "agent" && typeof raw === "string") {
+      v = raw.trim().replace(/^agent:/i, "").trim() || null;
+    }
+    out[def.id] = v;
+  }
+  return out;
+}
 
 /** The `portal.api` capability as a PortalClient: non-2xx answers become errors with the portal's code and words. */
 export function capClient(ctx: Pick<WorkerCtx, "cap" | "context">): PortalClient {
@@ -90,17 +130,30 @@ export default defineWorker<Actions>({
     }
     const col = resolveColumn(data.board.columns, input?.column);
     const limit = Math.max(1, Math.min(Number(input?.limit) || 200, 500));
-    const tasks = data.tasks.filter((t: Task) => !col || t.column === col).slice(0, limit).map((t: Task) => slimTask(t, data.board.columns));
+    const want = input?.fields;
+    if (want !== undefined && (typeof want !== "object" || want === null || Array.isArray(want))) throw new Error('"fields" must be an object like {"Priority": "High"}.');
+    const defs = data.board.fields ?? [];
+    const tasks = data.tasks
+      .filter((t: Task) => !col || t.column === col)
+      .filter((t: Task) => !want || matchesFieldFilter(visibleFields(defs), t.fields, want, data.people))
+      .slice(0, limit)
+      .map((t: Task) => slimTask(t, data.board.columns, 600, defs, data.people));
     return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns }, tasks };
+  },
+
+  async "teamboard.fields.list.v1"(_input, ctx) {
+    const data = await need(ctx).board();
+    return { columns: data.board.columns, fields: visibleFields(data.board.fields).map(fieldInfo), cardFields: data.board.cardFields ?? [], template: data.board.template ?? null };
   },
 
   async "teamboard.task.create.v1"(input, ctx) {
     const api = need(ctx);
     const title = requireText(input?.title, "title", 200);
-    const needsBoard = input?.column !== undefined || input?.assignee !== undefined;
+    const needsBoard = input?.column !== undefined || input?.assignee !== undefined || input?.fields !== undefined;
     const data = needsBoard ? await api.board() : null;
     const column = data ? resolveColumn(data.board.columns, input.column) : undefined;
     const assignee = data ? resolveAssignee(input.assignee, data.people, await meFor(ctx, input.assignee)) : undefined;
+    const fields = data ? fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields !== undefined ? await meFor(ctx, "me") : "") : undefined;
     const task = await api.createTask({
       title,
       notes: typeof input.notes === "string" ? input.notes : undefined,
@@ -108,11 +161,12 @@ export default defineWorker<Actions>({
       assignee: assignee ?? undefined,
       due: dueOf(input.due) ?? undefined,
       labels: labelsOf(input.labels),
+      fields,
       via: viaOf(ctx.actor),
     });
     ctx.log("created task", task.id);
-    const columns = (data ?? (await api.board())).board.columns;
-    return { task: slimTask(task, columns) };
+    const after = data ?? (await api.board());
+    return { task: slimTask(task, after.board.columns, 600, after.board.fields ?? [], after.people) };
   },
 
   async "teamboard.task.update.v1"(input, ctx) {
@@ -121,6 +175,7 @@ export default defineWorker<Actions>({
     const data = await api.board();
     const column = resolveColumn(data.board.columns, input.column);
     const assignee = resolveAssignee(input.assignee, data.people, await meFor(ctx, input.assignee));
+    const fields = fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields ? await meFor(ctx, "me") : "");
     const patch = {
       title: input.title === undefined ? undefined : requireText(input.title, "title", 200),
       notes: input.notes === undefined ? undefined : typeof input.notes === "string" ? input.notes : (() => { throw new Error('"notes" must be a string.'); })(),
@@ -128,11 +183,12 @@ export default defineWorker<Actions>({
       assignee,
       due: dueOf(input.due),
       labels: labelsOf(input.labels),
+      fields,
     };
-    if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due or labels.");
+    if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, labels or fields.");
     const task = await api.updateTask(id, patch);
     ctx.log("updated task", id);
-    return { task: slimTask(task, data.board.columns) };
+    return { task: slimTask(task, data.board.columns, 600, data.board.fields ?? [], data.people) };
   },
 
   async "teamboard.task.comment.v1"(input, ctx) {

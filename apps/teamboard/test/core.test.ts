@@ -9,7 +9,7 @@ const columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, 
 let seq = 0;
 function task(p: Partial<Task> & { title: string }): Task {
   seq++;
-  return { id: `tsk_${seq}`, boardId: "b", workspaceId: "w", projectId: null, notes: "", column: "todo", order: 0, assignee: null, due: null, labels: [], createdBy: { id: "u", name: "U" }, via: null, createdAt: seq, updatedAt: seq, commentCount: 0, ...p };
+  return { id: `tsk_${seq}`, boardId: "b", workspaceId: "w", projectId: null, notes: "", column: "todo", order: 0, assignee: null, due: null, labels: [], fields: {}, createdBy: { id: "u", name: "U" }, via: null, createdAt: seq, updatedAt: seq, commentCount: 0, ...p };
 }
 const people: Person[] = [
   { id: "u1", name: "Priya Raman", email: "priya@acme.test", role: "admin" },

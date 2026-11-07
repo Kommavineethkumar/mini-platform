@@ -9,6 +9,7 @@ import {
 import { useFocusScope } from "@mini/kit";
 import { getPages } from "../state/pages";
 import { micActive, micBridge } from "./micRuntime";
+import { startVoice, voiceAvailable } from "./voice/start";
 
 const nameOf = (e: IslandEntry) => (e.appId.startsWith("core") ? "Mini" : appById.value.get(e.appId)?.manifest.name ?? e.appId);
 
@@ -97,7 +98,8 @@ function Card() {
 
 export function IslandView() {
   const e = island.value;
-  const voice = launchable.value.find((a) => a.id.split(".").pop() === "voice");
+  // Voice Island when it is installed, the old Voice app otherwise (frame/voice/start.ts decides).
+  const voice = voiceAvailable() || launchable.value.some((a) => a.id.split(".").pop() === "voice");
   const open = islandOpen.value;
   const mic = micActive.value;
   const micWho = mic ? appById.value.get(mic.appId)?.manifest.name ?? mic.appId : "";
@@ -113,7 +115,7 @@ export function IslandView() {
             <span class="rec" aria-hidden="true" />Mic in use
           </button>
         )}
-        {voice && <button type="button" class="voice" onClick={() => openView({ appId: voice.id })}><Icon name="mic" size={13} />Voice</button>}
+        {voice && <button type="button" class="voice" aria-label="Start voice" onClick={() => startVoice("button")}><Icon name="mic" size={13} />Voice</button>}
       </div>
       <div class="sr-only" role="status" aria-live="polite">{mic ? `Microphone in use by ${micWho}` : e && e.kind !== "rest" ? label : ""}</div>
     </>

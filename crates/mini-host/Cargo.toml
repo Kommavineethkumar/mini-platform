@@ -34,6 +34,10 @@ mime_guess = { workspace = true }
 ureq = { workspace = true }
 glob = { workspace = true }
 tracing = { workspace = true }
+# host.service: process groups and PR_SET_PDEATHSIG (already in the tree via mini-caps).
+libc = "0.2"
+# host.service WebSocket proxy to helpers (client side; already in the tree via axum's ws feature).
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

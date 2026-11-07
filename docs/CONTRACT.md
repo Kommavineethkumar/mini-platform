@@ -92,6 +92,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `shell.sidebar` | — (entries per app × workspace, at most 500) | set, upsert, remove, list (§ 3.4) | automatically once declared |
 | `browser.data` | — | history.*, bookmarks.*, downloads.* | first-party Browser app |
 | `schedule` | — (the app's own `handler: "worker"` actions only; entries per app × workspace) | set, list, remove (§ 3.3) | automatically. Served by the host; until `CAPABILITIES` in `mini-contract` lists it (CR RC2) apps call it without declaring it, and only from their views (`POST /api/v1/cap/schedule/{op}` with the app token) |
+| `host.service` | `commands` allowlist (names on `PATH`, absolute paths, or `${dataDir}/…`) | start, stop, status, probe (§ 3.5); loopback proxy `/api/v1/service/{appId}/{id}/…` | install review |
 
 Grants (JSON is camelCase): `{ id, appId, capability, constraints, scope, decision: "allow"|"deny", grantedBy, createdAt, expiresAt? }`.
 
@@ -175,6 +176,25 @@ type Entry = {
 
 What the person does in the sidebar reaches the app as a `command` (§ 5) on its best frame; the shell opens the app's main view first if none is open: `sidebar.activate {id}`, `sidebar.close {id}`, `sidebar.snooze {id, until}`, `sidebar.move {id, groupId?, order?}`, `sidebar.action {id, action}`. Apps answer with `commandResult` like any command.
 
+### 3.5 `host.service` (long-running helpers; implemented in `mini-host/src/service.rs`)
+
+For helpers that must keep running while the app is used: an engine pack's browser engine (a Chromium build driven over CDP), a local language server, a model runtime. `host.process` runs stay bounded; `host.pty` stays for people's terminals. The helper belongs to the app: it is stopped when the app is stopped, disabled or uninstalled and when Mini quits (on Linux also if the host dies, `PR_SET_PDEATHSIG`). Each helper leads its own process group, and stopping sends SIGTERM to the group, then SIGKILL after 3 s. Children get only `PATH HOME USER LOGNAME LANG LC_ALL LC_CTYPE TMPDIR XDG_RUNTIME_DIR DISPLAY WAYLAND_DISPLAY FONTCONFIG_PATH`. At most 4 running helpers per app and 16 in all (`conflict`).
+
+`${dataDir}` is the app's own folder `<profile>/services/<appId>` (mode 0700; created on first use). It is the working directory of every helper of the app, and where an engine pack keeps its downloaded engine and its profile. Uninstall with purge deletes it (when no install of the app is left in any scope). `${port}` is a free loopback port the host picks for this start.
+
+| op | args | result |
+| --- | --- | --- |
+| `start` | `{id, command, args?, readyTimeoutMs?}`. `id` 1–64 of `A-Za-z0-9._-`; `command` must be one of the manifest's `commands` (exact string); `args` ≤ 64 strings of ≤ 4 KB. `${port}` and `${dataDir}` are filled in in `args` (and `${dataDir}` in the command). With `${port}` the call returns once the helper accepts TCP connections on it (default wait 15 s, at most 60 s) | `{service}`; `service.alreadyRunning: true` when `id` was already running (nothing is started) |
+| `stop` | `{id}` | `{stopped}` (false when it was not running) |
+| `status` | `{id?, log?}` | `{service}` (null if unknown) with `id`; `{services}` without. `log: true` adds the last 16 KB of output as `log` |
+| `probe` | `{}` | `{commands: [{command, path}], dataDir}`: each declared command and the executable it resolves to here (`path: null` when it is missing) |
+
+`service`: `{id, appId, command, path, args (expanded), pid, port, running, startedAt, exit, proxy: "/api/v1/service/{appId}/{id}", stats, logTail}` with `exit` `{code, signal, at}` or null and `stats` `{processes, memoryBytes, cpuMs}` or null. `stats` covers the helper's whole process group (proportional set size, user + system CPU; Linux only, `null` elsewhere). Errors: `forbidden` (a command not in the allowlist; a caller that is not the app or its agent runs), `not_found` with `detail.reason: "command_missing"` (declared but not on this machine), `upstream_error` with `detail {reason: "exited", exit, logTail}` (it ended before it was ready), `timeout` with `detail {reason: "not_ready", logTail}`. Side effects: `start` `external`, `stop` `local`, `status` and `probe` `none`.
+
+**Proxy.** `GET | HEAD | PUT | POST | DELETE /api/v1/service/{appId}/{id}/{path}` and the WebSocket upgrade of the same path reach `http://127.0.0.1:{port}/{path}` of a running helper. Only the app's own app token may use it (`Authorization: Bearer`, or `?token=` on WebSocket upgrades; the token is removed from the forwarded query); others get `forbidden`, a stopped helper `not_found`. Bodies up to 2 MB in and 32 MB out, 30 s per request, WebSocket messages up to 64 MB. Responses keep only `Content-Type` and always carry `Content-Security-Policy: sandbox`, `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`, so a helper's HTML never runs with the host's origin. App CSP does not change: the proxy is on the host's own origin.
+
+Event: `service.exited {appId, id, code, signal, expected}` (app-scoped) whenever a helper ends; `expected` is false when it was not asked to stop (a crash).
+
 ### 3.2 Agent actor for the agent app
 
 An app that declares `{ "id": "actions.invoke", "as": "agent" }` (only allowed for apps whose grant was approved by the person at install, with the review text "can act as your agent") may pass `task` (the run id) on `actions.invoke/invoke` and on `POST /api/v1/actions/invoke`; the host then uses `Actor::Agent { runId: task, appId }`, so rules, Ask/Full/Read mode and requests apply as for an agent. Without `as: "agent"`, calls are `Actor::App`.
@@ -237,7 +257,27 @@ Every message carries `"mini": 1` and an optional `"id"`; replies carry `"re": i
 
 ### Pop-ups over native pages (desktop)
 
-Pages shown with `host.webview` are native views drawn **above** the shell's own HTML, so anything the shell pops up (menus, the palette, dialogs, sheets, the voice stage) would be hidden behind them. While any such overlay is open, the shell *occludes* native pages: it posts IPC `{type:"occlude", on:true, nonce}` to the desktop; the desktop snapshots every visible page, hands the snapshots to the shell (`window.__MINI_SHELL__.occlusion({pages:[{id, x, y, w, h, png}]})`, rects in CSS pixels of the shell), waits for the shell to paint them in place, then hides the native views. `{type:"occlude", on:false}` shows the native views again and the shell removes the snapshots. Shell code takes part only through `ui/shell/src/state/occlusion.ts` (`occlude(reason)` returns a release function); apps do nothing.
+Pages shown with `host.webview` are native views drawn **above** the shell's own HTML, so anything the shell pops up (menus, the palette, dialogs, sheets, the island card, the voice stage) would be hidden behind them. While any such overlay is open the shell *occludes* native pages: the desktop swaps each visible page for a picture of it, and swaps back when the last overlay closes.
+
+**Shell code** takes part only through `ui/shell/src/state/occlusion.ts`: `occlude(reason)` returns a release function. Every `@mini/kit` `Popover`, `Dialog` and `Sheet` holds it while mounted (the shell installs `occlude` with the kit's `setOverlayHold`), so the account, workspace and apps menus, context menus, the install review and confirm dialogs need nothing else; the palette, the island card and the sidebar sheet hold it explicitly; toasts hold it only while they overlap an app frame that declares `host.webview`.
+
+**Apps** that put their own HTML over their own native pages (the Browser's omnibox suggestions, menus, find bar) ask for the same: app → shell `{mini:1, type:"occlude", on:true}` while it is open and `{mini:1, type:"occlude", on:false}` when it closes (`mini.ui.occlude(on)` in `@mini/sdk`). The shell ignores `on:true` from a hidden frame and releases a frame's hold when the frame unmounts.
+
+**Wire protocol** (desktop IPC through `window.ipc.postMessage`, which the shell's init script wraps with the per-launch nonce; desktop → shell calls are evaluated in the shell's main frame):
+
+| step | direction | message |
+| --- | --- | --- |
+| 1 | shell → desktop | `{type:"occlude", on:true}` when the first overlay opens, then again every 1 s while held (a lease) |
+| 2 | desktop | snapshots every visible page (macOS `WKWebView takeSnapshotWithConfiguration:`, Linux `webkit_web_view_get_snapshot`) |
+| 3 | desktop → shell | `window.__MINI_SHELL__.occlusion({seq, pages:[{id, x, y, w, h, png}]})`: rects are the pages' last bounds in shell CSS pixels, `png` is base64 (no `data:` prefix), `seq` numbers this occlusion |
+| 4 | shell | paints the pictures in place (above the panes, below every overlay), waits for them to decode and for two frames |
+| 5 | shell → desktop | `{type:"occlusionPainted", seq}`; the desktop hides the native views (the pages keep their state; `list` still reports them) |
+| 6 | shell → desktop | `{type:"occlude", on:false}` about 90 ms after the last overlay closed (so a menu that opens a dialog does not flicker) |
+| 7 | desktop → shell | shows the views again first, then `window.__MINI_SHELL__.occlusion({seq, pages:[], done:true})`; the shell drops the pictures |
+
+While pages are hidden, a page the app shows or creates stays hidden until step 7, and a `setBounds` moves the picture too (`window.__MINI_SHELL__.occlusionMove({seq, id, x, y, w, h})`). Nothing can leave pages hidden for good: if the acknowledgement (5) does not arrive within 600 ms the desktop hides the views anyway, snapshots that take longer than 1.5 s are skipped, a shell reload ends occlusion, and occlusion is a lease: the desktop shows the pages again when it has not heard `on:true` for 3.5 s. Outside the desktop window (`mini serve` in a browser) all of this is a no-op.
+
+The shell also reports its viewport to the desktop, `{type:"viewport", w, h}` (CSS pixels, on load and on resize), so the desktop can check that the shell's CSS `y = 0` is the window's top edge and place pages correctly if WebKit insets the shell under a full-size title bar; and `{type:"window", op:"appearance", value:"light"|"dark"|"system"}` so the macOS window's glass follows the shell's theme.
 
 ### Microphone (`device.microphone`)
 
@@ -267,6 +307,27 @@ Rules the shell enforces:
 * While recording the island shows a red "Mic in use" indicator (press it to stop; the app receives `mic.clip` with `reason: "user"`).
 * The shell lets go of the microphone when the frame unmounts, is reloaded (a new `hello` from the same window), or its app is stopped, disabled or uninstalled (`apps.changed`; the app gets `mic.error AbortError`), and when the window goes to the background (the clip so far is delivered, `reason: "hidden"`). A hidden frame (mounted only to answer a UI action) cannot start a recording.
 * The recording is WebM/Opus where the browser supports it (`mime` says what it is).
+
+### Island takeover (`topbar-island`, Voice Island)
+
+A view in the `topbar-island` slot is normally a small card in the top band. The app **Voice Island** (`dev.mini.voice-island`, view `bar`) may take over the whole top band (`bar`) or the whole content area (`stage`) while a voice session is on. v1 honours this for that app id only; any other app's `island.mode` is dropped. The view stays mounted in the shell for as long as the app is installed and enabled, hidden in `rest`.
+
+Modes: `rest` (hidden, the normal band shows), `bar` (the iframe is the band: from the sidebar's right edge to the window's right edge, 48 px high), `stage` (the iframe covers everything right of the sidebar, from the window's top to its bottom; the bar is the stage's top strip).
+
+| message | fields | meaning |
+| --- | --- | --- |
+| app → shell `island.mode` | `id`, `mode` (`rest`\|`bar`\|`stage`) | ask for a mode. `mode: "bar"` from `rest` comes in, `stage` unfolds, `bar` from `stage` folds back, `rest` leaves. `mini.island.setMode()` in `@mini/sdk` |
+| shell → app `island.mode` | `re?`, `mode`, `from`, `phase`, `reason?`, `durationMs`, `reduceMotion`, `bar`, `stage`, `safeLeft`, `chip` | `start`: the shell has moved the iframe's box and begins its animation now (`mode` is where it goes, `durationMs` how long). `end`: settled in `mode`. `refused`: nothing changed, `mode` is still in force and `reason` says why. `re` echoes the request `id` in the first answer; messages without `re` are the shell's own (a sync after the app reloaded: it sends `hello` and gets the current state without animation) |
+| app → shell `island.start` | | from any frame of the app (its `main` view's Start button): start a session |
+| shell → app `command` | `voice.start {source}`, `voice.press {source}`, `voice.release`, `voice.escape`, `voice.mute`, `voice.end` | the Voice button in the island, the shortcut, the native menu `voice` and, while the island is up and the shell has the keyboard, Esc, ⇧⌘M and ⌘. |
+
+`bar` and `stage` are rectangles in window CSS pixels; `safeLeft` is how much of the bar's left edge the window's own controls (traffic lights) cover; `chip: {right, width}` is the part of the bar, measured from its right edge, where the shell draws the red "Mic in use" indicator. The app cannot hide or move that indicator and should keep the zone free. `visibility {visible}` is sent as usual: `false` in `rest` (the app should stop all animation), `true` otherwise.
+
+Motion. `bar` ↔ `rest` is a 300 ms rise and fade in, 260 ms out. `bar` ↔ `stage` takes 540 ms on a critically damped curve (no overshoot): the iframe's box is the stage's box for the whole move and only its `clip-path` (an inset of the stage, from the bar strip to everything) is animated, on the compositor, so the iframe is never resized mid-flight; at the end the box swaps to the band (fold) or the clip is dropped (unfold). The app animates its own layers (night, orb, words) for the same `durationMs` from the `start` message, on the same curve (`criticallyDamped(u, 7.5)` in `@mini/sdk`). Asking for another mode mid-move retargets from the current position. With Reduce Motion the clip does not travel: durations are 160 ms and the app cross-fades (`reduceMotion: true`).
+
+Native pages. Entering `stage` holds `occlude("voice-stage")` (see "Pop-ups over native pages") and waits two frames before the box covers them; the hold is released when the stage has folded away.
+
+Shortcut. The shell reads the app's `shortcut` setting (`Alt+Space`, `Ctrl+Space`, `Ctrl+Alt+Space`, `F9`) and, while the shell page has the keyboard, sends `voice.press` on key down and `voice.release` on key up (hold to talk; a press shorter than 350 ms keeps listening). When Voice Island is not installed the Voice button and shortcut open the old Voice app instead. A shortcut that works while another application is in front needs the desktop (see CHANGE_REQUESTS VI4).
 
 ## 6. Worker (`worker.js`, headless)
 
@@ -317,6 +378,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `pty.exit` | `{id, exitCode}` | |
 | `sessions.changed` | `{appId?}` | a terminal started or ended: refetch `GET /api/v1/sessions` |
 | `webview.event` | § 3.1 | desktop only, app-scoped |
+| `service.exited` | `{appId, id, code, signal, expected}` | app-scoped (§ 3.5) |
 
 Not emitted by the host today: `view.move`, `view.close`, `run.updated`.
 

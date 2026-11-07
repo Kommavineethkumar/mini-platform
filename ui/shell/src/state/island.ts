@@ -102,3 +102,66 @@ export function pickIsland(entries: IslandEntry[], now = Date.now()): IslandEntr
 export function sortEntries(entries: IslandEntry[]): IslandEntry[] {
   return [...entries].sort((a, b) => ISLAND_PRIORITY[b.kind] - ISLAND_PRIORITY[a.kind] || b.at - a.at);
 }
+
+// ---------------------------------------------------------------- island takeover (CONTRACT § 5, "Island takeover")
+// An app view in the `topbar-island` slot (today: Voice Island) can take over the whole top band (`bar`) or the whole
+// content area (`stage`). This is the pure part: what the app may ask for, and what the shell does for each change.
+
+export const VOICE_ISLAND_ID = "dev.mini.voice-island";
+export type TakeoverMode = "rest" | "bar" | "stage";
+export const TAKEOVER_MODES: readonly TakeoverMode[] = ["rest", "bar", "stage"];
+export const isTakeoverMode = (v: unknown): v is TakeoverMode => typeof v === "string" && (TAKEOVER_MODES as readonly string[]).includes(v);
+
+/** The top band's height (px); `.topband` in styles.css. */
+export const BAND_H = 48;
+/** px at the bar's left that the window's traffic lights cover (desktop, when the sidebar does not sit under them). */
+export const TRAFFIC_LIGHTS_W = 80;
+/** The shell's own "Mic in use" chip sits this far from the bar's right edge; the app keeps `[right, right + width]` free. */
+export const MIC_CHIP = { right: 196, width: 100 } as const;
+
+export const FOLD_MS = 540;
+export const ENTER_MS = 300;
+export const LEAVE_MS = 260;
+export const REDUCED_MS = 160;
+
+/** An app → shell `island.mode` message, validated. `id` is echoed in the answer. Anything else is dropped. */
+export function parseModeRequest(d: unknown): { mode: TakeoverMode; id?: string } | null {
+  if (!d || typeof d !== "object" || Array.isArray(d)) return null;
+  const m = d as Record<string, unknown>;
+  if (m.mini !== 1 || m.type !== "island.mode" || !isTakeoverMode(m.mode)) return null;
+  if (m.id !== undefined && (typeof m.id !== "string" || m.id.length === 0 || m.id.length > 200)) return null;
+  return { mode: m.mode, id: m.id as string | undefined };
+}
+
+export type ModeKind = "enter" | "leave" | "unfold" | "fold";
+export interface ModePlan {
+  kind: ModeKind;
+  durationMs: number;
+  /** Where the iframe's box is while the change runs, and once it has settled. */
+  during: "band" | "stage";
+  after: "band" | "stage" | "none";
+  /** Stage amount at the end: 0 = the bar strip, 1 = the whole stage. */
+  amount: number;
+}
+
+/** What the shell does to go from one mode to another. Null when there is nothing to do. */
+export function planMode(from: TakeoverMode, to: TakeoverMode, reduceMotion: boolean): ModePlan | null {
+  if (from === to) return null;
+  const ms = (n: number) => (reduceMotion ? REDUCED_MS : n);
+  if (to === "rest") return { kind: "leave", durationMs: ms(LEAVE_MS), during: from === "stage" ? "stage" : "band", after: "none", amount: from === "stage" ? 1 : 0 };
+  if (from === "rest") return to === "bar"
+    ? { kind: "enter", durationMs: ms(ENTER_MS), during: "band", after: "band", amount: 0 }
+    : { kind: "enter", durationMs: ms(ENTER_MS), during: "stage", after: "stage", amount: 1 };
+  return to === "stage"
+    ? { kind: "unfold", durationMs: ms(FOLD_MS), during: "stage", after: "stage", amount: 1 }
+    : { kind: "fold", durationMs: ms(FOLD_MS), during: "stage", after: "band", amount: 0 };
+}
+
+/** The topband (title, layout buttons …) is covered and must not be reachable by keyboard while the app owns it. */
+export const takesOverBand = (mode: TakeoverMode) => mode !== "rest";
+
+export interface TakeoverApp { id: string; enabled: boolean; manifest: { entry?: { ui?: string }; views?: { id: string; slots?: string[] }[] } }
+/** The Voice Island app, when it is installed, enabled and has a `topbar-island` view. */
+export function voiceIslandApp<T extends TakeoverApp>(apps: readonly T[]): T | null {
+  return apps.find((a) => a.id === VOICE_ISLAND_ID && a.enabled && a.manifest.entry?.ui && a.manifest.views?.some((v) => v.slots?.includes("topbar-island"))) ?? null;
+}

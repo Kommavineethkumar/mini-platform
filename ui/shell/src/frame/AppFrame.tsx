@@ -7,7 +7,9 @@ import { api, explain, hostUrl } from "../api/client";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
-import { contexts, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarWidth, layout, titles, toast } from "../state/store";
+import { contexts, dragging, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
+import { occlude } from "../state/occlusion";
+import { sameRect, shellZoom, toWindowRect, type Rect } from "./rect";
 import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
 import { micBridge, micFrameOf } from "./micRuntime";
@@ -67,14 +69,21 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
     };
     tokenR.then((r) => { if (!gone) scheduleRenew(r.expiresAt); }).catch(() => {});
 
+    // Rect pushes (native pages follow them): measured once per animation frame, sent only when they changed.
+    let lastRect: Rect | null = null;
+    let followUntil = 0; // keep measuring every frame until then (CSS transitions, drags, live resizes)
+    const measure = (): Rect | null => { const el = ref.current; return el ? toWindowRect(el.getBoundingClientRect(), shellZoom()) : null; };
     const pushRect = () => {
       raf = 0;
-      const el = ref.current;
-      if (!el || !rectOn) return;
-      const r = el.getBoundingClientRect();
-      post(reg.ctx, { type: "rect", x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) });
+      if (!rectOn) return;
+      const r = measure();
+      if (r && !sameRect(r, lastRect)) { lastRect = r; post(reg.ctx, { type: "rect", ...r }); }
+      if (performance.now() < followUntil || dragging.value !== null || document.querySelector(".shell.is-resizing, .shell.is-dragging")) raf = requestAnimationFrame(pushRect);
     };
     const schedule = () => { if (rectOn && !raf) raf = requestAnimationFrame(pushRect); };
+    const follow = (ms = 450) => { followUntil = Math.max(followUntil, performance.now() + ms); schedule(); };
+    // An app asked for pop-up room over its native pages (`occlude` message, CONTRACT § 5).
+    let appHold: (() => void) | null = null;
 
     const handler = async (msg: AppMessage) => {
       const { item: it, app: a, hidden: hid } = live.current;
@@ -116,10 +125,14 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
           break;
         case "requestRect": {
           rectOn = true;
-          const r = ref.current?.getBoundingClientRect();
-          if (r) post(reg.ctx, { type: "rect", x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), ...(msg.id ? { re: msg.id } : {}) });
+          const r = measure();
+          if (r) { lastRect = r; post(reg.ctx, { type: "rect", ...r, ...(msg.id ? { re: msg.id } : {}) }); }
           break;
         }
+        case "occlude":
+          if (msg.on && !hid) { if (!appHold) appHold = occlude(`app:${a.id}`); }
+          else if (appHold) { appHold(); appHold = null; }
+          break;
         case "mic.start": case "mic.devices":
           // Only a frame the person can see may ask for the microphone; the grant check happens in the bridge.
           if (hid) {
@@ -141,8 +154,16 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
     const reg = registerFrame({ itemId: item.id, appId: app.id, win, hostOrigin: new URL(hostUrl()).origin, handler });
     const ro = new ResizeObserver(schedule);
     if (ref.current) ro.observe(ref.current);
-    window.addEventListener("resize", schedule);
+    const onResize = () => follow(250);
+    const onMotion = () => follow();
+    window.addEventListener("resize", onResize);
     window.addEventListener("scroll", schedule, true);
+    // Sidebar collapse, rail and sheet changes animate: follow the frame until the motion ends.
+    document.addEventListener("transitionrun", onMotion, true);
+    document.addEventListener("transitionend", onMotion, true);
+    document.addEventListener("animationstart", onMotion, true);
+    document.addEventListener("animationend", onMotion, true);
+    document.addEventListener("fullscreenchange", onResize);
     const onVis = () => {
       const visible = !live.current.hidden && document.visibilityState === "visible";
       // A window that goes to the background stops listening: the clip so far goes back to the app that asked.
@@ -151,12 +172,16 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
     };
     document.addEventListener("visibilitychange", onVis);
     // Anything that moves the frame without resizing it (layout swaps, sidebar width) also re-pushes the rect.
-    const stop = effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; schedule(); });
+    const stop = effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; dragging.value; follow(); });
     return () => {
       gone = true; clearTimeout(renewTimer);
       micBridge.release(micFrameOf(reg.ctx), "drop"); // the frame is gone: nobody to give audio to
+      if (appHold) { appHold(); appHold = null; }
       stop(); ro.disconnect(); cancelAnimationFrame(raf);
-      window.removeEventListener("resize", schedule); window.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);
+      document.removeEventListener("transitionrun", onMotion, true); document.removeEventListener("transitionend", onMotion, true);
+      document.removeEventListener("animationstart", onMotion, true); document.removeEventListener("animationend", onMotion, true);
+      document.removeEventListener("fullscreenchange", onResize);
       document.removeEventListener("visibilitychange", onVis);
       reg.unregister();
     };
@@ -171,6 +196,7 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
     <>
       <iframe
         key={`${item.id}:${app.version}:${attempt}`} ref={ref} src={src} data-item={item.id}
+        data-native={app.manifest.capabilities?.some((c) => c.id === "host.webview") ? "1" : undefined}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
         sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
       />

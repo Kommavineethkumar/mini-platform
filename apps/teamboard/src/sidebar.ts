@@ -1,0 +1,76 @@
+// "My tasks" in the shell's sidebar (CONTRACT § 3.4, capability `shell.sidebar`): one entry per open task assigned to me in this
+// workspace, due date as the time and in the subtitle. The shell draws them; picking one sends `sidebar.activate` back here.
+import { mini } from "@mini/sdk";
+import type { SidebarEntry } from "@mini/sdk";
+import { bare, dayString, dueInfo } from "./core";
+import type { Ctx, MyTask } from "./core";
+import type { BoardApi } from "./portal";
+
+/** Noon of a `YYYY-MM-DD` day in local time, in ms: what the Day layout places the entry at. */
+export function dueTime(due: string): number {
+  const [y, m, d] = due.split("-").map(Number);
+  return new Date(y!, m! - 1, d!, 12).getTime();
+}
+
+/** The entries for the tasks that are mine, open, and in this workspace (so picking one can open it here). */
+export function sidebarEntries(tasks: MyTask[], workspaceId: string, today: string): SidebarEntry[] {
+  return tasks
+    .filter((t) => !t.done && t.workspaceId === workspaceId)
+    .map((t) => {
+      const due = dueInfo(t.due, today);
+      const where = t.scope.project?.name ?? t.scope.workspace.name;
+      const e: SidebarEntry = {
+        id: t.id,
+        kind: "task",
+        title: t.title,
+        subtitle: [where, t.columnName, due?.label].filter(Boolean).join(" · "),
+        openedAt: t.createdAt,
+        state: due?.tone === "overdue" ? { badge: "!" } : undefined,
+      };
+      if (t.due) e.lastActiveAt = dueTime(t.due);
+      return e;
+    });
+}
+
+let off = false; // the host does not provide `shell.sidebar` (yet) or it was not granted: stop asking
+let last = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let lastKey = "";
+
+/** Publishes my open tasks. Quiet when the host has no sidebar capability; at most one call per few seconds unless `force`. */
+export function publishSidebar(tasks: MyTask[], ctx: Ctx): Promise<void> {
+  if (off) return Promise.resolve();
+  const entries = sidebarEntries(tasks, bare(ctx.workspace), dayString(new Date()));
+  const key = JSON.stringify(entries);
+  if (key === lastKey) return Promise.resolve();
+  return mini.sidebar.set(entries).then(
+    () => { lastKey = key; },
+    (e: { code?: string }) => { if (e?.code === "capability_not_declared" || e?.code === "capability_not_granted" || e?.code === "not_supported" || e?.code === "not_found") off = true; },
+  );
+}
+
+/** Reads my tasks and publishes them. Debounced: call it after changes; `force` skips the wait. */
+export function syncSidebar(api: BoardApi, ctx: Ctx, force = false): Promise<void> {
+  if (off) return Promise.resolve();
+  const run = async () => {
+    last = Date.now();
+    try { await publishSidebar(await api.orgTasks({ assignee: "me" }), ctx); } catch { /* the panel shows errors; the sidebar just stays as it was */ }
+  };
+  if (timer) clearTimeout(timer);
+  const wait = force ? 400 : Math.max(0, 15_000 - (Date.now() - last));
+  return new Promise((resolve) => { timer = setTimeout(() => void run().then(resolve), wait); });
+}
+
+/** Answers `sidebar.activate`: calls `open` with the task id. Returns the unsubscribe (a no-op if the host has no sidebar events). */
+export function onSidebarActivate(open: (taskId: string) => void): () => void {
+  try {
+    return mini.sidebar.on("activate", ({ id }) => { open(id); return { opened: true }; });
+  } catch {
+    return () => {};
+  }
+}
+
+/** Test hook: forget what was published and whether the host refused. */
+export function resetSidebarState(): void {
+  off = false; last = 0; lastKey = ""; if (timer) clearTimeout(timer); timer = undefined;
+}

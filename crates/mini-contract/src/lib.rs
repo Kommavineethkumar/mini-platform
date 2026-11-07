@@ -133,6 +133,10 @@ pub struct Manifest {
     pub capabilities: Vec<CapabilityRequest>,
     #[serde(default)]
     pub settings: Vec<SettingDef>,
+    /// Settings that organisation admins configure for this app (org → workspace → project); the
+    /// portal validates and serves them (PORTAL_API § App configuration). Kept as raw JSON here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_settings: Option<Value>,
     #[serde(default = "default_roles")]
     pub roles: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -263,6 +267,7 @@ pub const CAPABILITIES: &[&str] = &[
     "schedule",
     "device.microphone",
     "shell.sidebar",
+    "host.service",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open

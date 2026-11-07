@@ -2,6 +2,8 @@ import { IconButton } from "@mini/kit";
 import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, layout, focused, titles, itemTitle, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, paletteOpen } from "../state/store";
 import { columns } from "../state/layout";
 import { IslandCard, IslandView } from "./Island";
+import { VoiceIslandHost } from "./voice/VoiceIslandHost";
+import { takeover } from "./voice/hostState";
 
 export function toggleSidebar() {
   if (sidebarMode.value === "full") sidebarCollapsed.value = true;
@@ -18,8 +20,11 @@ export function TopBand() {
   const mode = Math.min(layout.value.mode, maxPanes.value);
   const agentOpen = agentApp.value ? columns(layout.value).some((c) => c.appId === agentApp.value!.id) : false;
   void paletteOpen.value;
+  // While Voice Island owns the band it covers it: nothing underneath may take focus (it is also hidden from screen readers).
+  const covered = takeover.value !== "rest";
   return (
-    <header class="topband" aria-label="Window">
+    <>
+    <header class="topband" aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
       <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar} />
       <div class="tb-title" aria-live="off">
         <div class="a">{title}</div>
@@ -42,5 +47,7 @@ export function TopBand() {
       <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent)" active={agentOpen} onClick={toggleAgentPanel} />
       <IslandCard />
     </header>
+    <VoiceIslandHost />
+    </>
   );
 }

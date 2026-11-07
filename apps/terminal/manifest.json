@@ -42,7 +42,8 @@
   ],
   "capabilities": [
     { "id": "host.pty", "reason": "Run shell sessions" },
-    { "id": "shell.views", "reason": "Send a selection or an error to the Agent." }
+    { "id": "shell.views", "reason": "Send a selection or an error to the Agent." },
+    { "id": "shell.sidebar", "reason": "List your running shells in Mini's sidebar" }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

@@ -1,32 +1,33 @@
 /* Mini design tokens and base styles — from the canvas "Mini — final design" (F3, F4, F5).
    Light is the default; add class "dark" on <html> (or a container) for dark. */
-:root, .mini {--desk:#e9e9ea;--side:#f2f2f3;--field:#fbfbfb;--ground:#ffffff;--raised:#ffffff;--wash:#f6f6f7;
---ink:#141416;--muted:#5f5f67;--faint:#8e8e97;--hair:rgba(0,0,0,.08);--hair2:rgba(0,0,0,.13);
+:root, .mini {--desk:#e9e9ea;--side:#f2f2f3;--field:#fbfbfb;--ground:#fefeff;--raised:#ffffff;--wash:#f6f6f7;
+--ink:#131418;--muted:#5c5e6b;--faint:#8b8d99;--hair:rgba(0,0,0,.08);--hair2:rgba(0,0,0,.13);
 --sel:rgba(0,0,0,.065);--hover:rgba(0,0,0,.04);--fill:rgba(0,0,0,.035);--fill2:rgba(0,0,0,.06);
 --pill:#ffffff;--pill-shadow:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.05);
 --hover-shadow:0 0 0 1px rgba(0,0,0,.08),0 4px 12px rgba(0,0,0,.08);
 --pop:#ffffff;--pop-shadow:0 0 0 1px rgba(0,0,0,.08),0 16px 40px rgba(0,0,0,.16);
---win-shadow:0 0 0 1px rgba(0,0,0,.10),0 24px 60px rgba(0,0,0,.16);--canvas-shadow:0 0 0 1px rgba(0,0,0,.08);
---accent:#141416;--on-accent:#ffffff;--link:#1f5fd1;
+--win-shadow:0 0 0 1px rgba(0,0,0,.10),0 24px 60px rgba(0,0,0,.16);--canvas-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 3px rgba(0,0,0,.05);
+--accent:var(--sys-accent);--on-accent:#ffffff;--link:#1f5fd1;--ink-fill:#131418;--on-ink:#ffffff;
 --agent:#db660f;--agent-ink:#a84d09;--agent-wash:rgba(219,102,15,.10);--agent-line:rgba(219,102,15,.38);
 --progress:#2f6fe4;--progress-ink:#1d55c4;--progress-wash:rgba(47,111,228,.10);--ok:#178542;--ok-ink:#146c37;--ok-wash:rgba(23,133,66,.10);
 --warn-ink:#7f5300;--warn-wash:rgba(196,140,0,.14);--danger:#cc292e;--danger-ink:#b4232a;--danger-wash:rgba(204,41,46,.09);
 --private:#7047d6;--private-wash:rgba(112,71,214,.10);
 --term-bg:#fbfbfb;--term-ink:#1d1d20;--scrim:rgba(255,255,255,.55);--scrim-dark:rgba(20,20,22,.28);--sheet:#ffffff;--mark:#e0306b;--mark-wash:rgba(224,48,107,.08);}
-.dark, .mini.dark {--desk:#0b0b0d;--side:#151518;--field:#1c1c20;--ground:#121215;--raised:#1f1f23;--wash:#18181c;
---ink:#f2f2f4;--muted:#a2a2ab;--faint:#74747d;--hair:rgba(255,255,255,.08);--hair2:rgba(255,255,255,.13);
+.dark, .mini.dark {--desk:#0b0b0d;--side:#151518;--field:#1c1c20;--ground:#1c1d20;--raised:#232428;--wash:#18181c;
+--ink:#f2f3f7;--muted:#adb0bf;--faint:#707385;--hair:rgba(255,255,255,.08);--hair2:rgba(255,255,255,.13);
 --sel:rgba(255,255,255,.08);--hover:rgba(255,255,255,.05);--fill:rgba(255,255,255,.04);--fill2:rgba(255,255,255,.07);
 --pill:#232327;--pill-shadow:0 0 0 1px rgba(255,255,255,.07),0 1px 2px rgba(0,0,0,.4);
 --hover-shadow:0 0 0 1px rgba(255,255,255,.1),0 6px 16px rgba(0,0,0,.5);
 --pop:#232327;--pop-shadow:0 0 0 1px rgba(255,255,255,.08),0 16px 40px rgba(0,0,0,.6);
---win-shadow:0 0 0 1px rgba(255,255,255,.08),0 24px 70px rgba(0,0,0,.6);--canvas-shadow:0 0 0 1px rgba(255,255,255,.07);
---accent:#f2f2f4;--on-accent:#141416;--link:#7aa7ff;
+--win-shadow:0 0 0 1px rgba(255,255,255,.08),0 24px 70px rgba(0,0,0,.6);--canvas-shadow:0 0 0 .5px rgba(255,255,255,.08),0 1px 3px rgba(0,0,0,.3);
+--accent:var(--sys-accent);--on-accent:#ffffff;--link:#7aa7ff;--ink-fill:#f2f3f7;--on-ink:#131418;
 --agent:#fc9e3d;--agent-ink:#fc9e3d;--agent-wash:rgba(252,158,61,.12);--agent-line:rgba(252,158,61,.40);
 --progress:#6c98f8;--progress-ink:#8fb0ff;--progress-wash:rgba(108,152,248,.14);--ok:#4ddb85;--ok-ink:#4ddb85;--ok-wash:rgba(77,219,133,.12);
 --warn-ink:#f2c14e;--warn-wash:rgba(242,193,78,.12);--danger:#ff706b;--danger-ink:#ff8a85;--danger-wash:rgba(255,112,107,.12);
 --private:#a98bff;--private-wash:rgba(169,139,255,.14);
 --term-bg:#18181c;--term-ink:#e6e6ea;--scrim:rgba(0,0,0,.45);--scrim-dark:rgba(0,0,0,.5);--sheet:#1f1f23;--mark:#ff5c93;--mark-wash:rgba(255,92,147,.10);}
-:root { color-scheme: light; }
+:root { color-scheme: light dark; }
+:root:not(.dark), .light { color-scheme: light; }
 .dark { color-scheme: dark; }
 html, body { margin: 0; height: 100%; }
 body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.38; color: var(--ink); background: var(--ground); -webkit-font-smoothing: antialiased; }
@@ -72,12 +73,13 @@ a{color:var(--link)}a:hover{color:#1d4fb3}
 :root {
   --t-swap: 0ms; --t-quick: 140ms; --t-move: 280ms; --t-exit: 220ms; --t-glide: 950ms; --t-settle: 220ms; --t-stagger: 14ms;
   --e-quick: cubic-bezier(.2,0,0,1); --e-move: cubic-bezier(.2,.8,.2,1); --e-exit: cubic-bezier(.4,0,1,1);
-  --e-glide: cubic-bezier(.45,0,.15,1); --e-settle: cubic-bezier(.34,1.4,.64,1);
+  --e-glide: cubic-bezier(.45,0,.15,1); --e-settle: cubic-bezier(.2,.8,.2,1);
+  --t-press: 100ms; --t-release: 160ms; --e-press: cubic-bezier(.2,0,0,1);
 }
 @media (prefers-reduced-motion: reduce) {
   :root { --t-move: 120ms; --t-glide: 120ms; --t-settle: 120ms; --t-exit: 120ms; --t-stagger: 0ms; }
 }
-:focus-visible { outline: 2px solid var(--progress); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 1px; }
 
 /* Motion primitives used by kit components (reduced motion shortens the tokens above). */
 @keyframes mini-fade { from { opacity: 0 } to { opacity: 1 } }
@@ -91,12 +93,69 @@ a{color:var(--link)}a:hover{color:#1d4fb3}
 @media (prefers-reduced-motion: reduce) { .mini-spin { animation: none; border-top-color: var(--hair2) !important; } }
 button { cursor: default; font: inherit; color: inherit; }
 .btn:hover:not(:disabled) { box-shadow: var(--hover-shadow); }
-.btn.primary:hover:not(:disabled) { filter: brightness(1.15); box-shadow: none; }
-.btn:active:not(:disabled), .ib:active { transform: scale(.97); }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.08); box-shadow: none; }
+.btn:active:not(:disabled), .ib:active:not(:disabled) { transform: scale(.97); }
 .ib:hover { background: var(--hover); color: var(--ink); }
 .row:hover { background: var(--hover); }
 .tbl tbody tr:hover td { background: var(--hover); }
 .card { transition: box-shadow var(--t-quick) var(--e-quick), transform var(--t-quick) var(--e-quick); }
 select.inp { cursor: default; }
-.inp:focus { outline: none; box-shadow: 0 0 0 2px var(--progress); }
-::selection { background: rgba(47,111,228,.22); }
+.inp:focus { outline: none; box-shadow: 0 0 0 3px var(--focus-ring), 0 0 0 1px var(--sys-accent); }
+::selection { background: color-mix(in srgb, var(--sys-accent) 26%, transparent); }
+
+/* ---------------------------------------------------------------- the Mac's own language
+   Shared by the shell and every app (they all import the kit). Matches the sidebar directions board and
+   the original app's Theme.swift: SF Pro at 13 px, 28 px rows, the system accent, NSMenu-like menus,
+   NSButton-like presses, the arrow cursor on controls, overlay scrollbars, accent focus rings, and
+   motion that respects Reduce Motion. */
+:root {
+  /* System accent: AccentColor (CSS Color 4), WebKit's own keyword on macOS, else the default blue. */
+  --sys-accent: #007aff;
+  --focus-ring: color-mix(in srgb, var(--sys-accent) 50%, transparent);
+  --menu-bg: rgba(246,246,248,.82);
+  --menu-shadow: 0 0 0 .5px rgba(0,0,0,.22), inset 0 0 0 .5px rgba(255,255,255,.35), 0 12px 34px rgba(0,0,0,.2);
+}
+.dark { --sys-accent: #0a84ff; --focus-ring: color-mix(in srgb, var(--sys-accent) 55%, transparent); --menu-bg: rgba(40,40,46,.8); --menu-shadow: 0 0 0 .5px rgba(0,0,0,.6), inset 0 0 0 .5px rgba(255,255,255,.12), 0 12px 34px rgba(0,0,0,.5); }
+@supports (color: AccentColor) { :root, .dark { --sys-accent: AccentColor; --focus-ring: color-mix(in srgb, AccentColor 50%, transparent); } }
+@supports (color: -apple-system-control-accent) { :root, .dark { --sys-accent: -apple-system-control-accent; --focus-ring: color-mix(in srgb, -apple-system-control-accent 50%, transparent); } }
+body, .mini-root { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 13px; }
+html { scrollbar-width: thin; scrollbar-color: var(--hair2) transparent; }
+* { scrollbar-width: thin; }
+input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--sys-accent); }
+
+/* Controls: arrow cursor, no text selection, the system's quick press without overshoot. */
+button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], select, summary, label, .btn, .ib, .chip { cursor: default; }
+button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn, .ib, .chip, .kbd, .cap, .sec, .phead, [role="menu"], [role="tablist"] { -webkit-user-select: none; user-select: none; }
+.btn, .ib, [role="tab"], [role="switch"] { transition: transform var(--t-release) var(--e-press), background-color var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); }
+.btn:active:not(:disabled), .ib:active:not(:disabled), [role="tab"]:active { transition-duration: var(--t-press); }
+.btn.primary { background: var(--sys-accent); color: #fff; }
+.btn.primary:active:not(:disabled) { filter: brightness(.92); }
+.btn.danger:active:not(:disabled) { filter: brightness(.96); }
+.ib:hover:not(:disabled) { background: var(--fill2); }
+.row { border-radius: 8px; }
+
+/* NSMenu: 22 px rows, 6 px corners, translucent material, accent highlight. */
+.mini-menu { position: fixed; z-index: 35; max-height: calc(100vh - 16px); overflow-y: auto; box-sizing: border-box; padding: 5px; border-radius: 6px;
+  background: var(--menu-bg); -webkit-backdrop-filter: blur(30px) saturate(1.9); backdrop-filter: blur(30px) saturate(1.9); box-shadow: var(--menu-shadow);
+  display: flex; flex-direction: column; gap: 0; font-size: 13px; transform-origin: top left; animation: mini-menu-in 120ms var(--e-quick); }
+@keyframes mini-menu-in { from { opacity: 0; transform: scale(.98) } to { opacity: 1; transform: none } }
+.mini-menu .sb-sec, .mini-menu .sec { padding: 4px 10px 2px; font-size: 11px; }
+.mi { height: 22px; flex: none; width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px;
+  border-radius: 4px; white-space: nowrap; font-size: 13px; color: var(--ink); }
+.mi .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mi .mi-ic { display: flex; width: 14px; flex: none; color: var(--muted); }
+.mi .mi-sub { color: var(--muted); font-size: 11.5px; margin-left: 6px; }
+.mi .mi-k { margin-left: 16px; color: var(--faint); font-size: 12px; letter-spacing: .02em; }
+.mi.sel { background: var(--sel); }
+.mi:hover:not(:disabled), .mi:focus-visible { background: var(--sys-accent); color: #fff !important; outline: none; }
+.mi:hover:not(:disabled) *, .mi:focus-visible * { color: #fff !important; }
+.mi:disabled { opacity: .4; }
+.mi-sep { height: 1px; flex: none; margin: 5px 10px; background: var(--hair2); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; }
+  .btn:active:not(:disabled), .ib:active:not(:disabled) { transform: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .mini-menu { background: var(--pop); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

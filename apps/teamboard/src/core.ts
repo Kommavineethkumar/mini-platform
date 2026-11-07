@@ -2,6 +2,27 @@
 // No DOM and no host calls in here, so the UI, the worker and the tests share it.
 
 export interface Column { id: string; name: string }
+
+// ---------------------------------------------------------------- custom fields (set per organisation, workspace or board)
+
+export type FieldType = "text" | "longtext" | "number" | "select" | "multiselect" | "date" | "person" | "agent" | "checkbox" | "url" | "tags";
+export interface FieldOption { id: string; label: string; color: string }
+export interface FieldDef {
+  id: string;
+  name: string;
+  type: FieldType;
+  description?: string;
+  required?: boolean;
+  hidden?: boolean;
+  options?: FieldOption[];
+  default?: unknown;
+  min?: number;
+  max?: number;
+}
+/** What the portal stores per type: text/longtext/date/url/person(user id)/agent(name)/select(option id) -> string, number, checkbox -> boolean, multiselect/tags -> string[]. */
+export type FieldValue = string | number | boolean | string[] | null | undefined;
+export type FieldValues = Record<string, FieldValue>;
+export type SettingsLevel = "org" | "workspace" | "project";
 export type Assignee = { kind: "user"; id: string; name: string; email?: string } | { kind: "agent"; name: string } | null;
 /** What the portal accepts for an assignee. */
 export type AssigneeIn = { kind: "user"; id: string } | { kind: "agent"; name: string };
@@ -18,6 +39,8 @@ export interface Task {
   assignee: Assignee;
   due: string | null;
   labels: string[];
+  /** Custom field values by field id. Values for hidden or removed fields are kept by the portal and not sent. */
+  fields: FieldValues;
   createdBy: { id: string; name: string };
   via: string | null;
   createdAt: number;
@@ -32,11 +55,25 @@ export interface MyTask extends Task {
 export interface Person { id: string; name: string; email: string; role: string }
 export interface Board {
   id: string;
+  orgId?: string;
+  workspaceId?: string;
+  projectId?: string | null;
   workspace: { id: string; name: string } | null;
   project: { id: string; name: string } | null;
   columns: Column[];
+  /** The board's field set (empty until an admin or a template adds some). */
+  fields: FieldDef[];
+  /** Ids of up to two fields shown on cards. */
+  cardFields: string[];
+  /** The template last applied, if any. */
+  template?: string | null;
+  /** False until an admin has chosen (or kept) a template: shows the "Choose a template" card. */
+  onboarded?: boolean;
+  /** Where each setting comes from: default, org, workspace or project. */
+  sources?: Record<string, string>;
 }
-export interface BoardData { board: Board; tasks: Task[]; people: Person[]; can: { write: boolean; delete: boolean; columns: boolean } }
+export interface BoardCan { write: boolean; delete: boolean; columns: boolean; levels?: Record<SettingsLevel, boolean> }
+export interface BoardData { board: Board; tasks: Task[]; people: Person[]; can: BoardCan }
 export interface Comment { id: string; taskId: string; author: { id: string; name: string }; via: string | null; body: string; createdAt: number }
 export type Filter = "everyone" | "me" | "agents";
 
@@ -122,9 +159,10 @@ export function assigneeFromValue(v: string): AssigneeIn | null {
   return null;
 }
 
-/** Agent names already on the board, for the picker. */
-export function agentNames(tasks: Task[]): string[] {
-  return [...new Set(tasks.flatMap((t) => (t.assignee?.kind === "agent" ? [t.assignee.name] : [])))].sort((a, b) => a.localeCompare(b));
+/** Agent names already on the board (assignees and agent fields), for the pickers. */
+export function agentNames(tasks: Task[], defs: FieldDef[] = []): string[] {
+  const fromFields = defs.filter((d) => d.type === "agent").flatMap((d) => tasks.map((t) => t.fields?.[d.id])).filter((v): v is string => typeof v === "string" && !!v);
+  return [...new Set([...tasks.flatMap((t) => (t.assignee?.kind === "agent" ? [t.assignee.name] : [])), ...fromFields])].sort((a, b) => a.localeCompare(b));
 }
 
 export function parseLabels(text: string): string[] {
@@ -230,13 +268,15 @@ export interface SlimTask {
   assignee: string | null;
   due: string | null;
   labels: string[];
+  /** Custom fields by field name, in words: option labels, people's names. Empty values are left out. */
+  fields: Record<string, unknown>;
   comments: number;
   createdBy: string;
   updatedAt: number;
 }
 
 /** A task as the list action returns it: names instead of ids, `agent:<name>` for agents. */
-export function slimTask(t: Task, columns: Column[], notesMax = 600): SlimTask {
+export function slimTask(t: Task, columns: Column[], notesMax = 600, defs: FieldDef[] = [], people: Person[] = []): SlimTask {
   const out: SlimTask = {
     id: t.id,
     title: t.title,
@@ -245,6 +285,7 @@ export function slimTask(t: Task, columns: Column[], notesMax = 600): SlimTask {
     assignee: !t.assignee ? null : t.assignee.kind === "agent" ? `agent:${t.assignee.name}` : t.assignee.name,
     due: t.due,
     labels: t.labels,
+    fields: slimFields(defs, t.fields, people),
     comments: t.commentCount,
     createdBy: t.createdBy.name,
     updatedAt: t.updatedAt,
@@ -282,3 +323,291 @@ export function explain(e: unknown): string {
     default: return msg || "Something went wrong. Try again.";
   }
 }
+
+// ---------------------------------------------------------------- custom fields: kinds, values, filters
+
+export const FIELD_TYPES: { type: FieldType; label: string; icon: string; hint: string }[] = [
+  { type: "text", label: "Text", icon: "note", hint: "A short line" },
+  { type: "longtext", label: "Long text", icon: "doc", hint: "Several lines" },
+  { type: "number", label: "Number", icon: "chart", hint: "Points, estimates, amounts" },
+  { type: "select", label: "Single select", icon: "list", hint: "One of your options, with colours" },
+  { type: "multiselect", label: "Multi select", icon: "layers", hint: "Any of your options" },
+  { type: "date", label: "Date", icon: "cal", hint: "A day" },
+  { type: "person", label: "Person", icon: "user", hint: "A member of the workspace" },
+  { type: "agent", label: "Agent", icon: "agent", hint: "An agent's name" },
+  { type: "checkbox", label: "Checkbox", icon: "check", hint: "Yes or no" },
+  { type: "url", label: "Link", icon: "link", hint: "A web address" },
+  { type: "tags", label: "Tags", icon: "tag", hint: "Free-form words" },
+];
+export const fieldTypeLabel = (t: FieldType): string => FIELD_TYPES.find((x) => x.type === t)?.label ?? t;
+export const fieldTypeIcon = (t: FieldType): string => FIELD_TYPES.find((x) => x.type === t)?.icon ?? "note";
+
+/** The nine option colours the portal accepts, with the hue each is drawn in. */
+export const OPTION_COLORS: { id: string; label: string; hue: string }[] = [
+  { id: "gray", label: "Gray", hue: "#7a8794" },
+  { id: "red", label: "Red", hue: "#d64545" },
+  { id: "orange", label: "Orange", hue: "#e07b1f" },
+  { id: "yellow", label: "Yellow", hue: "#c49a0c" },
+  { id: "green", label: "Green", hue: "#2e9e63" },
+  { id: "teal", label: "Teal", hue: "#1f9aa6" },
+  { id: "blue", label: "Blue", hue: "#3b6fd8" },
+  { id: "purple", label: "Purple", hue: "#8a5cd6" },
+  { id: "pink", label: "Pink", hue: "#c2477d" },
+];
+export const colorHue = (color: string | undefined): string => OPTION_COLORS.find((c) => c.id === color)?.hue ?? OPTION_COLORS[0]!.hue;
+
+export const visibleFields = (defs: FieldDef[] | undefined): FieldDef[] => (defs ?? []).filter((d) => !d.hidden);
+
+/** The fields drawn on cards: the board's `cardFields`, in that order, skipping hidden and missing ones, at most two. */
+export function cardFieldDefs(board: Pick<Board, "fields" | "cardFields">): FieldDef[] {
+  return (board.cardFields ?? []).flatMap((id) => board.fields?.find((f) => f.id === id && !f.hidden) ?? []).slice(0, 2);
+}
+
+export const optionById = (def: FieldDef, id: unknown): FieldOption | undefined => def.options?.find((o) => o.id === id);
+
+export function isEmptyValue(v: unknown): boolean {
+  return v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+}
+
+const personName = (people: Person[], id: string): string => people.find((p) => p.id === id)?.name ?? "Someone who left";
+
+/** A value in words: the labels of a select, the names of people, "Yes"/"No". Empty values give an empty list. */
+export function valueWords(def: FieldDef, value: unknown, people: Person[] = []): string[] {
+  if (isEmptyValue(value)) return [];
+  switch (def.type) {
+    case "select": return [optionById(def, value)?.label ?? ""].filter(Boolean);
+    case "multiselect": return (Array.isArray(value) ? value : []).flatMap((v) => optionById(def, v)?.label ?? []);
+    case "person": return [personName(people, String(value))];
+    case "checkbox": return [value ? "Yes" : "No"];
+    case "tags": return (Array.isArray(value) ? value : []).map(String);
+    case "number": return [typeof value === "number" ? String(value) : ""].filter(Boolean);
+    case "url": return [hostOf(String(value))];
+    default: return [String(value)];
+  }
+}
+
+export function hostOf(url: string): string {
+  try { return new URL(url).host.replace(/^www\./, "") || url; } catch { return url; }
+}
+export const isWebUrl = (s: string): boolean => /^https?:\/\/\S+$/i.test(s);
+
+/** Values by field name, in words, for the list action. Hidden fields and empty values are left out. */
+export function slimFields(defs: FieldDef[], values: FieldValues | undefined, people: Person[] = []): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const d of visibleFields(defs)) {
+    const v = values?.[d.id];
+    if (isEmptyValue(v)) continue;
+    if (d.type === "select" || d.type === "person") out[d.name] = valueWords(d, v, people)[0];
+    else if (d.type === "multiselect") out[d.name] = valueWords(d, v, people);
+    else out[d.name] = v;
+  }
+  return out;
+}
+
+/** The field a person or agent means: its id, or its name in any case. */
+export function findField(defs: FieldDef[], key: string): FieldDef | undefined {
+  const l = key.trim().toLowerCase();
+  return defs.find((d) => d.id.toLowerCase() === l) ?? defs.find((d) => d.name.toLowerCase() === l);
+}
+
+/**
+ * Does the task match `want` for this field? `want` is an option id or label, a person's id, name or email, an agent's name,
+ * `yes`/`no` for a checkbox, words for text; `none` (or empty) means "has no value". A list matches if any entry does.
+ */
+export function matchesField(def: FieldDef, values: FieldValues | undefined, want: unknown, people: Person[] = []): boolean {
+  if (Array.isArray(want)) return want.some((w) => matchesField(def, values, w, people));
+  const v = values?.[def.id];
+  const w = String(want ?? "").trim().toLowerCase();
+  if (w === "" || w === "none" || w === "empty") return isEmptyValue(v) || (def.type === "checkbox" && v === false);
+  if (isEmptyValue(v)) return def.type === "checkbox" && (w === "no" || w === "false");
+  const list = Array.isArray(v) ? v.map(String) : [String(v)];
+  switch (def.type) {
+    case "select":
+    case "multiselect": {
+      const ids = def.options?.filter((o) => o.id.toLowerCase() === w || o.label.toLowerCase() === w).map((o) => o.id) ?? [];
+      return list.some((x) => ids.includes(x));
+    }
+    case "person": {
+      const p = people.find((x) => x.id.toLowerCase() === w || x.email.toLowerCase() === w || x.name.toLowerCase() === w);
+      return !!p && list[0] === p.id;
+    }
+    case "checkbox": return (w === "yes" || w === "true" || w === "on") === (v === true);
+    case "tags": return list.some((x) => x.toLowerCase() === w);
+    case "text":
+    case "longtext":
+    case "url": return list[0]!.toLowerCase().includes(w);
+    default: return list[0]!.toLowerCase() === w;
+  }
+}
+
+/** The worker's `fields` filter: every key must match. Unknown fields say which exist. */
+export function matchesFieldFilter(defs: FieldDef[], values: FieldValues | undefined, filter: Record<string, unknown>, people: Person[] = []): boolean {
+  return Object.entries(filter).every(([key, want]) => {
+    const def = findField(defs, key);
+    if (!def) throw new Error(`This board has no field "${key}". Fields: ${defs.map((d) => d.name).join(", ") || "none"}.`);
+    return matchesField(def, values, want, people);
+  });
+}
+
+export interface Choice { value: string; label: string; color?: string }
+/** The values a field can be filtered or grouped by: options, people on the board, agents seen, yes/no — plus "none". */
+export function fieldChoices(def: FieldDef, tasks: Task[], people: Person[]): Choice[] {
+  const out: Choice[] = [];
+  if (def.type === "select" || def.type === "multiselect") for (const o of def.options ?? []) out.push({ value: o.id, label: o.label, color: o.color });
+  else if (def.type === "person") for (const p of people) out.push({ value: p.id, label: p.name });
+  else if (def.type === "agent") {
+    const names = [...new Set(tasks.map((t) => t.fields?.[def.id]).filter((v): v is string => typeof v === "string" && v !== ""))].sort((a, b) => a.localeCompare(b));
+    for (const n of names) out.push({ value: n, label: n });
+  } else if (def.type === "checkbox") out.push({ value: "yes", label: "Yes" }, { value: "no", label: "No" });
+  out.push({ value: "none", label: def.type === "checkbox" ? "Unchecked" : "None" });
+  return out;
+}
+/** Field types that can drive a filter or a grouping in the board's toolbar. */
+export const GROUPABLE: FieldType[] = ["select", "person", "agent"];
+export const FILTERABLE: FieldType[] = ["select", "multiselect", "person", "agent", "checkbox"];
+
+export function applyFieldFilter(tasks: Task[], def: FieldDef | undefined, want: string, people: Person[]): Task[] {
+  if (!def || !want) return tasks;
+  return tasks.filter((t) => matchesField(def, t.fields, want, people));
+}
+
+export interface TaskGroup { key: string; label: string; color?: string; tasks: Task[] }
+/** Splits a column's tasks by a single-valued field, in the order of the field's options (people and agents by name), "None" last. */
+export function groupTasks(def: FieldDef, tasks: Task[], people: Person[]): TaskGroup[] {
+  const by = new Map<string, Task[]>();
+  for (const t of tasks) {
+    const raw = t.fields?.[def.id];
+    const key = isEmptyValue(raw) ? "" : String(raw);
+    by.set(key, [...(by.get(key) ?? []), t]);
+  }
+  const label = (key: string): string => (def.type === "select" ? optionById(def, key)?.label : def.type === "person" ? personName(people, key) : key) ?? key;
+  const known = def.type === "select" ? (def.options ?? []).map((o) => o.id) : [];
+  const keys = [...by.keys()].filter((k) => k !== "");
+  const ordered = [...known.filter((k) => by.has(k)), ...keys.filter((k) => !known.includes(k)).sort((a, b) => label(a).localeCompare(label(b)))];
+  const groups: TaskGroup[] = ordered.map((k) => ({ key: k, label: label(k), color: def.type === "select" ? optionById(def, k)?.color : undefined, tasks: by.get(k)! }));
+  if (by.has("")) groups.push({ key: "", label: `No ${def.name.toLowerCase()}`, tasks: by.get("")! });
+  return groups;
+}
+
+/** The `fields` patch for an edit: only keys that changed; `null` clears. Compares lists as sets of entries in order. */
+export function fieldsPatch(defs: FieldDef[], before: FieldValues | undefined, after: FieldValues): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const d of defs) {
+    if (d.hidden) continue;
+    const a = before?.[d.id];
+    const b = after[d.id];
+    const same = Array.isArray(a) || Array.isArray(b) ? JSON.stringify(a ?? []) === JSON.stringify(b ?? []) : (isEmptyValue(a) && isEmptyValue(b)) || a === b || (d.type === "checkbox" && !a && !b);
+    if (same) continue;
+    out[d.id] = isEmptyValue(b) || (d.type === "checkbox" && !b && isEmptyValue(a)) ? null : b;
+  }
+  return out;
+}
+
+/** Required, visible fields that have no value yet. */
+export function missingRequired(defs: FieldDef[], values: FieldValues): FieldDef[] {
+  return visibleFields(defs).filter((d) => d.required && d.type !== "checkbox" && isEmptyValue(values[d.id]) && isEmptyValue(d.default));
+}
+
+/** An id the portal will accept, from a name: lower-case words joined with `_`, made unique among `taken`. */
+export function slugId(name: string, taken: Iterable<string>, fallback = "item"): string {
+  const used = new Set(taken);
+  const base = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || fallback;
+  let id = base;
+  for (let n = 2; used.has(id); n++) id = `${base}_${n}`;
+  return id;
+}
+
+/** Moves entry `i` by `by` places (clamped); returns a new list. */
+export function moveEntry<T>(list: T[], i: number, by: number): T[] {
+  const j = Math.max(0, Math.min(list.length - 1, i + by));
+  if (j === i || i < 0 || i >= list.length) return list;
+  const out = list.slice();
+  const [x] = out.splice(i, 1);
+  out.splice(j, 0, x!);
+  return out;
+}
+
+/** What a card or the preview shows for sample data: the first option, a small number, today… */
+export function sampleValue(def: FieldDef, today: string): FieldValue {
+  switch (def.type) {
+    case "select": return def.options?.[0]?.id;
+    case "multiselect": return (def.options ?? []).slice(0, 2).map((o) => o.id);
+    case "number": return Math.min(Math.max(def.min ?? 0, 5), def.max ?? 5);
+    case "date": return today;
+    case "checkbox": return true;
+    case "tags": return ["example"];
+    case "url": return "https://example.com";
+    case "person": return undefined;
+    case "agent": return "Release agent";
+    default: return "Sample";
+  }
+}
+
+// ---------------------------------------------------------------- board setup drafts (the settings sheet)
+
+export interface Template {
+  id: string;
+  name: string;
+  description?: string;
+  builtin: boolean;
+  columns: Column[];
+  fields: FieldDef[];
+  cardFields: string[];
+}
+export interface BoardSetup { columns: Column[]; fields: FieldDef[]; cardFields: string[] }
+
+/** Problems with a draft, in plain words (the portal checks again). Empty means it can be saved. */
+export function setupProblems(d: BoardSetup): string[] {
+  const out: string[] = [];
+  if (d.columns.length < 1) out.push("A board needs at least one column.");
+  if (d.columns.length > 8) out.push("A board has at most 8 columns.");
+  if (d.columns.some((c) => !c.name.trim())) out.push("Every column needs a name.");
+  const dup = (names: string[]) => names.map((n) => n.trim().toLowerCase()).filter((n, i, a) => n && a.indexOf(n) !== i);
+  if (dup(d.columns.map((c) => c.name)).length) out.push("Two columns have the same name.");
+  if (d.fields.length > 30) out.push("A board has at most 30 fields.");
+  if (d.fields.some((f) => !f.name.trim())) out.push("Every field needs a name.");
+  if (dup(d.fields.map((f) => f.name)).length) out.push("Two fields have the same name.");
+  const reserved = ["title", "status", "column", "assignee", "due", "labels", "notes"];
+  const clash = d.fields.find((f) => reserved.includes(f.name.trim().toLowerCase()));
+  if (clash) out.push(`"${clash.name}" is already built in. Choose another name.`);
+  for (const f of d.fields) {
+    if ((f.type === "select" || f.type === "multiselect") && (f.options ?? []).some((o) => !o.label.trim())) out.push(`${f.name || "A field"} has an option without a label.`);
+    if ((f.type === "select" || f.type === "multiselect") && (f.options ?? []).length === 0) out.push(`${f.name || "A field"} needs at least one option.`);
+    if ((f.type === "select" || f.type === "multiselect") && (f.options ?? []).length > 50) out.push(`${f.name || "A field"} has more than 50 options.`);
+    if ((f.type === "select" || f.type === "multiselect") && dup((f.options ?? []).map((o) => o.label)).length) out.push(`${f.name || "A field"} has two options with the same label.`);
+  }
+  return out;
+}
+
+/** Ids of options added in the editor start with this and are replaced when the setup is cleaned for saving. */
+export const NEW_ID = "~";
+
+/** Tidies a draft for saving: trims names, drops empty options, keeps card fields that still exist (max two). */
+export function cleanSetup(d: BoardSetup): BoardSetup {
+  const fields = d.fields.map((f) => {
+    const out: FieldDef = { ...f, name: f.name.trim() };
+    if (f.type === "select" || f.type === "multiselect") {
+      // options made in the editor get their id from their label now, when it is final
+      const taken = new Set((f.options ?? []).filter((o) => !o.id.startsWith(NEW_ID)).map((o) => o.id));
+      out.options = (f.options ?? []).map((o) => {
+        const label = o.label.trim();
+        if (!o.id.startsWith(NEW_ID)) return { ...o, label };
+        const id = slugId(label, taken, "option");
+        taken.add(id);
+        return { id, label, color: o.color };
+      });
+    } else delete out.options;
+    if (f.type !== "number") { delete out.min; delete out.max; }
+    return out;
+  });
+  const ids = new Set(fields.map((f) => f.id));
+  return {
+    columns: d.columns.map((c) => ({ id: c.id, name: c.name.trim() })),
+    fields,
+    cardFields: d.cardFields.filter((id, i, a) => ids.has(id) && a.indexOf(id) === i).slice(0, 2),
+  };
+}
+
+/** Names of the templates that ship with the portal, for a template id on a board ("support" -> "Support desk"). */
+const SHIPPED_TEMPLATES: Record<string, string> = { simple: "Simple", software: "Software team", support: "Support desk", marketing: "Marketing" };
+export const templateName = (id: string | null | undefined): string => (id ? SHIPPED_TEMPLATES[id] ?? id : "");

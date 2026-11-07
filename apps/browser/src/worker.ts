@@ -2,6 +2,8 @@
 // Private tabs live in a different key and are never read here.
 import { addBookmark, addFolder, emptyBookmarks } from "./core/bookmarks";
 import { searchHistory } from "./core/history";
+import { wakeEntries, type SidebarEntry } from "./core/sidebar";
+import { tabsReducer } from "./core/tabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { normalizeWebUrl } from "./core/url";
 
@@ -22,8 +24,33 @@ export default {
       id: t.id, url: t.url, title: t.title, pinned: t.pinned, agent: t.agent,
       group: t.group ? groups.get(t.group) ?? null : null, sleeping: !!t.sleeping,
       active: t.id === s?.activeId, lastActive: t.lastActive,
+      snoozedUntil: t.snoozedUntil ?? null,
     }));
     return { tabs };
+  },
+
+  /**
+   * Runs every minute while a tab is snoozed (the Browser sets the schedule). Brings back tabs whose time has come, even
+   * with no Browser view open: the tab list and the sidebar entries are fixed up here, and a toast says what came back.
+   */
+  async "browser.snooze.wake.v1"(_input: unknown, ctx: Ctx) {
+    const now = Date.now();
+    const s = await get<TabsState>(ctx, KV.tabs);
+    const due = (s?.tabs ?? []).filter((t) => !t.private && t.snoozedUntil && t.snoozedUntil <= now);
+    if (s && due.length) {
+      const next = tabsReducer(s, { type: "wakeDue", now });
+      await set(ctx, KV.tabs, next);
+      try {
+        const held = ((await ctx.cap("shell.sidebar", "list"))?.entries ?? []) as SidebarEntry[];
+        const entries = wakeEntries(next, held, due.map((t) => t.id), now);
+        if (entries.length) await ctx.cap("shell.sidebar", "upsert", { entries });
+      } catch { /* the sidebar catches up when a Browser view opens */ }
+      const names = due.map((t) => (t.title || t.url).slice(0, 40));
+      await ctx.cap("notify", "toast", { text: names.length === 1 ? `${names[0]} is back` : `${names.length} snoozed tabs are back` }).catch(() => {});
+    }
+    const left = (s?.tabs ?? []).some((t) => !t.private && t.snoozedUntil && t.snoozedUntil > now);
+    if (!left) { try { await ctx.cap("schedule", "remove", { id: "snooze.wake" }); } catch { /* none */ } }
+    return { woken: due.length };
   },
 
   async "browser.history.search.v1"(input: { q?: string; limit?: number } | undefined, ctx: Ctx) {

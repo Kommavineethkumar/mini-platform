@@ -96,9 +96,16 @@ export function App() {
     const onHide = () => { void flush(); };
     window.addEventListener("focus", onFocus); window.addEventListener("pagehide", onHide);
     const offSet = mini.on("settings", () => setNotes((c) => (c ? sortNotes(c, sortSetting()) : c)));
+    // Pinned notes in Mini's sidebar: clicking one opens it here; "Unpin" from its menu unpins it.
+    const offSbOpen = mini.sidebar?.on("activate", async ({ id }) => { await openNote(id); return { opened: true }; }) ?? (() => {});
+    const offSbAct = mini.sidebar?.on("action", async ({ id, action }) => {
+      if (action !== "unpin") return { done: false };
+      try { upsert(await api.update(id, { pinned: false })); } catch (e) { setError(explain(e)); }
+      return { done: true };
+    }) ?? (() => {});
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
     if (rootRef.current) ro.observe(rootRef.current);
-    return () => { offCtx(); offVis(); offSet(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); };
+    return () => { offCtx(); offVis(); offSet(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); };
   }, []);
 
   useEffect(() => { mini.ui.setTitle("Notes", notes ? `${notes.length} ${notes.length === 1 ? "note" : "notes"}` : undefined); }, [notes?.length]);

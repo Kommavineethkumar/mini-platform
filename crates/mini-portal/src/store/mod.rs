@@ -137,6 +137,27 @@ pub trait Tx {
     /// `(task id, comment count)` for the tasks of a board and/or an org.
     fn task_comment_counts(&mut self, board_id: Option<&str>, org_id: Option<&str>) -> MiniResult<Vec<(String, i64)>>;
 
+    /// Boards of an org, narrowed to a workspace (its own board and its projects') or one project.
+    fn boards_in_scope(&mut self, org_id: &str, workspace_id: Option<&str>, project_id: Option<&str>) -> MiniResult<Vec<Board>>;
+
+    // app configuration (per app, per level)
+    fn app_config(&mut self, org_id: &str, app_id: &str, level: &str, scope_id: &str) -> MiniResult<Option<AppConfigRow>>;
+    /// Inserts or replaces the row for `(org, app, level, scope)`.
+    fn put_app_config(&mut self, row: &AppConfigRow) -> MiniResult<()>;
+    fn delete_app_config(&mut self, org_id: &str, app_id: &str, level: &str, scope_id: &str) -> MiniResult<()>;
+    /// Every row of one app in an org (all levels).
+    fn app_configs_for_app(&mut self, org_id: &str, app_id: &str) -> MiniResult<Vec<AppConfigRow>>;
+    /// Every row in an org (all apps and levels), for the App settings overview.
+    fn app_configs_for_org(&mut self, org_id: &str) -> MiniResult<Vec<AppConfigRow>>;
+    /// Drops the rows of a deleted workspace or project (all apps).
+    fn delete_app_config_scope(&mut self, level: &str, scope_id: &str) -> MiniResult<()>;
+
+    // custom board templates
+    fn board_templates(&mut self, org_id: &str) -> MiniResult<Vec<BoardTemplateRow>>;
+    fn board_template(&mut self, id: &str) -> MiniResult<Option<BoardTemplateRow>>;
+    fn insert_board_template(&mut self, t: &BoardTemplateRow) -> MiniResult<()>;
+    fn delete_board_template(&mut self, id: &str) -> MiniResult<()>;
+
     // stats
     fn table_count(&mut self, table: CountTable) -> MiniResult<i64>;
 }

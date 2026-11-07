@@ -64,6 +64,9 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `DELETE /tasks/{id}` | `{ok: true}` |
 | `GET /tasks/{id}/comments` · `POST /tasks/{id}/comments` | `{comments}` · `{comment}` |
 | `GET /orgs/{o}/tasks` | `{tasks}` |
+| `GET /orgs/{o}/apps` | `{apps}` (§ App configuration) |
+| `GET/PUT /orgs/{o}/apps/{appId}/config` · `GET/PUT /workspaces/{ws}/apps/{appId}/config` · `GET/PUT /projects/{p}/apps/{appId}/config` | config object (§ App configuration) |
+| `GET/POST /orgs/{o}/board-templates` · `DELETE …/{id}` · `POST …/{id}/apply` | `{templates}` · `{template}` · `{ok}` · apply result (§ Board templates) |
 | `GET /admin/orgs` · `GET /admin/stats` | `{orgs}` · counts object |
 
 The invite `token` and `url` are returned **once**, by `POST /orgs/{o}/invites`; later reads (`GET …/invites`) never include them.
@@ -91,15 +94,18 @@ templates(id, org_id, scope_kind: org|workspace, scope_id, name, items_json [{pa
 policies(id, org_id, area: agent|browser|data|models|devices, version, json, published_by, published_at, is_draft)
 agent_requests(id, org_id, user_id, summary, detail_json, risk, status, routed_to_role, decided_by, decided_at, note, created_at, expires_at)
 audit(id, org_id NULL, actor_user_id NULL, actor_kind: user|agent|system, action, target_kind, target_id, detail_json, at)
-task_boards(id, scope_key UNIQUE (workspace id, or project id for a project board), org_id, workspace_id, project_id NULL, columns_json, created_at, updated_at)
+task_boards(id, scope_key UNIQUE (workspace id, or project id for a project board), org_id, workspace_id, project_id NULL, columns_json (legacy: since migration 4 the columns live in `app_config`), created_at, updated_at)
 tasks(id, board_id, org_id, workspace_id, project_id NULL, title, notes, column_id, position, assignee_kind NULL: user|agent, assignee_id NULL (user id, or the agent's name),
-      due NULL (YYYY-MM-DD), labels_json, created_by, via NULL, created_at, updated_at, updated_by)
+      due NULL (YYYY-MM-DD), labels_json, fields_json (custom field values by field id, default '{}'), created_by, via NULL, created_at, updated_at, updated_by)
+app_config(id, org_id, app_id, level: org|workspace|project, scope_id (the org, workspace or project id), values_json, updated_by, updated_at,
+           UNIQUE(org_id, app_id, level, scope_id))
+board_templates(id, org_id, name, description NULL, columns_json, fields_json, card_fields_json, created_by, created_at, UNIQUE(org_id, lower(name)))
 task_comments(id, task_id, author_id, via NULL, body, created_at)
 ```
 
 ## Scan
 
-On upload: verify zip structure, manifest schema, path safety, size limits, sha256; flag native code, wide `net.fetch` hosts (`*`), sensitive capabilities (`host.fs` rw, `host.process`, `vault`, `portal.api`). `scan_json = {ok, findings:[{level: info|warn|block, code, message}]}`. `block` findings refuse the upload.
+On upload: verify zip structure, manifest schema, path safety, size limits, sha256; flag native code, wide `net.fetch` hosts (`*`), sensitive capabilities (`host.fs` rw, `host.process`, `vault`, `portal.api`). `scan_json = {ok, findings:[{level: info|warn|block, code, message}]}`. `block` findings refuse the upload. A manifest may declare `orgSettings` (§ App configuration); a malformed list is a `block` finding `invalid_org_settings`, a valid one an `info` finding `org_settings`. `orgSettings` is read by the portal from the raw manifest (it is not part of `mini.app/v1` yet; see CHANGE_REQUESTS).
 
 ## Endpoints
 
@@ -142,33 +148,86 @@ Operator
 
 ## Team board
 
-Shared tasks for a workspace, or for one project of it (the `dev.mini.teamboard` app). A board exists for every workspace and project; its row is created with the default columns **To do, Doing, Review, Done** (ids `todo`, `doing`, `review`, `done`) on the first write, and a board nobody has written to is returned with those columns and no tasks. Deleting a workspace or project deletes its board, tasks and comments.
+Shared tasks for a workspace, or for one project of it (the `dev.mini.teamboard` app). A board exists for every workspace and project. Its **columns and custom fields come from the organisation's configuration** (§ App configuration, § Board templates): a fresh organisation gets the **Simple** template (columns **To do, Doing, Review, Done**, ids `todo`, `doing`, `review`, `done`, and one field, Priority). A board nobody has written to is returned with the effective columns and no tasks. Deleting a workspace or project deletes its board, tasks and comments.
 
 | permission | who |
 | --- | --- |
 | read board, tasks, comments (`GET`) | anyone who can see the workspace or project, **guests included** |
 | create, edit, move, comment | org members who are not guests and can see the workspace or project (`403` for guests, `404` when the caller cannot see the workspace or project at all) |
 | delete a task | the task's creator, or a workspace admin (org owners and admins count); never a guest |
-| change columns | workspace admin for a workspace board; project manager or workspace admin for a project board |
+| change columns and fields | the app configuration rules: org admin for the org default, workspace admin for a workspace, project manager for a project board (§ App configuration) |
 | assignee | an active org member who can create tasks on that board, or an agent (any name, 1–60 characters) |
 
 Endpoints (base `/portal/v1`, `Authorization: Bearer`):
 
-* `GET /workspaces/{ws}/board` · `GET /projects/{p}/board` → `{board, tasks, people, can}`. Query filters: `assignee` (`me`, `unassigned`, `agents`, `user:<id>`, `agent:<name>`), `column` (column id), `label`, `q` (words in title or notes). `board` is `{id, orgId, workspace:{id,name}, project:{id,name}|null, workspaceId, projectId, columns:[{id,name}], createdAt, updatedAt}`; `tasks` are ordered by column, then `order`; `people` is `[{id, name, email, role}]`, the people tasks can be assigned to; `can` is `{write, delete, columns}` for the caller (`delete` means "may delete any task", i.e. workspace admin; the creator may always delete their own when `write`).
-* `PUT /workspaces/{ws}/board` · `PUT /projects/{p}/board` `{columns:[{id?, name}]}` → `{board}`. 1–8 columns, names 1–40 characters and unique; a column with an `id` keeps its tasks (rename or reorder), one without gets a new id. Removing a column that still has tasks is `409 conflict`.
-* `POST /workspaces/{ws}/tasks` · `POST /projects/{p}/tasks` `{title, notes?, column?, assignee?, due?, labels?, via?}` → `{task}`. The task goes to the end of `column` (default: the first column).
+* `GET /workspaces/{ws}/board` · `GET /projects/{p}/board` → `{board, tasks, people, can}`. Query filters: `assignee` (`me`, `unassigned`, `agents`, `user:<id>`, `agent:<name>`), `column` (column id), `label`, `q` (words in title or notes). `field=<field id or name>:<value>` keeps tasks whose custom field has that value (select: option id or label; person: user id, name or email; checkbox: `yes`/`no`; text: contains; `none` or an empty value: no value); an unknown field or a malformed `field` is `400`. `board` is `{id, orgId, workspace:{id,name}, project:{id,name}|null, workspaceId, projectId, columns:[{id,name}], fields:[Field], cardFields:[fieldId], template, onboarded, sources, createdAt, updatedAt}`, where `columns`, `fields`, `cardFields`, `template` and `onboarded` are the **effective** values and `sources` says where each came from (`default`, `org`, `workspace` or `project`); `tasks` are ordered by column, then `order`; `people` is `[{id, name, email, role}]`, the people tasks can be assigned to; `can` is `{write, delete, columns, levels:{org, workspace, project}}` for the caller (`delete` means "may delete any task", i.e. workspace admin; the creator may always delete their own when `write`; `columns` is "may change this board's setup at its own level"; `levels` says at which levels the caller may write the board's config).
+* `PUT /workspaces/{ws}/board` · `PUT /projects/{p}/board` `{columns:[{id?, name}]}` → `{board}`. Kept for compatibility: it writes the `columns` key of the board's own level (workspace or project) through the app configuration. 1–8 columns, names 1–40 characters and unique; a column with an `id` keeps its tasks (rename or reorder), one without gets a new id. Removing a column that still has tasks is `409 conflict` (`detail.reason: "columns_in_use"`, with the columns and task counts). Writes at the org or workspace level are checked the same way against every board that would use the new columns.
+* `POST /workspaces/{ws}/tasks` · `POST /projects/{p}/tasks` `{title, notes?, column?, assignee?, due?, labels?, fields?, via?}` → `{task}`. The task goes to the end of `column` (default: the first column).
 * `GET /tasks/{id}` → `{task, comments}`.
-* `PATCH /tasks/{id}` `{title?, notes?, column?, index?, assignee?, due?, labels?}` → `{task}`. An absent key is left alone; `assignee: null` and `due: null` clear them; `column` and `index` move the task (default: end of the column).
+* `PATCH /tasks/{id}` `{title?, notes?, column?, index?, assignee?, due?, labels?, fields?}` → `{task}`. An absent key is left alone (inside `fields` too: only the fields named change, `null` clears one); `assignee: null` and `due: null` clear them; `column` and `index` move the task (default: end of the column).
 * `POST /tasks/{id}/move` `{column, index?}` → `{task}`. `index` is the position inside the target column (clamped); the columns it touches are renumbered 0..n.
 * `DELETE /tasks/{id}` → `{ok: true}`.
 * `GET /tasks/{id}/comments` → `{comments}`; `POST /tasks/{id}/comments` `{body, via?}` (1–4000 characters) → `{comment}`.
 * `GET /orgs/{o}/tasks?assignee=&column=&label=&q=` → `{tasks}`: tasks across every board in the org that the caller can read (the "My tasks" view); each task also has `scope:{workspace:{id,name}, project:{id,name}|null}`, `columnName` and `done` (it sits in its board's last column).
 
-A task is `{id, boardId, orgId, workspaceId, projectId, title (1–200), notes (≤ 10 000), column, order, assignee, due, labels, createdBy:{id,name}, via, createdAt, updatedAt, commentCount}`. `assignee` is `{kind:"user", id, name, email}`, `{kind:"agent", name}` or `null`; in requests it is `{kind:"user", id}` or `{kind:"agent", name}`. `due` is a real calendar date `YYYY-MM-DD`; `labels` are up to 8 distinct (case-insensitive) strings of 1–24 characters. `via` is the name of an agent that acted for the person (an agent that creates a task or comment through the person's connection says so); it is shown on the task and recorded in the audit detail, and the actor stays the person.
+A task is `{id, boardId, orgId, workspaceId, projectId, title (1–200), notes (≤ 10 000), column, order, assignee, due, labels, fields, createdBy:{id,name}, via, createdAt, updatedAt, commentCount}`. `assignee` is `{kind:"user", id, name, email}`, `{kind:"agent", name}` or `null`; in requests it is `{kind:"user", id}` or `{kind:"agent", name}`. `due` is a real calendar date `YYYY-MM-DD`; `labels` are up to 8 distinct (case-insensitive) strings of 1–24 characters. `via` is the name of an agent that acted for the person (an agent that creates a task or comment through the person's connection says so); it is shown on the task and recorded in the audit detail, and the actor stays the person.
 
-Audit (`GET /orgs/{o}/audit`): `task.create`, `task.update` (`detail.fields` lists what changed), `task.move` (`detail.from`/`to` are column names; also written for a reorder inside a column), `task.delete`, `task.comment` (target kind `task`) and `board.columns` (target kind `board`). A request that changes nothing writes no row.
+Audit (`GET /orgs/{o}/audit`): `task.create`, `task.update` (`detail.fields` lists what changed; a custom field shows as `field:<id>`), `task.move` (`detail.from`/`to` are column names; also written for a reorder inside a column), `task.delete`, `task.comment` (target kind `task`) and `board.columns` (target kind `board`; written by the legacy `PUT …/board`). Configuration changes write `appconfig.update` and the template actions `board.template.create|delete|apply` (§ App configuration, § Board templates). A request that changes nothing writes no row.
 
 Not implemented: attachments, task history beyond the audit, per-person notifications, and moving a task between boards.
+
+### Custom fields
+
+A board's field set is the effective `fields` setting: a list of `Field = {id, name, type, description?, required?, hidden?, options?, default?, min?, max?}`, at most 30. Built-ins stay as they are (title, column/status, assignee, due, labels, notes); a field may not take one of those names, and names are unique per board (case-insensitive). `id` is `[a-z0-9_]` and made from the name when absent; it never changes, so values survive a rename.
+
+| `type` | stored value (`tasks.fields_json[id]`) | accepted on write |
+| --- | --- | --- |
+| `text` | string ≤ 200 | text |
+| `longtext` | string ≤ 10 000 (newlines kept) | text |
+| `number` | number | a number or numeric text; checked against `min`/`max` |
+| `select` | option id | option id or label (any case) |
+| `multiselect` | list of option ids | list, or one value; duplicates dropped |
+| `date` | `YYYY-MM-DD` | a real calendar date |
+| `person` | user id | user id, email or name of an active member who can work on the board (guests and non-members are refused) |
+| `agent` | agent name (1–60) | a name, optionally `agent:<name>` |
+| `checkbox` | boolean | `true`/`false` |
+| `url` | string ≤ 2000 | `http://` or `https://` only |
+| `tags` | up to 12 distinct strings | list, or comma-separated text |
+
+`select` and `multiselect` have 1–50 `options` `{id, label, color}` (`color` is one of `gray red orange yellow green teal blue purple pink`; ids are made from labels when absent; labels are unique). `required` is enforced on create (and when clearing a value), not retroactively, and not for hidden fields; `default` fills an empty value on create.
+
+Writes are **strict** (`400` with the field's name and the allowed options in plain words, and nothing is half-written), reads are **forgiving** and nothing is destroyed: a value that no longer fits the field (a deleted option, a changed type, a hidden or removed field) is simply not returned and stays stored, and shows again if the option, type or field comes back; an edit of another field never touches it. A single select that becomes a multi select reads as a list of one. Keys of `fields` in requests are field ids or names.
+
+## App configuration
+
+Apps may let an organisation decide things. A manifest declares them in `orgSettings`, an array (at most 64) of
+
+```
+{key, type: string|text|number|integer|boolean|enum|json, title, description?, options? (enum), default?, min?, max?, maxLength?, levels?: ["org"|"workspace"|"project"]}
+```
+
+`levels` limits where a key may be set (default: all three). The Team board declares its own (`template`, `onboarded`, `columns`, `fields`, `cardFields`); the same list is built into the portal, so it works for any installed version.
+
+Values are stored per app and level in `app_config`, one row per org, workspace or project. **Effective value = default ← org ← workspace ← project, per key**, and every key reports its level in `sources`. A value is validated against its declaration on every write (type, `min`/`max`, `maxLength`, enum options; a `json` value is at most 64 KB).
+
+* `GET /orgs/{o}/apps` → `{apps:[{appId, name, version, icon, schema, configured:{org, workspaces, projects}}]}`: apps visible to the org that declare settings (the Team board always does). Any member.
+* `GET /orgs/{o}/apps/{appId}/config?workspace=&project=` (also `GET /workspaces/{ws}/apps/{appId}/config`, `GET /projects/{p}/apps/{appId}/config`) → `{appId, name, version, orgId, workspaceId, projectId, level, schema, values, sources, layers:{org, workspace, project}, can:{org, workspace, project}}`. `values`/`sources` are the effective ones at that scope; `layers` is what each level stores; `can` is what the caller may write. Anyone who can see the org, workspace or project.
+* `PUT` the same paths (without the query) `{values:{key: value | null}}` → the config object. `null` removes the key at that level, so it is inherited again ("reset to inherited"). Keys the app did not declare, or not allowed at the level, are `400`. **Who may write:** org owner/admin for the org level; workspace admin (or org admin) for a workspace; project manager (or workspace/org admin) for a project. Others get `403`. A write that changes nothing writes no audit row.
+* Audit `appconfig.update` (target kind `app`): `detail {app, level, scopeId, keys, cleared, workspaceId, projectId}`.
+* Deleting a workspace or project deletes its configuration rows.
+* The Team board refuses a `columns` change that would leave tasks in a column the board no longer has (`409`, `detail.reason: "columns_in_use"`); every board that would inherit the value is checked.
+
+## Board templates
+
+A template is `{id, name, description, builtin, columns, fields, cardFields}`. Four ship with the portal, as data (`board_templates.json`): **Simple** (Priority), **Software team** (Type, Priority, Story points, Sprint, Component; Backlog → Done), **Support desk** (Priority, Customer, Channel, SLA due; New → Resolved) and **Marketing** (Channel, Campaign, Publish date, Owner; Ideas → Published). A new organisation uses Simple until an admin chooses; `board.onboarded` is `false` until a template is applied (or kept) and drives the one-time "Choose a template for your boards" card in the Team board and in Portal › App settings.
+
+* `GET /orgs/{o}/board-templates` → `{templates}`: shipped ones first, then the org's own. Any member.
+* `POST /orgs/{o}/board-templates` `{name, description?, workspaceId?, projectId?}` → `{template}`: saves that board's *effective* setup as an organisation template (default: the org default). Org owner/admin. Names are unique (case-insensitive, shipped names included, `409`); at most 50.
+* `DELETE /orgs/{o}/board-templates/{id}` → `{ok}`: custom ones only (`403` for shipped). Boards that used it keep their setup.
+* `POST /orgs/{o}/board-templates/{id}/apply` `{level: "org"|"workspace"|"project", workspaceId?, projectId?, moveTasks?, resetBelow?, dryRun?}` → `{applied:{template, level, scopeId}, moves, overridesCleared, config}`. It writes `template`, `columns`, `fields`, `cardFields` and `onboarded: true` at that level, with the permission of that level (org admin / workspace admin / project manager). If tasks would be left in columns the template does not have, it is `409` (`detail.boards:[{board, column, tasks, firstColumn}]`) unless `moveTasks: true`, which moves them to the new first column in order. `resetBelow` clears the setup of workspaces and projects below the level so they follow it (otherwise boards with their own setup keep it). `dryRun` returns `{dryRun: true, moves, boards}` and changes nothing. Existing tasks keep their field values.
+* Audit: `board.template.create`, `board.template.delete`, `board.template.apply` (`detail {template, level, scopeId, tasksMoved, overridesCleared}`).
+
+Migration 4 gives every existing board its current columns as a stored `columns` value at its own level, so applying an org default later never changes a board that already had its own columns.
 
 ## Device approval
 
@@ -193,4 +252,4 @@ An administrator approving the device (`POST /orgs/{org}/devices/{id}/approve`) 
 
 ## Seeding (`--seed-demo`)
 
-Creates operator `admin@acme.test` (password printed once), org **Acme** with workspaces *Engineering* (projects *Mini 1.4*, *Parity*) and *Support*, members with each role, nine Team board tasks for Engineering / Mini 1.4 (created as the people involved through the task service; written only while that project has no board, so a re-run never brings back deleted tasks), an org template (Team board and Agent required; Notes, Terminal, Editor and Browser suggested), and publishes every first-party package from the embedded `packages/` set to the public catalog, all through the same code paths as the API (no fixtures written straight into tables). Demo accounts (`admin`, `priya`, `sara`, `rahul`, `lena`, `vinny` `@acme.test`) and their passwords are printed once on first seed; a second run leaves existing accounts unchanged.
+Creates operator `admin@acme.test` (password printed once), org **Acme** with workspaces *Engineering* (projects *Mini 1.4*, *Parity*) and *Support*, members with each role, nine Team board tasks for Engineering / Mini 1.4 (created as the people involved through the task service; written only while that project has no board, so a re-run never brings back deleted tasks), the **Software team** template applied to Engineering (once: only while the workspace has no `template` setting, so a re-run never undoes an admin's change) with Type, Priority, Story points, Sprint and Component values on the tasks (an old demo database gets them filled in once, for tasks that have no field values; a re-seed otherwise changes nothing), while Support keeps the default (and the "Choose a template" card), an org template (Team board and Agent required; Notes, Terminal, Editor and Browser suggested), and publishes every first-party package from the embedded `packages/` set to the public catalog, all through the same code paths as the API (no fixtures written straight into tables). Demo accounts (`admin`, `priya`, `sara`, `rahul`, `lena`, `vinny` `@acme.test`) and their passwords are printed once on first seed; a second run leaves existing accounts unchanged.

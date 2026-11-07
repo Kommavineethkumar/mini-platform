@@ -10,13 +10,15 @@
 //! Boards are created on first write. A board nobody has written to yet is returned with the
 //! default columns and no tasks. Every change writes an audit row (`task.*`, `board.columns`).
 
+use crate::appconfig::{self, Level, ScopeIds};
+use crate::boardcfg::{self, BoardConfig, FieldDef, FieldFilter, FieldKind};
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::service::conflict;
 use crate::store::Tx;
 use mini_contract::{new_id, now_ms, MiniError, MiniResult};
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
 pub const MAX_COLUMNS: usize = 8;
@@ -77,6 +79,9 @@ pub struct TaskRow {
     pub created_at: i64,
     pub updated_at: i64,
     pub updated_by: String,
+    /// Custom field values by field id (typed, see [`crate::boardcfg`]). Values of hidden, removed or retyped
+    /// fields stay here; clients only see what fits the board's current fields.
+    pub fields: Map<String, Value>,
 }
 
 #[derive(Debug, Clone)]
@@ -130,6 +135,9 @@ pub struct TaskIn {
     /// Name of the agent acting for the caller (shown on the task and in the audit).
     #[serde(default)]
     pub via: Option<String>,
+    /// Custom field values keyed by field id or name.
+    #[serde(default)]
+    pub fields: Option<Map<String, Value>>,
 }
 
 /// `null` clears `assignee` and `due`; an absent key leaves them alone.
@@ -151,6 +159,9 @@ pub struct TaskPatch {
     pub due: Option<Option<String>>,
     #[serde(default)]
     pub labels: Option<Vec<String>>,
+    /// Custom field values keyed by field id or name; `null` clears a value, an absent key is left alone.
+    #[serde(default)]
+    pub fields: Option<Map<String, Value>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -187,6 +198,8 @@ pub struct TaskFilter {
     pub column: Option<String>,
     pub label: Option<String>,
     pub q: Option<String>,
+    /// `<field id or name>:<value>`: tasks whose custom field has that value (empty value: no value).
+    pub field: Option<String>,
 }
 
 enum AssigneeFilter {
@@ -297,34 +310,41 @@ fn board_id_for(key: &str) -> String {
     format!("brd_{key}")
 }
 
-fn board_or_default(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<Board> {
-    if let Some(b) = tx.board_by_key(&sc.key)? {
-        return Ok(b);
+/// The stored board (or a default one nobody has written to yet) with the columns its setup resolves to.
+fn board_with_config(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<(Board, BoardConfig)> {
+    let cfg = boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
+    if let Some(mut b) = tx.board_by_key(&sc.key)? {
+        b.columns = cfg.columns.clone();
+        return Ok((b, cfg));
     }
     let now = now_ms();
-    Ok(Board {
+    let b = Board {
         id: board_id_for(&sc.key),
         key: sc.key.clone(),
         org_id: sc.org_id.clone(),
         workspace_id: sc.workspace_id.clone(),
         project_id: sc.project_id.clone(),
-        columns: default_columns(),
+        columns: cfg.columns.clone(),
         created_at: now,
         updated_at: now,
-    })
+    };
+    Ok((b, cfg))
 }
 
-/// The stored board, created with the default columns on first use.
-fn ensure_board(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<Board> {
-    if let Some(b) = tx.board_by_key(&sc.key)? {
-        return Ok(b);
+fn board_or_default(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<Board> {
+    Ok(board_with_config(tx, sc)?.0)
+}
+
+/// The stored board, created on first use.
+fn ensure_board(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<(Board, BoardConfig)> {
+    let (b, cfg) = board_with_config(tx, sc)?;
+    if tx.board_by_key(&sc.key)?.is_none() {
+        tx.insert_board(&b)?;
     }
-    let b = board_or_default(tx, sc)?;
-    tx.insert_board(&b)?;
-    Ok(b)
+    Ok((b, cfg))
 }
 
-fn board_json(tx: &mut dyn Tx, b: &Board) -> MiniResult<Value> {
+fn board_json(tx: &mut dyn Tx, b: &Board, cfg: &BoardConfig) -> MiniResult<Value> {
     let ws = tx.workspace_by_id(&b.workspace_id)?;
     let project = match &b.project_id {
         Some(p) => tx.project_by_id(p)?,
@@ -337,7 +357,12 @@ fn board_json(tx: &mut dyn Tx, b: &Board) -> MiniResult<Value> {
         "project": project.map(|p| json!({"id": p.id, "name": p.name})),
         "workspaceId": b.workspace_id,
         "projectId": b.project_id,
-        "columns": b.columns,
+        "columns": cfg.columns,
+        "fields": cfg.fields,
+        "cardFields": cfg.card_fields,
+        "template": cfg.template,
+        "onboarded": cfg.onboarded,
+        "sources": cfg.sources,
         "createdAt": b.created_at,
         "updatedAt": b.updated_at,
     }))
@@ -360,15 +385,27 @@ fn people(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<Vec<Value>> {
 pub fn get_board(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, f: &TaskFilter) -> MiniResult<Value> {
     let sc = resolve(tx, scope)?;
     require(tx, user, Perm::ReadTasks, &sc)?;
-    let board = board_or_default(tx, &sc)?;
+    let (board, cfg) = board_with_config(tx, &sc)?;
     let assignee = f.assignee()?;
-    let mut rows: Vec<TaskRow> = tx.tasks_for_board(&board.id)?.into_iter().filter(|t| f.matches(t, &user.id, &assignee)).collect();
+    let field_filter = f.field.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(FieldFilter::parse).transpose()?;
+    let mut rows: Vec<TaskRow> = Vec::new();
+    for t in tx.tasks_for_board(&board.id)? {
+        if !f.matches(&t, &user.id, &assignee) {
+            continue;
+        }
+        if let Some(ff) = &field_filter {
+            if !ff.matches(&cfg.fields, &t.fields, &user.id)? {
+                continue;
+            }
+        }
+        rows.push(t);
+    }
     sort_rows(&mut rows, &board.columns);
     let counts: HashMap<String, i64> = tx.task_comment_counts(Some(&board.id), None)?.into_iter().collect();
     let mut names = Names::default();
     let mut tasks = Vec::with_capacity(rows.len());
     for t in &rows {
-        tasks.push(task_json(tx, &mut names, t, counts.get(&t.id).copied().unwrap_or(0))?);
+        tasks.push(task_json(tx, &mut names, t, counts.get(&t.id).copied().unwrap_or(0), &cfg.fields)?);
     }
     let can_write = perm::can(tx, user, Perm::WriteTasks, &sc.target())?;
     let can_manage = can_manage_workspace(tx, user, &sc)?;
@@ -377,16 +414,21 @@ pub fn get_board(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, f: &TaskFilter)
     } else {
         can_manage
     };
+    let can_org = perm::can(tx, user, Perm::ManageOrg, &Target::Org(sc.org_id.clone()))?;
     Ok(json!({
-        "board": board_json(tx, &board)?,
+        "board": board_json(tx, &board, &cfg)?,
         "tasks": tasks,
         "people": people(tx, &sc)?,
-        "can": {"write": can_write, "delete": can_write && can_manage, "columns": can_columns},
+        // `columns` is "may change this board's setup" (columns and fields); `levels` says where a template may be applied
+        "can": {"write": can_write, "delete": can_write && can_manage, "columns": can_columns,
+                "levels": {"org": can_org, "workspace": can_manage, "project": sc.project_id.is_some() && can_columns}},
     }))
 }
 
-/// Replaces the board's columns (ids that already exist keep their tasks). Workspace admins for a
-/// workspace board; project managers and workspace admins for a project board.
+/// Replaces the board's columns (ids that already exist keep their tasks). Workspace admins for a workspace
+/// board; project managers and workspace admins for a project board. The columns are saved at the board's own
+/// level of the Team board setup (see [`crate::appconfig`]); `PUT …/apps/dev.mini.teamboard/config` does the same
+/// for columns, fields and the rest.
 pub fn put_columns(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: ColumnsIn) -> MiniResult<Value> {
     let sc = resolve(tx, scope)?;
     let needed = if sc.project_id.is_some() { Perm::ManageProject } else { Perm::ManageWorkspace };
@@ -394,7 +436,7 @@ pub fn put_columns(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: Column
     if input.columns.is_empty() || input.columns.len() > MAX_COLUMNS {
         return Err(MiniError::invalid(format!("A board has 1–{MAX_COLUMNS} columns.")));
     }
-    let mut board = ensure_board(tx, &sc)?;
+    let (board, _) = ensure_board(tx, &sc)?;
     let mut next: Vec<Column> = Vec::new();
     for c in &input.columns {
         let name = clean_short(&c.name, 40, "Column name")?;
@@ -424,27 +466,118 @@ pub fn put_columns(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: Column
         };
         next.push(Column { id, name });
     }
-    let tasks = tx.tasks_for_board(&board.id)?;
-    for old in &board.columns {
-        if !next.iter().any(|c| c.id == old.id) && tasks.iter().any(|t| t.column_id == old.id) {
-            return Err(conflict(format!("Move or delete the tasks in '{}' before removing that column.", old.name)));
-        }
+    let (level, scope_ids) = board_level(&sc);
+    let schema = appconfig::app_schema(tx, user, &sc.org_id, boardcfg::TEAMBOARD_ID)?;
+    let mut patch = Map::new();
+    patch.insert("columns".into(), json!(next));
+    let (changed, _) = appconfig::write_level(tx, user, &schema, &scope_ids, level, patch, true)?;
+    let (board, cfg) = board_with_config(tx, &sc)?;
+    if !changed.is_empty() {
+        audit(tx, &board.org_id, user, None, "board.columns", "board", &board.id, json!({"columns": cfg.columns.iter().map(|c| c.name.clone()).collect::<Vec<_>>(), "workspaceId": board.workspace_id, "projectId": board.project_id}))?;
     }
-    board.columns = next;
-    board.updated_at = now_ms();
-    tx.update_board(&board)?;
-    audit(tx, &board.org_id, user, None, "board.columns", "board", &board.id, json!({"columns": board.columns.iter().map(|c| c.name.clone()).collect::<Vec<_>>(), "workspaceId": board.workspace_id, "projectId": board.project_id}))?;
-    Ok(json!({"board": board_json(tx, &board)?}))
+    Ok(json!({"board": board_json(tx, &board, &cfg)?}))
+}
+
+/// The level of the Team board setup a board writes to: the project's for a project board, else the workspace's.
+fn board_level(sc: &Scope) -> (Level, ScopeIds) {
+    let ids = ScopeIds { org_id: sc.org_id.clone(), workspace_id: Some(sc.workspace_id.clone()), project_id: sc.project_id.clone() };
+    (if sc.project_id.is_some() { Level::Project } else { Level::Workspace }, ids)
 }
 
 // ---------------------------------------------------------------- tasks
+
+/// Applies custom field values (keyed by field id or name) to a task's stored values. Strict: an unknown field,
+/// a value of the wrong type or a removed option is `invalid_input` with words that name the choices. `creating`
+/// fills in defaults and insists on required fields. Returns the new stored values and the ids that changed.
+fn apply_fields(
+    tx: &mut dyn Tx,
+    sc: &Scope,
+    defs: &[FieldDef],
+    current: &Map<String, Value>,
+    input: Map<String, Value>,
+    creating: bool,
+) -> MiniResult<(Map<String, Value>, Vec<String>)> {
+    let mut next = current.clone();
+    let mut changed: Vec<String> = Vec::new();
+    if creating {
+        for d in defs {
+            if let (Some(def), false) = (&d.default, input.keys().any(|k| boardcfg::find_field(defs, k).map(|x| x.id == d.id).unwrap_or(false))) {
+                next.insert(d.id.clone(), def.clone());
+                changed.push(d.id.clone());
+            }
+        }
+    }
+    for (key, raw) in input {
+        let def = boardcfg::find_field(defs, &key).ok_or_else(|| {
+            let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
+            MiniError::invalid(format!(
+                "This board has no field '{key}'.{}",
+                if names.is_empty() { " Fields are set up by an admin in the board settings.".to_string() } else { format!(" Fields: {}.", names.join(", ")) }
+            ))
+        })?;
+        let value = match boardcfg::check_value(def, &raw)? {
+            Some(v) if def.kind == FieldKind::Person => Some(json!(resolve_person(tx, sc, def, v.as_str().unwrap_or(""))?)),
+            other => other,
+        };
+        match value {
+            None => {
+                if def.required && !def.hidden {
+                    return Err(MiniError::invalid(format!("{} is required.", def.name)));
+                }
+                if next.remove(&def.id).is_some() && !changed.contains(&def.id) {
+                    changed.push(def.id.clone());
+                }
+            }
+            Some(v) => {
+                if next.get(&def.id) != Some(&v) {
+                    next.insert(def.id.clone(), v);
+                    if !changed.contains(&def.id) {
+                        changed.push(def.id.clone());
+                    }
+                }
+            }
+        }
+    }
+    if creating {
+        for d in defs.iter().filter(|d| d.required && !d.hidden) {
+            if next.get(&d.id).and_then(|v| boardcfg::coerce_stored(d, v)).is_none() {
+                return Err(MiniError::invalid(format!("{} is required.", d.name)));
+            }
+        }
+    }
+    Ok((next, changed))
+}
+
+/// A person field holds a user id. Accepts an id, an email or a name of someone who can work on the board.
+fn resolve_person(tx: &mut dyn Tx, sc: &Scope, def: &FieldDef, written: &str) -> MiniResult<String> {
+    let nobody = || MiniError::invalid(format!("{}: '{written}' is not a member of this board.", def.name));
+    if let Some(u) = tx.user_by_id(written)? {
+        let active = tx.org_member(&sc.org_id, &u.id)?.map(|m| m.status == MemberStatus::Active).unwrap_or(false);
+        if active && perm::can(tx, &u, Perm::WriteTasks, &sc.target())? {
+            return Ok(u.id);
+        }
+        return Err(nobody());
+    }
+    let w = written.trim().to_lowercase();
+    let mut found: Vec<String> = Vec::new();
+    for p in people(tx, sc)? {
+        if p["email"].as_str().map(|e| e.to_lowercase() == w).unwrap_or(false) || p["name"].as_str().map(|n| n.to_lowercase() == w).unwrap_or(false) {
+            found.push(p["id"].as_str().unwrap_or_default().to_string());
+        }
+    }
+    match found.len() {
+        1 => Ok(found.remove(0)),
+        0 => Err(nobody()),
+        _ => Err(MiniError::invalid(format!("{}: more than one person is called '{written}'. Use an email address.", def.name))),
+    }
+}
 
 pub fn create_task(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: TaskIn) -> MiniResult<Value> {
     let sc = resolve(tx, scope)?;
     require(tx, user, Perm::WriteTasks, &sc)?;
     let title = clean_title(&input.title)?;
     let notes = clean_notes(input.notes.as_deref().unwrap_or(""))?;
-    let board = ensure_board(tx, &sc)?;
+    let (board, cfg) = ensure_board(tx, &sc)?;
     let column = match input.column.as_deref().filter(|c| !c.is_empty()) {
         Some(c) => valid_column(&board, c)?,
         None => board.columns.first().map(|c| c.id.clone()).ok_or_else(|| MiniError::internal("board without columns"))?,
@@ -453,6 +586,7 @@ pub fn create_task(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: TaskIn
     let due = input.due.as_deref().map(clean_due).transpose()?.flatten();
     let labels = clean_labels(input.labels.unwrap_or_default())?;
     let via = clean_via(input.via.as_deref())?;
+    let (fields, _) = apply_fields(tx, &sc, &cfg.fields, &Map::new(), input.fields.unwrap_or_default(), true)?;
     let existing = tx.tasks_for_board(&board.id)?;
     if existing.len() >= MAX_TASKS_PER_BOARD {
         return Err(conflict(format!("This board is full ({MAX_TASKS_PER_BOARD} tasks). Delete finished tasks first.")));
@@ -478,46 +612,50 @@ pub fn create_task(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: TaskIn
         created_at: now,
         updated_at: now,
         updated_by: user.id.clone(),
+        fields,
     };
     tx.insert_task(&t)?;
     let detail = json!({
         "title": t.title, "column": column_name(&board, &t.column_id), "workspaceId": t.workspace_id, "projectId": t.project_id,
         "assignee": assignee_label(tx, &t)?,
+        "fields": boardcfg::values_out(&cfg.fields, &t.fields),
     });
     audit(tx, &t.org_id, user, t.via.as_deref(), "task.create", "task", &t.id, detail)?;
     let mut names = Names::default();
-    Ok(json!({"task": task_json(tx, &mut names, &t, 0)?}))
+    Ok(json!({"task": task_json(tx, &mut names, &t, 0, &cfg.fields)?}))
 }
 
 pub fn get_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     let t = find_task(tx, id)?;
-    require(tx, user, Perm::ReadTasks, &Scope::of_task(&t))?;
+    let sc = Scope::of_task(&t);
+    require(tx, user, Perm::ReadTasks, &sc)?;
+    let cfg = boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
     let comments = comments_json(tx, &t.id)?;
     let mut names = Names::default();
     let count = comments.len() as i64;
-    Ok(json!({"task": task_json(tx, &mut names, &t, count)?, "comments": comments}))
+    Ok(json!({"task": task_json(tx, &mut names, &t, count, &cfg.fields)?, "comments": comments}))
 }
 
 pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> MiniResult<Value> {
     let mut t = find_task(tx, id)?;
     let sc = Scope::of_task(&t);
     require(tx, user, Perm::WriteTasks, &sc)?;
-    let board = board_or_default(tx, &sc)?;
+    let (board, cfg) = board_with_config(tx, &sc)?;
     let from_column = t.column_id.clone();
-    let mut fields: Vec<&str> = Vec::new();
+    let mut fields: Vec<String> = Vec::new();
 
     if let Some(title) = &p.title {
         let title = clean_title(title)?;
         if title != t.title {
             t.title = title;
-            fields.push("title");
+            fields.push("title".into());
         }
     }
     if let Some(notes) = &p.notes {
         let notes = clean_notes(notes)?;
         if notes != t.notes {
             t.notes = notes;
-            fields.push("notes");
+            fields.push("notes".into());
         }
     }
     if let Some(a) = p.assignee {
@@ -525,7 +663,7 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> Mini
         if kind != t.assignee_kind || aid != t.assignee_id {
             t.assignee_kind = kind;
             t.assignee_id = aid;
-            fields.push("assignee");
+            fields.push("assignee".into());
         }
     }
     if let Some(d) = &p.due {
@@ -535,14 +673,21 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> Mini
         };
         if due != t.due {
             t.due = due;
-            fields.push("due");
+            fields.push("due".into());
         }
     }
     if let Some(l) = p.labels {
         let labels = clean_labels(l)?;
         if labels != t.labels {
             t.labels = labels;
-            fields.push("labels");
+            fields.push("labels".into());
+        }
+    }
+    if let Some(input) = p.fields {
+        let (next, changed) = apply_fields(tx, &sc, &cfg.fields, &t.fields, input, false)?;
+        if !changed.is_empty() {
+            t.fields = next;
+            fields.extend(changed.into_iter().map(|c| format!("field:{c}")));
         }
     }
     let target_column = match p.column.as_deref().filter(|c| !c.is_empty()) {
@@ -551,9 +696,9 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> Mini
     };
     let moved = target_column != t.column_id || p.index.is_some();
     if target_column != t.column_id {
-        fields.push("column");
+        fields.push("column".into());
     } else if p.index.is_some() {
-        fields.push("order");
+        fields.push("order".into());
     }
 
     if !fields.is_empty() {
@@ -566,7 +711,7 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> Mini
         t.column_id = target_column.clone();
     }
     if !fields.is_empty() {
-        let only_move = fields.iter().all(|f| *f == "column" || *f == "order");
+        let only_move = fields.iter().all(|f| f == "column" || f == "order");
         let (action, detail) = if only_move {
             ("task.move", json!({"title": t.title, "from": column_name(&board, &from_column), "to": column_name(&board, &t.column_id)}))
         } else {
@@ -577,7 +722,20 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> Mini
     let t = find_task(tx, &t.id)?;
     let count = tx.task_comments(&t.id)?.len() as i64;
     let mut names = Names::default();
-    Ok(json!({"task": task_json(tx, &mut names, &t, count)?}))
+    Ok(json!({"task": task_json(tx, &mut names, &t, count, &cfg.fields)?}))
+}
+
+/// Moves every task of `from` to the end of `to` on one board (a template dropped a column), keeping their order.
+pub(crate) fn move_column_tasks(tx: &mut dyn Tx, board_id: &str, from: &str, to: &str) -> MiniResult<()> {
+    let rows = tx.tasks_for_board(board_id)?;
+    let mut next = rows.iter().filter(|t| t.column_id == to).map(|t| t.position + 1).max().unwrap_or(0);
+    let mut moving: Vec<&TaskRow> = rows.iter().filter(|t| t.column_id == from).collect();
+    moving.sort_by(|a, b| a.position.cmp(&b.position).then(a.created_at.cmp(&b.created_at)));
+    for t in moving {
+        tx.set_task_position(&t.id, to, next)?;
+        next += 1;
+    }
+    Ok(())
 }
 
 pub fn move_task(tx: &mut dyn Tx, user: &User, id: &str, m: MoveIn) -> MiniResult<Value> {
@@ -634,7 +792,7 @@ pub fn org_tasks(tx: &mut dyn Tx, user: &User, org: &str, f: &TaskFilter) -> Min
     let rows = tx.tasks_for_org(&org.id, sql_filter.as_ref().map(|(k, i)| (k.as_str(), i.as_str())))?;
     let counts: HashMap<String, i64> = tx.task_comment_counts(None, Some(&org.id))?.into_iter().collect();
     let mut readable: HashMap<String, bool> = HashMap::new();
-    let mut boards: HashMap<String, Board> = HashMap::new();
+    let mut boards: HashMap<String, (Board, BoardConfig)> = HashMap::new();
     let mut names = Names::default();
     let mut ws_names: HashMap<String, String> = HashMap::new();
     let mut project_names: HashMap<String, String> = HashMap::new();
@@ -653,12 +811,12 @@ pub fn org_tasks(tx: &mut dyn Tx, user: &User, org: &str, f: &TaskFilter) -> Min
             continue;
         }
         if !boards.contains_key(&t.board_id) {
-            let b = board_or_default(tx, &sc)?;
+            let b = board_with_config(tx, &sc)?;
             boards.insert(t.board_id.clone(), b);
         }
-        let board = &boards[&t.board_id];
+        let (board, cfg) = &boards[&t.board_id];
         let col_idx = board.columns.iter().position(|c| c.id == t.column_id).unwrap_or(usize::MAX);
-        let mut v = task_json(tx, &mut names, t, counts.get(&t.id).copied().unwrap_or(0))?;
+        let mut v = task_json(tx, &mut names, t, counts.get(&t.id).copied().unwrap_or(0), &cfg.fields)?;
         if !ws_names.contains_key(&t.workspace_id) {
             let n = tx.workspace_by_id(&t.workspace_id)?.map(|w| w.name).unwrap_or_default();
             ws_names.insert(t.workspace_id.clone(), n);
@@ -880,7 +1038,7 @@ fn assignee_label(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<Value> {
     assignee_json(tx, &mut names, t)
 }
 
-fn task_json(tx: &mut dyn Tx, names: &mut Names, t: &TaskRow, comments: i64) -> MiniResult<Value> {
+fn task_json(tx: &mut dyn Tx, names: &mut Names, t: &TaskRow, comments: i64, defs: &[FieldDef]) -> MiniResult<Value> {
     let created_by = names.user(tx, &t.created_by)?;
     let assignee = assignee_json(tx, names, t)?;
     Ok(json!({
@@ -896,6 +1054,7 @@ fn task_json(tx: &mut dyn Tx, names: &mut Names, t: &TaskRow, comments: i64) -> 
         "assignee": assignee,
         "due": t.due,
         "labels": t.labels,
+        "fields": boardcfg::values_out(defs, &t.fields),
         "createdBy": {"id": created_by["id"], "name": created_by["name"]},
         "via": t.via,
         "createdAt": t.created_at,

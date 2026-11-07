@@ -1,39 +1,39 @@
 import type { ComponentChildren } from "preact";
-import { Icon } from "@mini/kit";
-import { hostOf } from "../core/url";
+import { useEffect } from "preact/hooks";
+import { Icon, Popover } from "@mini/kit";
+import { fallbackIcon, siteLetter, tileColor } from "../core/icon";
+import { hostOf, pageTitle } from "../core/url";
+import { siteIcons } from "../icons";
+import { occlude } from "../shell";
 
-const TILE = ["#5b6cf0", "#d9822b", "#2c9f6b", "#c2477d", "#2b8fbd", "#8a5cd6", "#3d3d45", "#1f9d8b", "#2b6fd6", "#24292f"];
+export { tileColor };
 
-export function tileColor(seed: string) {
-  let h = 0;
-  for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return TILE[h % TILE.length]!;
-}
-
-/** Letter tile for a site (no remote favicons: the app's CSP allows none). */
+/** Icon for a site: the page's own favicon when it gave one, else a letter tile. Private tabs show a plain tile. */
 export function SiteTile({ url, title, size = 16 }: { url: string; title?: string; size?: number }) {
   if (url.startsWith("mini://")) {
     const icon = url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : "globe";
     return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: 4, display: "inline-flex", alignItems: "center", justifyContent: "center", color: "var(--muted)" }}><Icon name={icon} size={size - 2} /></span>;
   }
   const host = hostOf(url) || title || "?";
-  const letter = (host.replace(/^[^a-z0-9]+/i, "")[0] ?? "?").toUpperCase();
-  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: 4, background: tileColor(host), color: "#fff", fontSize: Math.round(size * 0.62), fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{letter}</span>;
+  const real = siteIcons.value[host];
+  if (real) return <img aria-hidden="true" alt="" src={real} width={size} height={size} style={{ width: size, height: size, flex: "none", borderRadius: 4, objectFit: "contain" }} />;
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: 4, background: tileColor(host), color: "#fff", fontSize: Math.round(size * 0.62), fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{siteLetter(host)}</span>;
 }
 
-export function Popup({ onClose, children, style, label }: { onClose: () => void; children: ComponentChildren; style: Record<string, string | number>; label: string }) {
-  return (
-    <>
-      <div class="pop-back" onClick={onClose} />
-      <div class="pop" role="menu" aria-label={label} style={style} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>{children}</div>
-    </>
-  );
+/**
+ * A menu or popover of the Browser's own that drops over the page. While it is open the shell shows snapshots in place of the
+ * native pages (`occlude`), so it is not hidden behind them.
+ */
+export function Popup({ onClose, children, x, y, width = 244, label }: { onClose: () => void; children: ComponentChildren; x: number; y: number; width?: number; label: string }) {
+  useEffect(() => occlude(label), []);
+  return <Popover x={x} y={y} width={width} onClose={onClose} label={label}>{children}</Popover>;
 }
 
-export function titleOf(t: { title: string; url: string }) {
-  if (t.url.startsWith("mini://")) {
-    const p = t.url.slice(7);
-    return p === "history" ? "History" : p === "bookmarks" ? "Bookmarks" : "New tab";
-  }
-  return t.title || hostOf(t.url) || t.url;
+/** Where to open a popover that hangs from `el`, aligned to its right edge. */
+export function anchorBelow(el: Element, width: number) {
+  const r = el.getBoundingClientRect();
+  return { x: Math.max(8, Math.min(r.right - width, innerWidth - width - 8)), y: r.bottom + 6 };
 }
+
+export const titleOf = pageTitle;
+void fallbackIcon;

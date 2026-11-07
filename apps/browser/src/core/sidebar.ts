@@ -1,0 +1,258 @@
+// What the Browser publishes to Mini's sidebar (`shell.sidebar`, CONTRACT § 3.4) and how it answers the sidebar's commands.
+// Pure: no DOM, no host calls, so the UI, the headless worker and the tests share it.
+import { fallbackIcon, validIcon } from "./icon";
+import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePreset } from "./snooze";
+import type { TabAction } from "./tabs";
+import type { Tab, TabsState } from "./types";
+import { hostOf, pageTitle } from "./url";
+
+export interface SidebarAction { id: string; label: string; destructive?: boolean }
+export interface SidebarEntry {
+  id: string;
+  kind: "tab";
+  title: string;
+  subtitle?: string;
+  icon?: string;
+  url?: string;
+  group?: { id: string; title: string; color?: string };
+  parentId?: string;
+  pinned?: boolean;
+  openedAt?: number;
+  lastActiveAt?: number;
+  snoozedUntil?: number;
+  state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean };
+  thumbnail?: string;
+  order?: number;
+  actions?: SidebarAction[];
+}
+
+/** The host keeps at most 500 entries per app and workspace. */
+export const MAX_ENTRIES = 500;
+const MAX_THUMBS_BYTES = 900_000;
+const MAX_THUMB = 64 * 1024;
+const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+
+export interface EntryEnv {
+  now: number;
+  /** Tab shown by the view that publishes. */
+  activeId?: string | null;
+  loading?: ReadonlySet<string>;
+  audible?: ReadonlySet<string>;
+  /** host -> data URL the page gave as its icon */
+  icons?: Readonly<Record<string, string>>;
+  /** tab id -> JPEG data URL, ≤ 64 KB */
+  thumbs?: Readonly<Record<string, string>>;
+}
+
+/** Menu the sidebar shows for a tab (context menu). */
+export function tabActions(t: Tab, s: TabsState): SidebarAction[] {
+  const out: SidebarAction[] = [];
+  if (t.agent) out.push(t.control === "person" ? { id: "resume", label: "Resume agent" } : { id: "takeover", label: "Take over this tab" });
+  if (!t.agent) out.push({ id: t.pinned ? "unpin" : "pin", label: t.pinned ? "Unpin tab" : "Pin tab" });
+  if (t.snoozedUntil) out.push({ id: "unsnooze", label: "Bring back now" });
+  else for (const p of SNOOZE_PRESETS) out.push({ id: `snooze:${p.id}`, label: `Snooze until ${p.label.toLowerCase()}` });
+  if (!t.private) {
+    out.push({ id: "group:new", label: "Add to new group" });
+    for (const g of s.groups.filter((x) => x.id !== t.group).slice(0, 5)) out.push({ id: `group:${g.id}`, label: `Move to ${cut(g.name, 24)}` });
+    if (t.group) out.push({ id: "group:none", label: "Remove from group" });
+    out.push({ id: "copyLink", label: "Copy link" });
+  }
+  out.push({ id: "duplicate", label: "Duplicate" });
+  if (!t.sleeping && t.id !== s.activeId && !t.agent && !t.snoozedUntil) out.push({ id: "sleep", label: "Put to sleep" });
+  out.push({ id: "close", label: "Close tab", destructive: true });
+  return out;
+}
+
+export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv): SidebarEntry {
+  const g = t.group ? s.groups.find((x) => x.id === t.group) : undefined;
+  const parent = t.parentId && t.parentId !== t.id && s.tabs.some((x) => x.id === t.parentId) ? t.parentId : undefined;
+  const e: SidebarEntry = {
+    id: t.id,
+    kind: "tab",
+    // A private tab's address and title never leave the Browser: the host stores entries on disk.
+    title: t.private ? "Private tab" : cut(pageTitle(t), 200),
+    order: index,
+    openedAt: t.openedAt ?? t.lastActive,
+    lastActiveAt: t.lastActive,
+    actions: tabActions(t, s),
+  };
+  if (t.private) e.subtitle = "Private";
+  else {
+    e.url = cut(t.url, 2000);
+    const host = hostOf(t.url);
+    const real = host ? env.icons?.[host] : undefined;
+    e.icon = validIcon(real) ? real : fallbackIcon(t.url, { title: t.title });
+  }
+  if (t.private) e.icon = fallbackIcon(t.url, { private: true });
+  if (t.agent && !e.subtitle) e.subtitle = t.control === "person" ? "Agent · you took over" : "Agent";
+  else if (t.sleeping && !e.subtitle) e.subtitle = "Sleeping";
+  if (g && !t.private) e.group = { id: g.id, title: cut(g.name, 80), color: g.color };
+  if (parent) e.parentId = parent;
+  if (t.pinned) e.pinned = true;
+  if (t.snoozedUntil) e.snoozedUntil = t.snoozedUntil;
+  const state: NonNullable<SidebarEntry["state"]> = {};
+  if (env.activeId === t.id && !t.snoozedUntil) state.active = true;
+  if (env.loading?.has(t.id)) state.loading = true;
+  if (env.audible?.has(t.id)) state.audible = true;
+  if (t.agent) state.agent = true;
+  if (Object.keys(state).length) e.state = state;
+  return e;
+}
+
+/** All entries, in tab order. Thumbnails are attached within a size budget (the active tab never gets one: it is on screen). */
+export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
+  let tabs = s.tabs;
+  if (tabs.length > MAX_ENTRIES) {
+    const keep = new Set([...tabs].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.lastActive - a.lastActive).slice(0, MAX_ENTRIES).map((t) => t.id));
+    tabs = tabs.filter((t) => keep.has(t.id));
+  }
+  const entries = tabs.map((t, i) => tabToEntry(t, s, i, env));
+  let budget = MAX_THUMBS_BYTES;
+  for (const e of [...entries].sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0))) {
+    const th = env.thumbs?.[e.id];
+    const tab = s.tabs.find((t) => t.id === e.id);
+    if (!th || tab?.private || e.state?.active || th.length > MAX_THUMB || !th.startsWith("data:image/") || th.length > budget) continue;
+    budget -= th.length;
+    e.thumbnail = th;
+  }
+  return entries;
+}
+
+/** What to send to move the host's copy of our entries from `prev` (id -> JSON of what we sent) to `next`. */
+export function diffEntries(prev: ReadonlyMap<string, string>, next: SidebarEntry[]): { upsert: SidebarEntry[]; remove: string[]; json: Map<string, string> } {
+  const json = new Map<string, string>();
+  const upsert: SidebarEntry[] = [];
+  for (const e of next) {
+    const j = JSON.stringify(e);
+    json.set(e.id, j);
+    if (prev.get(e.id) !== j) upsert.push(e);
+  }
+  const remove = [...prev.keys()].filter((id) => !json.has(id));
+  return { upsert, remove, json };
+}
+
+// ---------------------------------------------------------------- commands
+
+export class CommandError extends Error {
+  constructor(public code: "invalid_input" | "not_found" | "conflict", message: string) { super(message); }
+}
+
+export type Effect =
+  | { kind: "activate"; id: string }
+  | { kind: "close"; id: string }
+  | { kind: "duplicate"; id: string }
+  | { kind: "copyLink"; id: string }
+  | { kind: "sleep"; id: string }
+  | { kind: "snoozed"; id: string; until: number }
+  | { kind: "takeover"; id: string }
+  | { kind: "resume"; id: string };
+
+export interface Plan { actions: TabAction[]; effects: Effect[] }
+
+const str = (v: unknown, what: string, max = 200): string => {
+  if (typeof v !== "string" || !v || v.length > max) throw new CommandError("invalid_input", `${what} must be a text of 1 to ${max} characters.`);
+  return v;
+};
+const findTab = (s: TabsState, id: string) => {
+  const t = s.tabs.find((x) => x.id === id);
+  if (!t) throw new CommandError("not_found", "That tab is no longer open.");
+  return t;
+};
+
+export interface PlanEnv { now: number; uid(prefix: string): string }
+
+/** Turn a sidebar command (`sidebar.activate` …) into tab actions plus effects the UI performs. Throws `CommandError`. */
+export function planCommand(s: TabsState, name: string, args: unknown, env: PlanEnv): Plan {
+  const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+  switch (name) {
+    case "sidebar.activate": {
+      const t = findTab(s, str(a.id, "id"));
+      return { actions: [{ type: "activate", id: t.id, now: env.now }], effects: [{ kind: "activate", id: t.id }] };
+    }
+    case "sidebar.close": {
+      const t = findTab(s, str(a.id, "id"));
+      return { actions: [], effects: [{ kind: "close", id: t.id }] };
+    }
+    case "sidebar.snooze": {
+      const t = findTab(s, str(a.id, "id"));
+      const until = validSnoozeUntil(a.until, env.now);
+      if (until == null) throw new CommandError("invalid_input", "until must be a time in the future (milliseconds), within a year.");
+      return snoozePlan(t, until, env);
+    }
+    case "sidebar.move": {
+      const t = findTab(s, str(a.id, "id"));
+      const act: Extract<TabAction, { type: "moveTo" }> = { type: "moveTo", id: t.id, now: env.now };
+      if ("groupId" in a) {
+        if (a.groupId === null || a.groupId === "") act.groupId = null;
+        else {
+          act.groupId = str(a.groupId, "groupId", 120);
+          if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
+        }
+      }
+      if (a.order !== undefined) {
+        if (typeof a.order !== "number" || !Number.isFinite(a.order) || a.order < 0) throw new CommandError("invalid_input", "order must be a position, 0 or more.");
+        act.order = a.order;
+      }
+      if (act.groupId === undefined && act.order === undefined) throw new CommandError("invalid_input", "Give a groupId, an order, or both.");
+      return { actions: [act], effects: [] };
+    }
+    case "sidebar.action":
+      return planAction(s, findTab(s, str(a.id, "id")), str(a.action, "action", 120), env);
+    default:
+      throw new CommandError("not_found", `Unknown command ${name}.`);
+  }
+}
+
+function snoozePlan(t: Tab, until: number, env: PlanEnv): Plan {
+  if (t.agent && t.control !== "person") throw new CommandError("conflict", "The agent is using this tab. Take over first, or snooze it later.");
+  return { actions: [{ type: "snooze", id: t.id, until, now: env.now }], effects: [{ kind: "snoozed", id: t.id, until }] };
+}
+
+export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv): Plan {
+  const one = (x: TabAction): Plan => ({ actions: [x], effects: [] });
+  if (action.startsWith("snooze:")) {
+    const p = action.slice(7);
+    if (!isPreset(p)) throw new CommandError("invalid_input", `Unknown snooze time ${p}.`);
+    return snoozePlan(t, snoozeTime(p as SnoozePreset, env.now), env);
+  }
+  if (action.startsWith("group:")) {
+    if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
+    const g = action.slice(6);
+    if (g === "new") { const id = env.uid("g"); return one({ type: "createGroup", id, name: `Group ${s.groups.length + 1}`, tabId: t.id }); }
+    if (g === "none") return one({ type: "moveTo", id: t.id, groupId: null });
+    if (!s.groups.some((x) => x.id === g)) throw new CommandError("not_found", "That group no longer exists.");
+    return one({ type: "setGroup", id: t.id, group: g });
+  }
+  switch (action) {
+    case "pin": if (t.agent) throw new CommandError("conflict", "Agent tabs can't be pinned."); return one({ type: "pin", id: t.id, pinned: true });
+    case "unpin": return one({ type: "pin", id: t.id, pinned: false });
+    case "unsnooze": return one({ type: "unsnooze", id: t.id, now: env.now });
+    case "close": return { actions: [], effects: [{ kind: "close", id: t.id }] };
+    case "duplicate": return { actions: [], effects: [{ kind: "duplicate", id: t.id }] };
+    case "copyLink": return { actions: [], effects: [{ kind: "copyLink", id: t.id }] };
+    case "sleep": return { actions: [], effects: [{ kind: "sleep", id: t.id }] };
+    case "takeover": return { actions: [], effects: [{ kind: "takeover", id: t.id }] };
+    case "resume": return { actions: [], effects: [{ kind: "resume", id: t.id }] };
+    default: throw new CommandError("not_found", `Unknown action ${action}.`);
+  }
+}
+
+// ---------------------------------------------------------------- the headless wake-up
+
+/**
+ * Entries to upsert after snoozed tabs came back. The worker has no real icons or thumbnails of its own, so it keeps
+ * the ones the host already holds for the tab.
+ */
+export function wakeEntries(s: TabsState, existing: SidebarEntry[], wokenIds: string[], now: number): SidebarEntry[] {
+  const held = new Map(existing.map((e) => [e.id, e]));
+  const out: SidebarEntry[] = [];
+  s.tabs.forEach((t, i) => {
+    if (!wokenIds.includes(t.id)) return;
+    const e = tabToEntry(t, s, i, { now });
+    const old = held.get(t.id);
+    if (old?.icon && !t.private) e.icon = old.icon;
+    if (old?.thumbnail) e.thumbnail = old.thumbnail;
+    out.push(e);
+  });
+  return out;
+}

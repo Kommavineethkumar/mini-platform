@@ -167,6 +167,7 @@ fn dummy_manifest() -> mini_contract::Manifest {
         actions: vec![],
         capabilities: vec![],
         settings: vec![],
+        org_settings: None,
         roles: vec![],
         min_host: None,
     }

@@ -1,0 +1,97 @@
+// Arc-style ("Browser") layout: favourites grid, the workspace's tabs (folders, lineage, "Earlier today"), then
+// Tasks, Sessions, Chats and runs and each app's items. Sections show only when they have entries.
+import { Icon } from "@mini/kit";
+import { buildArc, flatten, keyOf, type Folder, type Node } from "../../state/sidebarModel";
+import { appName, entries, folded, now, toggleFold } from "../../state/sidebar";
+import { EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";
+import { sidebarCommand } from "./commands";
+
+const TAG: Record<string, string> = { grey: "#8e8e93", gray: "#8e8e93", red: "#ff3b30", orange: "#ff9500", yellow: "#ffcc00", green: "#34c759", teal: "#30b0c7", blue: "#0a84ff", indigo: "#5856d6", purple: "#af52de", pink: "#ff2d55", brown: "#a2845e" };
+
+function FolderRow({ f, onMenu }: { f: Folder; onMenu: (m: MenuAt) => void }) {
+  const key = `folder:${f.id}`;
+  const open = !folded.value.has(key);
+  const active = flatten(f.nodes).find((e) => e.state?.active);
+  return (
+    <>
+      <div class="sb-item">
+        <button type="button" class="sb-r" aria-expanded={open} onClick={() => toggleFold(key)} aria-label={`${f.title}, folder, ${f.count} tabs`}>
+          <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
+          <span style={{ display: "flex", color: TAG[f.color?.toLowerCase() ?? ""] ?? f.color ?? "var(--sb-label2)" }}><Icon name="folder" size={15} /></span>
+          <span class="t">{f.title}</span>
+          <span class="sb-right"><span class="sb-meta num">{f.count}</span></span>
+        </button>
+      </div>
+      {open ? f.nodes.map((n) => <EntryRow key={keyOf(n.entry)} node={n} level={1} onMenu={onMenu} />)
+        : active && <EntryRow node={{ entry: active, children: [] }} level={1} onMenu={onMenu} />}
+    </>
+  );
+}
+
+function EarlierRow({ nodes, label, onMenu }: { nodes: Node[]; label: string; onMenu: (m: MenuAt) => void }) {
+  const open = !folded.value.has("earlier");
+  const all = flatten(nodes);
+  return (
+    <>
+      <div class="sb-item">
+        <button type="button" class="sb-r dim" aria-expanded={open} onClick={() => toggleFold("earlier")} aria-label={`${label}, ${all.length} tabs`}>
+          <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
+          <span style={{ display: "flex", color: "var(--sb-label3)" }}><Icon name="history" size={15} /></span>
+          <span class="t">{label}</span>
+          <span class="sb-right">
+            {!open && <span class="sb-fstack">{all.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>}
+            <span class="sb-meta num">{all.length}</span>
+          </span>
+        </button>
+      </div>
+      {open && nodes.map((n) => <EntryRow key={keyOf(n.entry)} node={n} level={1} onMenu={onMenu} dim />)}
+    </>
+  );
+}
+
+export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
+  const m = buildArc(entries.value, now.value, appName);
+  const tabsOpen = useOpen("tabs");
+  const hasTabs = m.tabs.length > 0 || m.earlier.length > 0;
+  return (
+    <>
+      {hasTabs && (
+        <>
+          <SectionHead id="tabs" title="Today" />
+          {tabsOpen && (
+            <>
+              {m.tabs.map((r) => (r.type === "tab" ? <EntryRow key={keyOf(r.node.entry)} node={r.node} onMenu={onMenu} /> : <FolderRow key={`f${r.folder.id}`} f={r.folder} onMenu={onMenu} />))}
+              {m.earlier.length > 0 && <EarlierRow nodes={m.earlier} label={m.earlierLabel} onMenu={onMenu} />}
+            </>
+          )}
+        </>
+      )}
+      {m.sections.map((s) => <ArcSection key={s.id} id={s.id} title={s.title} count={s.count} nodes={s.nodes} onMenu={onMenu} />)}
+    </>
+  );
+}
+
+function ArcSection({ id, title, count, nodes, onMenu }: { id: string; title: string; count: number; nodes: Node[]; onMenu: (m: MenuAt) => void }) {
+  const open = useOpen(id);
+  return (
+    <>
+      <SectionHead id={id} title={title} count={count} />
+      {open && nodes.map((n) => <EntryRow key={keyOf(n.entry)} node={n} onMenu={onMenu} />)}
+    </>
+  );
+}
+
+/** Pinned entries for the favourites grid (the Sidebar adds the apps after them). */
+export function usePins() {
+  return buildArc(entries.value, now.value, appName).pins;
+}
+
+export function PinButton({ e }: { e: ReturnType<typeof usePins>[number] }) {
+  const badge = e.state?.badge;
+  return (
+    <button type="button" class={`sb-pin${e.state?.active ? " sel" : ""}`} aria-label={e.title} title={e.title} aria-current={e.state?.active ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}>
+      <EntryIcon e={e} size={18} />
+      {badge !== undefined && badge !== 0 && badge !== "" && <span class="sb-badge num">{badge}</span>}
+    </button>
+  );
+}

@@ -1,0 +1,52 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("./mini", () => ({ mini: { kv: { get: async () => undefined, set: vi.fn(async () => {}) } }, standalone: true }));
+const T = await import("./thumbs");
+const png = "iVBORw0KGgo=";
+
+beforeEach(() => T.resetThumbs());
+
+describe("thumbnails for Stacks", () => {
+  it("fitToBudget steps down until the JPEG fits 64 KB, and gives up when nothing does", () => {
+    const sizes: [number, number][] = [];
+    const out = T.fitToBudget((w, q) => { sizes.push([w, q]); return "data:image/jpeg;base64," + "A".repeat(w === 200 ? 90_000 : 30_000); });
+    expect(out!.length).toBeLessThanOrEqual(T.MAX_THUMB_BYTES);
+    expect(sizes[0]).toEqual([200, 0.62]);
+    expect(sizes.at(-1)![0]).toBeLessThan(200);
+    expect(T.fitToBudget(() => "data:image/jpeg;base64," + "A".repeat(100_000))).toBeNull();
+    expect(T.fitToBudget(() => "data:image/png;base64,AA")).toBeNull();
+  });
+
+  it("a host without capture is asked once and never again", async () => {
+    const capture = vi.fn(async () => { throw Object.assign(new Error("unknown op"), { code: "not_found" }); });
+    expect(await T.maybeCapture("t1", capture, 1_000_000)).toBe(false);
+    expect(T.captureSupported()).toBe(false);
+    expect(await T.maybeCapture("t2", capture, 2_000_000)).toBe(false);
+    expect(capture).toHaveBeenCalledTimes(1);
+  });
+
+  it("is throttled per tab and overall", async () => {
+    const capture = vi.fn(async () => { throw Object.assign(new Error("slow"), { code: "timeout" }); });
+    await T.maybeCapture("t1", capture, 1_000_000);
+    await T.maybeCapture("t1", capture, 1_010_000); // same tab, 10 s later
+    await T.maybeCapture("t2", capture, 1_001_000); // another tab, 1 s later
+    expect(capture).toHaveBeenCalledTimes(1);
+    await T.maybeCapture("t2", capture, 1_005_000);
+    expect(capture).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up after repeated failures that are not 'no such op'", async () => {
+    const capture = vi.fn(async () => { throw Object.assign(new Error("busy"), { code: "timeout" }); });
+    for (let i = 0; i < 6; i++) await T.maybeCapture(`t${i}`, capture, 1_000_000 + i * 100_000);
+    expect(capture).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps at most 40 and drops thumbnails of closed tabs", () => {
+    for (let i = 0; i < 50; i++) T.setThumb(`t${i}`, "data:image/jpeg;base64,xx");
+    expect(Object.keys(T.thumbs.value)).toHaveLength(40);
+    T.dropThumbs(new Set(["t49"]));
+    expect(Object.keys(T.thumbs.value)).toEqual(["t49"]);
+  });
+
+  void png;
+});

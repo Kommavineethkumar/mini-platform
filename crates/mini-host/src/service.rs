@@ -1,0 +1,892 @@
+//! `host.service`: long-running helper processes owned by an app (CONTRACT § 3.5).
+//!
+//! `host.process` runs are bounded (output and time) and `host.pty` is for people's terminals, so an
+//! app that needs a helper that keeps running (an engine pack such as a Chromium build speaking CDP, a
+//! local language server …) starts it here:
+//!
+//! * `start {id, command, args?, readyTimeoutMs?}` → `{service}`. `command` must be one of the
+//!   `commands` the manifest declares (and the person accepted at install). In `args` (and in a
+//!   declared command) `${port}` becomes a free loopback port the host picked, `${dataDir}` the app's
+//!   own folder `<profile>/services/<appId>`. With `${port}` the call returns once the helper accepts
+//!   connections on it. Starting an id that is already running returns it (`alreadyRunning: true`).
+//! * `stop {id}` → `{stopped}`: SIGTERM to the helper's process group, SIGKILL after 3 s.
+//! * `status {id?}` → `{service}` or `{services}`, with live memory/CPU of the whole process group (Linux).
+//! * `probe {}` → `{commands: [{command, path}]}`: which declared commands exist on this machine.
+//!
+//! Helpers belong to the app. They are killed when it is stopped, disabled or uninstalled, and when the
+//! host stops (on Linux also if the host dies: `PR_SET_PDEATHSIG`). Uninstall with purge deletes
+//! `<profile>/services/<appId>`. An unexpected exit emits `service.exited` to the app.
+//!
+//! The app iframe reaches the helper through a loopback proxy, `GET|PUT|POST|WS
+//! /api/v1/service/{appId}/{id}/{path}`, authenticated with the app's own token (header, or `?token=`
+//! on WebSocket upgrades), so its CSP never has to allow arbitrary local ports. Proxied responses carry
+//! `Content-Security-Policy: sandbox`: a helper's HTML can never run with the host's origin.
+
+use crate::auth::Caller;
+use crate::error::{err, forbidden, ApiError};
+use crate::state::{HostState, S};
+use axum::body::{Body, Bytes};
+use axum::extract::ws::{Message as AxMsg, WebSocket, WebSocketUpgrade};
+use axum::extract::{FromRequestParts, Path as AxPath, Request, State};
+use axum::http::{HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::any;
+use axum::{Extension, Router};
+use futures_util::{SinkExt, StreamExt};
+use mini_contract::{
+    now_ms, Actor, BoxFuture, CapCall, CapOutput, Capability, ErrorCode, Event, MiniError, MiniResult, SideEffect,
+};
+use serde_json::{json, Value};
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::sync::{oneshot, watch};
+
+pub const CAPABILITY: &str = "host.service";
+pub const OPS: &[&str] = &["start", "stop", "status", "probe"];
+pub const MAX_PER_APP: usize = 4;
+pub const MAX_TOTAL: usize = 16;
+const LOG_TAIL: usize = 16 * 1024;
+const DEFAULT_READY_MS: u64 = 15_000;
+const MAX_READY_MS: u64 = 60_000;
+const STOP_GRACE: Duration = Duration::from_secs(3);
+const MAX_ARGS: usize = 64;
+const MAX_ARG_LEN: usize = 4096;
+const MAX_PROXY_BODY: usize = 2 * 1024 * 1024;
+const MAX_PROXY_RESPONSE: usize = 32 * 1024 * 1024;
+const PROXY_TIMEOUT: Duration = Duration::from_secs(30);
+/// Environment passed to helpers; everything else (tokens, keys) stays in the host.
+const PASS_ENV: &[&str] = &[
+    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "XDG_RUNTIME_DIR", "DISPLAY",
+    "WAYLAND_DISPLAY", "FONTCONFIG_PATH",
+];
+
+// ---------------------------------------------------------------- registry
+
+struct Svc {
+    app_id: String,
+    id: String,
+    command: String,
+    path: PathBuf,
+    args: Vec<String>,
+    port: Option<u16>,
+    pid: Option<u32>,
+    started_at: i64,
+    log: Mutex<VecDeque<u8>>,
+    /// `Some` once the process ended: `{code, signal}`.
+    exit: Mutex<Option<Value>>,
+    /// Asks the supervisor to end the process; `true` = right now (SIGKILL).
+    kill: Mutex<Option<oneshot::Sender<bool>>>,
+    done: watch::Receiver<bool>,
+    stopping: std::sync::atomic::AtomicBool,
+}
+
+impl Svc {
+    fn running(&self) -> bool {
+        !*self.done.borrow()
+    }
+    fn view(&self) -> Value {
+        let exit = self.exit.lock().unwrap().clone();
+        let tail = {
+            let l = self.log.lock().unwrap();
+            let (a, b) = l.as_slices();
+            let mut v = Vec::with_capacity(a.len() + b.len());
+            v.extend_from_slice(a);
+            v.extend_from_slice(b);
+            // last 2 KB in the summary; full tail with status {id, log: true}
+            String::from_utf8_lossy(&v).into_owned()
+        };
+        let running = self.running();
+        json!({
+            "id": self.id,
+            "appId": self.app_id,
+            "command": self.command,
+            "path": self.path.to_string_lossy(),
+            "args": self.args,
+            "pid": self.pid,
+            "port": self.port,
+            "running": running,
+            "startedAt": self.started_at,
+            "exit": exit,
+            "proxy": format!("/api/v1/service/{}/{}", self.app_id, self.id),
+            "stats": if running { self.pid.and_then(group_stats) } else { None },
+            "logTail": tail_chars(&tail, 2048),
+        })
+    }
+}
+
+fn tail_chars(s: &str, n: usize) -> String {
+    let count = s.chars().count();
+    if count <= n {
+        return s.to_string();
+    }
+    s.chars().skip(count - n).collect()
+}
+
+/// All helpers of one host. Shared by the capability, the proxy routes and the lifecycle watcher.
+pub struct Services {
+    profile: PathBuf,
+    map: Mutex<HashMap<(String, String), Arc<Svc>>>,
+    state: OnceLock<Weak<HostState>>,
+}
+
+impl Services {
+    pub fn new(profile: impl Into<PathBuf>) -> Arc<Self> {
+        Arc::new(Self { profile: profile.into(), map: Mutex::new(HashMap::new()), state: OnceLock::new() })
+    }
+
+    pub fn bind(&self, state: &S) {
+        let _ = self.state.set(Arc::downgrade(state));
+    }
+
+    /// `<profile>/services/<appId>`.
+    pub fn data_dir(&self, app_id: &str) -> PathBuf {
+        self.profile.join("services").join(app_id)
+    }
+
+    fn get(&self, app_id: &str, id: &str) -> Option<Arc<Svc>> {
+        self.map.lock().unwrap().get(&(app_id.to_string(), id.to_string())).cloned()
+    }
+
+    fn of_app(&self, app_id: &str) -> Vec<Arc<Svc>> {
+        let mut v: Vec<Arc<Svc>> = self.map.lock().unwrap().values().filter(|s| s.app_id == app_id).cloned().collect();
+        v.sort_by(|a, b| a.id.cmp(&b.id));
+        v
+    }
+
+    /// Number of helpers still running (all apps).
+    pub fn running_count(&self) -> usize {
+        self.map.lock().unwrap().values().filter(|s| s.running()).count()
+    }
+
+    /// Stop every helper of an app (stop, disable, uninstall). Returns how many were running.
+    pub async fn stop_app(&self, app_id: &str) -> usize {
+        let list = self.of_app(app_id);
+        let mut n = 0;
+        for s in list {
+            if s.running() {
+                n += 1;
+            }
+            stop_svc(&s, false).await;
+            self.map.lock().unwrap().remove(&(s.app_id.clone(), s.id.clone()));
+        }
+        n
+    }
+
+    /// SIGKILL every helper's process group now (host shutdown). Synchronous on purpose.
+    pub fn kill_all_now(&self) {
+        let list: Vec<Arc<Svc>> = self.map.lock().unwrap().drain().map(|(_, v)| v).collect();
+        for s in list {
+            s.stopping.store(true, std::sync::atomic::Ordering::Relaxed);
+            kill_group(s.pid, true);
+            if let Some(tx) = s.kill.lock().unwrap().take() {
+                let _ = tx.send(true);
+            }
+        }
+    }
+
+    /// Follow app lifecycle events until `stop` flips, then kill what is left.
+    pub fn watch(self: &Arc<Self>, state: S, mut stop: watch::Receiver<bool>) {
+        let me = self.clone();
+        let mut rx = state.events.subscribe();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    ev = rx.recv() => match ev {
+                        Ok(ev) => me.on_event(&state, &ev).await,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(_) => break,
+                    },
+                    _ = stop.changed() => break,
+                }
+                if *stop.borrow() {
+                    break;
+                }
+            }
+            me.kill_all_now();
+        });
+    }
+
+    async fn on_event(&self, state: &S, ev: &Event) {
+        match ev.kind.as_str() {
+            "apps.changed" => {
+                let change = ev.payload.get("change").and_then(Value::as_str).unwrap_or_default();
+                if let (Some(app), true) =
+                    (ev.payload.get("appId").and_then(Value::as_str), matches!(change, "uninstalled" | "disabled" | "stopped"))
+                {
+                    let n = self.stop_app(app).await;
+                    if n > 0 {
+                        tracing::info!(app, change, n, "stopped app services");
+                    }
+                }
+            }
+            // Uninstall with purge (and no install left in any scope): delete the app's service data.
+            "activity.appended" => {
+                let a = ev.payload.get("activity");
+                let kind = a.and_then(|a| a.get("kind")).and_then(Value::as_str);
+                let purge = a.and_then(|a| a.get("detail")).and_then(|d| d.get("purge")).and_then(Value::as_bool);
+                let app = a.and_then(|a| a.get("appId")).and_then(Value::as_str);
+                if let (Some("app.uninstalled"), Some(true), Some(app)) = (kind, purge, app) {
+                    if state.store.apps_by_id(app).map(|v| v.is_empty()).unwrap_or(false) {
+                        self.stop_app(app).await;
+                        let dir = self.data_dir(app);
+                        if dir.starts_with(self.profile.join("services")) && dir.exists() {
+                            if let Err(e) = std::fs::remove_dir_all(&dir) {
+                                tracing::warn!(app, error = %e, "could not delete service data");
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+async fn stop_svc(s: &Arc<Svc>, now: bool) {
+    s.stopping.store(true, std::sync::atomic::Ordering::Relaxed);
+    if let Some(tx) = s.kill.lock().unwrap().take() {
+        let _ = tx.send(now);
+    }
+    let mut done = s.done.clone();
+    let _ = tokio::time::timeout(STOP_GRACE + Duration::from_secs(2), async {
+        while !*done.borrow() {
+            if done.changed().await.is_err() {
+                break;
+            }
+        }
+    })
+    .await;
+}
+
+fn kill_group(pid: Option<u32>, hard: bool) {
+    #[cfg(unix)]
+    if let Some(pid) = pid {
+        // The helper leads its own process group (process_group(0)), so this reaches its children too.
+        unsafe {
+            libc::kill(-(pid as i32), if hard { libc::SIGKILL } else { libc::SIGTERM });
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (pid, hard);
+}
+
+// ---------------------------------------------------------------- capability
+
+pub struct ServiceCap(pub Arc<Services>);
+
+impl Capability for ServiceCap {
+    fn id(&self) -> &'static str {
+        CAPABILITY
+    }
+    fn ops(&self) -> &'static [&'static str] {
+        OPS
+    }
+    fn op_side_effect(&self, op: &str) -> SideEffect {
+        match op {
+            "status" | "probe" => SideEffect::None,
+            "stop" => SideEffect::Local,
+            _ => SideEffect::External,
+        }
+    }
+    fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
+        let svcs = self.0.clone();
+        Box::pin(async move {
+            let app_id = match (&call.actor, call.app_id.as_deref()) {
+                (Actor::App { app_id }, Some(a)) if a == app_id => app_id.clone(),
+                (Actor::Agent { app_id, .. }, Some(a)) if a == app_id => app_id.clone(),
+                _ => return Err(MiniError::forbidden("Only the app itself can manage its services.")),
+            };
+            let out = match call.op.as_str() {
+                "start" => start(&svcs, &app_id, &call.constraints, &call.args).await?,
+                "stop" => {
+                    let id = service_id(&call.args)?;
+                    match svcs.get(&app_id, &id) {
+                        Some(s) => {
+                            let was = s.running();
+                            stop_svc(&s, false).await;
+                            svcs.map.lock().unwrap().remove(&(app_id.clone(), id));
+                            json!({ "stopped": was })
+                        }
+                        None => json!({ "stopped": false }),
+                    }
+                }
+                "status" => match call.args.get("id").filter(|v| !v.is_null()) {
+                    Some(_) => {
+                        let id = service_id(&call.args)?;
+                        let full_log = call.args.get("log").and_then(Value::as_bool).unwrap_or(false);
+                        json!({ "service": svcs.get(&app_id, &id).map(|s| {
+                            let mut v = s.view();
+                            if full_log { v["log"] = Value::String(String::from_utf8_lossy(&s.log.lock().unwrap().iter().copied().collect::<Vec<u8>>()).into_owned()); }
+                            v
+                        }) })
+                    }
+                    None => json!({ "services": svcs.of_app(&app_id).iter().map(|s| s.view()).collect::<Vec<_>>() }),
+                },
+                "probe" => {
+                    let dir = svcs.data_dir(&app_id);
+                    let list: Vec<Value> = allowlist(&call.constraints)
+                        .iter()
+                        .map(|c| json!({ "command": c, "path": resolve_command(c, &dir).map(|p| p.to_string_lossy().into_owned()) }))
+                        .collect();
+                    json!({ "commands": list, "dataDir": dir.to_string_lossy() })
+                }
+                other => return Err(MiniError::not_found(format!("host.service has no operation {other}."))),
+            };
+            Ok(CapOutput::Json(out))
+        })
+    }
+}
+
+fn service_id(args: &Value) -> MiniResult<String> {
+    let id = args.get("id").and_then(Value::as_str).ok_or_else(|| MiniError::invalid("`id` is required"))?;
+    if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
+        return Err(MiniError::invalid("`id` must be 1–64 characters of A-Z a-z 0-9 . _ -"));
+    }
+    Ok(id.to_string())
+}
+
+fn allowlist(constraints: &Value) -> Vec<String> {
+    constraints
+        .get("commands")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|c| c.as_str().map(String::from)).collect())
+        .unwrap_or_default()
+}
+
+fn expand(s: &str, data_dir: &Path, port: Option<u16>) -> String {
+    let mut out = s.replace("${dataDir}", &data_dir.to_string_lossy());
+    if let Some(p) = port {
+        out = out.replace("${port}", &p.to_string());
+    }
+    out
+}
+
+/// A declared command → an executable file: an absolute path (after `${dataDir}`), or a name on `PATH`.
+pub fn resolve_command(entry: &str, data_dir: &Path) -> Option<PathBuf> {
+    let e = expand(entry, data_dir, None);
+    let is_exec = |p: &Path| -> bool {
+        let Ok(m) = std::fs::metadata(p) else { return false };
+        if !m.is_file() {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            m.permissions().mode() & 0o111 != 0
+        }
+        #[cfg(not(unix))]
+        true
+    };
+    let p = Path::new(&e);
+    if p.is_absolute() {
+        return is_exec(p).then(|| p.to_path_buf());
+    }
+    if e.contains('/') || e.contains('\\') || e.is_empty() {
+        return None;
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).map(|d| d.join(&e)).find(|c| is_exec(c))
+}
+
+fn free_port() -> MiniResult<u16> {
+    let l = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| MiniError::internal(format!("no free port: {e}")))?;
+    Ok(l.local_addr().map_err(|e| MiniError::internal(e.to_string()))?.port())
+}
+
+async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &Value) -> MiniResult<Value> {
+    let id = service_id(args)?;
+    let command = args.get("command").and_then(Value::as_str).ok_or_else(|| MiniError::invalid("`command` is required"))?;
+    let allowed = allowlist(constraints);
+    if !allowed.iter().any(|c| c == command) {
+        return Err(MiniError::forbidden(format!("`{command}` is not one of the services this app may run")));
+    }
+    if let Some(s) = svcs.get(app_id, &id) {
+        if s.running() {
+            let mut v = s.view();
+            v["alreadyRunning"] = Value::Bool(true);
+            return Ok(json!({ "service": v }));
+        }
+        svcs.map.lock().unwrap().remove(&(app_id.to_string(), id.clone()));
+    }
+    let raw_args: Vec<String> = match args.get("args") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|v| v.as_str().map(String::from).ok_or_else(|| MiniError::invalid("`args` must be strings")))
+            .collect::<MiniResult<_>>()?,
+        Some(_) => return Err(MiniError::invalid("`args` must be a list of strings")),
+    };
+    if raw_args.len() > MAX_ARGS || raw_args.iter().any(|a| a.len() > MAX_ARG_LEN || a.contains('\0')) {
+        return Err(MiniError::invalid(format!("`args`: at most {MAX_ARGS} strings of at most {MAX_ARG_LEN} bytes, no NUL")));
+    }
+    let ready_ms = args.get("readyTimeoutMs").and_then(Value::as_u64).unwrap_or(DEFAULT_READY_MS).clamp(100, MAX_READY_MS);
+    {
+        let map = svcs.map.lock().unwrap();
+        let mine = map.values().filter(|s| s.app_id == app_id && s.running()).count();
+        let all = map.values().filter(|s| s.running()).count();
+        if mine >= MAX_PER_APP || all >= MAX_TOTAL {
+            return Err(MiniError::new(
+                ErrorCode::Conflict,
+                format!("Too many helpers running (at most {MAX_PER_APP} per app, {MAX_TOTAL} in all). Stop one first."),
+            ));
+        }
+    }
+    let data_dir = svcs.data_dir(app_id);
+    std::fs::create_dir_all(&data_dir).map_err(|e| MiniError::internal(format!("could not create the service folder: {e}")))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(svcs.profile.join("services"), std::fs::Permissions::from_mode(0o700));
+        let _ = std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let path = resolve_command(command, &data_dir)
+        .ok_or_else(|| MiniError::not_found(format!("`{command}` is not installed on this machine")).with_detail(json!({ "reason": "command_missing", "command": command })))?;
+    let wants_port = raw_args.iter().any(|a| a.contains("${port}"));
+    let port = if wants_port { Some(free_port()?) } else { None };
+    let argv: Vec<String> = raw_args.iter().map(|a| expand(a, &data_dir, port)).collect();
+
+    let mut cmd = tokio::process::Command::new(&path);
+    cmd.args(&argv).current_dir(&data_dir).env_clear().stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    for k in PASS_ENV {
+        if let Some(v) = std::env::var_os(k) {
+            cmd.env(k, v);
+        }
+    }
+    cmd.kill_on_drop(true);
+    #[cfg(unix)]
+    {
+        cmd.process_group(0);
+    }
+    #[cfg(target_os = "linux")]
+    unsafe {
+        // If the host dies without cleaning up, the kernel kills the helper. (The spawning thread is a
+        // tokio worker, which lives as long as the runtime.)
+        cmd.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().map_err(|e| MiniError::internal(format!("could not start `{command}`: {e}")))?;
+    let pid = child.id();
+    let (kill_tx, kill_rx) = oneshot::channel::<bool>();
+    let (done_tx, done_rx) = watch::channel(false);
+    let svc = Arc::new(Svc {
+        app_id: app_id.to_string(),
+        id: id.clone(),
+        command: command.to_string(),
+        path: path.clone(),
+        args: argv,
+        port,
+        pid,
+        started_at: now_ms(),
+        log: Mutex::new(VecDeque::new()),
+        exit: Mutex::new(None),
+        kill: Mutex::new(Some(kill_tx)),
+        done: done_rx,
+        stopping: std::sync::atomic::AtomicBool::new(false),
+    });
+    if let Some(out) = child.stdout.take() {
+        tokio::spawn(drain(out, svc.clone()));
+    }
+    if let Some(err) = child.stderr.take() {
+        tokio::spawn(drain(err, svc.clone()));
+    }
+    // Supervisor: owns the child; records how it ended; tells the app if it was not asked to stop.
+    {
+        let svc = svc.clone();
+        let state = svcs.state.get().cloned();
+        tokio::spawn(async move {
+            let status = tokio::select! {
+                st = child.wait() => st.ok(),
+                now = kill_rx => {
+                    let hard = now.unwrap_or(true);
+                    kill_group(svc.pid, hard);
+                    match tokio::time::timeout(STOP_GRACE, child.wait()).await {
+                        Ok(st) => st.ok(),
+                        Err(_) => {
+                            kill_group(svc.pid, true);
+                            let _ = child.kill().await;
+                            child.wait().await.ok()
+                        }
+                    }
+                }
+            };
+            // Whatever the helper left behind in its group goes too.
+            kill_group(svc.pid, true);
+            let (code, signal) = exit_parts(status);
+            *svc.exit.lock().unwrap() = Some(json!({ "code": code, "signal": signal, "at": now_ms() }));
+            let _ = done_tx.send(true);
+            let expected = svc.stopping.load(std::sync::atomic::Ordering::Relaxed);
+            if let Some(st) = state.and_then(|w| w.upgrade()) {
+                st.emit(
+                    Event::new(
+                        "service.exited",
+                        json!({ "appId": svc.app_id, "id": svc.id, "code": code, "signal": signal, "expected": expected }),
+                    )
+                    .for_app(&svc.app_id),
+                );
+            }
+        });
+    }
+    svcs.map.lock().unwrap().insert((app_id.to_string(), id.clone()), svc.clone());
+
+    if let Some(p) = port {
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(ready_ms);
+        loop {
+            if !svc.running() {
+                let v = svc.view();
+                svcs.map.lock().unwrap().remove(&(app_id.to_string(), id.clone()));
+                return Err(MiniError::new(ErrorCode::UpstreamError, format!("`{command}` exited before it was ready"))
+                    .with_detail(json!({ "reason": "exited", "exit": v["exit"], "logTail": v["logTail"] })));
+            }
+            if tokio::net::TcpStream::connect(("127.0.0.1", p)).await.is_ok() {
+                break;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                let v = svc.view();
+                stop_svc(&svc, true).await;
+                svcs.map.lock().unwrap().remove(&(app_id.to_string(), id.clone()));
+                return Err(MiniError::new(ErrorCode::Timeout, format!("`{command}` did not open its port within {ready_ms} ms"))
+                    .with_detail(json!({ "reason": "not_ready", "logTail": v["logTail"] })));
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+    Ok(json!({ "service": svc.view() }))
+}
+
+#[cfg(unix)]
+fn exit_parts(st: Option<std::process::ExitStatus>) -> (Option<i32>, Option<i32>) {
+    use std::os::unix::process::ExitStatusExt;
+    match st {
+        Some(s) => (s.code(), s.signal()),
+        None => (None, None),
+    }
+}
+#[cfg(not(unix))]
+fn exit_parts(st: Option<std::process::ExitStatus>) -> (Option<i32>, Option<i32>) {
+    (st.and_then(|s| s.code()), None)
+}
+
+async fn drain<R: AsyncRead + Unpin>(mut r: R, svc: Arc<Svc>) {
+    let mut buf = [0u8; 8192];
+    loop {
+        match r.read(&mut buf).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                let mut l = svc.log.lock().unwrap();
+                l.extend(&buf[..n]);
+                while l.len() > LOG_TAIL {
+                    l.pop_front();
+                }
+            }
+        }
+    }
+}
+
+/// Memory and CPU of a helper's whole process group (Linux `/proc`). `None` elsewhere.
+pub fn group_stats(pgid: u32) -> Option<Value> {
+    #[cfg(target_os = "linux")]
+    {
+        let tick = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(1) as u64;
+        let (mut rss, mut cpu_ticks, mut procs) = (0u64, 0u64, 0u32);
+        for e in std::fs::read_dir("/proc").ok()?.flatten() {
+            let name = e.file_name();
+            let Some(pid) = name.to_str().and_then(|s| s.parse::<u32>().ok()) else { continue };
+            let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { continue };
+            // Fields after the `(comm)`: state ppid pgrp … utime(14) stime(15) … rss(24).
+            let Some(rest) = stat.rfind(')').map(|i| &stat[i + 2..]) else { continue };
+            let f: Vec<&str> = rest.split_whitespace().collect();
+            if f.len() < 22 || f[2].parse::<u32>().ok() != Some(pgid) {
+                continue;
+            }
+            procs += 1;
+            cpu_ticks += f[11].parse::<u64>().unwrap_or(0) + f[12].parse::<u64>().unwrap_or(0);
+            // Proportional set size is fairer for multi-process engines (shared pages counted once).
+            let pss = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).ok().and_then(|s| {
+                s.lines().find(|l| l.starts_with("Pss:")).and_then(|l| l.split_whitespace().nth(1)).and_then(|kb| kb.parse::<u64>().ok())
+            });
+            rss += match pss {
+                Some(kb) => kb * 1024,
+                None => f[21].parse::<u64>().unwrap_or(0) * page,
+            };
+        }
+        Some(json!({ "processes": procs, "memoryBytes": rss, "cpuMs": cpu_ticks * 1000 / tick }))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pgid;
+        None
+    }
+}
+
+// ---------------------------------------------------------------- loopback proxy
+
+/// `ANY /api/v1/service/{appId}/{id}[/{*path}]`, merged into the host router (before CORS).
+pub fn router(state: S, services: Arc<Services>) -> Router {
+    Router::new()
+        .route("/api/v1/service/{app}/{id}", any(proxy_root))
+        .route("/api/v1/service/{app}/{id}/{*path}", any(proxy_path))
+        .layer(Extension(services))
+        .with_state(state)
+}
+
+async fn proxy_root(
+    State(s): State<S>,
+    Extension(svcs): Extension<Arc<Services>>,
+    AxPath((app, id)): AxPath<(String, String)>,
+    req: Request,
+) -> Response {
+    proxy(s, svcs, app, id, String::new(), req).await.unwrap_or_else(|e| e.into_response())
+}
+
+async fn proxy_path(
+    State(s): State<S>,
+    Extension(svcs): Extension<Arc<Services>>,
+    AxPath((app, id, path)): AxPath<(String, String, String)>,
+    req: Request,
+) -> Response {
+    proxy(s, svcs, app, id, path, req).await.unwrap_or_else(|e| e.into_response())
+}
+
+fn strip_token(query: Option<&str>) -> String {
+    let q: Vec<&str> = query.unwrap_or("").split('&').filter(|p| !p.is_empty() && !p.starts_with("token=")).collect();
+    if q.is_empty() {
+        String::new()
+    } else {
+        format!("?{}", q.join("&"))
+    }
+}
+
+async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String, req: Request) -> Result<Response, ApiError> {
+    let (mut parts, body) = req.into_parts();
+    let caller = Caller::from_request_parts(&mut parts, &s).await?;
+    if caller.kind != mini_store::TokenKind::App || caller.app_id.as_deref() != Some(app.as_str()) {
+        return Err(forbidden("Only the app that started this service can reach it."));
+    }
+    let svc = svcs.get(&app, &id).filter(|v| v.running()).ok_or_else(|| err(ErrorCode::NotFound, "That service is not running."))?;
+    let port = svc.port.ok_or_else(|| err(ErrorCode::NotFound, "That service has no port."))?;
+    if path.contains("..") || path.contains('\\') || path.bytes().any(|b| b < 0x20) {
+        return Err(err(ErrorCode::InvalidInput, "Bad path."));
+    }
+    let target = format!("/{path}{}", strip_token(parts.uri.query()));
+    let is_ws = parts
+        .headers
+        .get(axum::http::header::UPGRADE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
+    if is_ws {
+        let ws = WebSocketUpgrade::from_request_parts(&mut parts, &s)
+            .await
+            .map_err(|e| err(ErrorCode::InvalidInput, format!("Bad WebSocket upgrade: {e}")))?;
+        let done = svc.done.clone();
+        return Ok(ws.max_message_size(64 << 20).on_upgrade(move |sock| bridge_ws(sock, port, target, done)));
+    }
+    let method = parts.method.as_str().to_string();
+    if !matches!(method.as_str(), "GET" | "HEAD" | "PUT" | "POST" | "DELETE") {
+        return Err(err(ErrorCode::InvalidInput, "Only GET, HEAD, PUT, POST and DELETE are proxied."));
+    }
+    let content_type = parts.headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(String::from);
+    let body = axum::body::to_bytes(body, MAX_PROXY_BODY).await.map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
+    let (status, ctype, bytes) = tokio::time::timeout(PROXY_TIMEOUT, http_forward(port, &method, &target, content_type.as_deref(), &body))
+        .await
+        .map_err(|_| err(ErrorCode::Timeout, "The service did not answer in time."))?
+        .map_err(|e| err(ErrorCode::UpstreamError, format!("The service did not answer: {e}")))?;
+    let mut resp = Response::new(Body::from(bytes));
+    *resp.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
+    let h = resp.headers_mut();
+    if let Some(ct) = ctype.and_then(|c| HeaderValue::from_str(&c).ok()) {
+        h.insert(axum::http::header::CONTENT_TYPE, ct);
+    }
+    h.insert(axum::http::header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    h.insert(axum::http::header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox"));
+    Ok(resp)
+}
+
+/// Minimal HTTP/1.1 client for loopback helpers (no proxy env, no TLS). Returns status, content type, body.
+pub async fn http_forward(port: u16, method: &str, target: &str, content_type: Option<&str>, body: &[u8]) -> std::io::Result<(u16, Option<String>, Bytes)> {
+    let mut sock = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
+    let mut head = format!("{method} {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nAccept: */*\r\n");
+    if let Some(ct) = content_type {
+        if !ct.contains(['\r', '\n']) {
+            head.push_str(&format!("Content-Type: {ct}\r\n"));
+        }
+    }
+    if !body.is_empty() || matches!(method, "PUT" | "POST") {
+        head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    head.push_str("\r\n");
+    sock.write_all(head.as_bytes()).await?;
+    sock.write_all(body).await?;
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    let bad = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, m.to_string());
+    let header_end;
+    loop {
+        let n = sock.read(&mut chunk).await?;
+        if n == 0 {
+            return Err(bad("connection closed before the headers"));
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            header_end = i;
+            break;
+        }
+        if buf.len() > 64 * 1024 {
+            return Err(bad("headers too large"));
+        }
+    }
+    let head = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+    let mut lines = head.split("\r\n");
+    let status: u16 = lines.next().and_then(|l| l.split_whitespace().nth(1)).and_then(|c| c.parse().ok()).ok_or_else(|| bad("bad status line"))?;
+    let (mut ctype, mut length, mut chunked) = (None, None, false);
+    for l in lines {
+        if let Some((k, v)) = l.split_once(':') {
+            let (k, v) = (k.trim().to_ascii_lowercase(), v.trim());
+            match k.as_str() {
+                "content-type" => ctype = Some(v.to_string()),
+                "content-length" => length = v.parse::<usize>().ok(),
+                "transfer-encoding" => chunked = v.to_ascii_lowercase().contains("chunked"),
+                _ => {}
+            }
+        }
+    }
+    let mut rest = buf.split_off(header_end + 4);
+    let no_body = method == "HEAD" || status == 204 || status == 304 || (100..200).contains(&status);
+    if !no_body {
+        loop {
+            if let (Some(l), false) = (length, chunked) {
+                if rest.len() >= l {
+                    rest.truncate(l);
+                    break;
+                }
+            }
+            let n = sock.read(&mut chunk).await?;
+            if n == 0 {
+                break;
+            }
+            rest.extend_from_slice(&chunk[..n]);
+            if rest.len() > MAX_PROXY_RESPONSE {
+                return Err(bad("response too large"));
+            }
+        }
+    } else {
+        rest.clear();
+    }
+    if chunked {
+        rest = dechunk(&rest).ok_or_else(|| bad("bad chunked body"))?;
+    }
+    Ok((status, ctype, Bytes::from(rest)))
+}
+
+fn dechunk(mut b: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    loop {
+        let i = b.windows(2).position(|w| w == b"\r\n")?;
+        let size_s = std::str::from_utf8(&b[..i]).ok()?.split(';').next()?.trim().to_string();
+        let size = usize::from_str_radix(&size_s, 16).ok()?;
+        b = &b[i + 2..];
+        if size == 0 {
+            return Some(out);
+        }
+        if b.len() < size + 2 {
+            return None;
+        }
+        out.extend_from_slice(&b[..size]);
+        b = &b[size + 2..];
+    }
+}
+
+async fn bridge_ws(client: WebSocket, port: u16, target: String, mut done: watch::Receiver<bool>) {
+    let upstream = match tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
+        Ok(tcp) => {
+            let _ = tcp.set_nodelay(true);
+            let cfg = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default().max_message_size(Some(64 << 20)).max_frame_size(Some(64 << 20));
+            tokio_tungstenite::client_async_with_config(format!("ws://127.0.0.1:{port}{target}"), tcp, Some(cfg)).await.map(|(s, _)| s)
+        }
+        Err(e) => Err(tokio_tungstenite::tungstenite::Error::Io(e)),
+    };
+    let mut client = client;
+    let upstream = match upstream {
+        Ok(u) => u,
+        Err(e) => {
+            tracing::debug!(error = %e, "service websocket connect failed");
+            let _ = client.send(AxMsg::Close(None)).await;
+            return;
+        }
+    };
+    use tokio_tungstenite::tungstenite::Message as TMsg;
+    let (mut up_tx, mut up_rx) = upstream.split();
+    let (mut cl_tx, mut cl_rx) = client.split();
+    loop {
+        tokio::select! {
+            m = cl_rx.next() => match m {
+                Some(Ok(AxMsg::Text(t))) => if up_tx.send(TMsg::Text(t.as_str().into())).await.is_err() { break },
+                Some(Ok(AxMsg::Binary(b))) => if up_tx.send(TMsg::Binary(b)).await.is_err() { break },
+                Some(Ok(AxMsg::Ping(p))) => { let _ = cl_tx.send(AxMsg::Pong(p)).await; }
+                Some(Ok(AxMsg::Pong(_))) => {}
+                Some(Ok(AxMsg::Close(_))) | None | Some(Err(_)) => break,
+            },
+            m = up_rx.next() => match m {
+                Some(Ok(TMsg::Text(t))) => if cl_tx.send(AxMsg::Text(t.as_str().into())).await.is_err() { break },
+                Some(Ok(TMsg::Binary(b))) => if cl_tx.send(AxMsg::Binary(b)).await.is_err() { break },
+                Some(Ok(TMsg::Ping(p))) => { let _ = up_tx.send(TMsg::Pong(p)).await; }
+                Some(Ok(TMsg::Pong(_))) | Some(Ok(TMsg::Frame(_))) => {}
+                Some(Ok(TMsg::Close(_))) | None | Some(Err(_)) => break,
+            },
+            _ = done.changed() => break,
+        }
+    }
+    let _ = cl_tx.send(AxMsg::Close(None)).await;
+    let _ = up_tx.close().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_only_the_token() {
+        assert_eq!(strip_token(Some("token=abc&x=1")), "?x=1");
+        assert_eq!(strip_token(Some("token=abc")), "");
+        assert_eq!(strip_token(None), "");
+        assert_eq!(strip_token(Some("a=1&b=2")), "?a=1&b=2");
+    }
+
+    #[test]
+    fn dechunks() {
+        assert_eq!(dechunk(b"3\r\nabc\r\n2;x=y\r\nde\r\n0\r\n\r\n").unwrap(), b"abcde");
+        assert!(dechunk(b"5\r\nab").is_none());
+    }
+
+    #[test]
+    fn expands_placeholders() {
+        let d = Path::new("/p/services/app");
+        assert_eq!(expand("--port=${port}", d, Some(9)), "--port=9");
+        assert_eq!(expand("--user-data-dir=${dataDir}/x", d, None), "--user-data-dir=/p/services/app/x");
+    }
+
+    #[test]
+    fn resolves_commands() {
+        let d = Path::new("/nonexistent");
+        assert!(resolve_command("sh", d).is_some(), "sh is on PATH");
+        assert!(resolve_command("/bin/sh", d).is_some());
+        assert!(resolve_command("../sh", d).is_none());
+        assert!(resolve_command("no-such-command-xyz", d).is_none());
+        assert!(resolve_command("${dataDir}/chrome", d).is_none());
+    }
+
+    #[test]
+    fn ids_are_checked() {
+        assert!(service_id(&json!({ "id": "cdp-1" })).is_ok());
+        assert!(service_id(&json!({ "id": "../x" })).is_err());
+        assert!(service_id(&json!({ "id": "" })).is_err());
+        assert!(service_id(&json!({})).is_err());
+    }
+}

@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Avatar, Badge, Button, Empty, ErrorNote, Icon, IconButton, PageHead, Pill, Segmented, Skeleton } from "@mini/kit";
-import { agentNames, applyFilter, dayString, dueInfo, explain, groupByColumn, indexFromY, labelKind, moveLocal } from "./core";
-import type { BoardData, Column, Ctx, Filter, Task } from "./core";
+import { FILTERABLE, GROUPABLE, agentNames, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
+import type { BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Person, Task, TaskGroup } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { TaskSheet } from "./TaskSheet";
 import { AssigneeMark } from "./parts";
+import { CardField, FieldControl } from "./fields";
+import { BoardSettings } from "./BoardSettings";
+import { ChooseTemplateCard } from "./Templates";
+import { onSidebarActivate, syncSidebar } from "./sidebar";
 
 const POLL_MS = 10_000;
 
@@ -19,6 +23,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [adding, setAdding] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string } | null>(null);
   const [dropAt, setDropAt] = useState<{ column: string; index: number } | null>(null);
+  const [fieldFilter, setFieldFilter] = useState<{ id: string; value: string } | null>(null);
+  const [groupId, setGroupId] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [wantTick, setWantTick] = useState(0);
   const busy = useRef(0); // writes in flight: the poll waits for them
   const dragRef = useRef<string | null>(null);
 
@@ -35,7 +43,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }, [api]);
 
   useEffect(() => {
-    void load();
+    void load().then(() => syncSidebar(api, ctx));
     whoAmI(ctx.account ?? "").then(setMe).catch(() => {});
     const poll = window.setInterval(() => { if (document.visibilityState === "visible") void load(true); }, POLL_MS);
     const onFocus = () => void load(true);
@@ -53,13 +61,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
     });
     return off;
   }, []);
+  // …and so is a task picked in the shell's sidebar
+  useEffect(() => onSidebarActivate((id) => { wanted.current = id; setWantTick((n) => n + 1); }), []);
   useEffect(() => {
     if (!data || !wanted.current) return;
     const id = wanted.current;
     wanted.current = undefined;
     if (data.tasks.some((t) => t.id === id)) setOpenId(id);
     else mini.ui.toast("That task is on another board. Switch to its workspace or project to open it.");
-  }, [data]);
+  }, [data, wantTick]);
 
   useEffect(() => {
     if (!data) return;
@@ -70,12 +80,35 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const meId = me?.id ?? "";
   const can = data?.can ?? { write: false, delete: false, columns: false };
   const tasks = data?.tasks ?? [];
-  const shown = useMemo(() => applyFilter(tasks, filter, meId), [tasks, filter, meId]);
+  const people = data?.people ?? [];
+  const defs = data?.board.fields ?? [];
+  const shownDefs = visibleFields(defs);
+  const filterDefs = shownDefs.filter((f) => FILTERABLE.includes(f.type));
+  const groupDefs = shownDefs.filter((f) => GROUPABLE.includes(f.type));
+  const ffDef = fieldFilter ? filterDefs.find((f) => f.id === fieldFilter.id) : undefined;
+  const groupDef = groupDefs.find((f) => f.id === groupId);
+  const cardDefs = data ? cardFieldDefs(data.board) : [];
+  const requiredDefs = shownDefs.filter((f) => f.required && f.type !== "checkbox");
+  const shown = useMemo(() => applyFieldFilter(applyFilter(tasks, filter, meId), ffDef, fieldFilter?.value ?? "", people), [tasks, filter, meId, ffDef, fieldFilter?.value, people]);
   const columns = data?.board.columns ?? [];
-  const groups = useMemo(() => groupByColumn(columns, shown), [columns, shown]);
+  const { groups, heads } = useMemo(() => {
+    const g = groupByColumn(columns, shown);
+    const h = new Map<string, TaskGroup>();
+    if (groupDef) {
+      for (const c of columns) {
+        const gs = groupTasks(groupDef, g[c.id] ?? [], people);
+        g[c.id] = gs.flatMap((x) => x.tasks);
+        for (const x of gs) if (x.tasks[0]) h.set(x.tasks[0].id, x);
+      }
+    }
+    return { groups: g, heads: h };
+  }, [columns, shown, groupDef, people]);
+  const filtering = filter !== "everyone" || (!!ffDef && !!fieldFilter?.value);
+  const canConfigure = !!data && (can.columns || !!can.levels?.org || !!can.levels?.workspace || !!can.levels?.project);
   const today = dayString(new Date());
   const open = openId ? tasks.find((t) => t.id === openId) ?? null : null;
 
+  const afterSave = (t: Task) => { replaceTask(t); void syncSidebar(api, ctx, true); };
   const replaceTask = (t: Task) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === t.id ? { ...x, ...t } : x)) } : d));
   const write = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
     busy.current++;
@@ -85,12 +118,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
 
   // ---- adding
-  const quickAdd = async (column: string, title: string): Promise<boolean> => {
+  const quickAdd = async (column: string, title: string, values: FieldValues): Promise<boolean> => {
     const t = title.trim();
     if (!t) return false;
-    const made = await write(() => api.createTask({ title: t, column, assignee: filter === "me" && meId ? { kind: "user", id: meId } : undefined }));
+    const fields = fieldsPatch(shownDefs, {}, values);
+    // while a task list is filtered by a field value, a new task gets that value so it does not vanish from the view
+    if (ffDef && fieldFilter?.value && fieldFilter.value !== "none" && !(ffDef.id in fields) && (ffDef.type === "select" || ffDef.type === "person" || ffDef.type === "agent")) fields[ffDef.id] = fieldFilter.value;
+    const made = await write(() => api.createTask({ title: t, column, assignee: filter === "me" && meId ? { kind: "user", id: meId } : undefined, fields: Object.keys(fields).length ? fields : undefined }));
     if (!made) return false;
     setData((d) => (d ? { ...d, tasks: [...d.tasks, made] } : d));
+    void syncSidebar(api, ctx, true);
     return true;
   };
 
@@ -109,7 +146,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (cur.column === column && at === undefined) return;
     setData((d) => (d ? { ...d, tasks: moveLocal(d.tasks, id, column, at) } : d));
     const done = await write(() => api.moveTask(id, column, at));
-    if (done) { replaceTask(done); const name = columns.find((c) => c.id === column)?.name; if (cur.column !== column && name) mini.ui.toast(`Moved to ${name}`); }
+    if (done) { replaceTask(done); if (cur.column !== column) void syncSidebar(api, ctx, true); const name = columns.find((c) => c.id === column)?.name; if (cur.column !== column && name) mini.ui.toast(`Moved to ${name}`); }
   };
 
   const onKeyMove = (e: KeyboardEvent, t: Task) => {
@@ -172,14 +209,43 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <div class="tb-bar">
           <Segmented<Filter> label="Show tasks for" value={filter} onChange={setFilter}
             items={[{ value: "everyone", label: <><Icon name="users" size={13} /> Everyone</> }, { value: "me", label: <><Icon name="user" size={13} /> Me</> }, { value: "agents", label: <><Icon name="agent" size={13} /> Agents</> }]} />
+          {filterDefs.length > 0 && (
+            <span class="tb-ctl" role="group" aria-label="Filter by a field">
+              <Icon name="filter" size={13} />
+              <select class="inp sm" aria-label="Filter by field" value={ffDef?.id ?? ""} onChange={(e) => { const v = (e.target as HTMLSelectElement).value; setFieldFilter(v ? { id: v, value: "" } : null); }}>
+                <option value="">Filter by…</option>
+                {filterDefs.map((f) => <option value={f.id}>{f.name}</option>)}
+              </select>
+              {ffDef && (
+                <select class="inp sm" aria-label={`${ffDef.name} is`} value={fieldFilter?.value ?? ""} onChange={(e) => setFieldFilter({ id: ffDef.id, value: (e.target as HTMLSelectElement).value })}>
+                  <option value="">Any {ffDef.name.toLowerCase()}</option>
+                  {fieldChoices(ffDef, tasks, people).map((c) => <option value={c.value}>{c.label}</option>)}
+                </select>
+              )}
+            </span>
+          )}
+          {groupDefs.length > 0 && (
+            <span class="tb-ctl" role="group" aria-label="Group cards">
+              <Icon name="layers" size={13} />
+              <select class="inp sm" aria-label="Group cards by" value={groupDef?.id ?? ""} onChange={(e) => setGroupId((e.target as HTMLSelectElement).value)}>
+                <option value="">No grouping</option>
+                {groupDefs.map((f) => <option value={f.id}>Group by {f.name}</option>)}
+              </select>
+            </span>
+          )}
           <span class="grow" />
-          {data && filter !== "everyone" && <span class="muted num">{shown.length} of {tasks.length}</span>}
+          {data && filtering && <span class="muted num">{shown.length} of {tasks.length}</span>}
+          {canConfigure && <IconButton icon="gear" label="Board settings" onClick={() => setSettingsOpen(true)} />}
           <IconButton icon="refresh" label="Refresh the board" onClick={() => void load()} />
         </div>
       </div>
 
       {error && !data && (
         <div class="tb-pad"><ErrorNote error={error} /><div style={{ marginTop: 10 }}><Button icon="refresh" onClick={() => { setError(null); void load(); }}>Try again</Button></div></div>
+      )}
+
+      {data && data.board.onboarded === false && canConfigure && (
+        <div class="tb-tpl"><ChooseTemplateCard api={api} board={data.board} can={can} onDone={() => void load()} /></div>
       )}
 
       {!data && !error && (
@@ -201,25 +267,28 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <div class="tb-cols" role="list" aria-label="Board columns">
           {columns.map((c) => (
             <ColumnView key={c.id} column={c} tasks={groups[c.id] ?? []} total={(groupByColumn(columns, tasks)[c.id] ?? []).length}
-              filtered={filter !== "everyone"} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
-              canWrite={can.write} adding={adding === c.id} onAdd={() => setAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t) => quickAdd(c.id, t)}
+              heads={heads} cardDefs={cardDefs} people={people} requiredDefs={requiredDefs} agents={agentNames(tasks, defs)} meId={meId}
+              filtered={filtering} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
+              canWrite={can.write} adding={adding === c.id} onAdd={() => setAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v) => quickAdd(c.id, t, v)}
               onOpen={(t) => setOpenId(t.id)} onDragStart={startDrag} onDragEnd={endDrag} onDragOver={(e) => overColumn(e, c.id)} onDrop={(e) => dropOn(e, c.id)} onKey={onKeyMove} />
           ))}
         </div>
       )}
 
       {data && open && (
-        <TaskSheet key={open.id} task={open} data={data} meId={meId} api={api} today={today} agents={agentNames(tasks)}
-          onClose={() => setOpenId(null)} onSaved={(t) => replaceTask(t)} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
-          onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast("Task deleted"); }} />
+        <TaskSheet key={open.id} task={open} data={data} meId={meId} api={api} today={today} agents={agentNames(tasks, defs)}
+          onClose={() => setOpenId(null)} onSaved={afterSave} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
+          onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast("Task deleted"); void syncSidebar(api, ctx, true); }} />
       )}
+      {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
     </div>
   );
 }
 
 function ColumnView(p: {
   column: Column; tasks: Task[]; total: number; filtered: boolean; today: string; selected: string | null; drag: { id: string } | null; dropIndex: number | null;
-  canWrite: boolean; adding: boolean; onAdd: () => void; onCloseAdd: () => void; onQuickAdd: (title: string) => Promise<boolean>;
+  heads: Map<string, TaskGroup>; cardDefs: FieldDef[]; people: Person[]; requiredDefs: FieldDef[]; agents: string[]; meId: string;
+  canWrite: boolean; adding: boolean; onAdd: () => void; onCloseAdd: () => void; onQuickAdd: (title: string, values: FieldValues) => Promise<boolean>;
   onOpen: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const items: preact.ComponentChildren[] = [];
@@ -227,8 +296,10 @@ function ColumnView(p: {
   const line = <div key="drop" class="drop-line" aria-hidden="true" />;
   for (const t of p.tasks) {
     const dragged = p.drag?.id === t.id;
+    const head = p.heads.get(t.id);
+    if (head) items.push(<div key={`g-${head.key}`} class="grp-h"><span>{head.label}</span><span class="num">{head.tasks.length}</span></div>);
     if (!dragged) { if (p.dropIndex === k) items.push(line); k++; }
-    items.push(<Card key={t.id} task={t} today={p.today} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
+    items.push(<Card key={t.id} task={t} cardDefs={p.cardDefs} people={p.people} today={p.today} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
   }
   if (p.dropIndex !== null && p.dropIndex >= k) items.push(line);
   return (
@@ -242,39 +313,53 @@ function ColumnView(p: {
       <div class="col-body">
         {items}
         {p.tasks.length === 0 && p.dropIndex === null && !p.adding && <div class="col-empty">{p.filtered && p.total > 0 ? "None match the filter" : "No tasks"}</div>}
-        {p.adding && <QuickAdd column={p.column.name} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
+        {p.adding && <QuickAdd column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
       </div>
     </section>
   );
 }
 
-function QuickAdd({ column, onSubmit, onClose }: { column: string; onSubmit: (title: string) => Promise<boolean>; onClose: () => void }) {
+function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
+  column: string; defs: FieldDef[]; people: Person[]; agents: string[]; meId: string; onSubmit: (title: string, values: FieldValues) => Promise<boolean>; onClose: () => void;
+}) {
   const [text, setText] = useState("");
+  const [values, setValues] = useState<FieldValues>({});
   const [sending, setSending] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { ref.current?.focus(); ref.current?.scrollIntoView({ block: "nearest" }); }, []);
+  const missing = missingRequired(defs, values);
+  const ready = !!text.trim() && missing.length === 0;
   const submit = async () => {
-    if (!text.trim() || sending) return;
+    if (!ready || sending) return;
     setSending(true);
-    const ok = await onSubmit(text);
+    const ok = await onSubmit(text, values);
     setSending(false);
-    if (ok) { setText(""); ref.current?.focus(); }
+    if (ok) { setText(""); setValues({}); ref.current?.focus(); }
   };
   return (
     <div class="quick">
       <input ref={ref} class="inp" value={text} aria-label={`New task in ${column}`} placeholder="Task title" maxLength={200} disabled={sending}
         onInput={(e) => setText((e.target as HTMLInputElement).value)}
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void submit(); } else if (e.key === "Escape") { e.stopPropagation(); onClose(); } }} />
+      {defs.map((d) => {
+        const id = `qa-${column}-${d.id}`.replace(/\s+/g, "_");
+        return (
+          <div class="quick-f" key={d.id}>
+            <label id={`${id}-l`} for={id} class="lbl">{d.name} <span class="req" aria-label="required">*</span></label>
+            <FieldControl def={d} value={values[d.id]} onChange={(v) => setValues((cur) => ({ ...cur, [d.id]: v }))} people={people} agents={agents} meId={meId} id={id} disabled={sending} />
+          </div>
+        );
+      })}
       <div class="quick-actions">
-        <Button kind="primary" size="sm" onClick={() => void submit()} disabled={!text.trim() || sending}>Add task</Button>
+        <Button kind="primary" size="sm" onClick={() => void submit()} disabled={!ready || sending} label={missing.length ? `Fill in ${missing.map((m) => m.name).join(", ")} first` : undefined}>Add task</Button>
         <Button size="sm" kind="ghost" onClick={onClose}>Done</Button>
       </div>
     </div>
   );
 }
 
-function Card({ task, today, selected, dragging, canWrite, onOpen, onDragStart, onDragEnd, onKey }: {
-  task: Task; today: string; selected: boolean; dragging: boolean; canWrite: boolean;
+function Card({ task, cardDefs, people, today, selected, dragging, canWrite, onOpen, onDragStart, onDragEnd, onKey }: {
+  task: Task; cardDefs: FieldDef[]; people: Person[]; today: string; selected: boolean; dragging: boolean; canWrite: boolean;
   onOpen: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const due = dueInfo(task.due, today);
@@ -285,6 +370,7 @@ function Card({ task, today, selected, dragging, canWrite, onOpen, onDragStart, 
       onClick={() => onOpen(task)} onDragStart={(e) => onDragStart(e, task)} onDragEnd={onDragEnd} onKeyDown={(e) => onKey(e, task)}>
       <span class="t-title">{task.title}</span>
       {task.labels.length > 0 && <span class="t-labels">{task.labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}</span>}
+      {cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id])) && <span class="t-cf">{cardDefs.map((d) => <CardField key={d.id} def={d} value={task.fields?.[d.id]} people={people} today={today} />)}</span>}
       <span class="t-meta">
         <AssigneeMark task={task} />
         <span class="who">{who}</span>

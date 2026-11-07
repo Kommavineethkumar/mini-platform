@@ -2,6 +2,8 @@
 //! layer inside one store transaction; permission checks live in `perm::can`.
 
 use crate::model::*;
+use crate::appconfig::{self, Level};
+use crate::boardtpl;
 use crate::scan;
 use crate::service::{self, admin, orgs, packages, Caller, DeviceIn};
 use crate::tasks::{self, ScopeRef};
@@ -234,6 +236,13 @@ pub fn router(state: PortalState) -> Router {
         .route("/tasks/{id}", get(get_task).patch(patch_task).delete(delete_task))
         .route("/tasks/{id}/move", post(move_task))
         .route("/tasks/{id}/comments", get(list_task_comments).post(add_task_comment))
+        .route("/orgs/{org}/apps", get(list_org_apps))
+        .route("/orgs/{org}/apps/{app}/config", get(get_app_config).put(put_org_app_config))
+        .route("/workspaces/{ws}/apps/{app}/config", get(get_ws_app_config).put(put_ws_app_config))
+        .route("/projects/{p}/apps/{app}/config", get(get_project_app_config).put(put_project_app_config))
+        .route("/orgs/{org}/board-templates", get(list_board_templates).post(save_board_template))
+        .route("/orgs/{org}/board-templates/{id}", axum::routing::delete(delete_board_template))
+        .route("/orgs/{org}/board-templates/{id}/apply", post(apply_board_template))
         .route("/admin/orgs", get(admin_orgs))
         .route("/admin/stats", get(admin_stats))
         .route("/admin/packages/{id}/versions/{v}/block", post(admin_block_version))
@@ -938,4 +947,82 @@ async fn list_task_comments(State(s): State<PortalState>, Auth(c): Auth, Path(id
 
 async fn add_task_comment(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::CommentIn>) -> ApiResult {
     write!(s, c, |tx, u| tasks::add_comment(tx, u, &id, b))
+}
+
+// ---------------------------------------------------------------- app configuration and board templates
+
+#[derive(Deserialize, Default)]
+struct ConfigQ {
+    workspace: Option<String>,
+    project: Option<String>,
+}
+
+async fn list_org_apps(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| appconfig::list_apps(tx, u, &org))
+}
+
+async fn get_app_config(State(s): State<PortalState>, Auth(c): Auth, Path((org, app)): Path<(String, String)>, Q(q): Q<ConfigQ>) -> ApiResult {
+    read!(s, c, |tx, u| appconfig::get_config(tx, u, &org, &app, q.workspace.as_deref(), q.project.as_deref()))
+}
+
+async fn get_ws_app_config(State(s): State<PortalState>, Auth(c): Auth, Path((ws, app)): Path<(String, String)>) -> ApiResult {
+    read!(s, c, |tx, u| {
+        let w = orgs::find_ws(tx, &ws)?;
+        appconfig::get_config(tx, u, &w.org_id, &app, Some(&w.id), None)
+    })
+}
+
+async fn get_project_app_config(State(s): State<PortalState>, Auth(c): Auth, Path((p, app)): Path<(String, String)>) -> ApiResult {
+    read!(s, c, |tx, u| {
+        let p = orgs::find_project(tx, &p)?;
+        appconfig::get_config(tx, u, &p.org_id, &app, Some(&p.workspace_id), Some(&p.id))
+    })
+}
+
+async fn put_org_app_config(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, app)): Path<(String, String)>,
+    JsonIn(b): JsonIn<appconfig::PutIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| appconfig::put_config(tx, u, &app, Level::Org, &org, b))
+}
+
+async fn put_ws_app_config(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((ws, app)): Path<(String, String)>,
+    JsonIn(b): JsonIn<appconfig::PutIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| appconfig::put_config(tx, u, &app, Level::Workspace, &ws, b))
+}
+
+async fn put_project_app_config(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((p, app)): Path<(String, String)>,
+    JsonIn(b): JsonIn<appconfig::PutIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| appconfig::put_config(tx, u, &app, Level::Project, &p, b))
+}
+
+async fn list_board_templates(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| boardtpl::list_templates(tx, u, &org))
+}
+
+async fn save_board_template(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<boardtpl::SaveIn>) -> ApiResult {
+    write!(s, c, |tx, u| boardtpl::save_template(tx, u, &org, b))
+}
+
+async fn delete_board_template(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| boardtpl::delete_template(tx, u, &org, &id))
+}
+
+async fn apply_board_template(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<boardtpl::ApplyIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| boardtpl::apply_template(tx, u, &org, &id, b))
 }

@@ -1,0 +1,151 @@
+// The core sidebar's state: entries published by apps (`shell.sidebar`, GET /api/v1/sidebar), the layout the person
+// picked (per window, with the core setting `sidebar.layout` as the default), folded sections and the chosen pile.
+// Pure layout logic lives in sidebarModel.ts.
+import { computed, effect, signal } from "@preact/signals";
+import type { MiniEvent } from "@mini/types";
+import { api, hostUrl, shellToken } from "../api/client";
+import { activeWorkspaceId, appById, apps, boot, eventTaps, readSetting, sessions } from "./store";
+import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
+
+const store = {
+  get<T>(s: Storage | undefined, k: string, d: T): T { try { const v = s?.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } },
+  set(s: Storage | undefined, k: string, v: unknown) { try { s?.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
+};
+const local = typeof localStorage === "undefined" ? undefined : localStorage;
+const session = typeof sessionStorage === "undefined" ? undefined : sessionStorage;
+
+// ---------------------------------------------------------------- layout (per window)
+
+const WINDOW_KEY = "mini.sidebar.layout";
+const DEFAULT_KEY = "mini.sidebar.layoutDefault";
+const windowChoice = store.get<unknown>(session, WINDOW_KEY, null);
+/** The layout this window shows. */
+export const sidebarLayout = signal<SidebarLayout>(isLayout(windowChoice) ? windowChoice : (store.get<unknown>(local, DEFAULT_KEY, "browser") as SidebarLayout));
+if (!isLayout(sidebarLayout.value)) sidebarLayout.value = "browser";
+/** True once this window picked its own layout: later default changes from elsewhere leave it alone. */
+let ownChoice = isLayout(windowChoice);
+
+/**
+ * Pick a layout. `scope: "window"` (the sidebar's menu) keeps it for this window and also makes it the default for
+ * new windows; `"default"` (Settings › General) sets the default and this window.
+ */
+export function setSidebarLayout(l: SidebarLayout, scope: "window" | "default" = "window") {
+  sidebarLayout.value = l;
+  ownChoice = scope === "window";
+  store.set(session, WINDOW_KEY, l);
+  store.set(local, DEFAULT_KEY, l);
+  void api.saveCoreSettings({ "sidebar.layout": l }).catch((e) => console.warn("[mini] could not save sidebar.layout", e));
+}
+
+async function readDefault() {
+  try {
+    const s = await api.coreSettings();
+    const v = readSetting<unknown>(s as Record<string, unknown>, "sidebar.layout", null);
+    if (isLayout(v)) { store.set(local, DEFAULT_KEY, v); if (!ownChoice) sidebarLayout.value = v; }
+  } catch { /* offline: keep the cached default */ }
+}
+
+// ---------------------------------------------------------------- entries
+
+export const sidebarEntries = signal<SbEntry[]>([]);
+export const sidebarLoaded = signal(false);
+/** Optimistic changes until the app republishes: hidden (closed) entries and snooze times. */
+const hidden = signal<ReadonlySet<string>>(new Set());
+const snoozed = signal<Record<string, number>>({});
+
+let seq = 0;
+export async function refreshSidebar() {
+  const my = ++seq;
+  try {
+    const r = await fetch(`${hostUrl().replace(/\/$/, "")}/api/v1/sidebar?context=current`, { headers: { Authorization: `Bearer ${shellToken()}` } });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const body = (await r.json()) as { entries?: SbEntry[] };
+    if (my !== seq) return;
+    sidebarEntries.value = Array.isArray(body.entries) ? body.entries : [];
+    hidden.value = new Set();
+    snoozed.value = {};
+  } catch (e) {
+    if (my === seq) console.warn("[mini] could not load sidebar entries", e);
+  } finally {
+    if (my === seq) sidebarLoaded.value = true;
+  }
+}
+
+/** Running PTYs from GET /sessions, for apps that do not publish their own session entries (older Terminal). */
+const ptySessions = computed<SbEntry[]>(() => {
+  const publishing = new Set(sidebarEntries.value.filter((e) => e.kind === "session").map((e) => e.appId));
+  return sessions.value
+    .filter((s) => !publishing.has(s.appId))
+    .map((s) => ({ appId: s.appId, id: `pty:${s.id}`, kind: "session" as const, title: s.title, subtitle: s.cwd, openedAt: s.startedAt, state: { active: false } }));
+});
+
+/** What the layouts draw: published entries (minus optimistic changes) of enabled apps, plus PTY sessions. */
+export const entries = computed<SbEntry[]>(() => {
+  const on = appById.value;
+  const h = hidden.value, z = snoozed.value;
+  return [...sidebarEntries.value, ...ptySessions.value]
+    .filter((e) => on.get(e.appId)?.enabled && !h.has(keyOf(e)))
+    .map((e) => (z[keyOf(e)] ? { ...e, snoozedUntil: z[keyOf(e)] } : e));
+});
+
+export function hideOptimistically(e: SbEntry) { hidden.value = new Set([...hidden.value, keyOf(e)]); }
+export function snoozeOptimistically(e: SbEntry, until: number) { snoozed.value = { ...snoozed.value, [keyOf(e)]: until }; }
+export const isSynthetic = (e: SbEntry) => e.id.startsWith("pty:") && !sidebarEntries.value.some((x) => x.appId === e.appId && x.id === e.id);
+
+// ---------------------------------------------------------------- folded sections, chosen pile, clock
+
+const FOLD_KEY = "mini.sidebar.folded";
+/** Section and folder keys the person folded (Arc) or unfolded (Day's earlier hours, "Earlier today"). */
+export const folded = signal<ReadonlySet<string>>(new Set(store.get<string[]>(local, FOLD_KEY, ["earlier", "day:folded"])));
+export function toggleFold(key: string) {
+  const s = new Set(folded.value);
+  if (s.has(key)) s.delete(key); else s.add(key);
+  folded.value = s;
+  store.set(local, FOLD_KEY, [...s]);
+}
+
+const pileKey = () => `mini.sidebar.pile.${activeWorkspaceId.value}`;
+export const chosenPile = signal<string | null>(null);
+export function choosePile(id: string | null) { chosenPile.value = id; store.set(local, pileKey(), id); }
+
+/** Minute clock for the Now line and the fold cut-off. */
+export const now = signal(Date.now());
+
+/** Display name of an app. */
+export const appName = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId.split(".").pop() ?? appId;
+
+// ---------------------------------------------------------------- wiring
+
+let wired = false;
+let timer: ReturnType<typeof setTimeout> | undefined;
+const soon = (ms = 120) => { clearTimeout(timer); timer = setTimeout(() => void refreshSidebar(), ms); };
+
+/** Start listening (called once by the Sidebar component). */
+export function wireSidebar() {
+  if (wired) return;
+  wired = true;
+  eventTaps.add((ev: MiniEvent) => {
+    if (ev.type === "sidebar.changed") {
+      const ws = typeof ev.workspace === "string" ? ev.workspace : undefined;
+      if (!ws || ws === activeWorkspaceId.value) soon(80);
+    } else if (ev.type === "settings.changed") {
+      const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+      if (!keys.length || keys.includes("sidebar.layout")) void readDefault();
+    } else if (ev.type === "events.lagged") soon(0);
+  });
+  // Refetch when the workspace or the set of apps changes (and once the shell is ready).
+  effect(() => {
+    if (boot.value.state !== "ready") return;
+    void activeWorkspaceId.value;
+    void apps.value;
+    chosenPile.value = store.get<string | null>(local, pileKey(), null);
+    soon(0);
+  });
+  void readDefault();
+  setInterval(() => { now.value = Date.now(); }, 30_000);
+  // Snoozed entries come back on time even if the app does not republish.
+  setInterval(() => {
+    const t = Date.now();
+    if (sidebarEntries.value.some((e) => e.snoozedUntil && e.snoozedUntil <= t && e.snoozedUntil > t - 60_000)) now.value = t;
+  }, 15_000);
+}

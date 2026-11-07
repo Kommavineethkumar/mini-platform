@@ -2,23 +2,67 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.0.0",
-  "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Tabs, groups, private browsing, reader mode and find. The agent can browse in its own tabs.",
+  "version": "1.1.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. The agent can browse in its own tabs.",
   "icon": "icon.svg",
   "category": "browser",
-  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
   "views": [
-    { "id": "main", "title": "Browser", "slots": ["full-page", "pane"], "default": "pane" },
-    { "id": "sidebar", "title": "Tabs", "slots": ["sidebar-panel"], "default": "sidebar-panel" }
+    {
+      "id": "main",
+      "title": "Browser",
+      "slots": [
+        "full-page",
+        "pane"
+      ],
+      "default": "pane"
+    }
   ],
   "actions": [
     {
       "id": "browser.navigate.v1",
       "title": "Open a page",
       "description": "Opens a web address in the agent's own tab (or a new agent tab) and waits for it to load.",
-      "input": { "type": "object", "properties": { "url": { "type": "string", "description": "Web address, e.g. https://example.com" }, "newTab": { "type": "boolean", "description": "Open in a new agent tab instead of reusing the current one" } }, "required": ["url"] },
-      "output": { "type": "object", "properties": { "ok": { "type": "boolean" }, "tabId": { "type": "string" }, "url": { "type": "string" }, "title": { "type": "string" } } },
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Web address, e.g. https://example.com"
+          },
+          "newTab": {
+            "type": "boolean",
+            "description": "Open in a new agent tab instead of reusing the current one"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "tabId": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "sideEffect": "external",
       "handler": "ui",
       "timeoutMs": 40000
@@ -27,8 +71,43 @@
       "id": "browser.read.v1",
       "title": "Read the page",
       "description": "Returns the agent tab's address, title, visible text and its first 100 links.",
-      "input": { "type": "object", "properties": { "tabId": { "type": "string", "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab." } } },
-      "output": { "type": "object", "properties": { "url": { "type": "string" }, "title": { "type": "string" }, "text": { "type": "string" }, "links": { "type": "array", "items": { "type": "object", "properties": { "text": { "type": "string" }, "href": { "type": "string" } } } } } },
+      "input": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "string",
+            "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "href": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
       "sideEffect": "none",
       "handler": "ui"
     },
@@ -36,8 +115,31 @@
       "id": "browser.click.v1",
       "title": "Click on the page",
       "description": "Clicks the element that matches a CSS selector, or the control whose visible text matches.",
-      "input": { "type": "object", "properties": { "selector": { "type": "string" }, "text": { "type": "string" }, "tabId": { "type": "string" } } },
-      "output": { "type": "object", "properties": { "ok": { "type": "boolean" }, "clicked": { "type": "object" } } },
+      "input": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "clicked": {
+            "type": "object"
+          }
+        }
+      },
       "sideEffect": "external",
       "handler": "ui"
     },
@@ -45,8 +147,38 @@
       "id": "browser.type.v1",
       "title": "Type into a field",
       "description": "Types text into the field matching a CSS selector and optionally submits. Password and payment fields are refused.",
-      "input": { "type": "object", "properties": { "selector": { "type": "string" }, "text": { "type": "string" }, "submit": { "type": "boolean" }, "tabId": { "type": "string" } }, "required": ["selector", "text"] },
-      "output": { "type": "object", "properties": { "ok": { "type": "boolean" }, "submitted": { "type": "boolean" } } },
+      "input": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "submit": {
+            "type": "boolean"
+          },
+          "tabId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "submitted": {
+            "type": "boolean"
+          }
+        }
+      },
       "sideEffect": "external",
       "handler": "ui"
     },
@@ -54,8 +186,26 @@
       "id": "browser.screenshot.v1",
       "title": "Screenshot the page",
       "description": "Returns a PNG of the agent tab. Not available until the desktop app exposes page capture.",
-      "input": { "type": "object", "properties": { "tabId": { "type": "string" } } },
-      "output": { "type": "object", "properties": { "mime": { "type": "string" }, "data": { "type": "string", "description": "base64 PNG" } } },
+      "input": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "mime": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string",
+            "description": "base64 PNG"
+          }
+        }
+      },
       "sideEffect": "none",
       "handler": "ui"
     },
@@ -63,8 +213,21 @@
       "id": "browser.tabs.list.v1",
       "title": "List tabs",
       "description": "Lists open tabs. Private tabs are never included.",
-      "input": { "type": "object", "properties": {} },
-      "output": { "type": "object", "properties": { "tabs": { "type": "array", "items": { "type": "object" } } } },
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "tabs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -72,8 +235,28 @@
       "id": "browser.history.search.v1",
       "title": "Search history",
       "description": "Searches pages visited (private tabs are never recorded). Newest first.",
-      "input": { "type": "object", "properties": { "q": { "type": "string" }, "limit": { "type": "number" } } },
-      "output": { "type": "object", "properties": { "entries": { "type": "array", "items": { "type": "object" } } } },
+      "input": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -81,8 +264,21 @@
       "id": "browser.bookmarks.list.v1",
       "title": "List bookmarks",
       "description": "Lists bookmarks and their folders.",
-      "input": { "type": "object", "properties": {} },
-      "output": { "type": "object", "properties": { "folders": { "type": "array" }, "bookmarks": { "type": "array" } } },
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "folders": {
+            "type": "array"
+          },
+          "bookmarks": {
+            "type": "array"
+          }
+        }
+      },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -90,25 +286,134 @@
       "id": "browser.bookmark.add.v1",
       "title": "Add a bookmark",
       "description": "Bookmarks a web address, optionally into a folder (created if missing).",
-      "input": { "type": "object", "properties": { "url": { "type": "string" }, "title": { "type": "string" }, "folder": { "type": "string" } }, "required": ["url"] },
-      "output": { "type": "object", "properties": { "id": { "type": "string" }, "created": { "type": "boolean" } } },
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.snooze.wake.v1",
+      "title": "Bring snoozed tabs back",
+      "description": "Brings back tabs whose snooze time has come. Runs by itself every minute while a tab is snoozed.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "woken": {
+            "type": "number"
+          }
+        }
+      },
       "sideEffect": "local",
       "handler": "worker"
     }
   ],
   "capabilities": [
-    { "id": "host.webview", "reason": "Show web pages in tabs" },
-    { "id": "shell.views", "reason": "Ask the Agent about the page you are reading." },
-    { "id": "storage.kv", "reason": "Keep tabs, history, bookmarks and settings" },
-    { "id": "notify", "reason": "Tell you about downloads and agent activity" },
-    { "id": "vault", "reason": "Offer your saved logins in the page's sign-in form (secrets never reach the Browser)" }
+    {
+      "id": "host.webview",
+      "reason": "Show web pages in tabs"
+    },
+    {
+      "id": "shell.views",
+      "reason": "Ask the Agent about the page you are reading."
+    },
+    {
+      "id": "storage.kv",
+      "reason": "Keep tabs, history, bookmarks and settings"
+    },
+    {
+      "id": "notify",
+      "reason": "Tell you about downloads and agent activity"
+    },
+    {
+      "id": "vault",
+      "reason": "Offer your saved logins in the page's sign-in form (secrets never reach the Browser)"
+    },
+    {
+      "id": "shell.sidebar",
+      "reason": "Show your tabs in Mini's sidebar."
+    },
+    {
+      "id": "schedule",
+      "reason": "Bring a snoozed tab back at the time you picked, even when the Browser is closed."
+    }
   ],
   "settings": [
-    { "key": "searchEngine", "type": "enum", "title": "Search engine", "options": ["duckduckgo", "google", "bing"], "default": "duckduckgo" },
-    { "key": "homePage", "type": "string", "title": "Home page", "description": "Opened in new tabs. Leave as mini://newtab for the start page.", "default": "mini://newtab" },
-    { "key": "sleepAfterMinutes", "type": "number", "title": "Sleep tabs after (minutes)", "description": "Idle tabs free their memory and wake when you click them. 0 turns this off.", "default": 30 },
-    { "key": "blockThirdPartyCookies", "type": "boolean", "title": "Block third-party cookies", "default": true }
+    {
+      "key": "searchEngine",
+      "type": "enum",
+      "title": "Search engine",
+      "options": [
+        "duckduckgo",
+        "google",
+        "bing"
+      ],
+      "default": "duckduckgo"
+    },
+    {
+      "key": "homePage",
+      "type": "string",
+      "title": "Home page",
+      "description": "Opened in new tabs. Leave as mini://newtab for the start page.",
+      "default": "mini://newtab"
+    },
+    {
+      "key": "sleepAfterMinutes",
+      "type": "number",
+      "title": "Sleep tabs after (minutes)",
+      "description": "Idle tabs free their memory and wake when you click them. 0 turns this off.",
+      "default": 30
+    },
+    {
+      "key": "blockThirdPartyCookies",
+      "type": "boolean",
+      "title": "Block third-party cookies",
+      "default": true
+    },
+    {
+      "key": "tabStrip",
+      "type": "enum",
+      "title": "Tab strip inside the Browser",
+      "description": "Auto shows a compact strip only while Mini's sidebar is hidden.",
+      "options": [
+        "auto",
+        "always",
+        "never"
+      ],
+      "default": "auto"
+    }
   ],
-  "roles": ["desktop"],
+  "roles": [
+    "desktop"
+  ],
   "minHost": "0.1.0"
 }

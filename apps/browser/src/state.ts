@@ -5,7 +5,10 @@ import { recordVisit, updateTitle } from "./core/history";
 import { emptyTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
 import { INTERNAL_SCHEME } from "./core/url";
+import { loadIcons } from "./icons";
+import { loadDownloads, loadSitePerms } from "./live";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
+import { loadThumbs } from "./thumbs";
 
 export const instanceId = viewInstance;
 export const uid = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -26,6 +29,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.homePage === "string" && raw.homePage.trim()) s.homePage = raw.homePage.trim();
   if (typeof raw.sleepAfterMinutes === "number" && raw.sleepAfterMinutes >= 0) s.sleepAfterMinutes = raw.sleepAfterMinutes;
   if (typeof raw.blockThirdPartyCookies === "boolean") s.blockThirdPartyCookies = raw.blockThirdPartyCookies;
+  if (raw.tabStrip === "auto" || raw.tabStrip === "always" || raw.tabStrip === "never") s.tabStrip = raw.tabStrip;
   return s;
 }
 
@@ -165,7 +169,7 @@ export const bm = { add: addBookmark, remove: removeBookmark, addFolder, removeF
 
 // ---------------------------------------------------------------- boot
 
-export async function boot(opts: { wipePrivate: boolean; light?: boolean }) {
+export async function boot(opts: { wipePrivate: boolean }) {
   const init = await miniReady();
   settings.value = readSettings(init.settings);
   if (standalone) {
@@ -183,10 +187,30 @@ export async function boot(opts: { wipePrivate: boolean; light?: boolean }) {
   const focus = await mini.kv.get<{ tabId?: string }>(KV.focus);
   const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id)) ?? null;
   tabs.value = { tabs: all, groups: shared.groups ?? [], activeId: active, rev: shared.rev ?? 0 };
-  // The sidebar only lists tabs: it skips the (large) history and the bookmarks.
-  if (!opts.light) await Promise.all([loadHistory(), loadBookmarks()]);
+  await Promise.all([loadHistory(), loadBookmarks(), loadIcons(), loadThumbs(), loadDownloads(), loadSitePerms()]);
+  noteSnoozed();
   ready.value = true;
 }
+
+// ---------------------------------------------------------------- snooze
+
+let snoozedSeen = new Map<string, number>();
+const snoozedNow = () => new Map(tabs.value.tabs.filter((t) => t.snoozedUntil).map((t) => [t.id, t.snoozedUntil!] as const));
+
+/**
+ * Bring back tabs whose time has come (this view's own check; the headless worker does the same on a schedule so tabs
+ * return with no Browser view open). Returns the tabs that came back because their time passed, from either source;
+ * a tab the person opened early is not reported.
+ */
+export async function wakeSnoozed(now = Date.now()): Promise<Tab[]> {
+  if (tabs.value.tabs.some((t) => t.snoozedUntil && t.snoozedUntil <= now)) await dispatch({ type: "wakeDue", now });
+  const cur = snoozedNow();
+  const back = tabs.value.tabs.filter((t) => snoozedSeen.has(t.id) && !cur.has(t.id) && snoozedSeen.get(t.id)! <= now + 2000);
+  snoozedSeen = cur;
+  return back;
+}
+/** Remember what is snoozed so a later return is noticed. */
+export const noteSnoozed = () => { snoozedSeen = snoozedNow(); };
 
 export const homeUrl = () => {
   const h = settings.value.homePage;

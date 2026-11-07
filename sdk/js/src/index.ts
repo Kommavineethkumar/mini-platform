@@ -16,6 +16,9 @@ export type { PtyApi, PtyConnection, PtySession, PtySpawnOptions } from "./pty";
 export { connectPty } from "./pty";
 export type { Webview, WebviewCreateOptions, WebviewEvent, Bounds } from "./webview";
 export type { MiniUi, ContextMenuItem, OpenViewOptions } from "./ui";
+export type { OccludeUi } from "./occlude";
+export * from "./island";
+export { SIDEBAR_COMMANDS, type MiniSidebar, type SidebarEntry, type SidebarEntryKind, type SidebarCommand, type SidebarCommandArgs } from "./sidebar";
 
 /** The singleton for the current page. `await mini.ready()` first. */
 export const mini = createMini();

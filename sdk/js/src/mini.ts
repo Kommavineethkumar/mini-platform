@@ -9,7 +9,9 @@ import { Envelope, InitInfo, Theme, isRecord } from "./protocol";
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
 import { makeUi, MiniUi } from "./ui";
+import { makeIsland } from "./island";
 import { Bounds, makeWebview } from "./webview";
+import { makeSidebar, sidebarCommandOf } from "./sidebar";
 
 export interface MiniEventMap {
   theme: Theme;
@@ -196,6 +198,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   function on<K extends keyof MiniEventMap>(event: K, cb: (v: MiniEventMap[K]) => void): () => void;
   function on(event: string, cb: (e: MiniEvent) => void): () => void;
   function on(event: string, cb: (v: any) => void): () => void {
+    const sc = sidebarCommandOf(event);
+    if (sc) return sidebar.on(sc, cb);
     if (LOCAL_EVENTS.has(event)) {
       let set = local.get(event);
       if (!set) local.set(event, (set = new Set()));
@@ -210,6 +214,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, cb); };
   const ui = () => makeUi(bridge ?? (() => { throw notReady(); })());
   const uiProxy: MiniUi = new Proxy({} as MiniUi, { get: (_t, k) => (ui() as any)[k] });
+  const sidebar = makeSidebar(callerBase, (name, fn) => mini.handle(name, fn));
 
   const mini = {
     ready,
@@ -251,6 +256,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     pty: makePty({ ...callerBase, wsUrl: (p) => http().wsUrl(p), openSocket: (u) => { const W = getEnv().WebSocket; if (!W) throw new MiniApiError("unsupported_role", "WebSocket is not available in this environment."); return new W(u); } }),
     webview: makeWebview({ ...callerBase, hostEvent, rect: () => uiProxy.rect(), onRect: (cb) => on("rect", cb), getDocument: () => getEnv().document }),
     ui: uiProxy,
+    /** Take over the top bar or the voice stage: `mini.island.setMode("bar")`. CONTRACT § 5, "Island takeover". */
+    island: makeIsland(),
+    sidebar,
   };
   return mini;
 }

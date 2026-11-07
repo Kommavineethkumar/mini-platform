@@ -15,6 +15,9 @@
 //! # Ok(()) }
 //! ```
 
+pub mod appconfig;
+pub mod boardcfg;
+pub mod boardtpl;
 pub mod http;
 pub mod model;
 pub mod perm;

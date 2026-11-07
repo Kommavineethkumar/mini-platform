@@ -1,16 +1,24 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { Actor } from "@mini/sdk/worker";
-import type { BoardData, Comment, Person, Task } from "../src/core";
+import type { BoardData, Comment, FieldDef, Person, Task } from "../src/core";
 
 export const ME: Person = { id: "usr_me", name: "Vinny Kumar", email: "vinny@acme.test", role: "developer" };
 export const PRIYA: Person = { id: "usr_priya", name: "Priya Raman", email: "priya@acme.test", role: "admin" };
 export const RAHUL: Person = { id: "usr_rahul", name: "Rahul Mehta", email: "rahul@acme.test", role: "member" };
 export const columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }];
 
+export const fields: FieldDef[] = [
+  { id: "priority", name: "Priority", type: "select", options: [{ id: "low", label: "Low", color: "gray" }, { id: "high", label: "High", color: "red" }] },
+  { id: "points", name: "Story points", type: "number", min: 0, max: 100 },
+  { id: "owner", name: "Owner", type: "person" },
+  { id: "customer", name: "Customer", type: "text", required: true },
+];
+
 export interface Call { method: string; path: string; body?: any }
 
 /** The slice of the portal's Team board API the worker uses, in memory, with the portal's response shapes and errors. */
-export function fakePortal(opts: { canWrite?: boolean } = {}) {
+export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[] } = {}) {
+  const defs = opts.fields ?? [];
   const tasks: Task[] = [];
   const comments: Comment[] = [];
   const calls: Call[] = [];
@@ -19,6 +27,33 @@ export function fakePortal(opts: { canWrite?: boolean } = {}) {
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? id;
   const err = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } });
   const toAssignee = (a: any): Task["assignee"] => (!a ? null : a.kind === "agent" ? { kind: "agent", name: a.name } : { kind: "user", id: a.id, name: nameOf(a.id) });
+
+  /** The portal's field rules in miniature: keys by id or name, options by label or id, people by id, required on create. */
+  function applyFields(t: Task, input: Record<string, any>, creating: boolean): { status: number; body: any } | null {
+    for (const [k, raw] of Object.entries(input)) {
+      const d = defs.find((x) => x.id === k || x.name.toLowerCase() === k.toLowerCase());
+      if (!d) return err(400, "invalid_input", `This board has no field '${k}'.`);
+      if (raw === null) { delete t.fields[d.id]; continue; }
+      if (d.type === "select") {
+        const o = d.options!.find((x) => x.id === raw || x.label.toLowerCase() === String(raw).toLowerCase());
+        if (!o) return err(400, "invalid_input", `${d.name}: '${raw}' is not an option. Options: ${d.options!.map((x) => x.label).join(", ")}.`);
+        t.fields[d.id] = o.id;
+      } else if (d.type === "number") {
+        const n = Number(raw);
+        if (Number.isNaN(n) || (d.max !== undefined && n > d.max) || (d.min !== undefined && n < d.min)) return err(400, "invalid_input", `${d.name}: enter a number between ${d.min} and ${d.max}.`);
+        t.fields[d.id] = n;
+      } else if (d.type === "person") {
+        const p = people.find((x) => x.id === raw);
+        if (!p) return err(400, "invalid_input", `${d.name}: '${raw}' is not a member of this board.`);
+        t.fields[d.id] = p.id;
+      } else t.fields[d.id] = String(raw);
+    }
+    if (creating) {
+      const d = defs.find((x) => x.required && !x.hidden && t.fields[x.id] === undefined);
+      if (d) return err(400, "invalid_input", `${d.name} is required.`);
+    }
+    return null;
+  }
 
   function handle(method: string, rawPath: string, body: any): { status: number; body: any } {
     const [path, query = ""] = rawPath.split("?");
@@ -35,7 +70,7 @@ export function fakePortal(opts: { canWrite?: boolean } = {}) {
       if (q.get("label")) list = list.filter((t) => t.labels.some((l) => l.toLowerCase() === q.get("label")!.toLowerCase()));
       if (q.get("q")) list = list.filter((t) => `${t.title} ${t.notes}`.toLowerCase().includes(q.get("q")!.toLowerCase()));
       const data: BoardData = {
-        board: { id: "brd_x", workspace: { id: "ws_1", name: "Engineering" }, project: { id: "prj_1", name: "Mini 1.4" }, columns },
+        board: { id: "brd_x", workspace: { id: "ws_1", name: "Engineering" }, project: { id: "prj_1", name: "Mini 1.4" }, columns, fields: defs, cardFields: defs.slice(0, 2).map((d) => d.id), template: null, onboarded: true },
         tasks: list, people, can: { write: opts.canWrite !== false, delete: false, columns: false },
       };
       return { status: 200, body: data };
@@ -48,8 +83,10 @@ export function fakePortal(opts: { canWrite?: boolean } = {}) {
       const t: Task = {
         id: `tsk_${++n}`, boardId: "brd_x", workspaceId: "ws_1", projectId: "prj_1", title: body.title.trim(), notes: body.notes ?? "", column: col,
         order: tasks.filter((x) => x.column === col).length, assignee: toAssignee(body.assignee), due: body.due ?? null, labels: body.labels ?? [],
-        createdBy: { id: ME.id, name: ME.name }, via: body.via ?? null, createdAt: 1000 + n, updatedAt: 1000 + n, commentCount: 0,
+        fields: {}, createdBy: { id: ME.id, name: ME.name }, via: body.via ?? null, createdAt: 1000 + n, updatedAt: 1000 + n, commentCount: 0,
       };
+      const bad = applyFields(t, body.fields ?? {}, true);
+      if (bad) return bad;
       tasks.push(t);
       return { status: 200, body: { task: t } };
     }
@@ -60,6 +97,7 @@ export function fakePortal(opts: { canWrite?: boolean } = {}) {
       if (method === "PATCH") {
         for (const k of ["title", "notes", "column", "due", "labels"] as const) if (k in body) (t as any)[k] = body[k];
         if ("assignee" in body) t.assignee = toAssignee(body.assignee);
+        if (body.fields) { const bad = applyFields(t, body.fields, false); if (bad) return bad; }
         t.updatedAt += 1;
         return { status: 200, body: { task: t } };
       }

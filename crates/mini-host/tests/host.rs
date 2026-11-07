@@ -999,8 +999,13 @@ async fn settings_csp_sessions_stop_and_live_events() {
     assert_eq!(st, 200);
     let csp = csp.unwrap();
     assert!(csp.contains("frame-src http: https:") && csp.contains("default-src 'self'"), "{csp}");
+    // WebKit matches 'self' against a sandboxed document's opaque origin, so the app's own package
+    // path must be named explicitly or WKWebView/WebKitGTK refuse the app's scripts and styles.
+    assert!(csp.contains("/apps/dev.test.web/0.1.0/ "), "{csp}");
     let (_, csp) = response_header(t.url("/apps/dev.test.plain/0.1.0/ui/index.html"), "content-security-policy").await;
-    assert!(!csp.unwrap().contains("frame-src"));
+    let csp = csp.unwrap();
+    assert!(!csp.contains("frame-src"));
+    assert!(csp.contains("/apps/dev.test.plain/0.1.0/") && !csp.contains("/apps/dev.test.web/"), "{csp}");
 
     // F4: a terminal started by the app shows up in the running sessions.
     let mut ws = t.ws(&t.shell).await;

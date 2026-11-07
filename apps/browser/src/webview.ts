@@ -7,7 +7,19 @@
 import type { Bounds } from "@mini/sdk";
 import { mini, viewInstance } from "./mini";
 
-export interface WebviewEvent { type: "webview.event"; appId?: string; id: string; event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed"; url?: string; title?: string; loading?: boolean }
+export interface WebviewEvent {
+  type: "webview.event"; appId?: string; id: string;
+  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "audible" | "progress";
+  url?: string; title?: string; loading?: boolean;
+  /** `download`: started | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
+  state?: string; filename?: string | null; name?: string | null; path?: string | null;
+  /** `navigated` (CR B3c). */
+  canGoBack?: boolean; canGoForward?: boolean;
+  /** `progress` (0..1, optional: without it the bar trickles) and `audible`. */
+  progress?: number; audible?: boolean;
+  /** `permission` and `authRequest` (CR B6). */
+  requestId?: string; permission?: string; origin?: string; host?: string; realm?: string;
+}
 
 const call = <T = any>(op: string, args: Record<string, unknown>) => mini.cap<T>("host.webview", op, args);
 export const toBounds = (r: Bounds) => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) });
@@ -27,9 +39,13 @@ export const wv = {
   stop: (id: string) => call("stop", { id }),
   close: (id: string) => call("close", { id }),
   zoom: (id: string, factor: number) => call("zoom", { id, factor }),
-  find: (id: string, text: string, backwards?: boolean) => call<{ found: boolean }>("find", { id, text, backwards }),
+  find: (id: string, text: string, backwards?: boolean) => call<{ found: boolean; count?: number; index?: number }>("find", { id, text, backwards }),
   eval: async <T = any>(id: string, script: string): Promise<T> => (await call<{ result: T }>("eval", { id, script })).result,
   capture: (id: string) => call<{ png?: string; dataUrl?: string }>("capture", { id }),
+  /** Answer a page's permission prompt (CR B6). */
+  permissionDecision: (id: string, requestId: string, allow: boolean) => call("permissionDecision", { id, requestId, allow }),
+  /** Answer an HTTP authentication challenge (CR B6). Never log the arguments. */
+  authRespond: (id: string, requestId: string, a: { username?: string; password?: string; cancel?: boolean }) => call("authRespond", { id, requestId, ...a }),
   /** Subscribe to this app's `webview.event`s (opens the events socket on first use). The same function is subscribed once. */
   onEvent(fn: (e: WebviewEvent) => void): () => void {
     const have = listeners.get(fn);

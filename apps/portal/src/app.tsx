@@ -15,6 +15,7 @@ import { Members } from "./sections/Members";
 import { Offboarding } from "./sections/Offboarding";
 import { Groups } from "./sections/Groups";
 import { Policies } from "./sections/Policies";
+import { AppSettings } from "./sections/AppSettings";
 import { Catalog } from "./sections/Catalog";
 import { Approvals } from "./sections/Approvals";
 import { Devices } from "./sections/Devices";
@@ -135,6 +136,7 @@ function SectionView({ id }: { id: SectionId }) {
     case "groups": return <Groups />;
     case "adminws": return <Workspaces manage />;
     case "policies": return <Policies />;
+    case "appsettings": return <AppSettings />;
     case "catalog": return <Catalog />;
     case "approvals": return <Approvals />;
     case "devices": return <Devices />;

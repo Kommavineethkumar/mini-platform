@@ -1,0 +1,186 @@
+// The Browser's sidebar side against a fake host: what is published to shell.sidebar, and how commands change tabs.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const store = new Map<string, unknown>();
+const caps: { cap: string; op: string; args: any }[] = [];
+let capFail: Error | null = null;
+const handlers = new Map<string, (i: any) => Promise<any>>();
+const toast = vi.fn();
+const wv = {
+  create: vi.fn(async () => ({ id: "wv1" })), navigate: vi.fn(async () => ({})), setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
+  close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})), eval: vi.fn(async () => ({})), capture: vi.fn(), onEvent: vi.fn(() => () => {}),
+};
+vi.mock("./webview", () => ({ wv }));
+vi.mock("./mini", () => ({
+  standalone: false, isVisible: () => true, iframeRect: async () => ({ x: 250, y: 50, w: 900, h: 700 }), refreshRect: async () => ({ x: 250, y: 50, w: 900, h: 700 }),
+  hostRole: async () => "server", viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}), ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
+  mini: {
+    handle: (a: string, f: any) => handlers.set(a, f), on: () => () => {},
+    kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
+    ui: { toast, openView: vi.fn(), focus: vi.fn() },
+    cap: vi.fn(async (cap: string, op: string, args: any) => { if (capFail && cap === "shell.sidebar") throw capFail; caps.push({ cap, op, args }); return {}; }),
+  },
+}));
+
+const S = await import("./state");
+const P = await import("./pages");
+const B = await import("./sidebar");
+const T = await import("./thumbs");
+const I = await import("./icons");
+
+const open = (id: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url: `https://${id}.example/`, title: `Title ${id}`, now: Date.now(), ...extra } as any);
+const sidebarCalls = () => caps.filter((c) => c.cap === "shell.sidebar");
+const cmd = (name: string, args: unknown) => handlers.get(name)!(args);
+
+beforeEach(async () => {
+  store.clear(); caps.length = 0; capFail = null; toast.mockClear(); handlers.clear();
+  for (const id of Object.keys(P.pages.value)) await P.closePage(id);
+  S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
+  P.audible.value = new Set(); T.resetThumbs(); I.siteIcons.value = {};
+  B.resetPublished();
+  B.registerSidebarCommands();
+});
+
+describe("publishing tabs as shell.sidebar entries", () => {
+  it("the first publish replaces everything (set); later ones send only what changed (upsert / remove)", async () => {
+    await open("a"); await open("b");
+    await B.publishNow();
+    expect(sidebarCalls()).toHaveLength(1);
+    expect(sidebarCalls()[0]).toMatchObject({ op: "set" });
+    expect(sidebarCalls()[0]!.args.entries.map((e: any) => e.id)).toEqual(["a", "b"]);
+
+    await B.publishNow();
+    expect(sidebarCalls()).toHaveLength(1); // nothing changed
+
+    await S.dispatch({ type: "update", id: "a", patch: { title: "Renamed" } }, { type: "close", id: "b" });
+    await B.publishNow();
+    const rest = sidebarCalls().slice(1);
+    expect(rest.map((c) => c.op)).toEqual(["upsert", "remove"]);
+    expect(rest[0]!.args.entries.map((e: any) => [e.id, e.title])).toEqual([["a", "Renamed"]]);
+    expect(rest[1]!.args.ids).toEqual(["b"]);
+  });
+
+  it("carries loading, audible, the real favicon and the thumbnail", async () => {
+    await open("a"); await open("b");
+    P.pages.value = { ...P.pages.value, b: { loading: true } };
+    P.audible.value = new Set(["b"]);
+    I.siteIcons.value = { "b.example": "data:image/png;base64,AAAA" };
+    T.setThumb("a", "data:image/jpeg;base64,/9j/xx");
+    await S.dispatch({ type: "activate", id: "b", now: Date.now() });
+    await B.publishNow();
+    const entries = sidebarCalls()[0]!.args.entries as any[];
+    const b = entries.find((e) => e.id === "b"), a = entries.find((e) => e.id === "a");
+    expect(b).toMatchObject({ icon: "data:image/png;base64,AAAA", state: { active: true, loading: true, audible: true } });
+    expect(a.thumbnail).toBe("data:image/jpeg;base64,/9j/xx");
+  });
+
+  it("a host without shell.sidebar does not break the Browser: it backs off and later resyncs in full", async () => {
+    await open("a");
+    capFail = new Error("not available");
+    await B.publishNow();
+    expect(B.publishStats.errors).toBeGreaterThan(0);
+    capFail = null;
+    B.resetPublished();
+    await B.publishNow();
+    expect(sidebarCalls()[0]).toMatchObject({ op: "set" });
+  });
+});
+
+describe("answering the sidebar", () => {
+  it("registers all five commands", () => {
+    expect([...handlers.keys()].sort()).toEqual(["sidebar.action", "sidebar.activate", "sidebar.close", "sidebar.move", "sidebar.snooze"]);
+  });
+
+  it("activate shows that tab (and brings a snoozed one back)", async () => {
+    await open("a"); await open("b");
+    await S.dispatch({ type: "snooze", id: "a", until: Date.now() + 3_600_000, now: Date.now() });
+    expect(await cmd("sidebar.activate", { id: "a" })).toEqual({ ok: true });
+    expect(S.tabs.value.activeId).toBe("a");
+    expect(S.tabs.value.tabs.find((t) => t.id === "a")!.snoozedUntil).toBeNull();
+  });
+
+  it("close removes the tab and its page", async () => {
+    await open("a"); await open("b");
+    await P.ensurePage(S.tabs.value.tabs[0]!);
+    expect(await cmd("sidebar.close", { id: "a" })).toEqual({ ok: true });
+    expect(S.tabs.value.tabs.map((t) => t.id)).toEqual(["b"]);
+    expect(P.iframeSrc.value["a"]).toBeUndefined();
+  });
+
+  it("snooze hides the tab until the time, tells the person, and sets the headless wake-up", async () => {
+    await open("a"); await open("b");
+    const until = Date.now() + 2 * 3_600_000;
+    await cmd("sidebar.snooze", { id: "b", until });
+    expect(S.tabs.value.tabs.find((t) => t.id === "b")!.snoozedUntil).toBe(until);
+    expect(S.tabs.value.activeId).toBe("a");
+    expect(toast).toHaveBeenCalledWith(expect.stringMatching(/Title b snoozed until/));
+    await vi.waitFor(() => expect(caps.some((c) => c.cap === "schedule" && c.op === "set" && c.args.action === "browser.snooze.wake.v1")).toBe(true));
+    // it is stored, so the worker and other views see it
+    expect((store.get("browser.tabs") as any).tabs.find((t: any) => t.id === "b").snoozedUntil).toBe(until);
+    // and it returns when the time comes, announced once
+    await S.wakeSnoozed(until + 1000);
+    expect(S.tabs.value.tabs.find((t) => t.id === "b")!.snoozedUntil).toBeNull();
+  });
+
+  it("a snooze preset from the context menu picks the time itself", async () => {
+    await open("a"); await open("b");
+    await cmd("sidebar.action", { id: "a", action: "snooze:tomorrow" });
+    const until = S.tabs.value.tabs.find((t) => t.id === "a")!.snoozedUntil!;
+    expect(until).toBeGreaterThan(Date.now());
+    expect(new Date(until).getHours()).toBe(9);
+  });
+
+  it("wakeSnoozed reports tabs that came back, not tabs the person opened early", async () => {
+    await open("a"); await open("b");
+    const soon = Date.now() + 40_000;
+    await S.dispatch({ type: "snooze", id: "a", until: soon, now: Date.now() }, { type: "snooze", id: "b", until: soon, now: Date.now() });
+    S.noteSnoozed();
+    await cmd("sidebar.activate", { id: "b" }); // opened early
+    expect(await S.wakeSnoozed(Date.now())).toEqual([]); // the next poll sees it, long before its time
+    const back = await S.wakeSnoozed(soon + 1);
+    expect(back.map((t) => t.id)).toEqual(["a"]);
+    expect(await S.wakeSnoozed(soon + 2)).toEqual([]);
+  });
+
+  it("move puts a tab in a group (made on the fly), and null takes it out: the Stacks pile operations", async () => {
+    await open("a"); await open("b");
+    await cmd("sidebar.move", { id: "a", groupId: "pile1" });
+    await cmd("sidebar.move", { id: "b", groupId: "pile1" });
+    expect(S.tabs.value.groups.map((g) => g.id)).toEqual(["pile1"]);
+    expect(S.tabs.value.tabs.map((t) => t.group)).toEqual(["pile1", "pile1"]);
+    await B.publishNow();
+    const entries = sidebarCalls().at(-1)!.args.entries as any[];
+    expect(entries.map((e) => e.group?.id)).toEqual(["pile1", "pile1"]);
+    await cmd("sidebar.move", { id: "b", groupId: null });
+    expect(S.tabs.value.tabs.find((t) => t.id === "b")!.group).toBeNull();
+    await cmd("sidebar.move", { id: "b", order: 0 });
+    expect(S.tabs.value.tabs[0]!.id).toBe("b");
+  });
+
+  it("actions: pin, new group, duplicate, copy link, sleep", async () => {
+    await open("a"); await open("b");
+    await cmd("sidebar.action", { id: "a", action: "pin" });
+    expect(S.tabs.value.tabs.find((t) => t.id === "a")!.pinned).toBe(true);
+    await cmd("sidebar.action", { id: "b", action: "group:new" });
+    expect(S.tabs.value.groups).toHaveLength(1);
+    expect(S.tabs.value.tabs.find((t) => t.id === "b")!.group).toBe(S.tabs.value.groups[0]!.id);
+    await cmd("sidebar.action", { id: "a", action: "duplicate" });
+    expect(S.tabs.value.tabs.filter((t) => t.url === "https://a.example/")).toHaveLength(2);
+  });
+
+  it("errors come back as typed errors the shell can show", async () => {
+    await open("a");
+    await expect(cmd("sidebar.activate", { id: "gone" })).rejects.toMatchObject({ code: "not_found" });
+    await expect(cmd("sidebar.snooze", { id: "a", until: 5 })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(cmd("sidebar.move", { id: "a" })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(cmd("sidebar.action", { id: "a", action: "boom" })).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("sees tabs another Browser view added to storage before answering", async () => {
+    await open("a");
+    const shared = store.get("browser.tabs") as any;
+    store.set("browser.tabs", { ...shared, tabs: [...shared.tabs, { id: "x", url: "https://x.example/", title: "X", pinned: false, private: false, agent: false, lastActive: 5 }] });
+    expect(await cmd("sidebar.activate", { id: "x" })).toEqual({ ok: true });
+    expect(S.tabs.value.activeId).toBe("x");
+  });
+});

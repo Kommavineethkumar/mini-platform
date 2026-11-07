@@ -8,6 +8,7 @@ import { KIND_TITLE, groupByKind, rankItems, type PaletteItem, type Scope } from
 import { coerceInput, initialValues, isReady, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
 import { agentApp, catalogVersion, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
+import { occlude } from "../state/occlusion";
 
 const SCOPES: { value: Scope; label: string }[] = [{ value: "all", label: "All" }, { value: "actions", label: "Actions" }, { value: "apps", label: "Apps" }, { value: "views", label: "Views" }, { value: "settings", label: "Settings" }];
 const SETTINGS_SECTIONS: [string, string, string[]][] = [
@@ -113,6 +114,8 @@ export function Palette() {
   const firstField = useRef<HTMLElement | null>(null);
   const close = () => { paletteOpen.value = false; paletteSeed.value = ""; };
   useFocusScope(root, { onEscape: close, trap: true, autofocus: false });
+  // Native pages are drawn above the shell: swap them for pictures while the palette is open.
+  useEffect(() => occlude("palette"), []);
 
   useEffect(() => { input.current?.focus(); api.actions().then(setActions).catch(() => {}); }, [catalogVersion.value, apps.value.length]);
 

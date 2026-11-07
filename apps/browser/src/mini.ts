@@ -41,9 +41,10 @@ export const mini: Mini = top && !(devHost && devToken)
   ? createMini({ bridge: windowEnv(), fetch: standaloneFetch, root: document.documentElement, document })
   : sdkMini;
 
+let hostToken = devToken ?? "standalone-dev-token";
 /** Handshake with the shell (or set up the standalone preview). Safe to call repeatedly. */
 export function ready(): Promise<InitInfo> {
-  if (!top) return mini.ready();
+  if (!top) return mini.ready().then((i) => { hostToken = i.token; return i; });
   const dark = query.get("theme") ? query.get("theme") === "dark" : !!matchMedia?.("(prefers-color-scheme: dark)").matches;
   return mini.ready({
     standalone: {
@@ -65,12 +66,51 @@ export const isVisible = () => visibleNow;
 let lastRect: Bounds | null = null;
 mini.on("rect", (r) => { lastRect = r; });
 
+// The shell also tells a view when it was moved to another slot (`slot`) and hands out a fresh app token (`token`).
+// The SDK does not surface either yet; watch the bridge messages ourselves.
+const slotListeners = new Set<(slot: string) => void>();
+export const onSlot = (fn: (slot: string) => void) => { slotListeners.add(fn); return () => { slotListeners.delete(fn); }; };
+if (!top && typeof window !== "undefined") {
+  window.addEventListener("message", (e: MessageEvent) => {
+    const d = e.data as { mini?: number; type?: string; slot?: string; token?: string } | null;
+    if (e.source !== window.parent || !d || d.mini !== 1) return;
+    if (d.type === "slot" && typeof d.slot === "string") { lastRect = null; slotListeners.forEach((f) => f(d.slot!)); }
+    else if (d.type === "token" && typeof d.token === "string") hostToken = d.token;
+  });
+}
+
+/** What kind of host runs this Browser: "desktop" (native pages), "server" (iframes), or null when it did not say. Asked once. */
+let rolePromise: Promise<string | null> | null = null;
+export function hostRole(): Promise<string | null> {
+  if (standalone && !devHost) return Promise.resolve(null);
+  rolePromise ??= (async () => {
+    try {
+      const r = await fetch(`${mini.hostUrl.replace(/\/$/, "")}/api/v1/status`, { headers: { Authorization: `Bearer ${hostToken}` } });
+      if (!r.ok) return null;
+      const j = (await r.json()) as { role?: unknown };
+      return typeof j.role === "string" ? j.role : null;
+    } catch { return null; }
+  })();
+  return rolePromise;
+}
+export const resetHostRole = () => { rolePromise = null; };
+
 /** Rect of this app's iframe in window coordinates; null when there is no shell (standalone) or it did not answer. */
 export async function iframeRect(): Promise<Bounds | null> {
   if (standalone) return null;
   if (lastRect) return lastRect;
   try { lastRect = await mini.ui.rect(); return lastRect; } catch { return null; }
 }
+
+/** Ask the shell again where the iframe is (a safety net next to its own `rect` pushes). */
+export async function refreshRect(): Promise<Bounds | null> {
+  if (standalone) return null;
+  try { lastRect = await mini.ui.rect(); } catch { /* keep the last one */ }
+  return lastRect;
+}
+
+/** True when the iframe starts well inside the window, i.e. Mini's own sidebar is drawn to its left. Null when unknown. */
+export const sidebarGuess = (): boolean | null => (lastRect ? lastRect.x >= 100 : null);
 
 export const viewId = () => (mini.isReady ? mini.view.id : "main");
 export const viewInstance = () => (mini.isReady ? mini.view.instance : "main");

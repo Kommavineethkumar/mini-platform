@@ -1,0 +1,19 @@
+/* Voice Island host (frame/voice/VoiceIslandHost.tsx). The wrapper is the iframe's box; its clip-path does the fold. */
+.vi-host { position: fixed; z-index: 26; display: none; -webkit-app-region: no-drag; contain: layout style; }
+.vi-host[data-box="band"], .vi-host[data-box="stage"] { display: block; }
+.vi-host > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
+.vi-host > .frame-note { pointer-events: none; background: transparent; }
+/* The shell draws the microphone indicator itself: the app cannot hide or move it. Same slot in the bar and on the stage. */
+.vi-mic { position: absolute; top: 13px; right: 196px; width: 100px; height: 22px; box-sizing: border-box; border: 0; border-radius: 11px; padding: 0 8px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  font: 600 11.5px/1 var(--font, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif); color: var(--danger-ink); background: var(--danger-wash); cursor: default; -webkit-app-region: no-drag;
+  transition: transform 160ms cubic-bezier(.2, .9, .3, 1), background-color 120ms; }
+.vi-mic:hover { background: color-mix(in srgb, var(--danger) 18%, transparent); }
+.vi-mic:active { transform: scale(.96); transition-duration: 100ms; }
+.vi-mic:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
+.vi-mic .rec { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); flex: none; animation: vi-rec 1.4s ease-in-out infinite; }
+@keyframes vi-rec { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .vi-mic .rec { animation: none; } .vi-mic { transition: none; } }
+/* On the stage the indicator sits on the dark night: light text on a lighter red wash. */
+.vi-host[data-mode="stage"] .vi-mic { color: #ffb4b0; background: rgba(255, 112, 107, .2); }
+.vi-host[data-mode="stage"] .vi-mic:hover { background: rgba(255, 112, 107, .3); }
+.vi-host[data-mode="stage"] .vi-mic .rec { background: #ff706b; }

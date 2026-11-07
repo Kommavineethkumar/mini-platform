@@ -624,6 +624,10 @@ pub fn delete_workspace(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Va
     }
     withdraw_scope_listings(tx, ScopeKind::Workspace, &w.id, "Workspace deleted")?;
     tx.delete_templates_for_scope(ScopeKind::Workspace, &w.id)?;
+    for p in tx.projects_for_workspace(&w.id)? {
+        tx.delete_app_config_scope("project", &p.id)?;
+    }
+    tx.delete_app_config_scope("workspace", &w.id)?;
     tx.delete_workspace(&w.id)?;
     audit(tx, Some(&w.org_id), Some(user), "workspace.delete", "workspace", &w.id, json!({"name": w.name}))?;
     Ok(json!({"ok": true}))
@@ -763,6 +767,7 @@ pub fn delete_project(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Valu
     let p = find_project(tx, id)?;
     perm::require(tx, user, Perm::ManageWorkspace, &Target::Workspace(p.workspace_id.clone()))?;
     withdraw_scope_listings(tx, ScopeKind::Project, &p.id, "Project deleted")?;
+    tx.delete_app_config_scope("project", &p.id)?;
     tx.delete_project(&p.id)?;
     audit(tx, Some(&p.org_id), Some(user), "project.delete", "project", &p.id, json!({"name": p.name}))?;
     Ok(json!({"ok": true}))

@@ -162,3 +162,41 @@ describe("sleep, agent control, private", () => {
     expect(r(s, { type: "update", id: "a", patch: { title: "T" } }).rev).toBe(s.rev + 1);
   });
 });
+
+describe("snooze", () => {
+  const two = () => open(open(emptyTabs(), "a", undefined, {}, 1000), "b", undefined, {}, 2000);
+  it("hides the tab, steps the active tab aside and never picks a snoozed neighbour", () => {
+    let s = r(two(), { type: "snooze", id: "b", until: 9000, now: 3000 });
+    expect(s.tabs.find((t) => t.id === "b")!.snoozedUntil).toBe(9000);
+    expect(s.activeId).toBe("a");
+    s = r(open(s, "c", undefined, {}, 4000), { type: "close", id: "c" });
+    expect(s.activeId).toBe("a"); // not the snoozed b
+    expect(sections(s).loose.map((t) => t.id)).toEqual(["a"]);
+  });
+  it("a time in the past does nothing; activating a snoozed tab brings it back", () => {
+    expect(r(two(), { type: "snooze", id: "a", until: 500, now: 3000 })).toEqual(two());
+    let s = r(two(), { type: "snooze", id: "a", until: 9000, now: 3000 });
+    s = r(s, { type: "activate", id: "a", now: 4000 });
+    expect(s.tabs.find((t) => t.id === "a")!.snoozedUntil).toBeNull();
+  });
+  it("wakeDue returns only the due tabs and stamps them as just used; the same state comes back when nothing is due", () => {
+    let s = r(r(two(), { type: "snooze", id: "a", until: 5000, now: 3000 }), { type: "snooze", id: "b", until: 8000, now: 3000 });
+    const same = r(s, { type: "wakeDue", now: 4000 });
+    expect(same).toBe(s);
+    s = r(s, { type: "wakeDue", now: 6000 });
+    expect(s.tabs.find((t) => t.id === "a")).toMatchObject({ snoozedUntil: null, lastActive: 6000 });
+    expect(s.tabs.find((t) => t.id === "b")!.snoozedUntil).toBe(8000);
+  });
+  it("snoozed tabs do not fall asleep (their page is already gone)", () => {
+    const s = r(two(), { type: "snooze", id: "a", until: 9_999_999, now: 3000 });
+    expect(tabsToSleep(s, 10_000_000, 1)).toEqual([]);
+  });
+});
+
+describe("opener and open time", () => {
+  it("records when a tab opened and which tab opened it", () => {
+    const s = open(open(emptyTabs(), "a", undefined, {}, 1000), "b", undefined, { parentId: "a" }, 2000);
+    expect(s.tabs[1]).toMatchObject({ openedAt: 2000, parentId: "a" });
+    expect(s.tabs[0]!.parentId).toBeUndefined();
+  });
+});

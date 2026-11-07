@@ -1,0 +1,37 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.browser-chromium",
+  "name": "Chromium engine (preview)",
+  "version": "0.1.0",
+  "publisher": { "id": "mini", "name": "Mini" },
+  "description": "Browse with a Chromium engine that runs as its own helper process. Preview: pages are streamed into Mini over the DevTools protocol. Uninstall it to free the engine's disk space.",
+  "icon": "icon.svg",
+  "category": "browser",
+  "entry": { "ui": "ui/index.html" },
+  "views": [
+    { "id": "main", "title": "Chromium", "slots": ["full-page", "pane"], "default": "full-page" }
+  ],
+  "capabilities": [
+    {
+      "id": "host.service",
+      "commands": [
+        "${dataDir}/engine/chrome-linux64/chrome",
+        "${dataDir}/engine/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+        "${dataDir}/engine/chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser"
+      ],
+      "reason": "Run the Chromium engine in the background while you browse"
+    },
+    { "id": "storage.kv", "reason": "Remember your open tabs" }
+  ],
+  "settings": [
+    { "key": "stopWhenClosed", "type": "boolean", "title": "Stop the engine when the view closes", "description": "Frees the engine's memory right away. Off keeps tabs alive in the background.", "default": true },
+    { "key": "noSandbox", "type": "boolean", "title": "Run without Chromium's sandbox", "description": "Only for containers that run as root. Less safe.", "default": false },
+    { "key": "quality", "type": "number", "title": "Frame quality (10–100)", "description": "JPEG quality of the streamed frames. Lower uses less CPU.", "default": 70 }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}
