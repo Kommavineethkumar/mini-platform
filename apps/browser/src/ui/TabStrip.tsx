@@ -4,6 +4,8 @@ import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
 import { tabActions } from "../core/sidebar";
 import { handleSidebarCommand } from "../sidebar";
 import { activeTab, tabs } from "../state";
+import { engineOfTab } from "../pages";
+import { engines, menuCtx } from "../engines/registry";
 import { activate, closeTab, newTab } from "../tabActions";
 import { Popup, SiteTile, titleOf } from "./common";
 
@@ -32,7 +34,7 @@ export function TabStrip() {
       <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
       {menu && mt && (
         <Popup label="Tab options" x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>
-          {tabActions(mt, tabs.value).map((a, i, all) => (
+          {tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined).map((a, i, all) => (
             <div key={a.id}>
               {(a.id === "close" || (i > 0 && all[i - 1]!.id.startsWith("snooze:") && !a.id.startsWith("snooze:")) || (a.id.startsWith("snooze:") && !all[i - 1]!.id.startsWith("snooze:") && i > 0)) && <MenuSep />}
               <MenuItem danger={a.destructive} onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: mt.id, action: a.id }).catch(() => {}); }}>{a.label}</MenuItem>

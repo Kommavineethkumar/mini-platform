@@ -303,3 +303,110 @@ fn png_base64(image: &NSImage) -> Result<String, String> {
     let png = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &props) }.ok_or("could not encode the snapshot")?;
     Ok(base64::engine::general_purpose::STANDARD.encode(png.to_vec()))
 }
+
+
+// ---------------------------------------------------------------------------------------------- cookies
+
+use crate::cookies::{self, Cookie, NsKey, NsValue, Report};
+use objc2::rc::Retained as Rc_;
+use objc2::ClassType;
+use objc2::runtime::AnyObject as Obj;
+use objc2_foundation::{
+    ns_string, NSArray, NSDate, NSHTTPCookie, NSHTTPCookieDomain, NSHTTPCookieExpires, NSHTTPCookieName, NSHTTPCookiePath, NSHTTPCookiePropertyKey, NSHTTPCookieSecure,
+    NSHTTPCookieValue, NSHTTPCookieVersion, NSMutableDictionary, NSUUID,
+};
+use objc2_web_kit::{WKHTTPCookieStore, WKWebsiteDataStore};
+use std::ptr::NonNull;
+
+type ExportDone = Box<dyn FnOnce(Result<Vec<Cookie>, String>) + 'static>;
+type ImportDone = Box<dyn FnOnce(Result<Report, String>) + 'static>;
+
+/// The cookie store of a Mini store. Personal and agent pages use `WKWebsiteDataStore`s made from fixed
+/// identifiers (macOS 14+, the same ones `native.rs` gives wry); on older systems they all use the default store.
+fn cookie_store(identifier: Option<[u8; 16]>, mtm: MainThreadMarker) -> Rc_<WKHTTPCookieStore> {
+    let custom = WKWebsiteDataStore::class().class_method(sel!(dataStoreForIdentifier:)).is_some();
+    // SAFETY: plain class-method calls on the main thread.
+    let data_store = match (custom, identifier) {
+        (true, Some(bytes)) => unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&NSUUID::from_bytes(bytes), mtm) },
+        _ => unsafe { WKWebsiteDataStore::defaultDataStore(mtm) },
+    };
+    unsafe { data_store.httpCookieStore() }
+}
+
+/// `-[WKHTTPCookieStore getAllCookies:]` → Mini cookies. SameSite, HttpOnly, Secure and the expiry date are
+/// read from the `NSHTTPCookie`; macOS reports "no SameSite policy" as `null`.
+pub fn export_cookies(identifier: Option<[u8; 16]>, done: ExportDone) {
+    let Some(mtm) = MainThreadMarker::new() else { return done(Err("The cookie store can only be read on the main thread.".into())) };
+    let store = cookie_store(identifier, mtm);
+    let slot = std::cell::RefCell::new(Some(done));
+    let handler = block2::RcBlock::new(move |list: NonNull<NSArray<NSHTTPCookie>>| {
+        let Some(done) = slot.borrow_mut().take() else { return };
+        // SAFETY: WebKit hands over a live array for the duration of the call.
+        let list = unsafe { list.as_ref() };
+        done(Ok(list.to_vec().iter().map(|c| from_ns_cookie(c)).collect()));
+    });
+    // SAFETY: the block is copied by WebKit and called once on the main thread.
+    unsafe { store.getAllCookies(&handler) };
+}
+
+fn from_ns_cookie(c: &NSHTTPCookie) -> Cookie {
+    let expires = c.expiresDate().map(|d| d.timeIntervalSince1970());
+    // Compared as text: the constants' type differs between SDKs (wry issue 1616).
+    let policy = c.sameSitePolicy().map(|p| p.to_string());
+    cookies::from_ns(&c.name().to_string(), &c.value().to_string(), &c.domain().to_string(), &c.path().to_string(), expires, c.isSecure(), c.isHTTPOnly(), policy.as_deref())
+}
+
+/// Mini cookie → `NSHTTPCookie` (all attributes, including SameSite).
+fn to_ns_cookie(c: &Cookie) -> Option<Rc_<NSHTTPCookie>> {
+    let props: Rc_<NSMutableDictionary<NSHTTPCookiePropertyKey, Obj>> = NSMutableDictionary::new();
+    for (key, value) in cookies::ns_properties(c) {
+        // SAFETY: the NSHTTPCookie… constants are immutable global strings.
+        let key: &NSString = unsafe {
+            match key {
+                NsKey::Name => NSHTTPCookieName,
+                NsKey::Value => NSHTTPCookieValue,
+                NsKey::Domain => NSHTTPCookieDomain,
+                NsKey::Path => NSHTTPCookiePath,
+                NsKey::Expires => NSHTTPCookieExpires,
+                NsKey::Secure => NSHTTPCookieSecure,
+                NsKey::Version => NSHTTPCookieVersion,
+                // The documented literal keys (see wry issue 1616 for why not the constants).
+                NsKey::HttpOnly => ns_string!("HttpOnly"),
+                NsKey::SameSite => ns_string!("SameSite"),
+            }
+        };
+        match value {
+            NsValue::Text(t) => props.insert(key, &*NSString::from_str(&t)),
+            NsValue::Date(secs) => props.insert(key, &*NSDate::dateWithTimeIntervalSince1970(secs)),
+        };
+    }
+    // SAFETY: a plain factory call; it returns nil for a dictionary it cannot use.
+    unsafe { NSHTTPCookie::cookieWithProperties(&props) }
+}
+
+/// `-[WKHTTPCookieStore setCookie:completionHandler:]` for each cookie. Cookies WebKit cannot build are skipped.
+pub fn import_cookies(identifier: Option<[u8; 16]>, list: Vec<Cookie>, done: ImportDone) {
+    let Some(mtm) = MainThreadMarker::new() else { return done(Err("The cookie store can only be changed on the main thread.".into())) };
+    let store = cookie_store(identifier, mtm);
+    let cookies: Vec<Rc_<NSHTTPCookie>> = list.iter().filter_map(to_ns_cookie).collect();
+    let mut report = Report { imported: 0, skipped: list.len() - cookies.len() };
+    if cookies.is_empty() {
+        return done(Ok(report));
+    }
+    report.imported = cookies.len();
+    let left = std::rc::Rc::new(std::cell::Cell::new(cookies.len()));
+    let slot = std::rc::Rc::new(std::cell::RefCell::new(Some(done)));
+    for cookie in &cookies {
+        let (left, slot) = (left.clone(), slot.clone());
+        let handler = block2::RcBlock::new(move || {
+            left.set(left.get() - 1);
+            if left.get() == 0 {
+                if let Some(done) = slot.borrow_mut().take() {
+                    done(Ok(report));
+                }
+            }
+        });
+        // SAFETY: the block is copied by WebKit and called once on the main thread.
+        unsafe { store.setCookie_completionHandler(cookie, Some(&handler)) };
+    }
+}

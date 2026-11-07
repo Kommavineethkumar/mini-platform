@@ -167,6 +167,141 @@ async fn install(ready: &Ready) -> Result<Value, String> {
     Ok(r)
 }
 
+/// Cookie export and import (CONTRACT § 3.6) against the real engine: set a cookie in the page, export it,
+/// clear the page's cookies, import, and check that the page sees it again. Prints names and counts, never values.
+/// The ops are called on the capability itself (Mini's own cookie shape), then once through the host's engine
+/// layer, which wraps the capability and carries cookies in its own shape. Returns false when a check failed.
+async fn cookie_round_trip(ready: &Ready, app: &str, id: &str) -> bool {
+    let mut ok = true;
+    let mut check = |label: &str, good: bool, detail: String| {
+        println!("SMOKE cookies: {label} -> {}", if good { "ok".to_string() } else { format!("FAILED ({detail})") });
+        ok &= good;
+    };
+    // the capability, as the host's engine layer calls it: Actor::System, no app
+    let direct = |op: &'static str, args: Value| async move { call_direct_as(ready, Actor::System, None, op, args).await };
+    // the same through the host (router and all)
+    let hosted = |op: &'static str, args: Value| {
+        let env = ready.env.clone();
+        let app = app.to_string();
+        async move {
+            match env.cap(Actor::System, app, context(), "host.webview".into(), op.into(), args).await {
+                Ok(CapOutput::Json(v)) => Ok(v),
+                Ok(_) => Err("stream".to_string()),
+                Err(e) => Err(format!("{:?}: {}", e.code, e.message)),
+            }
+        }
+    };
+    let page_cookies = || async { call(ready, app, "eval", json!({"id": id, "script": "document.cookie"})).await.map(|v| v["result"].as_str().unwrap_or("").to_string()) };
+    let has = |header: &str, name: &str| header.split("; ").any(|kv| kv.split('=').next() == Some(name));
+    let names = |v: &Result<Value, String>| -> Vec<String> {
+        v.as_ref().ok().and_then(|v| v["cookies"].as_array().cloned()).unwrap_or_default().iter().filter_map(|c| c["name"].as_str().map(String::from)).collect()
+    };
+    let far_future_ms: i64 = 4_102_444_800_000;
+
+    // 1. a cookie set by the page
+    let set = call(ready, app, "eval", json!({"id": id, "script": "(document.cookie = 'mini_ck=exp1; path=/; max-age=3600; SameSite=Lax', document.cookie)"})).await;
+    check("page sets a cookie", set.as_ref().is_ok_and(|v| v["result"].as_str().is_some_and(|c| has(c, "mini_ck"))), String::new());
+
+    // 2. export: the cookie is there with its attributes
+    let exported = direct("cookies.export", json!({"store": "personal"})).await;
+    let list: Vec<Value> = exported.as_ref().ok().and_then(|v| v["cookies"].as_array().cloned()).unwrap_or_default();
+    let mine = list.iter().find(|c| c["name"] == "mini_ck").cloned();
+    check(
+        "export finds the page's cookie",
+        mine.as_ref().is_some_and(|c| {
+            let ms = c["expires"].as_i64().unwrap_or(0);
+            c["value"] == "exp1" && c["path"] == "/" && c["sameSite"] == "lax" && c["httpOnly"] == false && c["secure"] == false
+                && (ms - mini_now_ms() - 3_600_000).abs() < 120_000
+        }),
+        format!("{} cookies, error {:?}", list.len(), exported.as_ref().err()),
+    );
+
+    // 3. clear the page's cookies
+    let _ = call(ready, app, "eval", json!({"id": id, "script": "(document.cookie = 'mini_ck=; path=/; max-age=0', document.cookie)"})).await;
+    let after_clear = page_cookies().await;
+    check("page cookies cleared", after_clear.as_ref().is_ok_and(|c| !has(c, "mini_ck")), "still there".into());
+    let cleared = direct("cookies.export", json!({"store": "personal"})).await;
+    check("export no longer lists it", !names(&cleared).contains(&"mini_ck".to_string()), "still listed".into());
+
+    // 4. import it (and an HttpOnly, Strict one the page cannot set itself, plus junk that must be skipped)
+    let Some(mine) = mine else {
+        check("import", false, "nothing to import".into());
+        return false;
+    };
+    let http_only = json!({"name": "mini_http", "value": "h1", "domain": mine["domain"], "path": "/", "expires": far_future_ms, "httpOnly": true, "secure": false, "sameSite": "strict"});
+    let expired = json!({"name": "mini_old", "value": "x", "domain": mine["domain"], "path": "/", "expires": 1000, "httpOnly": false, "secure": false, "sameSite": null});
+    let bad = json!({"name": "mini bad;", "value": "x", "domain": mine["domain"], "path": "/", "expires": null, "httpOnly": false, "secure": false, "sameSite": null});
+    let report = direct("cookies.import", json!({"store": "personal", "cookies": [mine, http_only, expired, bad]})).await;
+    check("import reports counts", report.as_ref().is_ok_and(|r| r["imported"] == 2 && r["skipped"] == 2), format!("{report:?}"));
+
+    // 5. the page sees the imported cookie again; the HttpOnly one is not visible to scripts
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let seen = page_cookies().await;
+    check("page sees the imported cookie again", seen.as_ref().is_ok_and(|c| has(c, "mini_ck")), "not visible".into());
+    check("an HttpOnly cookie stays hidden from scripts", seen.as_ref().is_ok_and(|c| !has(c, "mini_http")), "visible to scripts".into());
+
+    // 6. attributes survive the trip
+    let again = direct("cookies.export", json!({"store": "personal"})).await;
+    let list: Vec<Value> = again.ok().and_then(|v| v["cookies"].as_array().cloned()).unwrap_or_default();
+    let h = list.iter().find(|c| c["name"] == "mini_http");
+    check(
+        "HttpOnly, SameSite and expiry survive",
+        h.is_some_and(|c| c["httpOnly"] == true && c["sameSite"] == "strict" && c["secure"] == false && c["expires"].as_i64().is_some_and(|ms| (ms - far_future_ms).abs() <= 1000)),
+        format!("{} cookies", list.len()),
+    );
+    check("expired and malformed cookies were not stored", list.iter().all(|c| c["name"] != "mini_old" && c["name"] != "mini bad;"), "stored".into());
+
+    // 7. the host's engine layer: its export is what it carries to another engine, and its import must put it back
+    let _ = call(ready, app, "eval", json!({"id": id, "script": "(document.cookie = 'mini_ck=; path=/; max-age=0', document.cookie)"})).await;
+    let via_host = hosted("cookies.export", json!({"store": "personal"})).await;
+    check("through the host: export lists both", names(&via_host).contains(&"mini_http".to_string()), format!("{} cookies, {:?}", names(&via_host).len(), via_host.as_ref().err()));
+    // a cookie in the engine layer's own shape (unix seconds as a float, "Lax"), as it would arrive from the Chromium pack
+    let carried = json!({"name": "mini_ck", "value": "exp1", "domain": mine_domain(&list), "path": "/", "expires": 4_102_444_800.5, "httpOnly": false, "secure": false, "sameSite": "Lax"});
+    let report = hosted("cookies.import", json!({"store": "personal", "cookies": [carried]})).await;
+    check("through the host: import reports counts", report.as_ref().is_ok_and(|r| r["imported"] == 1), format!("{report:?}"));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let seen = page_cookies().await;
+    check("through the host: the page sees it", seen.as_ref().is_ok_and(|c| has(c, "mini_ck")), "not visible".into());
+    let back = direct("cookies.export", json!({"store": "personal"})).await;
+    let c = back.as_ref().ok().and_then(|v| v["cookies"].as_array().cloned()).unwrap_or_default().into_iter().find(|c| c["name"] == "mini_ck");
+    check("seconds became milliseconds", c.is_some_and(|c| c["expires"].as_i64().is_some_and(|ms| (ms - 4_102_444_801_000).abs() <= 1000)), String::new());
+
+    // 8. the agent store is separate from the personal one
+    let agent = direct("cookies.export", json!({"store": "agent"})).await;
+    check("the agent store has none of them", agent.is_ok() && !names(&agent).iter().any(|n| n == "mini_ck" || n == "mini_http"), format!("{:?}", agent.as_ref().err()));
+
+    // 9. only the host may use the ops; private has nothing to carry
+    for op in ["cookies.export", "cookies.import"] {
+        let r = call(ready, app, op, json!({"store": "personal", "cookies": []})).await;
+        check(&format!("an app cannot call {op}"), r.as_ref().is_err(), String::new());
+    }
+    let private = direct("cookies.export", json!({"store": "private"})).await;
+    check("private is refused", private.as_ref().is_err_and(|e| e.starts_with("InvalidInput")), format!("{private:?}"));
+
+    // leave the store as it was
+    let _ = call(ready, app, "eval", json!({"id": id, "script": "(document.cookie = 'mini_ck=; path=/; max-age=0', document.cookie)"})).await;
+    ok
+}
+
+fn mini_now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// The domain the engine gave the cookies of this page (the host's own address).
+fn mine_domain(list: &[Value]) -> String {
+    list.iter().find(|c| c["name"] == "mini_http").and_then(|c| c["domain"].as_str()).unwrap_or("127.0.0.1").to_string()
+}
+
+/// Call the capability object directly, as `actor` (no host checks).
+async fn call_direct_as(ready: &Ready, actor: Actor, app: Option<&str>, op: &str, args: Value) -> Result<Value, String> {
+    let call = CapCall { actor, app_id: app.map(String::from), context: context(), op: op.into(), args, constraints: json!({}), env: ready.env.clone() };
+    match ready.capability.call(call).await {
+        Ok(CapOutput::Json(v)) => Ok(v),
+        Ok(CapOutput::Stream(_)) => Err("unexpected stream".into()),
+        Err(e) => Err(format!("{:?}: {}", e.code, e.message)),
+    }
+}
+
 async fn drive(ready: Ready, ready_file: Option<std::path::PathBuf>, hold: u64) {
     let app = APP;
     let mut failed = false;
@@ -237,6 +372,10 @@ async fn drive(ready: Ready, ready_file: Option<std::path::PathBuf>, hold: u64) 
     step!("navigate", call(&ready, app, "navigate", json!({"id": id, "url": format!("{}/child.html?second", ready.host_url)})).await);
     tokio::time::sleep(Duration::from_millis(1200)).await;
     step!("list (url/title/loading from the page events)", call(&ready, app, "list", json!({})).await);
+
+    if !cookie_round_trip(&ready, app, &id).await {
+        failed = true;
+    }
 
     if let Some(f) = &ready_file {
         let _ = std::fs::write(f, b"ready");

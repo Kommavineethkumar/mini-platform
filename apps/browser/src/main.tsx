@@ -7,6 +7,7 @@ import { mini, ready, viewInstance } from "./mini";
 import { boot } from "./state";
 import { ErrorNote } from "@mini/kit";
 import { Main } from "./ui/Main";
+import { loadEngines, loadRules } from "./engines/registry";
 import { KV } from "./core/types";
 
 async function start() {
@@ -14,6 +15,8 @@ async function start() {
   try {
     await ready();
     await boot({ wipePrivate: !(await hasOtherMain()) });
+    // Which engine new pages open in decides how the first page is made, so ask before any exists (but do not wait long).
+    await Promise.race([Promise.all([loadEngines(), loadRules()]), new Promise((r) => setTimeout(r, 2000))]).catch(() => {});
     registerAgentActions();
     render(<Main />, root);
   } catch (e) {

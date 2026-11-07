@@ -3,7 +3,9 @@
 //! Layout: the shell webview fills the window; every child (browser tab) is a native webview placed
 //! over it by [`NativeCmd::SetBounds`]. macOS: `WebViewBuilder::build_as_child` (an `NSView` subview of
 //! the window's content view). Linux: a `GtkOverlay` in tao's vbox; the shell is its main child and each
-//! tab is an overlay child positioned with alignment, margins and a size request.
+//! tab is an overlay child positioned with alignment, margins and a size request. Windows: like macOS, a
+//! child HWND (wry's `build_as_child`) per page, moved with `set_bounds`; one WebView2 environment and one
+//! profile per store.
 
 use crate::cap::NativeCmd;
 use crate::events::{Emitter, EventSink};
@@ -28,6 +30,8 @@ use gtk::prelude::*;
 use wry::{WebViewBuilderExtUnix, WebViewExtUnix};
 #[cfg(target_os = "macos")]
 use wry::{WebViewBuilderExtDarwin, WebViewExtMacOS};
+#[cfg(windows)]
+use wry::{WebViewBuilderExtWindows, WebViewExtWindows};
 
 /// Reply channel for one native command.
 pub type Reply = tokio::sync::oneshot::Sender<MiniResult<Value>>;
@@ -56,7 +60,16 @@ const PERSONAL_STORE_ID: [u8; 16] = *b"mini.store.perso";
 #[cfg(target_os = "macos")]
 const AGENT_STORE_ID: [u8; 16] = *b"mini.store.agent";
 
-/// Per-store persistent web contexts (Linux). On macOS the data stores are selected by identifier.
+/// WebView2 profiles (Windows): one user data folder, one profile per store, so one browser process tree.
+#[cfg(windows)]
+const SHELL_PROFILE: &str = "mini-shell";
+#[cfg(windows)]
+const PERSONAL_PROFILE: &str = "mini-personal";
+#[cfg(windows)]
+const AGENT_PROFILE: &str = "mini-agent";
+
+/// Per-store persistent web contexts (Linux). On macOS the data stores are selected by identifier; on Windows
+/// by profile name inside one WebView2 environment.
 struct Contexts {
     #[cfg(target_os = "linux")]
     shell: wry::WebContext,
@@ -64,6 +77,12 @@ struct Contexts {
     personal: wry::WebContext,
     #[cfg(target_os = "linux")]
     agent: wry::WebContext,
+    /// Windows: the one user data folder (`<profile>/webdata/webview2`)...
+    #[cfg(windows)]
+    web: wry::WebContext,
+    /// ... and the environment the shell view created in it, shared by every page.
+    #[cfg(windows)]
+    env: Option<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment>,
 }
 
 impl Contexts {
@@ -84,6 +103,13 @@ impl Contexts {
         let _ = std::fs::create_dir_all(profile.join("webdata"));
         Contexts {}
     }
+
+    #[cfg(windows)]
+    fn new(profile: &Path) -> Contexts {
+        let dir = profile.join("webdata").join("webview2");
+        let _ = std::fs::create_dir_all(&dir);
+        Contexts { web: wry::WebContext::new(Some(dir)), env: None }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -99,6 +125,17 @@ struct Child {
     bounds: Bounds,
 }
 
+/// A hidden, never-shown page that only exists so a store's cookie manager can be reached when the store has
+/// no open page (Linux and Windows reach a store's cookies through one of its webviews). Created on the first
+/// cookie call for the store, kept until quit.
+#[cfg(any(target_os = "linux", windows))]
+struct Keeper {
+    view: WebView,
+    /// Linux: the box the hidden view lives in (it is never put in the window).
+    #[cfg(target_os = "linux")]
+    _scratch: gtk::Box,
+}
+
 /// Linux: the overlay holding the shell view and the pages, and where each page goes. GtkOverlay asks
 /// `get-child-position` for every child, so a page gets exactly its rect (alignment plus a size request
 /// lets the webview's natural width win, so a page could not shrink).
@@ -108,7 +145,7 @@ struct Layer {
     overlay: gtk::Overlay,
     positions: Rc<std::cell::RefCell<HashMap<String, gtk::gdk::Rectangle>>>,
 }
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 type Layer = ();
 
 /// Which page is the "current" one in a store; Linux shares one download hook per store, so it
@@ -118,6 +155,8 @@ type ActiveMap = Arc<Mutex<HashMap<Store, String>>>;
 pub struct Native {
     // Field order is drop order: pages first, then the shell view, then contexts, then the window.
     children: HashMap<String, Child>,
+    #[cfg(any(target_os = "linux", windows))]
+    keepers: HashMap<Store, Keeper>,
     main: WebView,
     contexts: Contexts,
     /// Linux: the overlay holding the shell view and the pages. macOS: nothing extra.
@@ -133,6 +172,9 @@ pub struct Native {
     notify: Notify,
     occlusion: Occlusion,
     viewport: Viewport,
+    /// Windows: what is behind the window (Mica, Acrylic or nothing).
+    #[cfg(windows)]
+    backdrop: crate::win::Backdrop,
 }
 
 pub struct MainView<'a> {
@@ -143,9 +185,20 @@ pub struct MainView<'a> {
     pub dev_tools: bool,
     pub ipc: Box<dyn Fn(String) + 'static>,
     pub notify: Notify,
+    /// The window is glass: the shell keeps its chrome transparent (macOS vibrancy, Windows Mica or Acrylic).
+    pub vibrant: bool,
+    #[cfg(windows)]
+    pub backdrop: crate::win::Backdrop,
+}
+
+/// The Downloads folder, created on demand (Windows: the known folder, which may be redirected).
+#[cfg(windows)]
+pub fn downloads_dir() -> Option<PathBuf> {
+    crate::win::downloads_dir()
 }
 
 /// `$HOME/Downloads`, created on demand.
+#[cfg(not(windows))]
 pub fn downloads_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
     let dir = home.join("Downloads");
@@ -168,11 +221,17 @@ pub fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
 
 impl Native {
     pub fn new(view: MainView<'_>, registry: Registry, sink: Arc<dyn EventSink>) -> anyhow::Result<Native> {
-        let MainView { window, profile, host_url, token, dev_tools, ipc, notify } = view;
+        let MainView { window, profile, host_url, token, dev_tools, ipc, notify, vibrant, #[cfg(windows)] backdrop } = view;
         #[allow(unused_mut)]
         let mut contexts = Contexts::new(profile);
 
-        let platform = if cfg!(target_os = "macos") { "macos" } else { "linux" };
+        let platform = if cfg!(target_os = "macos") {
+            "macos"
+        } else if cfg!(windows) {
+            "windows"
+        } else {
+            "linux"
+        };
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
         let full = Bounds { x: 0.0, y: 0.0, w: size.width, h: size.height };
 
@@ -182,18 +241,20 @@ impl Native {
         let ipc_nonce = crate::ipc::new_nonce();
         let ipc_check = ipc_nonce.clone();
         let reload_note = notify.clone();
-        let vibrant = cfg!(target_os = "macos");
         let builder = {
             #[cfg(target_os = "linux")]
             let b = WebViewBuilder::new_with_web_context(&mut contexts.shell);
             #[cfg(target_os = "macos")]
             let b = WebViewBuilder::new().with_data_store_identifier(SHELL_STORE_ID);
+            // The shell is a page of Mini, not a browser: no F5, Ctrl+F, Ctrl+P or F12 of Edge's own.
+            #[cfg(windows)]
+            let b = WebViewBuilder::new_with_web_context(&mut contexts.web).with_profile_name(SHELL_PROFILE).with_browser_accelerator_keys(false);
             b
         }
         .with_url(&host_url)
         .with_initialization_script(scripts::shell_init_script(&token, &host_url, platform, dev_tools, &ipc_nonce, vibrant))
         .with_devtools(dev_tools)
-        // macOS: the window is glass (NSVisualEffectView behind it); the shell paints only its cards.
+        // macOS and Windows with a backdrop: the window is glass; the shell paints only its cards.
         .with_transparent(vibrant)
         .with_on_page_load_handler(move |event, _url| {
             if matches!(event, PageLoadEvent::Started) {
@@ -235,6 +296,11 @@ impl Native {
         });
 
         let (main, layer) = Self::build_main(builder, &window)?;
+        // Every page shares the shell's WebView2 environment (and so its browser processes).
+        #[cfg(windows)]
+        {
+            contexts.env = Some(main.environment());
+        }
 
         #[cfg(target_os = "macos")]
         {
@@ -252,6 +318,8 @@ impl Native {
 
         Ok(Native {
             children: HashMap::new(),
+            #[cfg(any(target_os = "linux", windows))]
+            keepers: HashMap::new(),
             main,
             contexts,
             layer,
@@ -264,12 +332,14 @@ impl Native {
             notify,
             occlusion: Occlusion::new(),
             viewport: Viewport::default(),
+            #[cfg(windows)]
+            backdrop,
         })
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     fn build_main(builder: WebViewBuilder<'_>, window: &Window) -> anyhow::Result<(WebView, Layer)> {
-        // As a child of the content view (not `build`), so child webviews can be stacked on top of it.
+        // As a child of the content view / window (not `build`), so child webviews can be stacked on top of it.
         Ok((builder.build_as_child(window)?, ()))
     }
 
@@ -307,20 +377,23 @@ impl Native {
     /// Keep the shell view as large as the window (macOS child views do not follow the window by themselves),
     /// and re-place the pages: their AppKit frames are measured from the bottom, which moved.
     pub fn resize_main(&mut self) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         {
             let size = self.window.inner_size().to_logical::<f64>(self.window.scale_factor());
             let _ = self.main.set_bounds(Bounds { x: 0.0, y: 0.0, w: size.width, h: size.height }.to_rect());
-            crate::macos::place_traffic_lights(&self.window);
         }
+        #[cfg(target_os = "macos")]
+        crate::macos::place_traffic_lights(&self.window);
         self.replace_all();
     }
 
-    /// Follow the shell's theme (macOS window appearance; nothing to do elsewhere).
+    /// Follow the shell's theme (macOS window appearance, the Windows title bar and Mica; nothing on Linux).
     pub fn set_appearance(&self, appearance: crate::ipc::Appearance) {
         #[cfg(target_os = "macos")]
         crate::macos::set_appearance(&self.window, appearance);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        crate::win::set_appearance(&self.window, appearance, self.backdrop);
+        #[cfg(target_os = "linux")]
         let _ = appearance;
     }
 
@@ -349,7 +422,7 @@ impl Native {
             .children
             .iter()
             .map(|(id, c)| {
-                let (b, shown) = native_frame(&c.view, &self.main);
+                let (b, shown) = native_frame(&c.view, &self.main, self.window.scale_factor());
                 json!({ "id": id, "x": b.x, "y": b.y, "w": b.w, "h": b.h, "visible": shown, "want": { "x": c.bounds.x, "y": c.bounds.y, "w": c.bounds.w, "h": c.bounds.h } })
             })
             .collect();
@@ -474,6 +547,8 @@ impl Native {
         for id in ids {
             let _ = self.close(&id);
         }
+        #[cfg(any(target_os = "linux", windows))]
+        self.keepers.clear();
     }
 
     /// Notice URL changes that produce no page-load event (single-page apps, `pushState`).
@@ -567,10 +642,82 @@ impl Native {
                 }
                 Err(e) => answer(&slot, Err(e)),
             },
+            NativeCmd::CookiesExport { store } => self.cookies_export(store, slot),
+            NativeCmd::CookiesImport { store, cookies } => self.cookies_import(store, cookies, slot),
             other => {
                 let r = self.exec_sync(other);
                 answer(&slot, r);
             }
+        }
+    }
+
+    // ------------------------------------------------------------------ cookies (CONTRACT § 3.6)
+
+    /// The webview that stands for a store's cookies: one of its open pages, else a hidden page made for it.
+    #[cfg(any(target_os = "linux", windows))]
+    fn store_view(&mut self, store: Store) -> MiniResult<&WebView> {
+        if self.children.values().any(|c| c.store == store) {
+            return self.children.values().find(|c| c.store == store).map(|c| &c.view).ok_or_else(|| MiniError::internal("The page went away."));
+        }
+        if !self.keepers.contains_key(&store) {
+            let keeper = self.build_keeper(store)?;
+            self.keepers.insert(store, keeper);
+        }
+        Ok(&self.keepers[&store].view)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn build_keeper(&mut self, store: Store) -> MiniResult<Keeper> {
+        let scratch = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let view = builder_for(&mut self.contexts, store).with_url("about:blank").build_gtk(&scratch).map_err(|e| MiniError::internal(format!("Could not reach the cookie store: {e}")))?;
+        Ok(Keeper { view, _scratch: scratch })
+    }
+
+    #[cfg(windows)]
+    fn build_keeper(&mut self, store: Store) -> MiniResult<Keeper> {
+        let hidden = Bounds { x: 0.0, y: 0.0, w: 1.0, h: 1.0 };
+        let view = builder_for(&mut self.contexts, store)
+            .with_url("about:blank")
+            .with_bounds(hidden.to_rect())
+            .with_visible(false)
+            .with_focused(false)
+            .build_as_child(&*self.window)
+            .map_err(|e| MiniError::internal(format!("Could not reach the cookie store: {e}")))?;
+        Ok(Keeper { view })
+    }
+
+    fn cookies_export(&mut self, store: Store, slot: ReplySlot) {
+        let done: Box<dyn FnOnce(Result<Vec<crate::cookies::Cookie>, String>)> =
+            Box::new(move |r| reply_with(&slot, r.map(crate::cookies::export_json).map_err(MiniError::internal)));
+        #[cfg(target_os = "macos")]
+        crate::macos::export_cookies(store_identifier(store), done);
+        #[cfg(target_os = "linux")]
+        match self.store_view(store).map(cookie_manager) {
+            Ok(Some(cm)) => crate::gtk_cookies::export(&cm, done),
+            Ok(None) => done(Err("The cookie store is not available.".into())),
+            Err(e) => done(Err(e.message)),
+        }
+        #[cfg(windows)]
+        match self.store_view(store).map(|v| v.webview()) {
+            Ok(wv) => crate::win::export_cookies(&wv, done),
+            Err(e) => done(Err(e.message)),
+        }
+    }
+
+    fn cookies_import(&mut self, store: Store, cookies: Vec<crate::cookies::Cookie>, slot: ReplySlot) {
+        let done: Box<dyn FnOnce(Result<crate::cookies::Report, String>)> = Box::new(move |r| reply_with(&slot, r.map(|r| r.to_json()).map_err(MiniError::internal)));
+        #[cfg(target_os = "macos")]
+        crate::macos::import_cookies(store_identifier(store), cookies, done);
+        #[cfg(target_os = "linux")]
+        match self.store_view(store).map(cookie_manager) {
+            Ok(Some(cm)) => crate::gtk_cookies::import(&cm, cookies, done),
+            Ok(None) => done(Err("The cookie store is not available.".into())),
+            Err(e) => done(Err(e.message)),
+        }
+        #[cfg(windows)]
+        match self.store_view(store).map(|v| v.webview()) {
+            Ok(wv) => done(crate::win::import_cookies(&wv, cookies)),
+            Err(e) => done(Err(e.message)),
         }
     }
 
@@ -625,9 +772,12 @@ impl Native {
                 self.child(&id)?.view.zoom(factor).map_err(to_mini)?;
                 Ok(json!({}))
             }
-            NativeCmd::Eval { .. } | NativeCmd::Find { .. } | NativeCmd::Fill { .. } | NativeCmd::Capture { .. } => {
-                Err(MiniError::internal("deferred command in the synchronous path"))
-            }
+            NativeCmd::Eval { .. }
+            | NativeCmd::Find { .. }
+            | NativeCmd::Fill { .. }
+            | NativeCmd::Capture { .. }
+            | NativeCmd::CookiesExport { .. }
+            | NativeCmd::CookiesImport { .. } => Err(MiniError::internal("deferred command in the synchronous path")),
         }
     }
 
@@ -646,6 +796,10 @@ impl Native {
         {
             let gw = c.view.webview();
             place_gtk(&self.layer, id, &gw, target);
+        }
+        #[cfg(windows)]
+        {
+            let _ = c.view.set_bounds(target.to_rect());
         }
         if self.occlusion.hiding() {
             // Keep the picture where the page would be.
@@ -743,7 +897,7 @@ impl Native {
             None => builder,
         };
 
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         let view = builder.build_as_child(&*window);
         #[cfg(target_os = "linux")]
         let view = build_overlay_child(builder, &layer, id, first, shown);
@@ -753,8 +907,8 @@ impl Native {
 
         self.children.insert(id.to_string(), Child { view, store, bounds });
         self.active.lock().unwrap_or_else(|e| e.into_inner()).insert(store, id.to_string());
-        // wry rounds the first frame to whole points; put it exactly where `place` would.
-        #[cfg(target_os = "macos")]
+        // wry rounds the first frame to whole points (pixels); put it exactly where `place` would.
+        #[cfg(any(target_os = "macos", windows))]
         self.place(id, bounds)?;
         Ok(())
     }
@@ -775,6 +929,21 @@ fn builder_for(_contexts: &mut Contexts, store: Store) -> WebViewBuilder<'_> {
     match store {
         Store::Personal => b.with_data_store_identifier(PERSONAL_STORE_ID),
         Store::Agent => b.with_data_store_identifier(AGENT_STORE_ID),
+        Store::Private => b.with_incognito(true),
+    }
+}
+
+/// Every page lives in the shell's WebView2 environment; the store picks the profile (own cookies, storage and
+/// cache), and `private` is WebView2's InPrivate mode (nothing is kept).
+#[cfg(windows)]
+fn builder_for(contexts: &mut Contexts, store: Store) -> WebViewBuilder<'_> {
+    let b = match contexts.env.clone() {
+        Some(env) => WebViewBuilder::new().with_environment(env),
+        None => WebViewBuilder::new(),
+    };
+    match store {
+        Store::Personal => b.with_profile_name(PERSONAL_PROFILE),
+        Store::Agent => b.with_profile_name(AGENT_PROFILE),
         Store::Private => b.with_incognito(true),
     }
 }
@@ -859,11 +1028,16 @@ fn build_overlay_child(builder: WebViewBuilder<'_>, layer: &Layer, id: &str, bou
 }
 
 /// Take a PNG snapshot of a page as it is on screen. The callback runs later, on the main thread.
-/// macOS: `WKWebView takeSnapshotWithConfiguration`. Linux: `webkit_web_view_get_snapshot`.
+/// macOS: `WKWebView takeSnapshotWithConfiguration`. Linux: `webkit_web_view_get_snapshot`. Windows:
+/// `CoreWebView2.CapturePreview`.
 fn snapshot(view: &WebView, done: SnapDone) {
     #[cfg(target_os = "macos")]
     {
         crate::macos::snapshot(&view.webview(), done);
+    }
+    #[cfg(windows)]
+    {
+        crate::win::capture_png(&view.webview(), done);
     }
     #[cfg(target_os = "linux")]
     {
@@ -890,14 +1064,23 @@ fn surface_to_png(surface: &gtk::cairo::Surface) -> Result<String, String> {
 }
 
 /// Where a page's native view is (window logical pixels, top-left) and whether it is shown.
-fn native_frame(view: &WebView, main: &WebView) -> (Bounds, bool) {
+fn native_frame(view: &WebView, main: &WebView, scale: f64) -> (Bounds, bool) {
     #[cfg(target_os = "macos")]
     {
-        let _ = main;
+        let _ = (main, scale);
         crate::macos::frame_of(&view.webview())
+    }
+    #[cfg(windows)]
+    {
+        // wry reports the child window's rect in physical pixels of the top-level window.
+        let _ = main;
+        let r = view.bounds().unwrap_or_default();
+        let (p, s) = (r.position.to_logical::<f64>(scale), r.size.to_logical::<f64>(scale));
+        (Bounds { x: p.x, y: p.y, w: s.width, h: s.height }, crate::win::is_visible(&view.controller()))
     }
     #[cfg(target_os = "linux")]
     {
+        let _ = scale;
         // Relative to the shell view, whose (0, 0) is the shell's CSS (0, 0).
         let gw = view.webview();
         let a = gw.allocation();
@@ -905,6 +1088,30 @@ fn native_frame(view: &WebView, main: &WebView) -> (Bounds, bool) {
         let shown = gw.is_visible() && gw.is_mapped();
         (Bounds { x: x as f64, y: y as f64, w: a.width() as f64, h: a.height() as f64 }, shown)
     }
+}
+
+/// Answer a command that finished later (from a platform callback).
+fn reply_with(slot: &ReplySlot, r: MiniResult<Value>) {
+    if let Some(tx) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = tx.send(r);
+    }
+}
+
+/// The fixed data store identifier of a store (macOS 14+; older systems share the default store).
+#[cfg(target_os = "macos")]
+fn store_identifier(store: Store) -> Option<[u8; 16]> {
+    match store {
+        Store::Personal => Some(PERSONAL_STORE_ID),
+        Store::Agent => Some(AGENT_STORE_ID),
+        Store::Private => None,
+    }
+}
+
+/// The WebKitGTK cookie manager of the web context a page belongs to.
+#[cfg(target_os = "linux")]
+fn cookie_manager(view: &WebView) -> Option<webkit2gtk::CookieManager> {
+    use webkit2gtk::{WebViewExt as _, WebsiteDataManagerExt as _};
+    view.webview().website_data_manager().and_then(|m| m.cookie_manager())
 }
 
 fn to_mini(e: wry::Error) -> MiniError {
@@ -920,7 +1127,7 @@ fn current_url(view: &WebView) -> Option<String> {
         let s = url.absoluteString()?;
         Some(s.to_string())
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     {
         view.url().ok()
     }

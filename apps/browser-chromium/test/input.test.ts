@@ -36,3 +36,16 @@ describe("input mapping", () => {
     expect(toUrl("  ")).toBe("about:blank");
   });
 });
+
+import { keyInput, mouseInput, wheelInput } from "../src/input";
+
+describe("host.webview input events", () => {
+  it("builds mouse, wheel and key events in the host's shape", () => {
+    const m = mouseInput("down", { ...none, button: 0, buttons: 1, detail: 2 }, { x: 10.6, y: 4 });
+    expect(m).toEqual({ type: "mouse", action: "down", x: 11, y: 4, button: "left", buttons: 1, clickCount: 2, modifiers: 0 });
+    const w = wheelInput({ ...none, deltaX: 0, deltaY: 3, deltaMode: 1 }, { x: 1, y: 2 });
+    expect(w).toMatchObject({ type: "wheel", deltaY: 120 });
+    const k = keyInput("down", { ...none, key: "Enter", code: "Enter", keyCode: 0 });
+    expect(k).toMatchObject({ type: "key", action: "down", keyCode: 13 });
+  });
+});

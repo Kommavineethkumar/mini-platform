@@ -120,6 +120,15 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     if !crate::display_available_with(|k| std::env::var(k).ok()) {
         anyhow::bail!(crate::NO_DISPLAY_MESSAGE);
     }
+    // Windows: WebView2 must be installed (checked while the console, if any, can still show the message); then
+    // a double-clicked Mini drops the console window it was given.
+    #[cfg(windows)]
+    {
+        crate::win::require_webview2()?;
+        if !opts.dev_tools && std::env::var_os("MINI_KEEP_CONSOLE").is_none() {
+            crate::win::detach_console_if_alone();
+        }
+    }
     let profile = builder.profile_dir.clone();
 
     // The event loop first: on Linux it initialises GTK, which the web contexts need.
@@ -179,7 +188,22 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
         // Glass window: NSVisualEffectView behind a transparent shell (see native.rs / macos.rs).
         wb = wb.with_transparent(true);
     }
+    // Windows: the native title bar and frame stay (opaque, dark when the shell is). A Mica or Acrylic backdrop
+    // is opt-in (`MINI_WINDOWS_BACKDROP=mica|acrylic`) and needs a transparent window.
+    #[cfg(windows)]
+    let wanted_backdrop = crate::win::Backdrop::from_env();
+    #[cfg(windows)]
+    if wanted_backdrop != crate::win::Backdrop::None {
+        wb = wb.with_transparent(true);
+    }
     let window = Rc::new(wb.build(&event_loop).context("opening the window")?);
+    #[cfg(windows)]
+    let backdrop = crate::win::apply_backdrop(&window, wanted_backdrop);
+    // A glass window: the shell keeps its chrome transparent (`mini-vibrant`) and paints only its cards.
+    #[cfg(windows)]
+    let vibrant = backdrop != crate::win::Backdrop::None;
+    #[cfg(not(windows))]
+    let vibrant = cfg!(target_os = "macos");
 
     // Requests from the shell page.
     let ipc_handler: Box<dyn Fn(String)> = {
@@ -223,6 +247,9 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             dev_tools: opts.dev_tools,
             ipc: ipc_handler,
             notify,
+            vibrant,
+            #[cfg(windows)]
+            backdrop,
         },
         registry.clone(),
         sink_dyn,

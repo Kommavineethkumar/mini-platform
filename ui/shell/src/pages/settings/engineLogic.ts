@@ -1,0 +1,259 @@
+// Browser engine choices: names, sizes, states and copy (pure, unit tested). CONTRACT § 3.6.
+// Used by Settings › Browser engine and by the "How should Mini browse?" step of first run.
+import type { EngineInfo, EngineProgress, SwitchResult } from "../../api/client";
+import { bytes } from "../common/format";
+
+export type Platform = "mac" | "linux" | "windows" | "other";
+
+export function platformOf(ua: string): Platform {
+  const s = ua.toLowerCase();
+  if (/android|iphone|ipad/.test(s)) return "other";
+  if (/mac/.test(s)) return "mac";
+  if (/win/.test(s)) return "windows";
+  if (/linux|x11|cros/.test(s)) return "linux";
+  return "other";
+}
+
+export const SYSTEM = "system";
+const nameOfBuiltIn: Record<Platform, string> = {
+  mac: "WebKit (Safari's engine)",
+  linux: "WebKit (GTK)",
+  windows: "WebView2 (Microsoft Edge's engine)",
+  other: "your system's web engine",
+};
+
+const generic = (label: string) => !label.trim() || /^(system|built-?in|default)$/i.test(label.trim());
+
+/** "Built-in · WebKit (Safari's engine)" on a Mac, "Built-in · WebView2 …" on Windows. */
+export function engineTitle(e: EngineInfo, platform: Platform): string {
+  if (e.builtIn) {
+    if (/^built-?in/i.test(e.label)) return e.label;
+    return `Built-in · ${generic(e.label) ? nameOfBuiltIn[platform] : e.label}`;
+  }
+  if (e.family === "chromium") return "Chromium · developer preview";
+  if (e.family === "webkit") return /webkit/i.test(e.label) ? e.label : "WebKit";
+  return e.label;
+}
+
+/** The short name used in "Switch to …" and in toasts. */
+export function shortName(e: Pick<EngineInfo, "builtIn" | "family" | "label">): string {
+  if (e.builtIn) return "Built-in";
+  if (e.family === "chromium") return "Chromium";
+  if (e.family === "webkit") return "WebKit";
+  return e.label || "this engine";
+}
+
+/** How the engine puts pixels on screen. The host may say; otherwise the built-in engine is native and a pack is streamed. */
+export const kindOf = (e: Pick<EngineInfo, "builtIn" | "kind">): "native" | "offscreen" => e.kind ?? (e.builtIn ? "native" : "offscreen");
+
+export function sizeText(e: EngineInfo): string {
+  if (e.builtIn) return "0 MB";
+  if (e.downloadBytes) return bytes(e.downloadBytes);
+  return e.family === "chromium" ? "about 200 MB" : "Size not known yet"; // an engine not installed yet has not said its size
+}
+
+export function ramNote(e: EngineInfo): string {
+  if (e.builtIn) return "Lightest: uses what your system already has.";
+  if (e.family === "chromium") return "Uses more memory: about 400 MB for one tab.";
+  return "About the same memory as Built-in.";
+}
+
+export function sellingPoint(e: EngineInfo): string {
+  if (e.builtIn) return "The simple option. Nothing to download.";
+  if (e.family === "chromium") {
+    // Before the pack is installed its features are not known: say what the engine is for. Once the host lists them, name only what it supports.
+    if (!e.features || Object.keys(e.features).length === 0) return "For developers: DevTools and Chromium compatibility.";
+    const has = [e.features.extensions ? "Chrome extensions" : "", e.features.devtools ? "DevTools" : ""].filter(Boolean);
+    return has.length ? `For developers: ${has.join(", ")}.` : "For developers and testing.";
+  }
+  return "Safari's engine, as a download.";
+}
+
+/** Chromium is a developer preview for now (Chrome for Testing, no auto-update). Shown on its cards; other engines have no note. */
+export const PREVIEW_NOTE = "For developers and testing. Uses Google's Chrome for Testing; no automatic updates yet.";
+export const previewNote = (e: Pick<EngineInfo, "builtIn" | "family">): string | undefined => (!e.builtIn && e.family === "chromium" ? PREVIEW_NOTE : undefined);
+
+export interface FeatureRow { label: string; value: string; on: boolean }
+export function featureRows(e: EngineInfo): FeatureRow[] {
+  const f = e.features ?? {};
+  const cap = (x: string) => `${x[0]!.toUpperCase()}${x.slice(1)}`;
+  const ext = typeof f.extensions === "string" && f.extensions ? `${cap(f.extensions)} extensions` : f.extensions ? "Supported" : "Not supported";
+  const drm = f.drm && f.drm.length ? f.drm.join(", ") : e.builtIn ? "Not supported" : "Protected video plays in Built-in";
+  return [
+    { label: "Extensions", value: ext, on: !!f.extensions },
+    { label: "DevTools", value: f.devtools ? "Supported" : "Not supported", on: !!f.devtools },
+    { label: "DRM video", value: drm, on: !!(f.drm && f.drm.length) },
+  ];
+}
+
+export function featureSummary(e: EngineInfo): string[] {
+  return featureRows(e).filter((r) => r.on).map((r) => (r.label === "Extensions" ? r.value : r.label === "DRM video" ? `DRM (${r.value})` : r.label));
+}
+
+// ---------------------------------------------------------------- state
+
+export type EngineStatus = "current" | "ready" | "downloading" | "error" | "not-downloaded" | "not-installed" | "unavailable";
+
+const ACTIVE: EngineProgress["phase"][] = ["downloading", "verifying", "unpacking"];
+export const isActive = (p?: EngineProgress) => !!p && ACTIVE.includes(p.phase);
+
+/** Which engine new pages open in. The host's `current` flag wins, then the `browser.engine` setting, then Built-in. */
+export function currentEngineId(list: EngineInfo[], setting?: unknown): string {
+  const flagged = list.find((e) => e.current);
+  if (flagged) return flagged.id;
+  if (typeof setting === "string" && list.some((e) => e.id === setting)) return setting;
+  return list.find((e) => e.builtIn)?.id ?? SYSTEM;
+}
+
+export function engineStatus(e: EngineInfo, current: string, progress?: EngineProgress): EngineStatus {
+  if (!e.available) return "unavailable";
+  if (e.id === current) return "current";
+  if (e.builtIn) return "ready";
+  if (isActive(progress)) return "downloading";
+  if (progress?.phase === "error") return "error";
+  if (e.downloaded) return "ready";
+  return e.installed ? "not-downloaded" : "not-installed";
+}
+
+export type ProgressMap = Record<string, EngineProgress>;
+/** Fold an `engine.progress` event into the map. `ready` clears the entry (the list then says `downloaded`). */
+export function applyProgress(map: ProgressMap, ev: EngineProgress): ProgressMap {
+  if (!ev || typeof ev.id !== "string") return map;
+  if (ev.phase === "ready") { const { [ev.id]: _gone, ...rest } = map; return rest; }
+  return { ...map, [ev.id]: ev };
+}
+
+/** 0..1, or undefined when the total is not known. */
+export function progressFraction(p?: EngineProgress): number | undefined {
+  if (!p || !p.total || p.total <= 0) return undefined;
+  return Math.max(0, Math.min(1, (p.received ?? 0) / p.total));
+}
+
+export function progressText(p?: EngineProgress): string {
+  if (!p) return "";
+  if (p.phase === "verifying") return "Checking the download";
+  if (p.phase === "unpacking") return "Unpacking";
+  if (p.phase === "error") return p.error ? `Download stopped: ${p.error}` : "Download stopped";
+  const f = progressFraction(p);
+  return f === undefined ? "Downloading" : `Downloading ${bytes(p.received ?? 0)} of ${bytes(p.total)} · ${Math.round(f * 100)}%`;
+}
+
+// ---------------------------------------------------------------- first run cards
+
+export interface EngineCard {
+  engine: EngineInfo;
+  title: string;
+  sub: string;
+  size: string;
+  ram: string;
+  tag?: string;
+  /** Greyed out, with `reason`. */
+  disabled: boolean;
+  reason?: string;
+  /** Picking it starts a download that finishes in the background. */
+  downloads: boolean;
+  recommended: boolean;
+  /** One plain line under the description, for engines that are a preview. */
+  note?: string;
+}
+
+/**
+ * Cards for "How should Mini browse?": Built-in first (recommended), then WebKit only when this platform offers it,
+ * then Chromium. An unavailable Chromium is shown greyed out with the host's reason; an unavailable WebKit pack is left out.
+ */
+export function onboardingCards(list: EngineInfo[], platform: Platform): EngineCard[] {
+  const card = (e: EngineInfo, i: number): EngineCard => {
+    const disabled = !e.available;
+    return {
+      engine: e,
+      title: engineTitle(e, platform),
+      sub: sellingPoint(e),
+      size: sizeText(e),
+      ram: ramNote(e),
+      tag: e.builtIn ? "Recommended" : undefined,
+      disabled,
+      reason: disabled ? e.reason || "Not available on this computer." : undefined,
+      downloads: !e.builtIn && !e.downloaded,
+      recommended: i === 0 && e.builtIn,
+      note: previewNote(e),
+    };
+  };
+  const builtIn = list.filter((e) => e.builtIn);
+  const webkit = list.filter((e) => !e.builtIn && e.family === "webkit" && e.available);
+  const chromium = list.filter((e) => !e.builtIn && e.family === "chromium");
+  return [...builtIn, ...webkit, ...chromium].map(card);
+}
+
+// ---------------------------------------------------------------- switching
+
+export const CARRIES_OVER = ["Open tabs", "History", "Bookmarks", "Saved passwords", "Cookies"] as const;
+export const MAY_NOT_CARRY = ["Site storage: what sites keep on this computer (local storage, IndexedDB, offline data)"] as const;
+
+export interface SwitchCopy { title: string; lead: string; carries: readonly string[]; mayNot: readonly string[]; warning: string; confirm: string }
+
+export function switchCopy(from: EngineInfo | undefined, to: EngineInfo): SwitchCopy {
+  const name = shortName(to);
+  return {
+    title: `Switch to ${name}?`,
+    lead: `Your open tabs reopen in ${name} on the same pages${from ? `, and ${shortName(from)} is used no more until you switch back` : ""}.`,
+    carries: CARRIES_OVER,
+    mayNot: MAY_NOT_CARRY,
+    warning: "Some sites may sign you out. Cookies are carried across, but site storage is not, so a few sites will ask you to sign in again.",
+    confirm: `Switch to ${name}`,
+  };
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** "Moved 214 cookies · some sites may ask you to sign in again". */
+export function switchToast(r: SwitchResult | undefined, to?: Pick<EngineInfo, "builtIn" | "family" | "label">): string {
+  const tail = "some sites may ask you to sign in again";
+  const moved = r?.cookies?.moved;
+  if (typeof moved === "number" && moved > 0) return `Moved ${plural(moved, "cookie")} · ${tail}`;
+  return `${to ? `Switched to ${shortName(to)}` : "Engine switched"} · ${tail}`;
+}
+
+/** Warnings the host adds to a switch, joined for display. */
+export const switchWarnings = (r?: SwitchResult) => (r?.warnings ?? []).filter((w) => typeof w === "string" && w.trim());
+
+// ---------------------------------------------------------------- remember "switch me when the download finishes"
+
+export interface PendingSwitch { id: string; at: number }
+export const PENDING_KEY = "mini.engine.switchWhenReady";
+type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+export function loadPending(store: Store | undefined, now = Date.now()): PendingSwitch | undefined {
+  try {
+    const raw = store?.getItem(PENDING_KEY);
+    if (!raw) return undefined;
+    const v = JSON.parse(raw) as PendingSwitch;
+    if (typeof v.id !== "string" || typeof v.at !== "number" || now - v.at > 24 * 3600_000) { store?.removeItem(PENDING_KEY); return undefined; }
+    return v;
+  } catch { return undefined; }
+}
+export const savePending = (store: Store | undefined, p: PendingSwitch | undefined) => {
+  try { if (p) store?.setItem(PENDING_KEY, JSON.stringify(p)); else store?.removeItem(PENDING_KEY); } catch { /* storage is off */ }
+};
+
+/** Browser app setting the second Settings option writes (manifest key). */
+export const ASK_KEY = "askBeforeEngineSwitch";
+export const BROWSER_APP = "dev.mini.browser";
+
+// ---------------------------------------------------------------- first run: what picking a card does
+
+export type PickPlan = "stay" | "switch" | "install" | "download";
+/** Built-in or an engine already on disk needs no download; a pack that is not installed yet is installed first. */
+export function pickPlan(e: EngineInfo, current: string): PickPlan {
+  if (e.id === current) return "stay";
+  if (e.builtIn || e.downloaded) return "switch";
+  return e.installed ? "download" : "install";
+}
+
+export const pickLabel = (e: EngineInfo | undefined, current: string): string => {
+  if (!e) return "Continue";
+  switch (pickPlan(e, current)) {
+    case "download": case "install": return `Download ${shortName(e)} and continue`;
+    case "switch": return `Use ${shortName(e)} and continue`;
+    default: return "Continue";
+  }
+};

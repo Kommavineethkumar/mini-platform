@@ -116,17 +116,64 @@ pub fn shell_init_script(token: &str, host_url: &str, platform: &str, dev: bool,
         js_string(platform),
         vibrant
     );
-    // Class on <html> before the first paint, so a glass window never flashes an opaque sidebar.
+    // Class on <html> before the first paint, so a glass window never flashes an opaque sidebar. At document
+    // start the root element may not exist yet (WebView2): then it is added as soon as the parser creates it.
     s.push_str(&format!(
-        "document.documentElement.classList.add('mini-desktop', {});{}",
-        js_string(&format!("mini-{platform}")),
-        if vibrant { "document.documentElement.classList.add('mini-vibrant');" } else { "" }
+        "(function(c){{var add=function(){{var h=document.documentElement;if(!h)return false;h.classList.add.apply(h.classList,c);return true;}};if(!add()){{var o=new MutationObserver(function(){{if(add())o.disconnect();}});o.observe(document,{{childList:true}});}}}})([{}]);",
+        ["mini-desktop".to_string(), format!("mini-{platform}")]
+            .into_iter()
+            .chain(vibrant.then(|| "mini-vibrant".to_string()))
+            .map(|c| js_string(&c))
+            .collect::<Vec<_>>()
+            .join(",")
     ));
-    s.push_str(&ipc_nonce_script(ipc_nonce));
+    s.push_str(&ipc_nonce_script_for(platform, ipc_nonce));
     if !dev {
         s.push_str("window.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);");
     }
+    if platform == "windows" {
+        // WRY adds initialization scripts to every frame on Windows, whatever the builder says. The token and
+        // the nonce must never reach an app's iframe: only the top-level document runs this.
+        s = top_frame_only(&s);
+    }
     s
+}
+
+/// Run `js` only in the top-level document. (Reading `window.top` is allowed from any frame, also a
+/// sandboxed one; comparing the two references reveals nothing.)
+pub fn top_frame_only(js: &str) -> String {
+    format!("(function(){{if(window.top!==window.self)return;\n{js}\n}})();")
+}
+
+/// The nonce wrapper for the platform's IPC channel: WebKit's `messageHandlers.ipc`, or WebView2's
+/// `chrome.webview.postMessage` (which wry's `window.ipc.postMessage` calls at call time).
+pub fn ipc_nonce_script_for(platform: &str, nonce: &str) -> String {
+    if platform == "windows" {
+        ipc_nonce_script_webview2(nonce)
+    } else {
+        ipc_nonce_script(nonce)
+    }
+}
+
+/// WebView2: replace `window.chrome.webview.postMessage` in the shell's realm with one that wraps each
+/// message as `{"n": nonce, "m": message}`. App iframes are other realms (and cross-origin: they cannot reach
+/// this one), so their messages carry no nonce and are dropped.
+pub fn ipc_nonce_script_webview2(nonce: &str) -> String {
+    format!(
+        r#"(function(n){{
+  var install = function () {{
+    var w = window.chrome && window.chrome.webview;
+    if (!w || typeof w.postMessage !== 'function') return false;
+    var orig = w.postMessage.bind(w);
+    var wrapped = function (x) {{ return orig(JSON.stringify({{ n: n, m: String(x) }})); }};
+    try {{ Object.defineProperty(w, 'postMessage', {{ value: wrapped, writable: false, configurable: false }}); return true; }} catch (e) {{}}
+    try {{ w.postMessage = wrapped; }} catch (e) {{}}
+    return true;
+  }};
+  if (!install()) document.addEventListener('DOMContentLoaded', install, {{ once: true }});
+}})({});"#,
+        js_string(nonce)
+    )
 }
 
 /// See [`shell_init_script`]. The wrapper goes on `UserMessageHandler.prototype.postMessage` of the shell's
@@ -235,6 +282,32 @@ mod tests {
         assert!(!dev.contains("mini-vibrant") && dev.contains("vibrant: false"));
         // the IPC wrapper carries the nonce
         assert!(prod.contains("\"nonce123\"") && prod.contains("messageHandlers"));
+        // not wrapped in the top-frame guard on the platforms whose scripts are main-frame only
+        assert!(!prod.contains("window.top"));
+    }
+
+    #[test]
+    fn windows_script_runs_in_the_top_frame_only_and_wraps_webview2_ipc() {
+        let s = shell_init_script("msh_abc", "http://127.0.0.1:7410", "windows", false, "nonce123", true);
+        // WRY puts initialization scripts into every frame on Windows: the guard keeps the token out of app iframes
+        assert!(s.starts_with("(function(){if(window.top!==window.self)return;"), "{s}");
+        assert!(s.ends_with("})();"));
+        assert!(s.contains("platform: \"windows\"") && s.contains("\"mini-windows\"") && s.contains("\"mini-vibrant\""));
+        // the nonce goes onto WebView2's channel, not WebKit's
+        assert!(s.contains("chrome.webview") && s.contains("\"nonce123\""));
+        assert!(!s.contains("messageHandlers"));
+        let plain = shell_init_script("t", "h", "windows", true, "n", false);
+        assert!(!plain.contains("mini-vibrant") && !plain.contains("contextmenu"));
+        // the other platforms keep WebKit's channel
+        assert!(ipc_nonce_script_for("macos", "n1").contains("messageHandlers"));
+        assert!(ipc_nonce_script_for("linux", "n1").contains("messageHandlers"));
+        assert!(ipc_nonce_script_for("windows", "n1").contains("chrome.webview"));
+    }
+
+    #[test]
+    fn root_classes_wait_for_the_document_element() {
+        let s = shell_init_script("t", "h", "linux", false, "n", false);
+        assert!(s.contains("MutationObserver") && s.contains("\"mini-desktop\",\"mini-linux\""));
     }
 
     #[test]

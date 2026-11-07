@@ -531,5 +531,10 @@ effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });
 effect(() => { ls.set("mini.sidebarWidth", sidebarWidth.value); });
 
 /** First run: no apps in the active context and no connected account (and the person has not skipped it). */
-export const firstRun = computed(() => boot.value.state === "ready" && !onboarded.value && apps.value.length === 0 && (contexts.value?.accounts.length ?? 0) === 0);
+const firstRunNow = computed(() => boot.value.state === "ready" && !onboarded.value && apps.value.length === 0 && (contexts.value?.accounts.length ?? 0) === 0);
+/** Once this session started as a first run it stays one until onboarding is finished or skipped:
+ *  onboarding itself installs apps (the engine pack, picked apps), which must not end it half-way. */
+const firstRunLatched = signal(false);
+effect(() => { if (firstRunNow.value) firstRunLatched.value = true; });
+export const firstRun = computed(() => !onboarded.value && (firstRunNow.value || (firstRunLatched.value && boot.value.state === "ready")));
 export function finishOnboarding() { onboarded.value = true; ls.set("mini.onboarded", true); }

@@ -20,6 +20,8 @@ export interface Tab {
   parentId?: string | null;
   /** Hidden from every list until this time (ms); the tab then comes back. */
   snoozedUntil?: number | null;
+  /** Engine the person picked for this tab ("Reopen in Chromium"): `"system"` or an engine pack's id. Null/absent = the usual rules. */
+  engine?: string | null;
 }
 
 export interface Group { id: string; name: string; color: string; collapsed: boolean }
@@ -46,6 +48,8 @@ export interface Settings {
   blockThirdPartyCookies: boolean;
   /** Compact tab strip inside the Browser: `auto` shows it only while Mini's own sidebar is hidden. */
   tabStrip: TabStripMode;
+  /** Ask before a site rule ("Always open in Chromium") opens a tab in another engine. */
+  askBeforeEngineSwitch: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -54,6 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sleepAfterMinutes: 30,
   blockThirdPartyCookies: true,
   tabStrip: "auto",
+  askBeforeEngineSwitch: true,
 };
 
 export const KV = {
@@ -78,6 +83,10 @@ export const KV = {
   thumbs: "browser.thumbs",
   /** Remembered permission answers by origin. */
   sitePerms: "browser.sitePerms",
+  /** The engine Mini browsed with when this view last looked (the host's core setting `browser.engine` is not readable by apps). */
+  engine: "browser.engine",
+  /** Site rules: host -> engine ("Always open meet.google.com in Chromium"). */
+  siteEngines: "browser.siteEngines",
 } as const;
 
 export const HISTORY_CAP = 5000;

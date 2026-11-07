@@ -10,10 +10,13 @@ import { AppIcon, Code, ErrorState, Loading, Page } from "../common/ui";
 import { ConnectFields, useConnect } from "../settings/Accounts";
 import { connectLabel } from "../settings/accountsLogic";
 import { asMode, AGENT_MODES, type AgentMode, saveSetting } from "../settings/core";
+import { currentEngineId, onboardingCards, pickLabel, pickPlan, platformOf } from "../settings/engineLogic";
+import { switchWatcher } from "../settings/engineLive";
 import { PROVIDER_KINDS, providerBody, validateProvider, kindLabel, type ProviderForm } from "../settings/modelsLogic";
 import { Choice } from "../settings/SettingsUi";
 import { PermissionLines } from "../library/InstallFlow";
 import { acceptedIds, installSource, reviewLines, type ReviewLine } from "../library/logic";
+import { EngineChoice } from "./EngineStep";
 import { FLOWS, askCount, defaultSelection, localEntries, newAccountId, nextStep, prevStep, sortFirstParty, stepInfo, type InstallOutcome, type Start, type Step } from "./logic";
 
 export function OnboardingPage(props: PageProps) {
@@ -31,6 +34,7 @@ export function OnboardingPage(props: PageProps) {
         <div class="card" style={{ width: 560, maxWidth: "100%", display: "flex", flexDirection: "column", boxShadow: "var(--win-shadow)" }}>
           {step === "welcome" && <Welcome {...ctx} value={start} onChange={setStart} />}
           {step === "apps" && <Apps {...ctx} />}
+          {step === "engine" && <BrowserEngine {...ctx} />}
           {step === "models" && <Models {...ctx} />}
           {step === "agent" && <AgentMode {...ctx} last />}
           {step === "account" && <Account {...ctx} initialPortal={portalUrl} />}
@@ -43,7 +47,7 @@ export function OnboardingPage(props: PageProps) {
   );
 }
 
-interface Ctx { start: Start; next: () => void; back: () => void; toast: PageProps["toast"]; navigate: PageProps["navigate"]; info: { index: number; total: number } }
+export interface Ctx { start: Start; next: () => void; back: () => void; toast: PageProps["toast"]; navigate: PageProps["navigate"]; info: { index: number; total: number } }
 
 function Frame({ title, sub, children, left, right, lead }: { title: string; sub?: string; children?: any; left?: any; right?: any; lead?: any }) {
   return (
@@ -162,6 +166,71 @@ function CombinedReview({ reviews, onClose, onDone }: { reviews: InstallReview[]
       ))}
       <ErrorNote error={act.error} />
     </Dialog>
+  );
+}
+
+// ------------------------------------------------------------------ 2b browser engine
+export function BrowserEngine(c: Ctx) {
+  const list = useLoad(() => api.engines(), []);
+  const [picked, setPicked] = useState<string | undefined>();
+  const [reviews, setReviews] = useState<InstallReview[] | undefined>();
+  const act = useAction();
+  const engines = list.data ?? [];
+  const cards = onboardingCards(engines, platformOf(typeof navigator !== "undefined" ? navigator.userAgent : ""));
+  const current = currentEngineId(engines);
+  const chosen = cards.find((x) => x.engine.id === (picked ?? cards[0]?.engine.id) && !x.disabled);
+
+  /** Download in the background and let the watcher switch when it is ready; nothing is open yet, so there is nothing to lose. */
+  const download = async (id: string, name: string) => {
+    await api.downloadEngine(id);
+    switchWatcher.arm(id);
+    c.toast(`Downloading ${name} in the background. Mini switches to it when it is ready.`);
+    c.next();
+  };
+  /** The pack is installed now: the host may already have the engine on disk (a local override), so ask again before downloading. */
+  const afterInstall = async (id: string, name: string) => {
+    const all = await api.engines();
+    const fresh = all.find((x) => x.id === id);
+    if (fresh && pickPlan(fresh, currentEngineId(all)) === "switch") { await api.switchEngine(id, false); c.next(); return; }
+    await download(id, name);
+  };
+  const go = () => act.run(async () => {
+    if (!chosen) { c.next(); return; }
+    const e = chosen.engine;
+    const name = e.family === "chromium" ? "Chromium" : e.label;
+    switch (pickPlan(e, current)) {
+      case "stay": c.next(); return;
+      case "switch": await api.switchEngine(e.id, false); c.next(); return;
+      case "download": await download(e.id, name); return;
+      case "install": {
+        const entry = (await api.catalog()).find((x) => x.packageId === e.id);
+        if (!entry) throw new Error(`Mini cannot find ${name} in its catalog.`);
+        const r = await api.install(installSource(entry), { kind: "user" });
+        if (r.status === "review") { setReviews([r.review]); return; }
+        await afterInstall(e.id, name);
+      }
+    }
+  });
+
+  return (
+    <Frame title="How should Mini browse?" sub="Built-in is the lightest and needs nothing. You can change this any time in Settings, Browser engine." left={stepText(c)}
+      right={<>
+        <Button kind="ghost" onClick={c.back}>Back</Button>
+        <Button onClick={c.next} disabled={act.busy}>Skip</Button>
+        <Button kind="primary" onClick={() => void go()} disabled={act.busy || (list.loading && !list.data)}>{act.busy ? "Working..." : pickLabel(chosen?.engine, current)}</Button>
+      </>}>
+      {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} title="Mini cannot list the engines" />
+        : list.loading && !list.data ? <Loading rows={3} />
+        : cards.length === 0 ? <Empty icon="globe" title="Built-in only" sub="This version of Mini offers one engine, the one built into your system." />
+        : (
+          <div role="radiogroup" aria-label="Browser engine" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {cards.map((card) => <EngineChoice key={card.engine.id} card={card} selected={chosen?.engine.id === card.engine.id} onPick={() => setPicked(card.engine.id)} />)}
+          </div>
+        )}
+      <div class="muted" style={{ fontSize: 12 }}>One profile is shared by every engine. Your tabs, history, bookmarks and passwords stay with Mini.</div>
+      <ErrorNote error={act.error} />
+      {reviews && <CombinedReview reviews={reviews} onClose={() => setReviews(undefined)} onDone={(failed) => { setReviews(undefined); if (failed.length) act.setError(failed.join(" ")); else void act.run(async () => { const e = chosen!.engine; await afterInstall(e.id, e.family === "chromium" ? "Chromium" : e.label); }); }} />}
+    </Frame>
   );
 }
 

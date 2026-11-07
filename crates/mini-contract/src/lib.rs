@@ -141,6 +141,10 @@ pub struct Manifest {
     pub roles: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_host: Option<String>,
+    /// Engine packs only: the `engine` block (CONTRACT § 3.6, BROWSER_ENGINES § 4.1). Kept as raw
+    /// JSON here; the host parses and checks it (`mini-host/src/engines`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<Value>,
 }
 
 fn default_category() -> String {

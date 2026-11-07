@@ -170,6 +170,7 @@ fn dummy_manifest() -> mini_contract::Manifest {
         org_settings: None,
         roles: vec![],
         min_host: None,
+        engine: None,
     }
 }
 

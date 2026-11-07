@@ -1,0 +1,200 @@
+// Which engine a tab opens in (CONTRACT § 3.6). Pure: no DOM, no host calls, so the pages, the sidebar and the tests share it.
+//
+// One profile, several engines. The host lists the engines (`GET /api/v1/engines`); a tab opens in
+//   1. the engine the person chose for that tab ("Reopen in Chromium"), else
+//   2. the engine a site rule names ("Always open meet.google.com in Chromium"), else
+//   3. the engine Mini browses with (core setting `browser.engine`).
+
+export type EngineKind = "native" | "offscreen";
+
+/** One row of `GET /api/v1/engines`, as far as the Browser reads it. */
+export interface EngineInfo {
+  id: string;
+  family: "webkit" | "chromium";
+  label: string;
+  builtIn: boolean;
+  installed: boolean;
+  downloaded: boolean;
+  available: boolean;
+  version?: string;
+  reason?: string;
+  /** Set by the host on the engine new pages open in. */
+  current?: boolean;
+  /** How pixels reach the screen. Absent: the built-in engine is a native view, a pack streams frames. */
+  kind?: EngineKind;
+  features?: { extensions?: boolean | string; devtools?: boolean | string; drm?: string[] };
+}
+
+export const SYSTEM = "system";
+
+/** The adapter an engine needs, chosen from its row: `kind` when the host says, else by family and whether it is built in. */
+export function kindOf(e: Pick<EngineInfo, "builtIn" | "kind" | "family"> | undefined): EngineKind {
+  if (!e) return "native";
+  if (e.kind === "native" || e.kind === "offscreen") return e.kind;
+  return e.builtIn ? "native" : "offscreen";
+}
+
+/** An engine a page can open in right now: it runs here and is built in or downloaded. */
+export const usable = (e: EngineInfo): boolean => e.available && (e.builtIn || e.downloaded);
+
+export const shortName = (e: Pick<EngineInfo, "builtIn" | "family" | "label"> | undefined): string => {
+  if (!e) return "Built-in";
+  if (e.builtIn) return "Built-in";
+  if (e.family === "chromium") return "Chromium";
+  if (e.family === "webkit") return "WebKit";
+  return e.label || "Engine";
+};
+
+/**
+ * Parse a raw `GET /api/v1/engines` body: `{engines, current, platform}` (a bare list is accepted too). A row is current when it says
+ * `current` or `selected`, or when it is the top-level `current` id. Anything that is not a row is dropped.
+ */
+export function parseEngines(body: unknown): EngineInfo[] {
+  const obj = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : undefined;
+  const raw = obj ? obj.engines : body;
+  const top = typeof obj?.current === "string" ? obj.current : undefined;
+  if (!Array.isArray(raw)) return [];
+  const out: EngineInfo[] = [];
+  for (const r of raw as Record<string, any>[]) {
+    if (!r || typeof r.id !== "string" || !r.id) continue;
+    out.push({
+      id: r.id,
+      family: r.family === "chromium" ? "chromium" : "webkit",
+      label: typeof r.label === "string" ? r.label : r.id,
+      builtIn: r.builtIn === true || r.id === SYSTEM,
+      installed: r.installed !== false,
+      downloaded: r.downloaded !== false,
+      available: r.available !== false,
+      version: typeof r.version === "string" ? r.version : undefined,
+      reason: typeof r.reason === "string" ? r.reason : undefined,
+      current: r.current === true || r.selected === true || (top !== undefined && r.id === top) ? true : undefined,
+      kind: r.kind === "native" || r.kind === "offscreen" ? r.kind : undefined,
+      features: r.features && typeof r.features === "object" ? r.features : undefined,
+    });
+  }
+  return out;
+}
+
+/** The engine new pages open in: the host's `current` flag, then what was last heard, then Built-in. */
+export function currentOf(engines: EngineInfo[], lastKnown?: string | null): string | undefined {
+  const flagged = engines.find((e) => e.current);
+  if (flagged) return flagged.id;
+  if (lastKnown && engines.some((e) => e.id === lastKnown)) return lastKnown;
+  return engines.find((e) => e.builtIn)?.id;
+}
+
+// ---------------------------------------------------------------- site rules
+
+/** host -> engine id */
+export type SiteRules = Record<string, string>;
+
+/** The part of an address a rule is about: the host without "www.". Empty for anything that is not a web address. */
+export function siteOf(url: string): string {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    return u.hostname.toLowerCase().replace(/^www\./, "");
+  } catch { return ""; }
+}
+
+/** Engine a rule names for this address: an exact host rule, else the closest parent domain's. */
+export function ruleFor(rules: SiteRules, url: string): string | undefined {
+  let host = siteOf(url);
+  while (host) {
+    const hit = rules[host];
+    if (hit) return hit;
+    const dot = host.indexOf(".");
+    if (dot < 0 || host.indexOf(".", dot + 1) < 0) return undefined; // stop before a bare top-level domain
+    host = host.slice(dot + 1);
+  }
+  return undefined;
+}
+
+export function withRule(rules: SiteRules, host: string, engine: string | null): SiteRules {
+  const h = host.toLowerCase().replace(/^www\./, "");
+  if (!h) return rules;
+  const { [h]: _drop, ...rest } = rules;
+  return engine ? { ...rest, [h]: engine } : rest;
+}
+
+export function readRules(raw: unknown): SiteRules {
+  if (!raw || typeof raw !== "object") return {};
+  const out: SiteRules = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (k && typeof v === "string" && v) out[k] = v;
+  return out;
+}
+
+// ---------------------------------------------------------------- choosing
+
+export interface Target {
+  /** Engine id to pass to `host.webview/create`; undefined = let the host use its default. */
+  id: string | undefined;
+  kind: EngineKind;
+  why: "tab" | "site" | "default";
+  info?: EngineInfo;
+}
+
+export interface ChooseIn {
+  engines: EngineInfo[];
+  current: string | undefined;
+  /** The engine the person picked for this tab. */
+  tabEngine?: string | null;
+  /** The engine a site rule names for the tab's address. */
+  siteEngine?: string | null;
+}
+
+export function chooseTarget(i: ChooseIn): Target {
+  const find = (id: string | null | undefined) => (id ? i.engines.find((e) => e.id === id) : undefined);
+  const tab = find(i.tabEngine);
+  if (tab && usable(tab)) return { id: tab.id, kind: kindOf(tab), why: "tab", info: tab };
+  const site = find(i.siteEngine);
+  if (site && usable(site) && site.id !== i.current) return { id: site.id, kind: kindOf(site), why: "site", info: site };
+  const cur = find(i.current);
+  if (cur) return { id: cur.id, kind: kindOf(cur), why: "default", info: cur };
+  return { id: undefined, kind: "native", why: "default" };
+}
+
+// ---------------------------------------------------------------- menus and badge
+
+export interface EngineMenuCtx {
+  engines: EngineInfo[];
+  current: string | undefined;
+  rules: SiteRules;
+  /** The engine this tab shows now (its page), or what it would open in. */
+  effective(tabId: string): string | undefined;
+}
+
+export interface MenuAction { id: string; label: string }
+
+/** "Reopen in Chromium", "Always open example.com in Chromium": one pair per other engine that can be used now. */
+export function engineActions(tab: { id: string; url: string; private: boolean; agent: boolean }, ctx: EngineMenuCtx): MenuAction[] {
+  const here = ctx.effective(tab.id);
+  const others = ctx.engines.filter((e) => usable(e) && e.id !== here);
+  const out: MenuAction[] = others.map((e) => ({ id: `reopen:${e.id}`, label: `Reopen in ${shortName(e)}` }));
+  const host = siteOf(tab.url);
+  if (host && !tab.private) {
+    const ruled = ruleFor(ctx.rules, tab.url);
+    for (const e of ctx.engines.filter((x) => usable(x) && x.id !== ruled)) out.push({ id: `site:${e.id}`, label: `Always open ${host} in ${shortName(e)}` });
+    if (ruled && ctx.rules[host]) out.push({ id: "site:none", label: `Stop opening ${host} in ${shortName(ctx.engines.find((e) => e.id === ruled))}` });
+  }
+  return out;
+}
+
+/** A small badge on the toolbar when the page is not in Built-in. */
+export function badgeFor(engine: EngineInfo | undefined): { label: string; title: string } | null {
+  if (!engine || engine.builtIn) return null;
+  return { label: shortName(engine), title: `This tab is in ${shortName(engine)}${engine.version ? ` ${engine.version.split(".")[0]}` : ""}` };
+}
+
+// ---------------------------------------------------------------- ask before a site rule moves a tab
+
+export interface AskFor { engine: string; host: string }
+
+/**
+ * Whether a new page must wait for the person: a site rule would send it to another engine than the one Mini browses with.
+ * `declined` holds hosts the person chose to keep here for this tab.
+ */
+export function needsAsk(t: Target, host: string, ask: boolean, declined: ReadonlySet<string>): AskFor | null {
+  if (!ask || t.why !== "site" || !t.id || !host || declined.has(host)) return null;
+  return { engine: t.id, host };
+}

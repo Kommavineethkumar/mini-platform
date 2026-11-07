@@ -24,6 +24,8 @@ pub const OPS: &[&str] = &[
     "zoom",
     "list",
     "capture",
+    "cookies.export",
+    "cookies.import",
 ];
 
 pub const MAX_URL_LEN: usize = 8192;
@@ -127,6 +129,10 @@ pub enum Op {
     List,
     /// A PNG of the page as it is on screen (CR B3a).
     Capture { id: String },
+    /// Host-internal (`Actor::System` only): every cookie of a store (CONTRACT § 3.6).
+    CookiesExport { store: Store },
+    /// Host-internal (`Actor::System` only): add cookies to a store.
+    CookiesImport { store: Store, cookies: Vec<crate::cookies::Cookie> },
 }
 
 impl Op {
@@ -219,6 +225,8 @@ impl Op {
             }
             "list" => Ok(Op::List),
             "capture" => Ok(Op::Capture { id: id_of(args)? }),
+            "cookies.export" => Ok(Op::CookiesExport { store: crate::cookies::parse_store(args)? }),
+            "cookies.import" => Ok(Op::CookiesImport { store: crate::cookies::parse_store(args)?, cookies: crate::cookies::parse_cookies(args)? }),
             other => Err(MiniError::not_found(format!("host.webview has no operation {other}."))),
         }
     }
@@ -240,7 +248,7 @@ impl Op {
             | Op::FillCredentials { id, .. }
             | Op::Zoom { id, .. }
             | Op::Capture { id } => Some(id),
-            Op::Create { .. } | Op::CloseAll { .. } | Op::List => None,
+            Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::CookiesImport { .. } => None,
         }
     }
 }

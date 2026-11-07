@@ -95,6 +95,16 @@ export function hostRole(): Promise<string | null> {
 }
 export const resetHostRole = () => { rolePromise = null; };
 
+/** GET a host API path with this view's token. Null when the host has no such endpoint or there is no host (a standalone preview). */
+export async function hostGet<T = unknown>(path: string): Promise<T | null> {
+  if (standalone && !devHost) return null;
+  try {
+    const r = await fetch(`${mini.hostUrl.replace(/\/$/, "")}${path}`, { headers: { Authorization: `Bearer ${hostToken}` } });
+    if (!r.ok) return null;
+    return (await r.json()) as T;
+  } catch { return null; }
+}
+
 /** Rect of this app's iframe in window coordinates; null when there is no shell (standalone) or it did not answer. */
 export async function iframeRect(): Promise<Bounds | null> {
   if (standalone) return null;

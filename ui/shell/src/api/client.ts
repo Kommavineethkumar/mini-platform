@@ -109,6 +109,73 @@ export interface SessionInfo { appId: string; id: string; title: string; status:
 export interface ExternalAgent { id: string; name: string; kind: string; status: string; createdAt: number; lastSeenAt?: number }
 export interface ModelProvider { id: string; kind: "anthropic" | "openai" | "ollama" | "openai_compatible"; baseUrl?: string; apiKeyItem?: string; models: string[]; default?: string }
 
+
+// ---------------------------------------------------------------- browser engines (CONTRACT § 3.6)
+
+/** What an engine can do. `extensions` is `true` or the extension family ("chrome"); `drm` lists key systems. */
+export interface EngineFeatures { extensions?: boolean | string; devtools?: boolean | string; drm?: string[] }
+/** One row of `GET /api/v1/engines`. `id` is `"system"` or an engine pack's app id. `current` and `kind` are optional additions. */
+export interface EngineInfo {
+  id: string;
+  family: "webkit" | "chromium";
+  label: string;
+  builtIn: boolean;
+  installed: boolean;
+  downloaded: boolean;
+  version?: string;
+  downloadBytes?: number;
+  diskBytes?: number;
+  available: boolean;
+  reason?: string;
+  features: EngineFeatures;
+  /** The engine new pages open in (`browser.engine`), when the host says. */
+  current?: boolean;
+  /** How the engine puts pixels on screen: a native view or frames streamed to the app. Derived from `builtIn` when absent. */
+  kind?: "native" | "offscreen";
+  /** A download in flight when the list was read. */
+  download?: Partial<EngineProgress> | null;
+}
+/** Event `engine.progress`. */
+export interface EngineProgress { id: string; phase: "downloading" | "verifying" | "unpacking" | "ready" | "error"; received?: number; total?: number; error?: string }
+/** Result of `POST /api/v1/engines/switch`. */
+export interface SwitchResult { cookies: { moved: number; skipped: number }; notMoved: string[]; warnings: string[] }
+
+/**
+ * The body of `GET /api/v1/engines` is `{engines, current, platform}` (a bare list is accepted too). A row gets `current` when it says
+ * `current` or `selected`, or is the top-level `current` id. `download` on a row is an in-flight download.
+ */
+export function normalizeEngines(body: unknown): EngineInfo[] {
+  const obj = body && typeof body === "object" && !Array.isArray(body) ? (body as { engines?: unknown; current?: unknown }) : undefined;
+  const rows = obj ? obj.engines : body;
+  if (!Array.isArray(rows)) return [];
+  const top = typeof obj?.current === "string" ? obj.current : undefined;
+  return (rows as (EngineInfo & { selected?: boolean; family?: unknown; features?: EngineFeatures })[])
+    .filter((r) => r && typeof r.id === "string" && r.id)
+    .map((r) => ({
+      ...r,
+      family: r.family === "chromium" ? "chromium" : "webkit",
+      features: r.features ?? {},
+      current: r.current === true || r.selected === true || (top !== undefined && r.id === top) ? true : undefined,
+    }));
+}
+
+/**
+ * The host lists only engine packs that are installed. A pack that the catalog offers but is not installed yet
+ * (`dev.mini.engine.chromium`) is added as a row with `installed: false`, so the first-run choice and Settings can offer it:
+ * picking it installs the pack, then downloads the engine. The family comes from the id (`dev.mini.engine.<family>`).
+ */
+export function mergeCatalogEngines(list: EngineInfo[], catalog: unknown): EngineInfo[] {
+  if (!Array.isArray(catalog)) return list;
+  const have = new Set(list.map((e) => e.id));
+  const extra: EngineInfo[] = [];
+  for (const c of catalog as { packageId?: string; name?: string; availability?: string }[]) {
+    const m = typeof c?.packageId === "string" ? /^dev\.mini\.engine\.(chromium|webkit)$/.exec(c.packageId) : null;
+    if (!m || have.has(c.packageId!) || (c.availability && c.availability !== "available")) continue;
+    extra.push({ id: c.packageId!, family: m[1] as "chromium" | "webkit", label: c.name || c.packageId!, builtIn: false, installed: false, downloaded: false, available: true, features: {} });
+  }
+  return extra.length ? [...list, ...extra] : list;
+}
+
 export const api = {
   status: () => req<{ version: string; role: string; profile: string; uptimeMs: number; portals: { id: string; url: string; status: string }[] }>("GET", "/api/v1/status"),
 
@@ -190,6 +257,19 @@ export const api = {
   vaultReveal: (id: string) => req<Record<string, unknown>>("GET", `/api/v1/vault/items/${id}?reveal=1`),
   agents: () => req<ExternalAgent[]>("GET", "/api/v1/agents"),
   revokeAgent: (id: string) => req("DELETE", `/api/v1/agents/${id}`),
+
+  // browser engines (CONTRACT § 3.6)
+  engines: async () => {
+    const list = normalizeEngines(await req<unknown>("GET", "/api/v1/engines"));
+    const catalog = await req<unknown>("GET", `/api/v1/catalog${q({ context: "current" })}`).catch(() => []);
+    return mergeCatalogEngines(list, catalog);
+  },
+  /** Start or resume an engine pack's download. Progress arrives as `engine.progress` events. */
+  downloadEngine: (id: string) => req<unknown>("POST", `/api/v1/engines/${encodeURIComponent(id)}/download`),
+  /** Cancel a running download, or free the downloaded files (the pack stays installed). */
+  dropEngineDownload: (id: string) => req<unknown>("DELETE", `/api/v1/engines/${encodeURIComponent(id)}/download`),
+  /** Move the shared profile to another engine: cookies are carried across, site storage is not. */
+  switchEngine: (to: string, migrate = true) => req<SwitchResult>("POST", "/api/v1/engines/switch", { to, migrate }),
 };
 
 export type Api = typeof api;

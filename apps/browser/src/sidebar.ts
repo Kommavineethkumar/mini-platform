@@ -5,7 +5,9 @@ import { MiniApiError } from "@mini/sdk";
 import { buildEntries, CommandError, diffEntries, planCommand, type Effect, type SidebarEntry } from "./core/sidebar";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
-import { audible, pages } from "./pages";
+import { audible, pages, reopenTab, engineOfTab } from "./pages";
+import { engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
+import { shortName, siteOf } from "./engines/model";
 import { siteIcons } from "./icons";
 import { mini, standalone } from "./mini";
 import { sidebarCap } from "./shell";
@@ -34,6 +36,7 @@ export const currentEntries = (): SidebarEntry[] =>
     audible: audible.value,
     icons: siteIcons.value,
     thumbs: thumbs.value,
+    engines: engineList.value.length > 1 ? menuCtx(engineOfTab) : undefined,
   });
 
 /** Send what changed since the last publish. Safe to call often; calls coalesce. */
@@ -75,7 +78,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, activeTab.value?.id, pages.value, audible.value, siteIcons.value, thumbs.value];
+    void [tabs.value, activeTab.value?.id, pages.value, audible.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
@@ -111,6 +114,23 @@ async function perform(e: Effect): Promise<void> {
     case "sleep": await sleepNow(e.id); break;
     case "takeover": await takeOver(e.id); break;
     case "resume": await resume(e.id); break;
+    case "reopen": {
+      await reopenTab(e.id, { engine: e.engine });
+      mini.ui.toast(`Reopened in ${shortName(engineById(e.engine))}. Some sites may ask you to sign in again.`);
+      break;
+    }
+    case "siteRule": {
+      const host = tab ? siteOf(tab.url) : "";
+      if (!host) break;
+      await saveRule(host, e.engine);
+      if (e.engine === null) { mini.ui.toast(`${host} opens in the usual engine again`); break; }
+      if (engineOfTab(e.id) !== e.engine) {
+        await reopenTab(e.id, { engine: e.engine });
+        await dispatch({ type: "update", id: e.id, patch: { engine: null } }); // the rule keeps it there now
+      }
+      mini.ui.toast(`${host} will open in ${shortName(engineById(e.engine))}`);
+      break;
+    }
     case "snoozed":
       noteSnoozed();
       void ensureWakeSchedule();

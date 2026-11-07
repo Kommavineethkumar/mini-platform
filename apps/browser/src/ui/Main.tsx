@@ -10,7 +10,10 @@ import { KV } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
 import { MiniApiError } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSlot, sidebarGuess, standalone, viewParams } from "../mini";
-import { cover, control, evalIn, fetchArticle, findIn, frameRef, iframeSrc, mode, onFrameLoad, pages, navigate, retryPage, scheduleBounds, setContainer, setZoom, sleepTab, startPageEffects, takePage, visible } from "../pages";
+import { acceptEngine, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, mode, onFrameLoad, pages, navigate, reopenAll, reopenTab, retryPage, scheduleBounds, setContainer, setZoom, sleepTab, startPageEffects, takePage, visible } from "../pages";
+import { badgeFor, engineActions, shortName, siteOf } from "../engines/model";
+import { engineById, engines as engineList, loadEngines, menuCtx, saveRule, setCurrent, siteRules } from "../engines/registry";
+import { quietToast } from "../live";
 import { resume, stopAgent, takeOver } from "../agent";
 import { downloads, downloadsUnseen, dismissToast, prompts, queuePrompt, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, homeUrl, instanceId, mutateBookmarks, ready, refreshTabs, settings, tabs, uid, wakeSnoozed } from "../state";
@@ -25,6 +28,7 @@ import { AuthDialog, PermissionBar } from "./Prompts";
 import { PageNote } from "./PageNotes";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { TabStrip } from "./TabStrip";
+import { OffscreenPages } from "./Offscreen";
 import { inProgress } from "../core/downloads";
 
 type ReaderState = { state: "loading" } | { state: "ready"; article: Article & { url: string }; at: string } | { state: "error"; message: string };
@@ -37,7 +41,7 @@ const setReader = (id: string, r: ReaderState | null) => {
 /** Whether Mini's own sidebar is drawn beside this view (null = not known). Decides the compact tab strip. */
 const shellSidebar = signal<boolean | null>(null);
 
-type Menu = null | { kind: "more" | "site" | "reader" | "downloads"; x: number; y: number };
+type Menu = null | { kind: "more" | "site" | "reader" | "downloads" | "engine"; x: number; y: number };
 
 export function Main() {
   const omni = useRef<OmniApi | null>(null);
@@ -56,6 +60,9 @@ export function Main() {
   const internal = tab ? internalPage(tab.url) : null;
   const web = !!tab && isWebUrl(tab.url);
   const covered = !!internal || !!rd;
+  const engInfo = tab ? engineInfoOfTab(tab.id) : undefined;
+  const badge = web ? badgeFor(engInfo) : null;
+  const offscreenTab = info?.adapter === "offscreen";
 
   // --- one-time wiring
   useEffect(() => {
@@ -93,6 +100,12 @@ export function Main() {
     const offSlot = onSlot(() => { void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); }); });
     void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); });
     const offCmd = mini.on("command", (c: { name: string }) => runCommand(c.name));
+    // The person switched engines (Settings › Browser engine): every open page reopens in the new one, tabs and history stay.
+    const offEngine = mini.on("engine.changed", (e: any) => {
+      if (typeof e?.to !== "string") return;
+      setCurrent(e.to);
+      void loadEngines().then(() => reopenAll(e.to)).then((n) => { if (n > 0) quietToast(`${n === 1 ? "Your tab" : `${n} tabs`} reopened in ${shortName(engineById(e.to))}`); }).catch(() => {});
+    });
     const onResize = () => { setNarrow(innerWidth < 520); scheduleBounds(); };
     onResize();
     addEventListener("resize", onResize);
@@ -135,7 +148,7 @@ export function Main() {
     const onKey = (e: KeyboardEvent) => shortcut(e);
     addEventListener("keydown", onKey);
     return () => {
-      stops.forEach((s) => s()); offVis(); offRect(); offSlot(); offCmd(); clearInterval(pt); clearInterval(sleepT);
+      stops.forEach((s) => s()); offVis(); offRect(); offSlot(); offCmd(); offEngine(); clearInterval(pt); clearInterval(sleepT);
       removeEventListener("resize", onResize); removeEventListener("keydown", onKey);
       for (const ev of ["pointerdown", "keydown", "focus"]) removeEventListener(ev, touch, true);
     };
@@ -254,7 +267,8 @@ export function Main() {
           <IconButton icon="right" label="Forward" onClick={() => tab && control(tab.id, "forward").catch(toastErr)} disabled={!web || info?.canForward === false} />
         </>}
         <IconButton icon={info?.loading ? "x" : "refresh"} label={info?.loading ? "Stop loading" : "Reload"} onClick={() => tab && control(tab.id, info?.loading ? "stop" : "reload").catch(toastErr)} disabled={!web} />
-        <Omnibox tab={tab} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id) => void activate(id)} onSite={(el) => open("site", el, 300)} />
+        <Omnibox tab={tab} engineBadge={badge?.label} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id) => void activate(id)} onSite={(el) => open("site", el, 300)} />
+        {badge && <button type="button" class="chip eng-chip" aria-label={`${badge.title}. Engine options`} title={badge.title} onClick={(e) => open("engine", e.currentTarget as Element, 280)}><Icon name="cpu" size={12} />{badge.label}</button>}
         {agentDriving && !narrow && <span class="agent-pill"><span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--agent)" }} />Agent is using this tab</span>}
         {web && zoomed !== 1 && <button type="button" class="chip zoom-chip" aria-label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)}><Icon name="search" size={12} /><span class="num">{Math.round(zoomed * 100)}%</span></button>}
         {rd?.state === "ready" && <button type="button" class="chip" aria-label="Reader settings" onClick={(e) => open("reader", e.currentTarget, 280)} style={{ border: 0 }}><Icon name="reader" size={12} />Reader</button>}
@@ -294,12 +308,19 @@ export function Main() {
               sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-same-origin"
               style={{ display: t.id === tab?.id && !covered ? "block" : "none", zoom: t.zoom ?? 1 }} />
           ))}
+          <OffscreenPages shownId={!covered && !info?.failed && !info?.askEngine ? tab?.id ?? null : null} />
           {internal === "newtab" && <StartPage privateTab={!!tab?.private} onOpen={go} />}
           {internal === "history" && <HistoryPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
           {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
           {rd?.state === "ready" && !internal && <ReaderView article={rd.article} prefs={prefs} />}
           {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
           {info?.failed && web && !covered && <PageNote icon="warn" title="This page didn't open" action={{ label: "Try again", run: () => void retryPage(tab!.id) }}>{info.failed}</PageNote>}
+          {info?.askEngine && web && !covered && tab && (
+            <PageNote icon="cpu" title={`${info.askEngine.host} is set to open in ${shortName(engineById(info.askEngine.engine))}`}
+              action={{ label: `Open in ${shortName(engineById(info.askEngine.engine))}`, run: () => void acceptEngine(tab.id) }} secondary={{ label: "Open here", run: () => void declineEngine(tab.id) }}>
+              You asked for this site to always open there. Cookies come along; some sites may ask you to sign in again.
+            </PageNote>
+          )}
           {info?.elsewhere && web && !covered && tab && <PageNote icon="split" title="This tab is open in another Browser view" action={{ label: "Show it here", run: () => void takePage(tab.id) }}>A page can only be shown once. Move it here to use it in this view.</PageNote>}
           {!tab && <StartPage privateTab={false} onOpen={go} />}
         </div>
@@ -313,7 +334,7 @@ export function Main() {
         </div>
       </div>
 
-      {mode.value === "iframe" && web && !standalone && (
+      {mode.value === "iframe" && web && !standalone && !offscreenTab && (
         <div class="br-note"><Icon name="info" size={13} />Preview mode: pages open in a frame. Some sites refuse to be embedded, and the page can't be read or searched. The Mini desktop app shows them natively.</div>
       )}
       {mode.value === "iframe" && web && standalone && (
@@ -383,6 +404,12 @@ export function Main() {
           {tabs.value.tabs.some((t) => t.private) && <><MenuSep /><MenuItem icon="eyeoff" danger onClick={() => { setMenu(null); void dispatch({ type: "closePrivate" }); }}>Close all private tabs</MenuItem></>}
         </Popup>
       )}
+      {menu?.kind === "engine" && tab && (
+        <Popup label="Engine options" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
+          <div class="sec-title">{badge?.title}</div>
+          <EngineItems tab={tab} onDone={() => setMenu(null)} />
+        </Popup>
+      )}
       {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "reader" && (
         <Popup label="Reader settings" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
@@ -414,7 +441,22 @@ function demoFromQuery() {
   }, 200);
 }
 
-function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; title: string; private: boolean }; x: number; y: number; onClose(): void }) {
+/** "Reopen in …" and "Always open … in …" for a tab; used by the engine badge and the site panel. */
+function EngineItems({ tab, onDone }: { tab: { id: string; url: string; private: boolean; agent: boolean }; onDone(): void }) {
+  const items = engineActions(tab, menuCtx(engineOfTabId));
+  if (!items.length) return <div class="muted" style={{ padding: "6px 10px", fontSize: 12 }}>No other engine is ready. Download one in Settings, Browser engine.</div>;
+  return (
+    <>
+      {items.map((a) => (
+        <MenuItem key={a.id} icon={a.id.startsWith("reopen:") ? "refresh" : "pin"} onClick={() => { onDone(); void handleSidebarCommand("sidebar.action", { id: tab.id, action: a.id }).catch((e) => mini.ui.toast((e as Error).message)); }}>{a.label}</MenuItem>
+      ))}
+      <div class="muted" style={{ padding: "4px 10px 6px", fontSize: 11.5 }}>Cookies come along; some sites may ask you to sign in again.</div>
+    </>
+  );
+}
+const engineOfTabId = (id: string) => engineInfoOfTab(id)?.id;
+
+function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; title: string; private: boolean; agent: boolean }; x: number; y: number; onClose(): void }) {
   const host = hostOf(tab.url);
   const sec = securityOf(tab.url);
   const [logins, setLogins] = useState<{ id: string; title: string; username?: string }[] | null>(null);
@@ -459,6 +501,12 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
           {logins?.length === 0 && <div class="muted" style={{ padding: "4px 8px", fontSize: 12.5 }}>No saved login for {host}.</div>}
           {logins?.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} onClick={() => void fill(l.id)}>{l.title}</MenuItem>)}
           {msg && <div style={{ padding: "4px 8px", fontSize: 12, color: "var(--danger-ink)" }}>{msg}</div>}
+        </div>
+      )}
+      {!tab.private && !tab.agent && !!siteOf(tab.url) && engineList.value.filter((e) => e.available).length > 1 && (
+        <div style={{ borderTop: "1px solid var(--hair)", padding: "8px 0 6px" }}>
+          <div class="sec-title">Engine</div>
+          <EngineItems tab={tab} onDone={onClose} />
         </div>
       )}
       <div style={{ borderTop: "1px solid var(--hair)", padding: "4px 0 0" }}>

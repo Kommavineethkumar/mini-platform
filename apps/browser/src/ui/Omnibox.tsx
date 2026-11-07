@@ -9,8 +9,8 @@ import { SiteTile } from "./common";
 
 export interface OmniApi { focus(): void }
 
-export function Omnibox({ tab, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: {
-  tab: Tab | null; apiRef?: { current: OmniApi | null };
+export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: {
+  tab: Tab | null; /** Name of the engine when it is not Built-in. */ engineBadge?: string; apiRef?: { current: OmniApi | null };
   onGo(url: string): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string): void; onSite(el: HTMLElement): void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -88,6 +88,7 @@ export function Omnibox({ tab, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }
           onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }}
           onKeyDown={onKey} />
         {tab?.private && !focused && <span class="omni-tag">Private</span>}
+        {engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
       </div>
       {open && (
         <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>

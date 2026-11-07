@@ -4,6 +4,7 @@ import { fallbackIcon, validIcon } from "./icon";
 import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePreset } from "./snooze";
 import type { TabAction } from "./tabs";
 import type { Tab, TabsState } from "./types";
+import { engineActions, type EngineMenuCtx } from "../engines/model";
 import { hostOf, pageTitle } from "./url";
 
 export interface SidebarAction { id: string; label: string; destructive?: boolean }
@@ -42,10 +43,12 @@ export interface EntryEnv {
   icons?: Readonly<Record<string, string>>;
   /** tab id -> JPEG data URL, ≤ 64 KB */
   thumbs?: Readonly<Record<string, string>>;
+  /** Engines, site rules and where each tab runs, for "Reopen in Chromium" and "Always open … in …". */
+  engines?: EngineMenuCtx;
 }
 
 /** Menu the sidebar shows for a tab (context menu). */
-export function tabActions(t: Tab, s: TabsState): SidebarAction[] {
+export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx): SidebarAction[] {
   const out: SidebarAction[] = [];
   if (t.agent) out.push(t.control === "person" ? { id: "resume", label: "Resume agent" } : { id: "takeover", label: "Take over this tab" });
   if (!t.agent) out.push({ id: t.pinned ? "unpin" : "pin", label: t.pinned ? "Unpin tab" : "Pin tab" });
@@ -57,6 +60,7 @@ export function tabActions(t: Tab, s: TabsState): SidebarAction[] {
     if (t.group) out.push({ id: "group:none", label: "Remove from group" });
     out.push({ id: "copyLink", label: "Copy link" });
   }
+  if (eng && !t.agent) for (const a of engineActions(t, eng)) out.push({ id: a.id, label: a.label });
   out.push({ id: "duplicate", label: "Duplicate" });
   if (!t.sleeping && t.id !== s.activeId && !t.agent && !t.snoozedUntil) out.push({ id: "sleep", label: "Put to sleep" });
   out.push({ id: "close", label: "Close tab", destructive: true });
@@ -74,7 +78,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv): 
     order: index,
     openedAt: t.openedAt ?? t.lastActive,
     lastActiveAt: t.lastActive,
-    actions: tabActions(t, s),
+    actions: tabActions(t, s, env.engines),
   };
   if (t.private) e.subtitle = "Private";
   else {
@@ -145,7 +149,11 @@ export type Effect =
   | { kind: "sleep"; id: string }
   | { kind: "snoozed"; id: string; until: number }
   | { kind: "takeover"; id: string }
-  | { kind: "resume"; id: string };
+  | { kind: "resume"; id: string }
+  /** Open the tab's address again in `engine` (CONTRACT § 3.6). */
+  | { kind: "reopen"; id: string; engine: string }
+  /** Save (or with null remove) the site rule for the tab's address. */
+  | { kind: "siteRule"; id: string; engine: string | null };
 
 export interface Plan { actions: TabAction[]; effects: Effect[] }
 
@@ -222,6 +230,15 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv): 
     if (g === "none") return one({ type: "moveTo", id: t.id, groupId: null });
     if (!s.groups.some((x) => x.id === g)) throw new CommandError("not_found", "That group no longer exists.");
     return one({ type: "setGroup", id: t.id, group: g });
+  }
+  if (action.startsWith("reopen:")) {
+    if (t.agent) throw new CommandError("conflict", "The agent is using this tab. Take over first, or reopen it later.");
+    return { actions: [], effects: [{ kind: "reopen", id: t.id, engine: str(action.slice(7), "engine") }] };
+  }
+  if (action.startsWith("site:")) {
+    if (t.private) throw new CommandError("conflict", "Private tabs don't save site rules.");
+    const e = action.slice(5);
+    return { actions: [], effects: [{ kind: "siteRule", id: t.id, engine: e === "none" ? null : str(e, "engine") }] };
   }
   switch (action) {
     case "pin": if (t.agent) throw new CommandError("conflict", "Agent tabs can't be pinned."); return one({ type: "pin", id: t.id, pinned: true });

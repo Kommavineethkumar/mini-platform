@@ -83,9 +83,14 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
 
 /// A fresh per-launch IPC nonce (32 random bytes, hex).
 pub fn new_nonce() -> String {
-    use std::io::Read;
     let mut b = [0u8; 32];
-    let ok = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).is_ok();
+    #[cfg(windows)]
+    let ok = crate::win::fill_random(&mut b);
+    #[cfg(not(windows))]
+    let ok = {
+        use std::io::Read;
+        std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).is_ok()
+    };
     if !ok {
         // Fallback: std's randomly seeded hasher, several rounds.
         use std::hash::{BuildHasher, Hasher};
@@ -116,6 +121,8 @@ pub fn open_envelope(body: &str, nonce: &str) -> Option<String> {
 }
 
 /// Program and arguments that open `url` in the system browser. `url` must already be validated.
+/// (Windows opens links with `ShellExecute` instead, which takes no command line.)
+#[cfg(not(windows))]
 pub fn external_command(url: &str) -> (&'static str, Vec<String>) {
     if cfg!(target_os = "macos") {
         ("open", vec![url.to_string()])
@@ -127,7 +134,15 @@ pub fn external_command(url: &str) -> (&'static str, Vec<String>) {
 /// Open an http(s) link in the system browser. No shell is involved.
 pub fn open_external(url: &str) -> MiniResult<()> {
     let url = validate_external_url(url)?;
-    let (program, args) = external_command(&url);
+    #[cfg(windows)]
+    return crate::win::open_external(&url).map_err(|e| MiniError::internal(format!("Could not open the link: {e}")));
+    #[cfg(not(windows))]
+    open_with_command(&url)
+}
+
+#[cfg(not(windows))]
+fn open_with_command(url: &str) -> MiniResult<()> {
+    let (program, args) = external_command(url);
     let mut child = std::process::Command::new(program)
         .args(&args)
         .stdin(std::process::Stdio::null())
@@ -202,6 +217,7 @@ mod tests {
         assert!(parse(&"x".repeat(MAX_BODY + 1)).is_err());
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn external_command_passes_the_url_as_a_single_argument() {
         let (prog, args) = external_command("https://example.com/?a=1&b=$(id)");

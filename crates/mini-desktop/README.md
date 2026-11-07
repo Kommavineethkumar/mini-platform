@@ -2,7 +2,8 @@
 
 The Mini desktop window: a Tao window with a WRY webview on the shell, plus native child webviews for the
 `host.webview` capability (the Browser app's tabs). macOS (WKWebView) is the primary target; Linux
-(WebKitGTK) compiles and runs.
+(WebKitGTK) runs and is tested under Xvfb; Windows (WebView2) is built and cross-compiled but has not run on a
+Windows machine yet (see "Windows" below).
 
 ## Using it
 
@@ -40,7 +41,7 @@ returns an error that tells the person to use `mini serve`.
   sets the window's `NSAppearance` (`{type:"window",op:"appearance"}`). WebKit's automatic content insets are switched
   off on the shell webview so CSS `y = 0` is the window's top. Linux: normal decorations, opaque.
 * The shell webview loads the host URL. An initialization script (main frame only, so app iframes never see it) sets
-  `window.__MINI__ = { token, hostUrl, desktop: true, platform: "macos" | "linux", vibrant }` and the classes
+  `window.__MINI__ = { token, hostUrl, desktop: true, platform: "macos" | "linux" | "windows", vibrant }` and the classes
   `mini-desktop mini-<platform>` (plus `mini-vibrant` on macOS) on `<html>` before the first paint. The token is never in a URL.
 * The context menu is disabled except with `dev_tools`; the web inspector is only available with `dev_tools`
   (and, for macOS release builds, wry's `devtools` feature, which uses a private API and is not enabled).
@@ -151,6 +152,67 @@ Delivered as host events `{type:"webview.event", appId, id, event, …}` to the 
 | `download` | `state` (`started`, `completed`, `failed`), `url`, `path`, `filename` (saved to `~/Downloads`) |
 | `closed` | |
 
+### Cookies (`cookies.export`, `cookies.import`)
+
+Host-internal ops for the engine router (CONTRACT § 3.6). Only `Actor::System` may call them; every other actor gets
+`forbidden` before the arguments are read. `store` is `personal` or `agent`; `private` is refused (`invalid_input`).
+
+| op | args | result |
+| --- | --- | --- |
+| `cookies.export` | `{store}` | `{cookies:[Cookie]}` (sorted by domain, path, name) |
+| `cookies.import` | `{store, cookies:[Cookie]}` | `{imported, skipped}` |
+
+`Cookie` = `{name, value, domain, path, expires, httpOnly, secure, sameSite, partitionKey?}`: `expires` is Unix
+milliseconds or `null` (session cookie); `sameSite` is `"strict" | "lax" | "none" | null`. The reader is lenient so
+the router's own shape also works (`expires` in seconds, `"Lax"`, `partitionKey` as an object). At most 20 000 cookies
+per call. Expired and malformed cookies are skipped and counted. Cookies with a `partitionKey` are skipped too: none of
+the built-in engines can store a partitioned cookie, and storing it unpartitioned would send it to other sites.
+Values are never logged, `Debug` redacts them and errors never contain them.
+
+| platform | export | import |
+| --- | --- | --- |
+| macOS | `WKHTTPCookieStore.getAllCookies` (store = the `WKWebsiteDataStore` of the profile) | `setCookie:` per cookie, `NSHTTPCookie` with `SameSite` |
+| Linux | `webkit_cookie_manager_get_all_cookies` (raw FFI, WebKitGTK 2.42+, the same floor wry already needs) | `add_cookie` per cookie on the store's `WebContext` |
+| Windows | `CoreWebView2CookieManager.GetCookies(null)` (all cookies) | `AddOrUpdateCookie` |
+
+On Linux and Windows a store's cookie manager is reached through a hidden "keeper" webview that exists only for this,
+so the ops work with no page open. Linux `libsoup` stores `expires` in whole seconds, so imports round up.
+
+## Windows
+
+Built with `cfg(windows)` in `src/win.rs` and branches in `native.rs`, `scripts.rs`, `ipc.rs`. Needs the WebView2
+runtime (Evergreen; on Windows 11 and updated Windows 10 it is there); without it Mini shows an error with the
+download link instead of failing silently.
+
+* **Webviews.** The shell webview and every page are WebView2 controls (`build_as_child` HWNDs, `set_bounds`) that
+  share one environment and one user data folder, `<profile>/webdata/webview2`. Stores are separated by WebView2
+  *profiles* in that environment: `mini-shell`, `mini-personal`, `mini-agent`; `private` uses an InPrivate profile.
+* **Window.** Native title bar (dark when the shell theme is dark: `set_theme`). Mica or Acrylic behind the shell is
+  opt-in with `MINI_WINDOWS_BACKDROP=mica|acrylic` (`window-vibrancy`; the window becomes transparent, which is why it
+  is not the default). Without it the window is opaque and the shell paints its own background. Minimum size 960 x 600,
+  state in `window.json` like the other platforms. No native menu bar; the shell's command palette and the usual
+  accelerators cover it.
+* **IPC.** `window.chrome.webview.postMessage` is wrapped with the same nonce as on the other platforms.
+  WebView2 runs initialization scripts in *every* frame, so the whole shell init script is guarded with
+  `window.top === window.self`; the token and the nonce never reach an app iframe.
+* **Occlusion.** Pages are snapshotted with `CapturePreview` (PNG into an `IStream`), then hidden.
+* **`capture`** uses the same call. **`find`** uses `window.find` through eval (WebView2's native Find API needs
+  runtime 142+ and its own COM handlers; not used yet). **`fillCredentials`**, **`zoom`** (`ZoomFactor`) and
+  **`newWindow`** (`NewWindowRequested` is cancelled and reported as the event) behave as elsewhere.
+  **Downloads** go to the Known Folder "Downloads" (`SHGetKnownFolderPath`) and report `download` events.
+* **Links** open with `ShellExecuteW` (no command line is built from the URL).
+* **Console.** A release `mini.exe` is a console program; when it is the only process on its console it detaches so
+  double-clicking does not leave a black window. `MINI_KEEP_CONSOLE=1` or `dev_tools` keep it.
+* **Display detection** is skipped (there is always a desktop session).
+* **Building.** `scripts/build.ps1` (or `Run Mini.cmd` for the demo). `x86_64-pc-windows-msvc` links WebView2's loader
+  statically. A `x86_64-pc-windows-gnu` (mingw) build links `WebView2Loader.dll` dynamically: ship the DLL
+  (`target/<triple>/<profile>/build/webview2-com-sys-*/out/x64/WebView2Loader.dll`) next to `mini.exe`.
+* **Verified:** `cargo check -p mini --target x86_64-pc-windows-msvc` (with a C compiler stub), a real
+  `cargo build -p mini --target x86_64-pc-windows-gnu`, `cargo clippy` for windows-gnu, and the platform-neutral unit
+  tests. Nothing has run on Windows.
+
+Environment variables: `MINI_WINDOWS_BACKDROP` (`none` | `mica` | `acrylic`), `MINI_KEEP_CONSOLE`.
+
 ## Threads
 
 Capability calls arrive on tokio threads. Each is validated and ownership-checked there, then sent through the
@@ -180,7 +242,9 @@ crates/mini-desktop/scripts/smoke-linux.sh [output-dir]
 Builds `examples/smoke.rs`, runs it under `xvfb-run` (real window, real WebKitGTK), installs a tiny app through the
 host API, drives a child webview through the capability (create, eval, find, fill, navigate, setBounds, zoom,
 uninstall closes pages), checks that shell IPC reaches a fake `xdg-open`, and saves `screenshot.png` when ImageMagick's
-`import` exists.
+`import` exists. It also covers cookies: the page sets one, `cookies.export` lists it, the store is cleared, `cookies.import`
+restores it and the page sees it again; HttpOnly, SameSite and expiry survive; apps and `private` are refused. Only
+names and counts are printed.
 
 ## Layout
 
@@ -197,4 +261,7 @@ uninstall closes pages), checks that shell IPC reaches a fake `xdg-open`, and sa
 | `src/events.rs` | `webview.event` |
 | `src/ipc.rs` | shell IPC messages, `openExternal` |
 | `src/window_state.rs` | `window.json` |
+| `src/cookies.rs` | cookie type, validation, JSON and per-engine conversions (platform neutral, unit tested) |
+| `src/gtk_cookies.rs` | Linux cookie export/import (`cfg(target_os = "linux")`) |
+| `src/win.rs` | Windows: backdrop, title bar theme, snapshots, cookies, folders, links, random bytes (`cfg(windows)`) |
 | `src/macos.rs` | menu bar, glass (`NSVisualEffectView`), traffic lights, appearance, page frames, snapshots (`cfg(target_os = "macos")`) |

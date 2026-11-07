@@ -224,6 +224,38 @@ Decisions: **light by default, choice up front, seamless switching.**
 - The host maps the ops onto the engine (CDP for Chromium) and enforces page ownership, so no app ever gets raw access to an engine.
 - Ops `cookies.export {store}` → `{cookies}` and `cookies.import {store, cookies}` are host-internal (`Actor::System` only), for the switch above.
 
+**Implementation (`crates/mini-host/src/engines/`).** The host registers `host.webview` itself (`WebviewRouter`): it keeps the desktop's native provider as the `system` engine and sends pages of engine packs to the Chromium provider (Rust, CDP over WebSocket). Apps keep calling `POST /api/v1/cap/host.webview/{op}`; nothing else changes for them.
+
+*Manifest `engine` block* (raw JSON in `mini-contract`, checked by the host): `{protocol: "mini.webview/1", family, version, channel?: "stable"|"beta"|"developer" (default stable), signer?, source?, artifacts: {<platform>: {url (https), sha256, size, entry}}, pixels?, features?}`. Platforms: `mac-arm64`, `mac-x64`, `linux64`, `linux-arm64`, `win64`. `source` and `signer` name where the build comes from (`chrome-for-testing` / `google-cft` today; Mini's own signed CEF build later), so a new pack version can swap the source without any app change. `dev.mini.engine.chromium` ("Chromium · developer preview (Chrome for Testing)", `channel: "developer"`) pins CfT 157.0.8103.38 for all four platforms. Chrome for Testing is for testing only and does not update itself: each person's Mini downloads it straight from Google's CfT URLs; Mini never re-hosts it.
+
+*Registry entries* also carry `enabled`, `platform`, `selected`, `local` (a local override is in use), `offscreen`, `channel`, `signer`, `source`, `download: {phase, received, total, error} | null` (last download of this run) and `running: [{store, pid, product, startedAt, pages, stats}]` (`stats` as § 3.5). The response is `{engines, current, platform}`. Engine packs may read it with their own token, as may apps granted `host.webview`.
+
+*Downloads.* `POST …/download` returns at once (`{id, phase, received, total}`; `alreadyRunning` when one is going; `phase: "ready"` when there is nothing to do). The artifact streams to `<profile>/engines/<packId>/.download/<version>.zip.part` and resumes from there (HTTP `Range`; a server that ignores it restarts the file). `size` and `sha256` are checked before anything is unpacked; a mismatch deletes the file and ends in `phase: "error"`. The zip is unpacked with confined paths and links, unix modes kept, at most 4 GB; the `entry` must be an executable file. On macOS any `com.apple.quarantine` attribute is removed (Mini's own downloads never set one). Older versions are removed once the new one is in place. `DELETE …/download` cancels a running download, stops the pack's engines and deletes everything under `<profile>/engines/<packId>/` except `profiles/` → `{id, freedBytes, stopped}`. If the deleted pack was `browser.engine`, the setting goes back to `system` (`engine.changed`). Uninstall with purge deletes the whole folder.
+Overrides for development and tests (`<ID>` = the pack id in upper case with `_` for every other character): `MINI_ENGINE_ARTIFACT_<ID>=file:///…` or `https://…` (the manifest's `sha256`/`size` are still enforced), `MINI_ENGINE_LOCAL_<ID>=/abs/path/to/chrome` (use an engine already on this machine; the pack counts as downloaded), `MINI_ENGINE_IDLE_MS` (idle stop, default 300000).
+
+*Processes.* There is one headless browser per pack × store, started on the first `create` (or cookie op) and stopped once it has had no pages for the idle time. They also stop when the pack is disabled, uninstalled or its artifact deleted, and when Mini quits (`Browser.close`, then SIGTERM, then SIGKILL to the process group; `PR_SET_PDEATHSIG` on Linux). `personal` and `agent` use `<profile>/engines/<packId>/profiles/<store>`. `private` uses a temporary incognito profile under `private/`, which is deleted when the browser stops. The host passes `--no-sandbox` only when it runs as root (containers) or with `MINI_ENGINE_NO_SANDBOX=1`.
+
+*Ops on an off-screen page* (ids start with `cr_`). Ownership (`forbidden` for another app, `not_found` for an unknown id) and limits (24 pages per app, 64 in all, `conflict`) are the same as § 3.1. `create` also takes `scale?` (device pixel ratio 0.5–3, default 1), `quality?` (JPEG 10–100, default 70) and `visible?` (default true), and returns `{id, engine, offscreen: true}`. `setBounds` uses `w`/`h` as the viewport (and takes `scale?`). `x`/`y` and occlusion do not apply, because the app draws the frames in its own iframe. `show`/`hide` start and stop the frame stream. `zoom` is the page scale. `capture` → `{png}`. `list` merges both engines (rows of pack pages add `engine`). `closeAll` closes both. Without `engine`, a `browser.engine` pack that cannot open pages right now (not downloaded, disabled) falls back to `system`; an explicit `engine` fails instead (`conflict` with `detail.reason: "not_downloaded"`, `forbidden` with `disabled`, `unsupported_role` with `platform` or `family`). `frameAck`/`input` on a native page are `invalid_input`.
+- `webview.frame {id, seq, mime, data, width, height, scale, offsetTop, pageScale}`: `width`/`height` are the page's CSS size. At most 2 frames are unacknowledged; then the engine pauses until `frameAck {id, seq}` (acks are cumulative; `show` starts a fresh window).
+- `input {id, events}` (≤ 128) → `{sent}`, in order; the call returns once the last event was handled:
+  - `{type:"mouse", action:"down"|"up"|"move", x, y, button?: "left"|"middle"|"right"|"back"|"forward"|0–4, buttons?, clickCount?, modifiers?}`
+  - `{type:"wheel", x, y, deltaX, deltaY, modifiers?}` (pixels)
+  - `{type:"key", action:"down"|"up"|"rawDown"|"char", key, code?, keyCode?, text?, modifiers?, repeat?}` (`down` of a printable key without Ctrl/Meta types it; Enter types `\r`)
+  - `{type:"text", text}` (paste, committed IME text)
+  - `{type:"ime", text, selectionStart?, selectionEnd?, commit?}` (composition; `commit` inserts it)
+  - `modifiers` are bits: Alt 1, Ctrl 2, Meta 4, Shift 8. No other event type exists, so apps cannot reach CDP. `apps/browser-chromium/src/input.ts` converts DOM events into these.
+- Popups (`window.open`, `target=_blank`) send `newWindow {url}` on the opener and are closed in the engine; the app opens the URL in a page it owns. JavaScript dialogs are accepted and downloads are denied (phase 1).
+
+*Cookies.* Cookies use one shape in every engine: `{name, value, domain, path, expires? (unix s; absent = session), httpOnly, secure, sameSite?: "Strict"|"Lax"|"None", partitionKey?: {topLevelSite, hasCrossSiteAncestor}}`.
+- `cookies.export {store, engine?}` → `{cookies}`.
+- `cookies.import {store, cookies, engine?}` → `{imported, skipped}`. Expired and malformed cookies are skipped; a batch the engine refuses is retried one by one.
+- `cookies.sync {from, to, store}` → `{moved, skipped}` copies one store across, for example to reopen a tab in another engine. `private` is refused.
+- These ops are `Actor::System` only; without `engine` they use `browser.engine`.
+- For `system`, the host calls the desktop provider's own `cookies.export`/`cookies.import` (as `Actor::System`, same arguments and results). Until that provider lists them, they are `unsupported_role` with `detail.reason: "unsupported"`, and a switch reports it in `warnings` (`cookies.moved` stays 0).
+- A store the pack never used is reported as empty without starting the engine.
+
+*Switch.* The result also has `from` and `to`. `migrate` defaults to true. `to` must be `system` or a pack that can open pages (`invalid_input` otherwise). The core setting `browser.engine` (default `"system"`) is checked the same way on `PUT /api/v1/settings`, and both emit `settings.changed`.
+
 ### 3.2 Agent actor for the agent app
 
 An app that declares `{ "id": "actions.invoke", "as": "agent" }` (only allowed for apps whose grant was approved by the person at install, with the review text "can act as your agent") may pass `task` (the run id) on `actions.invoke/invoke` and on `POST /api/v1/actions/invoke`; the host then uses `Actor::Agent { runId: task, appId }`, so rules, Ask/Full/Read mode and requests apply as for an agent. Without `as: "agent"`, calls are `Actor::App`.
@@ -408,6 +440,9 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `sessions.changed` | `{appId?}` | a terminal started or ended: refetch `GET /api/v1/sessions` |
 | `webview.event` | § 3.1 | desktop only, app-scoped |
 | `service.exited` | `{appId, id, code, signal, expected}` | app-scoped (§ 3.5) |
+| `webview.frame` | `{id, seq, mime, data, width, height, scale}` | app-scoped, off-screen engine pages (§ 3.6) |
+| `engine.progress` | `{id, phase, received, total, error?}` | engine artifact downloads (§ 3.6) |
+| `engine.changed` | `{from, to}` | `browser.engine` switched (§ 3.6) |
 
 Not emitted by the host today: `view.move`, `view.close`, `run.updated`.
 

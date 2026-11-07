@@ -86,3 +86,29 @@ export function toUrl(input: string): string {
   if (/^[^\s]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s)) return `https://${s}`;
   return `https://duckduckgo.com/?q=${encodeURIComponent(s)}`;
 }
+
+// ---------------------------------------------------------------- host.webview `input` events (CONTRACT § 3.6)
+// What an app sends with `host.webview/input {id, events}` for an off-screen engine page. The host
+// maps them to CDP; apps never talk to the engine. Same conversions as above, in the host's shape.
+
+export type InputEvent =
+  | { type: "mouse"; action: "down" | "up" | "move"; x: number; y: number; button: string; buttons: number; clickCount: number; modifiers: number }
+  | { type: "wheel"; x: number; y: number; deltaX: number; deltaY: number; modifiers: number }
+  | { type: "key"; action: "down" | "up"; key: string; code: string; keyCode: number; modifiers: number; repeat: boolean }
+  | { type: "text"; text: string }
+  | { type: "ime"; text: string; selectionStart?: number; selectionEnd?: number; commit?: boolean };
+
+export function mouseInput(action: "down" | "up" | "move", e: MouseLike, p: Point): InputEvent {
+  const m = mouseParams(action === "down" ? "mousePressed" : action === "up" ? "mouseReleased" : "mouseMoved", e, p);
+  return { type: "mouse", action, x: m.x as number, y: m.y as number, button: m.button as string, buttons: e.buttons, clickCount: m.clickCount as number, modifiers: m.modifiers as number };
+}
+
+export function wheelInput(e: WheelLike, p: Point): InputEvent {
+  const w = wheelParams(e, p);
+  return { type: "wheel", x: w.x as number, y: w.y as number, deltaX: w.deltaX as number, deltaY: w.deltaY as number, modifiers: w.modifiers as number };
+}
+
+export function keyInput(kind: "down" | "up", e: KeyLike): InputEvent {
+  const vk = e.keyCode || (keyParams(kind, e).windowsVirtualKeyCode as number);
+  return { type: "key", action: kind, key: e.key, code: e.code, keyCode: vk, modifiers: modifiers(e), repeat: !!e.repeat };
+}

@@ -9,7 +9,7 @@ import { mini, viewInstance } from "./mini";
 
 export interface WebviewEvent {
   type: "webview.event"; appId?: string; id: string;
-  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "audible" | "progress";
+  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "audible" | "progress" | "cursor";
   url?: string; title?: string; loading?: boolean;
   /** `download`: started | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
   state?: string; filename?: string | null; name?: string | null; path?: string | null;
@@ -17,6 +17,8 @@ export interface WebviewEvent {
   canGoBack?: boolean; canGoForward?: boolean;
   /** `progress` (0..1, optional: without it the bar trickles) and `audible`. */
   progress?: number; audible?: boolean;
+  /** `cursor` (off-screen engines): a CSS cursor name. */
+  cursor?: string;
   /** `permission` and `authRequest` (CR B6). */
   requestId?: string; permission?: string; origin?: string; host?: string; realm?: string;
 }
@@ -27,10 +29,14 @@ export const toBounds = (r: Bounds) => ({ x: Math.round(r.x), y: Math.round(r.y)
 const listeners = new Map<(e: WebviewEvent) => void, () => void>();
 
 export const wv = {
-  create: (a: { url: string; bounds: Bounds; private?: boolean; agent?: boolean }) =>
-    call<{ id: string }>("create", { url: a.url, bounds: toBounds(a.bounds), private: !!a.private, agent: !!a.agent, viewInstance: viewInstance() }),
+  /** `engine` is `"system"` or an engine pack's id (CONTRACT § 3.6); without it the host uses `browser.engine`. `scale` is the display's pixel ratio for off-screen engines. */
+  create: (a: { url: string; bounds: Bounds; private?: boolean; agent?: boolean; engine?: string; scale?: number }) =>
+    call<{ id: string; engine?: string; kind?: string; offscreen?: boolean }>("create", {
+      url: a.url, bounds: toBounds(a.bounds), private: !!a.private, agent: !!a.agent, viewInstance: viewInstance(),
+      ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}),
+    }),
   navigate: (id: string, url: string) => call("navigate", { id, url }),
-  setBounds: (id: string, b: Bounds) => call("setBounds", { id, bounds: toBounds(b) }),
+  setBounds: (id: string, b: Bounds, scale?: number) => call("setBounds", { id, bounds: toBounds(b), ...(scale ? { scale } : {}) }),
   show: (id: string) => call("show", { id }),
   hide: (id: string) => call("hide", { id }),
   back: (id: string) => call("back", { id }),
@@ -42,6 +48,10 @@ export const wv = {
   find: (id: string, text: string, backwards?: boolean) => call<{ found: boolean; count?: number; index?: number }>("find", { id, text, backwards }),
   eval: async <T = any>(id: string, script: string): Promise<T> => (await call<{ result: T }>("eval", { id, script })).result,
   capture: (id: string) => call<{ png?: string; dataUrl?: string }>("capture", { id }),
+  /** Off-screen engines: acknowledge a `webview.frame` so the host sends the next (CONTRACT § 3.6). */
+  frameAck: (id: string, seq: number) => call("frameAck", { id, seq }),
+  /** Off-screen engines: pointer, wheel, key, text and IME events for the page. */
+  input: (id: string, events: unknown[]) => call("input", { id, events }),
   /** Answer a page's permission prompt (CR B6). */
   permissionDecision: (id: string, requestId: string, allow: boolean) => call("permissionDecision", { id, requestId, allow }),
   /** Answer an HTTP authentication challenge (CR B6). Never log the arguments. */

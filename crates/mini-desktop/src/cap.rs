@@ -28,6 +28,10 @@ pub enum NativeCmd {
     Zoom { id: String, factor: f64 },
     /// `{png}`: base64 PNG of the page (no `data:` prefix).
     Capture { id: String },
+    /// `{cookies}`: every cookie of the store's engine storage.
+    CookiesExport { store: Store },
+    /// `{imported, skipped}`. The cookies are already validated; the engine may still refuse some.
+    CookiesImport { store: Store, cookies: Vec<crate::cookies::Cookie> },
 }
 
 /// Runs native commands on the thread that owns the window. The reply carries the op result.
@@ -72,12 +76,19 @@ impl Core {
         match (&call.actor, op) {
             (Actor::System, Op::FillCredentials { app_id, .. }) => Ok(app_id.clone()),
             (_, Op::FillCredentials { .. }) => Err(MiniError::forbidden("Logins are filled in by Mini itself; apps cannot call this directly.")),
+            // No page is involved: the host asks for a store, under whatever app id it routes the call.
+            (Actor::System, Op::CookiesExport { .. } | Op::CookiesImport { .. }) => Ok(call.app_id.clone().unwrap_or_else(|| "mini".to_string())),
+            (_, Op::CookiesExport { .. } | Op::CookiesImport { .. }) => Err(MiniError::forbidden("Cookies are carried between engines by Mini itself; apps cannot use this.")),
             (Actor::System, _) => Err(MiniError::forbidden("Only apps can use webviews.")),
             _ => call.app_id.clone().ok_or_else(|| MiniError::forbidden("Only apps can use webviews.")),
         }
     }
 
     pub async fn handle(&self, call: CapCall) -> MiniResult<Value> {
+        // Cookies are credentials: refuse every actor but the host itself before even reading the payload.
+        if call.op.starts_with("cookies.") && !matches!(call.actor, Actor::System) {
+            return Err(MiniError::forbidden("Cookies are carried between engines by Mini itself; apps cannot use this."));
+        }
         let op = Op::parse(&call.op, &call.args)?;
         let app = Self::caller(&call, &op)?;
         if let Some(id) = op.target_id() {
@@ -177,6 +188,17 @@ impl Core {
             }
             Op::List => Ok(json!({ "webviews": self.registry.list_json(&app) })),
             Op::Capture { id } => self.send(NativeCmd::Capture { id }, script).await,
+            Op::CookiesExport { store } => self.send(NativeCmd::CookiesExport { store }, script).await,
+            Op::CookiesImport { store, cookies } => {
+                // Expired and malformed cookies are counted, not sent.
+                let (ok, skipped_here) = crate::cookies::partition_importable(cookies, crate::cookies::now_ms());
+                let mut report = if ok.is_empty() { json!({ "imported": 0, "skipped": 0 }) } else { self.send(NativeCmd::CookiesImport { store, cookies: ok }, script).await? };
+                if let Some(n) = report.get("skipped").and_then(|n| n.as_u64()) {
+                    report["skipped"] = json!(n + skipped_here as u64);
+                }
+                tracing::debug!(imported = %report["imported"], skipped = %report["skipped"], "cookies imported");
+                Ok(report)
+            }
         }
     }
 
@@ -218,7 +240,8 @@ impl Capability for WebviewCap {
 
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
-            "navigate" | "eval" | "fillCredentials" => SideEffect::External,
+            // Cookies are credentials: both directions are treated like filling a login.
+            "navigate" | "eval" | "fillCredentials" | "cookies.export" | "cookies.import" => SideEffect::External,
             _ => SideEffect::None,
         }
     }
@@ -290,6 +313,8 @@ mod tests {
                     NativeCmd::Fill { id, .. } => format!("fill {id}"),
                     NativeCmd::Zoom { id, factor } => format!("zoom {id} {factor}"),
                     NativeCmd::Capture { id } => format!("capture {id}"),
+                    NativeCmd::CookiesExport { store } => format!("cookies.export {store:?}"),
+                    NativeCmd::CookiesImport { store, cookies } => format!("cookies.import {store:?} {}", cookies.len()),
                 };
                 this.seen.lock().unwrap().push(label);
                 if *this.hang.lock().unwrap() {
@@ -301,6 +326,9 @@ mod tests {
                     NativeCmd::Find { .. } => Ok(json!({ "found": true })),
                     NativeCmd::Fill { .. } => Ok(json!({ "filled": true })),
                     NativeCmd::Capture { .. } => Ok(json!({ "png": "iVBORw0KGgo=" })),
+                    NativeCmd::CookiesExport { .. } => Ok(json!({ "cookies": [] })),
+                    // like an engine that refuses one cookie
+                    NativeCmd::CookiesImport { cookies, .. } => Ok(json!({ "imported": cookies.len() - 1, "skipped": 1 })),
                     _ => Ok(json!({})),
                 }
             })
@@ -396,7 +424,7 @@ mod tests {
     #[test]
     fn side_effect_classes_follow_the_contract() {
         let (cap, _, _) = setup();
-        for op in ["navigate", "eval", "fillCredentials"] {
+        for op in ["navigate", "eval", "fillCredentials", "cookies.export", "cookies.import"] {
             assert_eq!(cap.op_side_effect(op), SideEffect::External, "{op}");
         }
         for op in ["create", "setBounds", "show", "hide", "back", "forward", "reload", "stop", "close", "closeAll", "find", "zoom", "list", "capture"] {
@@ -404,6 +432,7 @@ mod tests {
         }
         assert_eq!(cap.id(), "host.webview");
         assert!(cap.ops().contains(&"fillCredentials"));
+        assert!(cap.ops().contains(&"cookies.export") && cap.ops().contains(&"cookies.import"));
     }
 
     #[tokio::test]
@@ -479,6 +508,69 @@ mod tests {
         // system cannot use any other op
         let e = run(&cap, call(Actor::System, Some("mini"), "close", json!({"id": id}))).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::Forbidden);
+    }
+
+    fn cookie_json(name: &str, expires: Value) -> Value {
+        json!({"name": name, "value": "secret-cookie-value", "domain": ".example.com", "path": "/", "expires": expires, "httpOnly": true, "secure": true, "sameSite": "lax"})
+    }
+
+    #[tokio::test]
+    async fn cookies_are_for_the_host_only() {
+        let (cap, mock, _) = setup();
+        let export = json!({"store": "personal"});
+        let import = json!({"store": "personal", "cookies": [cookie_json("a", Value::Null)]});
+        // apps (even with a webview of their own), users, agents and workers are all refused, and nothing reaches the window
+        let id = create(&cap, "dev.mini.browser", "v").await;
+        let n = mock.seen().len();
+        let actors = [
+            call(Actor::App { app_id: "dev.mini.browser".into() }, Some("dev.mini.browser"), "cookies.export", export.clone()),
+            call(Actor::App { app_id: "dev.mini.browser".into() }, Some("dev.mini.browser"), "cookies.import", import.clone()),
+            call(Actor::User, Some("dev.mini.browser"), "cookies.export", export.clone()),
+            call(Actor::User, None, "cookies.import", import.clone()),
+            call(Actor::Agent { run_id: "run_1".into(), app_id: "dev.mini.agent".into() }, Some("dev.mini.agent"), "cookies.export", export.clone()),
+            // refused before the payload is even parsed
+            call(Actor::App { app_id: "a".into() }, Some("a"), "cookies.import", json!({"store": "nope", "cookies": 3})),
+        ];
+        for c in actors {
+            let e = run(&cap, c).await.unwrap_err();
+            assert_eq!(e.code, ErrorCode::Forbidden, "{e:?}");
+            assert!(!e.message.contains("secret-cookie-value"));
+        }
+        assert_eq!(mock.seen().len(), n);
+        // the host may, under any app id or none
+        let v = run(&cap, call(Actor::System, Some("dev.mini.browser"), "cookies.export", export.clone())).await.unwrap();
+        assert_eq!(v, json!({"cookies": []}));
+        let v = run(&cap, call(Actor::System, None, "cookies.export", json!({"store": "agent"}))).await.unwrap();
+        assert_eq!(v, json!({"cookies": []}));
+        assert_eq!(&mock.seen()[n..], ["cookies.export Personal", "cookies.export Agent"]);
+        let _ = id;
+    }
+
+    #[tokio::test]
+    async fn cookie_import_counts_what_it_does_not_send() {
+        let (cap, mock, _) = setup();
+        let far = json!(4_102_444_800_000i64);
+        let args = json!({"store": "personal", "cookies": [
+            cookie_json("ok1", far.clone()), cookie_json("ok2", Value::Null),
+            cookie_json("old", json!(1000)),                                  // expired: skipped here
+            {"name": "bad name;", "value": "v", "domain": "a.test", "path": "/"}, // invalid: skipped here
+            {"name": "chips", "value": "v", "domain": "a.test", "path": "/", "partitionKey": "https://top.test"}, // partitioned: skipped here
+        ]});
+        // the mock's engine refuses one more of the two it receives
+        let v = run(&cap, call(Actor::System, Some("x"), "cookies.import", args)).await.unwrap();
+        assert_eq!(v, json!({"imported": 1, "skipped": 4}));
+        assert_eq!(mock.seen(), ["cookies.import Personal 2"]);
+        // nothing importable: the engine is not even asked
+        let none = json!({"store": "agent", "cookies": [cookie_json("old", json!(5))]});
+        let v = run(&cap, call(Actor::System, Some("x"), "cookies.import", none)).await.unwrap();
+        assert_eq!(v, json!({"imported": 0, "skipped": 1}));
+        assert_eq!(mock.seen().len(), 1);
+        // private is refused, and so are malformed arguments; the message never repeats a value
+        for bad in [json!({"store": "private", "cookies": []}), json!({"store": "personal"}), json!({"store": "personal", "cookies": [{"name": "n", "value": "secret-cookie-value"}]})] {
+            let e = run(&cap, call(Actor::System, Some("x"), "cookies.import", bad)).await.unwrap_err();
+            assert_eq!(e.code, ErrorCode::InvalidInput);
+            assert!(!e.message.contains("secret-cookie-value"));
+        }
     }
 
     #[tokio::test]

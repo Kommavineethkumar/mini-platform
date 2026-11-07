@@ -99,8 +99,19 @@ Request `{provider?, model?, system?, messages, tools?, maxTokens?, temperature?
 * `notify/island {state, text, progress?}`; `notify/toast {text}`
 * `schedule/set {id, action, input?, label?, enabled?, tzOffsetMinutes?, every | daily (+days | weekdays) | cron}` → `{schedule}`; `schedule/list` → `{schedules}`; `schedule/remove {id}` → `{removed}`. The app's own worker actions only, per app × workspace; the host fires due entries once a minute as `Actor::App` through the dispatcher and logs `schedule.run` in activity (CONTRACT § 3.3). App tokens only (`forbidden` for the shell, agents and other apps)
 * `host.service/start {id, command, args?, readyTimeoutMs?}` → `{service}` (`${port}`, `${dataDir}` filled in; waits for the port); `host.service/stop {id}` → `{stopped}`; `host.service/status {id?, log?}` → `{service}` / `{services}`; `host.service/probe` → `{commands:[{command, path}], dataDir}`. Helpers are owned by the app and die with it (CONTRACT § 3.5)
-* `host.webview/create {bounds, url}` → `{id}`; `navigate {id, url}`; `setBounds {id, bounds}`; `close {id}`; events arrive on the events WS as `webview.event`
+* `host.webview/create {bounds, url, engine?}` → `{id}`; `navigate {id, url}`; `setBounds {id, bounds}`; `close {id}`; events arrive on the events WS as `webview.event`. Pages of an engine pack (ids `cr_…`, CONTRACT § 3.6) also stream `webview.frame` and take `frameAck {id, seq}` and `input {id, events}`
 * `browser.data/history.list {q, limit}` …
+
+## Browser engines (CONTRACT § 3.6, `crates/mini-host/src/engines/`)
+
+| Method | Path | Who | Purpose |
+| --- | --- | --- | --- |
+| GET | `/engines` | S, C, A with `host.webview`, an engine pack | `{engines: [...], current, platform}` |
+| POST | `/engines/{id}/download` | S | start or resume the artifact download → `{id, phase, received, total}`; progress as `engine.progress` |
+| DELETE | `/engines/{id}/download` | S | free the artifact's disk → `{id, freedBytes, stopped}` |
+| POST | `/engines/switch` | S | `{to, migrate?}` → `{from, to, cookies: {moved, skipped}, notMoved, warnings}` |
+
+Core setting `browser.engine` (default `"system"`) is validated against the usable engines.
 
 ## Settings, models, vault, agents
 

@@ -1,37 +1,80 @@
 {
   "schema": "mini.app/v1",
-  "id": "dev.mini.browser-chromium",
-  "name": "Chromium engine (preview)",
-  "version": "0.1.0",
-  "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Browse with a Chromium engine that runs as its own helper process. Preview: pages are streamed into Mini over the DevTools protocol. Uninstall it to free the engine's disk space.",
+  "id": "dev.mini.engine.chromium",
+  "name": "Chromium · developer preview (Chrome for Testing)",
+  "version": "0.2.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "A Chromium browser engine for developers. Mini downloads Chrome for Testing straight from Google the first time you use it (about 200 MB) and verifies it. Chrome for Testing is meant for testing and does not update itself; a Mini-built engine replaces it later. Pages are streamed into Mini, so the Browser app can open them in this engine.",
   "icon": "icon.svg",
   "category": "browser",
-  "entry": { "ui": "ui/index.html" },
+  "entry": {
+    "ui": "ui/index.html"
+  },
   "views": [
-    { "id": "main", "title": "Chromium", "slots": ["full-page", "pane"], "default": "full-page" }
-  ],
-  "capabilities": [
     {
-      "id": "host.service",
-      "commands": [
-        "${dataDir}/engine/chrome-linux64/chrome",
-        "${dataDir}/engine/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
-        "${dataDir}/engine/chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
-        "google-chrome",
-        "google-chrome-stable",
-        "chromium",
-        "chromium-browser"
+      "id": "main",
+      "title": "Chromium engine",
+      "slots": [
+        "pane",
+        "full-page"
       ],
-      "reason": "Run the Chromium engine in the background while you browse"
+      "default": "pane"
+    }
+  ],
+  "engine": {
+    "protocol": "mini.webview/1",
+    "family": "chromium",
+    "version": "157.0.8103.38",
+    "channel": "developer",
+    "signer": "google-cft",
+    "source": "chrome-for-testing",
+    "artifacts": {
+      "mac-arm64": {
+        "url": "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.38/mac-arm64/chrome-mac-arm64.zip",
+        "sha256": "3406b38b52b7d341d74450eb7b369be038c9fec9894c8b8a9e9e9f97333caf2f",
+        "size": 196562867,
+        "entry": "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+      },
+      "mac-x64": {
+        "url": "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.38/mac-x64/chrome-mac-x64.zip",
+        "sha256": "c6fcc2869b0d5a421e880d7bcdabe96e4261c4100e125fc4e4daf6346474efa6",
+        "size": 207117913,
+        "entry": "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+      },
+      "linux64": {
+        "url": "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.38/linux64/chrome-linux64.zip",
+        "sha256": "8cdeb344e9b2cefe59f4aea8d1d93d5d93054c03cde217665c16fc1f62e72a66",
+        "size": 203502190,
+        "entry": "chrome-linux64/chrome"
+      },
+      "win64": {
+        "url": "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.38/win64/chrome-win64.zip",
+        "sha256": "ae0deef27d449e1d7529df7705d609bab102de48464da13567ed3dd2ee1a0586",
+        "size": 210600182,
+        "entry": "chrome-win64/chrome.exe"
+      }
     },
-    { "id": "storage.kv", "reason": "Remember your open tabs" }
+    "pixels": [
+      "screencast"
+    ],
+    "features": {
+      "extensions": null,
+      "devtools": "cdp",
+      "widevine": false,
+      "codecs": [
+        "vp9",
+        "av1",
+        "opus"
+      ]
+    }
+  },
+  "capabilities": [],
+  "roles": [
+    "desktop",
+    "server"
   ],
-  "settings": [
-    { "key": "stopWhenClosed", "type": "boolean", "title": "Stop the engine when the view closes", "description": "Frees the engine's memory right away. Off keeps tabs alive in the background.", "default": true },
-    { "key": "noSandbox", "type": "boolean", "title": "Run without Chromium's sandbox", "description": "Only for containers that run as root. Less safe.", "default": false },
-    { "key": "quality", "type": "number", "title": "Frame quality (10–100)", "description": "JPEG quality of the streamed frames. Lower uses less CPU.", "default": 70 }
-  ],
-  "roles": ["desktop", "server"],
   "minHost": "0.1.0"
 }

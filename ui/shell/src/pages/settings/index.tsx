@@ -8,14 +8,15 @@ import { Accounts } from "./Accounts";
 import { AgentAccess } from "./AgentAccess";
 import { Agents } from "./Agents";
 import { Developer } from "./Developer";
+import { Engine } from "./engine";
 import { General } from "./General";
 import { Models } from "./Models";
 import { Vault } from "./Vault";
 import { Workspaces } from "./Workspaces";
 
-export type Section = "general" | "workspaces" | "agent" | "models" | "agents" | "vault" | "accounts" | "developer";
-const SECTIONS: Section[] = ["general", "workspaces", "agent", "models", "agents", "vault", "accounts", "developer"];
-const ALIAS: Record<string, Section> = { account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", providers: "models" };
+export type Section = "general" | "workspaces" | "engine" | "agent" | "models" | "agents" | "vault" | "accounts" | "developer";
+const SECTIONS: Section[] = ["general", "workspaces", "engine", "agent", "models", "agents", "vault", "accounts", "developer"];
+const ALIAS: Record<string, Section> = { account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine" };
 
 export function sectionOf(raw: unknown): Section {
   const s = typeof raw === "string" ? raw.toLowerCase() : "";
@@ -26,6 +27,7 @@ const NAV = [
   { group: "Mini" },
   { value: "general" as Section, label: "General", icon: "gear" },
   { value: "workspaces" as Section, label: "Workspaces", icon: "layers" },
+  { value: "engine" as Section, label: "Browser engine", icon: "globe" },
   { group: "Agent" },
   { value: "agent" as Section, label: "Agent and access", icon: "agent" },
   { value: "models" as Section, label: "Models", icon: "cpu" },
@@ -44,7 +46,7 @@ export function SettingsPage(props: PageProps) {
   useEffect(() => setSection(fromRoute), [fromRoute]);
   const go = (s: Section) => { setSection(s); props.navigate("settings", { section: s }); };
 
-  const View = { general: General, workspaces: Workspaces, agent: AgentAccess, models: Models, agents: Agents, vault: Vault, accounts: Accounts, developer: Developer }[section];
+  const View = { general: General, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, vault: Vault, accounts: Accounts, developer: Developer }[section];
   return (
     <Page>
       <div style={{ flex: 1, minHeight: 0, display: "flex" }}>

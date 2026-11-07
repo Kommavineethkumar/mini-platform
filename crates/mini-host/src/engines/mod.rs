@@ -1,0 +1,1363 @@
+//! Browser engines (CONTRACT § 3.6): the built-in ("system") engine plus downloadable engine
+//! packs behind the same `host.webview` op set.
+//!
+//! * [`Engines`] is the registry: `GET /api/v1/engines`, artifact downloads
+//!   (`POST|DELETE /api/v1/engines/{id}/download`), `POST /api/v1/engines/switch`, and the
+//!   lifecycle (idle stop, pack uninstall, quit).
+//! * [`WebviewRouter`] is the `host.webview` capability the host registers. It wraps the desktop's
+//!   native provider (the system engine) and routes pages of engine packs to the Chromium provider
+//!   ([`chromium`]), which speaks CDP. Ownership, limits and events are the same for both.
+//!
+//! Test and development overrides (environment, `<ID>` = the pack id upper-cased with every other
+//! character turned into `_`, e.g. `DEV_MINI_ENGINE_CHROMIUM`):
+//! * `MINI_ENGINE_ARTIFACT_<ID>=file:///…/chrome.zip` (or `https://…`): where the artifact is read
+//!   from. The manifest's `sha256` and `size` are still checked.
+//! * `MINI_ENGINE_LOCAL_<ID>=/usr/bin/google-chrome`: use an engine already on this machine instead
+//!   of a download (the pack then counts as downloaded).
+//! * `MINI_ENGINE_IDLE_MS`: idle time before a browser with no pages stops (default 5 min).
+
+pub mod cdp;
+pub mod chromium;
+pub mod cookies;
+
+use crate::api::JsonBody;
+use crate::auth::Caller;
+use crate::error::{err, forbidden, ApiError};
+use crate::state::{HostState, S};
+use axum::extract::{Path as AxPath, State};
+use axum::routing::{get, post};
+use axum::{Extension, Json, Router};
+use chromium::{Chromium, Launch};
+use mini_contract::{
+    now_ms, Actor, BoxFuture, CapCall, CapOutput, Capability, ErrorCode, Event, InstalledApp, MiniError, MiniResult, SideEffect,
+};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::io::{Read, Seek, Write};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::{Duration, Instant};
+use tokio::sync::watch;
+
+pub const SETTING: &str = "browser.engine";
+pub const SYSTEM: &str = "system";
+pub const PROTOCOL: &str = "mini.webview/1";
+/// What a switch cannot carry across engines (CONTRACT § 3.6).
+pub const NOT_MOVED: &[&str] = &["localStorage", "indexedDB", "serviceWorkers", "cache"];
+const MARKER: &str = ".mini-engine.json";
+/// Unpacked artifacts larger than this are refused (zip bombs).
+const MAX_UNPACKED: u64 = 4 << 30;
+/// Ops of § 3.1 (plus `closeAll`, `capture`) that every engine serves.
+const BASE_OPS: &[&str] = &[
+    "create", "navigate", "setBounds", "show", "hide", "back", "forward", "reload", "stop", "close", "closeAll", "eval", "find",
+    "fillCredentials", "zoom", "list", "capture",
+];
+/// Ops added by § 3.6.
+const ENGINE_OPS: &[&str] = &["frameAck", "input", "cookies.export", "cookies.import", "cookies.sync"];
+
+// ---------------------------------------------------------------- basics
+
+/// Website data store of a page (CONTRACT § 3.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Store {
+    Personal,
+    Agent,
+    Private,
+}
+
+impl Store {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Store::Personal => "personal",
+            Store::Agent => "agent",
+            Store::Private => "private",
+        }
+    }
+    pub fn parse(s: &str) -> MiniResult<Store> {
+        match s {
+            "personal" => Ok(Store::Personal),
+            "agent" => Ok(Store::Agent),
+            "private" => Ok(Store::Private),
+            _ => Err(MiniError::invalid("store must be personal, agent or private.")),
+        }
+    }
+}
+
+/// The artifact key for this machine: `mac-arm64`, `mac-x64`, `linux64`, `linux-arm64`, `win64`.
+pub fn platform() -> &'static str {
+    if cfg!(target_os = "macos") {
+        if cfg!(target_arch = "aarch64") {
+            "mac-arm64"
+        } else {
+            "mac-x64"
+        }
+    } else if cfg!(target_os = "windows") {
+        "win64"
+    } else if cfg!(target_arch = "aarch64") {
+        "linux-arm64"
+    } else {
+        "linux64"
+    }
+}
+
+fn system_label() -> (&'static str, &'static str) {
+    if cfg!(target_os = "macos") {
+        ("WebKit (built in)", "webkit")
+    } else if cfg!(target_os = "windows") {
+        ("Microsoft Edge WebView2 (built in)", "chromium")
+    } else {
+        ("WebKitGTK (built in)", "webkit")
+    }
+}
+
+fn env_key(pack: &str) -> String {
+    pack.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect()
+}
+
+/// `MINI_ENGINE_LOCAL_<ID>`: an engine binary already on this machine.
+fn local_override(pack: &str) -> Option<PathBuf> {
+    let p = PathBuf::from(std::env::var_os(format!("MINI_ENGINE_LOCAL_{}", env_key(pack)))?);
+    (p.is_absolute() && is_exec(&p)).then_some(p)
+}
+
+fn artifact_override(pack: &str) -> Option<String> {
+    std::env::var(format!("MINI_ENGINE_ARTIFACT_{}", env_key(pack))).ok().filter(|v| !v.is_empty())
+}
+
+fn is_exec(p: &Path) -> bool {
+    let Ok(m) = std::fs::metadata(p) else { return false };
+    if !m.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        m.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    true
+}
+
+pub(crate) fn restrict(p: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o700));
+    }
+    let _ = p;
+}
+
+pub(crate) fn kill_group(pid: Option<u32>, hard: bool) {
+    #[cfg(unix)]
+    if let Some(pid) = pid {
+        // Engines lead their own process group, so this reaches the renderers and GPU process too.
+        unsafe {
+            libc::kill(-(pid as i32), if hard { libc::SIGKILL } else { libc::SIGTERM });
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (pid, hard);
+}
+
+fn du(p: &Path) -> u64 {
+    let Ok(m) = std::fs::symlink_metadata(p) else { return 0 };
+    if m.is_dir() {
+        std::fs::read_dir(p).map(|rd| rd.flatten().map(|e| du(&e.path())).sum()).unwrap_or(0)
+    } else {
+        m.len()
+    }
+}
+
+// ---------------------------------------------------------------- engine block
+
+#[derive(Debug, Clone)]
+pub struct Artifact {
+    pub url: String,
+    pub sha256: String,
+    pub size: u64,
+    pub entry: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct EngineSpec {
+    pub family: String,
+    pub version: String,
+    pub artifacts: HashMap<String, Artifact>,
+    pub features: Value,
+    /// `stable` | `beta` | `developer` (CfT builds are `developer`: testing only, no auto-update).
+    pub channel: String,
+    /// Who built and signed the artifacts, e.g. `google-cft` (later: Mini's own signed CEF build).
+    pub signer: Option<String>,
+    /// Where the artifacts come from, e.g. `chrome-for-testing`. A field, so a later pack version
+    /// can swap the source without any change for apps.
+    pub source: Option<String>,
+}
+
+fn safe_rel(p: &str) -> bool {
+    !p.is_empty() && !p.starts_with(['/', '\\']) && !p.contains(':') && p.split(['/', '\\']).all(|s| !s.is_empty() && s != ".." && s != ".")
+}
+
+impl EngineSpec {
+    /// Parse and check a manifest's `engine` block.
+    pub fn parse(v: &Value) -> MiniResult<EngineSpec> {
+        let o = v.as_object().ok_or_else(|| MiniError::invalid("engine must be an object."))?;
+        if let Some(p) = o.get("protocol").and_then(Value::as_str) {
+            if p != PROTOCOL {
+                return Err(MiniError::invalid(format!("engine.protocol must be {PROTOCOL}.")));
+            }
+        }
+        let family = o.get("family").and_then(Value::as_str).unwrap_or("");
+        if !matches!(family, "chromium" | "webkit") {
+            return Err(MiniError::invalid("engine.family must be chromium or webkit."));
+        }
+        let version = o.get("version").and_then(Value::as_str).unwrap_or("");
+        if version.is_empty() || version.len() > 64 || version.starts_with('.') || !version.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) {
+            return Err(MiniError::invalid("engine.version must be 1–64 of A-Z a-z 0-9 . - _"));
+        }
+        let mut artifacts = HashMap::new();
+        if let Some(a) = o.get("artifacts").and_then(Value::as_object) {
+            for (k, v) in a {
+                let url = v.get("url").and_then(Value::as_str).unwrap_or("");
+                let sha = v.get("sha256").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+                let size = v.get("size").and_then(Value::as_u64).unwrap_or(0);
+                let entry = v.get("entry").and_then(Value::as_str).unwrap_or("");
+                if !url.starts_with("https://") {
+                    return Err(MiniError::invalid(format!("engine.artifacts.{k}.url must be https.")));
+                }
+                if sha.len() != 64 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+                    return Err(MiniError::invalid(format!("engine.artifacts.{k}.sha256 must be 64 hex digits.")));
+                }
+                if size == 0 || size > MAX_UNPACKED {
+                    return Err(MiniError::invalid(format!("engine.artifacts.{k}.size is missing or too large.")));
+                }
+                if !safe_rel(entry) {
+                    return Err(MiniError::invalid(format!("engine.artifacts.{k}.entry must be a relative path inside the artifact.")));
+                }
+                artifacts.insert(k.clone(), Artifact { url: url.into(), sha256: sha, size, entry: entry.into() });
+            }
+        }
+        let label = |k: &str| -> MiniResult<Option<String>> {
+            match o.get(k) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::String(v)) if !v.is_empty() && v.len() <= 64 && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) => Ok(Some(v.clone())),
+                Some(_) => Err(MiniError::invalid(format!("engine.{k} must be 1–64 of A-Z a-z 0-9 . - _"))),
+            }
+        };
+        let channel = label("channel")?.unwrap_or_else(|| "stable".into());
+        if !matches!(channel.as_str(), "stable" | "beta" | "developer") {
+            return Err(MiniError::invalid("engine.channel must be stable, beta or developer."));
+        }
+        Ok(EngineSpec {
+            family: family.into(),
+            version: version.into(),
+            artifacts,
+            features: o.get("features").cloned().unwrap_or(json!({})),
+            channel,
+            signer: label("signer")?,
+            source: label("source")?,
+        })
+    }
+
+    pub fn artifact(&self) -> Option<&Artifact> {
+        self.artifacts.get(platform())
+    }
+
+    /// `{extensions?, devtools?, drm: [keySystems]}`.
+    pub fn features_json(&self) -> Value {
+        let f = &self.features;
+        let mut drm: Vec<Value> = f.get("drm").and_then(Value::as_array).cloned().unwrap_or_default();
+        if drm.is_empty() && f.get("widevine").and_then(Value::as_bool) == Some(true) {
+            drm.push(json!("com.widevine.alpha"));
+        }
+        let mut out = json!({ "drm": drm });
+        for k in ["extensions", "devtools", "codecs"] {
+            if let Some(v) = f.get(k).filter(|v| !v.is_null()) {
+                out[k] = v.clone();
+            }
+        }
+        out
+    }
+}
+
+// ---------------------------------------------------------------- packs on this host
+
+fn engines_root(profile: &Path) -> PathBuf {
+    profile.join("engines")
+}
+
+fn pack_root(profile: &Path, pack: &str) -> PathBuf {
+    engines_root(profile).join(pack)
+}
+
+fn version_dir(profile: &Path, pack: &str, version: &str) -> PathBuf {
+    pack_root(profile, pack).join(version)
+}
+
+fn is_downloaded(profile: &Path, pack: &str, spec: &EngineSpec) -> bool {
+    version_dir(profile, pack, &spec.version).join(MARKER).is_file()
+}
+
+/// Installed engine packs (one per app id), with their parsed block.
+fn packs(state: &HostState) -> MiniResult<Vec<(InstalledApp, MiniResult<EngineSpec>)>> {
+    let mut out: Vec<(InstalledApp, MiniResult<EngineSpec>)> = Vec::new();
+    let ctx = state.current_context()?;
+    let visible = crate::apps::visible_apps(state, &ctx)?;
+    for app in state.store.app_list()? {
+        if app.manifest.engine.is_none() || out.iter().any(|(a, _)| a.id == app.id) {
+            continue;
+        }
+        // Prefer the install visible here.
+        let app = visible.iter().find(|a| a.id == app.id && a.manifest.engine.is_some()).cloned().unwrap_or(app);
+        let block = app.manifest.engine.clone().unwrap_or_default();
+        out.push((app, EngineSpec::parse(&block)));
+    }
+    out.sort_by(|a, b| a.0.id.cmp(&b.0.id));
+    Ok(out)
+}
+
+fn find_pack(state: &HostState, id: &str) -> MiniResult<(InstalledApp, EngineSpec)> {
+    let (app, spec) = packs(state)?.into_iter().find(|(a, _)| a.id == id).ok_or_else(|| MiniError::not_found(format!("No engine {id} is installed.")))?;
+    Ok((app, spec?))
+}
+
+/// A pack that can open pages now → how to start it.
+fn usable(state: &HostState, id: &str) -> MiniResult<(InstalledApp, EngineSpec, Launch)> {
+    let (app, spec) = find_pack(state, id)?;
+    if !app.enabled {
+        return Err(MiniError::forbidden(format!("{} is turned off.", app.manifest.name)).with_detail(json!({ "reason": "disabled" })));
+    }
+    let exe = match local_override(id) {
+        Some(p) => p,
+        None => {
+            let art = spec
+                .artifact()
+                .ok_or_else(|| MiniError::new(ErrorCode::UnsupportedRole, format!("{} has no build for this computer ({}).", app.manifest.name, platform())).with_detail(json!({ "reason": "platform" })))?;
+            if !is_downloaded(&state.profile, id, &spec) {
+                return Err(MiniError::new(ErrorCode::Conflict, format!("{} is not downloaded yet.", app.manifest.name)).with_detail(json!({ "reason": "not_downloaded" })));
+            }
+            let p = version_dir(&state.profile, id, &spec.version).join(&art.entry);
+            if !is_exec(&p) {
+                return Err(MiniError::new(ErrorCode::Conflict, format!("{} is damaged; download it again.", app.manifest.name)).with_detail(json!({ "reason": "damaged" })));
+            }
+            p
+        }
+    };
+    if spec.family != "chromium" {
+        return Err(MiniError::new(ErrorCode::UnsupportedRole, "Only Chromium engine packs can open pages in this version of Mini.").with_detail(json!({ "reason": "family" })));
+    }
+    Ok((app, spec, Launch { pack: id.to_string(), exe, root: pack_root(&state.profile, id) }))
+}
+
+/// The core setting `browser.engine` (default `"system"`).
+pub fn current(state: &HostState) -> String {
+    state.store.setting_get(SETTING).ok().flatten().and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| SYSTEM.into())
+}
+
+/// Validate a new value of `browser.engine` (core settings PUT): `"system"` or a usable pack.
+pub fn validate_setting(state: &HostState, v: &Value) -> MiniResult<()> {
+    match v.as_str() {
+        Some(SYSTEM) => Ok(()),
+        Some(id) => usable(state, id).map(|_| ()).map_err(|e| MiniError::invalid(format!("browser.engine: {}", e.message)).with_detail(json!({ "engine": id }))),
+        None => Err(MiniError::invalid("browser.engine must be \"system\" or an engine pack id.")),
+    }
+}
+
+// ---------------------------------------------------------------- the registry
+
+#[derive(Debug, Clone)]
+struct Progress {
+    phase: &'static str,
+    received: u64,
+    total: u64,
+    error: Option<String>,
+}
+
+pub struct Engines {
+    profile: PathBuf,
+    system: Option<Arc<dyn Capability>>,
+    pub chromium: Arc<Chromium>,
+    downloads: Mutex<HashMap<String, (Progress, Arc<AtomicBool>)>>,
+    state: OnceLock<Weak<HostState>>,
+    ops: &'static [&'static str],
+}
+
+impl Engines {
+    /// `system`: the desktop's native `host.webview` provider, if this host has a window.
+    pub fn new(profile: impl Into<PathBuf>, system: Option<Arc<dyn Capability>>) -> Arc<Self> {
+        let idle = std::env::var("MINI_ENGINE_IDLE_MS").ok().and_then(|v| v.parse::<u64>().ok()).map(Duration::from_millis).unwrap_or(chromium::IDLE_DEFAULT);
+        let mut ops: Vec<&'static str> = BASE_OPS.to_vec();
+        if let Some(s) = &system {
+            for op in s.ops() {
+                if !ops.contains(op) {
+                    ops.push(op);
+                }
+            }
+        }
+        for op in ENGINE_OPS {
+            if !ops.contains(op) {
+                ops.push(op);
+            }
+        }
+        Arc::new(Self {
+            profile: profile.into(),
+            system,
+            chromium: Chromium::new(idle),
+            downloads: Mutex::new(HashMap::new()),
+            state: OnceLock::new(),
+            ops: Box::leak(ops.into_boxed_slice()),
+        })
+    }
+
+    pub fn bind(&self, state: &S) {
+        let _ = self.state.set(Arc::downgrade(state));
+        self.chromium.bind(state);
+    }
+
+    fn state(&self) -> MiniResult<S> {
+        self.state.get().and_then(|w| w.upgrade()).ok_or_else(|| MiniError::internal("the host is shutting down"))
+    }
+
+    fn system_has(&self, op: &str) -> bool {
+        self.system.as_ref().is_some_and(|s| s.ops().contains(&op))
+    }
+
+    /// `GET /api/v1/engines`.
+    pub fn list(&self, state: &HostState) -> MiniResult<Vec<Value>> {
+        let selected = current(state);
+        let (label, family) = system_label();
+        let drm: Vec<&str> = if cfg!(target_os = "macos") {
+            vec!["com.apple.fps"]
+        } else if cfg!(target_os = "windows") {
+            vec!["com.microsoft.playready"]
+        } else {
+            vec![]
+        };
+        let mut out = vec![json!({
+            "id": SYSTEM, "family": family, "label": label, "builtIn": true, "installed": true, "downloaded": true,
+            "version": null, "downloadBytes": 0, "diskBytes": 0,
+            "available": self.system.is_some(),
+            "reason": if self.system.is_some() { Value::Null } else { json!("This Mini has no window (mini serve), so it has no built-in engine.") },
+            "features": { "drm": drm }, "platform": platform(), "selected": selected == SYSTEM,
+            "offscreen": false,
+        })];
+        let downloads = self.downloads.lock().unwrap().clone();
+        for (app, spec) in packs(state)? {
+            let progress = downloads.get(&app.id).map(|(p, _)| json!({ "phase": p.phase, "received": p.received, "total": p.total, "error": p.error }));
+            let root = pack_root(&self.profile, &app.id);
+            let local = local_override(&app.id).is_some();
+            let mut e = json!({
+                "id": app.id, "label": app.manifest.name, "builtIn": false, "installed": true, "enabled": app.enabled,
+                "platform": platform(), "selected": selected == app.id, "download": progress, "local": local,
+                "diskBytes": du(&root), "offscreen": true,
+                "running": self.chromium.running(&app.id),
+            });
+            match spec {
+                Ok(spec) => {
+                    let art = spec.artifact();
+                    let downloaded = local || is_downloaded(&self.profile, &app.id, &spec);
+                    let reason = if !app.enabled {
+                        Some("This engine is turned off.".to_string())
+                    } else if art.is_none() && !local {
+                        Some(format!("This engine has no build for this computer ({}).", platform()))
+                    } else if spec.family != "chromium" {
+                        Some("Mini cannot run WebKit engine packs yet.".to_string())
+                    } else {
+                        None
+                    };
+                    e["family"] = json!(spec.family);
+                    e["version"] = json!(spec.version);
+                    e["downloaded"] = json!(downloaded);
+                    e["downloadBytes"] = json!(art.map(|a| a.size));
+                    e["available"] = json!(reason.is_none());
+                    e["reason"] = json!(reason);
+                    e["features"] = spec.features_json();
+                    e["channel"] = json!(spec.channel);
+                    e["signer"] = json!(spec.signer);
+                    e["source"] = json!(spec.source);
+                }
+                Err(err) => {
+                    e["family"] = Value::Null;
+                    e["downloaded"] = json!(false);
+                    e["available"] = json!(false);
+                    e["reason"] = json!(format!("The engine block of this pack is not valid: {}", err.message));
+                    e["features"] = json!({});
+                }
+            }
+            out.push(e);
+        }
+        Ok(out)
+    }
+
+    // ------------------------------------------------------------ downloads
+
+    fn set_progress(&self, id: &str, p: Progress) {
+        if let Some(e) = self.downloads.lock().unwrap().get_mut(id) {
+            e.0 = p.clone();
+        }
+        if let Ok(s) = self.state() {
+            s.emit(Event::new("engine.progress", json!({ "id": id, "phase": p.phase, "received": p.received, "total": p.total, "error": p.error })));
+        }
+    }
+
+    /// `POST /api/v1/engines/{id}/download`: start or resume; returns at once.
+    pub fn start_download(self: &Arc<Self>, state: &HostState, id: &str) -> MiniResult<Value> {
+        let (app, spec) = find_pack(state, id)?;
+        let art = spec
+            .artifact()
+            .cloned()
+            .ok_or_else(|| MiniError::new(ErrorCode::UnsupportedRole, format!("{} has no build for this computer ({}).", app.manifest.name, platform())))?;
+        if is_downloaded(&self.profile, id, &spec) {
+            return Ok(json!({ "id": id, "phase": "ready", "received": art.size, "total": art.size }));
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        {
+            let mut d = self.downloads.lock().unwrap();
+            if let Some((p, _)) = d.get(id) {
+                if !matches!(p.phase, "ready" | "error") {
+                    return Ok(json!({ "id": id, "phase": p.phase, "received": p.received, "total": p.total, "alreadyRunning": true }));
+                }
+            }
+            d.insert(id.to_string(), (Progress { phase: "downloading", received: 0, total: art.size, error: None }, cancel.clone()));
+        }
+        let me = self.clone();
+        let id2 = id.to_string();
+        let url = artifact_override(id).unwrap_or_else(|| art.url.clone());
+        let total = art.size;
+        tokio::task::spawn_blocking(move || {
+            let report = |phase: &'static str, received: u64| me.set_progress(&id2, Progress { phase, received, total: art.size, error: None });
+            match download(&me.profile, &id2, &spec.version, &art, &url, &cancel, &report) {
+                Ok(()) => {
+                    tracing::info!(pack = %id2, version = %spec.version, "engine downloaded");
+                    report("ready", art.size);
+                }
+                Err(e) => {
+                    tracing::warn!(pack = %id2, error = %e, "engine download failed");
+                    me.set_progress(&id2, Progress { phase: "error", received: 0, total: art.size, error: Some(e) });
+                }
+            }
+        });
+        Ok(json!({ "id": id, "phase": "downloading", "received": 0, "total": total }))
+    }
+
+    /// `DELETE /api/v1/engines/{id}/download`: stop its browsers and free the artifact's disk.
+    /// The pack stays installed, and so do its profiles (cookies, history of the engine).
+    pub async fn delete_download(&self, state: &HostState, id: &str) -> MiniResult<Value> {
+        let (_app, _spec) = find_pack(state, id)?;
+        if let Some((_, cancel)) = self.downloads.lock().unwrap().remove(id) {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        let stopped = self.chromium.stop_pack(id).await;
+        let root = pack_root(&self.profile, id);
+        let before = du(&root);
+        if let Ok(rd) = std::fs::read_dir(&root) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name == "profiles" {
+                    continue;
+                }
+                let p = e.path();
+                let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+            }
+        }
+        let freed = before.saturating_sub(du(&root));
+        if current(state) == id {
+            set_engine(state, SYSTEM, id);
+        }
+        Ok(json!({ "id": id, "freedBytes": freed, "stopped": stopped }))
+    }
+
+    // ------------------------------------------------------------ cookies across engines
+
+    /// Export a store's cookies from an engine (`"system"` or a pack).
+    pub async fn export(&self, engine: &str, store: Store) -> MiniResult<Vec<Value>> {
+        if engine == SYSTEM {
+            return self.system_cookies("cookies.export", json!({ "store": store.as_str() })).await.map(|v| {
+                v.get("cookies").and_then(Value::as_array).map(|a| a.iter().filter_map(cookies::normalize).collect()).unwrap_or_default()
+            });
+        }
+        let state = self.state()?;
+        let (_, _, launch) = usable(&state, engine)?;
+        // Never start an engine just to find out a store it never used is empty.
+        if store != Store::Private && !launch.root.join("profiles").join(store.as_str()).exists() {
+            return Ok(Vec::new());
+        }
+        self.chromium.export_cookies(&launch, store).await
+    }
+
+    /// Import cookies into an engine's store. `(imported, skipped)`.
+    pub async fn import(&self, engine: &str, store: Store, list: &[Value]) -> MiniResult<(usize, usize)> {
+        if list.is_empty() {
+            return Ok((0, 0));
+        }
+        if engine == SYSTEM {
+            let v = self.system_cookies("cookies.import", json!({ "store": store.as_str(), "cookies": list })).await?;
+            let imported = v.get("imported").and_then(Value::as_u64).unwrap_or(list.len() as u64) as usize;
+            let skipped = v.get("skipped").and_then(Value::as_u64).unwrap_or(0) as usize;
+            return Ok((imported, skipped));
+        }
+        let state = self.state()?;
+        let (_, _, launch) = usable(&state, engine)?;
+        self.chromium.import_cookies(&launch, store, list).await
+    }
+
+    /// The system engine's cookie ops live in `mini-desktop` (`host.webview` as `Actor::System`).
+    async fn system_cookies(&self, op: &str, args: Value) -> MiniResult<Value> {
+        let Some(sys) = self.system.clone().filter(|_| self.system_has(op)) else {
+            return Err(MiniError::new(ErrorCode::UnsupportedRole, "The built-in engine cannot hand over its cookies yet.").with_detail(json!({ "reason": "unsupported", "op": op })));
+        };
+        let state = self.state()?;
+        let call = CapCall {
+            actor: Actor::System,
+            app_id: None,
+            context: state.current_context()?,
+            op: op.into(),
+            args,
+            constraints: json!({}),
+            env: crate::env::host_env(&state),
+        };
+        match sys.call(call).await? {
+            CapOutput::Json(v) => Ok(v),
+            CapOutput::Stream(_) => Err(MiniError::internal("unexpected stream")),
+        }
+    }
+
+    /// `cookies.sync {from, to, store}`: carry one store's cookies across (e.g. "Reopen in Chromium").
+    pub async fn sync(&self, from: &str, to: &str, store: Store) -> MiniResult<Value> {
+        if store == Store::Private {
+            return Err(MiniError::invalid("Private pages never share cookies with another engine."));
+        }
+        if from == to {
+            return Ok(json!({ "moved": 0, "skipped": 0 }));
+        }
+        let list = self.export(from, store).await?;
+        let (moved, skipped) = self.import(to, store, &list).await?;
+        Ok(json!({ "moved": moved, "skipped": skipped }))
+    }
+
+    /// `POST /api/v1/engines/switch {to, migrate?}`.
+    pub async fn switch(&self, state: &HostState, to: &str, migrate: bool) -> MiniResult<Value> {
+        validate_setting(state, &json!(to))?;
+        let mut from = current(state);
+        if from != SYSTEM && find_pack(state, &from).is_err() {
+            from = SYSTEM.into();
+        }
+        let (mut moved, mut skipped) = (0usize, 0usize);
+        let mut warnings: Vec<String> = Vec::new();
+        if migrate && from != to {
+            for store in [Store::Personal, Store::Agent] {
+                match self.export(&from, store).await {
+                    Ok(list) => match self.import(to, store, &list).await {
+                        Ok((m, s)) => {
+                            moved += m;
+                            skipped += s;
+                        }
+                        Err(e) => {
+                            skipped += list.len();
+                            warnings.push(format!("Cookies of the {} profile could not be added to the new engine: {}", store.as_str(), e.message));
+                        }
+                    },
+                    Err(e) => warnings.push(format!("Cookies of the {} profile could not be read from the current engine: {}", store.as_str(), e.message)),
+                }
+            }
+        }
+        set_engine(state, to, &from);
+        Ok(json!({
+            "from": from, "to": to, "cookies": { "moved": moved, "skipped": skipped },
+            "notMoved": NOT_MOVED, "warnings": warnings,
+        }))
+    }
+
+    // ------------------------------------------------------------ lifecycle
+
+    /// Follow app lifecycle events, stop idle engines, and stop everything when the host stops.
+    pub fn watch(self: &Arc<Self>, state: S, mut stop: watch::Receiver<bool>) {
+        let me = self.clone();
+        let mut rx = state.events.subscribe();
+        tokio::spawn(async move {
+            let every = (me.chromium.idle() / 4).clamp(Duration::from_millis(250), Duration::from_secs(30));
+            let mut tick = tokio::time::interval(every);
+            loop {
+                tokio::select! {
+                    ev = rx.recv() => match ev {
+                        Ok(ev) => me.on_event(&state, &ev).await,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(_) => break,
+                    },
+                    _ = tick.tick() => { me.chromium.reap_idle().await; }
+                    _ = stop.changed() => break,
+                }
+                if *stop.borrow() {
+                    break;
+                }
+            }
+            let _ = tokio::time::timeout(Duration::from_secs(4), me.chromium.stop_all()).await;
+            me.chromium.kill_all_now();
+        });
+    }
+
+    pub fn kill_all_now(&self) {
+        self.chromium.kill_all_now();
+    }
+
+    async fn on_event(&self, state: &S, ev: &Event) {
+        match ev.kind.as_str() {
+            "apps.changed" => {
+                let change = ev.payload.get("change").and_then(Value::as_str).unwrap_or_default();
+                let Some(app) = ev.payload.get("appId").and_then(Value::as_str) else { return };
+                if matches!(change, "uninstalled" | "disabled" | "stopped") {
+                    let n = self.chromium.close_owner(app).await;
+                    if n > 0 {
+                        tracing::info!(app, change, n, "closed engine pages of an app");
+                    }
+                }
+                if matches!(change, "uninstalled" | "disabled") {
+                    let gone = state.store.apps_by_id(app).map(|v| v.iter().all(|a| !a.enabled)).unwrap_or(false);
+                    if gone {
+                        self.chromium.stop_pack(app).await;
+                        if current(state) == app {
+                            set_engine(state, SYSTEM, app);
+                        }
+                    }
+                }
+            }
+            // Uninstall with purge (and no install left): delete the pack's engines folder.
+            "activity.appended" => {
+                let a = ev.payload.get("activity");
+                let kind = a.and_then(|a| a.get("kind")).and_then(Value::as_str);
+                let purge = a.and_then(|a| a.get("detail")).and_then(|d| d.get("purge")).and_then(Value::as_bool);
+                let app = a.and_then(|a| a.get("appId")).and_then(Value::as_str);
+                if let (Some("app.uninstalled"), Some(true), Some(app)) = (kind, purge, app) {
+                    if state.store.apps_by_id(app).map(|v| v.is_empty()).unwrap_or(false) {
+                        self.chromium.stop_pack(app).await;
+                        let dir = pack_root(&self.profile, app);
+                        if dir.starts_with(engines_root(&self.profile)) && dir.exists() {
+                            if let Err(e) = std::fs::remove_dir_all(&dir) {
+                                tracing::warn!(app, error = %e, "could not delete engine data");
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn set_engine(state: &HostState, to: &str, from: &str) {
+    let _ = if to == SYSTEM { state.store.setting_delete(SETTING) } else { state.store.setting_set(SETTING, &json!(to)) };
+    state.emit(Event::new("settings.changed", json!({ "keys": [SETTING] })));
+    if from != to {
+        state.emit(Event::new("engine.changed", json!({ "from": from, "to": to })));
+    }
+}
+
+// ---------------------------------------------------------------- download + unpack
+
+/// Fetch (resuming a partial file), verify size and sha256, unpack to `<root>/<version>/`.
+fn download(profile: &Path, pack: &str, version: &str, art: &Artifact, url: &str, cancel: &AtomicBool, report: &dyn Fn(&'static str, u64)) -> Result<(), String> {
+    use sha2::Digest;
+    let root = pack_root(profile, pack);
+    let work = root.join(".download");
+    std::fs::create_dir_all(&work).map_err(|e| format!("could not create {}: {e}", work.display()))?;
+    restrict(&engines_root(profile));
+    restrict(&root);
+    let part = work.join(format!("{version}.zip.part"));
+    let mut have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    if have > art.size {
+        let _ = std::fs::remove_file(&part);
+        have = 0;
+    }
+    if have < art.size {
+        let mut out = std::fs::OpenOptions::new().create(true).append(true).open(&part).map_err(|e| format!("could not write the download: {e}"))?;
+        let mut last = Instant::now();
+        let mut pump = |r: &mut dyn Read, out: &mut std::fs::File, mut got: u64| -> Result<u64, String> {
+            let mut buf = vec![0u8; 256 * 1024];
+            loop {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err("The download was cancelled.".into());
+                }
+                let n = r.read(&mut buf).map_err(|e| format!("The download stopped: {e}"))?;
+                if n == 0 {
+                    return Ok(got);
+                }
+                got += n as u64;
+                if got > art.size {
+                    return Err("The download is larger than the engine pack says.".into());
+                }
+                out.write_all(&buf[..n]).map_err(|e| format!("could not write the download: {e}"))?;
+                if last.elapsed() >= Duration::from_millis(250) {
+                    last = Instant::now();
+                    report("downloading", got);
+                }
+            }
+        };
+        report("downloading", have);
+        if let Some(path) = url.strip_prefix("file://") {
+            let mut f = std::fs::File::open(path).map_err(|e| format!("could not open {path}: {e}"))?;
+            f.seek(std::io::SeekFrom::Start(have)).map_err(|e| e.to_string())?;
+            have = pump(&mut f, &mut out, have)?;
+        } else if url.starts_with("https://") {
+            let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_connect(Some(Duration::from_secs(30))).build().into();
+            let mut req = agent.get(url).header("Accept-Encoding", "identity");
+            if have > 0 {
+                req = req.header("Range", &format!("bytes={have}-"));
+            }
+            let mut resp = req.call().map_err(|e| format!("could not reach the download server: {e}"))?;
+            match resp.status().as_u16() {
+                206 => {}
+                200 => {
+                    // The server ignored the range: start over.
+                    drop(out);
+                    out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+                    have = 0;
+                }
+                s => return Err(format!("The download server answered {s}.")),
+            }
+            let mut r = resp.body_mut().with_config().limit(art.size + 1).reader();
+            have = pump(&mut r, &mut out, have)?;
+        } else {
+            return Err("Engine artifacts are downloaded over https (or from a local file:// override).".into());
+        }
+        out.sync_all().map_err(|e| e.to_string())?;
+    }
+    report("verifying", have);
+    if have != art.size {
+        let _ = std::fs::remove_file(&part);
+        return Err(format!("The download has {have} bytes; the engine pack says {}.", art.size));
+    }
+    let mut h = sha2::Sha256::new();
+    {
+        let mut f = std::fs::File::open(&part).map_err(|e| e.to_string())?;
+        let mut buf = vec![0u8; 1 << 20];
+        loop {
+            let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            h.update(&buf[..n]);
+        }
+    }
+    let got = hex::encode(h.finalize());
+    if got != art.sha256 {
+        let _ = std::fs::remove_file(&part);
+        return Err(format!("The download does not match the engine pack (sha256 {got}, expected {}). It was deleted.", art.sha256));
+    }
+    report("unpacking", have);
+    let tmp = work.join(format!("{version}.unpack"));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    if let Err(e) = unzip(&part, &tmp) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(e);
+    }
+    if !is_exec(&tmp.join(&art.entry)) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(format!("The engine pack's entry {} is not in the download.", art.entry));
+    }
+    clear_quarantine(&tmp);
+    let dest = version_dir(profile, pack, version);
+    let _ = std::fs::remove_dir_all(&dest);
+    std::fs::rename(&tmp, &dest).map_err(|e| format!("could not move the engine into place: {e}"))?;
+    let marker = json!({ "sha256": art.sha256, "size": art.size, "entry": art.entry, "at": now_ms() });
+    std::fs::write(dest.join(MARKER), serde_json::to_vec_pretty(&marker).unwrap_or_default()).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&part);
+    let _ = std::fs::remove_dir(&work);
+    // Older versions go once the new one is in place.
+    if let Ok(rd) = std::fs::read_dir(&root) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name != version && !matches!(name.as_str(), "profiles" | "private" | ".download") && e.path().join(MARKER).exists() {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Downloads made by Mini carry no quarantine attribute (only LSQuarantine-aware apps set it), but
+/// a copied-in artifact might: remove it so Gatekeeper does not block the engine's helpers.
+fn clear_quarantine(dir: &Path) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("/usr/bin/xattr").arg("-dr").arg("com.apple.quarantine").arg(dir).status();
+    }
+    let _ = dir;
+}
+
+/// Lexically resolve `base/rel` and check it stays inside `root`.
+fn stays_inside(root: &Path, base: &Path, rel: &Path) -> bool {
+    let mut out = PathBuf::new();
+    for c in base.join(rel).components() {
+        match c {
+            Component::ParentDir => {
+                if !out.pop() {
+                    return false;
+                }
+            }
+            Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out.starts_with(root)
+}
+
+pub fn unzip(zip_path: &Path, dest: &Path) -> Result<(), String> {
+    let f = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
+    let mut z = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| format!("The download is not a zip archive: {e}"))?;
+    let mut total: u64 = 0;
+    for i in 0..z.len() {
+        let mut e = z.by_index(i).map_err(|e| format!("bad zip entry: {e}"))?;
+        let rel = e.enclosed_name().ok_or_else(|| "The archive has an unsafe path.".to_string())?;
+        let out = dest.join(&rel);
+        if e.is_dir() {
+            std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            continue;
+        }
+        if let Some(p) = out.parent() {
+            std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
+        }
+        if e.is_symlink() {
+            let mut target = String::new();
+            e.read_to_string(&mut target).map_err(|e| e.to_string())?;
+            let t = Path::new(&target);
+            if t.is_absolute() || !stays_inside(dest, out.parent().unwrap_or(dest), t) {
+                return Err(format!("The archive has a link that points outside it: {}", rel.display()));
+            }
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(t, &out).map_err(|e| e.to_string())?;
+            continue;
+        }
+        total += e.size();
+        if total > MAX_UNPACKED {
+            return Err("The archive unpacks to more than 4 GB.".into());
+        }
+        let mut w = std::fs::File::create(&out).map_err(|e| e.to_string())?;
+        std::io::copy(&mut e, &mut w).map_err(|e| format!("could not unpack {}: {e}", rel.display()))?;
+        #[cfg(unix)]
+        if let Some(mode) = e.unix_mode() {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&out, std::fs::Permissions::from_mode(mode & 0o755));
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- host.webview router
+
+/// The `host.webview` capability: pages of the system engine go to the desktop's provider,
+/// pages of engine packs to the Chromium provider.
+pub struct WebviewRouter(pub Arc<Engines>);
+
+fn arg_str<'a>(a: &'a Value, k: &str) -> MiniResult<&'a str> {
+    a.get(k).and_then(Value::as_str).ok_or_else(|| MiniError::invalid(format!("{k} is required.")))
+}
+
+fn opt_bool(a: &Value, k: &str) -> MiniResult<Option<bool>> {
+    match a.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(MiniError::invalid(format!("{k} must be true or false."))),
+    }
+}
+
+/// Same policy as the desktop: http(s) pages with a host, or `about:blank`.
+pub fn validate_nav_url(url: &str) -> MiniResult<String> {
+    let url = url.trim();
+    if url.is_empty() || url.len() > 8192 {
+        return Err(MiniError::invalid("url must be 1 to 8192 characters."));
+    }
+    if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(MiniError::invalid("url must not contain spaces or control characters."));
+    }
+    if url.eq_ignore_ascii_case("about:blank") {
+        return Ok("about:blank".into());
+    }
+    let lower = url.to_ascii_lowercase();
+    if (lower.starts_with("http://") || lower.starts_with("https://")) && host_of(url).is_some() {
+        return Ok(url.to_string());
+    }
+    Err(MiniError::invalid("Only http, https and about:blank pages can be opened."))
+}
+
+fn host_of(url: &str) -> Option<String> {
+    let rest = url.split_once("://")?.1;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let authority = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority);
+    let host = if let Some(s) = authority.strip_prefix('[') { s.split(']').next()? } else { authority.split(':').next()? };
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
+fn site_matches(site: &str, page_url: &str) -> bool {
+    let site = site.trim();
+    let item = if site.contains("://") { host_of(site) } else { host_of(&format!("https://{site}")) };
+    let Some(item) = item else { return false };
+    let item = item.trim_end_matches('.');
+    let item = item.strip_prefix("www.").unwrap_or(item);
+    if item.is_empty() || !(item.contains('.') || item == "localhost") {
+        return false;
+    }
+    let lower = page_url.to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return false;
+    }
+    let Some(page) = host_of(page_url) else { return false };
+    let page = page.trim_end_matches('.');
+    page == item || page.ends_with(&format!(".{item}"))
+}
+
+fn store_of(args: &Value) -> MiniResult<Store> {
+    let private = opt_bool(args, "private")?.unwrap_or(false);
+    let agent = opt_bool(args, "agent")?.unwrap_or(false);
+    match (private, agent) {
+        (true, true) => Err(MiniError::invalid("A page cannot be both private and an agent page.")),
+        (true, false) => Ok(Store::Private),
+        (false, true) => Ok(Store::Agent),
+        _ => Ok(Store::Personal),
+    }
+}
+
+impl WebviewRouter {
+    async fn forward(&self, call: CapCall) -> MiniResult<CapOutput> {
+        match &self.0.system {
+            Some(s) => s.call(call).await,
+            None => Err(MiniError::new(ErrorCode::UnsupportedRole, "The host.webview capability is not available in this host.")),
+        }
+    }
+
+    /// The engine a `create` uses: `engine` if given, else the setting. A setting that names a pack
+    /// that cannot open pages right now falls back to the built-in engine.
+    fn pick(&self, state: &HostState, args: &Value) -> MiniResult<Option<Launch>> {
+        match args.get("engine").filter(|v| !v.is_null()) {
+            Some(Value::String(e)) if e == SYSTEM => Ok(None),
+            Some(Value::String(e)) => usable(state, e).map(|(_, _, l)| Some(l)),
+            Some(_) => Err(MiniError::invalid("engine must be \"system\" or an engine pack id.")),
+            None => {
+                let e = current(state);
+                if e == SYSTEM {
+                    return Ok(None);
+                }
+                match usable(state, &e) {
+                    Ok((_, _, l)) => Ok(Some(l)),
+                    Err(err) => {
+                        tracing::warn!(engine = %e, error = %err.message, "the chosen engine cannot open pages; using the built-in one");
+                        Ok(None)
+                    }
+                }
+            }
+        }
+    }
+
+    async fn handle(&self, call: CapCall) -> MiniResult<CapOutput> {
+        let eng = self.0.clone();
+        let op = call.op.clone();
+        let args = if call.args.is_null() { json!({}) } else { call.args.clone() };
+        if !args.is_object() {
+            return Err(MiniError::invalid("Arguments must be a JSON object."));
+        }
+        // Host-internal cookie ops.
+        if op.starts_with("cookies.") {
+            if !matches!(call.actor, Actor::System) {
+                return Err(MiniError::forbidden("Cookies are moved by Mini itself; apps cannot call this."));
+            }
+            let state = eng.state()?;
+            let store = Store::parse(args.get("store").and_then(Value::as_str).unwrap_or("personal"))?;
+            let engine = args.get("engine").and_then(Value::as_str).map(String::from).unwrap_or_else(|| current(&state));
+            let out = match op.as_str() {
+                "cookies.export" => json!({ "cookies": eng.export(&engine, store).await? }),
+                "cookies.import" => {
+                    let list = args.get("cookies").and_then(Value::as_array).ok_or_else(|| MiniError::invalid("cookies must be a list."))?;
+                    let (imported, skipped) = eng.import(&engine, store, list).await?;
+                    json!({ "imported": imported, "skipped": skipped })
+                }
+                "cookies.sync" => eng.sync(arg_str(&args, "from")?, arg_str(&args, "to")?, store).await?,
+                other => return Err(MiniError::not_found(format!("host.webview has no operation {other}."))),
+            };
+            return Ok(CapOutput::Json(out));
+        }
+        // Who acts: apps for themselves; `fillCredentials` (System via vault/fill) for the app named.
+        let app = match (&call.actor, op.as_str()) {
+            (Actor::System, "fillCredentials") => arg_str(&args, "appId")?.to_string(),
+            (_, "fillCredentials") => return Err(MiniError::forbidden("Logins are filled in by Mini itself; apps cannot call this directly.")),
+            (Actor::System, _) => return Err(MiniError::forbidden("Only apps can use webviews.")),
+            _ => call.app_id.clone().ok_or_else(|| MiniError::forbidden("Only apps can use webviews."))?,
+        };
+        let cr = eng.chromium.clone();
+        match op.as_str() {
+            "create" => {
+                let state = eng.state()?;
+                let Some(launch) = self.pick(&state, &args)? else { return self.forward(call).await };
+                let url = match args.get("url").and_then(Value::as_str) {
+                    Some(u) if !u.is_empty() => validate_nav_url(u)?,
+                    _ => "about:blank".into(),
+                };
+                let size = chromium::size_of(args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?)?;
+                let store = store_of(&args)?;
+                let vi = arg_str(&args, "viewInstance")?;
+                if vi.is_empty() || vi.len() > 128 || vi.chars().any(|c| c.is_control()) {
+                    return Err(MiniError::invalid("viewInstance must be 1 to 128 printable characters."));
+                }
+                let visible = opt_bool(&args, "visible")?.unwrap_or(true);
+                let scale = args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite()).unwrap_or(1.0).clamp(0.5, 3.0);
+                let quality = args.get("quality").and_then(Value::as_u64).unwrap_or(70).clamp(10, 100) as u8;
+                let id = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality).await?;
+                Ok(CapOutput::Json(json!({ "id": id, "engine": launch.pack, "offscreen": true })))
+            }
+            "list" => {
+                let mut rows: Vec<Value> = Vec::new();
+                if eng.system.is_some() {
+                    if let Ok(CapOutput::Json(v)) = self.forward(call.clone()).await {
+                        rows.extend(v.get("webviews").and_then(Value::as_array).cloned().unwrap_or_default());
+                    }
+                }
+                rows.extend(cr.list(&app));
+                Ok(CapOutput::Json(json!({ "webviews": rows })))
+            }
+            "closeAll" => {
+                let vi = args.get("viewInstance").and_then(Value::as_str);
+                let mut n = 0u64;
+                for id in cr.ids_for(&app, vi) {
+                    if cr.close(&id, &app).await.is_ok() {
+                        n += 1;
+                    }
+                }
+                if eng.system.is_some() {
+                    if let CapOutput::Json(v) = self.forward(call).await? {
+                        n += v.get("closed").and_then(Value::as_u64).unwrap_or(0);
+                    }
+                }
+                Ok(CapOutput::Json(json!({ "closed": n })))
+            }
+            _ => {
+                let id = arg_str(&args, "id")?.to_string();
+                if !Chromium::is_ours(&id) {
+                    if matches!(op.as_str(), "frameAck" | "input") && !eng.system_has(&op) {
+                        return Err(MiniError::invalid("This page is drawn by the built-in engine and takes input directly."));
+                    }
+                    return self.forward(call).await;
+                }
+                let out = match op.as_str() {
+                    "navigate" => {
+                        cr.navigate(&id, &app, &validate_nav_url(arg_str(&args, "url")?)?).await?;
+                        json!({})
+                    }
+                    "setBounds" => {
+                        let size = chromium::size_of(args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?)?;
+                        let scale = args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite()).map(|s| s.clamp(0.5, 3.0));
+                        cr.set_bounds(&id, &app, size, scale).await?;
+                        json!({})
+                    }
+                    "show" | "hide" => {
+                        cr.set_visible(&id, &app, op == "show").await?;
+                        json!({})
+                    }
+                    "back" | "forward" => {
+                        cr.history(&id, &app, if op == "back" { -1 } else { 1 }).await?;
+                        json!({})
+                    }
+                    "reload" => {
+                        cr.simple(&id, &app, "Page.reload", json!({})).await?;
+                        json!({})
+                    }
+                    "stop" => {
+                        cr.simple(&id, &app, "Page.stopLoading", json!({})).await?;
+                        json!({})
+                    }
+                    "close" => {
+                        cr.close(&id, &app).await?;
+                        json!({})
+                    }
+                    "eval" => {
+                        let script = arg_str(&args, "script")?;
+                        if script.trim().is_empty() || script.len() > 256 * 1024 {
+                            return Err(MiniError::invalid("script must be 1 byte to 256 KB."));
+                        }
+                        json!({ "result": cr.eval(&id, &app, script).await? })
+                    }
+                    "find" => {
+                        let text = arg_str(&args, "text")?;
+                        if text.is_empty() || text.len() > 1024 {
+                            return Err(MiniError::invalid("text must be between 1 and 1024 bytes."));
+                        }
+                        let back = opt_bool(&args, "backwards")?.unwrap_or(false);
+                        let js = format!("window.find({}, false, {back}, true, false, false, false)", serde_json::to_string(text).unwrap_or_default());
+                        json!({ "found": cr.eval(&id, &app, &js).await?.as_bool().unwrap_or(false) })
+                    }
+                    "fillCredentials" => {
+                        let site = arg_str(&args, "site")?;
+                        let url = cr.page_url(&id, &app).await?;
+                        if !(url.starts_with("http://") || url.starts_with("https://")) {
+                            return Err(MiniError::invalid("Open the site's login page before filling a login."));
+                        }
+                        if !site_matches(site, &url) {
+                            return Err(MiniError::forbidden("This login is saved for another site, not for the page that is open."));
+                        }
+                        let js = chromium::fill_script(arg_str(&args, "username")?, arg_str(&args, "password")?);
+                        json!({ "filled": cr.eval(&id, &app, &js).await?.as_bool().unwrap_or(false) })
+                    }
+                    "zoom" => {
+                        let f = args.get("factor").and_then(Value::as_f64).filter(|f| f.is_finite()).ok_or_else(|| MiniError::invalid("factor must be a number."))?;
+                        cr.simple(&id, &app, "Emulation.setPageScaleFactor", json!({ "pageScaleFactor": f.clamp(0.25, 5.0) })).await?;
+                        json!({})
+                    }
+                    "capture" => cr.capture(&id, &app).await?,
+                    "frameAck" => {
+                        let seq = args.get("seq").and_then(Value::as_u64).ok_or_else(|| MiniError::invalid("seq is required."))?;
+                        cr.frame_ack(&id, &app, seq)?;
+                        json!({})
+                    }
+                    "input" => {
+                        let events = args.get("events").and_then(Value::as_array).ok_or_else(|| MiniError::invalid("events must be a list."))?;
+                        json!({ "sent": cr.input(&id, &app, events).await? })
+                    }
+                    other => return Err(MiniError::not_found(format!("host.webview has no operation {other}."))),
+                };
+                Ok(CapOutput::Json(out))
+            }
+        }
+    }
+}
+
+impl Capability for WebviewRouter {
+    fn id(&self) -> &'static str {
+        "host.webview"
+    }
+    fn ops(&self) -> &'static [&'static str] {
+        self.0.ops
+    }
+    fn op_side_effect(&self, op: &str) -> SideEffect {
+        if let Some(s) = self.0.system.as_ref().filter(|s| s.ops().contains(&op)) {
+            return s.op_side_effect(op);
+        }
+        match op {
+            "navigate" | "eval" | "fillCredentials" => SideEffect::External,
+            "cookies.import" | "cookies.sync" => SideEffect::Local,
+            _ => SideEffect::None,
+        }
+    }
+    fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
+        let me = WebviewRouter(self.0.clone());
+        Box::pin(async move { me.handle(call).await })
+    }
+}
+
+// ---------------------------------------------------------------- HTTP
+
+pub fn router(state: S, engines: Arc<Engines>) -> Router {
+    Router::new()
+        .route("/api/v1/engines", get(list_engines))
+        .route("/api/v1/engines/switch", post(switch_engine))
+        .route("/api/v1/engines/{id}/download", post(start_download).delete(delete_download))
+        .layer(Extension(engines))
+        .with_state(state)
+}
+
+type R = Result<Json<Value>, ApiError>;
+
+async fn list_engines(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller) -> R {
+    if !c.is_user() {
+        // Apps that may use webviews see the list (to offer a choice), and so does an engine pack.
+        let app = c.app_id.as_deref().ok_or_else(|| forbidden("Only the Mini shell, the CLI or apps with host.webview can list engines."))?;
+        let installed = crate::apps::find_app(&s, app)?.ok_or_else(|| forbidden("This app is not installed."))?;
+        let ok = installed.manifest.engine.is_some() || crate::dispatch::grant_constraints(&s, &installed, "host.webview").is_ok();
+        if !ok {
+            return Err(forbidden("Only apps that use host.webview can list engines."));
+        }
+    }
+    Ok(Json(json!({ "engines": e.list(&s)?, "current": current(&s), "platform": platform() })))
+}
+
+async fn start_download(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, AxPath(id): AxPath<String>) -> R {
+    c.need_shell()?;
+    Ok(Json(e.start_download(&s, &id)?))
+}
+
+async fn delete_download(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, AxPath(id): AxPath<String>) -> R {
+    c.need_shell()?;
+    Ok(Json(e.delete_download(&s, &id).await?))
+}
+
+async fn switch_engine(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, JsonBody(b): JsonBody<Value>) -> R {
+    c.need_shell()?;
+    let to = b.get("to").and_then(Value::as_str).ok_or_else(|| err(ErrorCode::InvalidInput, "to is required."))?;
+    let migrate = b.get("migrate").and_then(Value::as_bool).unwrap_or(true);
+    Ok(Json(e.switch(&s, to, migrate).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block() -> Value {
+        json!({
+            "protocol": "mini.webview/1", "family": "chromium", "version": "157.0.8103.38",
+            "artifacts": { "linux64": { "url": "https://x.test/a.zip", "sha256": "ab".repeat(32), "size": 10, "entry": "chrome-linux64/chrome" } },
+            "features": { "devtools": "cdp", "widevine": false },
+            "channel": "developer", "signer": "google-cft", "source": "chrome-for-testing"
+        })
+    }
+
+    #[test]
+    fn parses_engine_blocks() {
+        let s = EngineSpec::parse(&block()).unwrap();
+        assert_eq!(s.family, "chromium");
+        assert_eq!((s.channel.as_str(), s.signer.as_deref(), s.source.as_deref()), ("developer", Some("google-cft"), Some("chrome-for-testing")));
+        assert_eq!(s.artifacts["linux64"].size, 10);
+        assert_eq!(s.features_json()["devtools"], "cdp");
+        assert_eq!(s.features_json()["drm"], json!([]));
+        for (k, v) in [
+            ("family", json!("gecko")),
+            ("version", json!("../x")),
+            ("protocol", json!("other/1")),
+            ("channel", json!("nightly")),
+            ("signer", json!("a b")),
+            ("artifacts", json!({ "linux64": { "url": "http://x/a.zip", "sha256": "ab".repeat(32), "size": 1, "entry": "a" } })),
+            ("artifacts", json!({ "linux64": { "url": "https://x/a.zip", "sha256": "zz", "size": 1, "entry": "a" } })),
+            ("artifacts", json!({ "linux64": { "url": "https://x/a.zip", "sha256": "ab".repeat(32), "size": 1, "entry": "../a" } })),
+            ("artifacts", json!({ "linux64": { "url": "https://x/a.zip", "sha256": "ab".repeat(32), "size": 1, "entry": "/bin/sh" } })),
+        ] {
+            let mut b = block();
+            b[k] = v;
+            assert!(EngineSpec::parse(&b).is_err(), "{k}");
+        }
+    }
+
+    #[test]
+    fn the_chromium_pack_pins_every_platform() {
+        let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/browser-chromium/manifest.json")).unwrap();
+        let m: mini_contract::Manifest = serde_json::from_str(&raw).unwrap();
+        m.validate().unwrap();
+        assert_eq!(m.id, "dev.mini.engine.chromium");
+        let s = EngineSpec::parse(m.engine.as_ref().unwrap()).unwrap();
+        assert_eq!((s.channel.as_str(), s.signer.as_deref()), ("developer", Some("google-cft")));
+        for p in ["mac-arm64", "mac-x64", "linux64", "win64"] {
+            let a = &s.artifacts[p];
+            assert!(a.url.contains(&s.version) && a.url.ends_with(&format!("chrome-{p}.zip")), "{p}");
+            assert!(a.size > 150_000_000, "{p}");
+        }
+    }
+
+    #[test]
+    fn env_keys_and_platform() {
+        assert_eq!(env_key("dev.mini.engine.chromium"), "DEV_MINI_ENGINE_CHROMIUM");
+        assert!(["mac-arm64", "mac-x64", "linux64", "linux-arm64", "win64"].contains(&platform()));
+    }
+
+    #[test]
+    fn urls_and_sites() {
+        assert!(validate_nav_url("https://a.test/x").is_ok());
+        assert!(validate_nav_url("file:///etc/passwd").is_err());
+        assert!(validate_nav_url("javascript:alert(1)").is_err());
+        assert!(validate_nav_url("chrome://settings").is_err());
+        assert!(site_matches("example.com", "https://login.example.com/x"));
+        assert!(!site_matches("example.com", "https://example.com.evil.test/"));
+        assert!(!site_matches("com", "https://example.com/"));
+    }
+
+    #[test]
+    fn symlinks_must_stay_inside() {
+        let root = Path::new("/r");
+        assert!(stays_inside(root, Path::new("/r/a/b"), Path::new("../c")));
+        assert!(!stays_inside(root, Path::new("/r/a"), Path::new("../../etc")));
+    }
+}

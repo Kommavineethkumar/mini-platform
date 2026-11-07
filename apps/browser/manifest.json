@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -410,6 +410,13 @@
         "never"
       ],
       "default": "auto"
+    },
+    {
+      "key": "askBeforeEngineSwitch",
+      "type": "boolean",
+      "title": "Ask before opening a tab in another engine",
+      "description": "When a site you set to always open in another engine is visited, ask first. Change engines in Settings, Browser engine.",
+      "default": true
     }
   ],
   "roles": [

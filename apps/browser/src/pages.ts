@@ -17,7 +17,10 @@ import { dropTabPrompts, noteDownload, queuePrompt, quietToast, rememberedAnswer
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
 import { occlusionHolders } from "./shell";
 import { wv, type WebviewEvent } from "./webview";
-import { activeTab, dispatch, noteTitle, noteVisit, tabs, uid } from "./state";
+import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
+import { kindOf, needsAsk, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
+import { currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
+import { attachCanvas, closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 
 export type Mode = "unknown" | "native" | "iframe";
 export interface PageInfo {
@@ -32,6 +35,11 @@ export interface PageInfo {
   /** When the current load began (ms) and the host's own progress 0..1 when it reports one. */
   loadStart?: number;
   progress?: number;
+  /** The engine this page runs in (`"system"` or a pack id) and how it reaches the screen. Absent: the host's default, a native view. */
+  engine?: string;
+  adapter?: EngineKind;
+  /** A site rule wants this tab in another engine and the person has not answered yet; no page is open. */
+  askEngine?: AskFor;
 }
 
 export const mode = signal<Mode>(standalone ? "iframe" : "unknown");
@@ -51,6 +59,11 @@ const creating = new Map<string, Promise<void>>();
 const frames = new Map<string, HTMLIFrameElement>();
 const loadWaiters = new Map<string, Set<() => void>>();
 let lastBounds: Bounds = { x: 0, y: 0, w: 800, h: 600 };
+/** The page box in the view's own pixels: what an off-screen engine renders into (no window offset). */
+let lastLocal: Bounds = { x: 0, y: 0, w: 800, h: 600 };
+/** Scroll positions to put back once a reopened page has loaded. */
+const scrollRestore = new Map<string, { x: number; y: number }>();
+const dpr = () => Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
 /** What was last sent for each native view, so layout churn does not turn into host calls. */
 const sentBounds = new Map<string, string>();
 const sentVis = new Map<string, boolean>();
@@ -90,15 +103,33 @@ async function measure(fresh = false): Promise<Bounds | null> {
   return { x: r.x + box.left, y: r.y + box.top, w: box.width, h: box.height };
 }
 
-const boundsKey = (b: Bounds) => `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}`;
-async function place(id: string, b: Bounds) {
-  const k = boundsKey(b);
+const boundsKey = (b: Bounds, scale?: number) => `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}${scale ? `@${scale}` : ""}`;
+async function place(id: string, b: Bounds, scale?: number) {
+  const k = boundsKey(b, scale);
   if (sentBounds.get(id) === k) return;
   sentBounds.set(id, k);
-  await wv.setBounds(id, b).catch(() => { sentBounds.delete(id); });
+  await (scale ? wv.setBounds(id, b, scale) : wv.setBounds(id, b)).catch(() => { sentBounds.delete(id); });
+}
+const isOff = (info?: PageInfo) => info?.adapter === "offscreen";
+const boundsOf = (info: PageInfo) => (isOff(info) ? lastLocal : lastBounds);
+const scaleOf = (info: PageInfo) => (isOff(info) ? dpr() : undefined);
+
+function measureBox(): Bounds | null {
+  if (!container) return null;
+  const box = container.getBoundingClientRect();
+  return { x: 0, y: 0, w: box.width, h: box.height };
 }
 
 async function applyBounds(fresh = false) {
+  const cur = activeTab.value && pages.value[activeTab.value.id];
+  if (cur?.wvId && isOff(cur)) {
+    // An off-screen engine renders into the box itself: its size is all that matters, not where the window is.
+    const box = measureBox();
+    if (!box || box.w < 2 || box.h < 2) return;
+    lastLocal = box;
+    await place(cur.wvId, box, dpr());
+    return;
+  }
   if (mode.value !== "native") return;
   const b = await measure(fresh);
   if (!b || b.w < 2 || b.h < 2) return;
@@ -172,17 +203,27 @@ export function ensurePage(tab: Tab): Promise<void> {
   if (inflight) return inflight;
   const p = (async () => {
     if (mode.value === "unknown") await resolveMode();
+    await enginesSettled();
     if (held(tab.id)) return;
     if (!(await acquire(tab.id))) { setPage(tab.id, { elsewhere: true }); return; }
     if (pages.value[tab.id]?.elsewhere) setPage(tab.id, { elsewhere: false });
     // A navigation that ran while we waited for ownership has already placed (and maybe loaded) the page.
     if (held(tab.id)) return;
-    if (mode.value === "iframe") {
+    const target = targetFor(tab);
+    const ask = needsAsk(target, siteOf(tab.url), settings.value.askBeforeEngineSwitch, declinedFor(tab.id));
+    if (ask) {
+      // A site rule sends this tab to another engine: wait for the person before opening anything.
+      const had = pages.value[tab.id]?.askEngine;
+      if (!had || had.engine !== ask.engine || had.host !== ask.host) setPage(tab.id, { askEngine: ask, loading: false });
+      return;
+    }
+    if (pages.value[tab.id]?.askEngine) setPage(tab.id, { askEngine: undefined });
+    if (target.kind === "native" && mode.value === "iframe") {
       iframeSrc.value = { ...iframeSrc.value, [tab.id]: tab.url };
       setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined });
       return;
     }
-    await createNative(tab);
+    await createNative(tab, target);
   })().finally(() => creating.delete(tab.id));
   creating.set(tab.id, p);
   return p;
@@ -190,17 +231,21 @@ export function ensurePage(tab: Tab): Promise<void> {
 
 const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Settings, then Apps, then Browser, and allow “Show web pages”.";
 
-async function createNative(tab: Tab) {
-  let b = (await measure()) ?? lastBounds;
+async function createNative(tab: Tab, target: Target = targetFor(tab)) {
+  const off = target.kind === "offscreen";
+  let b = off ? (measureBox() ?? lastLocal) : ((await measure()) ?? lastBounds);
   // A hidden view (agent work with no window open) measures ~0: give the page a normal-sized viewport.
   if (b.w < 200 || b.h < 200) b = { x: 0, y: 0, w: 1000, h: 700 };
   try {
-    const { id } = await wv.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent });
-    mode.value = "native";
+    const made = await wv.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent, engine: target.id, scale: off ? dpr() : undefined });
+    const { id } = made;
+    // The host may say how it made the page; believe it over our guess.
+    const offscreen = made.kind === "offscreen" || made.offscreen === true || (made.kind !== "native" && off);
+    if (!offscreen) mode.value = "native";
     wvToTab.set(id, tab.id);
-    sentBounds.set(id, boundsKey(b));
-    setPage(tab.id, { wvId: id, loading: true, loadStart: Date.now(), failed: undefined });
-    lastBounds = b;
+    sentBounds.set(id, boundsKey(b, offscreen ? dpr() : undefined));
+    setPage(tab.id, { wvId: id, loading: true, loadStart: Date.now(), failed: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
+    if (offscreen) { openSurface(id, tab.id); startFrames(); lastLocal = b; } else lastBounds = b;
     wv.onEvent(onEvent);
     if (tab.zoom && tab.zoom !== 1) void wv.zoom(id, tab.zoom).catch(() => {});
     scheduleSync();
@@ -229,10 +274,11 @@ export function retryPage(tabId: string) {
 
 export async function closePage(tabId: string, opts: { keepClaim?: boolean } = {}) {
   const info = pages.value[tabId];
-  if (info?.wvId) { wvToTab.delete(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); await wv.close(info.wvId).catch(() => {}); }
+  if (info?.wvId) { wvToTab.delete(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loadWaiters.delete(tabId);
+  forgetTab(tabId);
   dropTabPrompts(tabId);
   if (audible.value.has(tabId)) { const n = new Set(audible.value); n.delete(tabId); audible.value = n; }
   void opts;
@@ -253,7 +299,6 @@ async function sync() {
   try {
     do {
       syncAgain = false;
-      if (mode.value !== "native") continue;
       const act = activeTab.value;
       // Popups the Browser draws over the page do not hide it: the shell swaps it for a snapshot (see shell.ts `occlude`).
       const showActive = visible.value && !cover.value && !!act && !isInternal(act.url) && !pages.value[act.id]?.failed;
@@ -261,7 +306,7 @@ async function sync() {
         if (!info.wvId) continue;
         const want = showActive && tabId === act!.id;
         if (want) {
-          await place(info.wvId, lastBounds);
+          await place(info.wvId, boundsOf(info), scaleOf(info));
           if (sentVis.get(info.wvId) !== true) { sentVis.set(info.wvId, true); await wv.show(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
         } else if (sentVis.get(info.wvId) !== false) { sentVis.set(info.wvId, false); await wv.hide(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
       }
@@ -279,7 +324,7 @@ export function startPageEffects() {
   const timers: ReturnType<typeof setInterval>[] = [];
   // Layout safety net: the shell pushes `rect` on layout changes and the container is observed, but a missed message
   // would leave the page misplaced, so re-ask now and then (only costs a call when something changed).
-  timers.push(setInterval(() => { if (mode.value === "native" && visible.value) void applyBounds(true); }, 2000));
+  timers.push(setInterval(() => { if ((mode.value === "native" || isOff((activeTab.value && pages.value[activeTab.value.id]) || undefined)) && visible.value) void applyBounds(true); }, 2000));
   timers.push(setInterval(() => { void ownershipBeat().catch(() => {}); }, 2500));
   timers.push(setInterval(() => { void pollAudible(); }, 5000));
   timers.push(setInterval(() => { const t = activeTab.value; if (t) scheduleThumb(t.id, 0); }, 60_000));
@@ -317,23 +362,105 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
   const t = tabs.value.tabs.find((x) => x.id === tabId)!;
   if (isInternal(url)) return;
   if (pages.value[tabId]?.failed) setPage(tabId, { failed: undefined });
-  if (mode.value === "iframe") {
+  // `mini serve` has no native views, so Built-in pages are frames; an engine that streams its pages (Chromium) still runs through the host.
+  if (mode.value === "iframe" && !isOff(pages.value[tabId]) && targetFor(t).kind === "native") {
     iframeSrc.value = { ...iframeSrc.value, [tabId]: url };
     setPage(tabId, { loading: true, loadStart: Date.now() });
     if (opts.record !== false) noteVisit(t, url, hostOf(url));
     return;
   }
   const info = pages.value[tabId];
+  // A site rule names another engine than the one this page runs in: open the address there (asking first when the person wants that).
+  if (info?.wvId && info.engine) {
+    const target = targetFor(t);
+    if (target.why === "site" && target.id && target.id !== info.engine) { await closePage(tabId); await ensurePage(t); return; }
+  }
   if (info?.wvId) { setPage(tabId, { loading: true, loadStart: Date.now() }); await wv.navigate(info.wvId, url); }
   else await ensurePage(t);
 }
+
+// ---------------------------------------------------------------- engines: reopen, switch, rules
+
+const readScroll = async (tabId: string): Promise<{ x: number; y: number } | undefined> => {
+  try {
+    const r = await Promise.race([evalIn<[number, number]>(tabId, "[Math.round(window.scrollX), Math.round(window.scrollY)]"), sleep(700).then(() => undefined)]);
+    return Array.isArray(r) && (r[0] || r[1]) ? { x: Number(r[0]) || 0, y: Number(r[1]) || 0 } : undefined;
+  } catch { return undefined; }
+};
+
+/**
+ * Close this tab's page and open the same address again. `engine` sets the tab's own engine first ("Reopen in Chromium"; null
+ * goes back to the usual rules). The tab itself (id, place in the list, group, sidebar entry, history) is untouched; the scroll
+ * position is put back once the new page has loaded. Cookies travel with the host (CONTRACT § 3.6).
+ */
+export async function reopenTab(tabId: string, opts: { engine?: string | null } = {}): Promise<void> {
+  const tab = tabs.value.tabs.find((t) => t.id === tabId);
+  if (!tab) return;
+  const live = held(tabId) || !!pages.value[tabId]?.askEngine;
+  const scroll = pages.value[tabId]?.wvId ? await readScroll(tabId) : undefined;
+  if (opts.engine !== undefined) await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
+  await closePage(tabId);
+  if (scroll) scrollRestore.set(tabId, scroll);
+  const fresh = tabs.value.tabs.find((t) => t.id === tabId);
+  if (live && fresh && !fresh.sleeping && !fresh.snoozedUntil) await ensurePage(fresh);
+}
+
+/**
+ * `engine.changed`: every tab that had a page reopens in the new engine at the same address, the shown one first. Choices made
+ * for single tabs end here (the person just chose an engine for everything). Returns how many pages were reopened.
+ */
+export async function reopenAll(to: string | undefined): Promise<number> {
+  if (to) currentEngine.value = to;
+  const all = tabs.value.tabs;
+  const overrides = all.filter((t) => t.engine);
+  if (overrides.length) await dispatch(...overrides.map((t) => ({ type: "update" as const, id: t.id, patch: { engine: null } })));
+  const act = activeTab.value?.id;
+  const open = all.filter((t) => (held(t.id) || pages.value[t.id]?.askEngine) && !t.snoozedUntil);
+  const order = [...open.filter((t) => t.id === act), ...open.filter((t) => t.id !== act)];
+  let n = 0;
+  for (const t of order) {
+    if (!held(t.id)) { setPage(t.id, { askEngine: undefined }); if (t.id === act) await ensurePage(tabs.value.tabs.find((x) => x.id === t.id) ?? t); continue; }
+    await reopenTab(t.id);
+    n++;
+  }
+  return n;
+}
+
+/** The person answered "Open in Chromium" on a site rule's question. */
+export async function acceptEngine(tabId: string) {
+  const ask = pages.value[tabId]?.askEngine;
+  if (!ask) return;
+  await dispatch({ type: "update", id: tabId, patch: { engine: ask.engine } });
+  setPage(tabId, { askEngine: undefined });
+  const t = tabs.value.tabs.find((x) => x.id === tabId);
+  if (t) await ensurePage(t);
+}
+
+/** The person answered "Open here": keep the tab in the usual engine, and do not ask again for this site in this tab. */
+export async function declineEngine(tabId: string) {
+  const ask = pages.value[tabId]?.askEngine;
+  if (!ask) return;
+  decline(tabId, ask.host);
+  setPage(tabId, { askEngine: undefined });
+  const t = tabs.value.tabs.find((x) => x.id === tabId);
+  if (t) await ensurePage(t);
+}
+
+/** The engine this tab's page runs in, or the one it would open in when it has no page yet. */
+export function engineOfTab(tabId: string): string | undefined {
+  const info = pages.value[tabId];
+  if (info?.engine) return info.engine;
+  const t = tabs.value.tabs.find((x) => x.id === tabId);
+  return t ? targetFor(t).id : undefined;
+}
+export const engineInfoOfTab = (tabId: string) => engineById(engineOfTab(tabId));
 
 const frame = (tabId: string) => frames.get(tabId);
 const sameOrigin = (tabId: string): Window | null => { try { const w = frame(tabId)?.contentWindow; if (w && w.document) return w; } catch { /* cross-origin */ } return null; };
 
 export async function control(tabId: string, op: "back" | "forward" | "reload" | "stop") {
   const info = pages.value[tabId];
-  if (mode.value === "native" && info?.wvId) {
+  if (info?.wvId) {
     if (op === "reload" || op === "back" || op === "forward") setPage(tabId, { loading: true, loadStart: Date.now() });
     await wv[op](info.wvId);
     return;
@@ -351,14 +478,14 @@ export async function setZoom(tabId: string, factor: number) {
   const f = Math.min(3, Math.max(0.3, Math.round(factor * 100) / 100));
   await dispatch({ type: "update", id: tabId, patch: { zoom: f } });
   const info = pages.value[tabId];
-  if (mode.value === "native" && info?.wvId) await wv.zoom(info.wvId, f).catch(() => {});
+  if (info?.wvId) await wv.zoom(info.wvId, f).catch(() => {});
 }
 
 // ---------------------------------------------------------------- page scripts and find
 
 export async function evalIn<T = any>(tabId: string, script: string): Promise<T> {
   const info = pages.value[tabId];
-  if (mode.value === "native" && info?.wvId) return wv.eval<T>(info.wvId, script);
+  if (info?.wvId) return wv.eval<T>(info.wvId, script);
   const w = sameOrigin(tabId);
   if (w) return (w as any).eval(script) as T;
   if (mode.value === "iframe") throw new MiniApiError("unsupported_role", "This page can't be read in the browser preview because it belongs to another site. Use the Mini desktop app.");
@@ -367,10 +494,10 @@ export async function evalIn<T = any>(tabId: string, script: string): Promise<T>
 
 export async function findIn(tabId: string, text: string, backwards = false): Promise<{ found: boolean; count: number; index?: number }> {
   const info = pages.value[tabId];
-  if (!text) { if (mode.value === "native" && info?.wvId) await evalIn(tabId, clearFindScript).catch(() => {}); return { found: false, count: 0 }; }
+  if (!text) { if (info?.wvId) await evalIn(tabId, clearFindScript).catch(() => {}); return { found: false, count: 0 }; }
   let found = false;
   let hostCount: number | undefined, hostIndex: number | undefined;
-  if (mode.value === "native" && info?.wvId) {
+  if (info?.wvId) {
     const r = await wv.find(info.wvId, text, backwards);
     found = r.found; hostCount = r.count; hostIndex = r.index;
   } else { const w = sameOrigin(tabId); if (w) found = (w as any).find?.(text, false, backwards, true) ?? false; else throw new MiniApiError("unsupported_role", "Find in page needs the Mini desktop app (or a same-site page in the preview)."); }
@@ -403,14 +530,16 @@ async function pollAudible() {
 const thumbTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Capture the tab's thumbnail a moment from now, if it is still the one on screen. A host without `capture` makes this a no-op. */
 export function scheduleThumb(tabId: string, delay = 1800) {
-  if (mode.value !== "native") return;
+  if (!pages.value[tabId]?.wvId) return;
   clearTimeout(thumbTimers.get(tabId));
   thumbTimers.set(tabId, setTimeout(() => {
     thumbTimers.delete(tabId);
     const t = tabs.value.tabs.find((x) => x.id === tabId);
     const id = pages.value[tabId]?.wvId;
     if (!t || !id || t.private || tabId !== activeTab.value?.id || !visible.value || cover.value || occlusionHolders().length > 0) return;
-    void maybeCapture(tabId, () => wv.capture(id));
+    // An off-screen page is already a canvas here: no round trip to the host.
+    const cap = isOff(pages.value[tabId]) ? async () => ({ dataUrl: surfaceOf(id)?.canvas?.toDataURL("image/png") }) : () => wv.capture(id);
+    void maybeCapture(tabId, cap);
   }, delay));
 }
 
@@ -448,7 +577,13 @@ function onEvent(e: WebviewEvent) {
       break;
     }
     case "progress": if (typeof e.progress === "number") setPage(tabId, { progress: Math.max(0, Math.min(1, e.progress)) }); break;
-    case "loaded": setPage(tabId, { loading: false, progress: undefined }); fire(tabId); afterLoad(tabId); break;
+    case "loaded": {
+      setPage(tabId, { loading: false, progress: undefined }); fire(tabId); afterLoad(tabId);
+      const back = scrollRestore.get(tabId);
+      if (back) { scrollRestore.delete(tabId); void evalIn(tabId, `window.scrollTo(${back.x}, ${back.y})`).catch(() => {}); }
+      break;
+    }
+    case "cursor": setCursor(e.id, e.cursor); break;
     case "audible": { const n = new Set(audible.value); if (e.audible) n.add(tabId); else n.delete(tabId); audible.value = n; break; }
     case "newWindow":
       if (e.url && isWebUrl(e.url)) {
@@ -479,6 +614,7 @@ function onEvent(e: WebviewEvent) {
       break;
     }
     case "closed": {
+      closeSurface(e.id);
       wvToTab.delete(e.id);
       sentBounds.delete(e.id); sentVis.delete(e.id);
       const { wvId: _w, ...rest } = pages.value[tabId] ?? { loading: false };

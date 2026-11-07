@@ -1,0 +1,142 @@
+import { describe, expect, it } from "vitest";
+import {
+  badgeFor, chooseTarget, currentOf, engineActions, kindOf, needsAsk, parseEngines, readRules, ruleFor, shortName, siteOf, usable, withRule,
+  type EngineInfo,
+} from "./model";
+
+const sys: EngineInfo = { id: "system", family: "webkit", label: "System", builtIn: true, installed: true, downloaded: true, available: true };
+const chr: EngineInfo = { id: "dev.mini.engine.chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: true, available: true, version: "157.0.8103.38" };
+const wk: EngineInfo = { id: "dev.mini.engine.webkit", family: "webkit", label: "WebKit", builtIn: false, installed: true, downloaded: false, available: true };
+
+describe("adapter selection", () => {
+  it("uses the host's kind when it says", () => {
+    expect(kindOf({ ...chr, kind: "native" })).toBe("native");
+    expect(kindOf({ ...sys, kind: "offscreen" })).toBe("offscreen");
+  });
+  it("otherwise: built-in is a native view, a downloaded pack streams frames, whatever its family", () => {
+    expect(kindOf(sys)).toBe("native");
+    expect(kindOf({ ...sys, family: "chromium" })).toBe("native"); // WebView2 on Windows
+    expect(kindOf(chr)).toBe("offscreen");
+    expect(kindOf(wk)).toBe("offscreen");
+    expect(kindOf(undefined)).toBe("native");
+  });
+  it("only engines that run here and are on disk can open a page", () => {
+    expect(usable(sys)).toBe(true);
+    expect(usable(chr)).toBe(true);
+    expect(usable(wk)).toBe(false);
+    expect(usable({ ...chr, available: false })).toBe(false);
+  });
+});
+
+describe("which engine a tab opens in", () => {
+  const engines = [sys, chr];
+  it("follows the engine Mini browses with", () => {
+    expect(chooseTarget({ engines, current: "system" })).toMatchObject({ id: "system", kind: "native", why: "default" });
+    expect(chooseTarget({ engines, current: chr.id })).toMatchObject({ id: chr.id, kind: "offscreen", why: "default" });
+  });
+  it("lets a site rule send a tab elsewhere, and the person's own choice for the tab win over the rule", () => {
+    expect(chooseTarget({ engines, current: "system", siteEngine: chr.id })).toMatchObject({ id: chr.id, why: "site" });
+    expect(chooseTarget({ engines, current: "system", siteEngine: chr.id, tabEngine: "system" })).toMatchObject({ id: "system", why: "tab" });
+    expect(chooseTarget({ engines, current: chr.id, tabEngine: "system", siteEngine: chr.id })).toMatchObject({ id: "system", why: "tab", kind: "native" });
+  });
+  it("a rule for the engine already in use is no rule", () => {
+    expect(chooseTarget({ engines, current: chr.id, siteEngine: chr.id })).toMatchObject({ why: "default" });
+  });
+  it("ignores a choice for an engine that is gone or not downloaded", () => {
+    expect(chooseTarget({ engines: [sys, wk], current: "system", tabEngine: wk.id })).toMatchObject({ id: "system", why: "default" });
+    expect(chooseTarget({ engines, current: "system", siteEngine: "removed" })).toMatchObject({ id: "system" });
+  });
+  it("leaves the choice to the host when it never listed engines", () => {
+    expect(chooseTarget({ engines: [], current: undefined })).toEqual({ id: undefined, kind: "native", why: "default" });
+  });
+});
+
+describe("engine list", () => {
+  it("parses rows and drops junk", () => {
+    const rows = parseEngines([{ id: "system", family: "webkit", label: "Built-in", builtIn: true, available: true, installed: true, downloaded: true }, { nope: 1 }, null, { id: "x", family: "chromium", available: false, reason: "No." }]);
+    expect(rows.map((r) => r.id)).toEqual(["system", "x"]);
+    expect(rows[1]).toMatchObject({ family: "chromium", available: false, reason: "No.", builtIn: false });
+    expect(parseEngines("nope")).toEqual([]);
+  });
+  it("finds the current engine", () => {
+    expect(currentOf([sys, { ...chr, current: true }])).toBe(chr.id);
+    expect(currentOf([sys, chr], chr.id)).toBe(chr.id);
+    expect(currentOf([sys, chr], "gone")).toBe("system");
+    expect(currentOf([])).toBeUndefined();
+  });
+  it("names engines and badges the ones that are not built in", () => {
+    expect([shortName(sys), shortName(chr), shortName(wk), shortName(undefined)]).toEqual(["Built-in", "Chromium", "WebKit", "Built-in"]);
+    expect(badgeFor(sys)).toBeNull();
+    expect(badgeFor(undefined)).toBeNull();
+    expect(badgeFor(chr)).toEqual({ label: "Chromium", title: "This tab is in Chromium 157" });
+  });
+});
+
+describe("site rules", () => {
+  it("reads the host without www and only for web addresses", () => {
+    expect(siteOf("https://www.Example.com/a?b")).toBe("example.com");
+    expect(siteOf("mini://newtab")).toBe("");
+    expect(siteOf("nonsense")).toBe("");
+  });
+  it("matches the host, then its parent domains, never a bare top-level domain", () => {
+    const rules = { "google.com": chr.id, "meet.google.com": "system" };
+    expect(ruleFor(rules, "https://meet.google.com/abc")).toBe("system");
+    expect(ruleFor(rules, "https://docs.google.com/")).toBe(chr.id);
+    expect(ruleFor(rules, "https://google.com/")).toBe(chr.id);
+    expect(ruleFor({ com: chr.id }, "https://example.com/")).toBeUndefined();
+    expect(ruleFor(rules, "https://example.org/")).toBeUndefined();
+  });
+  it("adds, replaces and removes without touching the input", () => {
+    const a = {};
+    const b = withRule(a, "www.Meet.google.com", chr.id);
+    expect(b).toEqual({ "meet.google.com": chr.id });
+    expect(a).toEqual({});
+    expect(withRule(b, "meet.google.com", "system")).toEqual({ "meet.google.com": "system" });
+    expect(withRule(b, "meet.google.com", null)).toEqual({});
+    expect(withRule(b, "", chr.id)).toBe(b);
+    expect(readRules({ a: "x", b: 3, "": "y" })).toEqual({ a: "x" });
+    expect(readRules(null)).toEqual({});
+  });
+});
+
+describe("tab menu", () => {
+  const tab = { id: "t1", url: "https://meet.google.com/x", private: false, agent: false };
+  const ctx = (over: Partial<Parameters<typeof engineActions>[1]> = {}) => ({ engines: [sys, chr, wk], current: "system", rules: {}, effective: () => "system" as string | undefined, ...over });
+  it("offers Reopen in … for every other engine that is ready, and Always open … in …", () => {
+    expect(engineActions(tab, ctx()).map((a) => [a.id, a.label])).toEqual([
+      ["reopen:dev.mini.engine.chromium", "Reopen in Chromium"],
+      ["site:system", "Always open meet.google.com in Built-in"],
+      ["site:dev.mini.engine.chromium", "Always open meet.google.com in Chromium"],
+    ]);
+  });
+  it("in Chromium it offers going back to Built-in", () => {
+    const a = engineActions(tab, ctx({ effective: () => chr.id }));
+    expect(a[0]).toEqual({ id: "reopen:system", label: "Reopen in Built-in" });
+  });
+  it("offers to drop an existing rule", () => {
+    const a = engineActions(tab, ctx({ rules: { "meet.google.com": chr.id } }));
+    expect(a.map((x) => x.id)).toContain("site:none");
+    expect(a.find((x) => x.id === "site:none")!.label).toBe("Stop opening meet.google.com in Chromium");
+    expect(a.map((x) => x.id)).not.toContain(`site:${chr.id}`);
+  });
+  it("offers no site rule for private tabs or internal pages", () => {
+    expect(engineActions({ ...tab, private: true }, ctx()).map((a) => a.id)).toEqual(["reopen:dev.mini.engine.chromium"]);
+    expect(engineActions({ ...tab, url: "mini://newtab" }, ctx()).map((a) => a.id)).toEqual(["reopen:dev.mini.engine.chromium"]);
+  });
+  it("asks only when a site rule moves the tab and the person wants to be asked", () => {
+    const site = chooseTarget({ engines: [sys, chr], current: "system", siteEngine: chr.id });
+    expect(needsAsk(site, "meet.google.com", true, new Set())).toEqual({ engine: chr.id, host: "meet.google.com" });
+    expect(needsAsk(site, "meet.google.com", false, new Set())).toBeNull();
+    expect(needsAsk(site, "meet.google.com", true, new Set(["meet.google.com"]))).toBeNull();
+    expect(needsAsk(chooseTarget({ engines: [sys, chr], current: "system", tabEngine: chr.id }), "meet.google.com", true, new Set())).toBeNull();
+    expect(needsAsk(chooseTarget({ engines: [sys, chr], current: "system" }), "x.com", true, new Set())).toBeNull();
+  });
+});
+
+describe("host list object", () => {
+  it("reads {engines, current, platform} with selected or the top-level current", () => {
+    const rows = parseEngines({ engines: [{ id: "system", family: "webkit", builtIn: true, selected: false }, { id: "dev.mini.engine.chromium", family: "chromium" }], current: "dev.mini.engine.chromium", platform: "linux-x64" });
+    expect(rows.map((r) => [r.id, r.current])).toEqual([["system", undefined], ["dev.mini.engine.chromium", true]]);
+    expect(parseEngines({ engines: [{ id: "system", selected: true }] })[0]!.current).toBe(true);
+  });
+});

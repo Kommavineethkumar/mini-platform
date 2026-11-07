@@ -18,6 +18,7 @@ pub mod backends;
 mod caps_adapters;
 pub mod caps;
 pub mod dispatch;
+pub mod engines;
 pub mod env;
 pub mod error;
 pub mod portal;
@@ -180,6 +181,10 @@ impl HostBuilder {
         // Long-running helpers owned by apps (`host.service`, service.rs).
         let services = service::Services::new(&self.profile_dir);
         caps.entry(service::CAPABILITY.to_string()).or_insert_with(|| Arc::new(service::ServiceCap(services.clone())) as Arc<dyn Capability>);
+        // Browser engines (§ 3.6): `host.webview` is served by the engine router, which keeps the
+        // desktop's native provider (if any) as the built-in engine.
+        let engines = engines::Engines::new(&self.profile_dir, caps.remove("host.webview"));
+        caps.insert("host.webview".to_string(), Arc::new(engines::WebviewRouter(engines.clone())));
         let sidebar_cap = Arc::new(sidebar::SidebarCap::default());
         caps.entry(sidebar::CAPABILITY.to_string()).or_insert_with(|| sidebar_cap.clone() as Arc<dyn Capability>);
         let session_token = |kind: TokenKind, prefix: &str| -> anyhow::Result<String> {
@@ -223,8 +228,9 @@ impl HostBuilder {
         state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
         schedule_cap.bind(&state);
         services.bind(&state);
+        engines.bind(&state);
         sidebar_cap.bind(&state);
-        Ok(Host { state, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services })
+        Ok(Host { state, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines })
     }
 }
 
@@ -235,6 +241,7 @@ pub struct Host {
     routes_with: Option<RoutesWith>,
     write_runtime: bool,
     services: Arc<service::Services>,
+    engines: Arc<engines::Engines>,
 }
 
 impl Host {
@@ -275,7 +282,10 @@ impl Host {
             });
             app = app.merge(f(gateway, auth));
         }
-        let app = app.merge(service::router(state.clone(), self.services.clone())).layer(cors);
+        let app = app
+            .merge(service::router(state.clone(), self.services.clone()))
+            .merge(engines::router(state.clone(), self.engines.clone()))
+            .layer(cors);
 
         let runtime_file = state.profile.join("runtime.json");
         if self.write_runtime {
@@ -317,7 +327,9 @@ impl Host {
         scheduler.spawn(stop_rx.clone());
         // Helpers die with their app (stop/disable/uninstall) and with the host.
         self.services.watch(state.clone(), stop_rx.clone());
+        self.engines.watch(state.clone(), stop_rx.clone());
         let services = self.services.clone();
+        let engines = self.engines.clone();
         let server = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async move {
             while !*stop_rx.borrow() {
                 if stop_rx.changed().await.is_err() {
@@ -330,6 +342,7 @@ impl Host {
         let join = tokio::spawn(async move {
             let r = server.await;
             services.kill_all_now();
+            engines.kill_all_now();
             if write_runtime {
                 let _ = std::fs::remove_file(&rf);
             }

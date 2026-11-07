@@ -24,13 +24,15 @@ base64 = { workspace = true }
 gtk = "0.18"
 # `webkit_web_view_get_snapshot` for occlusion and `capture`: the exact version wry already links (Cargo.lock).
 webkit2gtk = "=2.0.2"
+# libsoup's `Cookie`, which the WebKitGTK cookie manager exchanges (cookie export and import); wry already links it.
+soup = { package = "soup3", version = "0.5" }
 
 # macOS: the menu bar (no muda: hand-rolled NSMenu is ~150 lines and avoids a new dependency tree) and
 # native in-page search. Versions are exactly the ones already pinned in Cargo.lock for wry/tao.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
 block2 = "0.6.2"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSObject", "NSURL", "NSThread", "NSGeometry", "NSData", "NSDictionary", "NSError", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSObject", "NSURL", "NSThread", "NSGeometry", "NSData", "NSDictionary", "NSError", "NSArray", "NSDate", "NSHTTPCookie", "NSUUID", "NSEnumerator", "NSValue", "objc2-core-foundation"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "std",
@@ -58,8 +60,25 @@ objc2-web-kit = { version = "0.3.2", default-features = false, features = [
   "WKFindResult",
   "WKWebView",
   "WKSnapshotConfiguration",
+  "WKWebsiteDataStore",
+  "WKHTTPCookieStore",
   "objc2-app-kit",
 ] }
+
+# Windows: WebView2 through wry. Versions are the ones wry 0.57.1 already pins in Cargo.lock; `windows` and
+# `webview2-com` are used directly for CapturePreview (occlusion snapshots, `capture`), the cookie manager,
+# the downloads folder, ShellExecute and a random nonce. `window-vibrancy` gives Mica and Acrylic.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Security_Cryptography",
+  "Win32_System_Com",
+  "Win32_System_Console",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+webview2-com = "0.39"
+window-vibrancy = "0.8"
 
 [dev-dependencies]
 tempfile = { workspace = true }

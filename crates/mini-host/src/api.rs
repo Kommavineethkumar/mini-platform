@@ -1028,6 +1028,7 @@ async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     all.entry("theme").or_insert(json!("system"));
     all.entry("general.startPage").or_insert(json!("home"));
     all.entry("onboarding").or_insert(json!({ "done": false }));
+    all.entry(crate::engines::SETTING).or_insert(json!(crate::engines::SYSTEM));
     ok(Value::Object(all))
 }
 
@@ -1043,6 +1044,9 @@ async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<
         }
         if k == "theme" && !v.is_null() && !matches!(v.as_str(), Some("system" | "light" | "dark")) {
             return Err(err(ErrorCode::InvalidInput, "theme must be system, light or dark."));
+        }
+        if k == crate::engines::SETTING && !v.is_null() {
+            crate::engines::validate_setting(&s, v)?;
         }
     }
     for (k, v) in obj {

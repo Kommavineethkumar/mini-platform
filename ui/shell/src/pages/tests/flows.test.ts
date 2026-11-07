@@ -12,9 +12,11 @@ describe("onboarding", () => {
     expect(nextStep("org", "welcome")).toBe("account");
     expect(nextStep("portal", "portal")).toBe("account");
     expect(prevStep("me", "welcome")).toBeUndefined();
-    expect(prevStep("me", "models")).toBe("apps");
-    expect(stepInfo("me", "models")).toEqual({ index: 3, total: 4 });
-    expect(FLOWS.portal).toHaveLength(5);
+    expect(prevStep("me", "models")).toBe("engine");
+    expect(nextStep("me", "apps")).toBe("engine");
+    expect(nextStep("org", "managed")).toBe("engine");
+    expect(stepInfo("me", "models")).toEqual({ index: 4, total: 5 });
+    expect(FLOWS.portal).toHaveLength(6);
   });
   it("preselects the five first-party apps that are not installed yet", () => {
     const all = [e("browser"), e("agent"), e("terminal"), e("editor"), e("notes", { installed: true }), e("calendar"), e("board", { source: "portal:a" })];

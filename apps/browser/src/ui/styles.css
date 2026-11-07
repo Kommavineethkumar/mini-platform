@@ -140,3 +140,12 @@ button.omni-ind:hover { color: var(--ink); }
 .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--ink); }
 input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .toasty { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 50; }
+
+/* engines */
+.page-note-btns { display: flex; gap: 8px; justify-content: center; margin-top: 4px; }
+.eng-surface { position: absolute; inset: 0; background: #fff; }
+.eng-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; cursor: default; }
+.eng-ime { position: absolute; left: 0; top: 0; width: 2px; height: 2px; padding: 0; margin: 0; border: 0; opacity: 0; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: transparent; pointer-events: none; }
+.eng-chip { border: 0; gap: 4px; color: var(--ink); }
+.eng-note { flex: none; display: flex; gap: 8px; align-items: center; padding: 5px 12px; font-size: 11.5px; color: var(--muted); background: var(--wash); border-top: 1px solid var(--hair); }
+.omni-eng { font-size: 11px; color: var(--muted); font-weight: 600; flex: none; padding: 1px 6px; border-radius: 999px; background: var(--fill); }

@@ -1,0 +1,321 @@
+// Pages with several engines: which adapter a tab gets, off-screen placement, reopening on a switch, site rules.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const store = new Map<string, unknown>();
+const busHandlers = new Map<string, (e: any) => void>();
+let evHandler: ((e: any) => void) | null = null;
+let n = 0;
+const wv = {
+  create: vi.fn(async (_a: any): Promise<any> => ({ id: `wv${++n}` })),
+  navigate: vi.fn(async () => ({})), setBounds: vi.fn(async (..._a: any[]) => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
+  back: vi.fn(async () => ({})), forward: vi.fn(async () => ({})), reload: vi.fn(async () => ({})), stop: vi.fn(async () => ({})),
+  close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})), find: vi.fn(async () => ({ found: true })),
+  eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
+  capture: vi.fn(), list: vi.fn(),
+  frameAck: vi.fn(async () => ({})), input: vi.fn(async () => ({})),
+  onEvent: vi.fn((fn: any) => { evHandler = fn; return () => {}; }),
+};
+
+vi.mock("./webview", () => ({ wv }));
+vi.mock("./mini", () => ({
+  standalone: false,
+  isVisible: () => true,
+  iframeRect: async () => ({ x: 100, y: 50, w: 900, h: 700 }),
+  refreshRect: async () => ({ x: 100, y: 50, w: 900, h: 700 }),
+  hostRole: async () => "desktop",
+  hostGet: async () => null,
+  viewId: () => "main",
+  viewInstance: () => "i1",
+  viewParams: () => ({}),
+  ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
+  mini: {
+    app: { id: "dev.mini.browser" },
+    on: (ev: string, fn: (e: any) => void) => { busHandlers.set(ev, fn); return () => { busHandlers.delete(ev); }; },
+    kv: {
+      get: async (k: string) => store.get(k),
+      set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
+      delete: async (k: string) => { store.delete(k); },
+      list: async () => [],
+    },
+    ui: { toast: vi.fn(), openView: vi.fn() },
+    cap: vi.fn(async () => ({})),
+  },
+}));
+
+const P = await import("./pages");
+const S = await import("./state");
+const R = await import("./engines/registry");
+const O = await import("./engines/offscreen");
+import type { EngineInfo } from "./engines/model";
+
+const sys: EngineInfo = { id: "system", family: "webkit", label: "System", builtIn: true, installed: true, downloaded: true, available: true };
+const chr: EngineInfo = { id: "dev.mini.engine.chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: true, available: true };
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
+const tab = (id: string) => S.tabs.value.tabs.find((t) => t.id === id)!;
+const created = () => wv.create.mock.calls.map((c) => c[0]);
+
+let stop: (() => void)[] = [];
+beforeEach(async () => {
+  stop.forEach((s) => s()); stop = [];
+  await new Promise((r) => setTimeout(r, 120)); // let page creations of the last test finish (ownership wait) before resetting
+  store.clear(); n = 0; evHandler = null;
+  Object.values(wv).forEach((f) => (f as any).mockClear?.());
+  wv.create.mockImplementation(async () => ({ id: `wv${++n}` }));
+  wv.eval.mockImplementation(async () => ({}));
+  for (const id of new Set([...Object.keys(P.pages.value), ...Object.keys(P.iframeSrc.value)])) await P.closePage(id);
+  S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
+  S.history.value = [];
+  S.settings.value = { ...S.settings.value, askBeforeEngineSwitch: true };
+  R.engines.value = []; R.currentEngine.value = undefined; R.siteRules.value = {};
+  P.mode.value = "unknown"; P.visible.value = true; P.cover.value = false;
+  const el = document.createElement("div");
+  (el as any).getBoundingClientRect = () => ({ left: 10, top: 40, width: 800, height: 600, right: 810, bottom: 640 });
+  P.setContainer(el);
+  stop = P.startPageEffects();
+});
+
+const useEngines = (current: string, rules: Record<string, string> = {}) => {
+  R.engines.value = [sys, chr];
+  R.currentEngine.value = current;
+  R.siteRules.value = rules;
+};
+
+describe("adapter selection", () => {
+  it("asks for no particular engine when the host listed none (older host): a native view, as before", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalled());
+    expect(created()[0].engine).toBeUndefined();
+    expect(P.pages.value.a).toMatchObject({ adapter: "native" });
+    expect(O.surfaceCount()).toBe(0);
+  });
+
+  it("Built-in: a native view placed at the window rect, engine named", async () => {
+    useEngines("system");
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalled());
+    expect(created()[0]).toMatchObject({ engine: "system", bounds: { x: 110, y: 90, w: 800, h: 600 } });
+    expect(P.pages.value.a).toMatchObject({ adapter: "native", engine: "system" });
+  });
+
+  it("Chromium: an off-screen page sized to the box (no window offset), with the display scale", async () => {
+    useEngines(chr.id);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    expect(created()[0]).toMatchObject({ engine: chr.id, bounds: { x: 0, y: 0, w: 800, h: 600 }, scale: 1 });
+    expect(P.pages.value.a).toMatchObject({ adapter: "offscreen", engine: chr.id, wvId: "wv1" });
+    expect(O.surfaceOf("wv1")).toBeDefined();
+  });
+
+  it("resizes an off-screen page with its scale, and a native page without one", async () => {
+    vi.stubGlobal("devicePixelRatio", 2);
+    useEngines(chr.id);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    expect(created()[0]).toMatchObject({ scale: 2 });
+    wv.setBounds.mockClear();
+    const el = document.createElement("div");
+    (el as any).getBoundingClientRect = () => ({ left: 10, top: 40, width: 640, height: 480, right: 650, bottom: 520 });
+    P.setContainer(el);
+    await vi.waitFor(() => expect(wv.setBounds).toHaveBeenCalledWith("wv1", { x: 0, y: 0, w: 640, h: 480 }, 2));
+    vi.unstubAllGlobals();
+  });
+
+  it("in a host without native views (mini serve) Chromium still streams its pages: navigating does not fall back to a frame", async () => {
+    useEngines(chr.id);
+    P.mode.value = "iframe";
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    await P.navigate("a", "https://a.example/two");
+    expect(wv.navigate).toHaveBeenCalledWith("wv1", "https://a.example/two");
+    expect(P.iframeSrc.value.a).toBeUndefined();
+    expect(created()).toHaveLength(1);
+    // Built-in in the same host is a frame
+    useEngines("system");
+    await open("b", "https://b.example/");
+    await P.navigate("b", "https://b.example/two");
+    expect(P.iframeSrc.value.b).toBe("https://b.example/two");
+  });
+
+  it("mixes engines: one tab chosen for Chromium while Mini browses with Built-in", async () => {
+    useEngines("system");
+    await open("a", "https://a.example/", { activate: false });
+    await open("b", "https://b.example/");
+    await P.ensurePage(tab("a")); await P.ensurePage(tab("b"));
+    await P.reopenTab("b", { engine: chr.id });
+    expect(P.pages.value.a!.adapter).toBe("native");
+    expect(P.pages.value.b!.adapter).toBe("offscreen");
+  });
+
+  it("believes the host when it says how it made the page", async () => {
+    useEngines("system");
+    wv.create.mockImplementationOnce(async () => ({ id: "wvX", engine: chr.id, kind: "offscreen" }));
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wvX"));
+    expect(P.pages.value.a).toMatchObject({ adapter: "offscreen", engine: chr.id });
+  });
+
+  it("acknowledges frames of a page it shows, so the host keeps sending", async () => {
+    useEngines(chr.id);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(O.surfaceOf("wv1")).toBeDefined());
+    busHandlers.get("webview.frame")!({ id: "wv1", seq: 1, mime: "image/jpeg", data: "AAAA", width: 1600, height: 1200, scale: 2, appId: "dev.mini.browser" });
+    await vi.waitFor(() => expect(wv.frameAck).toHaveBeenCalledWith("wv1", 1));
+  });
+
+  it("shows the cursor the host reports and drops the surface with the page", async () => {
+    useEngines(chr.id);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(O.surfaceOf("wv1")).toBeDefined());
+    evHandler!({ type: "webview.event", id: "wv1", event: "cursor", cursor: "hand" });
+    expect(O.surfaceOf("wv1")!.cursor).toBe("pointer");
+    await P.closePage("a");
+    expect(O.surfaceOf("wv1")).toBeUndefined();
+    expect(wv.close).toHaveBeenCalledWith("wv1");
+  });
+});
+
+describe("switching engines reopens the tabs", () => {
+  async function threeTabs() {
+    useEngines("system");
+    await open("a", "https://a.example/", { activate: false });
+    await open("b", "https://b.example/", { activate: false });
+    await open("c", "https://c.example/");
+    await S.dispatch({ type: "createGroup", id: "g1", name: "Work", tabId: "b" });
+    await Promise.all(S.tabs.value.tabs.map((t) => P.ensurePage(t)));
+    await vi.waitFor(() => expect(Object.keys(P.pages.value)).toHaveLength(3));
+    S.history.value = [{ url: "https://a.example/", title: "A", visitedAt: 1, by: "you" }];
+  }
+
+  it("closes every page and opens it again in the new engine at the same address, the shown tab first", async () => {
+    await threeTabs();
+    const before = S.tabs.value.tabs.map((t) => ({ id: t.id, url: t.url, group: t.group }));
+    const oldIds = Object.values(P.pages.value).map((p) => p.wvId);
+    wv.create.mockClear();
+    useEngines(chr.id);
+    const count = await P.reopenAll(chr.id);
+    expect(count).toBe(3);
+    for (const id of oldIds) expect(wv.close).toHaveBeenCalledWith(id);
+    expect(created().map((c) => [c.url, c.engine])).toEqual([["https://c.example/", chr.id], ["https://a.example/", chr.id], ["https://b.example/", chr.id]]);
+    expect(Object.values(P.pages.value).map((p) => p.adapter)).toEqual(["offscreen", "offscreen", "offscreen"]);
+    // the tabs themselves did not change: order, groups, addresses, history
+    expect(S.tabs.value.tabs.map((t) => ({ id: t.id, url: t.url, group: t.group }))).toEqual(before);
+    expect(S.tabs.value.activeId).toBe("c");
+    expect(S.history.value).toHaveLength(1);
+  });
+
+  it("goes back to Built-in the same way", async () => {
+    useEngines(chr.id);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.adapter).toBe("offscreen"));
+    useEngines("system");
+    await P.reopenAll("system");
+    expect(P.pages.value.a).toMatchObject({ adapter: "native", engine: "system" });
+    expect(O.surfaceCount()).toBe(0);
+  });
+
+  it("puts the scroll position back after the new page loads", async () => {
+    useEngines("system");
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    wv.eval.mockImplementation(async (_id: string, s: string) => (s.includes("scrollX") ? [0, 340] : {}));
+    useEngines(chr.id);
+    await P.reopenAll(chr.id);
+    const fresh = P.pages.value.a!.wvId!;
+    expect(wv.eval.mock.calls.some((c) => String(c[1]).includes("scrollTo"))).toBe(false);
+    evHandler!({ type: "webview.event", id: fresh, event: "loaded" });
+    await vi.waitFor(() => expect(wv.eval).toHaveBeenCalledWith(fresh, "window.scrollTo(0, 340)"));
+  });
+
+  it("ends the per-tab choices: everything follows the engine the person just picked", async () => {
+    useEngines("system");
+    await open("a", "https://a.example/");
+    await P.ensurePage(tab("a"));
+    await P.reopenTab("a", { engine: chr.id });
+    expect(P.pages.value.a!.adapter).toBe("offscreen");
+    await P.reopenAll("system");
+    expect(tab("a").engine ?? null).toBeNull();
+    expect(P.pages.value.a).toMatchObject({ adapter: "native", engine: "system" });
+  });
+
+  it("does not open pages for tabs that had none (sleeping or never shown)", async () => {
+    useEngines("system");
+    await open("a", "https://a.example/", { activate: false });
+    await open("b", "https://b.example/");
+    await P.ensurePage(tab("b"));
+    wv.create.mockClear();
+    useEngines(chr.id);
+    expect(await P.reopenAll(chr.id)).toBe(1);
+    expect(created().map((c) => c.url)).toEqual(["https://b.example/"]);
+  });
+});
+
+describe("Reopen in …", () => {
+  it("opens one tab in another engine and remembers the choice for that tab", async () => {
+    useEngines("system");
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeDefined());
+    await P.reopenTab("a", { engine: chr.id });
+    expect(tab("a").engine).toBe(chr.id);
+    expect(P.pages.value.a).toMatchObject({ adapter: "offscreen", engine: chr.id });
+    await P.reopenTab("a", { engine: "system" });
+    expect(P.pages.value.a).toMatchObject({ adapter: "native", engine: "system" });
+  });
+  it("reports the engine a tab is in", async () => {
+    useEngines("system");
+    await open("a", "https://a.example/");
+    expect(P.engineOfTab("a")).toBe("system");
+    await P.reopenTab("a", { engine: chr.id });
+    expect(P.engineOfTab("a")).toBe(chr.id);
+  });
+});
+
+describe("always open this site in …", () => {
+  it("asks first, then opens there when the person agrees", async () => {
+    useEngines("system", { "meet.example": chr.id });
+    await open("a", "https://meet.example/room");
+    await vi.waitFor(() => expect(P.pages.value.a?.askEngine).toEqual({ engine: chr.id, host: "meet.example" }));
+    expect(wv.create).not.toHaveBeenCalled();
+    await P.acceptEngine("a");
+    expect(created()[0]).toMatchObject({ engine: chr.id, url: "https://meet.example/room" });
+    expect(P.pages.value.a).toMatchObject({ adapter: "offscreen" });
+    expect(P.pages.value.a!.askEngine).toBeUndefined();
+  });
+
+  it("stays in the usual engine when the person says Open here, and does not ask again for that site in that tab", async () => {
+    useEngines("system", { "meet.example": chr.id });
+    await open("a", "https://meet.example/room");
+    await vi.waitFor(() => expect(P.pages.value.a?.askEngine).toBeDefined());
+    await P.declineEngine("a");
+    expect(created()[0]).toMatchObject({ engine: "system" });
+    expect(P.pages.value.a!.askEngine).toBeUndefined();
+  });
+
+  it("opens straight away when the person turned the question off", async () => {
+    useEngines("system", { "meet.example": chr.id });
+    S.settings.value = { ...S.settings.value, askBeforeEngineSwitch: false };
+    await open("a", "https://meet.example/room");
+    await vi.waitFor(() => expect(wv.create).toHaveBeenCalled());
+    expect(created()[0]).toMatchObject({ engine: chr.id });
+  });
+
+  it("moves a live tab when it navigates to a site with a rule", async () => {
+    useEngines("system", { "meet.example": chr.id });
+    S.settings.value = { ...S.settings.value, askBeforeEngineSwitch: false };
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.adapter).toBe("native"));
+    await P.navigate("a", "https://meet.example/x");
+    expect(wv.close).toHaveBeenCalledWith("wv1");
+    expect(P.pages.value.a).toMatchObject({ adapter: "offscreen", engine: chr.id });
+    expect(created()[1]).toMatchObject({ url: "https://meet.example/x", engine: chr.id });
+  });
+
+  it("a tab the person put in Built-in stays there on a rule site", async () => {
+    useEngines("system", { "meet.example": chr.id });
+    await open("a", "https://meet.example/x", { activate: false });
+    await S.dispatch({ type: "update", id: "a", patch: { engine: "system" } });
+    await P.ensurePage(tab("a"));
+    expect(P.pages.value.a).toMatchObject({ adapter: "native", engine: "system" });
+  });
+});

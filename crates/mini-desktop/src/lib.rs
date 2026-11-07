@@ -9,6 +9,7 @@
 pub use mini_contract;
 
 pub mod cap;
+pub mod cookies;
 pub mod events;
 pub mod geometry;
 pub mod ipc;
@@ -18,18 +19,22 @@ pub mod registry;
 pub mod scripts;
 pub mod window_state;
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod native;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(target_os = "linux")]
+mod gtk_cookies;
+#[cfg(windows)]
+mod win;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod app;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use app::{run, run_with, Ready};
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub fn run(_builder: mini_host::HostBuilder, _opts: DesktopOptions) -> anyhow::Result<()> {
-    anyhow::bail!("The Mini desktop window supports macOS and Linux. Use `mini serve` and open the shell in a browser.")
+    anyhow::bail!("The Mini desktop window supports macOS, Linux and Windows. Use `mini serve` and open the shell in a browser.")
 }
 
 /// What the desktop needs from the binary.
@@ -47,9 +52,10 @@ impl Default for DesktopOptions {
     }
 }
 
-/// Is there a display to open a window on? Linux needs `DISPLAY` or `WAYLAND_DISPLAY`.
+/// Is there a display to open a window on? Linux needs `DISPLAY` or `WAYLAND_DISPLAY`; macOS and Windows
+/// always have one (a Windows session without a desktop cannot run a window at all, and says so itself).
 pub fn display_available_with(get: impl Fn(&str) -> Option<String>) -> bool {
-    if cfg!(target_os = "macos") {
+    if cfg!(any(target_os = "macos", windows)) {
         return true;
     }
     ["DISPLAY", "WAYLAND_DISPLAY"].iter().any(|k| get(k).is_some_and(|v| !v.is_empty()))
@@ -69,7 +75,7 @@ mod tests {
         let x11 = |k: &str| (k == "DISPLAY").then(|| ":0".to_string());
         let wayland = |k: &str| (k == "WAYLAND_DISPLAY").then(|| "wayland-0".to_string());
         let empty = |_: &str| Some(String::new());
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", windows)) {
             assert!(display_available_with(none));
         } else {
             assert!(!display_available_with(none));

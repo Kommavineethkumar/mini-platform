@@ -59,6 +59,9 @@ echo "== window state saved: $(tr -d '\n ' < "$profile/window.json" 2>/dev/null 
 echo "== shell IPC: links handed to xdg-open: $(tr '\n' ' ' < "$XDG_LOG" 2>/dev/null || echo none)"
 ok=1
 grep -q "SMOKE RESULT OK" "$log" || ok=0
+# cookie export and import against the real WebKitGTK store: set in the page, export, clear, import, seen again
+grep -q "SMOKE cookies: page sees the imported cookie again -> ok" "$log" || { echo "cookie round trip check missing"; ok=0; }
+if grep "SMOKE cookies:" "$log" | grep -q FAILED; then echo "cookie round trip failed"; ok=0; fi
 [ "$(cat "$XDG_LOG" 2>/dev/null)" = "https://example.com/?from=shell" ] || { echo "IPC check failed: expected exactly the https link"; ok=0; }
 if [ "$ok" = 1 ]; then echo "SMOKE PASSED"; else echo "SMOKE FAILED"; exit 1; fi
 echo "artifacts in: $out"

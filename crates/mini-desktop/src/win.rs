@@ -1,0 +1,354 @@
+//! Windows (WebView2) support: everything that is not the same as on the other platforms. The window, the shell
+//! and the pages are wry + Tao as elsewhere (`native.rs`); this file holds the pieces wry does not give us:
+//!
+//! * the window backdrop (Mica or Acrylic through `window-vibrancy`) and the dark title bar,
+//! * `CapturePreview` snapshots (occlusion and `capture`),
+//! * the cookie manager (`cookies.export` / `cookies.import`),
+//! * the downloads folder, opening a link in the default browser, a random nonce, the console, and the
+//!   check that the WebView2 runtime is installed.
+//!
+//! All of it runs on the main (UI) thread, which is a single-threaded COM apartment: WebView2's completion
+//! handlers are called later from that thread's message loop (Tao's), so nothing here blocks or pumps.
+
+use crate::cookies::{self, Cookie, Report};
+use crate::ipc::Appearance;
+use std::path::PathBuf;
+use tao::window::{Theme, Window};
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2, ICoreWebView2CookieManager, ICoreWebView2_2, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, COREWEBVIEW2_COOKIE_SAME_SITE_KIND,
+};
+use webview2_com::{take_pwstr, CapturePreviewCompletedHandler, GetCookiesCompletedHandler};
+use windows::core::{Interface, BOOL, HSTRING, PCWSTR, PWSTR};
+use windows::Win32::System::Com::{CoTaskMemFree, IStream, STREAM_SEEK_SET};
+use windows::Win32::UI::Shell::{SHCreateMemStream, SHGetKnownFolderPath, ShellExecuteW, FOLDERID_Downloads, KF_FLAG_DEFAULT};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+/// What sits behind the window's content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backdrop {
+    /// Opaque window (the default): the shell paints its own background.
+    None,
+    /// Windows 11 Mica: the sidebar shows the desktop's colour, like the macOS glass.
+    Mica,
+    /// Acrylic blur (Windows 10 1809 and later; it lags while the window is dragged or resized).
+    Acrylic,
+}
+
+impl Backdrop {
+    /// `MINI_WINDOWS_BACKDROP` = `none` (default), `mica` or `acrylic`. Anything else is `none`.
+    /// It is opt-in because a transparent window cannot be tried out on every machine in advance: turn it on
+    /// to get the glass sidebar, leave it off for a plain opaque window.
+    pub fn parse(value: Option<&str>) -> Backdrop {
+        match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+            Some("mica") => Backdrop::Mica,
+            Some("acrylic") => Backdrop::Acrylic,
+            _ => Backdrop::None,
+        }
+    }
+
+    pub fn from_env() -> Backdrop {
+        Backdrop::parse(std::env::var("MINI_WINDOWS_BACKDROP").ok().as_deref())
+    }
+}
+
+fn theme_of(a: Appearance) -> Option<Theme> {
+    match a {
+        Appearance::Light => Some(Theme::Light),
+        Appearance::Dark => Some(Theme::Dark),
+        Appearance::System => None,
+    }
+}
+
+/// Apply the backdrop; returns the one that really is in effect (`None` when the system cannot do it).
+pub fn apply_backdrop(window: &Window, want: Backdrop) -> Backdrop {
+    let r = match want {
+        Backdrop::None => return Backdrop::None,
+        Backdrop::Mica => window_vibrancy::apply_mica(window, None),
+        Backdrop::Acrylic => window_vibrancy::apply_acrylic(window, Some((24, 24, 28, 160))),
+    };
+    match r {
+        Ok(()) => want,
+        Err(e) => {
+            tracing::warn!("the window backdrop {want:?} is not available here ({e}); using an opaque window");
+            Backdrop::None
+        }
+    }
+}
+
+/// Follow the shell's theme: the title bar (and the Mica material, which follows the window's theme).
+pub fn set_appearance(window: &Window, appearance: Appearance, backdrop: Backdrop) {
+    window.set_theme(theme_of(appearance));
+    if backdrop == Backdrop::Mica {
+        let dark = match appearance {
+            Appearance::Dark => Some(true),
+            Appearance::Light => Some(false),
+            Appearance::System => None,
+        };
+        let _ = window_vibrancy::apply_mica(window, dark);
+    }
+}
+
+/// Is the page's window shown (the controller's `IsVisible`)?
+pub fn is_visible(controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller) -> bool {
+    let mut v = BOOL(0);
+    // SAFETY: a getter on a live interface.
+    unsafe { controller.IsVisible(&mut v) }.is_ok() && v.as_bool()
+}
+
+/// Mini shows a window and nothing else: when it was started by double click (it is the only process on its
+/// console) the console window is not wanted. A shell session keeps its console, so logs still print there.
+pub fn detach_console_if_alone() {
+    use windows::Win32::System::Console::{FreeConsole, GetConsoleProcessList};
+    let mut pids = [0u32; 4];
+    // SAFETY: plain Win32 calls with a valid buffer.
+    unsafe {
+        if GetConsoleProcessList(&mut pids) == 1 {
+            let _ = FreeConsole();
+        }
+    }
+}
+
+/// WebView2 is what shows every page. Windows 11 has it; Windows 10 usually does (it ships with Edge).
+pub fn require_webview2() -> anyhow::Result<()> {
+    match wry::webview_version() {
+        Ok(v) => {
+            tracing::debug!(version = %v, "WebView2 runtime found");
+            Ok(())
+        }
+        Err(_) => anyhow::bail!(
+            "Mini needs the Microsoft Edge WebView2 Runtime, which is not installed on this PC. \
+             Install it from https://developer.microsoft.com/microsoft-edge/webview2/ (the Evergreen Runtime) and start Mini again. \
+             Or run `mini serve` and open the address it prints in a browser."
+        ),
+    }
+}
+
+/// The person's Downloads folder (follows a redirected folder, such as OneDrive's), created on demand.
+pub fn downloads_dir() -> Option<PathBuf> {
+    // SAFETY: the returned string is owned by COM and freed right after it is copied.
+    let known = unsafe {
+        SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok().and_then(|p| {
+            let s = p.to_string().ok();
+            CoTaskMemFree(Some(p.0 as *const _));
+            s
+        })
+    };
+    let dir = known.map(PathBuf::from).or_else(|| std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Downloads")))?;
+    let _ = std::fs::create_dir_all(&dir);
+    Some(dir)
+}
+
+/// Open a link in the default browser. `url` must already be validated (http or https, no spaces). No shell
+/// and no command line are involved, so characters such as `&` and `"` stay part of the address.
+pub fn open_external(url: &str) -> Result<(), String> {
+    let target = HSTRING::from(url);
+    // SAFETY: strings outlive the call; a result above 32 is success (the documented ShellExecute convention).
+    let r = unsafe { ShellExecuteW(None, windows::core::w!("open"), &target, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+    if r.0 as isize > 32 {
+        Ok(())
+    } else {
+        Err(format!("ShellExecute returned {}", r.0 as isize))
+    }
+}
+
+/// Fill `buf` from the system's random number generator.
+pub fn fill_random(buf: &mut [u8]) -> bool {
+    use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+    // SAFETY: the buffer is valid for its length; the system RNG needs no algorithm handle.
+    unsafe { BCryptGenRandom(None, buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG).is_ok() }
+}
+
+// ------------------------------------------------------------------------------------------ snapshots
+
+type SnapDone = Box<dyn FnOnce(Result<String, String>) + 'static>;
+
+/// `CoreWebView2.CapturePreview` → PNG → base64 (what is drawn in the page right now, at device pixels).
+/// The completion handler runs on this thread later; nothing waits.
+pub fn capture_png(webview: &ICoreWebView2, done: SnapDone) {
+    let Some(stream) = (unsafe { SHCreateMemStream(None) }) else {
+        done(Err("no memory for the snapshot".into()));
+        return;
+    };
+    let slot = std::rc::Rc::new(std::cell::RefCell::new(Some(done)));
+    let handler = {
+        let (slot, stream) = (slot.clone(), stream.clone());
+        CapturePreviewCompletedHandler::create(Box::new(move |result| {
+            if let Some(done) = slot.borrow_mut().take() {
+                done(result.map_err(|e| e.to_string()).and_then(|()| read_png(&stream)));
+            }
+            Ok(())
+        }))
+    };
+    // SAFETY: the stream and the handler are COM objects kept alive by the call.
+    if let Err(e) = unsafe { webview.CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, &stream, &handler) } {
+        if let Some(done) = slot.borrow_mut().take() {
+            done(Err(e.to_string()));
+        }
+    }
+}
+
+fn read_png(stream: &IStream) -> Result<String, String> {
+    use base64::Engine as _;
+    let mut bytes = Vec::new();
+    // SAFETY: reads from a memory stream into a buffer we own.
+    unsafe {
+        stream.Seek(0, STREAM_SEEK_SET, None).map_err(|e| e.to_string())?;
+        let mut chunk = vec![0u8; 64 * 1024];
+        loop {
+            let mut read = 0u32;
+            let hr = stream.Read(chunk.as_mut_ptr() as *mut _, chunk.len() as u32, Some(&mut read));
+            if hr.is_err() {
+                return Err(format!("could not read the snapshot ({hr:?})"));
+            }
+            if read == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&chunk[..read as usize]);
+        }
+    }
+    if bytes.is_empty() {
+        return Err("the snapshot is empty".into());
+    }
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+// ---------------------------------------------------------------------------------------------- cookies
+
+type ExportDone = Box<dyn FnOnce(Result<Vec<Cookie>, String>) + 'static>;
+
+fn cookie_manager(webview: &ICoreWebView2) -> Result<ICoreWebView2CookieManager, String> {
+    let w2: ICoreWebView2_2 = webview.cast().map_err(|_| "This WebView2 runtime has no cookie manager. Update the Microsoft Edge WebView2 Runtime.".to_string())?;
+    // SAFETY: a getter on a live interface.
+    unsafe { w2.CookieManager() }.map_err(|e| e.to_string())
+}
+
+fn pwstr_text(f: impl FnOnce(*mut PWSTR) -> windows::core::Result<()>) -> windows::core::Result<String> {
+    let mut p = PWSTR::null();
+    f(&mut p)?;
+    Ok(take_pwstr(p))
+}
+
+/// Every cookie of the webview's profile. `GetCookies` with an empty address returns them all.
+pub fn export_cookies(webview: &ICoreWebView2, done: ExportDone) {
+    let manager = match cookie_manager(webview) {
+        Ok(m) => m,
+        Err(e) => return done(Err(e)),
+    };
+    let slot = std::rc::Rc::new(std::cell::RefCell::new(Some(done)));
+    let handler = {
+        let slot = slot.clone();
+        GetCookiesCompletedHandler::create(Box::new(move |result, list| {
+            if let Some(done) = slot.borrow_mut().take() {
+                done(match (result, list) {
+                    (Ok(()), Some(list)) => read_cookie_list(&list).map_err(|e| e.to_string()),
+                    (Ok(()), None) => Ok(Vec::new()),
+                    (Err(e), _) => Err(format!("The cookie store did not answer: {e}")),
+                });
+            }
+            Ok(())
+        }))
+    };
+    // SAFETY: the handler is kept alive by the call; a null address asks for all cookies.
+    if let Err(e) = unsafe { manager.GetCookies(PCWSTR::null(), &handler) } {
+        if let Some(done) = slot.borrow_mut().take() {
+            done(Err(e.to_string()));
+        }
+    }
+}
+
+fn read_cookie_list(list: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2CookieList) -> windows::core::Result<Vec<Cookie>> {
+    let mut count = 0u32;
+    // SAFETY: getters on live interfaces.
+    unsafe { list.Count(&mut count)? };
+    let mut out = Vec::with_capacity(count as usize);
+    for i in 0..count {
+        let c = unsafe { list.GetValueAtIndex(i)? };
+        let (mut http_only, mut secure, mut session) = (BOOL(0), BOOL(0), BOOL(0));
+        let mut expires = 0f64;
+        let mut same_site = COREWEBVIEW2_COOKIE_SAME_SITE_KIND(0);
+        unsafe {
+            c.IsHttpOnly(&mut http_only)?;
+            c.IsSecure(&mut secure)?;
+            c.IsSession(&mut session)?;
+            c.Expires(&mut expires)?;
+            c.SameSite(&mut same_site)?;
+        }
+        out.push(Cookie {
+            name: pwstr_text(|p| unsafe { c.Name(p) })?,
+            value: pwstr_text(|p| unsafe { c.Value(p) })?,
+            domain: pwstr_text(|p| unsafe { c.Domain(p) })?,
+            path: pwstr_text(|p| unsafe { c.Path(p) })?,
+            expires: if session.as_bool() { None } else { cookies::secs_f64_to_expires(expires) },
+            http_only: http_only.as_bool(),
+            secure: secure.as_bool(),
+            same_site: Some(cookies::same_site_from_webview2(same_site.0)),
+            partition_key: None,
+        });
+    }
+    Ok(out)
+}
+
+/// Add the cookies to the webview's profile (`AddOrUpdateCookie` is synchronous). Cookies the profile
+/// refuses are counted as skipped.
+pub fn import_cookies(webview: &ICoreWebView2, list: Vec<Cookie>) -> Result<Report, String> {
+    let manager = cookie_manager(webview)?;
+    let mut report = Report::default();
+    for c in &list {
+        match add_cookie(&manager, c) {
+            Ok(()) => report.imported += 1,
+            Err(_) => report.skipped += 1,
+        }
+    }
+    Ok(report)
+}
+
+fn add_cookie(manager: &ICoreWebView2CookieManager, c: &Cookie) -> windows::core::Result<()> {
+    // SAFETY: the strings are copied by the call; the cookie object is ours until it is handed over.
+    unsafe {
+        let cookie = manager.CreateCookie(&HSTRING::from(c.name.as_str()), &HSTRING::from(c.value.as_str()), &HSTRING::from(c.domain.as_str()), &HSTRING::from(c.path.as_str()))?;
+        if let Some(ms) = c.expires {
+            cookie.SetExpires(cookies::expires_to_secs_f64(ms))?;
+        }
+        cookie.SetIsHttpOnly(c.http_only)?;
+        cookie.SetIsSecure(c.secure)?;
+        cookie.SetSameSite(COREWEBVIEW2_COOKIE_SAME_SITE_KIND(cookies::webview2_same_site(c.same_site)))?;
+        manager.AddOrUpdateCookie(&cookie)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_backdrop_is_opt_in() {
+        assert_eq!(Backdrop::parse(None), Backdrop::None);
+        assert_eq!(Backdrop::parse(Some("")), Backdrop::None);
+        assert_eq!(Backdrop::parse(Some("none")), Backdrop::None);
+        assert_eq!(Backdrop::parse(Some("sparkles")), Backdrop::None);
+        assert_eq!(Backdrop::parse(Some("mica")), Backdrop::Mica);
+        assert_eq!(Backdrop::parse(Some(" Mica ")), Backdrop::Mica);
+        assert_eq!(Backdrop::parse(Some("ACRYLIC")), Backdrop::Acrylic);
+    }
+
+    #[test]
+    fn appearance_maps_to_the_window_theme() {
+        assert_eq!(theme_of(Appearance::Dark), Some(Theme::Dark));
+        assert_eq!(theme_of(Appearance::Light), Some(Theme::Light));
+        assert_eq!(theme_of(Appearance::System), None);
+    }
+
+    #[test]
+    fn random_bytes_are_random() {
+        let (mut a, mut b) = ([0u8; 32], [0u8; 32]);
+        assert!(fill_random(&mut a) && fill_random(&mut b));
+        assert_ne!(a, b);
+        assert_ne!(a, [0u8; 32]);
+    }
+
+    #[test]
+    fn the_downloads_folder_exists() {
+        let d = downloads_dir().expect("a downloads folder");
+        assert!(d.is_dir(), "{d:?}");
+    }
+}

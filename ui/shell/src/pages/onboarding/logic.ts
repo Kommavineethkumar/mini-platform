@@ -3,12 +3,12 @@ import type { CatalogEntry } from "@mini/types";
 import type { InstallReview } from "../../api/client";
 
 export type Start = "me" | "org" | "portal";
-export type Step = "welcome" | "apps" | "models" | "agent" | "account" | "managed" | "portal" | "done";
+export type Step = "welcome" | "apps" | "engine" | "models" | "agent" | "account" | "managed" | "portal" | "done";
 
 export const FLOWS: Record<Start, Step[]> = {
-  me: ["welcome", "apps", "models", "agent"],
-  org: ["welcome", "account", "managed", "agent"],
-  portal: ["welcome", "portal", "account", "managed", "agent"],
+  me: ["welcome", "apps", "engine", "models", "agent"],
+  org: ["welcome", "account", "managed", "engine", "agent"],
+  portal: ["welcome", "portal", "account", "managed", "engine", "agent"],
 };
 
 export const stepInfo = (start: Start, step: Step) => ({ index: FLOWS[start].indexOf(step) + 1, total: FLOWS[start].length });

@@ -1,0 +1,634 @@
+//! Browser engines (CONTRACT § 3.6): the engine registry, artifact downloads, and `host.webview`
+//! pages on a real headless Chrome (`/usr/bin/google-chrome` stands in for a downloaded pack via
+//! `MINI_ENGINE_LOCAL_<ID>`). Real host on port 0, real processes, a local test web server.
+
+use futures_util::StreamExt;
+use mini_host::{HostBuilder, RunningHost};
+use serde_json::{json, Value};
+use sha2::Digest;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Once;
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::mpsc;
+
+const CHROME: &str = "/usr/bin/google-chrome";
+const PACK_A: &str = "dev.test.cr.a";
+const PACK_B: &str = "dev.test.cr.b";
+const PACK_BAD: &str = "dev.test.dl.bad";
+const PACK_GOOD: &str = "dev.test.dl.good";
+const BROWSER: &str = "dev.test.browser";
+const OTHER: &str = "dev.test.other";
+const VERSION: &str = "153.0.1";
+
+static INIT: Once = Once::new();
+
+fn work_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("mini-engines-test-{}", std::process::id()))
+}
+
+/// A zip with `engine/chrome`, a script that runs the machine's Chrome (stands in for CfT).
+fn artifact() -> (PathBuf, String, u64) {
+    let p = work_dir().join("engine.zip");
+    let bytes = std::fs::read(&p).unwrap();
+    (p, hex::encode(sha2::Sha256::digest(&bytes)), bytes.len() as u64)
+}
+
+fn init() {
+    INIT.call_once(|| {
+        let dir = work_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        let zp = dir.join("engine.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&zp).unwrap());
+        let opts = zip::write::SimpleFileOptions::default().unix_permissions(0o755);
+        zip.add_directory("engine/", opts).unwrap();
+        zip.start_file("engine/chrome", opts).unwrap();
+        zip.write_all(format!("#!/bin/sh\nexec {CHROME} \"$@\"\n").as_bytes()).unwrap();
+        zip.start_file("engine/README", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(&vec![b'x'; 300_000]).unwrap();
+        zip.finish().unwrap();
+        let url = format!("file://{}", zp.display());
+        // SAFETY: set once, before any host in this test binary starts.
+        unsafe {
+            std::env::set_var("MINI_ENGINE_IDLE_MS", "1500");
+            std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_CR_A", CHROME);
+            std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_CR_B", CHROME);
+            std::env::set_var("MINI_ENGINE_ARTIFACT_DEV_TEST_DL_BAD", &url);
+            std::env::set_var("MINI_ENGINE_ARTIFACT_DEV_TEST_DL_GOOD", &url);
+        }
+    });
+}
+
+struct T {
+    _dir: tempfile::TempDir,
+    host: RunningHost,
+    shell: String,
+    pkgs: PathBuf,
+    profile: PathBuf,
+    web: u16,
+}
+
+#[derive(Debug)]
+struct Resp {
+    status: u16,
+    body: Value,
+}
+
+async fn call(method: &str, url: String, token: String, body: Option<Value>) -> Resp {
+    let method = method.to_string();
+    tokio::task::spawn_blocking(move || {
+        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(60))).build().into();
+        let auth = format!("Bearer {token}");
+        let mut resp = match method.as_str() {
+            "GET" => a.get(&url).header("Authorization", &auth).call().unwrap(),
+            "DELETE" => a.delete(&url).header("Authorization", &auth).call().unwrap(),
+            m => {
+                let b = serde_json::to_vec(&body.unwrap_or(json!({}))).unwrap();
+                let r = if m == "PUT" { a.put(&url) } else { a.post(&url) };
+                r.header("Authorization", &auth).header("Content-Type", "application/json").send(b).unwrap()
+            }
+        };
+        let status = resp.status().as_u16();
+        let text = resp.body_mut().read_to_string().unwrap_or_default();
+        Resp { status, body: serde_json::from_str(&text).unwrap_or(Value::String(text)) }
+    })
+    .await
+    .unwrap()
+}
+
+async fn start() -> T {
+    init();
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path().join("profile");
+    let host = HostBuilder::new(&profile).port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+    let shell = host.shell_token.clone();
+    let pkgs = dir.path().join("pkgs");
+    std::fs::create_dir_all(&pkgs).unwrap();
+    let web = web_server().await;
+    T { _dir: dir, host, shell, pkgs, profile, web }
+}
+
+impl T {
+    async fn req(&self, m: &str, p: &str, tok: &str, body: Option<Value>) -> Resp {
+        call(m, format!("{}{p}", self.host.url()), tok.to_string(), body).await
+    }
+    async fn get(&self, p: &str, tok: &str) -> Resp {
+        self.req("GET", p, tok, None).await
+    }
+    async fn post(&self, p: &str, tok: &str, body: Value) -> Resp {
+        self.req("POST", p, tok, Some(body)).await
+    }
+    async fn wv(&self, tok: &str, op: &str, body: Value) -> Resp {
+        self.post(&format!("/api/v1/cap/host.webview/{op}"), tok, body).await
+    }
+    async fn install(&self, manifest: Value) {
+        let id = manifest["id"].as_str().unwrap().to_string();
+        let pkg = pkg(&self.pkgs, &manifest);
+        let r = self.post("/api/v1/apps/install", &self.shell, json!({ "source": { "kind": "file", "path": pkg }, "scope": { "kind": "user" } })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        if r.body["status"] == "review" {
+            let r = self.post("/api/v1/apps/install/confirm", &self.shell, json!({ "reviewId": r.body["review"]["id"], "grants": ["host.webview"] })).await;
+            assert_eq!(r.status, 200, "{id}: {}", r.body);
+        }
+    }
+    async fn app_token(&self, id: &str) -> String {
+        let r = self.post(&format!("/api/v1/apps/{id}/token"), &self.shell, json!({ "instance": "i1" })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        r.body["token"].as_str().unwrap().to_string()
+    }
+    async fn engines(&self) -> Value {
+        let r = self.get("/api/v1/engines", &self.shell).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        r.body
+    }
+    async fn engine(&self, id: &str) -> Value {
+        self.engines().await["engines"].as_array().unwrap().iter().find(|e| e["id"] == id).cloned().unwrap_or(Value::Null)
+    }
+    async fn set_engine(&self, id: &str) -> Resp {
+        self.req("PUT", "/api/v1/settings", &self.shell, Some(json!({ "browser.engine": id }))).await
+    }
+    fn page(&self, path: &str) -> String {
+        format!("http://localhost:{}{path}", self.web)
+    }
+    /// Events for a token, on a channel.
+    async fn events(&self, tok: &str) -> mpsc::UnboundedReceiver<Value> {
+        let url = format!("ws://{}/api/v1/events?token={tok}", self.host.addr);
+        let (ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        let (_tx, mut rx) = ws.split();
+        let (etx, erx) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            let _keep = _tx;
+            while let Some(Ok(m)) = rx.next().await {
+                if let Ok(t) = m.to_text() {
+                    if let Ok(v) = serde_json::from_str::<Value>(t) {
+                        if etx.send(v).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        erx
+    }
+}
+
+async fn wait_for(rx: &mut mpsc::UnboundedReceiver<Value>, what: &str, secs: u64, pred: impl Fn(&Value) -> bool) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match tokio::time::timeout(left, rx.recv()).await {
+            Ok(Some(v)) if pred(&v) => return v,
+            Ok(Some(_)) => continue,
+            _ => panic!("timed out waiting for {what}"),
+        }
+    }
+}
+
+fn pkg(dir: &Path, manifest: &Value) -> PathBuf {
+    let out = dir.join(format!("{}.minipkg", manifest["id"].as_str().unwrap()));
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&out).unwrap());
+    let opts = zip::write::SimpleFileOptions::default();
+    for (p, c) in [
+        ("manifest.json", manifest.to_string()),
+        ("ui/index.html", "<!doctype html><title>x</title>".into()),
+        ("icon.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".into()),
+    ] {
+        zip.start_file(p, opts).unwrap();
+        zip.write_all(c.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+    out
+}
+
+fn platform() -> &'static str {
+    if cfg!(target_arch = "aarch64") {
+        "linux-arm64"
+    } else {
+        "linux64"
+    }
+}
+
+fn pack_manifest(id: &str, sha: &str, size: u64) -> Value {
+    json!({
+        "schema": "mini.app/v1", "id": id, "name": format!("Engine {id}"), "version": "1.0.0",
+        "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg", "category": "browser",
+        "entry": {"ui": "ui/index.html"},
+        "views": [{"id": "main", "title": "Status", "slots": ["pane"]}],
+        "engine": {
+            "protocol": "mini.webview/1", "family": "chromium", "version": VERSION,
+            "artifacts": { platform(): { "url": "https://example.invalid/engine.zip", "sha256": sha, "size": size, "entry": "engine/chrome" } },
+            "features": { "devtools": "cdp", "extensions": null, "widevine": false },
+            "channel": "developer", "signer": "google-cft", "source": "chrome-for-testing"
+        }
+    })
+}
+
+fn app_manifest(id: &str) -> Value {
+    json!({
+        "schema": "mini.app/v1", "id": id, "name": format!("App {id}"), "version": "1.0.0",
+        "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg", "category": "browser",
+        "entry": {"ui": "ui/index.html"},
+        "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+        "capabilities": [{"id": "host.webview", "reason": "Show web pages"}]
+    })
+}
+
+const PAGE: &str = r#"<!doctype html><title>start</title>
+<body style="margin:0"><button id="b" style="position:fixed;left:0;top:0;width:100%;height:100%"
+onclick="window.clicks=(window.clicks||0)+1;document.title='clicked '+window.clicks">click me</button></body>"#;
+
+const ANIM: &str = r#"<!doctype html><title>anim</title><body style="margin:0">
+<div id="d" style="position:absolute;width:80px;height:80px;background:#36c"></div>
+<script>let t=0;function f(){t++;const d=document.getElementById('d');d.style.left=(t*7%320)+'px';d.style.top=(t*3%220)+'px';d.style.background='hsl('+(t*5%360)+',70%,50%)';requestAnimationFrame(f)}f()</script>"#;
+
+/// `/` a full-page button, `/anim` an animation, `/set` sets cookies (one httpOnly), `/echo` shows the Cookie header.
+async fn web_server() -> u16 {
+    let l = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = l.accept().await else { break };
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 16384];
+                let mut n = 0;
+                while !buf[..n].windows(4).any(|w| w == b"\r\n\r\n") {
+                    match s.read(&mut buf[n..]).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(k) => n += k,
+                    }
+                    if n == buf.len() {
+                        return;
+                    }
+                }
+                let head = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let path = head.split(' ').nth(1).unwrap_or("/").to_string();
+                let cookie = head.lines().find_map(|l| l.strip_prefix("Cookie: ").or_else(|| l.strip_prefix("cookie: "))).unwrap_or("").to_string();
+                let (extra, body) = match path.as_str() {
+                    "/anim" => (String::new(), ANIM.to_string()),
+                    "/set" => (
+                        "Set-Cookie: sid=abc123; Path=/; HttpOnly; SameSite=Strict; Max-Age=3600\r\nSet-Cookie: pref=dark; Path=/; Max-Age=3600\r\n".to_string(),
+                        "<!doctype html><title>set</title>cookies set".to_string(),
+                    ),
+                    "/echo" => (String::new(), format!("<!doctype html><title>echo</title><pre id=c>{cookie}</pre>")),
+                    _ => (String::new(), PAGE.to_string()),
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+    port
+}
+
+fn alive(pid: u64) -> bool {
+    unsafe { libc::kill(pid as i32, 0) == 0 }
+}
+
+async fn wait_loaded(rx: &mut mpsc::UnboundedReceiver<Value>, id: &str, url_part: &str) {
+    let id = id.to_string();
+    let part = url_part.to_string();
+    wait_for(rx, &format!("loaded {url_part}"), 30, move |e| {
+        e["type"] == "webview.event" && e["id"] == id.as_str() && e["event"] == "loaded" && e["url"].as_str().is_some_and(|u| u.contains(&part))
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pages_stream_frames_take_input_and_stay_owned() {
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    t.install(app_manifest(OTHER)).await;
+    let tok = t.app_token(BROWSER).await;
+    let other = t.app_token(OTHER).await;
+
+    // Registry: the built-in engine (no window in this host) and the pack, usable through the local override.
+    let reg = t.engines().await;
+    assert_eq!(reg["current"], "system");
+    let sys = &reg["engines"][0];
+    assert_eq!(sys["id"], "system");
+    assert_eq!(sys["builtIn"], true);
+    assert_eq!(sys["available"], false, "mini serve has no built-in engine: {sys}");
+    let a = t.engine(PACK_A).await;
+    assert_eq!(a["family"], "chromium");
+    assert_eq!(a["downloaded"], true, "{a}");
+    assert_eq!(a["available"], true, "{a}");
+    assert_eq!(a["features"]["devtools"], "cdp");
+    assert_eq!(a["channel"], "developer");
+    assert_eq!(a["signer"], "google-cft");
+    // Apps with host.webview may list engines; the app token of an app without it may not.
+    assert_eq!(t.get("/api/v1/engines", &tok).await.status, 200);
+
+    // Without an engine (and no window) create fails as before; the setting is validated.
+    let r = t.wv(&tok, "create", json!({ "url": t.page("/"), "bounds": {"x":0,"y":0,"w":400,"h":300}, "viewInstance": "v1" })).await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert_eq!(t.set_engine("dev.no.such").await.status, 400);
+    let r = t.set_engine(PACK_A).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["browser.engine"], PACK_A);
+
+    let mut ev = t.events(&tok).await;
+    let mut ev_other = t.events(&other).await;
+    let started = Instant::now();
+    let r = t.wv(&tok, "create", json!({ "url": t.page("/"), "bounds": {"x":0,"y":0,"w":400,"h":300}, "viewInstance": "v1" })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    assert!(id.starts_with("cr_"), "{id}");
+    assert_eq!(r.body["engine"], PACK_A);
+    eprintln!("cold create (engine start + page): {:?}", started.elapsed());
+
+    // Frames arrive for the owner only (they may come before `loaded`); acks keep them coming.
+    let (mut frame, mut loaded) = (None, false);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while frame.is_none() || !loaded {
+        let e = tokio::time::timeout(deadline.saturating_duration_since(Instant::now()), ev.recv()).await.expect("frame and loaded").unwrap();
+        if e["id"] != id.as_str() {
+            continue;
+        }
+        if e["type"] == "webview.frame" && frame.is_none() {
+            frame = Some(e);
+        } else if e["event"] == "loaded" {
+            loaded = true;
+        }
+    }
+    let f = frame.unwrap();
+    assert_eq!(f["mime"], "image/jpeg");
+    assert!(f["data"].as_str().unwrap().len() > 100);
+    assert!(f["seq"].as_u64().unwrap() >= 1);
+    assert_eq!(t.wv(&tok, "frameAck", json!({ "id": id, "seq": f["seq"] })).await.status, 200);
+
+    // A click streamed in as input reaches the page.
+    let r = t
+        .wv(&tok, "input", json!({ "id": id, "events": [
+            { "type": "mouse", "action": "move", "x": 200, "y": 150 },
+            { "type": "mouse", "action": "down", "x": 200, "y": 150, "button": "left", "buttons": 1, "clickCount": 1 },
+            { "type": "mouse", "action": "up", "x": 200, "y": 150, "button": "left", "buttons": 0, "clickCount": 1 }
+        ] }))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let r = t.wv(&tok, "eval", json!({ "id": id, "script": "window.clicks || 0" })).await;
+    assert_eq!(r.body["result"], 1, "{}", r.body);
+    let idc = id.clone();
+    wait_for(&mut ev, "title event", 10, move |e| e["event"] == "title" && e["id"] == idc.as_str() && e["title"] == "clicked 1").await;
+    // Keys type into the page.
+    t.wv(&tok, "eval", json!({ "id": id, "script": "document.body.innerHTML='<input id=i autofocus>'; document.getElementById('i').focus(); true" })).await;
+    t.wv(&tok, "input", json!({ "id": id, "events": [ { "type": "key", "action": "down", "key": "h", "code": "KeyH", "keyCode": 72 }, { "type": "key", "action": "up", "key": "h", "code": "KeyH", "keyCode": 72 }, { "type": "text", "text": "i!" } ] })).await;
+    let r = t.wv(&tok, "eval", json!({ "id": id, "script": "document.getElementById('i').value" })).await;
+    assert_eq!(r.body["result"], "hi!", "{}", r.body);
+    let r = t.wv(&tok, "input", json!({ "id": id, "events": [ { "type": "raw", "method": "Browser.close" } ] })).await;
+    assert_eq!(r.status, 400, "no raw CDP: {}", r.body);
+
+    // Ownership: another app can neither drive nor see the page, nor get its frames or events.
+    for (op, body) in [
+        ("navigate", json!({ "id": id, "url": t.page("/x") })),
+        ("eval", json!({ "id": id, "script": "1" })),
+        ("input", json!({ "id": id, "events": [] })),
+        ("frameAck", json!({ "id": id, "seq": 1 })),
+        ("capture", json!({ "id": id })),
+        ("close", json!({ "id": id })),
+    ] {
+        let r = t.wv(&other, op, body).await;
+        assert_eq!(r.status, 403, "{op}: {}", r.body);
+    }
+    let r = t.wv(&other, "list", json!({})).await;
+    assert_eq!(r.body["webviews"], json!([]), "{}", r.body);
+    let r = t.wv(&tok, "list", json!({})).await;
+    assert_eq!(r.body["webviews"][0]["id"], id.as_str());
+    // Cookie ops are host-internal.
+    let r = t.wv(&tok, "cookies.export", json!({ "store": "personal" })).await;
+    assert_eq!(r.status, 403, "{}", r.body);
+
+    // Frame rate and memory on an animated page, acking each frame as it is drawn.
+    // Resizing and showing again while frames stream must restart the stream, not fail.
+    let r = t.wv(&tok, "setBounds", json!({ "id": id, "bounds": {"x":0,"y":0,"w":800,"h":500} })).await;
+    assert_eq!(r.status, 200, "setBounds while streaming: {}", r.body);
+    let r = t.wv(&tok, "show", json!({ "id": id })).await;
+    assert_eq!(r.status, 200, "show while streaming: {}", r.body);
+    t.wv(&tok, "navigate", json!({ "id": id, "url": t.page("/anim") })).await;
+    wait_loaded(&mut ev, &id, "/anim").await;
+    let mut frames = 0u64;
+    let mut bytes = 0usize;
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(4) {
+        match tokio::time::timeout(Duration::from_millis(500), ev.recv()).await {
+            Ok(Some(e)) if e["type"] == "webview.frame" && e["id"] == id.as_str() => {
+                frames += 1;
+                bytes += e["data"].as_str().map(|d| d.len()).unwrap_or(0);
+                t.wv(&tok, "frameAck", json!({ "id": id, "seq": e["seq"] })).await;
+            }
+            _ => {}
+        }
+    }
+    let fps = frames as f64 / t0.elapsed().as_secs_f64();
+    let a = t.engine(PACK_A).await;
+    let run = &a["running"][0];
+    let mem = run["stats"]["memoryBytes"].as_u64().unwrap_or(0);
+    eprintln!(
+        "MEASURE fps={fps:.1} frames={frames} avgFrameKB={:.1} engineProcesses={} enginePSS_MB={:.0}",
+        bytes as f64 / frames.max(1) as f64 / 1024.0 * 0.75,
+        run["stats"]["processes"],
+        mem as f64 / 1048576.0
+    );
+    assert!(frames >= 5, "frames should keep coming while acked (got {frames})");
+    assert_eq!(run["store"], "personal");
+    let pid = run["pid"].as_u64().unwrap();
+    // Without acks the stream pauses after the window (2 frames), and an ack resumes it.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    while ev.try_recv().is_ok() {}
+    t.wv(&tok, "show", json!({ "id": id })).await;
+    let mut unacked = Vec::new();
+    let t1 = Instant::now();
+    while t1.elapsed() < Duration::from_millis(1500) {
+        if let Ok(Some(e)) = tokio::time::timeout(Duration::from_millis(200), ev.recv()).await {
+            if e["type"] == "webview.frame" && e["id"] == id.as_str() {
+                unacked.push(e["seq"].as_u64().unwrap());
+            }
+        }
+    }
+    // `show` starts a fresh stream: the host's window (2) plus the frames Chrome itself keeps in
+    // flight (up to 2) bound what arrives before the app acks; then the stream must pause.
+    assert!(!unacked.is_empty() && unacked.len() <= 4, "flow control: {unacked:?}");
+    t.wv(&tok, "frameAck", json!({ "id": id, "seq": unacked.last().unwrap() })).await;
+    let idc = id.clone();
+    let last = *unacked.last().unwrap();
+    wait_for(&mut ev, "frames after the ack", 5, move |e| e["type"] == "webview.frame" && e["id"] == idc.as_str() && e["seq"].as_u64().unwrap() > last).await;
+    let rss_kb: u64 = std::fs::read_to_string("/proc/self/status").unwrap().lines().find(|l| l.starts_with("VmRSS:")).and_then(|l| l.split_whitespace().nth(1)?.parse().ok()).unwrap_or(0);
+    eprintln!("MEASURE hostProcessRSS_MB={:.0} (test binary incl. the host)", rss_kb as f64 / 1024.0);
+    t.wv(&tok, "hide", json!({ "id": id })).await;
+    let r = t.wv(&tok, "capture", json!({ "id": id })).await;
+    assert!(r.body["png"].as_str().unwrap().starts_with("iVBOR"), "png: {}", r.status);
+    let r = t.wv(&tok, "back", json!({ "id": id })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let r = t.wv(&tok, "list", json!({})).await;
+        if r.body["webviews"][0]["url"] == t.page("/").as_str() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "back did not go back: {}", r.body);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    // The other app saw none of this.
+    while let Ok(e) = ev_other.try_recv() {
+        assert!(e["type"] != "webview.frame" && e["type"] != "webview.event", "leaked to another app: {e}");
+    }
+
+    // Close → `closed`; with no pages left the engine stops after the idle time (1.5 s here).
+    assert_eq!(t.wv(&tok, "close", json!({ "id": id })).await.status, 200);
+    let idc = id.clone();
+    wait_for(&mut ev, "closed", 10, move |e| e["event"] == "closed" && e["id"] == idc.as_str()).await;
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let a = t.engine(PACK_A).await;
+        if a["running"].as_array().unwrap().is_empty() && !alive(pid) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "engine did not stop when idle: {a}");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    assert!(t.profile.join("engines").join(PACK_A).join("profiles/personal").is_dir());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn switch_carries_cookies_across_engines() {
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(pack_manifest(PACK_B, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok = t.app_token(BROWSER).await;
+    let mut ev = t.events(&tok).await;
+    let mut shell_ev = t.events(&t.shell).await;
+
+    // Sign in on engine A (a cookie set by the server, one of them httpOnly).
+    assert_eq!(t.set_engine(PACK_A).await.status, 200);
+    let r = t.wv(&tok, "create", json!({ "url": t.page("/set"), "bounds": {"x":0,"y":0,"w":300,"h":200}, "viewInstance": "v1", "visible": false })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    wait_loaded(&mut ev, &id, "/set").await;
+    t.wv(&tok, "close", json!({ "id": id })).await;
+
+    // Switch to B with migration.
+    let r = t.post("/api/v1/engines/switch", &t.shell, json!({ "to": PACK_B })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    eprintln!("switch A→B: {}", r.body);
+    assert_eq!(r.body["from"], PACK_A);
+    assert_eq!(r.body["to"], PACK_B);
+    assert!(r.body["cookies"]["moved"].as_u64().unwrap() >= 2, "{}", r.body);
+    assert_eq!(r.body["notMoved"], json!(["localStorage", "indexedDB", "serviceWorkers", "cache"]));
+    assert_eq!(r.body["warnings"], json!([]), "{}", r.body);
+    wait_for(&mut shell_ev, "engine.changed", 10, |e| e["type"] == "engine.changed" && e["from"] == PACK_A && e["to"] == PACK_B).await;
+    assert_eq!(t.engines().await["current"], PACK_B);
+
+    // On B (now the default) the server sees both cookies; the page cannot read the httpOnly one.
+    let r = t.wv(&tok, "create", json!({ "url": t.page("/echo"), "bounds": {"x":0,"y":0,"w":300,"h":200}, "viewInstance": "v1", "visible": false })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["engine"], PACK_B);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    wait_loaded(&mut ev, &id, "/echo").await;
+    let r = t.wv(&tok, "eval", json!({ "id": id, "script": "document.getElementById('c').textContent" })).await;
+    let sent = r.body["result"].as_str().unwrap_or_default().to_string();
+    assert!(sent.contains("sid=abc123") && sent.contains("pref=dark"), "cookies on B: {sent:?}");
+    let r = t.wv(&tok, "eval", json!({ "id": id, "script": "document.cookie" })).await;
+    let visible = r.body["result"].as_str().unwrap_or_default().to_string();
+    assert!(visible.contains("pref=dark") && !visible.contains("sid="), "httpOnly kept: {visible:?}");
+    t.wv(&tok, "close", json!({ "id": id })).await;
+
+    // Switching to the built-in engine: its cookie ops live in mini-desktop; here there is none.
+    let r = t.post("/api/v1/engines/switch", &t.shell, json!({ "to": "system" })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["cookies"]["moved"], 0);
+    let w = r.body["warnings"].as_array().unwrap();
+    assert!(!w.is_empty() && w[0].as_str().unwrap().contains("cannot hand over"), "{}", r.body);
+    assert_eq!(t.engines().await["current"], "system");
+    // Without migration nothing is moved and nothing warns.
+    let r = t.post("/api/v1/engines/switch", &t.shell, json!({ "to": PACK_A, "migrate": false })).await;
+    assert_eq!(r.body["cookies"]["moved"], 0);
+    assert_eq!(r.body["warnings"], json!([]));
+    // Only the shell may switch; unknown engines are refused.
+    assert_eq!(t.post("/api/v1/engines/switch", &tok, json!({ "to": PACK_B })).await.status, 403);
+    assert_eq!(t.post("/api/v1/engines/switch", &t.shell, json!({ "to": "dev.nope" })).await.status, 400);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn downloads_verify_resume_unpack_and_free_disk() {
+    let t = start().await;
+    let (zip, sha, size) = {
+        init();
+        artifact()
+    };
+    let mut ev = t.events(&t.shell).await;
+    t.install(pack_manifest(PACK_BAD, &"ab".repeat(32), size)).await;
+    t.install(pack_manifest(PACK_GOOD, &sha, size)).await;
+    let bad = t.engine(PACK_BAD).await;
+    assert_eq!(bad["downloaded"], false);
+    assert_eq!(bad["downloadBytes"], size);
+    // Not downloaded yet: it cannot be the engine.
+    assert_eq!(t.set_engine(PACK_GOOD).await.status, 400);
+
+    // A hash mismatch is refused and nothing is left behind.
+    let r = t.post(&format!("/api/v1/engines/{PACK_BAD}/download"), &t.shell, json!({})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let e = wait_for(&mut ev, "error", 30, |e| e["type"] == "engine.progress" && e["id"] == PACK_BAD && e["phase"] == "error").await;
+    assert!(e["error"].as_str().unwrap().contains("sha256"), "{e}");
+    let bad = t.engine(PACK_BAD).await;
+    assert_eq!(bad["downloaded"], false);
+    assert_eq!(bad["download"]["phase"], "error");
+    assert!(!t.profile.join("engines").join(PACK_BAD).join(VERSION).exists());
+    assert!(!t.profile.join("engines").join(PACK_BAD).join(".download").join(format!("{VERSION}.zip.part")).exists());
+
+    // Resume: half of the file is already there.
+    let bytes = std::fs::read(&zip).unwrap();
+    let part = t.profile.join("engines").join(PACK_GOOD).join(".download");
+    std::fs::create_dir_all(&part).unwrap();
+    std::fs::write(part.join(format!("{VERSION}.zip.part")), &bytes[..bytes.len() / 2]).unwrap();
+    let r = t.post(&format!("/api/v1/engines/{PACK_GOOD}/download"), &t.shell, json!({})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let mut phases = Vec::new();
+    loop {
+        let e = wait_for(&mut ev, "ready", 30, |e| e["type"] == "engine.progress" && e["id"] == PACK_GOOD).await;
+        let p = e["phase"].as_str().unwrap().to_string();
+        assert_ne!(p, "error", "{e}");
+        phases.push(p.clone());
+        if p == "ready" {
+            break;
+        }
+    }
+    assert!(phases.contains(&"verifying".to_string()) && phases.contains(&"unpacking".to_string()), "{phases:?}");
+    let good = t.engine(PACK_GOOD).await;
+    assert_eq!(good["downloaded"], true, "{good}");
+    assert!(good["diskBytes"].as_u64().unwrap() >= 300_000, "{good}");
+    let exe = t.profile.join("engines").join(PACK_GOOD).join(VERSION).join("engine/chrome");
+    assert!(exe.is_file());
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_ne!(std::fs::metadata(&exe).unwrap().permissions().mode() & 0o111, 0, "the entry stays executable");
+    }
+    // A second POST is a no-op.
+    let r = t.post(&format!("/api/v1/engines/{PACK_GOOD}/download"), &t.shell, json!({})).await;
+    assert_eq!(r.body["phase"], "ready");
+
+    // The unpacked engine runs.
+    t.install(app_manifest(BROWSER)).await;
+    let tok = t.app_token(BROWSER).await;
+    let r = t.wv(&tok, "create", json!({ "engine": PACK_GOOD, "url": t.page("/"), "bounds": {"x":0,"y":0,"w":300,"h":200}, "viewInstance": "v1", "private": true })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    let r = t.wv(&tok, "eval", json!({ "id": id, "script": "navigator.userAgent" })).await;
+    assert!(r.body["result"].as_str().unwrap_or_default().contains("Chrome"), "{}", r.body);
+    assert!(t.profile.join("engines").join(PACK_GOOD).join("private").read_dir().unwrap().count() == 1, "a private store is temporary");
+
+    // Only the shell downloads; DELETE frees the artifact (and stops the engine), the pack stays.
+    assert_eq!(t.post(&format!("/api/v1/engines/{PACK_GOOD}/download"), &tok, json!({})).await.status, 403);
+    let r = t.req("DELETE", &format!("/api/v1/engines/{PACK_GOOD}/download"), &t.shell, None).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(r.body["freedBytes"].as_u64().unwrap() >= 300_000, "{}", r.body);
+    assert_eq!(r.body["stopped"], 1);
+    let good = t.engine(PACK_GOOD).await;
+    assert_eq!(good["downloaded"], false);
+    assert!(good["running"].as_array().unwrap().is_empty());
+    assert!(!exe.exists());
+}
