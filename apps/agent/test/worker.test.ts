@@ -74,6 +74,35 @@ describe("worker", () => {
   });
 });
 
+describe("agent.run.cancel.v1", () => {
+  const seed = (kv: Map<string, unknown>, id: string, status: string, origin = "ui") => {
+    kv.set(`run:${id}`, { id, status, origin });
+    kv.set("runs", [...((kv.get("runs") as unknown[]) ?? []), { id, status, origin, startedAt: 1 }]);
+  };
+
+  it("flags the latest running UI run so its view stops it, and reports the run id", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seed(kv, "run_old", "done");
+    seed(kv, "run_live", "running");
+    expect(await worker["agent.run.cancel.v1"]({}, ctx as never)).toEqual({ cancelled: true, runId: "run_live" });
+    expect(typeof kv.get("stop:run_live")).toBe("number");
+    expect(kv.has("stop:run_old")).toBe(false);
+  });
+
+  it("takes an explicit task, and says why when there is nothing to stop", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seed(kv, "run_a", "waiting");
+    seed(kv, "run_b", "done");
+    seed(kv, "run_h", "running", "worker");
+    expect(await worker["agent.run.cancel.v1"]({ task: "run_a" }, ctx as never)).toMatchObject({ cancelled: true, runId: "run_a" });
+    expect(await worker["agent.run.cancel.v1"]({ task: "run_b" }, ctx as never)).toMatchObject({ cancelled: false, reason: "already_finished" });
+    expect(await worker["agent.run.cancel.v1"]({ task: "run_h" }, ctx as never)).toMatchObject({ cancelled: false, reason: "headless_run" });
+    await expect(worker["agent.run.cancel.v1"]({ task: "run_zzz" }, ctx as never)).rejects.toMatchObject({ code: "not_found" });
+    const none = fakeCtx([]);
+    expect(await worker["agent.run.cancel.v1"]({}, none.ctx as never)).toEqual({ cancelled: false, reason: "no_active_run" });
+  });
+});
+
 describe("what it can touch", () => {
   it("derives access from mode, side effect and task grants", () => {
     expect(accessFor({ id: "a", sideEffect: "none" }, "ask", []).label).toBe("Allowed");

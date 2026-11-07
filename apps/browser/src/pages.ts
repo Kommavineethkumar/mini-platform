@@ -4,17 +4,19 @@ import { findCountScript, clearFindScript } from "./core/scripts";
 import { READER_FETCH_SCRIPT, extractFromHtml, type Article } from "./core/reader";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
 import type { Tab } from "./core/types";
-import { HostError, mini, type Rect, type WebviewEvent } from "./host";
+import { MiniApiError, type Bounds } from "@mini/sdk";
+import { iframeRect, isVisible, mini, standalone } from "./mini";
+import { wv, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, tabs, uid } from "./state";
 
 export type Mode = "unknown" | "native" | "iframe";
 export interface PageInfo { wvId?: string; loading: boolean; failed?: string }
 
-export const mode = signal<Mode>(mini.standalone ? "iframe" : "unknown");
+export const mode = signal<Mode>(standalone ? "iframe" : "unknown");
 export const pages = signal<Record<string, PageInfo>>({});
 /** URL each iframe should load (iframe mode). Only changes on explicit navigation. */
 export const iframeSrc = signal<Record<string, string>>({});
-export const visible = signal(mini.visible);
+export const visible = signal(isVisible());
 /** Number of open popovers/dropdowns that overlap the page area; native webviews hide while > 0. */
 export const overlays = signal(0);
 /** True while the app draws over the page area (internal page, reader mode); the native view stays hidden. */
@@ -26,7 +28,7 @@ const wvToTab = new Map<string, string>();
 const creating = new Map<string, Promise<void>>();
 const frames = new Map<string, HTMLIFrameElement>();
 const loadWaiters = new Map<string, Set<() => void>>();
-let lastBounds: Rect = { x: 0, y: 0, w: 800, h: 600 };
+let lastBounds: Bounds = { x: 0, y: 0, w: 800, h: 600 };
 
 const setPage = (tabId: string, patch: Partial<PageInfo>) => {
   pages.value = { ...pages.value, [tabId]: { ...pages.value[tabId], loading: pages.value[tabId]?.loading ?? false, ...patch } };
@@ -52,11 +54,11 @@ export function scheduleBounds() {
   boundsRaf = requestAnimationFrame(() => { boundsRaf = 0; void applyBounds(); });
 }
 
-async function measure(): Promise<Rect | null> {
+async function measure(): Promise<Bounds | null> {
   if (!container) return null;
   const box = container.getBoundingClientRect();
-  if (mini.standalone) return { x: box.left, y: box.top, w: box.width, h: box.height };
-  const r = mini.ui.lastRect ?? (await mini.ui.rect());
+  if (standalone) return { x: box.left, y: box.top, w: box.width, h: box.height };
+  const r = await iframeRect();
   if (!r) return null;
   return { x: r.x + box.left, y: r.y + box.top, w: box.width, h: box.height };
 }
@@ -68,7 +70,7 @@ async function applyBounds() {
   lastBounds = b;
   const t = activeTab.value;
   const id = t && pages.value[t.id]?.wvId;
-  if (id) await mini.webview.setBounds(id, b).catch(() => {});
+  if (id) await wv.setBounds(id, b).catch(() => {});
 }
 
 // ---------------------------------------------------------------- lifecycle
@@ -96,15 +98,15 @@ async function createNative(tab: Tab) {
   // A hidden view (agent work with no window open) measures ~0: give the page a normal-sized viewport.
   if (b.w < 200 || b.h < 200) b = { x: 0, y: 0, w: 1000, h: 700 };
   try {
-    const { id } = await mini.webview.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent });
+    const { id } = await wv.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent });
     mode.value = "native";
     wvToTab.set(id, tab.id);
     setPage(tab.id, { wvId: id, loading: true });
     lastBounds = b;
-    mini.webview.onEvent(onEvent);
+    wv.onEvent(onEvent);
     scheduleSync();
   } catch (e) {
-    const code = (e as HostError).code;
+    const code = (e as MiniApiError).code;
     if (mode.value !== "native" && (code === "unsupported_role" || code === "capability_not_granted" || code === "capability_not_declared" || code === "forbidden" || code === "not_found")) {
       mode.value = "iframe";
       for (const t of tabs.value.tabs) if (!t.sleeping && isWebUrl(t.url)) void ensurePage(t);
@@ -116,7 +118,7 @@ async function createNative(tab: Tab) {
 
 export async function closePage(tabId: string) {
   const info = pages.value[tabId];
-  if (info?.wvId) { wvToTab.delete(info.wvId); await mini.webview.close(info.wvId).catch(() => {}); }
+  if (info?.wvId) { wvToTab.delete(info.wvId); await wv.close(info.wvId).catch(() => {}); }
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loadWaiters.delete(tabId);
@@ -143,8 +145,8 @@ async function sync() {
       for (const [tabId, info] of Object.entries(pages.value)) {
         if (!info.wvId) continue;
         const want = showActive && tabId === act!.id;
-        if (want) { await mini.webview.setBounds(info.wvId, lastBounds).catch(() => {}); await mini.webview.show(info.wvId).catch(() => {}); }
-        else await mini.webview.hide(info.wvId).catch(() => {});
+        if (want) { await wv.setBounds(info.wvId, lastBounds).catch(() => {}); await wv.show(info.wvId).catch(() => {}); }
+        else await wv.hide(info.wvId).catch(() => {});
       }
     } while (syncAgain);
   } finally { syncing = false; }
@@ -187,7 +189,7 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
     return;
   }
   const info = pages.value[tabId];
-  if (info?.wvId) { setPage(tabId, { loading: true }); await mini.webview.navigate(info.wvId, url); }
+  if (info?.wvId) { setPage(tabId, { loading: true }); await wv.navigate(info.wvId, url); }
   else await ensurePage(t);
 }
 
@@ -198,7 +200,7 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
   const info = pages.value[tabId];
   if (mode.value === "native" && info?.wvId) {
     if (op === "reload" || op === "back" || op === "forward") setPage(tabId, { loading: true });
-    await mini.webview[op](info.wvId);
+    await wv[op](info.wvId);
     return;
   }
   const w = sameOrigin(tabId);
@@ -207,33 +209,33 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
     setPage(tabId, { loading: true });
   } else if (op === "stop") { try { w?.stop(); } catch { /* ignore */ } setPage(tabId, { loading: false }); }
   else if (w) { op === "back" ? w.history.back() : w.history.forward(); }
-  else throw new HostError("unsupported_role", "Back and forward need the Mini desktop app. This preview can't control other sites.");
+  else throw new MiniApiError("unsupported_role", "Back and forward need the Mini desktop app. This preview can't control other sites.");
 }
 
 export async function setZoom(tabId: string, factor: number) {
   const f = Math.min(3, Math.max(0.3, Math.round(factor * 100) / 100));
   await dispatch({ type: "update", id: tabId, patch: { zoom: f } });
   const info = pages.value[tabId];
-  if (mode.value === "native" && info?.wvId) await mini.webview.zoom(info.wvId, f).catch(() => {});
+  if (mode.value === "native" && info?.wvId) await wv.zoom(info.wvId, f).catch(() => {});
 }
 
 // ---------------------------------------------------------------- page scripts and find
 
 export async function evalIn<T = any>(tabId: string, script: string): Promise<T> {
   const info = pages.value[tabId];
-  if (mode.value === "native" && info?.wvId) return mini.webview.eval<T>(info.wvId, script);
+  if (mode.value === "native" && info?.wvId) return wv.eval<T>(info.wvId, script);
   const w = sameOrigin(tabId);
   if (w) return (w as any).eval(script) as T;
-  if (mode.value === "iframe") throw new HostError("unsupported_role", "This page can't be read in the browser preview because it belongs to another site. Use the Mini desktop app.");
-  throw new HostError("not_found", "The page is not open yet.");
+  if (mode.value === "iframe") throw new MiniApiError("unsupported_role", "This page can't be read in the browser preview because it belongs to another site. Use the Mini desktop app.");
+  throw new MiniApiError("not_found", "The page is not open yet.");
 }
 
 export async function findIn(tabId: string, text: string, backwards = false): Promise<{ found: boolean; count: number }> {
   const info = pages.value[tabId];
   if (!text) { if (mode.value === "native" && info?.wvId) await evalIn(tabId, clearFindScript).catch(() => {}); return { found: false, count: 0 }; }
   let found = false;
-  if (mode.value === "native" && info?.wvId) found = (await mini.webview.find(info.wvId, text, backwards)).found;
-  else { const w = sameOrigin(tabId); if (w) found = (w as any).find?.(text, false, backwards, true) ?? false; else throw new HostError("unsupported_role", "Find in page needs the Mini desktop app (or a same-site page in the preview)."); }
+  if (mode.value === "native" && info?.wvId) found = (await wv.find(info.wvId, text, backwards)).found;
+  else { const w = sameOrigin(tabId); if (w) found = (w as any).find?.(text, false, backwards, true) ?? false; else throw new MiniApiError("unsupported_role", "Find in page needs the Mini desktop app (or a same-site page in the preview)."); }
   let count = found ? 1 : 0;
   try { count = (await evalIn<{ count: number }>(tabId, findCountScript(text))).count; } catch { /* keep estimate */ }
   return { found, count };
@@ -241,7 +243,7 @@ export async function findIn(tabId: string, text: string, backwards = false): Pr
 
 export async function fetchArticle(tabId: string): Promise<Article & { url: string }> {
   const r = await evalIn<{ url: string; html: string; error?: string }>(tabId, READER_FETCH_SCRIPT);
-  if (!r?.html) throw new HostError("upstream_error", "The page didn't give up its text.");
+  if (!r?.html) throw new MiniApiError("upstream_error", "The page didn't give up its text.");
   return { ...extractFromHtml(r.html), url: r.url };
 }
 

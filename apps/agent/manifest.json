@@ -43,6 +43,15 @@
       "timeoutMs": 600000
     },
     {
+      "id": "agent.run.cancel.v1",
+      "title": "Stop the agent's current run",
+      "description": "Asks the agent to stop the run with this id (or the latest running one). Runs started from the Agent view stop within a couple of seconds; headless runs cannot be interrupted.",
+      "input": { "type": "object", "properties": { "task": { "type": "string", "description": "Run id. Defaults to the latest running run." } } },
+      "output": { "type": "object", "properties": { "cancelled": { "type": "boolean" }, "runId": { "type": "string" }, "reason": { "type": "string" } } },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "agent.runs.list.v1",
       "title": "List agent runs",
       "description": "Recent runs of Mini's agent with status, step count and tokens.",

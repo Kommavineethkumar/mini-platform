@@ -79,9 +79,9 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .pick { height: 24px; padding: 0 8px; border-radius: 6px; border: 0; background: var(--fill2); font-size: 12px; display: inline-flex; align-items: center; gap: 5px; color: var(--ink); white-space: nowrap; }
 .pick:hover { background: var(--sel); }
 .pick[aria-pressed="true"] { background: var(--agent-wash); color: var(--agent-ink); }
-.send { width: 28px; height: 28px; border-radius: 8px; border: 0; background: var(--accent); color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; flex: none; }
-.send:disabled { background: var(--fill2); color: var(--faint); }
-.send.stop { background: var(--fill2); color: var(--ink); box-shadow: var(--pill-shadow); }
+.mini .send { width: 28px; height: 28px; border-radius: 8px; border: 0; background: var(--accent); color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.mini .send:disabled { background: var(--fill2); color: var(--faint); }
+.mini .send.stop { background: var(--fill2); color: var(--ink); box-shadow: var(--pill-shadow); }
 
 .menu-head { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; color: var(--muted); padding: 6px 8px 4px; }
 .mrow { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; border: 0; background: transparent; text-align: left; padding: 6px 8px; border-radius: 8px; color: var(--ink); }

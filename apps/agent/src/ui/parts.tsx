@@ -377,6 +377,18 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
     el.style.height = "auto";
     el.style.height = `${Math.min(200, el.scrollHeight)}px`;
   }, [text]);
+  const pre = s.prefill;
+  useEffect(() => {
+    // Another view (Browser, Terminal, the palette) handed us a prompt: put it in the composer for the person to read and send.
+    if (!pre) return;
+    setText(pre.text);
+    const el = ta.current;
+    if (el) {
+      el.focus();
+      el.setSelectionRange(pre.text.length, pre.text.length);
+    }
+    c.consumePrefill(pre.n);
+  }, [pre?.n]);
   const submit = () => {
     if (!text.trim()) return;
     c.send(text);
@@ -393,7 +405,7 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
           {(s.attachments.length > 0 || (compact && sources.length > 0)) && (
             <div class="chips">
               {s.attachments.map((a, i) => (
-                <span class="chip"><Icon name={a.kind === "page" ? "doc" : a.kind === "terminal" ? "term" : "file"} size={12} />{a.label}<button type="button" aria-label={`Remove ${a.label}`} onClick={() => c.detach(i)}><Icon name="x" size={11} /></button></span>
+                <span class="chip" title={`${a.label} · ${a.text.length.toLocaleString()} characters, sent with your next message`}><Icon name={a.kind === "page" ? "doc" : a.kind === "terminal" ? "term" : "file"} size={12} />{a.label}<button type="button" aria-label={`Remove ${a.label}`} onClick={() => c.detach(i)}><Icon name="x" size={11} /></button></span>
               ))}
               {compact && <AttachPicker c={c} s={s} sources={sources} />}
             </div>

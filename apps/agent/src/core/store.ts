@@ -7,6 +7,8 @@ export const K = {
   runIndex: "runs",
   run: (id: string) => `run:${id}`,
   recipes: "recipes",
+  /** Set by anyone to ask the view that owns the run to stop it (the UI polls it). */
+  stop: (runId: string) => `stop:${runId}`,
 };
 
 const MAX_INDEX = 500;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { KV } from "../core/types";
-import { mini } from "../host";
+import { mini } from "../mini";
 import { refreshTabs, tabs } from "../state";
 import { TabList } from "./TabList";
 

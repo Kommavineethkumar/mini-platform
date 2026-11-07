@@ -3,6 +3,7 @@ import { mini } from "@mini/sdk";
 import "./ui/agent.css";
 import { render } from "preact";
 import { Chat } from "./ui/Chat";
+import { hasLaunch, parseLaunch } from "./core/launch";
 import { Controller } from "./ui/controller";
 import { Panel } from "./ui/Panel";
 import { RunView } from "./ui/RunView";
@@ -23,13 +24,17 @@ async function boot() {
   const c = new Controller(mini, init);
   const view = init.view?.id ?? viewParam ?? "main";
   const params = (init.view?.params ?? {}) as { runId?: string; conversationId?: string };
+  const launch = parseLaunch(init.view?.params);
   if (view === "run") {
     render(<RunView c={c} runId={params.runId ?? new URLSearchParams(location.search).get("runId") ?? undefined} />, root);
     await c.load();
     return;
   }
   render(view === "panel" ? <Panel c={c} /> : <Chat c={c} />, root);
-  await c.load({ conversationId: params.conversationId, openLast: true });
+  // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.
+  await c.load({ conversationId: params.conversationId, openLast: !hasLaunch(launch) || !!params.conversationId });
+  c.applyLaunch(launch);
+  c.watchHandoffs();
 }
 
 void boot();

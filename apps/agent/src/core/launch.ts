@@ -1,0 +1,90 @@
+// What other views hand to the Agent when they open it (or message an open one): a prompt to prefill and context to attach.
+//
+//   B4  Browser:   { prompt, page?: { url, title, text } }
+//   SA8 Terminal:  { prefill, attachments: [{ kind: "terminal", label, text }], source: "terminal" }
+//   Palette:       { prompt, source: "palette" }  (and the live `palette.ask` command with { text })
+//
+// One convention: `prefill` (alias `prompt`, `text`) fills the composer and is NOT sent; `attachments` (and `page`, which is
+// one page attachment) show as chips and go to the model as context with the next message. `send: true` sends right away,
+// and so does `source: "palette"`, where the person already pressed Enter. Everything here is untrusted input from another
+// app: strings are bounded, unknown kinds become "text", and anything malformed is dropped rather than thrown.
+import type { ContextAttachment } from "./types";
+
+export const MAX_PREFILL = 20_000;
+export const MAX_ATTACHMENT_TEXT = 40_000;
+export const MAX_ATTACHMENTS = 6;
+const MAX_LABEL = 60;
+
+export interface Launch {
+  prefill: string;
+  attachments: ContextAttachment[];
+  send: boolean;
+  source?: string;
+}
+
+const KINDS: ContextAttachment["kind"][] = ["page", "terminal", "file", "text"];
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
+  }
+}
+
+function label(raw: unknown, fallback: string): string {
+  const t = str(raw).replace(/\s+/g, " ").trim();
+  return (t || fallback).slice(0, MAX_LABEL);
+}
+
+function attachmentOf(v: unknown): ContextAttachment | undefined {
+  if (!isRecord(v)) return undefined;
+  const text = str(v.text);
+  if (!text.trim()) return undefined;
+  const kind = KINDS.includes(v.kind as ContextAttachment["kind"]) ? (v.kind as ContextAttachment["kind"]) : "text";
+  const fallback = kind === "page" ? "This page" : kind === "terminal" ? "Terminal output" : kind === "file" ? "File" : "Context";
+  return { kind, label: label(v.label, fallback), text: text.slice(0, MAX_ATTACHMENT_TEXT) };
+}
+
+/** `{url, title, text}` from the Browser as one page attachment. The URL leads the text so the model can cite it. */
+function pageAttachment(v: unknown): ContextAttachment | undefined {
+  if (!isRecord(v)) return undefined;
+  const url = str(v.url);
+  const title = str(v.title).trim();
+  const body = str(v.text);
+  if (!body.trim() && !url) return undefined;
+  const head = [title ? `Title: ${title}` : "", url ? `URL: ${url}` : ""].filter(Boolean).join("\n");
+  return {
+    kind: "page",
+    label: label(title, hostOf(url) || "This page"),
+    text: (head ? `${head}\n\n${body}` : body).slice(0, MAX_ATTACHMENT_TEXT),
+  };
+}
+
+/** Read the launch hand-off from view params (or a `view.params` command). Never throws. */
+export function parseLaunch(params: unknown): Launch {
+  const p = isRecord(params) ? params : {};
+  const prefill = (str(p.prefill) || str(p.prompt) || str(p.text)).slice(0, MAX_PREFILL);
+  const attachments: ContextAttachment[] = [];
+  const page = pageAttachment(p.page);
+  if (page) attachments.push(page);
+  if (Array.isArray(p.attachments)) {
+    for (const raw of p.attachments) {
+      const a = attachmentOf(raw);
+      if (a) attachments.push(a);
+    }
+  }
+  const source = typeof p.source === "string" && p.source ? p.source.slice(0, 32) : undefined;
+  return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send: p.send === true || (source === "palette" && !!prefill.trim()), source };
+}
+
+/** True when the params carry something to act on (a prompt or context), so the Agent should start a fresh chat for it. */
+export const hasLaunch = (l: Launch) => !!l.prefill.trim() || l.attachments.length > 0;
+
+/** Add attachments, replacing an earlier one with the same kind and label (re-asking about the same page does not stack chips). */
+export function mergeAttachments(cur: ContextAttachment[], add: ContextAttachment[]): ContextAttachment[] {
+  const out = cur.filter((c) => !add.some((a) => a.kind === c.kind && a.label === c.label));
+  return [...out, ...add].slice(-MAX_ATTACHMENTS);
+}

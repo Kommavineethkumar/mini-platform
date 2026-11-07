@@ -6,7 +6,8 @@ import { findBookmark } from "../core/bookmarks";
 import { tabsToSleep } from "../core/tabs";
 import { KV } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage } from "../core/url";
-import { HostError, mini } from "../host";
+import { MiniApiError } from "@mini/sdk";
+import { isVisible, mini, standalone, viewParams } from "../mini";
 import { cover, control, evalIn, fetchArticle, findIn, frameRef, iframeSrc, mode, onFrameLoad, pages, navigate, scheduleBounds, setContainer, setZoom, sleepTab, startPageEffects, visible } from "../pages";
 import { resume, startRpcServer, stopAgent, takeOver } from "../agent";
 import { activeTab, bm, bookmarks, dispatch, homeUrl, instanceId, mutateBookmarks, ready, refreshTabs, settings, tabs, uid } from "../state";
@@ -72,6 +73,7 @@ export function Main() {
       const t = activeTab.value; const r = t && readers.value[t.id];
       if (t && r && r.state === "ready" && r.article.url !== t.url && !sameDoc(r.article.url, t.url)) setReader(t.id, null);
     }));
+    visible.value = isVisible(); // the shell reports visibility right after init, before this view mounted
     const offVis = mini.on("visibility", (v: boolean) => { visible.value = v; if (v) scheduleBounds(); });
     const offRect = mini.on("rect", () => scheduleBounds());
     const offCmd = mini.on("command", (c: { name: string }) => runCommand(c.name));
@@ -80,7 +82,7 @@ export function Main() {
     addEventListener("resize", onResize);
     // Opened beside with a URL
     mini.kv.get<ReaderPrefs>(KV.readerPrefs).then((p) => { if (p && p.font && p.theme && p.size) setPrefsState({ ...DEFAULT_READER, ...p }); }).catch(() => {});
-    const url = mini.init?.view.params?.url;
+    const url = viewParams().url;
     if (typeof url === "string") void openTab(url);
 
     const me = instanceId();
@@ -211,7 +213,7 @@ export function Main() {
         if (r.count === 0) idx = 0;
         return { ...f, count: r.count, idx, msg: undefined };
       });
-    } catch (e) { setFind((f) => ({ ...f, msg: (e as HostError).message, count: 0, idx: 0 })); }
+    } catch (e) { setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0 })); }
   }
   function closeFind() { setFind({ open: false, text: "", idx: 0, count: 0 }); if (tab) void findIn(tab.id, "").catch(() => {}); }
 
@@ -309,10 +311,10 @@ export function Main() {
         {!tab && <StartPage privateTab={false} onOpen={go} />}
       </div>
 
-      {mode.value === "iframe" && web && !mini.standalone && (
+      {mode.value === "iframe" && web && !standalone && (
         <div class="br-note"><Icon name="info" size={13} />Preview mode: pages open in a frame. Some sites refuse to be embedded, and the page can't be read or searched. The Mini desktop app shows them natively.</div>
       )}
-      {mode.value === "iframe" && web && mini.standalone && (
+      {mode.value === "iframe" && web && standalone && (
         <div class="br-note"><Icon name="info" size={13} />Dev preview: some sites block embedding in a frame.</div>
       )}
       {note && <div class="br-note" role="status"><Icon name="info" size={13} /><span style={{ flex: 1 }}>{note}</span><IconButton icon="x" label="Dismiss" size={12} onClick={() => setNote(null)} /></div>}
@@ -355,15 +357,14 @@ function SitePanel({ tab, onClose }: { tab: { id: string; url: string; title: st
   const native = mode.value === "native";
   useEffect(() => {
     if (!native) return;
-    mini.vault.list(host).then((r) => {
-      const arr = Array.isArray(r) ? r : r?.items ?? [];
+    mini.vault.list({ site: host }).then((arr) => {
       setLogins(arr.map((i: any) => ({ id: String(i.id), title: String(i.title ?? i.name ?? host), username: i.username ? String(i.username) : undefined })));
-    }).catch((e: HostError) => { setLogins([]); if (e.code !== "capability_not_granted") setMsg(e.message); });
+    }).catch((e: MiniApiError) => { setLogins([]); if (e.code !== "capability_not_granted") setMsg(e.message); });
   }, [host, native]);
   const fill = async (id: string) => {
     const wv = pages.value[tab.id]?.wvId;
     if (!wv) return;
-    try { await mini.vault.fill(wv, id); mini.ui.toast("Login filled"); onClose(); } catch (e) { setMsg((e as Error).message); }
+    try { await mini.vault.fill({ webviewId: wv, itemId: id }); mini.ui.toast("Login filled"); onClose(); } catch (e) { setMsg((e as Error).message); }
   };
   return (
     <Popup label="Site information" onClose={onClose} style={{ right: 8, top: 40, width: 300, padding: 0 }}>

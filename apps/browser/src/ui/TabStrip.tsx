@@ -1,6 +1,6 @@
 // Compact horizontal tab strip, shown by the main view only when the sidebar tab list is not on screen.
 import { Icon, IconButton } from "@mini/kit";
-import { mini } from "../host";
+import { mini } from "../mini";
 import { activeTab, tabs } from "../state";
 import { activate, closeTab, newTab } from "../tabActions";
 import { SiteTile, titleOf } from "./common";

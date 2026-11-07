@@ -18,27 +18,28 @@ const wv = {
   onEvent: vi.fn((fn: any) => { events = fn; return () => {}; }),
 };
 
-vi.mock("./host", async (orig) => {
-  const real = await orig<typeof import("./host")>();
-  return {
-    ...real,
-    mini: {
-      standalone: false, visible: true,
-      init: { view: { id: "main", instance: "i1", slot: "pane" }, settings: {} },
-      handle: (a: string, f: any) => handlers.set(a, f),
-      on: () => () => {},
-      kv: {
-        get: async (k: string) => store.get(k),
-        set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
-        delete: async (k: string) => { store.delete(k); },
-        list: async () => [],
-      },
-      ui: { lastRect: { x: 0, y: 0, w: 900, h: 700 }, rect: async () => ({ x: 0, y: 0, w: 900, h: 700 }), toast: vi.fn(), openView: vi.fn() },
-      webview: wv,
-      notify: { toast: vi.fn(async () => ({})) },
+vi.mock("./webview", () => ({ wv }));
+vi.mock("./mini", () => ({
+  standalone: false,
+  isVisible: () => true,
+  iframeRect: async () => ({ x: 0, y: 0, w: 900, h: 700 }),
+  viewId: () => "main",
+  viewInstance: () => "i1",
+  viewParams: () => ({}),
+  ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
+  mini: {
+    handle: (a: string, f: any) => handlers.set(a, f),
+    on: () => () => {},
+    kv: {
+      get: async (k: string) => store.get(k),
+      set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
+      delete: async (k: string) => { store.delete(k); },
+      list: async () => [],
     },
-  };
-});
+    ui: { toast: vi.fn(), openView: vi.fn() },
+    cap: vi.fn(async () => ({})),
+  },
+}));
 
 const P = await import("./pages");
 const S = await import("./state");

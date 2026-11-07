@@ -8,7 +8,7 @@ let init: InitInfo | null = null;
 /** Handshake with the shell. Outside the shell (opened in a tab) it falls back to ?host=&token=&account=&org=&workspace= for development. */
 export async function boot(): Promise<InitInfo> {
   const q = new URLSearchParams(location.search);
-  const host = q.get("host");
+  const host = q.get("host")?.replace(/\/+$/, "");
   const token = q.get("token");
   if (window.parent === window && host && token) {
     const context = { account: q.get("account") ?? undefined, org: q.get("org") ?? undefined, workspace: q.get("workspace") ?? "acct/ws", project: q.get("project") ?? undefined };

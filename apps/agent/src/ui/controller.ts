@@ -1,7 +1,8 @@
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 import type { InitInfo, Mini } from "@mini/sdk";
 import { AgentSession, errMessage, type SessionState } from "../core/loop";
-import { AgentStore, titleFrom } from "../core/store";
+import { hasLaunch, mergeAttachments, parseLaunch, type Launch } from "../core/launch";
+import { AgentStore, K, titleFrom } from "../core/store";
 import type { ActionInfo, AgentEvent, ContextAttachment, Conversation, ConversationSummary, Mode, ModelInfo, Recipe, Run } from "../core/types";
 import { asActions, asModels, modelKey, parseModelKey } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
@@ -28,13 +29,15 @@ export interface UiState {
   model: string;
   research: boolean;
   attachments: ContextAttachment[];
+  /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
+  prefill?: { text: string; n: number };
   attaching?: string;
   error?: string;
   workspaceName?: string;
 }
 
 const MODES: Mode[] = ["ask", "full", "read"];
-const STOP_KEY = (runId: string) => `stop:${runId}`;
+const STOP_KEY = K.stop;
 const LAST_CONV = "ui:lastConversation";
 
 export class Controller {
@@ -187,6 +190,38 @@ export class Controller {
 
   detach(i: number) {
     this.set({ attachments: this.state.attachments.filter((_, j) => j !== i) });
+  }
+
+  // ---------------------------------------------------------------- hand-off from other views
+
+  /**
+   * Take a hand-off (view params, `view.params` or `palette.ask`): attach its context as chips and prefill the composer.
+   * The message is only sent when the hand-off asks for it (`send: true`, or the palette) and a model is available;
+   * otherwise it waits in the composer for the person to read and send.
+   */
+  applyLaunch(l: Launch) {
+    if (!hasLaunch(l)) return;
+    const attachments = mergeAttachments(this.state.attachments, l.attachments);
+    if (l.send && l.prefill.trim() && this.state.models.length) {
+      this.set({ attachments });
+      this.send(l.prefill);
+      return;
+    }
+    this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
+  }
+
+  /** The composer calls this once it has put the prefill in the textarea. */
+  consumePrefill(n: number) {
+    if (this.state.prefill?.n === n) this.set({ prefill: undefined });
+  }
+
+  /** Listen for hand-offs to an already open view: `palette.ask {text}` and `view.params {params}`. Returns the unsubscribe. */
+  watchHandoffs(): () => void {
+    return this.mini.on("command", (cmd) => {
+      const args = (cmd.args ?? {}) as { text?: unknown; params?: unknown };
+      if (cmd.name === "palette.ask") this.applyLaunch(parseLaunch({ prefill: args.text, source: "palette" }));
+      else if (cmd.name === "view.params") this.applyLaunch(parseLaunch(args.params));
+    });
   }
 
   // ---------------------------------------------------------------- conversations

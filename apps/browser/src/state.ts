@@ -5,9 +5,9 @@ import { recordVisit, updateTitle } from "./core/history";
 import { emptyTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
 import { INTERNAL_SCHEME } from "./core/url";
-import { mini } from "./host";
+import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
 
-export const instanceId = () => mini.init?.view.instance ?? "main";
+export const instanceId = viewInstance;
 export const uid = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
 export const tabs = signal<TabsState>(emptyTabs());
@@ -166,9 +166,9 @@ export const bm = { add: addBookmark, remove: removeBookmark, addFolder, removeF
 // ---------------------------------------------------------------- boot
 
 export async function boot(opts: { wipePrivate: boolean; light?: boolean }) {
-  const init = await mini.ready();
+  const init = await miniReady();
   settings.value = readSettings(init.settings);
-  if (mini.standalone) {
+  if (standalone) {
     const stored = await mini.kv.get<Partial<Settings>>(KV.settings);
     if (stored) settings.value = readSettings({ ...stored });
   }
@@ -179,7 +179,7 @@ export async function boot(opts: { wipePrivate: boolean; light?: boolean }) {
   }
   const shared = (await mini.kv.get<TabsState>(KV.tabs)) ?? emptyTabs();
   const all = shared.tabs.filter((t) => !t.private);
-  const wanted = init.view.params?.tabId as string | undefined;
+  const wanted = viewParams().tabId as string | undefined;
   const focus = await mini.kv.get<{ tabId?: string }>(KV.focus);
   const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id)) ?? null;
   tabs.value = { tabs: all, groups: shared.groups ?? [], activeId: active, rev: shared.rev ?? 0 };

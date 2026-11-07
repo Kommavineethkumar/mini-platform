@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.0.0",
-    "sha256": "adb66239dd2ed3e53115dce836e50a05e8a4739802befe75cd7390de22118edb",
-    "size": 55737,
+    "sha256": "2b30005f0eda8cd512ee032f182092b594e04d201069f71ffd1d40ef78547e5f",
+    "size": 57188,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -109,6 +109,36 @@
           "sideEffect": "local",
           "handler": "worker",
           "timeoutMs": 600000
+        },
+        {
+          "id": "agent.run.cancel.v1",
+          "title": "Stop the agent's current run",
+          "description": "Asks the agent to stop the run with this id (or the latest running one). Runs started from the Agent view stop within a couple of seconds; headless runs cannot be interrupted.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "description": "Run id. Defaults to the latest running run."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "cancelled": {
+                "type": "boolean"
+              },
+              "runId": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
         },
         {
           "id": "agent.runs.list.v1",
@@ -233,8 +263,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.0.0",
-    "sha256": "ebd30ae60160420317b229480216e54f6ed1efb3af739efea8af2517b769b077",
-    "size": 52250,
+    "sha256": "901b89f11c4c4dcad343eaf9fec71f488cdcbdd249b42b38e1da4d2164ed4990",
+    "size": 59389,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -1031,8 +1061,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "06c822f1d8bcc6b0c8fb4a7349fc67ec0cb314feddd228ccccf7ed6bdad39075",
-    "size": 65369,
+    "sha256": "7cc472a61a12c21568e3a31eead58d7307220590f3262b3cff6d378ad7edf84b",
+    "size": 65466,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",

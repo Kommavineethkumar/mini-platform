@@ -14,29 +14,29 @@ const wv = {
   onEvent: vi.fn((fn: any) => { handler = fn; return () => {}; }),
 };
 
-vi.mock("./host", async (orig) => {
-  const real = await orig<typeof import("./host")>();
-  return {
-    ...real,
-    mini: {
-      standalone: false, visible: true,
-      init: { view: { id: "main", instance: "i1", slot: "pane" }, settings: {} },
-      ready: async () => ({}),
-      on: () => () => {},
-      kv: {
-        get: async (k: string) => store.get(k),
-        set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
-        delete: async (k: string) => { store.delete(k); },
-        list: async () => [],
-      },
-      ui: { lastRect: { x: 100, y: 50, w: 900, h: 700 }, rect: async () => ({ x: 100, y: 50, w: 900, h: 700 }), toast: vi.fn(), openView: vi.fn() },
-      webview: wv,
-      notify: { toast: vi.fn(async () => ({})) },
+vi.mock("./webview", () => ({ wv }));
+vi.mock("./mini", () => ({
+  standalone: false,
+  isVisible: () => true,
+  iframeRect: async () => ({ x: 100, y: 50, w: 900, h: 700 }),
+  viewId: () => "main",
+  viewInstance: () => "i1",
+  viewParams: () => ({}),
+  ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
+  mini: {
+    on: () => () => {},
+    kv: {
+      get: async (k: string) => store.get(k),
+      set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
+      delete: async (k: string) => { store.delete(k); },
+      list: async () => [],
     },
-  };
-});
+    ui: { toast: vi.fn(), openView: vi.fn() },
+    cap: vi.fn(async () => ({})),
+  },
+}));
 
-const { HostError } = await import("./host");
+const { MiniApiError } = await import("@mini/sdk");
 const P = await import("./pages");
 const S = await import("./state");
 
@@ -220,7 +220,7 @@ describe("controls, find, eval, reader", () => {
 
 describe("iframe fallback", () => {
   it("switches to iframe mode when host.webview is unsupported and points frames at the tab URLs", async () => {
-    wv.create.mockRejectedValue(new HostError("unsupported_role", "no desktop"));
+    wv.create.mockRejectedValue(new MiniApiError("unsupported_role", "no desktop"));
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.mode.value).toBe("iframe"));
     await vi.waitFor(() => expect(P.iframeSrc.value["a"]).toBe("https://a.example/"));
@@ -230,7 +230,7 @@ describe("iframe fallback", () => {
   });
 
   it("other failures are shown on the page, not swallowed into a fallback", async () => {
-    wv.create.mockRejectedValue(new HostError("upstream_error", "The desktop refused."));
+    wv.create.mockRejectedValue(new MiniApiError("upstream_error", "The desktop refused."));
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.pages.value["a"]?.failed).toBe("The desktop refused."));
     expect(P.mode.value).toBe("unknown");

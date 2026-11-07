@@ -2,11 +2,11 @@
 import { useEffect } from "preact/hooks";
 import { KV } from "./core/types";
 import { INTERNAL_SCHEME, isInternal } from "./core/url";
-import { mini } from "./host";
+import { mini, viewId } from "./mini";
 import { closePage, navigate, overlays, sleepTab } from "./pages";
 import { activeTab, dispatch, homeUrl, instanceId, tabs, uid } from "./state";
 
-const isSidebar = () => mini.init?.view.id === "sidebar";
+const isSidebar = () => viewId() === "sidebar";
 
 /** Ask the main view the person last used to show `tabId` (sidebar -> main), or open one. */
 export async function requestShow(tabId: string) {

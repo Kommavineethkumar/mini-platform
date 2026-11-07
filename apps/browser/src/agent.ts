@@ -2,7 +2,9 @@
 import { clickScript, readScript, typeScript } from "./core/scripts";
 import { hostOf, normalizeWebUrl } from "./core/url";
 import { KV, type Tab } from "./core/types";
-import { HostError, mini } from "./host";
+import { MiniApiError } from "@mini/sdk";
+import { mini } from "./mini";
+import { wv } from "./webview";
 import { ensurePage, evalIn, mode, navigate, pages, settled, waitLoaded, webviewIdOf } from "./pages";
 import { activeTab, dispatch, tabs, uid } from "./state";
 
@@ -12,13 +14,13 @@ const agentTabs = () => tabs.value.tabs.filter((t) => t.agent && !t.private);
 function pick(tabId?: string): Tab {
   if (tabId) {
     const t = tabs.value.tabs.find((x) => x.id === tabId);
-    if (!t) throw new HostError("not_found", `There is no tab ${tabId}.`);
-    if (!t.agent || t.private) throw new HostError("forbidden", "The agent can only use tabs it opened itself. Personal and private tabs are off limits.");
+    if (!t) throw new MiniApiError("not_found", `There is no tab ${tabId}.`);
+    if (!t.agent || t.private) throw new MiniApiError("forbidden", "The agent can only use tabs it opened itself. Personal and private tabs are off limits.");
     return t;
   }
   const list = agentTabs();
   const t = [...list].sort((a, b) => b.lastActive - a.lastActive)[0];
-  if (!t) throw new HostError("not_found", "No agent tab is open yet. Call browser.navigate.v1 first.");
+  if (!t) throw new MiniApiError("not_found", "No agent tab is open yet. Call browser.navigate.v1 first.");
   return t;
 }
 
@@ -26,17 +28,17 @@ const STOP_WINDOW_MS = 60_000;
 /** After the person presses Stop, agent actions are refused for a minute so a still-running task winds down. */
 async function assertNotStopped() {
   const at = await mini.kv.get<number>(KV.agentStop).catch(() => undefined);
-  if (at && Date.now() - at < STOP_WINDOW_MS) throw new HostError("request_denied", "The person pressed Stop on the agent's tab. End the task now and tell them what you did so far.");
+  if (at && Date.now() - at < STOP_WINDOW_MS) throw new MiniApiError("request_denied", "The person pressed Stop on the agent's tab. End the task now and tell them what you did so far.");
 }
 
 function mustBeDriving(t: Tab) {
-  if (t.control === "person") throw new HostError("conflict", "The person took over this tab, so agent actions are paused here. Ask them to resume the agent, or open a new agent tab with browser.navigate.v1 and newTab: true.");
+  if (t.control === "person") throw new MiniApiError("conflict", "The person took over this tab, so agent actions are paused here. Ask them to resume the agent, or open a new agent tab with browser.navigate.v1 and newTab: true.");
 }
 
 async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: string }) {
   await assertNotStopped();
   const url = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null;
-  if (!url) throw new HostError("invalid_input", "url must be a web address such as https://example.com.");
+  if (!url) throw new MiniApiError("invalid_input", "url must be a web address such as https://example.com.");
   let tab: Tab | undefined;
   if (!input.newTab) {
     try { tab = pick(input.tabId); } catch (e) { if (input.tabId) throw e; }
@@ -47,7 +49,7 @@ async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: s
     const act = activeTab.value;
     // Show the new agent tab unless the person is in a private tab.
     await dispatch({ type: "open", id, url, agent: true, activate: !act?.private, now: Date.now() });
-    void mini.notify.toast(`The agent opened ${hostOf(url)} in its own tab`).catch(() => {});
+    void mini.cap("notify", "toast", { text: `The agent opened ${hostOf(url)} in its own tab` }).catch(() => {});
     tab = tabs.value.tabs.find((t) => t.id === id)!;
     // A tab that isn't on screen has no page yet: create it (hidden) and wait for it.
     await ensurePage(tab);
@@ -81,16 +83,16 @@ async function readAction(input: { tabId?: string }) {
 function pageResult(r: { ok: boolean; reason?: string; detail?: string } & Record<string, unknown>, what: string) {
   if (r?.ok) return r;
   switch (r?.reason) {
-    case "not_found": throw new HostError("not_found", `${what}: nothing on the page matches.`);
-    case "guard": throw new HostError("denied_by_rule", `Guard is on: the agent doesn't touch ${r.detail ?? "password or payment fields"}. The person can fill it in, or use a saved login through the vault.`);
-    case "not_editable": throw new HostError("invalid_input", `${what}: that element is not a text field.`);
-    default: throw new HostError("internal", `${what} failed.`);
+    case "not_found": throw new MiniApiError("not_found", `${what}: nothing on the page matches.`);
+    case "guard": throw new MiniApiError("denied_by_rule", `Guard is on: the agent doesn't touch ${r.detail ?? "password or payment fields"}. The person can fill it in, or use a saved login through the vault.`);
+    case "not_editable": throw new MiniApiError("invalid_input", `${what}: that element is not a text field.`);
+    default: throw new MiniApiError("internal", `${what} failed.`);
   }
 }
 
 async function clickAction(input: { selector?: string; text?: string; tabId?: string }) {
   await assertNotStopped();
-  if (!input?.selector && !input?.text) throw new HostError("invalid_input", "Give a selector or the text of the thing to click.");
+  if (!input?.selector && !input?.text) throw new MiniApiError("invalid_input", "Give a selector or the text of the thing to click.");
   const t = pick(input.tabId);
   mustBeDriving(t);
   await ensureLive(t);
@@ -102,7 +104,7 @@ async function clickAction(input: { selector?: string; text?: string; tabId?: st
 
 async function typeAction(input: { selector?: string; text?: string; submit?: boolean; tabId?: string }) {
   await assertNotStopped();
-  if (!input?.selector || typeof input.text !== "string") throw new HostError("invalid_input", "selector and text are required.");
+  if (!input?.selector || typeof input.text !== "string") throw new MiniApiError("invalid_input", "selector and text are required.");
   const t = pick(input.tabId);
   mustBeDriving(t);
   await ensureLive(t);
@@ -114,15 +116,15 @@ async function typeAction(input: { selector?: string; text?: string; submit?: bo
 
 async function screenshotAction(input: { tabId?: string }) {
   const t = pick(input?.tabId);
-  const wv = webviewIdOf(t.id);
-  if (mode.value === "native" && wv) {
+  const wvId = webviewIdOf(t.id);
+  if (mode.value === "native" && wvId) {
     try {
-      const r = await mini.webview.capture(wv);
+      const r = await wv.capture(wvId);
       const png = r.png ?? r.dataUrl?.replace(/^data:image\/png;base64,/, "");
       if (png) return { ok: true, mime: "image/png", data: png };
     } catch { /* falls through to unsupported */ }
   }
-  throw new HostError("unsupported_role", "Screenshots aren't available yet: the desktop app doesn't expose page capture. Use browser.read.v1 to get the page text.");
+  throw new MiniApiError("unsupported_role", "Screenshots aren't available yet: the desktop app doesn't expose page capture. Use browser.read.v1 to get the page text.");
 }
 
 const ACTIONS: Record<string, (input: any) => Promise<unknown>> = {
@@ -153,7 +155,7 @@ async function forward(action: string, input: unknown): Promise<unknown> {
     if (!(await mainAlive())) {
       mini.ui.openView({ view: "main", slot: "pane" });
       for (let i = 0; i < 40 && !(await mainAlive()); i++) await sleep(250);
-      if (!(await mainAlive())) throw new HostError("timeout", "The Browser view did not open in time.");
+      if (!(await mainAlive())) throw new MiniApiError("timeout", "The Browser view did not open in time.");
     }
     const id = uid("rpc");
     await mini.kv.set(KV.rpc, { id, action, input, at: Date.now() } satisfies Rpc);
@@ -163,11 +165,11 @@ async function forward(action: string, input: unknown): Promise<unknown> {
       const res = await mini.kv.get<RpcResult>(KV.rpcResult);
       if (res?.id === id) {
         await mini.kv.delete(KV.rpcResult).catch(() => {});
-        if (res.error) throw new HostError(res.error.code as any, res.error.message, res.error.detail);
+        if (res.error) throw new MiniApiError(res.error.code as any, res.error.message, 0, res.error.detail);
         return res.output;
       }
     }
-    throw new HostError("timeout", "The Browser did not answer in time.");
+    throw new MiniApiError("timeout", "The Browser did not answer in time.");
   };
   const p = rpcBusy.then(run, run);
   rpcBusy = p.catch(() => {});
@@ -192,10 +194,10 @@ export function startRpcServer(isFocused: () => boolean) {
       const fn = ACTIONS[req.action];
       let res: RpcResult;
       try {
-        if (!fn) throw new HostError("not_found", `Unknown action ${req.action}.`);
+        if (!fn) throw new MiniApiError("not_found", `Unknown action ${req.action}.`);
         res = { id: req.id, output: await fn(req.input) };
       } catch (e) {
-        const er = e as Partial<HostError>;
+        const er = e as Partial<MiniApiError>;
         res = { id: req.id, error: { code: er.code ?? "internal", message: er.message ?? String(e), detail: er.detail } };
       }
       await mini.kv.set(KV.rpcResult, res);

@@ -1,7 +1,7 @@
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { runTurn } from "./core/loop";
-import { AgentStore } from "./core/store";
+import { AgentStore, K } from "./core/store";
 import type { Mode } from "./core/types";
 import { createWorkerPlatform } from "./platform/worker";
 
@@ -56,6 +56,21 @@ export default {
       status: r.run.status,
       steps: r.run.steps.filter((x) => x.kind === "tool").length,
     };
+  },
+
+  /** Stop a run from another app (the Browser's Stop, the CLI). Runs started in a view end within ~2 s; headless runs cannot be interrupted. */
+  async "agent.run.cancel.v1"(input: { task?: string }, ctx: WorkerCtx) {
+    const store = new AgentStore(createWorkerPlatform(ctx).store);
+    const wanted = typeof input?.task === "string" && input.task ? input.task : undefined;
+    const run = wanted ? await store.getRun(wanted) : await store.getRun((await store.listRuns()).find((r) => r.status === "running" || r.status === "waiting")?.id ?? "");
+    if (!run) {
+      if (wanted) throw Object.assign(new Error(`There is no run ${wanted}.`), { code: "not_found" });
+      return { cancelled: false, reason: "no_active_run" };
+    }
+    if (run.status !== "running" && run.status !== "waiting") return { cancelled: false, runId: run.id, reason: "already_finished", status: run.status };
+    if (run.origin === "worker") return { cancelled: false, runId: run.id, reason: "headless_run" };
+    await ctx.cap("storage.kv", "set", { key: K.stop(run.id), value: Date.now() });
+    return { cancelled: true, runId: run.id };
   },
 
   async "agent.runs.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {
