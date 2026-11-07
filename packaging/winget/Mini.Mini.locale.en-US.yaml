@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.12.0.schema.json
+PackageIdentifier: @PUBLISHER@.Mini
+PackageVersion: @VERSION@
+PackageLocale: en-US
+Publisher: @PUBLISHER@
+PublisherUrl: https://github.com/@OWNER@
+PackageName: Mini
+PackageUrl: https://github.com/@REPO@
+License: Proprietary
+ShortDescription: Workspaces, a browser, an agent, a terminal, an editor and notes in one small app.
+Moniker: mini
+Tags:
+- agent
+- browser
+- terminal
+- workspace
+ReleaseNotesUrl: https://github.com/@REPO@/releases/tag/v@VERSION@
+ManifestType: defaultLocale
+ManifestVersion: 1.12.0

@@ -12,6 +12,22 @@ Mini ships as **one native binary**, `mini`:
 | `mini mcp [--name "Claude Code"]` | MCP over stdio, so external agents can use Mini |
 | `mini call <action> [json] [--as-agent NAME]`, `mini app install <file.minipkg>` | Developer CLI |
 
+## Install
+
+Mini's releases are not notarized by Apple and not signed with a Windows certificate, so a plain browser download triggers the operating system's warnings. These one-liners avoid them, check the SHA-256 of what they download, install for the current user only (no administrator rights) and can be run again to update. Replace `OWNER/REPO` with this repository (the copy attached to each release has it filled in; the release notes show the exact line).
+
+```sh
+# macOS and Linux
+curl -fsSL https://github.com/OWNER/REPO/releases/latest/download/install.sh | sh
+```
+
+```powershell
+# Windows 10/11, in a normal PowerShell window
+irm https://github.com/OWNER/REPO/releases/latest/download/install.ps1 | iex
+```
+
+Remove with `sh install.sh --uninstall` or `-Uninstall` (your data stays). They need the release to be public; Homebrew, Scoop and winget templates are in `packaging/`. If you download the macOS or Windows build in a browser instead, you will see a warning once: on macOS choose Open Anyway in System Settings > Privacy & Security, on Windows choose More info > Run anyway. Details, trade-offs and how to remove the warnings for good are in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
+
 ## Build
 
 You need Rust (stable, via [rustup](https://rustup.rs)) and Node.js 20 or newer. pnpm is enabled through corepack.

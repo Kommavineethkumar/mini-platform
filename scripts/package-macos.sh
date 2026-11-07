@@ -6,6 +6,8 @@
 #   MINI_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" \
 #     MINI_NOTARY_KEY_FILE=AuthKey_XXXX.p8 MINI_NOTARY_KEY_ID=XXXX MINI_NOTARY_ISSUER=uuid \
 #     scripts/package-macos.sh --arch universal    signed, notarized, stapled
+#   MINI_SIGN_IDENTITY="Mini Release Signing" MINI_SIGN_KIND=self-signed \
+#     scripts/package-macos.sh --arch universal    signed with your own self-signed identity (no Apple account)
 #
 # Options
 #   --arch arm64|x86_64|universal   default arm64 (Apple silicon). universal needs both Rust targets installed.
@@ -17,7 +19,12 @@
 #   --out DIR                       output folder, default dist/
 #
 # Environment
-#   MINI_SIGN_IDENTITY     Developer ID Application identity (name or SHA-1). Empty: ad-hoc signature, no notarization.
+#   MINI_SIGN_IDENTITY     signing identity (name or SHA-1 of the certificate). Empty: ad-hoc signature, no notarization.
+#   MINI_SIGN_KIND         developer-id (default when an identity is set): Apple timestamp, then notarization if
+#                          credentials are set. self-signed: an identity made by tools/make-signing-identity.sh; no
+#                          timestamp, no notarization. It gives every release the same designated requirement, so macOS
+#                          keeps the microphone (and other) permissions across updates; an ad-hoc build does not.
+#                          Gatekeeper treats it like an ad-hoc build: it is not trusted, only stable.
 #   MINI_SIGN_KEYCHAIN     keychain that holds the identity (CI creates a temporary one). Optional.
 #   Notarization, first set that is complete wins:
 #     MINI_NOTARY_PROFILE                                  a profile saved with `xcrun notarytool store-credentials`
@@ -114,18 +121,36 @@ if exe_version=$("$app/Contents/MacOS/mini" --version 2>/dev/null); then
 fi
 
 # ---------------------------------------------------------------- 3. sign
-sign_flags=(--force --options runtime --entitlements "$pkgdir/Mini.entitlements")
+sign_kind=adhoc
 if [ -n "$identity" ]; then
-  log "codesign with Developer ID"
-  sign_flags+=(--timestamp --sign "$identity")
-  [ -z "${MINI_SIGN_KEYCHAIN:-}" ] || sign_flags+=(--keychain "$MINI_SIGN_KEYCHAIN")
-else
-  warn "MINI_SIGN_IDENTITY is not set: signing ad hoc. This build runs on this Mac only; other Macs show a Gatekeeper warning and it is not notarized."
-  sign_flags+=(--timestamp=none --sign -)
+  sign_kind=${MINI_SIGN_KIND:-developer-id}
+  case "$sign_kind" in developer-id|self-signed) ;; *) die "MINI_SIGN_KIND must be developer-id or self-signed, not '$sign_kind'" ;; esac
 fi
+sign_flags=(--force --options runtime --entitlements "$pkgdir/Mini.entitlements")
+case "$sign_kind" in
+  developer-id)
+    log "codesign with Developer ID"
+    sign_flags+=(--timestamp --sign "$identity")
+    [ -z "${MINI_SIGN_KEYCHAIN:-}" ] || sign_flags+=(--keychain "$MINI_SIGN_KEYCHAIN") ;;
+  self-signed)
+    log "codesign with the self-signed identity (stable designated requirement; not notarized, not trusted by Gatekeeper)"
+    sign_flags+=(--timestamp=none --sign "$identity")
+    [ -z "${MINI_SIGN_KEYCHAIN:-}" ] || sign_flags+=(--keychain "$MINI_SIGN_KEYCHAIN") ;;
+  adhoc)
+    warn "MINI_SIGN_IDENTITY is not set: signing ad hoc. It runs, but other Macs show a Gatekeeper warning, it is not notarized, and macOS asks for the microphone again after every update (an ad-hoc signature has no stable identity). See tools/make-signing-identity.sh."
+    sign_flags+=(--timestamp=none --sign -) ;;
+esac
 codesign "${sign_flags[@]}" "$app"
 codesign --verify --strict --verbose=2 "$app"
 codesign --display --verbose=2 --entitlements - "$app" 2>&1 | sed 's/^/    /' | head -30
+# The designated requirement is what macOS records for privacy permissions. Show it, and refuse a "signed" build that
+# ended up ad hoc (a wrong identity name can do that silently in some setups).
+log "designated requirement:"
+codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => /    /p'
+sig_info=$(codesign -dv "$app" 2>&1 || true)
+if [ "$sign_kind" != adhoc ] && printf '%s\n' "$sig_info" | grep -q 'Signature=adhoc'; then
+  die "the identity '$identity' was set but the app came out ad hoc signed"
+fi
 
 # ---------------------------------------------------------------- 4. notarize
 notary_args=()
@@ -137,8 +162,8 @@ elif [ -n "${MINI_NOTARY_APPLE_ID:-}" ] && [ -n "${MINI_NOTARY_PASSWORD:-}" ] &&
   notary_args=(--apple-id "$MINI_NOTARY_APPLE_ID" --password "$MINI_NOTARY_PASSWORD" --team-id "$MINI_NOTARY_TEAM_ID")
 fi
 notarize=
-if [ -z "$identity" ]; then
-  :   # ad hoc builds cannot be notarized
+if [ "$sign_kind" != developer-id ]; then
+  :   # ad hoc and self-signed builds cannot be notarized
 elif [ -n "$no_notarize" ]; then
   warn "--no-notarize: signed with Developer ID but not notarized"
 elif [ ${#notary_args[@]} -eq 0 ]; then
@@ -238,7 +263,7 @@ OSA
   rm -f "$dmg_out"
   hdiutil convert "$dmg_rw" -format UDZO -imagekey zlib-level=9 -o "$dmg_out" >/dev/null
 
-  if [ -n "$identity" ]; then
+  if [ "$sign_kind" = developer-id ]; then
     local dmg_sign=(--force --timestamp --sign "$identity")
     [ -z "${MINI_SIGN_KEYCHAIN:-}" ] || dmg_sign+=(--keychain "$MINI_SIGN_KEYCHAIN")
     codesign "${dmg_sign[@]}" "$dmg_out"

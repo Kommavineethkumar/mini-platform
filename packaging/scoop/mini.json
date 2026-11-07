@@ -1,0 +1,40 @@
+{
+    "$schema": "https://raw.githubusercontent.com/ScoopInstaller/Scoop/master/schema.json",
+    "version": "@VERSION@",
+    "description": "Workspaces, a browser, an agent, a terminal, an editor and notes in one small app",
+    "homepage": "https://github.com/@REPO@",
+    "license": {
+        "identifier": "Proprietary",
+        "url": "https://github.com/@REPO@"
+    },
+    "notes": [
+        "Mini draws its window with the Microsoft Edge WebView2 Runtime. Windows 11 and current Windows 10 have it.",
+        "If Mini says it is missing: https://developer.microsoft.com/microsoft-edge/webview2/",
+        "This build is not signed with a Windows code-signing certificate. Scoop downloads it without the Mark of the Web, so SmartScreen does not show its page; Smart App Control (Windows 11) is a separate feature and may still block an unsigned program."
+    ],
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/@REPO@/releases/download/v@VERSION@/Mini-@VERSION@-windows-x64-portable.zip",
+            "hash": "@SHA_WIN_ZIP@"
+        }
+    },
+    "extract_dir": "Mini",
+    "bin": "mini.exe",
+    "shortcuts": [
+        [
+            "mini.exe",
+            "Mini"
+        ]
+    ],
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/@REPO@/releases/download/v$version/Mini-$version-windows-x64-portable.zip"
+            }
+        },
+        "hash": {
+            "url": "$baseurl/SHA256SUMS"
+        }
+    }
+}

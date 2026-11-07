@@ -1,8 +1,17 @@
 name: release
 
 # Push a tag like v0.2.0 (it must equal the version in Cargo: see docs/RELEASING.md) and this builds Mini on macOS,
-# Windows and Linux, packages it, signs where the secrets exist, and drafts a GitHub release with checksums, an SBOM
-# and build attestations. Nothing is published until a person reviews the draft and clicks Publish.
+# Windows and Linux, packages it, signs where the secrets exist, and drafts a GitHub release with checksums, an SBOM,
+# build attestations and the one-line installers (install.sh, install.ps1). Nothing is published until a person
+# reviews the draft and clicks Publish.
+#
+# NO secret is required. Without any:  macOS is ad hoc signed (not notarized), Windows is not Authenticode signed,
+# Linux needs nothing, and install.sh / install.ps1 are what let people install without the OS warnings.
+# Optional secrets, each independent (docs/RELEASING.md):
+#   MACOS_SELFSIGNED_P12_BASE64 + MACOS_SELFSIGNED_P12_PASSWORD   stable self-signed identity (tools/make-signing-identity.sh)
+#   MACOS_CERTIFICATE ... MACOS_NOTARY_*                           Developer ID + notarization (needs the Apple Developer Program)
+#   WINDOWS_PFX_*  or  AZURE_* + vars AZ_SIGN_*                    Authenticode
+#   MINISIGN_SECRET_KEY (+ variable MINISIGN_PUBKEY)               a minisign signature on SHA256SUMS that install.sh checks
 #
 # Run it by hand (Actions > release > Run workflow) to rehearse: it builds and packages everything and uploads the
 # files as workflow artifacts, but creates no release.
@@ -64,9 +73,13 @@ jobs:
         with:
           key: release-universal
 
-      # Signing needs MACOS_CERTIFICATE (a base64 .p12 of the "Developer ID Application" certificate), its password,
-      # MACOS_SIGN_IDENTITY, and the App Store Connect API key for notarization. Without them the build is ad hoc
-      # signed (it runs, but Gatekeeper warns on other Macs). See docs/RELEASING.md.
+      # Three cases, in this order:
+      #   1. MACOS_CERTIFICATE + MACOS_SIGN_IDENTITY: a Developer ID certificate (and notarization if the API key is set)
+      #   2. MACOS_SELFSIGNED_P12_BASE64 + MACOS_SELFSIGNED_P12_PASSWORD: your own self-signed identity, made once with
+      #      tools/make-signing-identity.sh. Not trusted by Gatekeeper and not notarized, but every release carries the
+      #      same designated requirement, so macOS keeps the microphone permission across updates.
+      #   3. nothing: ad hoc signature. It runs; the permission prompts come back after every update.
+      # None of them is required for the workflow to succeed.
       - name: Import the signing certificate
         env:
           CERT_P12: ${{ secrets.MACOS_CERTIFICATE }}
@@ -75,9 +88,16 @@ jobs:
           NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
           NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+          SELF_P12: ${{ secrets.MACOS_SELFSIGNED_P12_BASE64 }}
+          SELF_PASSWORD: ${{ secrets.MACOS_SELFSIGNED_P12_PASSWORD }}
+          SELF_NAME: ${{ vars.MACOS_SELFSIGNED_IDENTITY || 'Mini Release Signing' }}
         run: |
-          if [ -z "$CERT_P12" ] || [ -z "$SIGN_IDENTITY" ]; then
-            echo "::warning::MACOS_CERTIFICATE or MACOS_SIGN_IDENTITY is not set: the macOS build will be ad hoc signed and not notarized"
+          set -euo pipefail
+          mode=adhoc
+          if [ -n "$CERT_P12" ] && [ -n "$SIGN_IDENTITY" ]; then mode=developer-id
+          elif [ -n "$SELF_P12" ] && [ -n "$SELF_PASSWORD" ]; then mode=self-signed; fi
+          if [ "$mode" = adhoc ]; then
+            echo "::notice::No macOS signing secrets: the macOS build is ad hoc signed and not notarized. install.sh is how people avoid the Gatekeeper dialog; see docs/DISTRIBUTION.md."
             exit 0
           fi
           keychain="$RUNNER_TEMP/mini-build.keychain-db"
@@ -85,24 +105,48 @@ jobs:
           security create-keychain -p "$keychain_password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$keychain_password" "$keychain"
-          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          if [ "$mode" = developer-id ]; then
+            echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          else
+            echo "$SELF_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security import "$RUNNER_TEMP/cert.p12" -P "$SELF_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          fi
           rm -f "$RUNNER_TEMP/cert.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" login.keychain-db
-          {
-            echo "MINI_SIGN_IDENTITY=$SIGN_IDENTITY"
-            echo "MINI_SIGN_KEYCHAIN=$keychain"
-          } >> "$GITHUB_ENV"
-          if [ -n "$NOTARY_KEY" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER" ]; then
-            printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/AuthKey.p8"
-            {
-              echo "MINI_NOTARY_KEY_FILE=$RUNNER_TEMP/AuthKey.p8"
-              echo "MINI_NOTARY_KEY_ID=$NOTARY_KEY_ID"
-              echo "MINI_NOTARY_ISSUER=$NOTARY_ISSUER"
-            } >> "$GITHUB_ENV"
+          echo "MINI_SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          if [ "$mode" = developer-id ]; then
+            echo "MINI_SIGN_IDENTITY=$SIGN_IDENTITY" >> "$GITHUB_ENV"
+            if [ -n "$NOTARY_KEY" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER" ]; then
+              printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+              {
+                echo "MINI_NOTARY_KEY_FILE=$RUNNER_TEMP/AuthKey.p8"
+                echo "MINI_NOTARY_KEY_ID=$NOTARY_KEY_ID"
+                echo "MINI_NOTARY_ISSUER=$NOTARY_ISSUER"
+              } >> "$GITHUB_ENV"
+            else
+              echo "::warning::notarization secrets are not set: the app is signed but not notarized"
+            fi
           else
-            echo "::warning::notarization secrets are not set: the app is signed but not notarized"
+            # A self-signed certificate is only a usable code-signing identity once it is trusted for code signing.
+            # The runner is thrown away after the job, so trusting it here changes nothing that lasts. UNTESTED on a
+            # real runner: if this step fails, the log shows which command, and docs/RELEASING.md says what to try.
+            security find-certificate -c "$SELF_NAME" -p "$keychain" > "$RUNNER_TEMP/selfsigned.pem"
+            if ! sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$RUNNER_TEMP/selfsigned.pem"; then
+              echo "::warning::could not mark the self-signed certificate as trusted for code signing; trying to sign anyway"
+            fi
+            rm -f "$RUNNER_TEMP/selfsigned.pem"
+            security find-identity -p codesigning "$keychain" || true
+            hash=$(security find-identity -p codesigning "$keychain" | awk -v n="\"$SELF_NAME\"" 'index($0, n) { print $2; exit }')
+            if [ -z "$hash" ]; then
+              echo "::error::the .p12 holds no identity called '$SELF_NAME' (set the repository variable MACOS_SELFSIGNED_IDENTITY if you chose another name)"
+              exit 1
+            fi
+            {
+              echo "MINI_SIGN_IDENTITY=$hash"
+              echo "MINI_SIGN_KIND=self-signed"
+            } >> "$GITHUB_ENV"
           fi
 
       - name: Package (universal)
@@ -115,6 +159,24 @@ jobs:
         run: |
           security delete-keychain "$RUNNER_TEMP/mini-build.keychain-db" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/AuthKey.p8"
+
+      # Rehearse what a user does: run scripts/install.sh against the files just built, into a throw-away folder.
+      # continue-on-error until it has been seen passing once on a real runner (it never ran on macOS when written).
+      - name: Try scripts/install.sh on the macOS build
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          home=$(mktemp -d)
+          HOME="$home" MINI_RELEASE_BASE="$PWD/dist" sh scripts/install.sh --dir "$home/Applications"
+          app="$home/Applications/Mini.app"
+          codesign --verify --strict --verbose=2 "$app"
+          codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => /designated requirement: /p'
+          xattr -l "$app" || true
+          spctl --assess --type execute --verbose=2 "$app" || echo "spctl rejects it, as expected for a build that is not notarized"
+          "$app/Contents/MacOS/mini" --version
+          HOME="$home" MINI_RELEASE_BASE="$PWD/dist" sh scripts/install.sh --dir "$home/Applications"   # again: must be idempotent
+          HOME="$home" sh scripts/install.sh --uninstall --dir "$home/Applications"
+          test ! -e "$app"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -176,6 +238,21 @@ jobs:
           MINI_WIN_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
           MINI_WIN_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
         run: scripts\package-windows.ps1
+
+      # Rehearse what a user does with scripts/install.ps1 against the files just built. continue-on-error until it
+      # has been seen passing once on a real runner (it was written without a Windows machine to try it on).
+      - name: Try scripts/install.ps1 on the Windows build
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'mini-install-test'
+          & "$PWD\scripts\install.ps1" -ReleaseBase "$PWD\dist" -InstallDir $dir -NoPath -NoShortcut -SkipWebView2
+          if (-not (Test-Path (Join-Path $dir 'mini.exe'))) { throw 'mini.exe was not installed' }
+          & (Join-Path $dir 'mini.exe') --version
+          & "$PWD\scripts\install.ps1" -ReleaseBase "$PWD\dist" -InstallDir $dir -NoPath -NoShortcut -SkipWebView2   # again: idempotent
+          & "$PWD\scripts\install.ps1" -Uninstall -InstallDir $dir -NoPath
+          if (Test-Path $dir) { throw 'the install folder is still there after -Uninstall' }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -267,12 +344,63 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
 
+      # The one-line installers, with this repository filled in (and the minisign public key, if there is one).
+      # They are release assets so that  .../releases/latest/download/install.sh  always works.
+      - name: Installers (install.sh, install.ps1)
+        env:
+          MINISIGN_PUBKEY: ${{ vars.MINISIGN_PUBKEY }}
+        run: |
+          set -euo pipefail
+          for f in install.sh install.ps1; do
+            sed "s|@MINI_REPO@|${GITHUB_REPOSITORY}|g" "scripts/$f" > "dist/$f"
+            if [ -n "$MINISIGN_PUBKEY" ]; then
+              sed -i "s|@MINI_MINISIGN_PUBKEY@|${MINISIGN_PUBKEY}|g" "dist/$f"
+            fi
+            if grep -qF '@MINI_REPO@' "dist/$f"; then echo "::error::$f still has the repository placeholder"; exit 1; fi
+          done
+          sh -n dist/install.sh
+          chmod 755 dist/install.sh
+          grep -n "default_repo=\|DefaultRepo = " dist/install.sh dist/install.ps1 || true
+
       - name: Checksums
         working-directory: dist
         run: |
           rm -f SHA256SUMS
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
+
+      # Optional: a minisign signature over SHA256SUMS, made with a key that lives only in the repository secrets
+      # (generate it once with  minisign -G -W ; the public key goes into the variable MINISIGN_PUBKEY). install.sh
+      # checks it when minisign is installed on the user's computer. It protects against a tampered release, which a
+      # checksum stored in the same place cannot. Skipped cleanly when the secret is not set.
+      - name: Sign the checksums (minisign)
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MINISIGN_SECRET_KEY" ]; then
+            echo "::notice::MINISIGN_SECRET_KEY is not set: SHA256SUMS is not signed (the GitHub build attestations still cover every file)"
+            exit 0
+          fi
+          sudo apt-get install -y --no-install-recommends minisign
+          keyfile=$(mktemp)
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$keyfile"
+          minisign -S -s "$keyfile" -m dist/SHA256SUMS -x dist/SHA256SUMS.minisig -t "Mini ${GITHUB_REF_NAME}"
+          rm -f "$keyfile"
+
+      # What a Linux user does, against the real release files: the checksum and (if present) the signature are
+      # checked, the files land in a throw-away HOME, and uninstall removes them again. The binary is not started:
+      # this runner has no WebKitGTK.
+      - name: Try scripts/install.sh on the Linux build
+        run: |
+          set -euo pipefail
+          home=$(mktemp -d)
+          HOME="$home" MINI_RELEASE_BASE="$PWD/dist" sh dist/install.sh
+          test -x "$home/.local/bin/mini"
+          grep -q "^Exec=$home/.local/bin/mini" "$home/.local/share/applications/mini.desktop"
+          HOME="$home" MINI_RELEASE_BASE="$PWD/dist" sh dist/install.sh
+          HOME="$home" sh dist/install.sh --uninstall
+          test ! -e "$home/.local/bin/mini"
 
       - name: Build attestations
         uses: actions/attest-build-provenance@v2
@@ -281,6 +409,8 @@ jobs:
 
       - name: Release notes
         run: scripts/package-notes.sh "$GITHUB_REF_NAME" dist > RELEASE_NOTES.md
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
 
       - name: Draft the release
         env:
