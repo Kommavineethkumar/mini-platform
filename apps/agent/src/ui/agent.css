@@ -143,3 +143,44 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .mem-list li:last-child { border-bottom: 0; }
 .mem-text { flex: 1; min-width: 0; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 .mem-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+
+/* chat list (H1c): sections, unread badge, row menu, search hits */
+.ag-list .list-head { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; color: var(--muted); padding: 8px 14px 3px; }
+.ag-list button.list-head { border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: 4px; width: 100%; }
+.ag-list .row.unread .t { font-weight: 650; }
+.ubadge { width: 7px; height: 7px; border-radius: 50%; background: var(--agent); flex: none; }
+.ag-list .row .del { position: relative; }
+.rowmenu { position: absolute; right: 4px; top: calc(100% - 2px); width: 220px; border-radius: 12px; background: var(--pop); box-shadow: var(--pop-shadow); padding: 6px; z-index: 35; display: flex; flex-direction: column; gap: 2px; }
+.mrow.danger .l { color: var(--danger-ink); }
+.ag-list .hit { display: flex; flex-direction: column; gap: 1px; border: 0; background: transparent; text-align: left; margin: 0 6px; padding: 5px 8px; border-radius: 8px; color: var(--ink); }
+.ag-list .hit:hover { background: var(--hover); }
+.ag-list .hit .t { font-size: 13px; font-weight: 550; }
+.ag-list .hit .s { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.ag-list .inp, .rowmenu .inp { border: 0; border-radius: 8px; background: var(--fill2); padding: 0 8px; font: inherit; font-size: 12.5px; color: var(--ink); outline: none; }
+.ag-list .inp:focus, .rowmenu .inp:focus { box-shadow: 0 0 0 2px var(--progress); }
+
+/* thread notes: steering messages, guard notices (H2, H7) */
+.steer-note { align-self: flex-end; max-width: 80%; display: flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 5px 10px; border-radius: 10px; background: var(--fill2); }
+.steer-note .t { overflow-wrap: anywhere; }
+.notice { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; line-height: 1.45; padding: 8px 12px; border-radius: 10px; background: var(--wash); box-shadow: var(--canvas-shadow); }
+.notice.guard { background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); color: var(--agent-ink); }
+
+/* sub-agent steps grouped under their step (H19) */
+.sub-steps { margin: 0 0 4px 12px; padding-left: 10px; border-left: 2px solid var(--hair2); display: flex; flex-direction: column; gap: 1px; }
+
+/* the model's checklist above the composer (H19) */
+.todo { background: var(--wash); box-shadow: var(--canvas-shadow); border-radius: 12px; padding: 6px 10px; font-size: 12.5px; }
+.todo-head { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: transparent; padding: 2px 0; color: var(--ink); font-size: 12.5px; }
+.todo ul { list-style: none; margin: 4px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 3px; max-height: 150px; overflow: auto; }
+.todo li { display: flex; align-items: flex-start; gap: 8px; line-height: 1.4; }
+.todo li .box { width: 14px; height: 14px; flex: none; margin-top: 1px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--hair2); display: inline-flex; align-items: center; justify-content: center; }
+.todo li.done .box { background: var(--ok); box-shadow: none; color: #fff; }
+.todo li.done .t { color: var(--muted); text-decoration: line-through; }
+.todo li.in_progress .box { box-shadow: inset 0 0 0 1.5px var(--agent); }
+.todo li .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--agent); }
+
+/* Tasks (H3) */
+.trow { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--hair); }
+.trow .t { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trow .s { font-size: 12px; margin-top: 1px; }
+.trow .acts { display: flex; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; }

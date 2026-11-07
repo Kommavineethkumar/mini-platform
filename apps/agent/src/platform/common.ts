@@ -1,4 +1,4 @@
-import type { ActionInfo, ModelInfo } from "../core/types";
+import type { ActionInfo, AskResult, ModelInfo, WaitResult } from "../core/types";
 
 /** Stop iterating as soon as the signal aborts, even while waiting for the next chunk. */
 export async function* abortable<T>(it: AsyncIterable<T>, signal?: AbortSignal): AsyncGenerator<T> {
@@ -57,4 +57,48 @@ export function parseModelKey(k: string | undefined): { provider?: string; model
 export function windowFor(models: ModelInfo[], provider?: string, model?: string): number | undefined {
   const m = model ? models.find((x) => x.id === model && (!provider || x.provider === provider)) ?? models.find((x) => x.id === model) : models.find((x) => x.default) ?? models[0];
   return m?.contextWindow;
+}
+
+/** The request id out of what `actions.invoke/ask` returns (`{request}`: an id or the request itself). */
+export function requestId(v: unknown): string | undefined {
+  const r = v && typeof v === "object" ? (v as { request?: unknown }).request : undefined;
+  if (typeof r === "string") return r;
+  if (r && typeof r === "object" && typeof (r as { id?: unknown }).id === "string") return (r as { id: string }).id;
+  return undefined;
+}
+
+/** What a decided question means: an answer, a cancel (deny), or nobody answered in time. */
+export function askResultOf(w: WaitResult): AskResult {
+  if (w.status === "denied") return { status: "cancelled" };
+  if (w.status === "expired") return { status: "expired" };
+  return { status: "answered", choiceId: w.answer?.choiceId, text: w.answer?.text };
+}
+
+/** Pull the answer object out of a request body (`answer {choiceId?, text?}`). */
+export function answerOf(req: Record<string, unknown>): WaitResult["answer"] {
+  const a = req.answer;
+  if (!a || typeof a !== "object") return undefined;
+  const o = a as Record<string, unknown>;
+  return { ...(typeof o.choiceId === "string" ? { choiceId: o.choiceId } : {}), ...(typeof o.text === "string" ? { text: o.text.slice(0, 2000) } : {}) };
+}
+
+/** Ask through `actions.invoke/ask`, then wait for the person. Shared by the view and the worker platforms. */
+export async function askAndWait(
+  callAsk: (args: Record<string, unknown>) => Promise<unknown>,
+  wait: (id: string, signal?: AbortSignal) => Promise<WaitResult>,
+  task: string,
+  q: { prompt: string; choices?: unknown; allowText?: boolean; waitFor?: unknown },
+  onRequest: (id: string) => void,
+  signal?: AbortSignal,
+): Promise<AskResult> {
+  const r = await callAsk({ task, prompt: q.prompt, ...(q.choices ? { choices: q.choices } : {}), ...(q.allowText !== undefined ? { allowText: q.allowText } : {}), ...(q.waitFor ? { waitFor: q.waitFor } : {}) });
+  const id = requestId(r);
+  if (!id) throw Object.assign(new Error("Mini did not return a request for the question."), { code: "internal" });
+  onRequest(id);
+  // Questions expire with the run or after 30 minutes (CONTRACT § 4), so this ends on its own.
+  for (;;) {
+    if (signal?.aborted) return { status: "cancelled" };
+    const w = await wait(id, signal);
+    if (w.status !== "pending") return askResultOf(w);
+  }
 }

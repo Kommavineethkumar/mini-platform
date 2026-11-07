@@ -4,7 +4,7 @@ import { AgentStore } from "../src/core/store";
 import { SseParser, TurnAssembler } from "../src/core/stream";
 import { buildTools, sanitizeToolName, unsanitizeToolName } from "../src/core/tools";
 import type { ContentBlock, ModelMessage } from "../src/core/types";
-import { FakePlatform, action, done, opts, text, tool } from "./fake";
+import { notOwn, FakePlatform, action, done, opts, text, tool } from "./fake";
 
 const blocks = (m: ModelMessage): ContentBlock[] => (typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content);
 
@@ -48,7 +48,7 @@ describe("runTurn", () => {
     const r = await runTurn(p, { text: "Note: buy milk", options: opts() });
     expect(p.invocations).toEqual([{ action: "notes.create.v1", input: { text: "buy milk" }, task: r.run.id }]);
     // the agent's own actions are never offered
-    expect(p.requests[0].tools!.map((t) => t.name)).toEqual(["notes__create__v1"]);
+    expect(p.requests[0].tools!.map((t) => t.name).filter(notOwn)).toEqual(["notes__create__v1"]);
     const tools = r.run.steps.filter((s) => s.kind === "tool");
     expect(tools).toHaveLength(1);
     expect(tools[0]).toMatchObject({ action: "notes.create.v1", status: "ok", summary: "id n_1" });
@@ -128,7 +128,7 @@ describe("runTurn", () => {
       script: [[text("ok"), done()]],
     });
     await runTurn(p, { text: "What notes do I have?", options: opts({ mode: "read" }) });
-    expect(p.requests[0].tools!.map((t) => t.name)).toEqual(["notes__list__v1"]);
+    expect(p.requests[0].tools!.map((t) => t.name).filter(notOwn)).toEqual(["notes__list__v1"]);
     expect(p.requests[0].system).toMatch(/Read mode/);
   });
 

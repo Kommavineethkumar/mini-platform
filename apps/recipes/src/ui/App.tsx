@@ -2,10 +2,11 @@
 import { Button, Card, Empty, ErrorNote, Field, Icon, IconButton, PageHead, Segmented, Skeleton, Tabs, Toggle } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Recipe, CATEGORIES, MODE_INFO, describeSchedule, deviceTzOffset, formatWhen } from "../core";
+import { type Recipe, CATEGORIES, isHeartbeat, MODE_INFO, describeSchedule, deviceTzOffset, formatWhen } from "../core";
 import { type RoutineRow, api, explain } from "./api";
 import { Detail } from "./Detail";
 import { Editor } from "./Editor";
+import { HeartbeatSheet } from "./Heartbeat";
 import { AppTiles, StatusPill, useData } from "./parts";
 import { RoutineSheet } from "./RoutineSheet";
 
@@ -14,15 +15,16 @@ type Panel =
   | { kind: "none" }
   | { kind: "detail"; id: string }
   | { kind: "edit"; id?: string }
-  | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string> };
+  | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string> }
+  | { kind: "heartbeat"; routineId?: string; chat?: string };
 
 export function App() {
   const d = useData();
-  const params = (mini.view.params ?? {}) as { recipeId?: string; tab?: Tab; routineId?: string };
+  const params = (mini.view.params ?? {}) as { recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string };
   const [tab, setTab] = useState<Tab>(params.tab === "routines" ? "routines" : "recipes");
   const [cat, setCat] = useState<string>("all");
   const [q, setQ] = useState("");
-  const [panel, setPanel] = useState<Panel>(params.recipeId ? { kind: "detail", id: params.recipeId } : { kind: "none" });
+  const [panel, setPanel] = useState<Panel>(params.recipeId ? { kind: "detail", id: params.recipeId } : params.conversationId ? { kind: "heartbeat", chat: params.conversationId } : { kind: "none" });
   const [open, setOpen] = useState<string | null>(params.routineId ?? null);
   const [width, setWidth] = useState(9999);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -33,6 +35,7 @@ export function App() {
     if (rootRef.current) ro.observe(rootRef.current);
     const off = mini.on("command", (c) => {
       const a = (c?.args ?? {}) as { recipeId?: string; tab?: Tab; routineId?: string };
+      if (c?.name === "view.params" && (a as { conversationId?: string }).conversationId) setPanel({ kind: "heartbeat", chat: (a as { conversationId?: string }).conversationId });
       if (c?.name === "view.params" && a.recipeId) setPanel({ kind: "detail", id: a.recipeId });
       if (c?.name === "view.params" && a.tab) setTab(a.tab);
       if (c?.name === "view.params" && a.routineId) setOpen(a.routineId);
@@ -92,8 +95,8 @@ export function App() {
             </>
           ) : (
             <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} tz={tz} refresh={d.refresh}
-              onEdit={(r) => setPanel({ kind: "routine", recipeId: r.recipeId, routineId: r.id })}
-              onNew={() => setTab("recipes")} />
+              onEdit={(r) => setPanel(isHeartbeat(r) ? { kind: "heartbeat", routineId: r.id } : { kind: "routine", recipeId: r.recipeId, routineId: r.id })}
+              onNew={() => setTab("recipes")} onHeartbeat={() => setPanel({ kind: "heartbeat" })} />
           )}
         </div>
       </div>
@@ -106,6 +109,10 @@ export function App() {
       {panel.kind === "edit" && (
         <Editor key={panel.id ?? "new"} recipe={panel.id ? find(panel.id) : undefined} actions={d.actions} onClose={close}
           onSaved={(r) => { void d.refresh(); setPanel({ kind: "detail", id: r.id }); }} />
+      )}
+      {panel.kind === "heartbeat" && (
+        <HeartbeatSheet key={panel.routineId ?? "new"} routine={d.routines?.find((x) => x.id === panel.routineId)} presetChat={panel.chat}
+          onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "routine" && find(panel.recipeId) && (
         <RoutineSheet key={panel.routineId ?? "new"} recipe={find(panel.recipeId)!} routine={d.routines?.find((x) => x.id === panel.routineId)} presetInputs={panel.inputs}
@@ -139,29 +146,35 @@ function RecipeCard({ r, routines, installed, tz, onOpen }: { r: Recipe; routine
   );
 }
 
-function Routines({ rows, error, recipes, open, setOpen, tz, refresh, onEdit, onNew }: {
-  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; tz: number; refresh: () => Promise<void>; onEdit: (r: RoutineRow) => void; onNew: () => void;
+function Routines({ rows, error, recipes, open, setOpen, tz, refresh, onEdit, onNew, onHeartbeat }: {
+  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; tz: number; refresh: () => Promise<void>; onEdit: (r: RoutineRow) => void; onNew: () => void; onHeartbeat: () => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   if (rows === null) return <div class="rc-list" aria-busy="true">{[0, 1].map((i) => <Card key={i}><Skeleton width="30%" height={12} /></Card>)}</div>;
   if (error && !rows.length) return <ErrorNote error={error} />;
-  if (!rows.length) return <Empty icon="clock" title="No routines yet" sub="Open a recipe and choose “Make it a routine” to run it on a schedule while Mini is open." action={<Button icon="wand" onClick={onNew}>Browse recipes</Button>} />;
+  if (!rows.length) return <Empty icon="clock" title="No routines yet" sub="Open a recipe and choose “Make it a routine” to run it on a schedule while Mini is open." action={<><Button icon="wand" onClick={onNew}>Browse recipes</Button><Button icon="agent" onClick={onHeartbeat}>Continue a chat</Button></>} />;
 
   const runNow = async (r: RoutineRow) => {
     setBusy(r.id); setErr(null);
-    try { const rec = await api.fire(r.id); mini.ui.toast(`${r.label}: ${rec.summary}`); setOpen(r.id); await refresh(); } catch (e) { setErr(explain(e)); } finally { setBusy(null); }
+    try {
+      const res = await api.runNow(r.id);
+      mini.ui.toast(res.skipped ? `${r.label} is already running, so this one was skipped.` : `${r.label}: ${res.record?.summary ?? "ran"}`);
+      setOpen(r.id); await refresh();
+    } catch (e) { setErr(explain(e)); } finally { setBusy(null); }
   };
   const toggle = async (r: RoutineRow, on: boolean) => {
     setErr(null);
-    try { await api.saveRoutine({ ...r, enabled: on, updatedAt: Date.now() }); await refresh(); } catch (e) { setErr(explain(e)); }
+    try { await api.saveRoutine({ ...r, enabled: on, ...(on ? { pausedReason: undefined } : {}), updatedAt: Date.now() }); await refresh(); } catch (e) { setErr(explain(e)); }
   };
 
   return (
     <div class="rc-list">
       {err && <ErrorNote error={err} />}
       {rows.map((r) => {
-        const recipe = recipes.find((x) => x.id === r.recipeId);
+        const hb = isHeartbeat(r);
+        const recipe = hb ? undefined : recipes.find((x) => x.id === r.recipeId);
+        const paused = !r.enabled ? (r.pausedReason ?? r.host?.pausedReason ?? null) : null;
         const expanded = open === r.id;
         const last = r.history[0];
         return (
@@ -172,15 +185,17 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, onEdit, on
                 <div class="t">{r.label}</div>
                 <div class="s">
                   <span><Icon name="clock" size={11} />{r.host?.describe ?? describeSchedule(r.schedule)}</span>
-                  <span>{r.enabled ? (r.host?.nextAt ? `Next ${formatWhen(r.host.nextAt, tz, Date.now())}` : "Not scheduled") : "Paused"}</span>
-                  <span>{recipe ? recipe.title : <span class="rc-err">Recipe deleted</span>}</span>
+                  <span>{r.enabled ? (r.host?.nextAt ? `Next ${formatWhen(r.host.nextAt, tz, Date.now())}` : "Not scheduled") : paused ? <span class="rc-err">Paused: {paused}</span> : "Paused"}</span>
+                  {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={11} />{r.heartbeat?.chatTitle ?? r.heartbeat?.conversationId}: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
+                    : <span>{recipe ? recipe.title : <span class="rc-err">Recipe deleted</span>}</span>}
                   <span>{plural(r.host?.runs ?? r.history.length, "run")}</span>
+                  {r.createdBy === "agent" && <span>Created by the agent</span>}
                 </div>
               </div>
               <StatusPill status={last?.status ?? r.host?.lastStatus} />
               <Toggle on={r.enabled} label={r.enabled ? `Pause ${r.label}` : `Resume ${r.label}`} onChange={(v) => void toggle(r, v)} />
               <Button size="sm" icon="play" onClick={() => void runNow(r)} disabled={busy === r.id}>{busy === r.id ? "Running…" : "Run now"}</Button>
-              <IconButton icon="edit" label={`Edit ${r.label}`} onClick={() => onEdit(r)} disabled={!recipe} />
+              <IconButton icon="edit" label={`Edit ${r.label}`} onClick={() => onEdit(r)} disabled={!hb && !recipe} />
             </div>
             {expanded && (
               <div class="rc-hist" aria-label={`History of ${r.label}`}>
@@ -200,4 +215,5 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, onEdit, on
   );
 }
 
+const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;

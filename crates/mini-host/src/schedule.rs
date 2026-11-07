@@ -8,6 +8,11 @@
 //! dispatcher as `Actor::App { app_id }` in the context they were created in, so rules and approvals
 //! apply, and every run is written to the activity log (`schedule.run`).
 //!
+//! Routines (Wave 7): `set` takes an optional `pauseAfterFailures` (N consecutive failed runs switch the entry off, with a
+//! reason and a `schedule.paused` event), `run` fires an entry now through the same overlap guard as the minute tick (a run
+//! still going is skipped), and the capability accepts the app's own worker acting for a user, an agent or an external agent
+//! (a routine an agent creates is still the app's own: it fires as the app, under the person's rules).
+//!
 //! Times: `daily` and `cron` are evaluated in local time given as `tzOffsetMinutes` (minutes east of
 //! UTC, e.g. 330 for India); the UI sends its current offset on every `set`. Daylight-saving changes
 //! move a run by an hour until the app sets the schedule again.
@@ -22,10 +27,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
+use tokio::task::JoinHandle;
 use std::time::Duration;
 
 pub const CAPABILITY: &str = "schedule";
-pub const OPS: &[&str] = &["set", "list", "remove"];
+pub const OPS: &[&str] = &["set", "list", "remove", "run"];
 const NAMESPACE: &str = "core:schedule";
 /// kv key holding `{at}`: the earliest `nextAt` of any enabled entry (absent = nothing scheduled).
 const NEXT_KEY: &str = "~next";
@@ -36,6 +42,8 @@ const MAX_EVERY_MINUTES: i64 = 7 * 24 * 60;
 /// How long a run waits for a person to decide on a request its action raised.
 const FIRE_WAIT_MS: u64 = 10 * 60_000;
 const MINUTE: i64 = 60_000;
+/// Most consecutive failures `pauseAfterFailures` may ask for.
+const MAX_PAUSE_AFTER: u64 = 100;
 
 // ---------------------------------------------------------------- model
 
@@ -79,6 +87,18 @@ pub struct Entry {
     pub last_invocation: Option<String>,
     #[serde(default)]
     pub runs: u64,
+    /// Switch the entry off after this many failed runs in a row (`error` or `denied`; skipped and pending runs do not count).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause_after_failures: Option<u32>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub consecutive_failures: u32,
+    /// Why the host switched the entry off (absent when it is on, or when the app turned it off).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused_reason: Option<String>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl Entry {
@@ -130,6 +150,24 @@ fn plural(n: i64, unit: &str) -> String {
     } else {
         format!("Every {n} {unit}s")
     }
+}
+
+// ---------------------------------------------------------------- runs in flight
+
+type Running = Arc<Mutex<HashSet<String>>>;
+
+/// Entries whose run is going, per host. The minute tick and `run` share it so a run never overlaps itself, and the
+/// scheduler and the capability (which are built apart) find the same set through the state they both hold.
+fn running_for(state: &S) -> Running {
+    static REG: OnceLock<Mutex<Vec<(Weak<HostState>, Running)>>> = OnceLock::new();
+    let mut reg = REG.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap();
+    reg.retain(|(w, _)| w.strong_count() > 0);
+    if let Some((_, r)) = reg.iter().find(|(w, _)| w.upgrade().is_some_and(|x| Arc::ptr_eq(&x, state))) {
+        return r.clone();
+    }
+    let r: Running = Arc::new(Mutex::new(HashSet::new()));
+    reg.push((Arc::downgrade(state), r.clone()));
+    r
 }
 
 // ---------------------------------------------------------------- parsing `set` args
@@ -391,7 +429,15 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// Run one op for `app_id` in `ctx`. The caller must already be the app itself (`Actor::App`).
+/// (`run` needs the capability path, see `ScheduleCap`; here it is refused with a clear error.)
 pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &Value) -> MiniResult<Value> {
+    handle_inner(state, None, &Actor::App { app_id: app_id.into() }, app_id, ctx, op, args).map(|(v, _)| v)
+}
+
+/// The ops for `app_id`, done on behalf of `actor` (the app itself, or a person, agent or external agent calling one of the
+/// app's own actions that schedules). The entry belongs to the app either way and fires as the app. `me` is the shared
+/// state, needed to start a run (`run`); the run's handle comes back so a caller can wait for it.
+fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, ctx: &Context, op: &str, args: &Value) -> MiniResult<(Value, Option<JoinHandle<()>>)> {
     let app = apps::visible_app(state, ctx, app_id)?.ok_or_else(|| MiniError::forbidden("This app is not installed here."))?;
     if !app.enabled {
         return Err(MiniError::forbidden(format!("{} is turned off.", app.manifest.name)));
@@ -405,16 +451,36 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
                 }
             }
             list.sort_by_key(|e| (e.next_at.unwrap_or(i64::MAX), e.created_at));
-            Ok(json!({ "schedules": list.iter().map(Entry::view).collect::<Vec<_>>() }))
+            Ok((json!({ "schedules": list.iter().map(Entry::view).collect::<Vec<_>>() }), None))
         }
         "remove" => {
             let id = str_arg(args, "id").filter(|i| valid_id(i)).ok_or_else(|| MiniError::invalid("id is required"))?;
             let removed = state.store.kv_delete(NAMESPACE, &entry_key(app_id, &ctx.workspace, id))?;
             reindex(state)?;
             if removed {
-                state.log(&Actor::App { app_id: app_id.into() }, Some(app_id), "schedule.removed", None, format!("{} removed a schedule ({id})", app.manifest.name), "ok", json!({ "schedule": id }), None, Some(ctx));
+                state.log(actor, Some(app_id), "schedule.removed", None, format!("{} removed a schedule ({id})", app.manifest.name), "ok", json!({ "schedule": id }), None, Some(ctx));
             }
-            Ok(json!({ "removed": removed }))
+            Ok((json!({ "removed": removed }), None))
+        }
+        "run" => {
+            let id = str_arg(args, "id").filter(|i| valid_id(i)).ok_or_else(|| MiniError::invalid("id is required"))?;
+            let Some(me) = me else {
+                return Err(MiniError::invalid("run is available through the schedule capability only."));
+            };
+            let e = load(state, &entry_key(app_id, &ctx.workspace, id))?.ok_or_else(|| MiniError::not_found(format!("There is no schedule {id}.")))?;
+            let key = e.key();
+            let running = running_for(me);
+            if !running.lock().unwrap().insert(key.clone()) {
+                state.log(actor, Some(app_id), "schedule.run", Some(&e.action), format!("Skipped running {} now: the previous run is still going", title_of(&e)), "error", json!({ "schedule": e.id, "skipped": true, "manual": true }), None, Some(ctx));
+                return Ok((json!({ "started": false, "skipped": true, "reason": "already_running", "schedule": e.view() }), None));
+            }
+            let view = e.view();
+            let st = me.clone();
+            let handle = tokio::spawn(async move {
+                let _busy = Busy(running, key);
+                fire(&st, e, now_ms(), true).await;
+            });
+            Ok((json!({ "started": true, "schedule": view }), Some(handle)))
         }
         "set" => {
             let id = str_arg(args, "id").ok_or_else(|| MiniError::invalid("id is required"))?;
@@ -449,6 +515,16 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
             let enabled = args.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
             let key = entry_key(app_id, &ctx.workspace, id);
             let existing = load(state, &key)?;
+            // `pauseAfterFailures`: N consecutive failed runs switch the entry off. Absent keeps what it had; null or 0 turns it off.
+            let pause_after_failures = match args.get("pauseAfterFailures") {
+                None => existing.as_ref().and_then(|x| x.pause_after_failures),
+                Some(Value::Null) => None,
+                Some(v) => match v.as_u64() {
+                    Some(0) => None,
+                    Some(n) if n <= MAX_PAUSE_AFTER => Some(n as u32),
+                    _ => return Err(MiniError::invalid(format!("pauseAfterFailures is a number from 1 to {MAX_PAUSE_AFTER} (0 turns it off)"))),
+                },
+            };
             if existing.is_none() && all_keys(state, &scope_prefix(app_id, &ctx.workspace))?.len() >= MAX_PER_APP {
                 return Err(MiniError::invalid(format!("An app can keep at most {MAX_PER_APP} schedules per workspace.")));
             }
@@ -475,21 +551,25 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
                 last_error: existing.as_ref().and_then(|x| x.last_error.clone()),
                 last_invocation: existing.as_ref().and_then(|x| x.last_invocation.clone()),
                 runs: existing.as_ref().map_or(0, |x| x.runs),
+                // Setting a schedule starts a fresh count and clears the reason it was switched off.
+                pause_after_failures,
+                consecutive_failures: 0,
+                paused_reason: None,
             };
             save(state, &e)?;
             reindex(state)?;
             state.log(
-                &Actor::App { app_id: app_id.into() },
+                actor,
                 Some(app_id),
                 "schedule.set",
                 Some(action),
                 format!("{} scheduled {} ({})", app.manifest.name, e.label.as_deref().unwrap_or(&def.title), describe(&e.spec)),
                 "ok",
-                json!({ "schedule": id, "enabled": enabled, "nextAt": next_at }),
+                json!({ "schedule": id, "enabled": enabled, "nextAt": next_at, "by": actor.kind_str() }),
                 None,
                 Some(ctx),
             );
-            Ok(json!({ "schedule": e.view() }))
+            Ok((json!({ "schedule": e.view() }), None))
         }
         other => Err(MiniError::not_found(format!("schedule has no operation {other}."))),
     }
@@ -506,7 +586,8 @@ pub fn app_call(state: &HostState, actor: &Actor, op: &str, args: &Value) -> Min
 }
 
 /// The same ops as a capability provider, used once `schedule` is a contract capability (then
-/// `caps::call` checks the declaration and routes workers here too).
+/// `caps::call` checks the declaration and routes workers here too). The app's worker may call it while running an action
+/// for any actor (a person, the agent, an external agent): the entry is the app's own and fires as the app.
 #[derive(Default)]
 pub struct ScheduleCap {
     state: OnceLock<Weak<HostState>>,
@@ -535,11 +616,24 @@ impl Capability for ScheduleCap {
         let state = self.state.get().and_then(Weak::upgrade);
         Box::pin(async move {
             let state = state.ok_or_else(|| MiniError::internal("the scheduler is not running"))?;
-            let app_id = match &call.actor {
-                Actor::App { app_id } if call.app_id.as_deref().is_none_or(|a| a == app_id) => app_id.clone(),
+            let app_id = match (&call.actor, call.app_id.as_deref()) {
+                (Actor::App { app_id }, named) if named.is_none_or(|a| a == app_id) => app_id.clone(),
+                (Actor::App { .. }, _) => return Err(MiniError::forbidden("Only the app itself can manage its schedules.")),
+                (_, Some(app)) => app.to_string(),
                 _ => return Err(MiniError::forbidden("Only the app itself can manage its schedules.")),
             };
-            handle(&state, &app_id, &call.context, &call.op, &call.args).map(CapOutput::Json)
+            let (mut out, handle) = handle_inner(&state, Some(&state), &call.actor, &app_id, &call.context, &call.op, &call.args)?;
+            // `wait: true` returns once the run has finished, with the entry as the run left it.
+            if let (Some(h), true) = (handle, call.args.get("wait").and_then(|w| w.as_bool()) == Some(true)) {
+                let _ = h.await;
+                out["finished"] = Value::Bool(true);
+                if let Some(id) = str_arg(&call.args, "id") {
+                    if let Ok(Some(e)) = load(&state, &entry_key(&app_id, &call.context.workspace, id)) {
+                        out["schedule"] = e.view();
+                    }
+                }
+            }
+            Ok(CapOutput::Json(out))
         })
     }
 }
@@ -550,12 +644,13 @@ impl Capability for ScheduleCap {
 #[derive(Clone)]
 pub struct Scheduler {
     state: S,
-    running: Arc<Mutex<HashSet<String>>>,
+    running: Running,
 }
 
 impl Scheduler {
     pub fn new(state: S) -> Self {
-        Self { state, running: Arc::new(Mutex::new(HashSet::new())) }
+        let running = running_for(&state);
+        Self { state, running }
     }
 
     /// One task, woken at each minute boundary until `stop` turns true.
@@ -610,10 +705,10 @@ impl Scheduler {
                 continue;
             }
             let state = self.state.clone();
-            let running = self.running.clone();
+            let busy = Busy(self.running.clone(), k);
             handles.push(tokio::spawn(async move {
-                fire(&state, e, due).await;
-                running.lock().unwrap().remove(&k);
+                let _busy = busy;
+                fire(&state, e, due, false).await;
             }));
         }
         reindex(&self.state)?;
@@ -621,11 +716,23 @@ impl Scheduler {
     }
 }
 
+/// Marks an entry as running until dropped, so a failed or cancelled run never leaves it stuck.
+struct Busy(Running, String);
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        if let Ok(mut set) = self.0.lock() {
+            set.remove(&self.1);
+        }
+    }
+}
+
 fn title_of(e: &Entry) -> String {
     e.label.clone().unwrap_or_else(|| e.action.clone())
 }
 
-async fn fire(state: &S, e: Entry, due: i64) {
+/// Run an entry once. `manual` is a `run` (not the minute tick): it does not move `nextAt`, and failures do not switch off an entry that is already off.
+async fn fire(state: &S, e: Entry, due: i64, manual: bool) {
     let actor = Actor::App { app_id: e.app_id.clone() };
     let key = e.key();
     // The app or the workspace may be gone: drop the schedule instead of running it elsewhere.
@@ -652,11 +759,12 @@ async fn fire(state: &S, e: Entry, due: i64) {
         Err(err) => ("error", None, Some(err.message.clone()), None),
     };
     let ms = now_ms() - started;
+    let what = if manual { "Run now of" } else { "Scheduled run of" };
     let summary = match status {
-        "ok" => format!("Scheduled run of {} ({}) finished", title_of(&e), describe(&e.spec)),
-        "pending" => format!("Scheduled run of {} is waiting for your answer", title_of(&e)),
-        "denied" => format!("Scheduled run of {} was blocked", title_of(&e)),
-        _ => format!("Scheduled run of {} failed", title_of(&e)),
+        "ok" => format!("{what} {} ({}) finished", title_of(&e), describe(&e.spec)),
+        "pending" => format!("{what} {} is waiting for your answer", title_of(&e)),
+        "denied" => format!("{what} {} was blocked", title_of(&e)),
+        _ => format!("{what} {} failed", title_of(&e)),
     };
     state.log(
         &actor,
@@ -665,7 +773,7 @@ async fn fire(state: &S, e: Entry, due: i64) {
         Some(&e.action),
         summary,
         status,
-        json!({ "schedule": e.id, "label": e.label, "scheduledFor": due, "durationMs": ms, "invocation": invocation, "error": error, "request": request }),
+        json!({ "schedule": e.id, "label": e.label, "scheduledFor": due, "durationMs": ms, "invocation": invocation, "error": error, "request": request, "manual": manual }),
         None,
         Some(&e.context),
     );
@@ -674,10 +782,32 @@ async fn fire(state: &S, e: Entry, due: i64) {
     if let Ok(Some(mut cur)) = load(state, &key) {
         cur.last_at = Some(started);
         cur.last_status = Some(status.into());
-        cur.last_error = error;
+        cur.last_error = error.clone();
         cur.last_invocation = invocation;
         cur.runs += 1;
+        // Repeated failures switch a routine off instead of failing every time until someone notices.
+        let failed = matches!(status, "error" | "denied");
+        if failed {
+            cur.consecutive_failures = cur.consecutive_failures.saturating_add(1);
+        } else if status == "ok" {
+            cur.consecutive_failures = 0;
+        }
+        let mut paused = None;
+        if failed && cur.enabled {
+            if let Some(n) = cur.pause_after_failures.filter(|n| cur.consecutive_failures >= *n) {
+                let why = format!("Paused after {n} failed run{} in a row{}", if n == 1 { "" } else { "s" }, error.as_deref().map(|m| format!(": {m}")).unwrap_or_default());
+                cur.enabled = false;
+                cur.next_at = None;
+                cur.paused_reason = Some(why.clone());
+                paused = Some((why, n));
+            }
+        }
         let _ = save(state, &cur);
+        if let Some((why, n)) = paused {
+            let _ = reindex(state);
+            state.log(&actor, Some(&e.app_id), "schedule.paused", Some(&e.action), format!("Paused {}: {n} failed runs in a row", title_of(&e)), "error", json!({ "schedule": e.id, "label": e.label, "failures": n, "reason": why }), None, Some(&e.context));
+            state.emit(Event::new("schedule.paused", json!({ "id": e.id, "reason": why, "failures": n })).for_app(&e.app_id));
+        }
     }
 }
 

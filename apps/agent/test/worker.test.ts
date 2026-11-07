@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import worker from "../src/worker";
 import { accessFor } from "../src/core/access";
-import { action } from "./fake";
+import { notOwn, action } from "./fake";
 
 /** A ctx shaped like the host's QuickJS runtime: model streams arrive collected as one array. */
 function fakeCtx(script: unknown[][], invoke: (args: any) => unknown = () => ({ status: "ok", output: { id: "n_1" }, invocation: "i" })) {
@@ -46,7 +46,7 @@ describe("worker", () => {
     expect(inv.args.waitMs).toBeGreaterThan(0);
     // tools offered exclude the agent's own actions
     const req = calls.find((c) => c.cap === "model" && c.op === "complete")!.args;
-    expect(req.tools.map((t: any) => t.name)).toEqual(["notes__create__v1"]);
+    expect(req.tools.map((t: any) => t.name).filter(notOwn)).toEqual(["notes__create__v1"]);
     expect(calls.some((c) => c.op === "endTask" && c.args.task === out.runId)).toBe(true);
 
     const runs = await worker["agent.runs.list.v1"]({}, ctx as never);
@@ -111,5 +111,96 @@ describe("what it can touch", () => {
     expect(accessFor({ id: "a", sideEffect: "external" }, "full", []).label).toBe("Will ask");
     expect(accessFor({ id: "a", sideEffect: "external" }, "full", ["a"]).label).toBe("Allowed");
     expect(accessFor({ id: "a", sideEffect: "local" }, "read", []).label).toBe("Blocked");
+  });
+});
+
+describe("sub-tasks, modes and questions in the worker", () => {
+  const say = (t: string) => [{ type: "text", text: t }, { type: "done", stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 2 } }];
+  const withCap = (base: ReturnType<typeof fakeCtx>, extra: (cap: string, op: string, args: any) => unknown | undefined) => {
+    const inner = base.ctx.cap;
+    base.ctx.cap = (async (cap: string, op: string, args: any = {}) => {
+      const r = extra(cap, op, args);
+      return r !== undefined ? r : inner(cap, op, args);
+    }) as never;
+    return base;
+  };
+
+  it("agent.delegate.v1 runs a clean sub-task and returns its report, recorded under the calling task", async () => {
+    const { ctx, calls, kv } = fakeCtx([say("Report: two notes about Mars.")]);
+    (ctx as any).task = "run_parent";
+    const out = await worker["agent.delegate.v1"]({ task: "Find Mars notes" }, ctx as never);
+    expect(out).toMatchObject({ report: "Report: two notes about Mars.", status: "done", steps: 0 });
+    // a clean context: the model saw only the task
+    const req = calls.find((c) => c.cap === "model" && c.op === "complete")!.args;
+    expect(req.messages[0]).toMatchObject({ role: "user" });
+    expect(JSON.stringify(req.messages[0])).toContain("Find Mars notes");
+    expect(req.messages.filter((m: any) => m.role === "user")).toHaveLength(1);
+    // not offered to itself
+    expect(req.tools.map((t: any) => t.name)).not.toContain("delegate");
+    const stored = JSON.parse(JSON.stringify(kv.get(`run:${out.runId}`)));
+    expect(stored).toMatchObject({ parentRunId: "run_parent", origin: "worker" });
+    // sub-runs are not tasks of their own
+    expect((await worker["agent.runs.list.v1"]({}, ctx as never)).runs).toEqual([]);
+  });
+
+  it("agent.delegate.v1 needs a task", async () => {
+    const { ctx } = fakeCtx([]);
+    await expect(worker["agent.delegate.v1"]({ task: " " }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("a caller can ask for a stricter mode and never a looser one", async () => {
+    const tool = [{ type: "tool_use", id: "t1", name: "notes__create__v1", input: { text: "a" } }, { type: "done", stopReason: "tool_use" }];
+    const strict = fakeCtx([tool, say("ok")]);
+    (strict.ctx as any).settings = { defaultMode: "full" };
+    await worker["agent.ask.v1"]({ prompt: "x", mode: "ask" }, strict.ctx as never);
+    expect(strict.calls.find((c) => c.op === "invoke")!.args.mode).toBe("ask");
+    // the person's setting is Ask: a caller asking for Full does not get it
+    const loose = fakeCtx([tool, say("ok")]);
+    (loose.ctx as any).settings = { defaultMode: "ask" };
+    await worker["agent.ask.v1"]({ prompt: "x", mode: "full" }, loose.ctx as never);
+    expect(loose.calls.find((c) => c.op === "invoke")!.args.mode).toBe("ask");
+  });
+
+  it("mustExist fails when the chat was deleted, and a busy chat is not run twice", async () => {
+    const { ctx, kv } = fakeCtx([say("hi")]);
+    await expect(worker["agent.ask.v1"]({ prompt: "x", conversationId: "conv_gone", mustExist: true }, ctx as never)).rejects.toMatchObject({ code: "not_found" });
+    kv.set("conv:conv_busy", { id: "conv_busy", title: "t", createdAt: 1, updatedAt: Date.now(), items: [], history: [], lastStatus: "running" });
+    await expect(worker["agent.ask.v1"]({ prompt: "x", conversationId: "conv_busy", mustExist: true }, ctx as never)).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it("ask_user works headless through actions.invoke/ask and wait", async () => {
+    const base = fakeCtx([
+      [{ type: "tool_use", id: "q1", name: "ask_user", input: { question: "Which colour?", choices: ["Red", "Blue"] } }, { type: "done", stopReason: "tool_use" }],
+      say("Blue it is."),
+    ]);
+    const seen: any[] = [];
+    withCap(base, (cap, op, args) => {
+      if (cap === "actions.invoke" && op === "ask") {
+        seen.push(args);
+        return { request: "rq_1" };
+      }
+      if (cap === "actions.invoke" && op === "wait") return { request: { id: args.request, status: "allowed", decision: "answer", answer: { choiceId: "c2" } } };
+      return undefined;
+    });
+    const out = await worker["agent.ask.v1"]({ prompt: "paint it" }, base.ctx as never);
+    expect(out.text).toBe("Blue it is.");
+    expect(seen[0]).toMatchObject({ task: out.runId, prompt: "Which colour?", choices: [{ id: "c1", label: "Red" }, { id: "c2", label: "Blue" }] });
+    const second = base.calls.filter((c) => c.cap === "model" && c.op === "complete")[1].args;
+    expect(JSON.stringify(second.messages)).toContain('The person chose \\"Blue\\".');
+  });
+
+  it("when the host has no ask op the run gets a clear error and carries on", async () => {
+    const base = fakeCtx([
+      [{ type: "tool_use", id: "q1", name: "ask_user", input: { question: "Which colour?" } }, { type: "done", stopReason: "tool_use" }],
+      say("Could not ask."),
+    ]);
+    withCap(base, (cap, op) => {
+      if (cap === "actions.invoke" && op === "ask") throw Object.assign(new Error("unknown op"), { code: "not_found" });
+      return undefined;
+    });
+    const out = await worker["agent.ask.v1"]({ prompt: "paint it" }, base.ctx as never);
+    expect(out.status).toBe("done");
+    const run = JSON.parse(JSON.stringify(base.kv.get(`run:${out.runId}`)));
+    expect(run.steps.find((s: any) => s.virtual === "ask").error).toMatch(/cannot ask questions inside a task yet/);
   });
 });

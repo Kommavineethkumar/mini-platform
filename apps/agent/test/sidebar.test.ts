@@ -19,7 +19,23 @@ describe("sidebar entries", () => {
     expect(e[2]!.state?.active).toBe(true);
     expect(e[1]!.state).toEqual({ agent: true, loading: true });
     expect(e[4]!.state).toEqual({ agent: true, loading: false });
-    expect(e[0]!.actions?.[0]).toEqual({ id: "delete", label: "Delete chat", destructive: true });
+    expect(e[0]!.actions?.at(-1)).toEqual({ id: "delete", label: "Delete chat", destructive: true });
+  });
+  it("puts pinned chats first, leaves archived ones out and badges unread ones", () => {
+    const e = chatEntries([
+      { id: "a", title: "old pinned", updatedAt: 1, lastStatus: "done", pinned: true },
+      { id: "b", title: "new", updatedAt: 50, lastStatus: "done", unread: true },
+      { id: "c", title: "gone", updatedAt: 99, lastStatus: "done", archived: true },
+      { id: "d", title: "open and unread", updatedAt: 40, lastStatus: "done", unread: true },
+    ] as any, "d");
+    expect(e.map((x) => x.id)).toEqual(["a", "b", "d"]);
+    expect(e.find((x) => x.id === "a")!.actions![0]).toEqual({ id: "pin", label: "Unpin" });
+    expect(e.find((x) => x.id === "b")!.state?.unread).toBe(true);
+    expect(e.find((x) => x.id === "d")!.state?.unread).toBe(false);
+  });
+  it("marks every chat this view has a run in", () => {
+    const e = chatEntries([{ id: "c1", title: "x", updatedAt: 1, lastRunId: "r1", lastStatus: "done" }, { id: "c2", title: "y", updatedAt: 2, lastRunId: "r2", lastStatus: "done" }] as any, undefined, new Set(["c1", "c2"]));
+    expect(e.filter((x) => x.kind === "run").map((x) => x.id).sort()).toEqual(["run:r1", "run:r2"]);
   });
   it("marks the chat whose run this view is driving even before its summary says so", () => {
     const e = chatEntries([{ id: "c1", title: "x", updatedAt: 1, lastRunId: "r1", lastStatus: "done" }] as any, undefined, "c1");

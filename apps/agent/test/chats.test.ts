@@ -1,0 +1,269 @@
+// The chat list (H1c): pin, rename, search, archive, delete (DC3), unread badges, project label, drafts; the Tasks usage.
+import { describe, expect, it } from "vitest";
+import { runTurn } from "../src/core/loop";
+import { AgentStore, K, MemoryKv, isUnread } from "../src/core/store";
+import type { Conversation, RunSummary } from "../src/core/types";
+import { Controller, usageLast7Days } from "../src/ui/controller";
+import { FakePlatform, action, done, opts, text, tool } from "./fake";
+
+const conv = (id: string, title: string, patch: Partial<Conversation> = {}): Conversation => ({ id, title, createdAt: 1, updatedAt: 10, items: [], history: [], ...patch });
+
+describe("store: list fields", () => {
+  it("pins, archives, renames and labels a chat, in the chat and in the list", async () => {
+    const st = new AgentStore(new MemoryKv());
+    await st.saveConversation(conv("c1", "First"));
+    await st.updateConversation("c1", { pinned: true });
+    await st.updateConversation("c1", { title: "My name", titleSet: true, project: "Taxes" });
+    await st.updateConversation("c1", { archived: true });
+    expect((await st.listConversations())[0]).toMatchObject({ id: "c1", title: "My name", pinned: true, archived: true, project: "Taxes" });
+    await st.updateConversation("c1", { pinned: false, archived: false, project: "" });
+    const [s] = await st.listConversations();
+    expect(s.pinned).toBeUndefined();
+    expect(s.archived).toBeUndefined();
+    expect(s.project).toBeUndefined();
+    expect(await st.updateConversation("missing", { pinned: true })).toBeUndefined();
+  });
+
+  it("a long run saving its own copy does not undo pin, archive, rename, project or seen edits", async () => {
+    const st = new AgentStore(new MemoryKv());
+    const held = conv("c1", "Auto title");
+    await st.saveConversation(held);
+    await st.updateConversation("c1", { pinned: true, archived: true, title: "Mine", titleSet: true, project: "P", seenAt: 500 });
+    held.title = "Another auto title";
+    held.updatedAt = 99;
+    held.doneAt = 400;
+    await st.saveConversation(held);
+    const saved = (await st.getConversation("c1"))!;
+    expect(saved).toMatchObject({ pinned: true, archived: true, title: "Mine", titleSet: true, project: "P", seenAt: 500, updatedAt: 99 });
+    expect((await st.listConversations())[0]).toMatchObject({ pinned: true, title: "Mine" });
+  });
+
+  it("unread: a run ended after the chat was last seen, or it waits for you", () => {
+    expect(isUnread({ doneAt: 10, seenAt: 5 })).toBe(true);
+    expect(isUnread({ doneAt: 10, seenAt: 10 })).toBe(false);
+    expect(isUnread({ lastStatus: "waiting" })).toBe(true);
+    expect(isUnread({})).toBe(false);
+  });
+
+  it("searches titles and what you wrote, with an excerpt", async () => {
+    const st = new AgentStore(new MemoryKv());
+    await st.saveConversation(conv("c1", "Flights to Oslo"));
+    await st.saveConversation(conv("c2", "Untitled", { items: [{ kind: "user", id: "u1", text: "Please book the cheapest train to Bergen next week", at: 1 } as any] }));
+    await st.saveConversation(conv("c3", "Other"));
+    expect((await st.searchConversations("oslo")).map((h) => h.id)).toEqual(["c1"]);
+    const hits = await st.searchConversations("cheapest bergen");
+    expect(hits.map((h) => h.id)).toEqual(["c2"]);
+    expect(hits[0].excerpt).toMatch(/cheapest/);
+    expect(await st.searchConversations("   ")).toEqual([]);
+    expect(await st.searchConversations("nothing matches this")).toEqual([]);
+  });
+
+  it("keeps a draft per chat and clears it when it is empty", async () => {
+    const st = new AgentStore(new MemoryKv());
+    await st.setDraft("c1", "half a thought");
+    expect(await st.getDraft("c1")).toBe("half a thought");
+    expect(await st.getDraft("c2")).toBe("");
+    await st.setDraft("c1", "  ");
+    expect(await st.getDraft("c1")).toBe("");
+  });
+});
+
+describe("DC3: deleting a chat deletes what was kept for it", () => {
+  it("removes the transcript, every run and trace (with sub-agent runs), the usage index entries, the draft and queued starts, and nothing of other chats", async () => {
+    const p = new FakePlatform({
+      actions: [action("notes.list.v1")],
+      script: [
+        // chat A: a run with a tool call and a sub-agent
+        [tool("d1", "delegate", { task: "Look" }), done("tool_use")],
+        [tool("s1", "notes__list__v1", {}), done("tool_use")],
+        [text("found"), done()],
+        [text("A done"), done()],
+        // chat B
+        [text("B done"), done()],
+      ],
+    });
+    const a = await runTurn(p, { text: "chat A task", options: opts() });
+    const b = await runTurn(p, { text: "chat B task", options: opts() });
+    const st = new AgentStore(p.store);
+    const subRun = a.run.steps.find((s) => s.virtual === "delegate")!.subRunId!;
+    await st.setDraft(a.conversation.id, "unsent words");
+    await p.store.set(K.queued, [{ id: "x", conversationId: a.conversation.id, title: "t", at: Date.now(), owner: "v1" }, { id: "y", conversationId: b.conversation.id, title: "t", at: Date.now(), owner: "v1" }]);
+    await p.store.set(K.stop(a.run.id), 1);
+    await p.store.set(K.ctl(subRun), { cmd: "pause" });
+
+    await st.deleteConversation(a.conversation.id);
+
+    const data = (p.store as MemoryKv).data;
+    expect(await st.getConversation(a.conversation.id)).toBeUndefined();
+    expect(await st.getRun(a.run.id)).toBeUndefined();
+    expect(await st.getRun(subRun)).toBeUndefined();
+    expect(await st.getDraft(a.conversation.id)).toBe("");
+    expect(data.has(K.stop(a.run.id))).toBe(false);
+    expect(data.has(K.ctl(subRun))).toBe(false);
+    // usage tallies: the run index no longer lists the chat's runs
+    expect((await st.listRuns()).map((r) => r.id)).toEqual([b.run.id]);
+    expect((await st.listConversations()).map((c) => c.id)).toEqual([b.conversation.id]);
+    expect((data.get(K.queued) as any[]).map((q) => q.id)).toEqual(["y"]);
+    // no key of chat A is left anywhere
+    for (const k of data.keys()) expect(k.endsWith(`:${a.conversation.id}`)).toBe(false);
+    // chat B is whole
+    expect((await st.getRun(b.run.id))!.status).toBe("done");
+    expect(await st.getConversation(b.conversation.id)).toBeDefined();
+  });
+
+  it("finds runs the transcript no longer lists, through the run index", async () => {
+    const p = new FakePlatform({ script: [[text("x"), done()]] });
+    const r = await runTurn(p, { text: "hi", options: opts() });
+    const st = new AgentStore(p.store);
+    const c = (await st.getConversation(r.conversation.id))!;
+    c.items = c.items.filter((i) => i.kind !== "run");
+    await st.saveConversation(c);
+    await st.deleteConversation(c.id);
+    expect(await st.getRun(r.run.id)).toBeUndefined();
+    expect(await st.listRuns()).toEqual([]);
+  });
+});
+
+describe("usage of the last seven days", () => {
+  const day = 86_400_000;
+  const run = (id: string, startedAt: number, i: number, o: number, extra: Partial<RunSummary> = {}): RunSummary => ({ id, conversationId: "c", title: id, status: "done", startedAt, steps: 1, tokens: { inputTokens: i, outputTokens: o }, origin: "ui", ...extra });
+
+  it("buckets runs by local day, oldest first, today last, and sums tokens", () => {
+    const now = new Date(2026, 5, 15, 14, 0, 0).getTime();
+    const { days, totals } = usageLast7Days([run("a", now - 3600_000, 100, 20), run("b", now - day, 50, 5), run("c", now - day * 2, 10, 1), run("d", now - day * 6, 1, 1), run("old", now - day * 8, 999, 999)], now);
+    expect(days).toHaveLength(7);
+    expect(days.map((d) => d.runs)).toEqual([1, 0, 0, 0, 1, 1, 1]);
+    expect(days[6].tokens).toBe(120);
+    expect(totals).toEqual({ runs: 4, input: 161, output: 27 });
+    expect(days[6].day).toBe("2026-06-15");
+  });
+});
+
+// ---- through the controller
+
+function stub() {
+  const kv = new Map<string, unknown>();
+  const listeners = new Map<string, Set<(v: any) => void>>();
+  const mini = {
+    context: { workspace: "local:w" },
+    settings: {},
+    on(ev: string, cb: (v: any) => void) {
+      if (!listeners.has(ev)) listeners.set(ev, new Set());
+      listeners.get(ev)!.add(cb);
+      return () => listeners.get(ev)!.delete(cb);
+    },
+    kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => void kv.delete(k) },
+    model: { models: async () => [{ id: "m1", provider: "p", default: true }] },
+    cap: async (c: string, op: string) => (c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
+    capStream: async function* () {
+      yield { type: "text", text: "Sure." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    },
+    actions: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, openView() {} },
+    invoke: async () => ({ status: "ok", output: {} }),
+  };
+  return { mini, kv };
+}
+
+async function make() {
+  const s = stub();
+  const c = new Controller(s.mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
+  await c.load({ openLast: false });
+  return { c, ...s };
+}
+
+describe("Controller: chat list", () => {
+  it("starts several chats and keeps their sessions apart while they run; deletes one chat completely", async () => {
+    const { c, kv } = await make();
+    await c.send("first chat");
+    await c.session.idle();
+    const first = c.state.conv!.id;
+    c.newChat();
+    expect(c.state.conv).toBeUndefined();
+    await c.send("second chat");
+    await c.session.idle();
+    const second = c.state.conv!.id;
+    expect(second).not.toBe(first);
+    expect(c.state.convs.map((x) => x.id).sort()).toEqual([first, second].sort());
+
+    await c.pin(first, true);
+    await c.rename(second, "Renamed second");
+    await c.setProject(second, "Work");
+    expect(c.state.convs.find((x) => x.id === first)!.pinned).toBe(true);
+    expect(c.state.convs.find((x) => x.id === second)).toMatchObject({ title: "Renamed second", project: "Work" });
+    expect(c.projects()).toEqual(["Work"]);
+    // an empty name goes back to the automatic one
+    await c.rename(second, "  ");
+    expect(c.state.convs.find((x) => x.id === second)!.title).toBe("second chat");
+
+    await c.archive(first, true);
+    expect(c.state.convs.find((x) => x.id === first)).toMatchObject({ archived: true });
+    expect(c.state.convs.find((x) => x.id === first)!.pinned).toBeUndefined();
+
+    await c.runSearch("second");
+    expect(c.state.search.hits!.map((h) => h.id)).toEqual([second]);
+    await c.runSearch("");
+    expect(c.state.search.hits).toBeNull();
+
+    c.saveDraft(second, "unsent");
+    await new Promise((r) => setTimeout(r, 700));
+    expect(await c.draftOf(second)).toBe("unsent");
+
+    await c.remove(second);
+    expect(c.state.convs.map((x) => x.id)).toEqual([first]);
+    expect(c.state.conv).toBeUndefined();
+    expect(await c.draftOf(second)).toBe("");
+    expect([...kv.keys()].some((k) => k.includes(second))).toBe(false);
+    c.dispose();
+  });
+
+  it("badges a chat whose run ended while another chat was open, and clears it when opened", async () => {
+    const { c } = await make();
+    await c.send("one");
+    await c.session.idle();
+    const one = c.state.conv!.id;
+    c.newChat();
+    await c.send("two");
+    await c.session.idle();
+    // chat one was last seen when its run ended in view; make it end "while away" by clearing its seen time
+    await c.store.updateConversation(one, { seenAt: 0 });
+    await c.store.saveConversation({ ...(await c.store.getConversation(one))!, doneAt: Date.now() }, { raw: true });
+    await c.sync_forTest();
+    expect(c.state.convs.find((x) => x.id === one)!.unread).toBe(true);
+    expect(c.unreadCount()).toBe(1);
+    await c.open(one);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(c.state.convs.find((x) => x.id === one)!.unread).toBeUndefined();
+    expect(c.unreadCount()).toBe(0);
+    c.dispose();
+  });
+
+  it("lists tasks: runs, the runs waiting for a slot from this view, and 7-day usage", async () => {
+    const { c, kv } = await make();
+    await c.send("a task");
+    await c.session.idle();
+    await c.loadTasks();
+    expect(c.state.tasks.loaded).toBe(true);
+    expect(c.state.tasks.runs).toHaveLength(1);
+    expect(c.state.tasks.totals.runs).toBe(1);
+    expect(c.state.tasks.days).toHaveLength(7);
+    expect(c.state.tasks.days[6].runs).toBe(1);
+    // another view's waiting start is listed while fresh, and a stale one is not
+    kv.set(K.queued, [{ id: "q1", title: "Waiting task", at: Date.now(), owner: "other" }, { id: "q2", title: "Gone view", at: Date.now() - 120_000, owner: "other" }]);
+    await c.loadTasks();
+    expect(c.state.tasks.queued.map((q) => q.id)).toEqual(["q1"]);
+    c.dispose();
+  });
+
+  it("pause, resume and stop of a run owned by another view go through flags that view polls", async () => {
+    const { c, kv } = await make();
+    await c.requestPause("run_x");
+    expect(kv.get(K.ctl("run_x"))).toMatchObject({ cmd: "pause" });
+    await c.requestResume("run_x");
+    expect(kv.get(K.ctl("run_x"))).toMatchObject({ cmd: "resume" });
+    await c.requestStop("run_x");
+    expect(kv.get(K.stop("run_x"))).toBeTruthy();
+    c.dispose();
+  });
+});

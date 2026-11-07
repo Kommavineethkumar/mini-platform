@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -137,6 +137,10 @@
         "properties": {
           "routineId": {
             "type": "string"
+          },
+          "manual": {
+            "type": "boolean",
+            "description": "Set when you ran it by hand: a failure is recorded but not counted towards auto-pause."
           }
         },
         "required": [
@@ -300,6 +304,233 @@
         ]
       },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.routine.create.v1",
+      "title": "Create a routine",
+      "description": "Schedules a routine. Give a recipeId to run a recipe, or a conversationId and prompt to send a heartbeat into a chat. Give exactly one of every, daily or cron. A routine made by the agent starts in Ask mode at most.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "recipeId": {
+            "type": "string"
+          },
+          "inputs": {
+            "type": "object"
+          },
+          "conversationId": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "every": {
+            "description": "Minutes as a number, or text like 15m, 2h, 1d",
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "daily": {
+            "type": "string",
+            "description": "Time of day like 08:30"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "Days of the week, 0 = Sunday"
+          },
+          "weekdays": {
+            "type": "boolean"
+          },
+          "cron": {
+            "type": "string"
+          },
+          "notify": {
+            "type": "string",
+            "enum": [
+              "none",
+              "toast",
+              "notification"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "read",
+              "ask",
+              "full"
+            ]
+          },
+          "tzOffsetMinutes": {
+            "type": "number"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "routine": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "routine"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.routine.pause.v1",
+      "title": "Pause a routine",
+      "description": "Stops a routine running on its schedule until it is resumed.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "routine": {
+            "type": "object"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.routine.resume.v1",
+      "title": "Resume a routine",
+      "description": "Turns a paused routine back on and clears its failure count.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "routine": {
+            "type": "object"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.routine.list.v1",
+      "title": "List routines",
+      "description": "The routines, with their schedule, next run, whether the host paused them and why, and recent history.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "routines": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "routines"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.routine.run.v1",
+      "title": "Run a routine now",
+      "description": "Runs a routine now without waiting for its schedule. If it is already running the request is skipped.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "started": {
+            "type": "boolean"
+          },
+          "skipped": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "record": {
+            "type": "object"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "recipes.routine.delete.v1",
+      "title": "Delete a routine",
+      "description": "Removes a routine, its schedule and its run history.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "destructive",
       "handler": "worker"
     }
   ],

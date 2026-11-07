@@ -5,8 +5,10 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import {
   BUILTIN,
+  FIRE_ACTION,
   KEY,
   MAX_HISTORY,
+  PAUSE_AFTER_FAILURES,
   type ActivityRow,
   type Recipe,
   type RecipesActions,
@@ -20,14 +22,21 @@ import {
   dateVars,
   dayRange,
   digestActivity,
+  gateReason,
   handoffFor,
+  isHeartbeat,
   mayRun,
+  modeForCreator,
   newId,
   nextRoutinesWidget,
   render,
   renderDeep,
   resolveInputs,
+  runFailed,
+  scheduleArgs,
+  scheduleFromArgs,
   summarizeRun,
+  type RoutineCreateInput,
   validateRecipe,
 } from "./core";
 
@@ -65,6 +74,142 @@ async function listRoutines(ctx: WorkerCtx): Promise<(Routine & { history: RunRe
   }
   routines.sort((a, b) => a.createdAt - b.createdAt);
   return routines;
+}
+
+// ---------------------------------------------------------------- routines and the host's scheduler
+
+interface HostEntry { id: string; enabled: boolean; nextAt: number | null; lastAt?: number | null; lastStatus?: string | null; lastError?: string | null; runs: number; describe: string; consecutiveFailures?: number; pausedReason?: string | null }
+
+/** The routine as the host's scheduler keeps it. The host fires `recipes.routine.fire.v1` and counts failures. */
+async function hostSet(ctx: WorkerCtx, r: Routine): Promise<HostEntry> {
+  const res = await ctx.cap<{ schedule: HostEntry }>("schedule", "set", {
+    id: r.id,
+    ...scheduleArgs(r.schedule),
+    tzOffsetMinutes: r.tzOffsetMinutes,
+    action: FIRE_ACTION,
+    input: { routineId: r.id },
+    label: r.label,
+    enabled: r.enabled,
+    pauseAfterFailures: PAUSE_AFTER_FAILURES,
+  });
+  return res.schedule;
+}
+
+async function hostEntries(ctx: WorkerCtx): Promise<Map<string, HostEntry>> {
+  try {
+    const r = await ctx.cap<{ schedules?: HostEntry[] }>("schedule", "list", {});
+    return new Map((r?.schedules ?? []).map((e) => [e.id, e]));
+  } catch {
+    return new Map(); // an older host, or no grant: the routines still list
+  }
+}
+
+async function saveRoutine(ctx: WorkerCtx, r: Routine) {
+  await kv.set(ctx, KEY.routine + r.id, r);
+}
+
+/** Switch a routine off by itself, with the reason (the chat or the recipe is gone). */
+async function pauseWithReason(ctx: WorkerCtx, r: Routine, reason: string) {
+  const next: Routine = { ...r, enabled: false, pausedReason: reason, updatedAt: Date.now() };
+  await saveRoutine(ctx, next);
+  try {
+    await hostSet(ctx, next);
+  } catch {
+    // the record still says paused; the host entry is dropped or fires into "paused"
+  }
+}
+
+const errDetail = (e: unknown) => ((e as { detail?: Record<string, unknown> })?.detail ?? {}) as Record<string, unknown>;
+
+/** A heartbeat run: send the routine's prompt into its chat as the next message, through Mini's agent. */
+async function fireHeartbeat(ctx: WorkerCtx, routine: Routine, id: string, started: number): Promise<{ rec: RunRecord; paused?: boolean }> {
+  const hb = routine.heartbeat!;
+  const base = { id: newId("run"), recipeId: "", routineId: id, at: started, via: "schedule" as const, steps: [], prompt: hb.prompt };
+  const done = (status: RunRecord["status"], summary: string, extra: Partial<RunRecord> = {}): RunRecord => ({ ...base, durationMs: Date.now() - started, status, summary, ...extra });
+  try {
+    const r = (await ctx.invoke("agent.ask.v1", { prompt: hb.prompt, conversationId: hb.conversationId, mustExist: true, mode: routine.mode ?? "ask" })) as unknown as { text?: string; status?: string };
+    const text = (r?.text ?? "").slice(0, 20_000);
+    const line = text.replace(/\s+/g, " ").trim().slice(0, 160);
+    if (r?.status === "stopped") return { rec: done("partial", line ? `The run stopped early: ${line}` : "The run stopped early.", { text }) };
+    return { rec: done("ok", line || "Continued the chat.", { text }) };
+  } catch (e) {
+    const code = errCode(e);
+    const d = errDetail(e);
+    if (code === "not_found" && (d.conversation !== undefined || /no longer exists/i.test(errText(e)))) {
+      // Nothing to continue any more: switch the routine off instead of failing every time.
+      await pauseWithReason(ctx, routine, "The chat was deleted.");
+      return { rec: done("error", "The chat was deleted, so the routine is paused.", { error: "The chat was deleted." }), paused: true };
+    }
+    if (code === "conflict" || d.reason === "chat_busy") return { rec: done("skipped", "The chat is busy with another run, so this one was skipped.") };
+    if (code === "not_found") return { rec: done("error", "Mini's agent is not installed, so the routine could not run.", { error: "Mini's agent is not installed." }) };
+    return { rec: done("error", `The agent could not run: ${errText(e)}`, { error: errText(e) }) };
+  }
+}
+
+/** Fire a routine: run it, keep the record, tell the person. A scheduled run that failed throws after that, so the host counts it. */
+async function fireRoutine(ctx: WorkerCtx, id: string, manual: boolean): Promise<RunRecord> {
+  const routine = await kv.get<Routine>(ctx, KEY.routine + id);
+  const skip = (summary: string): RunRecord => ({ id: newId("run"), recipeId: routine?.recipeId ?? "", routineId: id, at: Date.now(), durationMs: 0, via: "schedule", status: "skipped", summary, steps: [] });
+  if (!routine) return skip("This routine no longer exists.");
+  if (!routine.enabled && !manual) return skip("The routine is paused.");
+  const started = Date.now();
+  let rec: RunRecord;
+  let selfPaused = false;
+  if (isHeartbeat(routine) && routine.heartbeat) {
+    const hb = await fireHeartbeat(ctx, routine, id, started);
+    rec = hb.rec;
+    selfPaused = !!hb.paused;
+  } else {
+    const recipe = await findRecipe(ctx, routine.recipeId);
+    if (!recipe) {
+      const why = `The recipe "${routine.recipeId}" was deleted.`;
+      await pauseWithReason(ctx, routine, why);
+      selfPaused = true;
+      rec = { ...skip(`${why} The routine is paused.`), status: "error", error: why };
+    } else {
+      try {
+        const values = resolveInputs(recipe, routine.inputs);
+        const { handoff: _h, ...r } = await execute(ctx, recipe, values, { headless: true, tz: routine.tzOffsetMinutes, allow: routine.allow ?? [], via: manual ? "manual" : "schedule", routineId: id });
+        rec = r;
+      } catch (e) {
+        rec = { ...skip(errText(e)), status: "error", error: errText(e) };
+      }
+    }
+  }
+  if (manual) rec = { ...rec, via: "manual" };
+  await remember(ctx, KEY.history + id, rec);
+  await notify(ctx, routine.notify, rec, routine.label);
+  if (!manual && !selfPaused && rec.status !== "skipped" && runFailed(rec)) {
+    throw Object.assign(new Error(rec.summary), { code: "upstream_error", detail: { runId: rec.id, routine: id } });
+  }
+  return rec;
+}
+
+/** The routines with the host's view merged in: a routine the host switched off (repeated failures) shows as paused with why. */
+async function reconciledRoutines(ctx: WorkerCtx): Promise<(Routine & { history: RunRecord[]; host?: HostEntry })[]> {
+  const [routines, host] = await Promise.all([listRoutines(ctx), hostEntries(ctx)]);
+  const out: (Routine & { history: RunRecord[]; host?: HostEntry })[] = [];
+  for (const r of routines) {
+    const h = host.get(r.id);
+    let cur = r;
+    if (h && !h.enabled && r.enabled && h.pausedReason) {
+      cur = { ...r, enabled: false, pausedReason: h.pausedReason };
+      const { history: _h, ...plain } = cur;
+      await saveRoutine(ctx, plain);
+    }
+    out.push({ ...cur, ...(h ? { host: h } : {}) });
+  }
+  return out;
+}
+
+const createdBy = (ctx: WorkerCtx): "you" | "agent" => (ctx.actor.kind === "agent" || ctx.actor.kind === "external" ? "agent" : "you");
+
+async function findRoutine(ctx: WorkerCtx, id: unknown): Promise<Routine> {
+  const key = String(id ?? "");
+  if (!key) throw new Error('"id" is required');
+  const r = await kv.get<Routine>(ctx, KEY.routine + key);
+  if (!r) throw Object.assign(new Error(`There is no routine "${key}".`), { code: "not_found" });
+  return r;
 }
 
 async function findRecipe(ctx: WorkerCtx, id: string): Promise<Recipe | undefined> {
@@ -107,7 +252,7 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
     const t0 = Date.now();
     const base = { action: step.action, ...(step.label ? { label: step.label } : {}) };
     if (!allowed(recipe.actions, step.action) || (o.allow.length && !allowed(o.allow, step.action))) {
-      steps.push({ ...base, status: "skipped", error: "Not allowed for this run.", ms: 0 });
+      steps.push({ ...base, status: "skipped", error: "it is not on this routine's list of allowed actions", ms: 0 });
       done.push({ error: "skipped" });
       continue;
     }
@@ -119,7 +264,8 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
       break;
     }
     if (!mayRun(recipe.mode, side)) {
-      steps.push({ ...base, status: "skipped", error: `${recipe.mode} mode does not allow ${side} actions.`, ms: 0 });
+      // A step the mode keeps from running was not done: the run says so (partial) instead of reporting ok.
+      steps.push({ ...base, status: "skipped", error: gateReason(side), ms: 0 });
       done.push({ error: "skipped" });
       continue;
     }
@@ -136,7 +282,8 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
   }
 
   const failed = steps.some((s) => s.status === "error" || s.status === "denied");
-  let status: RunRecord["status"] = failed ? (steps.some((s) => s.status === "ok") ? "partial" : "error") : "ok";
+  const skipped = steps.some((s) => s.status === "skipped");
+  let status: RunRecord["status"] = failed ? (steps.some((s) => s.status === "ok") ? "partial" : "error") : skipped ? "partial" : "ok";
   const out: RunOutput = { id: newId("run"), recipeId: recipe.id, ...(o.routineId ? { routineId: o.routineId } : {}), at: started, durationMs: 0, via: o.via, status, summary: "", steps };
 
   if (recipe.prompt.trim() && !failed) {
@@ -245,35 +392,102 @@ export default defineWorker<RecipesActions>({
   },
 
   async "recipes.routine.fire.v1"(input, ctx) {
-    const id = String(input?.routineId ?? "");
-    const routine = await kv.get<Routine>(ctx, KEY.routine + id);
-    const skip = (summary: string): RunRecord => ({ id: newId("run"), recipeId: routine?.recipeId ?? "", routineId: id, at: Date.now(), durationMs: 0, via: "schedule", status: "skipped", summary, steps: [] });
-    if (!routine) return skip("This routine no longer exists.");
-    if (!routine.enabled) return skip("The routine is paused.");
-    const recipe = await findRecipe(ctx, routine.recipeId);
-    let rec: RunRecord;
-    if (!recipe) {
-      rec = { ...skip(`The recipe "${routine.recipeId}" was deleted.`), status: "error" };
-    } else {
-      try {
-        const values = resolveInputs(recipe, routine.inputs);
-        const { handoff: _h, ...r } = await execute(ctx, recipe, values, { headless: true, tz: routine.tzOffsetMinutes, allow: routine.allow ?? [], via: "schedule", routineId: id });
-        rec = r;
-      } catch (e) {
-        rec = { ...skip(errText(e)), status: "error", error: errText(e) };
-      }
-    }
-    await remember(ctx, KEY.history + id, rec);
-    await notify(ctx, routine.notify, rec, routine.label);
-    return rec;
+    return fireRoutine(ctx, String(input?.routineId ?? ""), input?.manual === true);
   },
 
   async "recipes.routines.list.v1"(_input, ctx) {
-    return { routines: await listRoutines(ctx) };
+    return { routines: await reconciledRoutines(ctx) };
+  },
+
+  async "recipes.routine.list.v1"(_input, ctx) {
+    return { routines: await reconciledRoutines(ctx) };
+  },
+
+  /** A routine from a recipe, or a heartbeat that continues a chat, on a schedule. What an agent makes starts in Ask and is marked as the agent's. */
+  async "recipes.routine.create.v1"(input: RoutineCreateInput, ctx) {
+    const by = createdBy(ctx);
+    const chat = typeof input?.conversationId === "string" ? input.conversationId.trim() : "";
+    const recipeId = typeof input?.recipeId === "string" ? input.recipeId.trim() : "";
+    if (chat && recipeId) throw new Error("Give either recipeId (a recipe routine) or conversationId with prompt (a heartbeat), not both.");
+    if (!chat && !recipeId) throw new Error("Give recipeId for a recipe routine, or conversationId and prompt to continue a chat.");
+    const form = scheduleFromArgs(input as unknown as Record<string, unknown>);
+    const tz = clampTz(input.tzOffsetMinutes);
+    const now = Date.now();
+    const notifyHow = input.notify === "island" || input.notify === "none" || input.notify === "toast" ? input.notify : (ctx.settings?.notify as Routine["notify"]) || "toast";
+    let routine: Routine;
+    if (chat) {
+      const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
+      if (!prompt) throw new Error("prompt is required: what to send into the chat each time.");
+      if (prompt.length > 8000) throw new Error("prompt is longer than 8000 characters.");
+      routine = {
+        id: newId("rt", now), kind: "heartbeat", recipeId: "", heartbeat: { conversationId: chat, prompt },
+        mode: modeForCreator(input.mode, by), createdBy: by,
+        label: (input.label?.trim() || prompt.replace(/\s+/g, " ").slice(0, 60)).slice(0, 80), inputs: {}, schedule: form, tzOffsetMinutes: tz, notify: notifyHow, allow: [],
+        enabled: input.enabled !== false, createdAt: now, updatedAt: now,
+      };
+    } else {
+      const recipe = await findRecipe(ctx, recipeId);
+      if (!recipe) throw Object.assign(new Error(`There is no recipe "${recipeId}".`), { code: "not_found" });
+      const values = resolveInputs(recipe, input.inputs ?? {});
+      routine = {
+        id: newId("rt", now), kind: "recipe", recipeId, createdBy: by,
+        label: (input.label?.trim() || recipe.title).slice(0, 80), inputs: values, schedule: form, tzOffsetMinutes: tz, notify: notifyHow, allow: [],
+        enabled: input.enabled !== false, createdAt: now, updatedAt: now,
+      };
+    }
+    await saveRoutine(ctx, routine);
+    try {
+      const schedule = await hostSet(ctx, routine);
+      return { routine, schedule };
+    } catch (e) {
+      await kv.del(ctx, KEY.routine + routine.id);
+      throw errCode(e) === "not_found" ? Object.assign(new Error("This version of Mini cannot run routines."), { code: "not_found" }) : e;
+    }
+  },
+
+  async "recipes.routine.pause.v1"(input, ctx) {
+    const r = await findRoutine(ctx, input?.id);
+    const next: Routine = { ...r, enabled: false, updatedAt: Date.now() };
+    delete next.pausedReason;
+    await saveRoutine(ctx, next);
+    await hostSet(ctx, next).catch((e) => { if (errCode(e) !== "not_found") throw e; });
+    return { routine: next };
+  },
+
+  async "recipes.routine.resume.v1"(input, ctx) {
+    const r = await findRoutine(ctx, input?.id);
+    const next: Routine = { ...r, enabled: true, updatedAt: Date.now() };
+    delete next.pausedReason;
+    await saveRoutine(ctx, next);
+    await hostSet(ctx, next);
+    return { routine: next };
+  },
+
+  /** Run now. The host's scheduler does it, so a run that is still going is skipped and failures are counted like scheduled ones. */
+  async "recipes.routine.run.v1"(input, ctx) {
+    const r = await findRoutine(ctx, input?.id);
+    try {
+      const res = await ctx.cap<{ started?: boolean; skipped?: boolean; reason?: string; finished?: boolean }>("schedule", "run", { id: r.id, wait: input?.wait === true });
+      const record = input?.wait === true && res?.finished ? ((await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? [])[0] : undefined;
+      return { started: res?.started === true, ...(res?.skipped ? { skipped: true, reason: res.reason ?? "already_running" } : {}), ...(record ? { record } : {}) };
+    } catch (e) {
+      // A host without the run op: run it here, once.
+      if (errCode(e) !== "not_found" && errCode(e) !== "invalid_input") throw e;
+      const record = await fireRoutine(ctx, r.id, true);
+      return { started: true, record };
+    }
+  },
+
+  async "recipes.routine.delete.v1"(input, ctx) {
+    const r = await findRoutine(ctx, input?.id);
+    await ctx.cap("schedule", "remove", { id: r.id }).catch((e) => { if (errCode(e) !== "not_found") throw e; });
+    await kv.del(ctx, KEY.routine + r.id);
+    await kv.del(ctx, KEY.history + r.id);
+    return { deleted: true };
   },
 
   async "recipes.widget.next.v1"(input, ctx) {
-    const routines = await listRoutines(ctx);
+    const routines = await reconciledRoutines(ctx);
     const recipes = await allRecipes(ctx);
     return nextRoutinesWidget(routines, (id) => recipes.find((r) => r.id === id)?.title, input);
   },

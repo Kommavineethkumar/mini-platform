@@ -3,7 +3,7 @@ import { Card, Empty, Icon, IconButton, Pill } from "@mini/kit";
 import type { Controller } from "./controller";
 import { MemorySheet } from "./MemorySheet";
 import { Markdown } from "./markdown";
-import { Composer, NoModels, RequestCard, StatusPill, StepsBlock, openRequests, openRun, openView, useCtl } from "./parts";
+import { AskCard, Composer, NoModels, RequestCard, StatusPill, StepsBlock, openRequests, openRun, openView, useCtl } from "./parts";
 
 export function Panel({ c }: { c: Controller }) {
   const s = useCtl(c);
@@ -24,7 +24,7 @@ export function Panel({ c }: { c: Controller }) {
         {run && <IconButton icon="list" label="Open run inspector" onClick={() => openRun(c, run.id)} />}
         <IconButton icon="note" label="Memory" onClick={() => void c.openMemory()} active={s.memory.open} />
         <IconButton icon="popout" label="Open chat" onClick={() => openView(c, { view: "main", slot: "full-page" })} />
-        <IconButton icon="edit" label="New chat" onClick={() => c.newChat()} disabled={s.session.running} />
+        <IconButton icon="edit" label="New chat" onClick={() => c.newChat()} />
       </header>
       <div class="ag-scroll">
         <div class="ag-thread">
@@ -39,7 +39,7 @@ export function Panel({ c }: { c: Controller }) {
                 <StatusPill status={run.status} />
               </div>
               {tools.length > 0 && <StepsBlock steps={tools} run={run} c={c} compact />}
-              {waiting && <RequestCard step={waiting} c={c} />}
+              {waiting && (waiting.virtual === "ask" ? <AskCard step={waiting} c={c} /> : <RequestCard step={waiting} c={c} />)}
               <Card style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
                 <div class="cap">Allowed for this task</div>
                 {run.grantsUsed.length ? (
@@ -57,7 +57,7 @@ export function Panel({ c }: { c: Controller }) {
           )}
         </div>
       </div>
-      <Composer c={c} s={s} compact placeholder={s.session.running ? "Steer the agent" : "Ask the agent"} />
+      <Composer c={c} s={s} compact placeholder={s.session.running ? (c.followUpDefault() === "steer" ? "Steer the agent" : "Ask a follow-up (queued)") : "Ask the agent"} />
       <MemorySheet c={c} s={s} />
     </div>
   );

@@ -1,8 +1,8 @@
 // The platform for the agent loop running in the app's UI (iframe): SDK calls with the app token.
 import type { Mini } from "@mini/sdk";
 import { asSkillBody, asSkills } from "../core/skills";
-import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, ModelChunk, WaitResult } from "../core/types";
-import { abortable, asActions } from "./common";
+import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, Mode, ModelChunk, WaitResult } from "../core/types";
+import { abortable, answerOf, askAndWait, asActions } from "./common";
 
 export interface UiPlatformOptions {
   mini: Mini;
@@ -40,8 +40,14 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         return asActions(await mini.actions.list());
       }
     },
-    async invoke(action, input, task): Promise<InvokeResponse> {
-      return mini.invoke(action, input, { task, waitMs: 0 });
+    async invoke(action, input, task, mode?: Mode): Promise<InvokeResponse> {
+      // The run's mode goes with the call: the host applies it as a downgrade only (CR A4), which is how a run that a
+      // page pushed to Ask stays in Ask. The SDK's invoke has no `mode`, so this goes through the capability.
+      if (!mode) return mini.invoke(action, input, { task, waitMs: 0 });
+      return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, mode });
+    },
+    ask(task, q, onRequest, signal) {
+      return askAndWait((args) => mini.cap("actions.invoke", "ask", args), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);
     },
     async waitRequest(id, signal): Promise<WaitResult> {
       const ctl = new AbortController();
@@ -62,7 +68,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         const req = (body.request && typeof body.request === "object" ? body.request : body) as Record<string, unknown>;
         const status = String(req.status ?? "pending") as WaitResult["status"];
         const result = (body.result ?? req.result) as InvokeResponse | undefined;
-        return { status, decision: typeof req.decision === "string" ? req.decision : undefined, result: result && typeof result === "object" && "status" in result ? result : undefined };
+        return { status, decision: typeof req.decision === "string" ? req.decision : undefined, answer: answerOf(req), result: result && typeof result === "object" && "status" in result ? result : undefined };
       } catch (e) {
         if (signal?.aborted) return { status: "pending" };
         await new Promise((res) => setTimeout(res, 1500));

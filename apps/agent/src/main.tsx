@@ -7,6 +7,7 @@ import { hasLaunch, parseLaunch } from "./core/launch";
 import { Controller } from "./ui/controller";
 import { Panel } from "./ui/Panel";
 import { RunView } from "./ui/RunView";
+import { Tasks } from "./ui/Tasks";
 import { publishSidebar } from "./ui/sidebar";
 
 const root = document.getElementById("app")!;
@@ -28,6 +29,19 @@ async function boot() {
   const launch = parseLaunch(init.view?.params);
   if (view === "run") {
     render(<RunView c={c} runId={params.runId ?? new URLSearchParams(location.search).get("runId") ?? undefined} />, root);
+    await c.load();
+    return;
+  }
+  if (view === "tasks") {
+    // The Tasks view on its own: opening a chat from it goes to the chat view.
+    const openChat = () => {
+      try {
+        mini.ui.openView({ view: "main", slot: "full-page", params: { conversationId: c.state.conv?.id } } as never);
+      } catch {
+        // outside the shell
+      }
+    };
+    render(<div class="ag-main" style={{ height: "100%" }}><Tasks c={c} onOpenChat={openChat} /></div>, root);
     await c.load();
     return;
   }

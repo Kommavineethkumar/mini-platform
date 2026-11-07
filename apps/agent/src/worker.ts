@@ -1,8 +1,10 @@
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { RunGuard } from "./core/guard";
 import { runTurn } from "./core/loop";
 import { MemoryError, MemoryStore } from "./core/memory";
-import { readSettings } from "./core/settings";
+import { MODES, readSettings } from "./core/settings";
+import type { Mode } from "./core/types";
 import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
 import { AgentStore, K } from "./core/store";
 import { asModels, windowFor } from "./platform/common";
@@ -14,7 +16,20 @@ interface AskInput {
   maxSteps?: number;
   conversationId?: string;
   model?: string;
+  /** A stricter mode than the person's setting (never a looser one). */
+  mode?: string;
+  /** Fail with not_found when the chat is gone, instead of starting a new one (heartbeat routines). */
+  mustExist?: boolean;
 }
+
+/** The stricter of the person's mode setting and what the caller asked for. */
+function stricter(base: Mode, asked: unknown): Mode {
+  const rank = { read: 0, ask: 1, full: 2 } as const;
+  return MODES.includes(asked as Mode) && rank[asked as Mode] < rank[base] ? (asked as Mode) : base;
+}
+
+/** A run of a chat that has not moved for this long is treated as dead (a closed view cannot finish it). */
+const STALE_RUN_MS = 30 * 60_000;
 
 function clampInt(v: unknown, lo: number, hi: number, dflt: number): number {
   const n = typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : dflt;
@@ -79,13 +94,22 @@ export default {
     const model = typeof input.model === "string" && input.model ? input.model : cfg.model || undefined;
     const [provider, modelId] = model && model.includes("::") ? model.split("::", 2) : [undefined, model];
     const platform = createWorkerPlatform(ctx);
+    if (typeof input.conversationId === "string" && input.conversationId) {
+      const store = new AgentStore(platform.store);
+      const conv = await store.getConversation(input.conversationId);
+      if (!conv && input.mustExist === true) throw Object.assign(new Error("That chat no longer exists."), { code: "not_found", detail: { conversation: input.conversationId } });
+      // Two runs in one chat would write over each other: a heartbeat waits for the person's turn to end.
+      if (conv && (conv.lastStatus === "running" || conv.lastStatus === "waiting") && Date.now() - conv.updatedAt < STALE_RUN_MS) {
+        throw Object.assign(new Error("That chat is busy with another run. Try again when it has finished."), { code: "conflict", detail: { reason: "chat_busy", conversation: conv.id } });
+      }
+    }
     // The model's window decides when to compact; a host that cannot say leaves it unknown (no auto-compaction).
     const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
     const r = await runTurn(platform, {
       text: prompt,
       conversationId: typeof input.conversationId === "string" ? input.conversationId : undefined,
       options: {
-        mode: cfg.mode,
+        mode: stricter(cfg.mode, input.mode),
         provider,
         model: modelId,
         research: cfg.research,
@@ -110,6 +134,47 @@ export default {
       status: r.run.status,
       steps: r.run.steps.filter((x) => x.kind === "tool").length,
     };
+  },
+
+  /**
+   * A sub-task for a sub-agent with a clean context (H19). The agent's own loop offers the same thing as its `delegate` tool,
+   * with the sub-agent's steps shown under the parent run; this action is for other callers (the CLI, other apps, routines).
+   * Every tool call the sub-agent makes goes through the dispatcher under the stricter of the person's mode and `mode`.
+   */
+  async "agent.delegate.v1"(input: { task?: string; model?: string; maxSteps?: number; mode?: string }, ctx: WorkerCtx) {
+    const task = typeof input?.task === "string" ? input.task.trim() : "";
+    if (!task) throw invalid("task is required");
+    if (task.length > 100_000) throw invalid("task is too long (100,000 characters at most)");
+    const cfg = readSettings(ctx.settings);
+    const model = typeof input.model === "string" && input.model ? input.model : cfg.model || undefined;
+    const [provider, modelId] = model && model.includes("::") ? model.split("::", 2) : [undefined, model];
+    const platform = createWorkerPlatform(ctx);
+    const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
+    const mode = stricter(cfg.mode, input.mode);
+    const parentRun = typeof ctx.task === "string" && ctx.task ? ctx.task : "";
+    const r = await runTurn(platform, {
+      text: task,
+      options: {
+        mode,
+        provider,
+        model: modelId,
+        research: false,
+        maxSteps: clampInt(input.maxSteps, 1, 50, 25),
+        thinking: cfg.thinking,
+        contextWindow,
+        tokenBudget: cfg.tokenBudget,
+        memory: false,
+        rememberTasks: false,
+        autoCompact: cfg.autoCompact,
+        context: { workspace: ctx.context?.workspace, project: ctx.context?.project },
+        origin: "worker",
+        parent: { runId: parentRun, stepId: "", guard: new RunGuard(mode) },
+      },
+    });
+    if (r.run.status === "error") {
+      throw Object.assign(new Error(r.run.error ?? "The sub-agent failed."), { code: "upstream_error", detail: { runId: r.run.id } });
+    }
+    return { report: r.text, runId: r.run.id, status: r.run.status, steps: r.run.steps.filter((x) => x.kind === "tool").length };
   },
 
   /** Stop a run from another app (the Browser's Stop, the CLI). Runs started in a view end within ~2 s; headless runs cannot be interrupted. */

@@ -5,7 +5,7 @@ import { useEffect, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
 import type { ActionInfo, Run, Step } from "../core/types";
 import type { Controller } from "./controller";
-import { StatusPill, StepIcon, dur, kTokens, openRequests, openView, useCtl } from "./parts";
+import { StatusPill, StepIcon, TodoList, dur, kTokens, openRequests, openView, useCtl } from "./parts";
 
 function fmtTime(ms: number) {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -36,9 +36,14 @@ function Trace({ run }: { run: Run }) {
   );
 }
 
-function StepLine({ s, i }: { s: Step; i: number }) {
+function StepLine({ s, i, c, nested }: { s: Step; i: number; c: Controller; nested?: boolean }) {
+  const sub = s.subRunId ? c.state.runs[s.subRunId] : undefined;
+  useEffect(() => {
+    if (s.subRunId && !sub) void c.loadRun(s.subRunId);
+  }, [s.subRunId, !!sub]);
   return (
-    <div class={`run-step ${s.status}`}>
+    <>
+    <div class={`run-step ${s.status}`} style={nested ? { marginLeft: 22 } : undefined}>
       <span class="n">{String(i + 1).padStart(2, "0")}</span>
       <StepIcon s={s.status} />
       <div style={{ minWidth: 0 }}>
@@ -47,8 +52,10 @@ function StepLine({ s, i }: { s: Step; i: number }) {
           {s.status === "waiting" ? "Waiting for you to allow this" : s.status === "denied" ? `Not allowed: ${s.error ?? ""}` : s.status === "error" ? s.error : s.status === "stopped" ? "Stopped" : s.summary ?? "Working…"}
         </div>
       </div>
-      <span class="a">{s.action}</span>
+      <span class="a">{s.virtual === "delegate" ? "sub-task" : s.virtual === "ask" ? "question" : s.action}</span>
     </div>
+    {sub && sub.steps.filter((x) => x.kind === "tool").map((x, n) => <StepLine key={x.id} s={x} i={n} c={c} nested />)}
+    </>
   );
 }
 
@@ -115,6 +122,9 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
               {run.origin === "worker" ? "Asked through agent.ask" : "Asked by you"} · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}
             </div>
           </div>
+          {live && (run.paused
+            ? <Button icon="play" kind="primary" onClick={() => void c.requestResume(run.id)}>Resume</Button>
+            : <Button icon="pause" onClick={() => void c.requestPause(run.id)}>Pause</Button>)}
           {live && <Button icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>}
           <Button onClick={() => openView(c, { view: "main", slot: "full-page" })}>Open chat</Button>
         </div>
@@ -127,12 +137,22 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
           <StatusPill status={run.status} />
         </div>
 
+        {run.paused && live && <div class="notice" role="status"><Icon name="pause" size={13} /><span>Paused. The run holds at its next step until you resume it.</span></div>}
+        {run.guard?.flagged && (
+          <div class="notice guard" role="alert">
+            <Icon name="shield" size={13} />
+            <span>
+              {run.guard.source ? `A page from ${run.guard.source}` : "A page"} tried to give the agent instructions ({run.guard.reasons.slice(0, 3).join(", ") || "flagged"}). The run went from {run.guard.downgradedFrom ?? "its mode"} to Ask for the rest of the task.
+            </span>
+          </div>
+        )}
+        {run.todo && run.todo.length > 0 && <TodoList items={run.todo} />}
         {run.error && <ErrorNote error={run.error} />}
         {run.reason === "budget" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped at the token budget ({(run.budget ?? 0).toLocaleString("en-US")} tokens).</div>}
         {run.reason === "max_steps" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped at the step limit ({run.maxSteps}).</div>}
 
         <div>
-          {tools.length === 0 ? <div class="muted" style={{ fontSize: 13, padding: "8px 0" }}>No actions used{live ? " yet" : ""}.</div> : tools.map((x, i) => <StepLine s={x} i={i} />)}
+          {tools.length === 0 ? <div class="muted" style={{ fontSize: 13, padding: "8px 0" }}>No actions used{live ? " yet" : ""}.</div> : tools.map((x, i) => <StepLine s={x} i={i} c={c} />)}
           {tools.some((x) => x.status === "waiting") && (
             <div style={{ marginTop: 10 }}><Button size="sm" kind="primary" onClick={() => openRequests(c, tools.find((x) => x.status === "waiting")?.request)}>Review the request</Button></div>
           )}

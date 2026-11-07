@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -43,13 +43,22 @@
         "full-page"
       ],
       "default": "full-page"
+    },
+    {
+      "id": "tasks",
+      "title": "Tasks",
+      "slots": [
+        "pane",
+        "full-page"
+      ],
+      "default": "full-page"
     }
   ],
   "actions": [
     {
       "id": "agent.ask.v1",
       "title": "Ask Mini's agent",
-      "description": "Runs Mini's built-in agent on a prompt with the installed apps' actions as tools, and returns its final answer and the run id. Actions it takes follow the person's agent mode and rules.",
+      "description": "Runs Mini's built-in agent on a prompt with the installed apps' actions as tools, and returns its final answer and the run id. Actions it takes follow the person's agent mode and rules. Page content the agent reads from the web is treated as untrusted data.",
       "input": {
         "type": "object",
         "properties": {
@@ -71,6 +80,19 @@
           "model": {
             "type": "string",
             "description": "Model id from model/models. Defaults to the app setting."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "read",
+              "full"
+            ],
+            "description": "A stricter mode than the person's setting for this run (a looser one is ignored)."
+          },
+          "mustExist": {
+            "type": "boolean",
+            "description": "With conversationId: fail with not_found instead of starting a new chat when it was deleted (used by heartbeat routines)."
           }
         },
         "required": [
@@ -87,6 +109,68 @@
             "type": "string"
           },
           "conversationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "done",
+              "stopped",
+              "error"
+            ]
+          },
+          "steps": {
+            "type": "integer"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "agent.delegate.v1",
+      "title": "Hand a sub-task to a fresh agent",
+      "description": "Runs a sub-agent on one self-contained task with a clean context (it sees only the task text, not this conversation) and returns its report. Everything it does goes through the same actions, mode and rules. Use for a side investigation whose details would clutter the main task.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Everything the sub-agent needs to know; it has no other context."
+          },
+          "model": {
+            "type": "string",
+            "description": "Model id (provider::model) to use for the sub-task. Defaults to the app setting."
+          },
+          "maxSteps": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "Most tool calls for the sub-task (default 25)."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "read",
+              "full"
+            ],
+            "description": "A stricter mode than the person's setting for the sub-task."
+          }
+        },
+        "required": [
+          "task"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "report": {
+            "type": "string"
+          },
+          "runId": {
             "type": "string"
           },
           "status": {
@@ -519,6 +603,24 @@
       "title": "Max steps per run",
       "description": "Most tool calls in one run before the agent stops.",
       "default": 25
+    },
+    {
+      "key": "maxConcurrentRuns",
+      "type": "number",
+      "title": "Runs at once",
+      "description": "How many tasks the agent runs side by side (1 to 8). Extra tasks wait for a free slot; the Tasks view lists them.",
+      "default": 3
+    },
+    {
+      "key": "followUp",
+      "type": "enum",
+      "title": "A message while the agent is working",
+      "description": "Queue: it is sent when the current run is done. Steer: the agent stops its current reply at once and carries on with the new message. Alt+Enter does the other one.",
+      "options": [
+        "queue",
+        "steer"
+      ],
+      "default": "queue"
     },
     {
       "key": "research",

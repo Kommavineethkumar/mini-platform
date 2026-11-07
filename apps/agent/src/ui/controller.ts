@@ -1,13 +1,14 @@
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 import type { InitInfo, Mini } from "@mini/sdk";
 import { estimateTokens, shouldCompact } from "../core/compact";
-import { AgentSession, compactChat, errMessage, type SessionState } from "../core/loop";
+import { RunSlots } from "../core/control";
+import { AgentSession, compactChat, errMessage, type FollowUp, type SessionState } from "../core/loop";
 import { hasLaunch, mergeAttachments, parseLaunch, type Launch } from "../core/launch";
 import { MemoryError, MemoryStore, type MemoryEntry, type TaskRecord } from "../core/memory";
 import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
-import { AgentStore, K, titleFrom } from "../core/store";
-import type { ActionInfo, AgentEvent, AgentPlatform, BudgetQuestion, ContextAttachment, Conversation, ConversationSummary, Mode, ModelInfo, Recipe, Run, SkillInfo, Thinking } from "../core/types";
+import { AgentStore, K, convSummary, titleFrom } from "../core/store";
+import type { ActionInfo, AgentEvent, AgentPlatform, BudgetQuestion, ContextAttachment, Conversation, ConversationSummary, Mode, ModelInfo, Recipe, Run, RunSummary, SkillInfo, Thinking, TodoItem, Usage } from "../core/types";
 import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 
@@ -19,12 +20,51 @@ export interface AttachSource {
   needsPath?: boolean;
 }
 
+export interface QueuedTask {
+  id: string;
+  conversationId?: string;
+  title: string;
+  at: number;
+  owner: string;
+}
+
+export interface DayUsage {
+  /** Local calendar day, `YYYY-MM-DD`. */
+  day: string;
+  runs: number;
+  tokens: number;
+}
+
+export interface TasksState {
+  loaded: boolean;
+  runs: RunSummary[];
+  queued: QueuedTask[];
+  days: DayUsage[];
+  totals: { runs: number; input: number; output: number };
+}
+
+export interface SearchHit {
+  id: string;
+  title: string;
+  excerpt?: string;
+}
+
 export interface UiState {
   ready: boolean;
   convs: ConversationSummary[];
   conv?: Conversation;
   runs: Record<string, Run>;
+  /** The open chat's session (or the new chat's). */
   session: SessionState;
+  /** Every session that is running or waiting, by chat id (H3: several run at once). */
+  sessions: Record<string, SessionState>;
+  /** The limit on runs at once, how many go now, how many wait. */
+  slots: { limit: number; running: number; queued: number };
+  tasks: TasksState;
+  search: { query: string; hits: SearchHit[] | null };
+  showArchived: boolean;
+  /** The chat whose name is being edited in the list. */
+  renaming?: string;
   models: ModelInfo[];
   modelsLoaded: boolean;
   modelsError?: string;
@@ -60,15 +100,49 @@ export interface ContextMeter {
 
 const STOP_KEY = K.stop;
 const LAST_CONV = "ui:lastConversation";
+/** A waiting start older than this is from a view that is gone. */
+const QUEUED_FRESH_MS = 20_000;
+const idleSession = (): SessionState => ({ running: false, queue: [] });
+
+const dayKey = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+/** Runs of the last seven days (today included) by day, oldest first, and their totals. Sub-agent runs are not in the index. */
+export function usageLast7Days(runs: readonly RunSummary[], now: number): { days: DayUsage[]; totals: TasksState["totals"] } {
+  const days: DayUsage[] = [];
+  for (let i = 6; i >= 0; i--) days.push({ day: dayKey(now - i * 86_400_000), runs: 0, tokens: 0 });
+  const totals = { runs: 0, input: 0, output: 0 };
+  for (const r of runs) {
+    const d = days.find((x) => x.day === dayKey(r.startedAt));
+    if (!d) continue;
+    d.runs++;
+    d.tokens += r.tokens.inputTokens + r.tokens.outputTokens;
+    totals.runs++;
+    totals.input += r.tokens.inputTokens;
+    totals.output += r.tokens.outputTokens;
+  }
+  return { days, totals };
+}
 
 export class Controller {
   readonly store: AgentStore;
   readonly memory: MemoryStore;
-  readonly session: AgentSession;
+  /** The limit on runs at once, shared by every chat's session. */
+  readonly slots: RunSlots;
+  private sessionMap = new Map<string, AgentSession>();
+  private draftSession: AgentSession | undefined;
+  /** Sessions of new chats that started but whose chat does not exist yet, in the order they started. */
+  private pending: AgentSession[] = [];
+  private lastQueued = "";
   private platform: AgentPlatform;
   private budgetResolve: ((a: "continue" | "stop") => void) | undefined;
   private listeners = new Set<() => void>();
   private timers: ReturnType<typeof setInterval>[] = [];
+  private draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Tells entries in the shared "waiting" list apart from other views'. */
+  private readonly owner = `v${Math.random().toString(36).slice(2, 8)}`;
   state: UiState;
 
   constructor(readonly mini: Mini, readonly init: InitInfo) {
@@ -77,11 +151,17 @@ export class Controller {
     this.store = new AgentStore(platform.store);
     this.memory = new MemoryStore(platform.store);
     const cfg = readSettings(init.settings);
+    this.slots = new RunSlots(() => readSettings(this.mini.settings).maxRuns);
     this.state = {
       ready: false,
       convs: [],
       runs: {},
-      session: { running: false, queue: [] },
+      session: idleSession(),
+      sessions: {},
+      slots: { limit: cfg.maxRuns, running: 0, queued: 0 },
+      tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 } },
+      search: { query: "", hits: null },
+      showArchived: false,
       models: [],
       modelsLoaded: false,
       actions: [],
@@ -94,33 +174,84 @@ export class Controller {
       compacting: false,
       memory: { open: false, loading: false, text: "", entries: [], tasks: [] },
     };
-    this.session = new AgentSession(
-      platform,
-      () => {
-        const pm = parseModelKey(this.state.model);
-        const cfg = readSettings(this.mini.settings);
-        return {
-          mode: this.state.mode,
-          provider: pm.provider,
-          model: pm.model,
-          research: this.state.research,
-          maxSteps: this.maxSteps(),
-          thinking: this.state.thinking,
-          contextWindow: this.window(),
-          tokenBudget: cfg.tokenBudget,
-          memory: cfg.memory,
-          rememberTasks: cfg.rememberTasks,
-          autoCompact: cfg.autoCompact,
-          context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName },
-          origin: "ui",
-        };
-      },
-      undefined,
-      (st) => this.onSession(st),
-    );
-    mini.on("settings", (v) => {
-      if (!this.state.session.running) this.set({ mode: readSettings(v).mode });
+    this.slots.onChange(() => {
+      this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
+      void this.publishQueued();
     });
+    mini.on("settings", (v) => {
+      // A higher limit starts runs that were waiting; a new default mode only applies to the next chat.
+      this.slots.pump();
+      this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
+      if (!this.anyRunning()) this.set({ mode: readSettings(v).mode });
+    });
+  }
+
+  /** What each new run starts with: the composer's choices and the app's settings. */
+  private runOptions() {
+    const pm = parseModelKey(this.state.model);
+    const cfg = readSettings(this.mini.settings);
+    return {
+      mode: this.state.mode,
+      provider: pm.provider,
+      model: pm.model,
+      research: this.state.research,
+      maxSteps: this.maxSteps(),
+      thinking: this.state.thinking,
+      contextWindow: this.window(),
+      tokenBudget: cfg.tokenBudget,
+      memory: cfg.memory,
+      rememberTasks: cfg.rememberTasks,
+      autoCompact: cfg.autoCompact,
+      context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName },
+      origin: "ui" as const,
+    };
+  }
+
+  private makeSession(conversationId?: string): AgentSession {
+    const sess: AgentSession = new AgentSession(
+      this.platform,
+      () => this.runOptions(),
+      conversationId,
+      (st) => this.onSession(sess, st),
+      this.slots,
+      () => readSettings(this.mini.settings).followUp,
+    );
+    return sess;
+  }
+
+  /** The session of the open chat (a new one for a chat that has none yet). */
+  get session(): AgentSession {
+    const id = this.state.conv?.id;
+    if (id) {
+      let s = this.sessionMap.get(id);
+      if (!s) this.sessionMap.set(id, (s = this.makeSession(id)));
+      return s;
+    }
+    return (this.draftSession ??= this.makeSession(undefined));
+  }
+
+  private sessionOf(convId: string): AgentSession | undefined {
+    return this.sessionMap.get(convId);
+  }
+
+  private anyRunning(): boolean {
+    return Object.values(this.state.sessions).some((x) => x.running);
+  }
+
+  /** Every conversation with a turn going or waiting. */
+  runningConversations(): Set<string> {
+    return new Set(Object.entries(this.state.sessions).filter(([, v]) => v.running).map(([k]) => k));
+  }
+
+  private currentSessionState(): SessionState {
+    const id = this.state.conv?.id;
+    const s = id ? this.sessionMap.get(id) : this.draftSession;
+    return s ? s.snapshot : idleSession();
+  }
+
+  /** What a message sent while a run is going does by default: queue it, or steer the run (the setting). */
+  followUpDefault(): FollowUp {
+    return readSettings(this.mini.settings).followUp;
   }
 
   maxSteps(): number {
@@ -289,26 +420,24 @@ export class Controller {
   // ---------------------------------------------------------------- conversations
 
   async open(id: string | undefined) {
-    if (this.state.session.running && id !== this.state.session.conversationId) {
-      // The running conversation keeps going; viewing another one is fine but the composer queues into the running one.
-    }
     if (!id) {
-      if (!this.state.session.running) this.session.open(undefined);
-      this.set({ conv: undefined, attachments: [] });
+      this.newChat();
       return;
     }
     const conv = await this.store.getConversation(id);
     if (!conv) return;
     const runIds = conv.items.filter((i) => i.kind === "run").map((i) => (i as { runId: string }).runId);
     const runs = { ...this.state.runs };
+    const live = this.state.sessions[id]?.runId;
     await Promise.all(runIds.map(async (r) => {
-      if (this.state.session.runId === r && runs[r]) return;
+      if (live === r && runs[r]) return; // the running run streams in through events
       const run = await this.store.getRun(r);
       if (run) runs[r] = run;
     }));
-    if (!this.state.session.running) this.session.open(id);
     this.set({ conv, runs });
+    this.set({ session: this.currentSessionState() });
     this.mini.kv.set(LAST_CONV, id).catch(() => {});
+    void this.markSeen(conv);
     try {
       this.mini.ui.setTitle(conv.title, "Agent");
     } catch {
@@ -316,10 +445,11 @@ export class Controller {
     }
   }
 
+  /** A new, empty chat. Runs in other chats keep going. */
   newChat() {
-    if (this.state.session.running) return;
-    this.session.open(undefined);
-    this.set({ conv: undefined, attachments: [] });
+    // A draft that already started keeps running (it is in `pending` until its chat exists); an unused one is dropped.
+    this.draftSession = undefined;
+    this.set({ conv: undefined, attachments: [], session: idleSession() });
     try {
       this.mini.ui.setTitle("New chat", "Agent");
     } catch {
@@ -327,19 +457,129 @@ export class Controller {
     }
   }
 
+  /** Delete a chat and everything kept for it (DC3). A run still going in it is stopped first. */
   async remove(id: string) {
-    if (this.state.session.running && this.state.session.conversationId === id) return;
+    const sess = this.sessionOf(id);
+    if (sess) {
+      sess.stop();
+      await sess.idle();
+      this.sessionMap.delete(id);
+    }
+    clearTimeout(this.draftTimers.get(id));
+    this.draftTimers.delete(id);
+    const runIds = Object.values(this.state.runs).filter((r) => r.conversationId === id).map((r) => r.id);
     await this.store.deleteConversation(id);
     const convs = this.state.convs.filter((c) => c.id !== id);
-    this.set({ convs });
+    const runs = { ...this.state.runs };
+    for (const r of runIds) delete runs[r];
+    const sessions = { ...this.state.sessions };
+    delete sessions[id];
+    this.set({ convs, runs, sessions });
     if (this.state.conv?.id === id) this.newChat();
+    void this.publishQueued();
+  }
+
+  // ---------------------------------------------------------------- the chat list (H1c)
+
+  private async patchConv(id: string, patch: Parameters<AgentStore["updateConversation"]>[1]) {
+    const c = await this.store.updateConversation(id, patch);
+    if (!c) return;
+    this.set({
+      convs: this.state.convs.map((x) => (x.id === id ? { ...x, ...convSummary(c) } : x)),
+      ...(this.state.conv?.id === id ? { conv: { ...this.state.conv, ...patch } as Conversation } : {}),
+    });
+    await this.refreshList();
+  }
+
+  pin(id: string, on: boolean) {
+    return this.patchConv(id, { pinned: on });
+  }
+
+  archive(id: string, on: boolean) {
+    return this.patchConv(id, { archived: on, ...(on ? { pinned: false } : {}) });
+  }
+
+  /** Rename a chat. An empty name goes back to the automatic title. */
+  async rename(id: string, title: string) {
+    const t = title.replace(/\s+/g, " ").trim().slice(0, 120);
+    if (t) return this.patchConv(id, { title: t, titleSet: true });
+    const c = await this.store.getConversation(id);
+    const first = c?.items.find((i) => i.kind === "user");
+    return this.patchConv(id, { title: first && first.kind === "user" ? titleFrom(first.text) : "New chat", titleSet: false });
+  }
+
+  /** Put a chat under a project label (empty: none). */
+  setProject(id: string, project: string) {
+    return this.patchConv(id, { project: project.replace(/\s+/g, " ").trim().slice(0, 40) });
+  }
+
+  /** Project labels in use, for the picker. */
+  projects(): string[] {
+    return [...new Set(this.state.convs.map((c) => c.project).filter((p): p is string => !!p))].sort((a, b) => a.localeCompare(b));
+  }
+
+  startRename(id: string | undefined) {
+    this.set({ renaming: id });
+  }
+
+  setShowArchived(on: boolean) {
+    this.set({ showArchived: on });
+  }
+
+  /** Chats that ended or need you since you last looked at them. */
+  unreadCount(): number {
+    return this.state.convs.filter((c) => c.unread && c.id !== this.state.conv?.id && !c.archived).length;
+  }
+
+  private async markSeen(conv: Pick<Conversation, "id" | "doneAt" | "seenAt" | "lastStatus">) {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (conv.lastStatus === "waiting" || conv.lastStatus === "running") return;
+    if (!((conv.doneAt ?? 0) > (conv.seenAt ?? 0))) return;
+    await this.patchConv(conv.id, { seenAt: Date.now() });
+  }
+
+  /** Search titles and what you wrote. An empty query clears the search. */
+  async runSearch(query: string) {
+    const q = query.trim();
+    if (!q) {
+      this.set({ search: { query: "", hits: null } });
+      return;
+    }
+    this.set({ search: { query: q, hits: this.state.search.hits } });
+    const hits = await this.store.searchConversations(q).catch(() => []);
+    if (this.state.search.query === q) this.set({ search: { query: q, hits } });
+  }
+
+  // ---- drafts (DC3: deleted with the chat)
+
+  draftOf(convId: string): Promise<string> {
+    return this.store.getDraft(convId).catch(() => "");
+  }
+
+  /** Keep the composer's text for a chat so it is there when you come back (saved a moment after you stop typing). */
+  saveDraft(convId: string, text: string) {
+    clearTimeout(this.draftTimers.get(convId));
+    this.draftTimers.set(convId, setTimeout(() => {
+      this.draftTimers.delete(convId);
+      void this.store.setDraft(convId, text).catch(() => {});
+    }, 600));
+  }
+
+  // ---- the checklist the model keeps (H19)
+
+  todoItems(): TodoItem[] {
+    const conv = this.state.conv;
+    if (!conv) return [];
+    const live = this.state.sessions[conv.id]?.runId;
+    const run = (live && this.state.runs[live]) || (conv.lastRunId ? this.state.runs[conv.lastRunId] : undefined);
+    return run?.todo ?? conv.todo ?? [];
   }
 
   /**
    * Send a message. A message that starts with `/name` runs a skill (its instructions go with the message) and
    * `/compact [focus]` summarises older messages. `literal` skips that (text handed in by other views is never a command).
    */
-  async send(text: string, opts: { literal?: boolean } = {}): Promise<void> {
+  async send(text: string, opts: { literal?: boolean; how?: FollowUp } = {}): Promise<void> {
     const t = text.trim();
     if (!t) return;
     if (!this.state.models.length) {
@@ -368,9 +608,15 @@ export class Controller {
         }
       }
     }
-    if (!this.state.session.running && this.state.conv && this.state.session.conversationId !== this.state.conv.id) this.session.open(this.state.conv.id);
-    if (!this.state.session.running && !this.state.conv) this.session.open(undefined);
-    this.session.send(t, attachments);
+    const sess = this.session;
+    const convId = this.state.conv?.id;
+    sess.send(t, attachments, opts.how);
+    if (!convId && !this.pending.includes(sess)) this.pending.push(sess);
+    if (convId) {
+      clearTimeout(this.draftTimers.get(convId));
+      this.draftTimers.delete(convId);
+      void this.store.setDraft(convId, "").catch(() => {});
+    }
     this.set({ attachments: [], error: undefined, info: undefined });
   }
 
@@ -526,21 +772,159 @@ export class Controller {
     return r;
   }
 
+  // ---------------------------------------------------------------- runs of other chats (H3)
+
+  private allSessions(): AgentSession[] {
+    const out = new Set<AgentSession>(this.sessionMap.values());
+    for (const p of this.pending) out.add(p);
+    if (this.draftSession) out.add(this.draftSession);
+    return [...out];
+  }
+
+  private sessionByRun(runId: string): AgentSession | undefined {
+    return this.allSessions().find((x) => x.snapshot.runId === runId && x.snapshot.running);
+  }
+
   /** Ask whichever view runs this run to stop it (works across panes). */
   async requestStop(runId: string) {
-    if (this.state.session.runId === runId) {
-      this.stop();
+    const own = this.sessionByRun(runId);
+    if (own) {
+      own.stop();
       return;
     }
     await this.mini.kv.set(STOP_KEY(runId), Date.now());
   }
 
+  /** Pause a run at its next step. The view that owns it does so (this one, or another pane through a flag). */
+  async requestPause(runId: string) {
+    const own = this.sessionByRun(runId);
+    if (own) {
+      own.pause();
+      this.markPaused(runId, true);
+      return;
+    }
+    await this.mini.kv.set(K.ctl(runId), { cmd: "pause", at: Date.now() });
+    this.markPaused(runId, true);
+  }
+
+  async requestResume(runId: string) {
+    const own = this.sessionByRun(runId);
+    if (own) {
+      own.resumeRun();
+      this.markPaused(runId, false);
+      return;
+    }
+    await this.mini.kv.set(K.ctl(runId), { cmd: "resume", at: Date.now() });
+    this.markPaused(runId, false);
+  }
+
+  private markPaused(runId: string, paused: boolean) {
+    const t = this.state.tasks;
+    this.set({ tasks: { ...t, runs: t.runs.map((r) => (r.id === runId ? { ...r, paused: paused || undefined } : r)) } });
+  }
+
+  /** Take over a run: it pauses at its next step and its chat opens, so you can read it and carry on yourself. */
+  async takeOver(runId: string, conversationId: string) {
+    await this.requestPause(runId);
+    await this.open(conversationId);
+  }
+
+  /** Load a run record (a sub-agent's, or one the chat shows) into the state. */
+  async loadRun(id: string): Promise<Run | undefined> {
+    const have = this.state.runs[id];
+    if (have && have.status !== "running") return have;
+    const run = await this.store.getRun(id).catch(() => undefined);
+    if (run && !(have && have.status === "running")) this.set({ runs: { ...this.state.runs, [id]: run } });
+    return run ?? have;
+  }
+
+  /** The Tasks view: every run (running ones first), those waiting for a slot, and the last seven days' usage. */
+  async loadTasks() {
+    const [runs, queuedRaw] = await Promise.all([this.store.listRuns().catch((): RunSummary[] => []), this.mini.kv.get<QueuedTask[]>(K.queued).catch(() => undefined)]);
+    const now = Date.now();
+    const queued = (Array.isArray(queuedRaw) ? queuedRaw : []).filter((q) => now - q.at < QUEUED_FRESH_MS);
+    const top = runs.filter((r) => !r.parentRunId);
+    const { days, totals } = usageLast7Days(top, now);
+    const order = (r: RunSummary) => (r.status === "running" || r.status === "waiting" ? 0 : 1);
+    const sorted = [...top].sort((a, b) => order(a) - order(b) || b.startedAt - a.startedAt).slice(0, 100);
+    // A run this view knows is paused is paused (its record may not be saved yet).
+    this.set({ tasks: { loaded: true, runs: sorted, queued, days, totals } });
+  }
+
+  /** Publish this view's runs that wait for a slot so the Tasks view in any pane lists them. */
+  private async publishQueued() {
+    const mine: QueuedTask[] = [];
+    for (const sess of this.allSessions()) {
+      const st = sess.snapshot;
+      if (st.running && st.waiting) mine.push({ id: `${this.owner}:${st.conversationId ?? st.text ?? ""}`, conversationId: st.conversationId, title: titleFrom(st.text ?? "New chat"), at: Date.now(), owner: this.owner });
+    }
+    const key = JSON.stringify(mine.map((m) => m.id));
+    if (!mine.length && !this.lastQueued) return;
+    this.lastQueued = mine.length ? key : "";
+    try {
+      const cur = await this.mini.kv.get<QueuedTask[]>(K.queued).catch(() => undefined);
+      const others = (Array.isArray(cur) ? cur : []).filter((q) => q.owner !== this.owner && Date.now() - q.at < QUEUED_FRESH_MS);
+      await this.mini.kv.set(K.queued, [...others, ...mine]);
+    } catch {
+      // the list is a convenience
+    }
+  }
+
   // ---------------------------------------------------------------- events and sync
 
-  private onSession(st: SessionState) {
-    const patch: Partial<UiState> = { session: st };
+  private isCurrent(sess: AgentSession, id: string | undefined): boolean {
+    return id ? this.state.conv?.id === id : sess === this.draftSession;
+  }
+
+  private onSession(sess: AgentSession, st: SessionState) {
+    const id = st.conversationId;
+    const sessions = { ...this.state.sessions };
+    if (id) {
+      if (st.running || st.queue.length) sessions[id] = st;
+      else delete sessions[id];
+    }
+    const patch: Partial<UiState> = { sessions };
+    if (this.isCurrent(sess, id)) patch.session = st;
     this.set(patch);
-    if (!st.running) void this.refreshList();
+    if (!st.running) {
+      if (!id) this.pending = this.pending.filter((x) => x !== sess);
+      void this.refreshList();
+      if (id && this.state.conv?.id === id) void this.store.getConversation(id).then((c) => c && this.markSeen(c));
+    }
+    void this.publishQueued();
+  }
+
+  /** A new chat's first conversation event belongs to the oldest session that started without one. */
+  private claim(c: Conversation): boolean {
+    if (this.sessionMap.has(c.id)) return false;
+    const sess = this.pending.shift();
+    if (!sess) return false;
+    this.sessionMap.set(c.id, sess);
+    const wasDraft = this.draftSession === sess;
+    if (wasDraft) this.draftSession = undefined;
+    return wasDraft;
+  }
+
+  /** The chat as the person has it in the list (pin, name, project), over a copy a run holds in memory. */
+  private withListFields(c: Conversation): Conversation {
+    const cur = this.state.conv?.id === c.id ? this.state.conv : undefined;
+    const sum = this.state.convs.find((x) => x.id === c.id);
+    const out = { ...c };
+    if (cur) {
+      out.pinned = cur.pinned;
+      out.archived = cur.archived;
+      out.project = cur.project;
+      if (cur.titleSet) {
+        out.title = cur.title;
+        out.titleSet = true;
+      }
+      if ((cur.seenAt ?? 0) > (out.seenAt ?? 0)) out.seenAt = cur.seenAt;
+    } else if (sum) {
+      out.pinned = sum.pinned;
+      out.archived = sum.archived;
+      out.project = sum.project;
+    }
+    return out;
   }
 
   private onEvent(ev: AgentEvent) {
@@ -570,13 +954,18 @@ export class Controller {
         break;
       }
       case "conversation": {
-        const c = ev.conversation;
-        const convs = [{ id: c.id, title: c.title, updatedAt: c.updatedAt, lastRunId: c.lastRunId, lastStatus: c.lastStatus }, ...this.state.convs.filter((x) => x.id !== c.id)];
+        const claimedByDraft = this.claim(ev.conversation);
+        const c = this.withListFields(ev.conversation);
+        const convs = [convSummary(c), ...this.state.convs.filter((x) => x.id !== c.id)];
         const patch: Partial<UiState> = { convs };
-        // Show it if it is the open conversation, or if a new chat just got its first message.
-        if (!this.state.conv || this.state.conv.id === c.id) patch.conv = c;
+        // Show it if it is the open conversation, or if the open new chat just got its first message.
+        if (this.state.conv ? this.state.conv.id === c.id : claimedByDraft) patch.conv = c;
         this.set(patch);
-        if (patch.conv) this.mini.kv.set(LAST_CONV, c.id).catch(() => {});
+        if (patch.conv) {
+          this.mini.kv.set(LAST_CONV, c.id).catch(() => {});
+          if (claimedByDraft) this.set({ session: this.currentSessionState() });
+          if (c.lastStatus !== "running" && c.lastStatus !== "waiting") void this.markSeen(c);
+        }
         break;
       }
       case "island":
@@ -589,23 +978,45 @@ export class Controller {
     this.set({ convs });
   }
 
-  /** Pick up runs started elsewhere (another pane, the CLI) and stop requests for our run. */
+  /** Pick up runs started elsewhere (another pane, the CLI), stop and pause requests for our runs, and our waiting list. */
+  /** Runs one poll now (tests). */
+  sync_forTest() {
+    return this.sync();
+  }
+
   private async sync() {
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-    const own = this.state.session.runId;
-    if (this.state.session.running && own) {
-      const flag = await this.mini.kv.get(STOP_KEY(own)).catch(() => undefined);
-      if (flag) {
-        this.stop();
-        this.mini.kv.delete(STOP_KEY(own)).catch(() => {});
+    let ownRunning = false;
+    for (const sess of this.allSessions()) {
+      const rid = sess.snapshot.runId;
+      if (!sess.snapshot.running) continue;
+      ownRunning = true;
+      if (!rid) continue;
+      const stop = await this.mini.kv.get(STOP_KEY(rid)).catch(() => undefined);
+      if (stop) {
+        sess.stop();
+        this.mini.kv.delete(STOP_KEY(rid)).catch(() => {});
+        continue;
       }
-      return;
+      const ctl = await this.mini.kv.get<{ cmd?: string }>(K.ctl(rid)).catch(() => undefined);
+      if (ctl && typeof ctl === "object") {
+        this.mini.kv.delete(K.ctl(rid)).catch(() => {});
+        if (ctl.cmd === "pause") {
+          sess.pause();
+          this.markPaused(rid, true);
+        } else if (ctl.cmd === "resume") {
+          sess.resumeRun();
+          this.markPaused(rid, false);
+        }
+      }
     }
+    if (ownRunning || this.lastQueued) void this.publishQueued();
+    const cur = this.state.conv;
+    if (cur && this.state.sessions[cur.id]?.running) return; // the open chat streams in through events
     const convs = await this.store.listConversations().catch(() => undefined);
     if (!convs) return;
     const changed = JSON.stringify(convs) !== JSON.stringify(this.state.convs);
     if (changed) this.set({ convs });
-    const cur = this.state.conv;
     if (cur) {
       const s = convs.find((c) => c.id === cur.id);
       if (s && (s.updatedAt !== cur.updatedAt || s.lastStatus === "running" || s.lastStatus === "waiting")) await this.open(cur.id);

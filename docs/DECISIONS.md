@@ -2,6 +2,13 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-11-08: licence and release hosting
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D14 | Mini's licence | Apache-2.0. | `LICENSE`, `NOTICE`, licence fields in Cargo.toml and package.json; third-party notices in every package (`docs/LICENSING.md`). |
+| D15 | Release hosting | Private for now: the repository and its releases need a GitHub login. | One-line installers work for people with access via `gh release download` + `MINI_RELEASE_BASE` (`docs/DISTRIBUTION.md`); SignPath free signing becomes possible once the repo is public. |
+
 ## 2026-11-08: data protection (answers to `docs/design/data-protection.md` § 12)
 
 | # | Topic | Decision | Consequence |

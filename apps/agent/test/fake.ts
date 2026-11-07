@@ -1,5 +1,8 @@
 import { MemoryKv } from "../src/core/store";
-import type { ActionInfo, AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, ModelChunk, SkillBody, SkillInfo, WaitResult } from "../src/core/types";
+import type { ActionInfo, AgentEvent, AgentPlatform, AskQuestion, AskResult, BudgetQuestion, CompleteRequest, InvokeResponse, Mode, ModelChunk, SkillBody, SkillInfo, WaitResult } from "../src/core/types";
+
+/** A plain success; the fake adds the invocation id. */
+export type OkResponse = { status: "ok"; output: unknown; invocation?: string };
 
 export type Script = ModelChunk[] | ((req: CompleteRequest, n: number) => ModelChunk[] | Promise<ModelChunk[]>);
 
@@ -25,10 +28,14 @@ export class FakePlatform implements AgentPlatform {
   events: AgentEvent[] = [];
   requests: CompleteRequest[] = [];
   invocations: { action: string; input: unknown; task: string }[] = [];
+  /** The `mode` each invoke was sent with, parallel to `invocations` (the host applies it as a downgrade only). */
+  modes: (Mode | undefined)[] = [];
+  /** Questions the loop put to the person (`ask_user`, site approvals), when `answerWith` is set. */
+  asked: { task: string; q: AskQuestion }[] = [];
   waits: string[] = [];
   actions: ActionInfo[];
   script: Script[];
-  invokeImpl: (action: string, input: unknown, n: number) => InvokeResponse | Promise<InvokeResponse>;
+  invokeImpl: (action: string, input: unknown, n: number) => InvokeResponse | OkResponse | Promise<InvokeResponse | OkResponse>;
   waitImpl: (id: string) => WaitResult | Promise<WaitResult> = () => ({ status: "allowed" });
   /** Skills the host would list (name, description, body). */
   skills: (SkillInfo & { body: string })[] = [];
@@ -77,9 +84,20 @@ export class FakePlatform implements AgentPlatform {
     const f = this.budgetAnswer;
     return f ? (q: BudgetQuestion, signal?: AbortSignal) => f(q, signal) : undefined;
   }
-  async invoke(action: string, input: unknown, task: string) {
+  /** Make this platform able to ask the person (CONTRACT section 4); like a headless platform when never called. */
+  answerWith(f: (q: AskQuestion, n: number, signal?: AbortSignal) => AskResult | Promise<AskResult>, onRequest = "req_ask") {
+    this.ask = async (task, q, on, signal) => {
+      this.asked.push({ task, q });
+      on(`${onRequest}_${this.asked.length}`);
+      return f(q, this.asked.length, signal);
+    };
+  }
+  ask: AgentPlatform["ask"] = undefined;
+  async invoke(action: string, input: unknown, task: string, mode?: Mode) {
     this.invocations.push({ action, input, task });
-    return this.invokeImpl(action, input, this.invocations.length);
+    this.modes.push(mode);
+    const r = await this.invokeImpl(action, input, this.invocations.length);
+    return r.status === "ok" && !("invocation" in r && r.invocation) ? { ...r, invocation: `inv_${this.invocations.length}` } : (r as InvokeResponse);
   }
   async waitRequest(id: string) {
     this.waits.push(id);
@@ -91,3 +109,6 @@ export class FakePlatform implements AgentPlatform {
 }
 
 export const opts = (o: Partial<import("../src/core/types").RunOptions> = {}) => ({ mode: "full" as const, research: false, maxSteps: 25, model: "test-model", ...o });
+
+/** The loop's own tools (todo, ask_user, delegate) are always offered; tests about Mini actions look past them. */
+export const notOwn = (name: string) => !["todo", "ask_user", "delegate"].includes(name);

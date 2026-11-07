@@ -213,12 +213,12 @@ describe("/compact", () => {
     const mini = {
       context: { workspace: "w" }, settings: {}, on: () => () => {},
       kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => void kv.delete(k) },
-      model: { models: async () => [{ id: "m1", provider: "p", default: true, contextWindow: 1000 }] },
+      model: { models: async () => [{ id: "m1", provider: "p", default: true, contextWindow: 4000 }] },
       cap: async (c: string, op: string) => (c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
       capStream: async function* (_c: string, _o: string, req: any) {
         reqs.push(req);
         yield { type: "text", text: reqs.length === 3 ? "Summary." : "Reply." };
-        yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 700, outputTokens: 50 } };
+        yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 2900, outputTokens: 100 } };
       },
       actions: { list: async () => [] }, ui: { setTitle() {}, island() {}, openView() {} }, invoke: async () => ({ status: "ok", output: {} }),
     };
@@ -230,8 +230,8 @@ describe("/compact", () => {
     await c.session.idle();
     await c.send("second");
     await c.session.idle();
-    // 750 tokens of 1000 is the point where the meter says "near"
-    expect(c.contextMeter()).toMatchObject({ used: 750, window: 1000, near: true, estimated: false });
+    // 3000 tokens of 4000 is the point where the meter says "near" (the prompt and tool descriptions take a good part of a small window)
+    expect(c.contextMeter()).toMatchObject({ used: 3000, window: 4000, near: true, estimated: false });
     await c.send("/compact the decisions");
     expect(c.state.info).toMatch(/Summarized \d+ earlier message/);
     expect(c.state.conv!.items.some((i) => i.kind === "note")).toBe(true);

@@ -7,18 +7,27 @@ import type { Controller } from "./controller";
 const MAX_CHATS = 40;
 const live = (s?: string) => s === "running" || s === "waiting";
 
-/** Chats, newest first, and one `run` entry under each chat whose run is still going. Pure, tested. */
-export function chatEntries(convs: readonly ConversationSummary[], openId?: string, runningConv?: string): SidebarEntry[] {
+/**
+ * Pinned chats first, then newest first (archived chats are left out), and one `run` entry under each chat whose run
+ * is still going. `running` is the chat this view drives, or every chat it has a run in (several can go at once). Pure, tested.
+ */
+export function chatEntries(convs: readonly ConversationSummary[], openId?: string, running?: string | ReadonlySet<string>): SidebarEntry[] {
   const out: SidebarEntry[] = [];
-  for (const c of [...convs].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_CHATS)) {
-    const going = live(c.lastStatus) || runningConv === c.id;
+  const isRunning = (id: string) => (typeof running === "string" ? running === id : !!running?.has(id));
+  const order = [...convs].filter((c) => !c.archived).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
+  for (const c of order.slice(0, MAX_CHATS)) {
+    const going = live(c.lastStatus) || isRunning(c.id);
     out.push({
       id: c.id,
       kind: "chat",
       title: c.title || "New chat",
       lastActiveAt: c.updatedAt,
-      state: { active: c.id === openId, agent: going, unread: c.lastStatus === "waiting" },
-      actions: [{ id: "delete", label: "Delete chat", destructive: true }],
+      state: { active: c.id === openId, agent: going, unread: c.lastStatus === "waiting" || (!!c.unread && c.id !== openId) },
+      actions: [
+        { id: "pin", label: c.pinned ? "Unpin" : "Pin to top" },
+        { id: "archive", label: "Archive" },
+        { id: "delete", label: "Delete chat", destructive: true },
+      ],
     });
     if (going && c.lastRunId) {
       out.push({
@@ -42,7 +51,7 @@ export function publishSidebar(mini: Mini, c: Controller): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const push = () => {
     const s = c.state;
-    const entries = chatEntries(s.convs, s.conv?.id, s.session.running ? s.session.conversationId : undefined);
+    const entries = chatEntries(s.convs, s.conv?.id, c.runningConversations());
     const json = JSON.stringify(entries);
     if (json === last) return;
     last = json;
@@ -57,6 +66,8 @@ export function publishSidebar(mini: Mini, c: Controller): () => void {
     }),
     mini.sidebar.on("action", async ({ id, action }) => {
       if (action === "delete" && !id.startsWith("run:")) await c.remove(id);
+      else if (action === "pin" && !id.startsWith("run:")) await c.pin(id, !c.state.convs.find((x) => x.id === id)?.pinned);
+      else if (action === "archive" && !id.startsWith("run:")) await c.archive(id, true);
       else if (action === "stop" && id.startsWith("run:")) await c.requestStop(id.slice(4));
       else return { done: false };
       return { done: true };

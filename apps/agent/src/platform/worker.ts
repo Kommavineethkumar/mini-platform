@@ -2,8 +2,8 @@
 // Model streams arrive as one array of chunks (the runtime collects them); invocations wait on the host side.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { asSkillBody, asSkills } from "../core/skills";
-import type { AgentPlatform, CompleteRequest, InvokeResponse, ModelChunk, WaitResult } from "../core/types";
-import { asActions } from "./common";
+import type { AgentPlatform, CompleteRequest, InvokeResponse, Mode, ModelChunk, WaitResult } from "../core/types";
+import { answerOf, askAndWait, asActions } from "./common";
 
 /** Host-side wait for a person's decision per invoke (the runtime caps the whole call at the action timeout). */
 const INVOKE_WAIT_MS = 120_000;
@@ -30,16 +30,19 @@ export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
     async listTools() {
       return asActions(await ctx.cap("actions.invoke", "list", {}));
     },
-    async invoke(action, input, task): Promise<InvokeResponse> {
+    async invoke(action, input, task, mode?: Mode): Promise<InvokeResponse> {
       // waitMs: the host holds the call until someone decides, then runs it, so headless runs need no polling.
-      return ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: INVOKE_WAIT_MS });
+      return ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: INVOKE_WAIT_MS, ...(mode ? { mode } : {}) });
+    },
+    ask(task, q, onRequest, signal) {
+      return askAndWait((args) => ctx.cap("actions.invoke", "ask", args), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);
     },
     async waitRequest(id): Promise<WaitResult> {
       if (!waitOpMissing) {
         try {
           const r = await ctx.cap<Record<string, unknown>>("actions.invoke", "wait", { request: id, timeoutMs: INVOKE_WAIT_MS });
           const req = (r?.request && typeof r.request === "object" ? r.request : r) as Record<string, unknown>;
-          return { status: String(req?.status ?? "pending") as WaitResult["status"], decision: typeof req?.decision === "string" ? req.decision : undefined };
+          return { status: String(req?.status ?? "pending") as WaitResult["status"], decision: typeof req?.decision === "string" ? req.decision : undefined, answer: answerOf(req) };
         } catch (e) {
           if ((e as { code?: string })?.code !== "not_found") throw e;
           waitOpMissing = true;

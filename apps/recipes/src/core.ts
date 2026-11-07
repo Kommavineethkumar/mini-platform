@@ -55,9 +55,29 @@ export interface Recipe {
   updatedAt?: number;
 }
 
+export type RoutineKind = "recipe" | "heartbeat";
+
+/** A heartbeat routine continues a chat on a schedule: each run sends `prompt` into the chat as the next message. */
+export interface Heartbeat {
+  conversationId: string;
+  prompt: string;
+  /** The chat's name when the routine was made (the chat may be renamed or deleted later). */
+  chatTitle?: string;
+}
+
 export interface Routine {
   id: string;
+  /** Absent on routines made before heartbeats: a recipe routine. */
+  kind?: RoutineKind;
+  /** The recipe a recipe routine runs; empty for a heartbeat. */
   recipeId: string;
+  heartbeat?: Heartbeat;
+  /** The most the agent may do in a heartbeat run (the person's agent mode still decides). Defaults to Ask. */
+  mode?: Mode;
+  /** Who made it: you in the Recipes view, or the agent / an external agent through recipes.routine.create.v1. */
+  createdBy?: "you" | "agent";
+  /** Why Mini switched it off by itself (repeated failures, the chat was deleted). */
+  pausedReason?: string;
   label: string;
   inputs: Record<string, string>;
   schedule: ScheduleForm;
@@ -99,6 +119,8 @@ export const APP_ID = "dev.mini.recipes";
 export const AGENT_APP = "dev.mini.agent";
 export const FIRE_ACTION = "recipes.routine.fire.v1";
 export const MAX_HISTORY = 20;
+/** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
+export const PAUSE_AFTER_FAILURES = 5;
 export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
@@ -392,6 +414,23 @@ export function mayRun(mode: Mode, side: SideEffect | undefined): boolean {
   return true;
 }
 
+/** The mode a step of this side effect needs. */
+export function modeNeeded(side: SideEffect | undefined): string {
+  const s = side ?? "external";
+  return s === "none" ? "Read, Ask or Full" : s === "local" ? "Ask or Full" : "Full";
+}
+
+/** Why the recipe's mode keeps a step from running, in plain words ("external steps need Full mode"). */
+export function gateReason(side: SideEffect | undefined): string {
+  const s = side ?? "external";
+  return `${s === "none" ? "read-only" : s} steps need ${modeNeeded(s)} mode`;
+}
+
+/** What a step is called in a summary: its label, or the action without its app prefix and version. */
+export function stepName(s: Pick<StepResult, "action" | "label">): string {
+  return (s.label ?? s.action.replace(/\.v\d+$/, "").split(".").pop() ?? s.action).trim();
+}
+
 /** The prompt handed to the agent: the rendered template plus the recipe's limits and step results. */
 export function composePrompt(recipe: Recipe, rendered: string, stepNotes: string[] = []): string {
   const parts = [rendered.trim()];
@@ -570,13 +609,37 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
   };
 }
 
+/** `recipes.routine.create.v1`: a recipe routine (`recipeId` + `inputs`) or a heartbeat (`conversationId` + `prompt`), and when. */
+export interface RoutineCreateInput {
+  label?: string;
+  recipeId?: string;
+  inputs?: Record<string, string>;
+  conversationId?: string;
+  prompt?: string;
+  every?: string | number;
+  daily?: string;
+  days?: number[];
+  weekdays?: boolean;
+  cron?: string;
+  notify?: Routine["notify"];
+  mode?: Mode;
+  tzOffsetMinutes?: number;
+  enabled?: boolean;
+}
+
 export type RecipesActions = {
   "recipes.list.v1": { input: { category?: string; q?: string }; output: { recipes: Recipe[] } };
   "recipes.save.v1": { input: { recipe: Recipe }; output: { recipe: Recipe } };
   "recipes.delete.v1": { input: { id: string }; output: { deleted: boolean; reset?: boolean } };
   "recipes.run.v1": { input: RunInput; output: RunOutput };
-  "recipes.routine.fire.v1": { input: { routineId: string }; output: RunRecord };
+  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean }; output: RunRecord };
   "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
+  "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
+  "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown } };
+  "recipes.routine.pause.v1": { input: { id: string }; output: { routine: Routine } };
+  "recipes.routine.resume.v1": { input: { id: string }; output: { routine: Routine } };
+  "recipes.routine.run.v1": { input: { id: string; wait?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } };
+  "recipes.routine.delete.v1": { input: { id: string }; output: { deleted: boolean } };
   "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
 };
@@ -592,13 +655,69 @@ export function handoffFor(prompt: string, recipe: Recipe, steps: StepResult[]):
 
 export function summarizeRun(status: RunRecord["status"], steps: StepResult[], recipe: Recipe): string {
   const ok = steps.filter((s) => s.status === "ok").length;
-  const bad = steps.filter((s) => s.status !== "ok");
+  const bad = steps.filter((s) => s.status === "error" || s.status === "denied");
+  const skipped = steps.filter((s) => s.status === "skipped").map((s) => `Skipped ${stepName(s)}: ${s.error ?? "not run"}`);
   const head = steps.length ? `${ok}/${steps.length} steps done` : "";
   switch (status) {
-    case "handoff": return [head, "handed to the agent"].filter(Boolean).join(", ");
+    case "handoff": return [head, "handed to the agent", ...skipped].filter(Boolean).join(", ");
     case "skipped": return "Skipped";
-    case "error": return bad[0]?.error ? `Failed: ${bad[0].error}` : `${recipe.title} failed`;
-    case "partial": return `${head}; ${bad.map((b) => `${b.action} ${b.status}`).join(", ")}`;
+    case "error": return bad[0]?.error ? `Failed: ${bad[0].error}` : skipped[0] ?? `${recipe.title} failed`;
+    case "partial": {
+      const notes = [...skipped, ...bad.map((b) => `${stepName(b)} ${b.status === "denied" ? "was not allowed" : "failed"}`)];
+      return `${notes.join("; ") || head}${notes.length && head ? ` (${head})` : ""}`;
+    }
     default: return head || "Done";
   }
+}
+
+// ---------------------------------------------------------------- routines made by hand or by the agent
+
+const SCHEDULE_KEYS = ["every", "daily", "cron"] as const;
+
+/** `15m`, `2h`, `1d` or a plain number of minutes → a schedule form. */
+function everyForm(v: unknown): ScheduleForm {
+  let minutes: number;
+  if (typeof v === "number") minutes = v;
+  else if (typeof v === "string") {
+    const m = /^\s*(\d+)\s*(m|min|mins|minutes?|h|hours?|d|days?)?\s*$/i.exec(v);
+    if (!m) throw new Error('"every" looks like 15m, 2h or 1d.');
+    const n = Number(m[1]);
+    const u = (m[2] ?? "m").toLowerCase()[0];
+    minutes = u === "h" ? n * 60 : u === "d" ? n * 1440 : n;
+  } else throw new Error('"every" looks like 15m, 2h or 1d.');
+  if (!Number.isInteger(minutes) || minutes < 1) throw new Error('"every" must be a whole number of minutes, hours or days.');
+  return minutes % 60 === 0 && minutes >= 60 ? { kind: "hours", every: minutes / 60 } : { kind: "minutes", every: minutes };
+}
+
+/** The schedule form from the simple arguments an agent gives: exactly one of `every`, `daily` (+ `days` / `weekdays`) or `cron`. */
+export function scheduleFromArgs(a: Record<string, unknown>): ScheduleForm {
+  const given = SCHEDULE_KEYS.filter((k) => a[k] !== undefined && a[k] !== null && a[k] !== "");
+  if (given.length !== 1) throw new Error("Give exactly one of every (like 30m or 2h), daily (like 08:30, with days or weekdays) or cron.");
+  let form: ScheduleForm;
+  if (given[0] === "every") form = everyForm(a.every);
+  else if (given[0] === "cron") form = { kind: "cron", cron: String(a.cron).trim() };
+  else {
+    const at = String(a.daily).trim();
+    const days = Array.isArray(a.days) ? a.days.map(Number) : [];
+    if (days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) throw new Error("days are 0 (Sunday) to 6 (Saturday).");
+    form = a.weekdays === true ? { kind: "weekdays", at } : days.length ? { kind: "days", at, days } : { kind: "daily", at };
+  }
+  const bad = validateSchedule(form);
+  if (bad) throw new Error(bad);
+  return form;
+}
+
+/** Keep the mode an agent asks for from going above Ask: a routine it makes runs later without anyone watching. */
+export function modeForCreator(asked: unknown, createdBy: "you" | "agent"): Mode {
+  const m: Mode = asked === "read" || asked === "ask" || asked === "full" ? asked : "ask";
+  return createdBy === "agent" && m === "full" ? "ask" : m;
+}
+
+export function isHeartbeat(r: Pick<Routine, "kind">): boolean {
+  return r.kind === "heartbeat";
+}
+
+/** Did this run fail in a way that should count toward switching the routine off? (Skipped steps and busy chats do not.) */
+export function runFailed(rec: Pick<RunRecord, "status" | "steps" | "error">): boolean {
+  return rec.status === "error" || !!rec.error || rec.steps.some((s) => s.status === "error" || s.status === "denied");
 }

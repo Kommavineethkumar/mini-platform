@@ -3,7 +3,7 @@ import { Button, Empty, ErrorNote, Icon, IconButton, Pill, Spinner } from "@mini
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { slashMatches } from "../core/skills";
-import type { Mode, ModelInfo, Run, Source, Step, Thinking } from "../core/types";
+import type { Mode, ModelInfo, Run, Source, Step, Thinking, TodoItem } from "../core/types";
 import { modelKey } from "../platform/common";
 import type { AttachSource, Controller, UiState } from "./controller";
 import { Markdown } from "./markdown";
@@ -92,17 +92,28 @@ export function ResultView({ value }: { value: unknown }) {
 
 // ---------------------------------------------------------------- steps
 
-function StepRow({ step, compact }: { step: Step; compact?: boolean }) {
+function StepRow({ step, compact, c }: { step: Step; compact?: boolean; c?: Controller }) {
   const [open, setOpen] = useState(false);
   const hasDetail = !compact && (step.input !== undefined || step.output !== undefined || step.error);
-  const title = step.status === "waiting" ? `Wants to: ${step.title}` : step.title;
+  const asking = step.virtual === "ask";
+  const title = step.status === "waiting" ? (asking ? `Asking you: ${step.title}` : `Wants to: ${step.title}`) : step.title;
+  const sub = step.subRunId ? c?.state.runs[step.subRunId] : undefined;
+  useEffect(() => {
+    // The sub-agent's steps are grouped under this one; load them when the run is not in memory.
+    if (step.subRunId && c && !sub) void c.loadRun(step.subRunId);
+  }, [step.subRunId, !!sub]);
   return (
     <>
       <button type="button" class={`step ${step.status}`} aria-expanded={hasDetail ? open : undefined} onClick={() => hasDetail && setOpen(!open)}>
         <StepIcon s={step.status} />
         <span class="t">{title}{!compact && step.summary && step.status === "ok" && <span class="muted"> · {step.summary}</span>}</span>
-        <span class="a">{compact ? shortAction(step.action).split(".").pop() : step.action}</span>
+        <span class="a">{compact ? shortAction(step.action).split(".").pop() : step.virtual === "delegate" ? "sub-task" : step.virtual === "ask" ? "question" : step.action}</span>
       </button>
+      {sub && sub.steps.length > 0 && (
+        <div class="sub-steps" role="group" aria-label={`Steps of the sub-task: ${sub.title}`}>
+          {sub.steps.map((x) => <StepRow key={x.id} step={x} compact c={c} />)}
+        </div>
+      )}
       {open && (
         <div class="step-detail">
           {step.error && <div style={{ color: "var(--danger-ink)", fontSize: 12.5 }}>{step.error}</div>}
@@ -131,7 +142,7 @@ export function StepsBlock({ steps, run, c, compact }: { steps: Step[]; run: Run
           <button type="button" class="lnk" onClick={() => openRun(c, run.id)}>Open run</button>
         </div>
       )}
-      {steps.map((s) => <StepRow key={s.id} step={s} compact={compact} />)}
+      {steps.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} />)}
     </div>
   );
 }
@@ -161,6 +172,71 @@ export function RequestCard({ step, c }: { step: Step; c: Controller }) {
       </div>
       <Button kind="primary" size="sm" onClick={() => openRequests(c, step.request)}>Review</Button>
     </div>
+  );
+}
+
+const WAIT_LABEL: Record<string, string> = { "sign-in": "Sign in", mfa: "Finish the second factor", captcha: "Solve the captcha", other: "Do what it asks" };
+
+/** The model asked you something (ask_user): the question, what it waits for, and a way to answer in Requests. */
+export function AskCard({ step, c }: { step: Step; c: Controller }) {
+  const kind = step.ask?.waitFor?.kind;
+  return (
+    <div class="req" role="alert">
+      <span style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--agent)", marginTop: 6, flex: "none" }} />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div class="q">{step.ask?.prompt ?? "The agent has a question"}</div>
+        <div class="sub">{[kind ? `${WAIT_LABEL[kind] ?? "Needs you"}, then answer to let it carry on.` : "", `Answer in Requests. ${expiresIn(step.requestExpiresAt)}`].filter(Boolean).join(" ")}</div>
+      </div>
+      <Button kind="primary" size="sm" onClick={() => openRequests(c, step.request)}>Answer</Button>
+    </div>
+  );
+}
+
+/** What Mini says in the thread: the person's steering messages and notices (a page tried to instruct the agent). */
+export function ThreadNote({ kind, text }: { kind: "steer" | "guard" | "info"; text: string }) {
+  if (kind === "steer") {
+    return (
+      <div class="steer-note" role="note">
+        <Icon name="up" size={12} />
+        <span class="muted">You steered the run:</span>
+        <span class="t">{text}</span>
+      </div>
+    );
+  }
+  return (
+    <div class={`notice ${kind}`} role={kind === "guard" ? "alert" : "note"}>
+      <Icon name={kind === "guard" ? "shield" : "info"} size={13} />
+      <span>{text}</span>
+    </div>
+  );
+}
+
+/** The checklist the model keeps for the task. Shown above the composer. */
+export function TodoList({ items }: { items: TodoItem[] }) {
+  const [open, setOpen] = useState(true);
+  if (!items.length) return null;
+  const done = items.filter((i) => i.status === "done").length;
+  return (
+    <section class="todo" aria-label="Task checklist">
+      <button type="button" class="todo-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="check" size={12} />
+        <b>Checklist</b>
+        <span class="muted">{done} of {items.length} done</span>
+        <span style={{ flex: 1 }} />
+        <Icon name={open ? "down" : "up"} size={11} />
+      </button>
+      {open && (
+        <ul>
+          {items.map((i, n) => (
+            <li key={n} class={i.status}>
+              <span class="box" aria-hidden="true">{i.status === "done" ? <Icon name="check" size={10} /> : i.status === "in_progress" ? <span class="dot" /> : null}</span>
+              <span class="t">{i.text}</span>
+              <span class="visually-hidden">{i.status === "done" ? "done" : i.status === "in_progress" ? "in progress" : "to do"}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -203,9 +279,13 @@ export function Reasoning({ text, live }: { text: string; live?: boolean }) {
 /** One run as it appears in the thread: steps blocks, request card, streamed text, sources. */
 export function RunBody({ run, c, compact }: { run: Run; c: Controller; compact?: boolean }) {
   const stepById = new Map(run.steps.map((s) => [s.id, s]));
-  const groups: ({ kind: "text"; text: string } | { kind: "thinking"; text: string } | { kind: "steps"; steps: Step[] })[] = [];
+  const groups: ({ kind: "text"; text: string } | { kind: "thinking"; text: string } | { kind: "steps"; steps: Step[] } | { kind: "note"; note: "steer" | "guard" | "info"; text: string })[] = [];
   for (const seg of run.segments) {
-    if (seg.type === "text") {
+    if (seg.type === "steer") {
+      groups.push({ kind: "note", note: "steer", text: seg.text });
+    } else if (seg.type === "notice") {
+      groups.push({ kind: "note", note: seg.kind, text: seg.text });
+    } else if (seg.type === "text") {
       if (!seg.text.trim()) continue;
       groups.push({ kind: "text", text: seg.text.trim() });
     } else if (seg.type === "thinking") {
@@ -225,14 +305,16 @@ export function RunBody({ run, c, compact }: { run: Run; c: Controller; compact?
   return (
     <>
       {groups.map((g, i) =>
-        g.kind === "thinking" ? (
+        g.kind === "note" ? (
+          <ThreadNote key={i} kind={g.note} text={g.text} />
+        ) : g.kind === "thinking" ? (
           <Reasoning key={i} text={g.text} live={live && run.status === "running" && i === groups.length - 1} />
         ) : g.kind === "text" ? (
           <div class="msg-agent" key={i}><Markdown text={g.text} caret={live && run.status === "running" && i === groups.length - 1} /></div>
         ) : (
           <>
             <StepsBlock key={i} steps={g.steps} run={run} c={c} compact={compact} />
-            {waiting && g.steps.includes(waiting) && <RequestCard step={waiting} c={c} />}
+            {waiting && g.steps.includes(waiting) && (waiting.virtual === "ask" ? <AskCard step={waiting} c={c} /> : <RequestCard step={waiting} c={c} />)}
           </>
         ),
       )}
@@ -448,9 +530,26 @@ function AttachPicker({ c, s, sources }: { c: Controller; s: UiState; sources: A
 export const attIcon = (kind: string) => (kind === "page" ? "doc" : kind === "terminal" ? "term" : kind === "skill" ? "wand" : "file");
 
 export function Queue({ c, s }: { c: Controller; s: UiState }) {
-  if (!s.session.queue.length) return null;
+  const st = s.session;
+  const note = st.waiting ? (
+    <div class="queue" role="status">
+      <Spinner size={11} />
+      <span class="muted">Waiting for a free slot: {s.slots.running} of {s.slots.limit} runs are going.</span>
+      <span style={{ flex: 1 }} />
+      <Button size="sm" kind="ghost" onClick={() => c.stop()}>Cancel</Button>
+    </div>
+  ) : st.pauseRequested && st.running ? (
+    <div class="queue" role="status">
+      <Icon name="clock" size={13} color="var(--muted)" />
+      <span class="muted">Paused. The run holds at its next step.</span>
+      <span style={{ flex: 1 }} />
+      <Button size="sm" kind="ghost" onClick={() => st.runId && void c.requestResume(st.runId)}>Resume</Button>
+    </div>
+  ) : null;
+  if (!st.queue.length && !note) return null;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      {note}
       {s.session.queue.map((q) => (
         <div class="queue">
           <Icon name="clock" size={13} color="var(--muted)" />
@@ -486,11 +585,27 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
     }
     c.consumePrefill(pre.n);
   }, [pre?.n]);
-  const submit = () => {
+  const convId = s.conv?.id;
+  const followUp = c.followUpDefault();
+  // What Enter does while a run is going, and what Alt+Enter does instead.
+  const submit = (flip = false) => {
     if (!text.trim()) return;
-    void c.send(text);
+    const how = running ? (flip ? (followUp === "steer" ? "queue" : "steer") : followUp) : undefined;
+    void c.send(text, how ? { how } : {});
     setText("");
+    if (convId) c.saveDraft(convId, "");
   };
+  // The unsent text of a chat is kept (and thrown away with the chat).
+  useEffect(() => {
+    let live = true;
+    if (!convId) return;
+    void c.draftOf(convId).then((d) => {
+      if (live && d && !ta.current?.value) setText(d);
+    });
+    return () => {
+      live = false;
+    };
+  }, [convId]);
   const slash = slashMatches(text, s.skills);
   const wasSlash = useRef(false);
   useEffect(() => {
@@ -507,6 +622,7 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
   return (
     <div class="composer-wrap">
       <div class="composer-inner">
+        <TodoList items={c.todoItems()} />
         <Queue c={c} s={s} />
         <BudgetCard c={c} s={s} />
         {s.error && <ErrorNote error={s.error} />}
@@ -528,8 +644,12 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
             rows={1}
             value={text}
             disabled={noModels}
-            placeholder={noModels ? "Add a model in Settings › Models to start" : placeholder ?? (running ? "Reply, or ask something else (sent after this step)" : "Ask the agent to do something")}
-            onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+            placeholder={noModels ? "Add a model in Settings › Models to start" : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : "Ask the agent to do something")}
+            onInput={(e) => {
+              const v = (e.target as HTMLTextAreaElement).value;
+              setText(v);
+              if (convId) c.saveDraft(convId, v);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Tab" && slash.length && !e.shiftKey) {
                 e.preventDefault();
@@ -538,7 +658,7 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
                 e.preventDefault();
                 // "/tri" + Enter completes the name; "/triage" + Enter sends.
                 if (slash.length && text.trim() !== `/${slash[0].name}`) pick(slash[0].name);
-                else submit();
+                else submit(e.altKey);
               }
             }}
           />
@@ -557,7 +677,7 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
                 <Icon name="stop" size={13} />
               </button>
             )}
-            <button type="button" class="send" aria-label={running ? "Queue message" : "Send"} title={running ? "Queue message" : "Send"} disabled={!text.trim() || noModels} onClick={submit}>
+            <button type="button" class="send" aria-label={running ? (followUp === "steer" ? "Steer the run" : "Queue message") : "Send"} title={running ? (followUp === "steer" ? "Steer the run now (Alt+Enter queues)" : "Queue message (Alt+Enter steers)") : "Send"} disabled={!text.trim() || noModels} onClick={() => submit()}>
               <Icon name="up" size={14} />
             </button>
           </div>

@@ -111,9 +111,38 @@ export interface Step {
   endedAt?: number;
   tokens?: Usage;
   sources?: Source[];
+  /** `ask` is the model asking the person (H32); `delegate` runs a sub-agent (H19). Both are tools of the loop itself. */
+  virtual?: "ask" | "delegate";
+  /** The sub-agent run of a delegate step; its steps are grouped under this one. */
+  subRunId?: string;
+  /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. */
+  ask?: { prompt: string; waitFor?: WaitFor };
 }
 
-export type Segment = { type: "text"; text: string } | { type: "thinking"; text: string } | { type: "step"; stepId: string };
+export type Segment =
+  | { type: "text"; text: string }
+  | { type: "thinking"; text: string }
+  | { type: "step"; stepId: string }
+  /** The person steered the run with a new message while it was going (H2). */
+  | { type: "steer"; text: string }
+  /** A line Mini adds to the run, e.g. that a page tried to instruct the agent and the run went to Ask mode (H7). */
+  | { type: "notice"; kind: "guard" | "info"; text: string };
+
+export type TodoStatus = "pending" | "in_progress" | "done";
+export interface TodoItem {
+  text: string;
+  status: TodoStatus;
+}
+
+/** Why a run left its mode: a page it read tried to instruct it (H7). */
+export interface GuardInfo {
+  flagged: boolean;
+  source?: string;
+  reasons: string[];
+  /** The mode before the run dropped to Ask. */
+  downgradedFrom?: Mode;
+  at: number;
+}
 
 export interface Run {
   id: string;
@@ -135,6 +164,19 @@ export interface Run {
   budget?: number;
   /** Set while the run waits for the person: the budget was reached. */
   pause?: { kind: "budget"; used: number; limit: number };
+  /** The person paused the run from the Tasks view; it carries on at its next step when resumed (H3). */
+  paused?: boolean;
+  /** Set once a page the run read tried to instruct it: the run dropped to Ask for the rest of the task (H7). */
+  guard?: GuardInfo;
+  /** The checklist the model keeps (H19). */
+  todo?: TodoItem[];
+  /** A sub-agent run (H19): the run and step that started it. Not listed as a task of its own. */
+  parentRunId?: string;
+  parentStepId?: string;
+  /** Sites the person allowed sensitive actions on during this run (H6b), after the first one. */
+  sites?: string[];
+  /** The site the run started on (H6b). */
+  firstSite?: string;
   steps: Step[];
   segments: Segment[];
   tokens: Usage;
@@ -146,6 +188,8 @@ export interface Run {
   origin: "ui" | "worker";
   context?: unknown;
 }
+
+export type WaitFor = { kind: "sign-in" | "mfa" | "captcha" | "other"; appId?: string; tabId?: string };
 
 export interface ContextAttachment {
   /** `skill` is a `/name` the person invoked: its instructions go to the model with the message. */
@@ -184,6 +228,18 @@ export interface Conversation {
   compactions?: number;
   lastRunId?: string;
   lastStatus?: RunStatus;
+  /** Chat list (H1c). */
+  pinned?: boolean;
+  archived?: boolean;
+  /** A name the person gave; auto-titling leaves it alone. */
+  titleSet?: boolean;
+  /** Project label this chat belongs to. */
+  project?: string;
+  /** When the last run ended; unread while it is newer than `seenAt`. */
+  doneAt?: number;
+  seenAt?: number;
+  /** The model's checklist for this chat (the last run's), shown above the composer. */
+  todo?: TodoItem[];
 }
 
 export interface ConversationSummary {
@@ -192,6 +248,11 @@ export interface ConversationSummary {
   updatedAt: number;
   lastRunId?: string;
   lastStatus?: RunStatus;
+  pinned?: boolean;
+  archived?: boolean;
+  project?: string;
+  /** A run finished (or needs you) since the chat was last open. */
+  unread?: boolean;
 }
 
 export interface RunSummary {
@@ -204,6 +265,8 @@ export interface RunSummary {
   steps: number;
   tokens: Usage;
   origin: "ui" | "worker";
+  paused?: boolean;
+  parentRunId?: string;
 }
 
 export interface Recipe {
@@ -228,6 +291,8 @@ export interface KvStore {
 export interface WaitResult {
   status: "allowed" | "denied" | "expired" | "pending";
   decision?: string;
+  /** For a question (H32): what the person said. */
+  answer?: { choiceId?: string; text?: string };
   /** The action's result if the host resumed the invocation (preferred). */
   result?: InvokeResponse;
   note?: string;
@@ -242,6 +307,19 @@ export type AgentEvent =
 
 export type BudgetQuestion = { runId: string; used: number; limit: number };
 
+/** A question to the person inside a task (CONTRACT § 4, "Questions inside a task"). */
+export interface AskQuestion {
+  prompt: string;
+  choices?: { id: string; label: string }[];
+  allowText?: boolean;
+  waitFor?: WaitFor;
+}
+
+export type AskResult =
+  | { status: "answered"; choiceId?: string; text?: string }
+  | { status: "cancelled" }
+  | { status: "expired" };
+
 export interface AgentPlatform {
   complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk>;
   /** Skills the person or an installed app provides (names and descriptions only). Absent on older hosts. */
@@ -250,8 +328,14 @@ export interface AgentPlatform {
   /** Ask the person whether a run that reached its token budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
   listTools(): Promise<ActionInfo[]>;
-  invoke(action: string, input: unknown, task: string): Promise<InvokeResponse>;
+  /** `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). */
+  invoke(action: string, input: unknown, task: string, mode?: Mode): Promise<InvokeResponse>;
   waitRequest(id: string, signal?: AbortSignal): Promise<WaitResult>;
+  /**
+   * Ask the person something and wait (`actions.invoke/ask`). `onRequest` gets the request id as soon as it exists so the
+   * run can show it. Rejects with code `not_found` when the host has no such op.
+   */
+  ask?(task: string, q: AskQuestion, onRequest: (id: string) => void, signal?: AbortSignal): Promise<AskResult>;
   store: KvStore;
   emit(ev: AgentEvent): void;
   /** Tell the host the task ended so "allow for this task" decisions stop applying. */
@@ -295,4 +379,31 @@ export interface RunOptions {
   autoCompact?: boolean;
   context?: { workspace?: string; project?: string; workspaceName?: string; projectName?: string };
   origin?: "ui" | "worker";
+  /** Pause, resume and steer from outside the loop (the Tasks view, the composer). */
+  control?: RunControl;
+  /** This run is a sub-agent of another (H19): it shares the parent's guard, signal and control. */
+  parent?: ParentLink;
+  /** Make the first site of the run a known one (tests, and runs that start from a page). */
+  firstSite?: string;
+}
+
+/** What the loop needs from the object that pauses and steers it. Implemented in `control.ts`. */
+export interface RunControl {
+  readonly paused: boolean;
+  /** Resolves when the run may go on (at once if not paused); rejects never. Resolves early when `signal` aborts. */
+  whenResumed(signal?: AbortSignal): Promise<void>;
+  /** Called when the run starts or ends being paused at a checkpoint. */
+  onPausedAt?: (waiting: boolean) => void;
+  /** Take the messages the person sent to steer the run (oldest first). */
+  takeSteers(): { text: string; attachments?: ContextAttachment[] }[];
+  hasSteers(): boolean;
+  /** A listener fires when a steer message arrives (to stop the model reply at once). Returns the off function. */
+  onSteer(fn: () => void): () => void;
+}
+
+export interface ParentLink {
+  runId: string;
+  stepId: string;
+  /** Shared state of the whole task: effective mode, injection flag, approved sites. */
+  guard: import("./guard").RunGuard;
 }

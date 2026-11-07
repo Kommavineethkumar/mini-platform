@@ -5,7 +5,7 @@ import { MAX_ENTRIES, MAX_ENTRY_CHARS, MAX_MEMORY_CHARS, MemoryError, MemoryStor
 import { MemoryKv } from "../src/core/store";
 import { runTurn } from "../src/core/loop";
 import worker from "../src/worker";
-import { FakePlatform, action, done, opts, text, tool } from "./fake";
+import { notOwn, FakePlatform, action, done, opts, text, tool } from "./fake";
 
 const DAY = 86_400_000;
 function make(t0 = 1_700_000_000_000) {
@@ -174,7 +174,7 @@ describe("in a run", () => {
     const req = p.requests[0];
     expect(req.system).toContain("<memory>");
     expect(req.system).toContain("Prefers short answers");
-    expect(req.tools!.map((t) => t.name)).toEqual(["agent__memory__forget__v1", "agent__memory__recall__v1", "agent__memory__remember__v1", "agent__skill__read__v1", "notes__create__v1"]);
+    expect(req.tools!.map((t) => t.name).filter(notOwn).filter(notOwn)).toEqual(["agent__memory__forget__v1", "agent__memory__recall__v1", "agent__memory__remember__v1", "agent__skill__read__v1", "notes__create__v1"]);
     expect(req.system).not.toContain("Installed apps you can use: Agent");
   });
 
@@ -182,14 +182,14 @@ describe("in a run", () => {
     const read = new FakePlatform({ actions: [notes, ...withAppId], script: [[text("ok"), done()]] });
     await read.store.set("memory.md", "- a fact\n");
     await runTurn(read, { text: "hi", options: opts({ mode: "read" }) });
-    expect(read.requests[0].tools!.map((t) => t.name)).toEqual(["agent__memory__recall__v1", "agent__skill__read__v1"]);
+    expect(read.requests[0].tools!.map((t) => t.name).filter(notOwn)).toEqual(["agent__memory__recall__v1", "agent__skill__read__v1"]);
     expect(read.requests[0].system).toContain("a fact");
     expect(read.requests[0].system).not.toContain("remember.v1");
 
     const off = new FakePlatform({ actions: [notes, ...withAppId], script: [[text("ok"), done()]] });
     await off.store.set("memory.md", "- a fact\n");
     await runTurn(off, { text: "hi", options: opts({ memory: false }) });
-    expect(off.requests[0].tools!.map((t) => t.name)).toEqual(["agent__skill__read__v1", "notes__create__v1"]);
+    expect(off.requests[0].tools!.map((t) => t.name).filter(notOwn)).toEqual(["agent__skill__read__v1", "notes__create__v1"]);
     expect(off.requests[0].system).not.toContain("a fact");
     expect(await off.store.get("memory.tasks")).toBeUndefined();
   });

@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import {
   FIRE_ACTION,
   KEY,
+  PAUSE_AFTER_FAILURES,
   type RecipesActions,
   type Recipe,
   type Routine,
@@ -19,7 +20,7 @@ const recipes = mini.typed<RecipesActions>();
 export interface ActionInfo { id: string; appId: string; appName?: string; title: string; description?: string; sideEffect: SideEffect; handler?: string }
 
 /** Host view of a schedule (schedule/list). */
-export interface HostSchedule { id: string; nextAt: number | null; lastAt?: number | null; lastStatus?: string | null; lastError?: string | null; runs: number; describe: string; enabled: boolean }
+export interface HostSchedule { id: string; nextAt: number | null; lastAt?: number | null; lastStatus?: string | null; lastError?: string | null; runs: number; describe: string; enabled: boolean; consecutiveFailures?: number; pausedReason?: string | null }
 
 export type RoutineRow = Routine & { history: RunRecord[]; host?: HostSchedule };
 
@@ -29,7 +30,11 @@ export const api = {
   remove: (id: string) => recipes.call("recipes.delete.v1", { id }),
   run: (id: string, inputs: Record<string, string>, headless = false): Promise<RunOutput> =>
     recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset() }),
-  fire: (routineId: string) => recipes.call(FIRE_ACTION as "recipes.routine.fire.v1", { routineId }),
+  /** Run a routine here and now, as you (a failure is recorded but does not count towards auto-pause). */
+  fire: (routineId: string) => recipes.call(FIRE_ACTION as "recipes.routine.fire.v1", { routineId, manual: true }),
+
+  /** Run now through the host's scheduler, so it cannot overlap a run already going; older hosts run it in the worker. */
+  runNow: (id: string) => recipes.call("recipes.routine.run.v1", { id, wait: true }) as Promise<{ started: boolean; skipped?: boolean; reason?: string; record?: RunRecord }>,
 
   /** Installed actions (all apps visible here), to know which apps are connected and each action's side effect. */
   actions: async (): Promise<ActionInfo[]> => {
@@ -44,7 +49,10 @@ export const api = {
   },
 
   /** Save the routine in kv, then (re)schedule it with the host. The host fires recipes.routine.fire.v1. */
-  saveRoutine: async (r: Routine): Promise<HostSchedule> => {
+  saveRoutine: async (row: Routine): Promise<HostSchedule> => {
+    // Rows carry their history and host entry for display; only the routine itself is stored.
+    const { history: _h, host: _s, ...r } = row as Routine & { history?: unknown; host?: unknown };
+    if (r.enabled) delete r.pausedReason;
     await mini.kv.set(KEY.routine + r.id, r);
     const res = await mini.cap<{ schedule: HostSchedule }>("schedule", "set", {
       id: r.id,
@@ -54,6 +62,7 @@ export const api = {
       input: { routineId: r.id },
       label: r.label,
       enabled: r.enabled,
+      pauseAfterFailures: PAUSE_AFTER_FAILURES,
     });
     return res.schedule;
   },
