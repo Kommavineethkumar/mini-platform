@@ -1,0 +1,178 @@
+# Data protection design (decision D7, PARITY Y3 and Y5)
+
+Written 2026-11-08. Owner decision D7: agent visits appear in browsing history marked as the agent's; chats and terminal text are encrypted at rest so only Mini can decrypt them; Mini hands them to external tools (integrations, CLI, MCP) only per configuration and approval gates; retention is configurable, transcripts 30 days and audit logs 90 days by default.
+
+This is a design, not code. I read `crates/mini-store`, `crates/mini-caps/src/vault.rs`, CONTRACT § 4, § 7 and the policy section; I did not run Mini. Operating-system facts were checked against the linked sources, and the ones I could not verify on a real Mac are marked **verify**.
+
+## 1. Decisions in one table
+
+| Topic | Decision |
+| --- | --- |
+| Scope | Everything a person said or saw: chats and agent runs, agent memory, terminal snapshots and saved scrollback, voice transcripts, browser history, activity and request detail. Settings, app list, grants, rules, layouts stay plain. |
+| Mechanism | Field-level encryption inside `mini-store`, not SQLCipher. XChaCha20-Poly1305 (already a dependency, used by the vault). |
+| Keys | One random data key per store, each sealed by a key-encryption key (KEK) held by the OS keystore; a second sealing under a recovery key. |
+| Plaintext leaves the host only | Through the running host, to the shell freely and to CLI, MCP and other apps only through a release gate (§ 6). No tool reads the files. |
+| Honest limit | Malware running as the same user can usually ask the keystore, read `runtime.json` and attach to the process. This protects files at rest, copies, backups and other accounts, not a compromised session. |
+
+## 2. What is encrypted
+
+Today all of it is plaintext JSON in SQLite: app data lives in `kv(namespace, key, value TEXT, updated_at)` (per app and workspace), history is a capped list the Browser keeps in kv, `activity` and `requests` hold JSON. The Terminal keeps scrollback in host memory only (256 KiB per session); G3/G9 would add saved snapshots.
+
+| Data | Where | Class | Why |
+| --- | --- | --- | --- |
+| Chats, runs, recipes (Agent) | kv | **Sealed** | D7 |
+| Agent memory (`memory.md` equivalent, H9) | kv | **Sealed** | It distils private chats; same risk as transcripts. Retention follows its own H9 setting, not the 30-day transcript rule. |
+| Terminal text: snapshots, saved scrollback, OSC 133 command history | kv (future) | **Sealed** | D7; commands often hold tokens |
+| Voice transcripts | kv (future, now memory only) | **Sealed** | Spoken content |
+| Browser history (URL, title, actor) | kv | **Sealed** (recommended, beyond D7) | URLs are as revealing as chats. 5,000 entries decrypt in memory in milliseconds. Owner may veto. |
+| Activity detail: `summary`, `json`; request `json` | tables | **Sealed** fields; `at`, `actor_kind`, `app_id`, `kind`, `action`, `result`, `task` stay plain | The retention sweeper and the activity filters need the plain columns. Summaries can carry URLs and prompts. |
+| Notes | `.md` files | **Plain by design (D2)** | Other tools must open them. Offer "private note" later; not here. |
+| Settings, apps, grants, rules, layouts, tokens (hashes) | tables | Plain | Needed before unlock; not personal content. |
+| Vault | `vault.json.enc` | Already sealed | Keep; share the KEK code. |
+| Website data (cookies, cache, local storage in WebKit/WebView2) | engine stores | **Out of scope** | Owned by the web engine. Say so in Settings. |
+| Downloads, files the Agent writes | filesystem | Out of scope | Person's files. |
+
+Rule that keeps it simple: **every value written through `storage.kv` is sealed by default**, except namespaces that begin `core:` and are listed as pre-unlock (badges, onboarding). Apps do not choose; a third-party app gets the same protection with no manifest change. Key names (conversation ids, timestamps in keys) stay visible: this is the metadata leak of field-level encryption (§ 5).
+
+## 3. Threat model
+
+| Threat | Protected? | How | Residual |
+| --- | --- | --- | --- |
+| Another local user account | Yes | Files are 0600 already; ciphertext adds a second wall; the KEK is in the owner's keystore | An administrator or root can read process memory or reset the account password |
+| Same-user malware | **No** (limited) | Ciphertext helps only against file-grabbing malware. It can call the keystore (Windows DPAPI and Linux Secret Service give no per-app check; macOS prompts when the ACL is app-bound), read `runtime.json` (mode 0600, holds the CLI token), and inject into Mini | Release gates (§ 6) force an approval in the shell for CLI/MCP reads, but only the shell token can decide, and malware that drives the UI or the process is outside this design |
+| Stolen laptop, powered off, **disk encryption on** | Already protected by FileVault/BitLocker/LUKS | Our layer adds little | None new |
+| Stolen laptop, powered off, **no disk encryption** | Partly | Attacker gets `mini.db` ciphertext. The KEK sits behind the login password (login keychain, DPAPI master key, GNOME/KWallet keyring). Strength equals the login password; a blank password or auto-login keyring gives nothing | Plain: Notes, downloads, engine caches, swap and hibernation files, old freed SQLite pages (§ 8). Tell people to turn on disk encryption |
+| Stolen laptop, running and unlocked | No | Keys are in memory | Optional auto-lock of sealed stores on screen lock or idle (DP9) |
+| Backups, cloud-synced home folders, support bundles | Yes | Ciphertext only; keys are not in the profile folder in usable form | macOS Time Machine may include the login keychain; keep backups encrypted. Logs and bundles must never contain plaintext (DP10) |
+| Crash dumps, swap | Partly | Zeroize keys; disable core dumps (`RLIMIT_CORE`); `mlock` best effort | Not guaranteed |
+| Model provider, integrations | Out of scope | Egress receipts (Y2) and release gates | Whatever is sent leaves the device |
+
+## 4. Key hierarchy
+
+```
+OS keystore ── KEK (32 random bytes, never written to the profile)
+                 │ seals (XChaCha20-Poly1305, AAD "mini.key.v1:<store>:<kid>")
+                 ▼
+<profile>/keys/keyring.json ── slot "os":        DEK_kv, DEK_activity, DEK_history…
+                               slot "recovery":  the same DEKs sealed by a recovery key (256 bits)
+                               slot "passphrase" (optional / fallback): sealed by Argon2id(passphrase)
+DEK per store ── seals records:  "mini-seal:1:<kid>:" + base64(nonce24 ‖ ciphertext ‖ tag)
+                 AAD = table | namespace | key | schema version  (a record cannot be moved)
+```
+
+* Slots work like LUKS keyslots: any one slot opens the DEKs; the host can add or remove slots without rewriting data.
+* Rotating the KEK rewraps a few small blobs. Rotating a DEK rewrites its store (background job, resumable).
+* The vault keeps its own file but reuses the KEK code; its master key moves from "hex string in a Keychain item" to a DEK in the same keyring (DP2).
+* Stores: `kv`, `activity`, `requests`. One DEK each, so a future export of one store does not reveal the others.
+
+## 5. Crypto and storage choice
+
+| Option | For | Against | Decision |
+| --- | --- | --- | --- |
+| **XChaCha20-Poly1305** (RustCrypto `chacha20poly1305`, already in `Cargo.toml` 0.11) | 24-byte random nonces are safe without counters; fast without AES hardware; same code as the vault | Not FIPS-approved | **Chosen.** Put behind a small `Sealer` trait so an org that needs AES-GCM can switch. |
+| AES-256-GCM (RustCrypto `aes-gcm`) | Hardware speed; FIPS-friendly | 96-bit nonces need care at scale; one more dependency | Alternative behind the trait |
+| **Field-level encryption** in `mini-store` | Plain `at`/`kind` columns keep retention and filters cheap; WAL already holds ciphertext; no new C code; no size cost on the 25 MB budget | Keys, ids, sizes and timestamps stay visible; no SQL search or FTS on sealed text (build an in-memory index after unlock); every writer must go through the store layer | **Chosen** |
+| SQLCipher (`rusqlite` bundled-sqlcipher) | Encrypts everything including metadata, indexes, WAL | Community edition is BSD-style but requires attribution ([Zetetic](https://www.zetetic.net/sqlcipher/license/)); needs a crypto library built into every platform target, which complicates Windows and cross builds; the binary grows (I did not measure how much); the whole DB needs the key at start, so a locked keystore blocks settings too; replaces the `bundled` feature for both `mini-store` and `mini-portal` | Not now. Revisit if the owner wants metadata hidden; the sealed stores could then move to a second SQLCipher file. |
+
+Palette and omnibox search over chats and history: after unlock the host decrypts into an in-memory index; nothing indexed is written to disk.
+
+## 6. Plaintext only through the running host, and release gates
+
+The CLI and MCP bridge do not open SQLite: they read `runtime.json` and call the host (`crates/mini-mcp/src/client.rs`, `crates/mini`). Keep that as an invariant and test it. A "release" is any time sealed content leaves the host process for something other than the shell.
+
+| Receiver | Default | Gate and configuration |
+| --- | --- | --- |
+| Shell (shell token) | Plaintext | None |
+| App reading its own kv | Plaintext | None (it wrote it) |
+| App reading another app's data | Only through that app's declared actions | Action marked `reads: "sealed"`; dispatcher asks (risk medium) per existing grants and rules |
+| Built-in Agent sending context to a model | Allowed, as today | Receipt per call (Y2); existing model rules |
+| CLI (`mini call …`, token acts as `user`) | Metadata (titles, counts, ids) only | Content-returning actions raise a request with `via: "cli"`; shell approves `allow_once` or `allow_task`. Setting `privacy.release.cli`: `ask` (default), `allow`, `deny`. Reuses A3/A7 rules. |
+| External agents via MCP (`external:<id>`) | Metadata only | Same, `via: "mcp"`, setting `privacy.release.mcp`; `allow_task` is the usual choice |
+| Integrations (portal sync, audit upload) | Never sealed fields | Org audit gets structural columns only; Sync (S4) uses its own end-to-end key |
+| Export | See § 9 | Shell only |
+
+Contract changes this needs: a `via` field on requests and rule scopes; an action flag for sealed reads; a request `kind` of `action` is enough (no new kind). The decide endpoint is already shell-token only (HOST_API), which is what makes the gate meaningful. **Known gap:** the CLI token sits in `runtime.json`, so same-user malware can call `mini call` too; the gate then shows an approval to the real person, which is the best a local design can do.
+
+## 7. The `actor` marker on history and how the Browser shows it
+
+Today the Browser records `by: "you" | "agent"` (`apps/browser/src/core/history.ts`) and never records private tabs. D7 says agent visits appear in history marked as the agent's.
+
+| Value | Stored? | Shown as |
+| --- | --- | --- |
+| `{kind:"person"}` | Yes | Normal row |
+| `{kind:"agent", run:"run_42", app:"dev.mini.agent"}` | Yes, same list | Row with an "Agent" chip and the run title; grouped under the run in the History view |
+| `private` | **No.** A private tab is never written; the marker exists only on the live tab (lock icon) | Tab strip only |
+
+Behaviour: filter chips All, You, Agent; "Delete this run's visits" and "Delete all agent visits"; omnibox suggestions rank person visits above agent visits and show the chip; `browser.history.search.v1` keeps its `by` filter and gains `actor`. Migration: `by:"you"` becomes `person`, `by:"agent"` becomes `agent` with no run. A setting `browser.history.agent` = `record_marked` (default, per D7) or `off`. Org policy `browser` area may force `off`.
+
+## 8. Retention
+
+| Class | Default (D7) | Setting | Covers | Clock |
+| --- | --- | --- | --- | --- |
+| Transcripts | 30 days | `retention.transcripts.days` | chats and runs, terminal snapshots, voice transcripts | `kv.updated_at` of the conversation row (rewritten on each message, so it is "last activity") |
+| Audit | 90 days | `retention.audit.days` | `activity`, decided `requests` | `at` |
+| Browser history | 90 days (Y5; **not in D7, owner to confirm**) | `retention.history.days` | history rows | `visitedAt` |
+| Agent memory | Not time-limited here | H9 setting | memory entries | n/a |
+
+* `0` means keep until deleted. Apps declare which kv prefixes are transcripts (manifest `retention: [{prefix, class}]`); first-party apps are listed in host config meanwhile.
+* **Org override** through a `data` policy area (CONTRACT's policy section lists `agent, browser, data, models, devices, dashboard, publishing`): `data.retention.<class>.maxDays` caps what the person can choose; `data.retention.<class>.minDays` is a hold. If they conflict, the hold wins and Settings says so. The person cannot edit org values (locked, like org rules).
+* **Sweeper:** at start, hourly and after a setting change. Deletes in batches, then `PRAGMA wal_checkpoint(TRUNCATE)` and, weekly, `VACUUM`. `PRAGMA secure_delete=ON` zero-fills freed pages. On SSDs this is not a guarantee; only disk encryption is.
+* **First run after upgrade:** a 30-day default would delete older chats at once. Show "N conversations older than 30 days will be deleted" with Keep and Delete, and sweep only after the answer or after 7 days. The sweep itself writes an activity entry (`retention.sweep`, counts only).
+
+## 9. Export, backup, key loss, migration
+
+| Topic | Design |
+| --- | --- |
+| Encrypted export | Shell action `data.export`: SQLite online backup of the sealed stores plus the keyring with a passphrase slot (Argon2id, vault parameters m=19 MiB, t=2, p=1) → `.minibackup`. Restoring needs that passphrase or the recovery key. |
+| Plain export | Per app, from the shell, with a confirmation naming what leaves protection. CLI and MCP get `deny` by default. |
+| OS backups (Time Machine, File History, rsync) | Copy ciphertext and `keyring.json` but not the KEK (macOS may include the login keychain). Restoring to a new machine needs the recovery key; document this. |
+| Recovery key | Generated when sealing is first enabled; 256 bits shown once as grouped base32; stored as a keyring slot. Settings can regenerate it (needs the OS slot to be working). |
+| Key loss | If no slot opens (keychain reset, DPAPI master key lost after an admin password reset, new OS install, signing identity changed): sealed stores show "Locked" with Enter recovery key, Retry, or Erase sealed data. **Mini never creates a new key over existing sealed data.** The existing vault already errors this way when its key is missing. |
+| Migration of plaintext | Records without the `mini-seal:` prefix are plaintext and still readable. Writes seal. A background job (batches of 200 rows, resumable, progress in `core:sealMigration`) rewrites the rest. When done: checkpoint, `VACUUM`, then mark `user_version`. Old plaintext may survive in freed pages, WAL history and backups made earlier; say so. Run only after the recovery key is shown and acknowledged. |
+| Rollback | Downgrading to a build that does not know the prefix would show ciphertext as text. The migration is one-way: version gate in `Store::open` refuses newer data with a clear message. |
+
+## 10. OS key stores
+
+| Platform | Primary | Fallbacks | Notes |
+| --- | --- | --- | --- |
+| macOS | Login Keychain item (generic password), created through Security.framework by Mini itself | Passphrase slot | Behaviour across updates depends on the signing identity (below) |
+| Windows | DPAPI `CryptProtectData` for the current user, blob in `keys/kek.dpapi` | Passphrase slot | Same-user processes can decrypt; the optional entropy only separates domains. A local account whose password an administrator resets loses its DPAPI master key, so the recovery key matters. `CRYPTPROTECT_UI_FORBIDDEN` so it never prompts. Credential Manager is DPAPI underneath and adds nothing here ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata)). Note RL1: the profile is in `%APPDATA%` (roaming); roaming profiles can decrypt on another PC, which may or may not be wanted. |
+| Linux | Secret Service over D-Bus (GNOME Keyring, KWallet) | 1. Passphrase slot (prompt at start, or `MINI_PASSPHRASE_FILE`/systemd credential for `mini serve`). 2. Key file `0600`, labelled **weak**: protects against nothing but other users | Detect the missing service (no owner of `org.freedesktop.secrets`) and say which level is active. The service has no per-application check, as far as I know (**verify**; the spec text I could fetch was only a table of contents). A keyring with a blank login password gives no protection. Flatpak would use the Secret portal; Flatpak is not decided. |
+
+**Protection level shown in Settings:** Strong (OS keystore, app-bound), Standard (OS keystore, any same-user app), Passphrase, or Weak (key file). Today the vault silently falls back to `master.key`; make that visible.
+
+**macOS and signing (no Apple Developer account, DISTRIBUTION.md):**
+
+* The vault today runs `/usr/bin/security add-generic-password -w <hex>`. Two problems: the key is briefly on the command line (visible to the same user in `ps`), and an item created by the `security` tool normally lists that tool as trusted, so any same-user process may read it with `security find-generic-password` without a prompt (**verify** on a Mac with Keychain Access › Access Control). Use `SecItemAdd` from Mini instead (crate `security-framework` or `keyring`; not evaluated further).
+* The legacy keychain trusts an app by its designated requirement, not by a hash of the binary ([Apple forum](https://developer.apple.com/forums/thread/115425)). An **ad-hoc** signature has no certificate, so its requirement pins that exact build; after an update macOS cannot match it and asks for the login password, or denies (same reasoning as DISTRIBUTION.md for microphone permission; [TN3127](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)). A **self-signed identity** reused for every release gives a requirement of identifier plus certificate, which should stay valid across updates; losing the `.p12` brings the prompt back once. I have not run either on a Mac.
+* The data-protection keychain, which has a simpler model, is the direction Apple points developers to ([Apple forum](https://developer.apple.com/forums/thread/732869)); I believe it needs an application identifier from an Apple developer team, so it is not available (**verify**).
+* Decision: if Mini finds it is ad-hoc signed (inspect its own signature at start), create the item open to any app and show level Standard; if it is signed with the stable identity, create it app-bound (Strong). A user who clicks Deny gets the Locked screen, never a wipe. Add a release check: `codesign -d -r-` output equal across two releases.
+
+## 11. Implementation plan (change requests)
+
+| ID | Change | Size | Depends | Acceptance test |
+| --- | --- | --- | --- | --- |
+| DP1 | `Sealer` trait and `keyring.json` (slots, KEK, DEKs, recovery key, passphrase slot) in new `mini-store::seal`. | M | – | Unit: seal/open round trip; wrong AAD fails; any one slot opens; rotating the KEK keeps data readable; zeroize on drop. |
+| DP2 | OS key backends: macOS Security.framework, Windows DPAPI, Linux Secret Service, passphrase, key file; level reporting; vault moved onto it. | M | DP1 | macOS: item readable after restart; ad-hoc build prompts or is open per rule (manual). Windows: blob unreadable under another user (manual). Linux CI: with no secret service the level is Passphrase or Weak and Settings says so. Vault opens with the old master key migrated, no argv exposure (`ps` test). |
+| DP3 | Seal `kv`, `activity`, `requests` fields in `Store`; plain-prefix compatibility; locked state `sealed_locked` returned to apps. | M | DP1 | Test: `strings mini.db*` (including the WAL) shows none of a unique marker written through kv after the change; unlock fails closed with `sealed_locked`. |
+| DP4 | Migration job and one-way version gate; recovery-key screen and Erase flow. | M | DP3 | Seeded plaintext DB migrates with a kill/restart in the middle; marker no longer found after `VACUUM`; opening with a lost KEK never creates a new key. |
+| DP5 | Release gates: `via` on requests and rules, action flag `reads: "sealed"`, settings `privacy.release.cli/mcp`, metadata-only defaults for conversations/history listings. | M | DP3 | Test: `mini call agent.conversation.read` with default settings returns `pending`; after Allow once it returns content once; `mini mcp` same; direct read of `mini.db` shows ciphertext. |
+| DP6 | `actor` marker in Browser history, migration from `by`, History view chips and run grouping, bulk delete, setting `browser.history.agent`. | M | – | App tests: agent navigation is recorded `{kind:"agent",run}`; private tab not recorded; "Delete run's visits" removes only them; omnibox ranks person first. |
+| DP7 | Retention settings, sweeper, apps' `retention` declaration, upgrade preview dialog, org `data.retention` policy with cap and hold. | M | DP3 | Clock-injected test: 31-day-old chat deleted at 30, 89-day-old activity kept at 90; org max 7 overrides person 30; hold of 60 beats org max 7 with a visible reason; upgrade shows count before the first sweep. |
+| DP8 | Encrypted export and import (`.minibackup`), plain export from the shell. | S | DP1 | Export on machine A restores on machine B with the passphrase; wrong passphrase fails; CLI call to plain export is denied. |
+| DP9 | Optional auto-lock on screen lock or idle (drop DEKs, re-unlock through the OS). | S | DP2 | After lock the host answers sealed reads with `sealed_locked`; unlock restores them. |
+| DP10 | Hygiene: logs and crash/support bundles free of sealed content, core dumps off, `runtime.json` kept 0600, test that the CLI and MCP crates never link SQLite. | S | – | CI grep and a log-scan test with a marker string passed through chat, terminal and voice. |
+
+Order: DP1, DP2, DP3, DP4 in one release (the "Core lane" Y3); DP5 and DP6 next; DP7 with the first release that ships the 30-day default; DP8 to DP10 after.
+
+## 12. Questions for the owner
+
+1. Seal browser history too (recommended), or only chats and terminal text as written in D7?
+2. History retention default: 90 days as in Y5?
+3. Agent memory: keep until deleted, or follow the 30-day transcript rule?
+4. Accept the macOS trade-off in § 10 (ad-hoc builds use an open keychain item, labelled Standard)? Getting a stable self-signed identity first would allow Strong.
+5. Show the recovery key at first run for everyone, or only when the person turns on "Protect with a recovery key" (less friction, more data-loss risk)?
+
+## Sources
+
+[Apple: keychain trust by designated requirement](https://developer.apple.com/forums/thread/115425) · [Apple: keychain ACLs](https://developer.apple.com/documentation/security/access-control-lists.md) · [Apple forum: prompts after signing change](https://developer.apple.com/forums/thread/732869) · [CryptProtectData](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) · [Secret Service spec](https://specifications.freedesktop.org/secret-service-spec/latest/) · [libsecret notes (LWN)](https://lwn.net/Articles/490518) · [SQLCipher licence](https://www.zetetic.net/sqlcipher/license/). In the repo: `crates/mini-caps/src/vault.rs`, `crates/mini-store/src/lib.rs`, `docs/DISTRIBUTION.md`, `docs/PARITY_PLAN.md` § Y.
