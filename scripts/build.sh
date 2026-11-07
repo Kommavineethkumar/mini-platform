@@ -7,12 +7,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-profile=(--release)
-features=()
+# Plain strings, not arrays: macOS bash 3.2 treats an empty array as unset under `set -u`.
+profile=--release
+features=
 for a in "$@"; do
   case "$a" in
-    --headless) features=(--no-default-features) ;;
-    --debug) profile=() ;;
+    --headless) features=--no-default-features ;;
+    --debug) profile= ;;
     *) echo "unknown option $a" >&2; exit 2 ;;
   esac
 done
@@ -48,8 +49,9 @@ echo "==> SDK, UI kit, shell and apps"
 pnpm build
 
 echo "==> mini binary"
-cargo build "${profile[@]}" -p mini "${features[@]}"
+# shellcheck disable=SC2086 # empty values must vanish, not become "" arguments
+cargo build $profile -p mini $features
 
-out=${CARGO_TARGET_DIR:-target}/$([ ${#profile[@]} -eq 0 ] && echo debug || echo release)/mini
+out=${CARGO_TARGET_DIR:-target}/$([ -z "$profile" ] && echo debug || echo release)/mini
 ls -lh "$out"
 echo "Done: $out"
