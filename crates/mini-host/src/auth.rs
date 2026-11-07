@@ -164,8 +164,62 @@ impl FromRequestParts<S> for Loopback {
     }
 }
 
+/// Rejects browser requests from any page but the host's own: an `Origin` header must be the host's
+/// origin (`http://127.0.0.1:<port>`, `http://localhost:<port>`, `http://[::1]:<port>`), and a
+/// `Sec-Fetch-Site` header must say `same-origin` (or `none`, the person typing the URL). Native
+/// clients (CLI, MCP clients, Node scripts) send neither and pass.
+pub fn require_same_origin(headers: &axum::http::HeaderMap, port: u16) -> Result<(), ApiError> {
+    if let Some(site) = headers.get("sec-fetch-site") {
+        let site = site.to_str().unwrap_or("");
+        if !matches!(site, "same-origin" | "none") {
+            return Err(forbidden("Only Mini itself can do this."));
+        }
+    }
+    if let Some(origin) = headers.get(axum::http::header::ORIGIN) {
+        let o = origin.to_str().unwrap_or("");
+        let own = [format!("http://127.0.0.1:{port}"), format!("http://localhost:{port}"), format!("http://[::1]:{port}")];
+        if !own.iter().any(|x| x == o) {
+            return Err(forbidden("Only Mini itself can do this."));
+        }
+    }
+    Ok(())
+}
+
+/// Extractor for loopback-only, unauthenticated endpoints that hand out secrets: loopback, and
+/// same-origin or no browser origin at all (see [`require_same_origin`]).
+pub struct SameOrigin;
+
+impl FromRequestParts<S> for SameOrigin {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        Loopback::from_request_parts(parts, state).await?;
+        require_same_origin(&parts.headers, state.port())?;
+        Ok(SameOrigin)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn same_origin_rules() {
+        use axum::http::HeaderMap;
+        let h = |pairs: &[(&'static str, &'static str)]| {
+            let mut m = HeaderMap::new();
+            for (k, v) in pairs {
+                m.insert(*k, v.parse().unwrap());
+            }
+            m
+        };
+        assert!(super::require_same_origin(&h(&[]), 7410).is_ok());
+        assert!(super::require_same_origin(&h(&[("origin", "http://127.0.0.1:7410"), ("sec-fetch-site", "same-origin")]), 7410).is_ok());
+        assert!(super::require_same_origin(&h(&[("sec-fetch-site", "same-origin")]), 7410).is_ok());
+        assert!(super::require_same_origin(&h(&[("origin", "null")]), 7410).is_err());
+        assert!(super::require_same_origin(&h(&[("origin", "http://127.0.0.1:5173")]), 7410).is_err());
+        assert!(super::require_same_origin(&h(&[("origin", "https://evil.example")]), 7410).is_err());
+        assert!(super::require_same_origin(&h(&[("sec-fetch-site", "cross-site")]), 7410).is_err());
+        assert!(super::require_same_origin(&h(&[("sec-fetch-site", "same-site")]), 7410).is_err());
+    }
+
     #[test]
     fn decode() {
         assert_eq!(super::percent_decode("ab%5Fc"), "ab_c");

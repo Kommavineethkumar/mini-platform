@@ -66,22 +66,47 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
     pi == p.len()
 }
 
-/// The "where" an action touches, taken from common input fields (url host, path, domain).
+/// Input keys that say where an action or capability call reaches, in priority order.
+pub const WHERE_KEYS: [&str; 6] = ["url", "href", "path", "cwd", "domain", "host"];
+
+fn where_value(key: &str, raw: &str) -> Option<String> {
+    if key == "url" || key == "href" {
+        let rest = raw.split_once("://").map(|(_, r)| r).unwrap_or(raw);
+        let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+        let host = host.rsplit_once('@').map(|(_, h)| h).unwrap_or(host);
+        let host = host.split(':').next().unwrap_or(host);
+        return (!host.is_empty()).then(|| host.to_ascii_lowercase());
+    }
+    Some(raw.to_string())
+}
+
+/// The "where" of a capability call, from its arguments (url host, path, domain). Capability
+/// arguments are what the provider acts on, so any of the known keys counts.
 pub fn where_target(input: &Value) -> Option<String> {
-    for k in ["url", "href"] {
-        if let Some(u) = input.get(k).and_then(|v| v.as_str()) {
-            let rest = u.split_once("://").map(|(_, r)| r).unwrap_or(u);
-            let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-            let host = host.rsplit_once('@').map(|(_, h)| h).unwrap_or(host);
-            let host = host.split(':').next().unwrap_or(host);
-            if !host.is_empty() {
-                return Some(host.to_ascii_lowercase());
-            }
+    for k in WHERE_KEYS {
+        if let Some(v) = input.get(k).and_then(|v| v.as_str()).and_then(|u| where_value(k, u)) {
+            return Some(v);
         }
     }
-    for k in ["domain", "host", "path", "cwd"] {
-        if let Some(s) = input.get(k).and_then(|v| v.as_str()) {
-            return Some(s.to_string());
+    None
+}
+
+/// The properties an action's input schema declares.
+fn declared_properties(def: &ActionDef) -> Option<&serde_json::Map<String, Value>> {
+    def.input.get("properties").and_then(|p| p.as_object())
+}
+
+/// The "where" of an action call: only from input properties the action's schema declares with a
+/// recognized role (`url`, `href`, `path`, `cwd`, then `domain`, `host`), never from extra fields a
+/// caller adds. The first declared key that has a value wins.
+pub fn where_for_action(def: &ActionDef, input: &Value) -> Option<String> {
+    let props = declared_properties(def)?;
+    for k in WHERE_KEYS {
+        if !props.contains_key(k) {
+            continue;
+        }
+        if let Some(v) = input.get(k).and_then(|v| v.as_str()).and_then(|u| where_value(k, u)) {
+            return Some(v);
         }
     }
     None
@@ -216,6 +241,9 @@ pub fn live_rules(state: &HostState) -> MiniResult<Vec<Rule>> {
 
 pub const RULE_EXPIRY_NS: &str = "core:rule-expiry";
 
+/// `grantedBy` of grants made by an `allow_always` decision on a request.
+pub const GRANTED_BY_REQUEST: &str = "request";
+
 /// `mode_cap`: an agent may ask for a stricter mode than the core `agent.mode` (never a looser one).
 pub fn evaluate_with_mode(
     state: &HostState,
@@ -285,7 +313,12 @@ pub fn evaluate_with_mode(
 // ---------------------------------------------------------------- requests
 
 pub fn create_request(state: &HostState, req: ApprovalRequest) -> MiniResult<ApprovalRequest> {
-    state.store.request_insert(&req)?;
+    create_request_bound(state, req, None)
+}
+
+/// Create a request bound to the hash of the input the person is shown (see [`input_hash`]).
+pub fn create_request_bound(state: &HostState, req: ApprovalRequest, input_hash: Option<&str>) -> MiniResult<ApprovalRequest> {
+    state.store.request_insert_bound(&req, input_hash)?;
     state.emit(Event::new("request.created", json!({ "request": req })));
     state.log(
         &req.actor,
@@ -439,7 +472,8 @@ pub fn decide(state: &HostState, id: &str, decision: Decision, limits: Option<Va
                         constraints: r.detail.get("constraints").cloned().unwrap_or(json!({})),
                         scope: Scope { kind: ScopeKind::User, id: None },
                         decision: RuleDecision::Allow,
-                        granted_by: "user".into(),
+                        // An explicit "always allow" from a request (not an install review).
+                        granted_by: GRANTED_BY_REQUEST.into(),
                         created_at: now,
                         expires_at: expires_in.map(|ms| now + ms),
                     })?;
@@ -478,29 +512,177 @@ fn decision_label(d: Decision) -> &'static str {
     }
 }
 
-/// Approved requests (allow_once unconsumed / allow_task for this task) that cover this call.
-pub fn has_allowance(state: &HostState, actor: &Actor, id: &str, task: Option<&str>) -> MiniResult<bool> {
+/// Canonical JSON: object keys sorted at every level, no whitespace. `null` input counts as `{}`.
+pub fn canonical_json(v: &Value) -> String {
+    fn write(v: &Value, out: &mut String) {
+        match v {
+            Value::Object(m) => {
+                let mut keys: Vec<&String> = m.keys().collect();
+                keys.sort();
+                out.push('{');
+                for (i, k) in keys.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&serde_json::to_string(k).unwrap_or_default());
+                    out.push(':');
+                    write(&m[*k], out);
+                }
+                out.push('}');
+            }
+            Value::Array(a) => {
+                out.push('[');
+                for (i, x) in a.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    write(x, out);
+                }
+                out.push(']');
+            }
+            other => out.push_str(&other.to_string()),
+        }
+    }
+    let mut out = String::new();
+    match v {
+        Value::Null => out.push_str("{}"),
+        other => write(other, &mut out),
+    }
+    out
+}
+
+/// The hash an `allow_once` approval is bound to: SHA-256 of the canonical JSON of the input.
+pub fn input_hash(v: &Value) -> String {
+    crate::state::sha256_hex(canonical_json(v).as_bytes())
+}
+
+/// Approved requests that cover this call: an unconsumed `allow_once` for exactly this input
+/// (`input_hash`), or an `allow_task` for this task.
+pub fn has_allowance(state: &HostState, actor: &Actor, id: &str, task: Option<&str>, input_hash: Option<&str>) -> MiniResult<bool> {
     if let Some(t) = task {
         if state.ended_tasks.lock().unwrap().contains(t) {
             return Ok(false);
         }
     }
-    Ok(state.store.request_take_allowance(actor, id, task)?.is_some())
+    Ok(state.store.request_take_allowance(actor, id, task, input_hash)?.is_some())
+}
+
+/// After a waiting call's request was allowed: use it. An `allow_once` approval is consumed
+/// compare-and-set, so if another caller already used it this call is refused.
+pub fn use_decided(state: &HostState, decided: &ApprovalRequest) -> MiniResult<()> {
+    let first = state.store.request_consume(&decided.id)?;
+    if !first && decided.decision == Some(Decision::AllowOnce) {
+        return Err(MiniError::new(ErrorCode::Conflict, "That approval was already used.").with_detail(json!({ "request": decided.id })));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------- invoke
 
+/// The app that declares `action` here. Installs refuse action ids another app already declares;
+/// if two visible apps still declare the same id (installed before that check), nothing runs.
 pub fn find_action(state: &HostState, ctx: &Context, action: &str) -> MiniResult<(InstalledApp, ActionDef)> {
+    let mut found: Option<(InstalledApp, ActionDef)> = None;
     for app in apps::visible_apps(state, ctx)? {
         if !app.enabled {
             continue;
         }
         if let Some(def) = app.manifest.action(action) {
+            if let Some((first, _)) = &found {
+                return Err(MiniError::new(
+                    ErrorCode::Conflict,
+                    format!("Both {} and {} declare {action}. Remove one of them to use it.", first.manifest.name, app.manifest.name),
+                ));
+            }
             let def = def.clone();
-            return Ok((app, def));
+            found = Some((app, def));
         }
     }
-    Err(MiniError::not_found(format!("No installed app provides {action} here.")))
+    found.ok_or_else(|| MiniError::not_found(format!("No installed app provides {action} here.")))
+}
+
+/// `ctx` if it names a context the person has (a local workspace, or a workspace/project in a
+/// connected account's tree), filled in from the tree so `org` and `account` are always right.
+pub fn known_context(state: &HostState, ctx: &Context) -> MiniResult<Option<Context>> {
+    if ctx.workspace.starts_with("local:") {
+        let ok = ctx.account.is_none() && ctx.org.is_none() && ctx.project.is_none() && state.store.workspace_get(&ctx.workspace)?.is_some();
+        return Ok(ok.then(|| Context { workspace: ctx.workspace.clone(), ..Default::default() }));
+    }
+    for a in state.store.account_list()? {
+        if ctx.account.as_deref().is_some_and(|x| x != a.id) {
+            continue;
+        }
+        let Some(raw) = ctx.workspace.strip_prefix(&format!("{}/", a.id)) else { continue };
+        for o in a.me["orgs"].as_array().into_iter().flatten() {
+            for w in o["workspaces"].as_array().into_iter().flatten() {
+                if w["id"].as_str() != Some(raw) {
+                    continue;
+                }
+                let org = o["id"].as_str().map(String::from);
+                if ctx.org.is_some() && ctx.org != org {
+                    return Ok(None);
+                }
+                if let Some(p) = &ctx.project {
+                    if !w["projects"].as_array().into_iter().flatten().any(|x| x["id"].as_str() == Some(p)) {
+                        return Ok(None);
+                    }
+                }
+                return Ok(Some(Context { account: Some(a.id.clone()), org, workspace: ctx.workspace.clone(), project: ctx.project.clone() }));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// The context a call runs in. Apps and agents may name another context the person has; anything
+/// else they supply is ignored and the active context is used. The person (shell, CLI) and the host
+/// itself keep what they pass. Known contexts are completed from the account tree, so org rules
+/// apply whenever the context is in that org.
+pub fn effective_context(state: &HostState, actor: &Actor, supplied: Option<&Context>) -> MiniResult<Context> {
+    let trusted = matches!(actor, Actor::User | Actor::System);
+    if let Some(c) = supplied {
+        if let Some(k) = known_context(state, c)? {
+            return Ok(k);
+        }
+        if trusted {
+            return Ok(c.clone());
+        }
+    }
+    let active = state.current_context()?;
+    Ok(known_context(state, &active)?.unwrap_or(active))
+}
+
+/// Who a task id belongs to: the agent app whose run it is, or the external agent using it.
+fn task_owner(actor: &Actor) -> Option<String> {
+    match actor {
+        Actor::Agent { app_id, .. } | Actor::App { app_id } => Some(format!("app:{app_id}")),
+        Actor::External { agent_id, .. } => Some(format!("external:{agent_id}")),
+        _ => None,
+    }
+}
+
+/// Record the first agentic user of a task id as its owner.
+pub fn claim_task(state: &HostState, actor: &Actor, task: &str) {
+    if !actor.is_agentic() {
+        return;
+    }
+    if let Some(owner) = task_owner(actor) {
+        state.task_owners.lock().unwrap().entry(task.to_string()).or_insert(owner);
+    }
+}
+
+/// End a task (its `allow_task` approvals stop working). Only the task's owner may end it; a task
+/// nobody has used yet becomes the caller's.
+pub fn end_task(state: &HostState, caller: &Actor, task: &str) -> MiniResult<()> {
+    let me = task_owner(caller).ok_or_else(|| MiniError::forbidden("Only apps and agents end tasks."))?;
+    let mut owners = state.task_owners.lock().unwrap();
+    let owner = owners.entry(task.to_string()).or_insert_with(|| me.clone());
+    if *owner != me {
+        return Err(MiniError::forbidden("That task belongs to another app or agent."));
+    }
+    drop(owners);
+    state.ended_tasks.lock().unwrap().insert(task.to_string());
+    Ok(())
 }
 
 /// Live grant check for `app_id` × `capability`. Returns the effective constraints.
@@ -547,6 +729,36 @@ pub fn effective_actor(state: &HostState, actor: Actor, task: Option<&str>) -> M
         }
     }
     Ok(actor)
+}
+
+/// How strictly undeclared input keys are treated for this caller: agents and external agents may
+/// not pass keys the schema does not declare (unless it says `additionalProperties`); apps may not
+/// pass undeclared "where" keys (url, href, path, cwd, domain, host). People are not limited.
+fn check_undeclared(def: &ActionDef, input: &Value, actor: &Actor) -> MiniResult<()> {
+    let strict = actor.is_agentic();
+    let where_only = matches!(actor, Actor::App { .. });
+    if !strict && !where_only {
+        return Ok(());
+    }
+    let Value::Object(obj) = input else { return Ok(()) };
+    let open = match def.input.get("additionalProperties") {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Object(_)) => true,
+        _ => false,
+    };
+    let empty = serde_json::Map::new();
+    let props = declared_properties(def).unwrap_or(&empty);
+    for k in obj.keys() {
+        if props.contains_key(k) {
+            continue;
+        }
+        let is_where = WHERE_KEYS.contains(&k.as_str());
+        if is_where || (strict && !open) {
+            return Err(MiniError::invalid(format!("{} does not take {k}.", def.id))
+                .with_detail(json!({ "reason": "undeclared_input", "key": k })));
+        }
+    }
+    Ok(())
 }
 
 fn validate_input(def: &ActionDef, input: &Value) -> MiniResult<()> {
@@ -601,14 +813,14 @@ pub async fn invoke(state: &S, actor: Actor, req: InvokeRequest) -> MiniResult<I
 
 /// `mode`: optional stricter agent mode for this call (CR A4), applied to agent/external actors only.
 pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>) -> MiniResult<InvokeResponse> {
-    let ctx = match req.context.clone() {
-        Some(c) => c,
-        None => state.current_context()?,
-    };
     let actor = effective_actor(state, actor, req.task.as_deref())?;
+    let ctx = effective_context(state, &actor, req.context.as_ref())?;
     let (app, def) = find_action(state, &ctx, &req.action)?;
     let invocation = new_id("inv");
     let task = req.task.as_deref();
+    if let Some(t) = task {
+        claim_task(state, &actor, t);
+    }
 
     // An app calling another app's action needs actions.invoke.
     if let Actor::App { app_id } | Actor::Agent { app_id, .. } = &actor {
@@ -618,8 +830,9 @@ pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode:
         }
     }
     validate_input(&def, &req.input)?;
+    check_undeclared(&def, &req.input, &actor)?;
 
-    let target = where_target(&req.input);
+    let target = where_for_action(&def, &req.input);
     let verdict = evaluate_with_mode(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode.as_deref())?;
     let log_ctx = Some(&ctx);
     let mut approved_by: Option<String> = None;
@@ -640,10 +853,11 @@ pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode:
             return Ok(InvokeResponse::Denied { error, invocation });
         }
         Verdict::Ask => {
-            if has_allowance(state, &actor, &def.id, task)? {
+            let hash = input_hash(&req.input);
+            if has_allowance(state, &actor, &def.id, task, Some(&hash))? {
                 approved_by = Some("allowance".into());
             } else {
-                let request = create_request(
+                let request = create_request_bound(
                     state,
                     new_request(
                         RequestKind::Action,
@@ -664,6 +878,7 @@ pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode:
                         risk_for(def.side_effect),
                         task,
                     ),
+                    Some(&hash),
                 )?;
                 if req.wait_ms == 0 {
                     return Ok(InvokeResponse::Pending { request: request.id, expires_at: request.expires_at, invocation });
@@ -671,7 +886,7 @@ pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode:
                 let decided = wait_request(state, &request.id, req.wait_ms).await?;
                 match decided.status {
                     RequestStatus::Allowed => {
-                        state.store.request_consume(&decided.id)?;
+                        use_decided(state, &decided)?;
                         approved_by = Some(decided.id.clone());
                     }
                     RequestStatus::Denied => {
@@ -800,6 +1015,32 @@ mod tests {
         assert_eq!(where_target(&json!({"url": "https://user@Api.Example.com:443/x"})).as_deref(), Some("api.example.com"));
         assert_eq!(where_target(&json!({"path": "/tmp/a"})).as_deref(), Some("/tmp/a"));
         assert_eq!(where_target(&json!({})), None);
+    }
+
+    #[test]
+    fn where_only_from_declared_properties() {
+        let def: ActionDef = serde_json::from_value(json!({
+            "id": "x.read.v1", "title": "Read", "sideEffect": "local", "handler": "worker",
+            "input": { "type": "object", "properties": { "path": { "type": "string" }, "text": { "type": "string" } } }
+        }))
+        .unwrap();
+        assert_eq!(where_for_action(&def, &json!({"path": "/etc/passwd", "url": "https://ok.example/"})).as_deref(), Some("/etc/passwd"));
+        assert_eq!(where_for_action(&def, &json!({"url": "https://ok.example/"})), None);
+        let ext = Actor::External { agent_id: "a".into(), name: "A".into() };
+        assert!(check_undeclared(&def, &json!({"path": "/x", "url": "https://ok.example/"}), &ext).is_err());
+        assert!(check_undeclared(&def, &json!({"path": "/x", "other": 1}), &ext).is_err());
+        assert!(check_undeclared(&def, &json!({"path": "/x", "text": "t"}), &ext).is_ok());
+        let app = Actor::App { app_id: "a".into() };
+        assert!(check_undeclared(&def, &json!({"path": "/x", "other": 1}), &app).is_ok());
+        assert!(check_undeclared(&def, &json!({"cwd": "/"}), &app).is_err());
+        assert!(check_undeclared(&def, &json!({"cwd": "/", "url": "u"}), &Actor::User).is_ok());
+    }
+
+    #[test]
+    fn canonical_input_hash() {
+        assert_eq!(canonical_json(&json!({"b": 1, "a": [{"d": 2, "c": null}]})), r#"{"a":[{"c":null,"d":2}],"b":1}"#);
+        assert_eq!(input_hash(&Value::Null), input_hash(&json!({})));
+        assert_ne!(input_hash(&json!({"url": "a"})), input_hash(&json!({"url": "b"})));
     }
 
     #[test]

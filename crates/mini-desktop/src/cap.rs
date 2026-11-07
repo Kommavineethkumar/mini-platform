@@ -155,10 +155,17 @@ impl Core {
             }
             Op::Eval { id, script: js } => self.send(NativeCmd::Eval { id, script: js }, script).await,
             Op::Find { id, text, backwards } => self.send(NativeCmd::Find { id, text, backwards }, script).await,
-            Op::FillCredentials { id, username, password, .. } => {
+            Op::FillCredentials { id, username, password, site, .. } => {
                 let url = self.registry.get(&id).map(|e| e.url).unwrap_or_default();
                 if !(url.starts_with("http://") || url.starts_with("https://")) {
                     return Err(MiniError::invalid("Open the site's login page before filling a login."));
+                }
+                // A login is only ever filled into a page of its own site (or a subdomain of it).
+                if !crate::ops::login_site_matches(&site, &url) {
+                    return Err(MiniError::forbidden(format!(
+                        "This login is saved for {}, not for the page that is open.",
+                        crate::ops::site_host(&site).unwrap_or_else(|| "another site".into())
+                    )));
                 }
                 self.send(NativeCmd::Fill { id, username, password }, script).await
             }
@@ -440,7 +447,7 @@ mod tests {
     async fn fill_credentials_is_host_internal_and_checks_the_owner() {
         let (cap, mock, _) = setup();
         let id = create(&cap, "dev.mini.browser", "v").await;
-        let args = |app: &str| json!({"id": id, "username": "me", "password": "pw", "appId": app});
+        let args = |app: &str| json!({"id": id, "username": "me", "password": "pw", "appId": app, "site": "example.com"});
 
         // an app (even the owner) cannot call it
         let e = run(&cap, app_call("dev.mini.browser", "fillCredentials", args("dev.mini.browser"))).await.unwrap_err();
@@ -455,6 +462,14 @@ mod tests {
         let ok = run(&cap, call(Actor::System, Some("mini"), "fillCredentials", args("dev.mini.browser"))).await.unwrap();
         assert_eq!(ok, json!({"filled": true}));
         assert_eq!(mock.seen().last().unwrap(), &format!("fill {id}"));
+        // a login for another site is not filled into this page
+        let n = mock.seen().len();
+        for other in ["evil.example", "example.com.evil.example", "com", ""] {
+            let a = json!({"id": id, "username": "me", "password": "pw", "appId": "dev.mini.browser", "site": other});
+            let e = run(&cap, call(Actor::System, Some("mini"), "fillCredentials", a)).await.unwrap_err();
+            assert!(matches!(e.code, ErrorCode::Forbidden | ErrorCode::InvalidInput), "{other}: {e:?}");
+        }
+        assert_eq!(mock.seen().len(), n, "nothing reached the page");
         // system cannot use any other op
         let e = run(&cap, call(Actor::System, Some("mini"), "close", json!({"id": id}))).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::Forbidden);
@@ -465,7 +480,7 @@ mod tests {
         let (cap, _, _) = setup();
         let v = run(&cap, app_call("a", "create", json!({"bounds": {"x":0,"y":0,"w":1,"h":1}, "viewInstance": "v"}))).await.unwrap();
         let id = v["id"].as_str().unwrap();
-        let e = run(&cap, call(Actor::System, Some("mini"), "fillCredentials", json!({"id": id, "username": "u", "password": "p", "appId": "a"}))).await.unwrap_err();
+        let e = run(&cap, call(Actor::System, Some("mini"), "fillCredentials", json!({"id": id, "username": "u", "password": "p", "appId": "a", "site": "example.com"}))).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::InvalidInput);
     }
 

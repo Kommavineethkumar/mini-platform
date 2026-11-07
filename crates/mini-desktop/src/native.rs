@@ -147,6 +147,9 @@ impl Native {
 
         let nav_host = host_url.clone();
         let ext_host = host_url.clone();
+        // Per-launch secret the shell's init script (main frame only) adds to every IPC message.
+        let ipc_nonce = crate::ipc::new_nonce();
+        let ipc_check = ipc_nonce.clone();
         let builder = {
             #[cfg(target_os = "linux")]
             let b = WebViewBuilder::new_with_web_context(&mut contexts.shell);
@@ -155,7 +158,7 @@ impl Native {
             b
         }
         .with_url(&host_url)
-        .with_initialization_script(scripts::shell_init_script(&token, &host_url, platform, dev_tools))
+        .with_initialization_script(scripts::shell_init_script(&token, &host_url, platform, dev_tools, &ipc_nonce))
         .with_devtools(dev_tools)
         .with_clipboard(true)
         .with_accept_first_mouse(true)
@@ -164,8 +167,12 @@ impl Native {
             let origin = host_url.clone();
             move |req| {
                 // Only the shell's own pages may talk to the desktop (the URL is the frame's on macOS, the main frame's on Linux).
+                // App iframes can reach WebKit's handler too, so the message must also carry the nonce.
                 if crate::ops::same_origin(&origin, &req.uri().to_string()) {
-                    ipc(req.into_body());
+                    match crate::ipc::open_envelope(req.body(), &ipc_check) {
+                        Some(msg) => ipc(msg),
+                        None => tracing::debug!("ignored an IPC message without the shell's nonce"),
+                    }
                 }
             }
         })

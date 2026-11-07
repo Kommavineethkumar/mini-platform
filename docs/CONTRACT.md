@@ -82,7 +82,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `host.process` | `commands` allowlist | run (bounded output, timeout) | install review |
 | `net.fetch` | `hosts` allowlist (`*.example.com`) | request (method, url, headers, body) | install review |
 | `host.webview` | — | create, navigate, setBounds, show, hide, back, forward, reload, close, eval (own pages only), find, events | install review; desktop only |
-| `vault` | — | list (metadata), fill (into own webview), use (host-internal: `Actor::System` only; apps get `forbidden`) | per use request unless rule |
+| `vault` | — | list (metadata), fill (into own webview; only into a page on the login's site or a subdomain of it), use (host-internal: `Actor::System` only; apps get `forbidden`) | declared + accepted at install, then a `credential` request **per use** of `list`/`fill` by an app or agent, unless an explicit allow rule (`cap:vault.<op>`) or an earlier `allow_always` on such a request (grant `grantedBy: "request"`) covers it; a deny rule blocks it |
 | `model` | — | complete (streaming), models | install review |
 | `actions.invoke` | — | invoke (another app's action; target's rules apply) | install review |
 | `notify` | — | island, toast, badge | automatically |
@@ -105,7 +105,7 @@ Grants (JSON is camelCase): `{ id, appId, capability, constraints, scope, decisi
 | `close` | `{id}` | `{}` |
 | `eval` | `{id, script}` (expression; result must be JSON-serializable) | `{result}` |
 | `find` | `{id, text, backwards?}` | `{found}` |
-| `fillCredentials` | `{id, username, password, appId}` (host-internal: only `Actor::System` via `vault/fill`; `appId` must own webview `id`) | `{filled}` |
+| `fillCredentials` | `{id, username, password, appId, site}` (host-internal: only `Actor::System` via `vault/fill`; `appId` must own webview `id`; the page's host must be `site`'s host or a subdomain of it, else `forbidden`) | `{filled}` |
 | `zoom` | `{id, factor}` | `{}` |
 | `list` | `{}` | `{webviews:[{id, url, title, loading}]}` |
 
@@ -131,6 +131,12 @@ An app that declares `{ "id": "actions.invoke", "as": "agent" }` (only allowed f
 Actor comes from the token: shell token → `user`; app token → `app:<id>`; agent run token (minted by the Agent app's worker per run) → `agent:<run>` acting for the user; external agent token → `external:<agentId>`; CLI token → `user` unless `--as-agent`.
 
 A **request** (A3) is `{ id, kind, actor, appId?, action?, capability?, summary, detail, risk: low|medium|high, status: pending|allowed|denied|expired, decision?, limits, task?, createdAt, expiresAt, decidedBy?, decidedAt?, routedTo: "user"|"org:<id>" }`. Kinds: `action`, `capability`, `credential`, `agent_connect`, `install`, `update`. Decisions: `allow_once`, `allow_task` (until the task/run ends; without a task it acts as `allow_once`), `allow_always` (creates a rule, or a grant for an app's capability request), `deny`. `limits` `{expiresInMs?, where?: "site"|"any"}` narrows an `allow_always` result only (HOST_API `decide`). For `agent_connect` the shell's "Allow" is `allow_always`; `deny` marks the pending agent `denied`. Invocations waiting on a request resume when it is decided (long-poll `GET /api/v1/requests/{id}/wait`).
+
+An `allow_once` decision covers one call with **exactly the input the person saw**: the request stores a SHA-256 of the input's canonical JSON (keys sorted), and a later call only uses the approval if its input hashes the same. Using it is compare-and-set, so concurrent callers cannot both use one approval. `allow_task` covers the action for any input within its task.
+
+For callers other than the person (apps, agents, external agents), `context` on an invocation or capability call is used only if it names a context the person has (a local workspace, or a workspace/project in a connected account's tree); anything else is ignored and the active context is used. The host fills `account`/`org` from the tree, so org rules apply whenever the context is in that org.
+
+Input: an agent or external agent may only pass keys the action's input schema declares (unless the schema sets `additionalProperties`); apps may not pass undeclared `url`, `href`, `path`, `cwd`, `domain`, `host`. The "where" a rule matches is taken only from a declared property among those keys (in that order of preference), never from an extra field.
 
 **Rules** (A7): `{ id, actorKind: user|agent|external|any, actionPattern ("terminal.*", or "cap:<capability>.<op>"), where (domain/path or "*"), decision: allow|ask|deny, scope?, source: "local"|"org:<id>", createdAt }`. Org rules are locked in the UI.
 

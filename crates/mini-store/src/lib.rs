@@ -75,6 +75,10 @@ const MIGRATIONS: &[&str] = &[
         created_at INTEGER NOT NULL, last_seen_at INTEGER
     );
     "#,
+    // v2: an `allow_once` approval is bound to the exact input the person saw (canonical-JSON hash).
+    r#"
+    ALTER TABLE requests ADD COLUMN input_hash TEXT;
+    "#,
 ];
 
 // ---------------------------------------------------------------- row types
@@ -841,11 +845,17 @@ impl Store {
     // ------------------------------------------------------------ requests
 
     pub fn request_insert(&self, r: &ApprovalRequest) -> MiniResult<()> {
+        self.request_insert_bound(r, None)
+    }
+
+    /// Insert a request bound to `input_hash` (a hash of the exact input the person is shown). An
+    /// `allow_once` decision on it only covers a later call whose input hashes the same.
+    pub fn request_insert_bound(&self, r: &ApprovalRequest, input_hash: Option<&str>) -> MiniResult<()> {
         let kind = to_json(&r.kind)?;
         self.conn()
             .execute(
-                "INSERT INTO requests (id, kind, status, actor_json, action, task, consumed, created_at, expires_at, json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9)",
+                "INSERT INTO requests (id, kind, status, actor_json, action, task, consumed, created_at, expires_at, json, input_hash)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9, ?10)",
                 params![
                     r.id,
                     kind.trim_matches('"'),
@@ -855,7 +865,8 @@ impl Store {
                     r.task,
                     r.created_at,
                     r.expires_at,
-                    to_json(r)?
+                    to_json(r)?,
+                    input_hash
                 ],
             )
             .map_err(db_err)?;
@@ -923,24 +934,33 @@ impl Store {
     }
 
     /// An allowed, unconsumed `allow_once` request (or any `allow_task` for `task`) matching actor × action.
-    /// `allow_once` requests are consumed by this call; `allow_task` ones are not.
-    pub fn request_take_allowance(&self, actor: &Actor, action: &str, task: Option<&str>) -> MiniResult<Option<ApprovalRequest>> {
+    /// `allow_once` requests also need the same `input_hash` the request was created with (both `None`
+    /// counts as the same) and are consumed by this call atomically (`UPDATE … WHERE consumed = 0`), so
+    /// two concurrent callers cannot both use one approval. `allow_task` ones cover the whole action
+    /// within their task and are not consumed.
+    pub fn request_take_allowance(
+        &self,
+        actor: &Actor,
+        action: &str,
+        task: Option<&str>,
+        input_hash: Option<&str>,
+    ) -> MiniResult<Option<ApprovalRequest>> {
         let actor_json = to_json(actor)?;
         let now = now_ms();
-        let candidates: Vec<(String, i64)> = {
+        let candidates: Vec<(String, i64, Option<String>)> = {
             let conn = self.conn();
             let mut st = conn
                 .prepare(
-                    "SELECT json, consumed FROM requests WHERE status = 'allowed' AND action = ?1
+                    "SELECT json, consumed, input_hash FROM requests WHERE status = 'allowed' AND action = ?1
                      AND (actor_json = ?2 OR (task IS NOT NULL AND task = ?3)) ORDER BY created_at DESC LIMIT 50",
                 )
                 .map_err(db_err)?;
             let r = st
-                .query_map(params![action, actor_json, task], |r| Ok((r.get(0)?, r.get(1)?)))
+                .query_map(params![action, actor_json, task], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
                 .map_err(db_err)?;
             r.collect::<Result<_, _>>().map_err(db_err)?
         };
-        for (json, consumed) in candidates {
+        for (json, consumed, hash) in candidates {
             let req: ApprovalRequest = from_json(&json)?;
             match req.decision {
                 Some(mini_contract::Decision::AllowTask) => {
@@ -953,16 +973,17 @@ impl Store {
                     }
                 }
                 Some(mini_contract::Decision::AllowOnce) => {
-                    // Usable once, within an hour of the decision.
+                    // Usable once, within an hour of the decision, for the input the person saw.
                     let fresh = req.decided_at.map(|d| now - d < 3_600_000).unwrap_or(false);
-                    if consumed == 0 && fresh && req.actor == *actor && (task.is_none() || req.task.as_deref() == task) {
-                        let n = self
-                            .conn()
-                            .execute("UPDATE requests SET consumed = 1 WHERE id = ?1 AND consumed = 0", [&req.id])
-                            .map_err(db_err)?;
-                        if n == 1 {
-                            return Ok(Some(req));
-                        }
+                    let same_input = hash.as_deref() == input_hash;
+                    if consumed == 0
+                        && fresh
+                        && same_input
+                        && req.actor == *actor
+                        && (task.is_none() || req.task.as_deref() == task)
+                        && self.request_consume(&req.id)?
+                    {
+                        return Ok(Some(req));
                     }
                 }
                 _ => {}
@@ -971,10 +992,20 @@ impl Store {
         Ok(None)
     }
 
-    /// Mark a request consumed (e.g. after the waiting invocation resumed and ran).
-    pub fn request_consume(&self, id: &str) -> MiniResult<()> {
-        self.conn().execute("UPDATE requests SET consumed = 1 WHERE id = ?1", [id]).map_err(db_err)?;
-        Ok(())
+    /// Mark a request consumed (e.g. after the waiting invocation resumed and ran). Returns false when
+    /// it was already consumed (someone else used it first).
+    pub fn request_consume(&self, id: &str) -> MiniResult<bool> {
+        let n = self.conn().execute("UPDATE requests SET consumed = 1 WHERE id = ?1 AND consumed = 0", [id]).map_err(db_err)?;
+        Ok(n == 1)
+    }
+
+    /// The input hash a request was created with.
+    pub fn request_input_hash(&self, id: &str) -> MiniResult<Option<String>> {
+        self.conn()
+            .query_row("SELECT input_hash FROM requests WHERE id = ?1", [id], |r| r.get::<_, Option<String>>(0))
+            .optional()
+            .map_err(db_err)
+            .map(Option::flatten)
     }
 
     // ------------------------------------------------------------ activity
@@ -1443,19 +1474,19 @@ mod tests {
         };
         s.request_insert(&r).unwrap();
         assert_eq!(s.request_list(Some(RequestStatus::Pending), 10).unwrap().len(), 1);
-        assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_1")).unwrap().is_none());
+        assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_1"), None).unwrap().is_none());
         r.status = RequestStatus::Allowed;
         r.decision = Some(Decision::AllowOnce);
         r.decided_at = Some(now_ms());
         s.request_update(&r).unwrap();
-        assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_1")).unwrap().is_some());
+        assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_1"), None).unwrap().is_some());
         // consumed
-        assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_1")).unwrap().is_none());
+        assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_1"), None).unwrap().is_none());
         r.decision = Some(Decision::AllowTask);
         s.request_update(&r).unwrap();
-        assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_1")).unwrap().is_some());
-        assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_1")).unwrap().is_some());
-        assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_2")).unwrap().is_none());
+        assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_1"), None).unwrap().is_some());
+        assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_1"), None).unwrap().is_some());
+        assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_2"), None).unwrap().is_none());
 
         let mut p = r.clone();
         p.id = new_id("req");
@@ -1464,6 +1495,58 @@ mod tests {
         s.request_insert(&p).unwrap();
         assert_eq!(s.requests_expire(now_ms()).unwrap(), vec![p.id.clone()]);
         assert_eq!(s.request_get(&p.id).unwrap().unwrap().status, RequestStatus::Expired);
+    }
+
+    #[test]
+    fn allow_once_is_bound_to_its_input_and_used_once() {
+        let (_d, s) = store();
+        let s = std::sync::Arc::new(s);
+        let actor = Actor::External { agent_id: "ag_1".into(), name: "X".into() };
+        let r = ApprovalRequest {
+            id: new_id("req"),
+            kind: RequestKind::Action,
+            actor: actor.clone(),
+            app_id: Some("dev.test.notes".into()),
+            action: Some("notes.purge.v1".into()),
+            capability: None,
+            summary: "Purge".into(),
+            detail: json!({}),
+            risk: Risk::High,
+            status: RequestStatus::Allowed,
+            decision: Some(Decision::AllowOnce),
+            limits: Value::Null,
+            task: None,
+            created_at: now_ms(),
+            expires_at: now_ms() + 60_000,
+            decided_by: Some("user".into()),
+            decided_at: Some(now_ms()),
+            routed_to: "user".into(),
+        };
+        s.request_insert_bound(&r, Some("hash-seen")).unwrap();
+        assert_eq!(s.request_input_hash(&r.id).unwrap().as_deref(), Some("hash-seen"));
+        // Another input (or none) does not match the approval.
+        assert!(s.request_take_allowance(&actor, "notes.purge.v1", None, Some("hash-other")).unwrap().is_none());
+        assert!(s.request_take_allowance(&actor, "notes.purge.v1", None, None).unwrap().is_none());
+        // Many concurrent callers with the right input: exactly one wins.
+        let wins: usize = (0..8)
+            .map(|_| {
+                let s = s.clone();
+                let a = actor.clone();
+                std::thread::spawn(move || s.request_take_allowance(&a, "notes.purge.v1", None, Some("hash-seen")).unwrap().is_some() as usize)
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .sum();
+        assert_eq!(wins, 1);
+        // The waiting invocation's consume is compare-and-set too.
+        assert!(!s.request_consume(&r.id).unwrap());
+        let mut r2 = r.clone();
+        r2.id = new_id("req");
+        s.request_insert_bound(&r2, Some("h")).unwrap();
+        assert!(s.request_consume(&r2.id).unwrap());
+        assert!(!s.request_consume(&r2.id).unwrap());
+        assert!(s.request_take_allowance(&actor, "notes.purge.v1", None, Some("h")).unwrap().is_none());
     }
 
     #[test]

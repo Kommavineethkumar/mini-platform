@@ -109,6 +109,9 @@ pub async fn app_asset(State(s): State<S>, Path((id, version, path)): Path<(Stri
     if app.manifest.declares("host.webview").is_some() {
         csp.push_str("; frame-src http: https:");
     }
+    // Even when opened directly (not in the shell's sandboxed iframe), app content gets an opaque
+    // origin: never the host's, so it cannot read the shell's storage or call the API as the shell.
+    csp.push_str("; sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads");
     let cache = if app.source == "dev" { "no-cache" } else { "max-age=600" };
     Response::builder()
         .header("content-type", mime(&rel))

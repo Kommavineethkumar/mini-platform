@@ -95,19 +95,45 @@ pub fn parse_fill_reply(raw: &str) -> MiniResult<Value> {
     Ok(json!({ "filled": filled }))
 }
 
-/// The initialization script of the main (shell) webview: `window.__MINI__` and, outside dev
-/// mode, no context menu. Main frame only, so app iframes never see the token.
-pub fn shell_init_script(token: &str, host_url: &str, platform: &str, dev: bool) -> String {
+/// The initialization script of the main (shell) webview: `window.__MINI__`, the IPC nonce wrapper
+/// and, outside dev mode, no context menu. Main frame only, so app iframes never see the token or
+/// the nonce.
+///
+/// IPC: wry's frozen `window.ipc.postMessage(x)` looks up `window.webkit.messageHandlers.ipc` at
+/// call time, and in WebKit that handler is reachable from every frame, so the desktop cannot tell
+/// the shell from an app iframe by the message alone. This script (main frame only) shadows
+/// `window.webkit.messageHandlers` in the shell's window with one whose `ipc` handler wraps each message as
+/// `{"n": <nonce>, "m": <message>}`; the desktop drops messages without the per-launch nonce
+/// (see [`crate::ipc::open_envelope`]).
+pub fn shell_init_script(token: &str, host_url: &str, platform: &str, dev: bool, ipc_nonce: &str) -> String {
     let mut s = format!(
         "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {} }});",
         js_string(token),
         js_string(host_url),
         js_string(platform)
     );
+    s.push_str(&ipc_nonce_script(ipc_nonce));
     if !dev {
         s.push_str("window.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);");
     }
     s
+}
+
+/// See [`shell_init_script`].
+pub fn ipc_nonce_script(nonce: &str) -> String {
+    format!(
+        r#"(function(n){{
+  var w = window.webkit, mh = w && w.messageHandlers, h = mh && mh.ipc;
+  if (!h) return;
+  var post = h.postMessage.bind(h);
+  var ipc = Object.freeze({{ postMessage: function (x) {{ post(JSON.stringify({{ n: n, m: String(x) }})); }} }});
+  var handlers = new Proxy(mh, {{ get: function (t, k) {{ return k === 'ipc' ? ipc : Reflect.get(t, k); }} }});
+  // `window.webkit` itself is read-only, but its `messageHandlers` can be shadowed (else the handler).
+  try {{ Object.defineProperty(w, 'messageHandlers', {{ value: handlers, writable: false, configurable: false }}); }} catch (e) {{}}
+  if (w.messageHandlers.ipc !== ipc) {{ try {{ Object.defineProperty(mh, 'ipc', {{ value: ipc, writable: false, configurable: false }}); }} catch (e) {{}} }}
+}})({});"#,
+        js_string(nonce)
+    )
 }
 
 /// The hook the shell exposes for native menu commands.
@@ -169,11 +195,13 @@ mod tests {
 
     #[test]
     fn shell_init_script_sets_the_global_and_gates_the_context_menu() {
-        let prod = shell_init_script("msh_abc", "http://127.0.0.1:7410", "macos", false);
+        let prod = shell_init_script("msh_abc", "http://127.0.0.1:7410", "macos", false, "nonce123");
         assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\" });"));
         assert!(prod.contains("contextmenu"));
-        let dev = shell_init_script("t", "h", "linux", true);
+        let dev = shell_init_script("t", "h", "linux", true, "nonce123");
         assert!(!dev.contains("contextmenu"));
+        // the IPC wrapper carries the nonce
+        assert!(prod.contains("\"nonce123\"") && prod.contains("messageHandlers"));
     }
 
     #[test]

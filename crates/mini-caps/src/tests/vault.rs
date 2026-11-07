@@ -529,6 +529,8 @@ async fn vault_capability_lists_metadata_and_fills_webviews() {
             (json!("wv_1"), json!("bob"), json!("bobs-password"))
         );
         assert_eq!(args["appId"], "dev.browser");
+        // the login's site goes along, so the desktop fills only a page on that site
+        assert_eq!(args["site"], "shop.example");
     }
     // only logins can be filled; unknown ids fail; a locked vault refuses
     let e = call_cap(

@@ -31,7 +31,14 @@ const SHELL_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>Smoke sh
   } else {
     document.getElementById('o').textContent += '\nwindow.ipc is NOT defined';
   }
-</script>"#;
+</script>
+<!-- an app iframe (sandboxed, like the shell's) must not reach the desktop's IPC -->
+<iframe sandbox="allow-scripts" style="width:10px;height:10px;border:0" srcdoc="<script>
+  var m = JSON.stringify({ type: 'openExternal', url: 'https://evil.example/?from=iframe' });
+  try { window.webkit.messageHandlers.ipc.postMessage(m); } catch (e) {}
+  try { window.ipc.postMessage(m); } catch (e) {}
+  try { window.webkit.messageHandlers.ipc.postMessage(JSON.stringify({ n: 'guess', m: m })); } catch (e) {}
+</script>"></iframe>"#;
 
 const CHILD_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>Child page</title>
 <body style="margin:0;font:15px sans-serif;background:#f4f1e8;color:#222">
@@ -205,7 +212,7 @@ async fn drive(ready: Ready, ready_file: Option<std::path::PathBuf>, hold: u64) 
     });
     step!("find", call(&ready, app, "find", json!({"id": id, "text": "Child webview"})).await);
     // vault/fill reaches fillCredentials as Actor::System; first the way capabilities/vault_cap.rs does it today.
-    let fill_args = json!({"id": id, "username": "alice", "password": "s3cret", "appId": app});
+    let fill_args = json!({"id": id, "username": "alice", "password": "s3cret", "appId": app, "site": ready.host_url.clone()});
     let via_mini = ready.env.cap(Actor::System, "mini".into(), context(), "host.webview".into(), "fillCredentials".into(), fill_args.clone()).await;
     println!("SMOKE fill as system via app id \"mini\" (what vault_cap passes today) -> {}", match &via_mini {
         Ok(_) => "ok".to_string(),
@@ -217,7 +224,7 @@ async fn drive(ready: Ready, ready_file: Option<std::path::PathBuf>, hold: u64) 
         Err(e) => Err(format!("{:?}: {}", e.code, e.message)),
     });
     step!("filled values", call(&ready, app, "eval", json!({"id": id, "script": "document.getElementById('u').value + '/' + document.getElementById('p').value.length"})).await);
-    step!("an app cannot call fillCredentials", match call(&ready, app, "fillCredentials", json!({"id": id, "username": "x", "password": "y", "appId": app})).await {
+    step!("an app cannot call fillCredentials", match call(&ready, app, "fillCredentials", json!({"id": id, "username": "x", "password": "y", "appId": app, "site": ready.host_url.clone()})).await {
         Ok(v) => Err(format!("expected forbidden, got {v}")),
         Err(e) => Ok(json!(e)),
     });

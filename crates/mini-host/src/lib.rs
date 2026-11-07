@@ -204,6 +204,7 @@ impl HostBuilder {
             ui_pending: Mutex::new(HashMap::new()),
             reviews: Mutex::new(HashMap::new()),
             ended_tasks: Mutex::new(Default::default()),
+            task_owners: Mutex::new(Default::default()),
             shell_token,
             cli_token,
             ui_dir: self.ui_dir.clone(),

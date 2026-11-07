@@ -38,7 +38,7 @@ impl Capability for VaultCap {
                     let webview = arg_str(&call.args, "webviewId")?.to_string();
                     let item_id = arg_str(&call.args, "itemId")?.to_string();
                     let env = call.env.clone();
-                    let (username, password) = blocking({
+                    let (username, password, site) = blocking({
                         let item_id = item_id.clone();
                         let dir = env.profile_dir();
                         move || {
@@ -48,12 +48,9 @@ impl Capability for VaultCap {
                                     "the vault is locked; unlock it to fill a login",
                                 ));
                             }
-                            let kind = vault
-                                .list(None)
-                                .into_iter()
-                                .find(|m| m.id == item_id)
-                                .map(|m| m.kind);
-                            match kind.as_deref() {
+                            let meta = vault.list(None).into_iter().find(|m| m.id == item_id);
+                            let site = meta.as_ref().and_then(|m| m.site.clone()).unwrap_or_default();
+                            match meta.map(|m| m.kind).as_deref() {
                                 None => return Err(MiniError::not_found("no such vault item")),
                                 Some("login") => {}
                                 Some(_) => {
@@ -65,6 +62,7 @@ impl Capability for VaultCap {
                             Ok((
                                 vault.secret(&item_id, "username")?,
                                 vault.secret(&item_id, "password")?,
+                                site,
                             ))
                         }
                     })
@@ -72,7 +70,8 @@ impl Capability for VaultCap {
                     // The desktop crate implements this op; the secret goes straight into the page and not back to the app.
                     // Routed under the asking app, so the desktop checks that this app owns the page.
                     let asking_app = app_id_of(&call);
-                    let args = json!({ "id": webview, "username": username, "password": password, "appId": asking_app });
+                    // `site` is the login's site: the desktop fills only a page on that site.
+                    let args = json!({ "id": webview, "username": username, "password": password, "appId": asking_app, "site": site });
                     env.cap(
                         Actor::System,
                         asking_app.clone(),

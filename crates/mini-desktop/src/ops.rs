@@ -120,7 +120,8 @@ pub enum Op {
     CloseAll { view_instance: Option<String> },
     Eval { id: String, script: String },
     Find { id: String, text: String, backwards: bool },
-    FillCredentials { id: String, username: Secret, password: Secret, app_id: String },
+    /// `site` is the login item's site; the page must be on it (see [`login_site_matches`]).
+    FillCredentials { id: String, username: Secret, password: Secret, app_id: String, site: String },
     Zoom { id: String, factor: f64 },
     List,
 }
@@ -203,6 +204,7 @@ impl Op {
                     username: Secret(username.to_string()),
                     password: Secret(password.to_string()),
                     app_id: req_str(args, "appId")?.to_string(),
+                    site: req_str(args, "site")?.to_string(),
                 })
             }
             "zoom" => {
@@ -351,6 +353,35 @@ pub fn same_origin(origin: &str, url: &str) -> bool {
         Some(rest) => rest.starts_with(['/', '?', '#']),
         None => false,
     }
+}
+
+/// The host a login item's `site` names (`github.com`, `https://github.com/login`, `www.x.test`),
+/// lowercased, without a leading `www.`. `None` when it names no usable host.
+pub fn site_host(site: &str) -> Option<String> {
+    let site = site.trim();
+    if site.is_empty() || site.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let host = if site.contains("://") { host_of(site)? } else { host_of(&format!("https://{site}"))? };
+    let host = host.trim_end_matches('.');
+    let host = host.strip_prefix("www.").unwrap_or(host).to_string();
+    // A bare label (`com`) would match every site under it.
+    if host.is_empty() || !(host.contains('.') || host.contains(':') || host == "localhost") {
+        return None;
+    }
+    Some(host)
+}
+
+/// Whether a login saved for `site` may be filled into the page at `page_url`: the page's host is
+/// the item's host or a subdomain of it (`login.github.com` for `github.com`), over http(s).
+pub fn login_site_matches(site: &str, page_url: &str) -> bool {
+    let Some(item) = site_host(site) else { return false };
+    if !matches!(scheme_of(page_url).as_deref(), Some("http") | Some("https")) {
+        return false;
+    }
+    let Some(page) = host_of(page_url) else { return false };
+    let page = page.trim_end_matches('.');
+    page == item || page.ends_with(&format!(".{item}"))
 }
 
 /// URLs the shell may ask the system browser to open.
@@ -521,11 +552,39 @@ mod tests {
         }
         assert_eq!(code(Op::parse("zoom", &json!({"id": "w", "factor": "2"}))), ErrorCode::InvalidInput);
 
-        let fill = Op::parse("fillCredentials", &json!({"id": "w", "username": "me", "password": "hunter2", "appId": "dev.mini.browser"})).unwrap();
+        let fill = Op::parse("fillCredentials", &json!({"id": "w", "username": "me", "password": "hunter2", "appId": "dev.mini.browser", "site": "example.com"})).unwrap();
         let shown = format!("{fill:?}");
         assert!(!shown.contains("hunter2"), "{shown}");
         assert!(!shown.contains("\"me\""), "{shown}");
         assert_eq!(code(Op::parse("fillCredentials", &json!({"id": "w", "username": "me", "appId": "a"}))), ErrorCode::InvalidInput);
+        // the login's site is required
+        assert_eq!(code(Op::parse("fillCredentials", &json!({"id": "w", "username": "me", "password": "p", "appId": "a"}))), ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn logins_fill_only_on_their_site() {
+        for (site, page) in [
+            ("github.com", "https://github.com/login"),
+            ("https://github.com/login", "https://github.com/session"),
+            ("github.com", "https://gist.github.com/"),
+            ("www.github.com", "https://github.com/"),
+            ("GitHub.com", "https://GITHUB.com./x"),
+            ("localhost:8080", "http://localhost:8080/login"),
+        ] {
+            assert!(login_site_matches(site, page), "{site} on {page}");
+        }
+        for (site, page) in [
+            ("github.com", "https://evil.example/login"),
+            ("github.com", "https://github.com.evil.example/"),
+            ("github.com", "https://notgithub.com/"),
+            ("gist.github.com", "https://github.com/"),
+            ("github.com", "https://user@evil.example/?github.com"),
+            ("github.com", "file:///github.com"),
+            ("com", "https://github.com/"),
+            ("", "https://github.com/"),
+        ] {
+            assert!(!login_site_matches(site, page), "{site} on {page}");
+        }
     }
 
     #[test]

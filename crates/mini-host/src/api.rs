@@ -1,6 +1,6 @@
 //! HTTP routes (HOST_API.md).
 
-use crate::auth::{Caller, Loopback};
+use crate::auth::{Caller, SameOrigin};
 use crate::error::{err, forbidden, ApiError, ApiResult};
 use crate::state::S;
 use crate::{apps, assets, caps, dispatch, env, portal, ws};
@@ -355,6 +355,9 @@ async fn get_app(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiRe
 struct InstallBody {
     source: Value,
     scope: Option<ScopeBody>,
+    /// Replace an installed app with the same id from another publisher or source (after a review).
+    #[serde(default)]
+    replace: bool,
 }
 
 #[derive(Deserialize)]
@@ -420,7 +423,8 @@ async fn install(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<InstallBod
         }
     }
     let s2 = s.clone();
-    let outcome = tokio::task::spawn_blocking(move || apps::begin_install(&s2, bytes, scope, &source, false, false))
+    let replace = b.replace;
+    let outcome = tokio::task::spawn_blocking(move || apps::begin_install_with(&s2, bytes, scope, &source, false, false, replace))
         .await
         .map_err(|e| err(ErrorCode::Internal, e.to_string()))??;
     Ok(match outcome {
@@ -646,7 +650,7 @@ async fn dev_link(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -
     ok(json!({ "status": "installed", "app": apps::app_json(&app) }))
 }
 
-async fn dev_shell_token(State(s): State<S>, _l: Loopback) -> ApiResult<Json<Value>> {
+async fn dev_shell_token(State(s): State<S>, _l: SameOrigin) -> ApiResult<Json<Value>> {
     if !s.dev {
         return Err(err(ErrorCode::NotFound, "No such endpoint."));
     }
@@ -1332,7 +1336,7 @@ async fn preauthorize_agent(State(s): State<S>, c: Caller, JsonBody(b): JsonBody
     ok(json!({ "agent": agent, "token": token }))
 }
 
-async fn agent_connect(State(s): State<S>, _l: Loopback, JsonBody(b): JsonBody<Value>) -> ApiResult<Response> {
+async fn agent_connect(State(s): State<S>, _l: SameOrigin, JsonBody(b): JsonBody<Value>) -> ApiResult<Response> {
     let (name, kind) = agent_fields(&b)?;
     // Bound the number of pending connection requests.
     let pending = s.store.agent_list()?.iter().filter(|a| a.status == "pending").count();
@@ -1359,7 +1363,7 @@ async fn agent_connect(State(s): State<S>, _l: Loopback, JsonBody(b): JsonBody<V
     Ok((StatusCode::ACCEPTED, Json(json!({ "requestId": req.id, "agentId": agent.id, "expiresAt": req.expires_at }))).into_response())
 }
 
-async fn agent_connect_poll(State(s): State<S>, _l: Loopback, Path(request_id): Path<String>, Query(q): Q) -> ApiResult<Response> {
+async fn agent_connect_poll(State(s): State<S>, _l: SameOrigin, Path(request_id): Path<String>, Query(q): Q) -> ApiResult<Response> {
     let mut r = dispatch::get_request(&s, &request_id)?;
     if r.kind != RequestKind::AgentConnect {
         return Err(err(ErrorCode::NotFound, "No such request."));
@@ -1381,6 +1385,10 @@ async fn agent_connect_poll(State(s): State<S>, _l: Loopback, Path(request_id): 
             let agent = s.store.agent_get(&agent_id)?.ok_or_else(|| err(ErrorCode::NotFound, "Agent was removed."))?;
             if agent.status != "active" {
                 return Err(err(ErrorCode::Forbidden, "This agent was revoked."));
+            }
+            // Compare-and-set: only the first poll after approval gets the token.
+            if !s.store.request_consume(&r.id)? {
+                return Err(err(ErrorCode::Conflict, "The token for this connection was already handed out."));
             }
             r.detail["tokenIssued"] = json!(true);
             s.store.request_update(&r)?;

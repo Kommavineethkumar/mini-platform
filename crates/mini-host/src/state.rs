@@ -31,6 +31,8 @@ pub struct PendingReview {
     pub source: String,
     pub required: bool,
     pub created_at: i64,
+    /// The existing install (another publisher or source) this one replaces, when the person asked.
+    pub replaces: Option<serde_json::Value>,
 }
 
 pub struct HostState {
@@ -50,6 +52,8 @@ pub struct HostState {
     pub ui_pending: Mutex<HashMap<String, PendingUi>>,
     pub reviews: Mutex<HashMap<String, PendingReview>>,
     pub ended_tasks: Mutex<HashSet<String>>,
+    /// Task id → owner (`app:<id>` or `external:<agentId>`), first agentic user wins (CR: endTask).
+    pub task_owners: Mutex<HashMap<String, String>>,
     pub shell_token: String,
     pub cli_token: String,
     pub ui_dir: Option<PathBuf>,

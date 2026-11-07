@@ -33,10 +33,7 @@ pub fn side_effect_of(state: &S, cap: &str, op: &str) -> SideEffect {
 
 /// The checked capability path, shared by the HTTP route and `HostEnv::cap` (workers).
 pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>, cap: &str, op: &str, args: Value) -> MiniResult<CapOutput> {
-    let ctx = match ctx {
-        Some(c) => c,
-        None => state.current_context()?,
-    };
+    let ctx = dispatch::effective_context(state, &actor, ctx.as_ref())?;
     if !mini_contract::CAPABILITIES.contains(&cap) {
         return Err(MiniError::not_found(format!("Unknown capability {cap}.")));
     }
@@ -47,24 +44,33 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
     if !app.enabled {
         return Err(MiniError::forbidden(format!("{} is turned off.", app.manifest.name)));
     }
+    let rule_id = format!("cap:{cap}.{op}");
+    // Vault use by an app or agent is asked per use (CONTRACT § 3): accepting `vault` at install
+    // only lets the app ask. It is silent only under an explicit allow rule or an "always allow"
+    // the person gave on an earlier request; a deny rule blocks it.
+    let per_use_vault = cap == "vault" && matches!(op, "fill" | "list") && !matches!(actor, Actor::User | Actor::System);
     let constraints = match dispatch::grant_constraints(state, &app, cap) {
         Ok(c) => c,
         // Opening its own views needs no declaration (shell_views checks the target).
         Err(e) if e.code == ErrorCode::CapabilityNotDeclared && cap == "shell.views" => json!({}),
         Err(e) if e.code == ErrorCode::CapabilityNotGranted && cap == "vault" => {
-            // Vault use is asked per use unless a rule/grant exists (CONTRACT § 3).
-            ask_for_capability(state, &actor, &app, cap, op, &args, RequestKind::Credential).await?;
             app.manifest.declares(cap).map(|c| Value::Object(c.constraints.clone())).unwrap_or(json!({}))
         }
         Err(e) => return Err(e),
     };
+    if cap == "vault" && !per_use_vault && !matches!(actor, Actor::User | Actor::System) {
+        // Other vault ops (`use`) are refused by the provider for apps; keep the grant check.
+        dispatch::grant_constraints(state, &app, cap)?;
+    }
+    if per_use_vault {
+        vault_check(state, &actor, &app, op, &args, &ctx).await?;
+    }
 
     // Rules and agent mode apply when the agent drives its own app (the agent app's view or
     // worker). When another app's worker implements an action the agent already got through the
     // dispatcher, that action's decision covers its implementation; grants still apply.
-    let rule_id = format!("cap:{cap}.{op}");
     let side = side_effect_of(state, cap, op);
-    let gated = matches!(&actor, Actor::Agent { app_id: a, .. } if a == &app.id);
+    let gated = !per_use_vault && matches!(&actor, Actor::Agent { app_id: a, .. } if a == &app.id);
     if gated {
         let target = dispatch::where_target(&args);
         match dispatch::evaluate(state, &actor, &rule_id, side, target.as_deref(), &ctx)? {
@@ -74,7 +80,8 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
                 return Err(e);
             }
             Verdict::Ask => {
-                if !dispatch::has_allowance(state, &actor, &rule_id, task_of(&actor))? {
+                let hash = dispatch::input_hash(&args);
+                if !dispatch::has_allowance(state, &actor, &rule_id, task_of(&actor), Some(&hash))? {
                     ask_for_capability(state, &actor, &app, cap, op, &args, RequestKind::Capability).await?;
                 }
             }
@@ -135,6 +142,39 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
     result
 }
 
+/// Per-use vault check: a matching rule decides; an "always allow" grant from an earlier request
+/// lets it through; otherwise the person is asked (or an `allow_once`/`allow_task` for exactly
+/// this call is used).
+async fn vault_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp, op: &str, args: &Value, ctx: &Context) -> MiniResult<()> {
+    let rule_id = format!("cap:vault.{op}");
+    let rules = dispatch::live_rules(state)?;
+    let kinds: &[&str] = match actor {
+        Actor::App { .. } => &["app", "any"],
+        other => &[other.kind_str(), "any"],
+    };
+    if let Some(r) = dispatch::matching_rule(&rules, kinds, &rule_id, None, ctx) {
+        match r.decision {
+            mini_contract::RuleDecision::Allow => return Ok(()),
+            mini_contract::RuleDecision::Deny => {
+                return Err(MiniError::new(ErrorCode::DeniedByRule, format!("A rule blocks {rule_id}.")).with_detail(json!({ "rule": r.id })));
+            }
+            mini_contract::RuleDecision::Ask => {}
+        }
+    } else {
+        let always = state.store.grants_for(&app.id, "vault")?.iter().any(|g| {
+            g.decision == mini_contract::RuleDecision::Allow && g.granted_by == dispatch::GRANTED_BY_REQUEST
+        });
+        if always {
+            return Ok(());
+        }
+    }
+    let hash = dispatch::input_hash(args);
+    if dispatch::has_allowance(state, actor, &rule_id, task_of(actor), Some(&hash))? {
+        return Ok(());
+    }
+    ask_for_capability(state, actor, app, "vault", op, args, RequestKind::Credential).await
+}
+
 fn task_of(actor: &Actor) -> Option<&str> {
     match actor {
         Actor::Agent { run_id, .. } => Some(run_id.as_str()),
@@ -175,13 +215,11 @@ async fn ask_for_capability(
         task_of(actor),
     );
     req.capability = Some(cap.to_string());
-    let req = dispatch::create_request(state, req)?;
+    let hash = dispatch::input_hash(args);
+    let req = dispatch::create_request_bound(state, req, Some(&hash))?;
     let decided = dispatch::wait_request(state, &req.id, CAP_WAIT_MS).await?;
     match decided.status {
-        RequestStatus::Allowed => {
-            state.store.request_consume(&decided.id)?;
-            Ok(())
-        }
+        RequestStatus::Allowed => dispatch::use_decided(state, &decided),
         RequestStatus::Denied => Err(MiniError::new(ErrorCode::RequestDenied, "The request was denied.")
             .with_detail(json!({ "request": decided.id }))),
         _ => Err(MiniError::new(ErrorCode::RequestExpired, "Nobody answered the request in time.")
@@ -235,7 +273,7 @@ async fn actions_invoke(state: &S, call: CapCall) -> MiniResult<CapOutput> {
         }
         "endTask" => {
             let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;
-            state.ended_tasks.lock().unwrap().insert(task.to_string());
+            dispatch::end_task(state, &call.actor, task)?;
             Ok(CapOutput::Json(json!({})))
         }
         other => Err(MiniError::not_found(format!("actions.invoke has no operation {other}."))),

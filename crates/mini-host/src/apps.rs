@@ -52,12 +52,23 @@ pub fn parse_package(bytes: Vec<u8>) -> MiniResult<ParsedPackage> {
         if total > MAX_UNPACKED_BYTES {
             return Err(bad("Package unpacks to more than 200 MB."));
         }
-        if name == "manifest.json" {
+        // Read every entry to the end (bounded): a size or checksum that lies is the package's
+        // fault (400), found here before any review or unpack.
+        let limit = MAX_UNPACKED_BYTES - (total - f.size());
+        let mut buf = Vec::new();
+        let read = if name == "manifest.json" {
             if f.size() > 1024 * 1024 {
                 return Err(bad("manifest.json is too large."));
             }
-            let mut buf = Vec::new();
-            f.read_to_end(&mut buf).map_err(|e| bad(format!("Cannot read manifest.json: {e}")))?;
+            (&mut f).take(1024 * 1024 + 1).read_to_end(&mut buf).map(|n| n as u64)
+        } else {
+            std::io::copy(&mut (&mut f).take(limit + 1), &mut std::io::sink())
+        };
+        let n = read.map_err(|e| bad(format!("Package file {name} is corrupt: {e}")))?;
+        if n != f.size() {
+            return Err(bad(format!("Package file {name} is corrupt: its size does not match the archive.")));
+        }
+        if name == "manifest.json" {
             manifest_raw = Some(buf);
         }
     }
@@ -117,6 +128,7 @@ pub fn unpack(state: &HostState, pkg: &ParsedPackage) -> MiniResult<PathBuf> {
     std::fs::create_dir_all(&tmp).map_err(io)?;
     let result = (|| -> MiniResult<()> {
         let mut zip = zip::ZipArchive::new(Cursor::new(&pkg.bytes)).map_err(|e| bad(e.to_string()))?;
+        let mut written: u64 = 0;
         for i in 0..zip.len() {
             let mut f = zip.by_index(i).map_err(|e| bad(e.to_string()))?;
             let rel = f.enclosed_name().ok_or_else(|| bad("Unsafe path in package"))?;
@@ -132,7 +144,21 @@ pub fn unpack(state: &HostState, pkg: &ParsedPackage) -> MiniResult<PathBuf> {
                 std::fs::create_dir_all(p).map_err(io)?;
             }
             let mut w = std::fs::File::create(&out).map_err(io)?;
-            std::io::copy(&mut (&mut f).take(MAX_UNPACKED_BYTES), &mut w).map_err(io)?;
+            // Read errors are the package's fault (400); write errors are ours.
+            let mut buf = vec![0u8; 64 * 1024];
+            let mut left = MAX_UNPACKED_BYTES.saturating_sub(written);
+            loop {
+                let n = f.read(&mut buf).map_err(|e| bad(format!("Package file {} is corrupt: {e}", rel.display())))?;
+                if n == 0 {
+                    break;
+                }
+                if n as u64 > left {
+                    return Err(bad("Package unpacks to more than 200 MB."));
+                }
+                left -= n as u64;
+                written += n as u64;
+                std::io::Write::write_all(&mut w, &buf[..n]).map_err(io)?;
+            }
         }
         std::fs::write(tmp.join(".sha256"), &pkg.sha256).map_err(io)?;
         Ok(())
@@ -263,7 +289,7 @@ fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
             c.constraints.get("hosts").map(|v| v.to_string()).unwrap_or_else(|| "the internet".into())
         ),
         "host.webview" => "Show web pages".into(),
-        "vault" => "Use saved passwords and keys (asks each time)".into(),
+        "vault" => "Ask you each time before it fills or lists your saved passwords and keys".into(),
         "model" => "Use your AI models".into(),
         "notify" => "Show notifications".into(),
         "portal.api" => "Act on your organization's portal".into(),
@@ -286,10 +312,12 @@ pub fn review_json(r: &PendingReview) -> Value {
                 "constraints": c.constraints,
                 "label": capability_label(c),
                 "autoGranted": AUTO_GRANTED.contains(&c.id.as_str()),
+                // Accepting it does not allow silent use: each use raises a request (CONTRACT § 3).
+                "perUse": c.id == "vault",
             })
         })
         .collect();
-    json!({
+    let mut out = json!({
         "id": r.id,
         "appId": m.id,
         "name": m.name,
@@ -302,7 +330,65 @@ pub fn review_json(r: &PendingReview) -> Value {
         "source": r.source,
         "capabilities": caps,
         "expiresAt": r.created_at + REVIEW_TTL_MS,
-    })
+    });
+    if let Some(prev) = &r.replaces {
+        out["replaces"] = prev.clone();
+        out["warning"] = json!(format!(
+            "This package uses the id {} of an app you already have from {} ({}). Installing it removes that app and all of its data; the new one starts empty.",
+            m.id,
+            prev["publisher"].as_str().unwrap_or("another publisher"),
+            prev["source"].as_str().unwrap_or("another source"),
+        ));
+    }
+    out
+}
+
+/// Where a package came from, for takeover checks: the bundled and portal catalogs count as one
+/// class when the publisher is the same (an org template may install the app you already have).
+fn source_class(source: &str) -> &str {
+    if source == "local" || source.starts_with("portal:") {
+        "catalog"
+    } else {
+        source
+    }
+}
+
+/// An install of `manifest.id` from another publisher or source would take over an existing app
+/// (its grants, data and identity). Returns a description of the existing install it would replace.
+fn takeover_of(state: &HostState, manifest: &Manifest, source: &str) -> MiniResult<Option<Value>> {
+    for prev in state.store.apps_by_id(&manifest.id)? {
+        let other_publisher = prev.manifest.publisher.id != manifest.publisher.id;
+        let other_source = prev.source != source && source_class(&prev.source) != source_class(source);
+        if other_publisher || other_source {
+            return Ok(Some(json!({
+                "appId": prev.id,
+                "name": prev.manifest.name,
+                "version": prev.version,
+                "publisher": prev.manifest.publisher.name,
+                "publisherId": prev.manifest.publisher.id,
+                "source": prev.source,
+                "scope": prev.scope,
+            })));
+        }
+    }
+    Ok(None)
+}
+
+/// Action ids are global: refuse a package that declares one another installed app declares.
+fn check_action_ids(state: &HostState, manifest: &Manifest) -> MiniResult<()> {
+    for other in state.store.app_list()? {
+        if other.id == manifest.id {
+            continue;
+        }
+        if let Some(a) = manifest.actions.iter().find(|a| other.manifest.action(&a.id).is_some()) {
+            return Err(MiniError::new(
+                ErrorCode::Conflict,
+                format!("{} declares the action {}, which {} already provides.", manifest.name, a.id, other.manifest.name),
+            )
+            .with_detail(json!({ "reason": "action_id_taken", "action": a.id, "appId": other.id })));
+        }
+    }
+    Ok(())
 }
 
 pub enum InstallOutcome {
@@ -319,13 +405,43 @@ pub fn begin_install(
     required: bool,
     auto_accept: bool,
 ) -> MiniResult<InstallOutcome> {
+    begin_install_with(state, bytes, scope, source, required, auto_accept, false)
+}
+
+/// `replace`: the person asked to replace an existing app with the same id from another publisher
+/// or source. Without it such an install is refused; with it the install always goes through a
+/// review that says so, and confirming it removes the old app and its data first.
+pub fn begin_install_with(
+    state: &HostState,
+    bytes: Vec<u8>,
+    scope: Scope,
+    source: &str,
+    required: bool,
+    auto_accept: bool,
+    replace: bool,
+) -> MiniResult<InstallOutcome> {
     let pkg = parse_package(bytes)?;
-    let needs_review = pkg.manifest.capabilities.iter().any(|c| !AUTO_GRANTED.contains(&c.id.as_str()));
-    if !needs_review || auto_accept {
+    check_action_ids(state, &pkg.manifest)?;
+    let replaces = takeover_of(state, &pkg.manifest, source)?;
+    if let (Some(prev), false) = (&replaces, replace) {
+        return Err(MiniError::new(
+            ErrorCode::Conflict,
+            format!(
+                "You already have an app with the id {} from {} ({}). This package comes from someone else, so it was not installed.",
+                pkg.manifest.id,
+                prev["publisher"].as_str().unwrap_or("another publisher"),
+                prev["source"].as_str().unwrap_or("another source"),
+            ),
+        )
+        .with_detail(json!({ "reason": "app_id_taken", "existing": prev })));
+    }
+    let needs_review = replaces.is_some() || pkg.manifest.capabilities.iter().any(|c| !AUTO_GRANTED.contains(&c.id.as_str()));
+    if !needs_review || (auto_accept && replaces.is_none()) {
         let accepted: Vec<String> = pkg.manifest.capabilities.iter().map(|c| c.id.clone()).collect();
         return Ok(InstallOutcome::Installed(Box::new(finish_install(state, pkg, scope, source, required, &accepted)?)));
     }
     let review = PendingReview {
+        replaces,
         id: new_id("rev"),
         bytes: pkg.bytes,
         manifest: pkg.manifest,
@@ -354,6 +470,21 @@ pub fn confirm_install(state: &HostState, review_id: &str, accepted: &[String]) 
         return Err(MiniError::new(ErrorCode::RequestExpired, "This install review expired. Start the install again."));
     }
     let pkg = ParsedPackage { manifest: review.manifest, sha256: review.sha256, bytes: review.bytes };
+    check_action_ids(state, &pkg.manifest)?;
+    match (takeover_of(state, &pkg.manifest, &review.source)?, review.replaces.is_some()) {
+        (Some(_), true) => {
+            // Replacing another publisher's app: nothing of the old one is inherited.
+            for prev in state.store.apps_by_id(&pkg.manifest.id)? {
+                uninstall(state, &prev.id, &prev.scope, true)?;
+            }
+            state.store.grants_delete_for_app(&pkg.manifest.id, None)?;
+            state.store.tokens_delete_for_app(&pkg.manifest.id)?;
+        }
+        (Some(_), false) => {
+            return Err(MiniError::new(ErrorCode::Conflict, "Another app with this id was installed meanwhile. Start the install again."));
+        }
+        _ => {}
+    }
     finish_install(state, pkg, review.scope, &review.source, review.required, accepted)
 }
 
@@ -542,6 +673,7 @@ pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
     let raw = std::fs::read(folder.join("manifest.json")).map_err(|_| bad("The folder has no manifest.json."))?;
     let manifest: Manifest = serde_json::from_slice(&raw).map_err(|e| bad(format!("manifest.json is not valid: {e}")))?;
     manifest.validate()?;
+    check_action_ids(state, &manifest)?;
     let scope = Scope { kind: ScopeKind::User, id: None };
     state.store.grants_delete_for_app(&manifest.id, Some(&scope))?;
     for c in &manifest.capabilities {

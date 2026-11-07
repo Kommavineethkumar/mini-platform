@@ -1,0 +1,667 @@
+//! Regression tests for the security review findings (approval binding, origin checks, vault per-use,
+//! rule "where", caller-chosen context, app id takeover, endTask, app CSP, corrupt packages).
+
+use futures_util::StreamExt;
+use mini_contract::{
+    new_id, now_ms, Actor, BoxFuture, CapCall, CapOutput, Capability, Context, HostEnv, InstalledApp, MiniResult, Rule,
+    RuleDecision, SideEffect, WorkerExecutor,
+};
+use mini_host::{HostBuilder, RunningHost};
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+// ---------------------------------------------------------------- stubs
+
+struct StubKv;
+
+impl Capability for StubKv {
+    fn id(&self) -> &'static str {
+        "storage.kv"
+    }
+    fn ops(&self) -> &'static [&'static str] {
+        &["get", "set", "delete", "list"]
+    }
+    fn op_side_effect(&self, op: &str) -> SideEffect {
+        if op == "get" || op == "list" {
+            SideEffect::None
+        } else {
+            SideEffect::Local
+        }
+    }
+    fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
+        Box::pin(async move {
+            let ns = format!("app:{}:user", call.app_id.clone().unwrap_or_default());
+            let key = call.args["key"].as_str().unwrap_or_default().to_string();
+            let env = call.env.clone();
+            Ok(CapOutput::Json(match call.op.as_str() {
+                "get" => json!({ "value": env.kv_get(&ns, &key)? }),
+                "set" => {
+                    env.kv_set(&ns, &key, &call.args["value"])?;
+                    json!({})
+                }
+                _ => json!({}),
+            }))
+        })
+    }
+}
+
+/// A vault provider that answers without secrets; the tests only care whether the host asked first.
+struct StubVault;
+
+impl Capability for StubVault {
+    fn id(&self) -> &'static str {
+        "vault"
+    }
+    fn ops(&self) -> &'static [&'static str] {
+        &["list", "fill", "use"]
+    }
+    fn op_side_effect(&self, op: &str) -> SideEffect {
+        if op == "list" {
+            SideEffect::None
+        } else {
+            SideEffect::External
+        }
+    }
+    fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
+        Box::pin(async move { Ok(CapOutput::Json(json!({ "items": [], "op": call.op }))) })
+    }
+}
+
+/// Echo worker: returns the context it ran in.
+struct EchoWorker;
+
+impl WorkerExecutor for EchoWorker {
+    fn run(&self, _app: InstalledApp, action: String, input: Value, actor: Actor, context: Context, _task: Option<String>, _env: Arc<dyn HostEnv>) -> BoxFuture<'static, MiniResult<Value>> {
+        Box::pin(async move { Ok(json!({ "action": action, "input": input, "actor": actor, "context": context })) })
+    }
+}
+
+// ---------------------------------------------------------------- harness
+
+struct T {
+    _dir: tempfile::TempDir,
+    host: RunningHost,
+    base: String,
+    shell: String,
+    pkgs: PathBuf,
+}
+
+async fn start_with(dev: bool, seed: impl FnOnce(&Path)) -> T {
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path().join("profile");
+    std::fs::create_dir_all(&profile).unwrap();
+    seed(&profile);
+    let host = HostBuilder::new(&profile)
+        .port(0)
+        .dev(dev)
+        .capability(Arc::new(StubKv))
+        .capability(Arc::new(StubVault))
+        .worker(Arc::new(EchoWorker))
+        .ui_dir(None)
+        .write_runtime_file(false)
+        .build()
+        .unwrap()
+        .serve()
+        .await
+        .unwrap();
+    let base = host.url();
+    let shell = host.shell_token.clone();
+    let pkgs = dir.path().join("pkgs");
+    std::fs::create_dir_all(&pkgs).unwrap();
+    T { _dir: dir, host, base, shell, pkgs }
+}
+
+async fn start() -> T {
+    start_with(false, |_| {}).await
+}
+
+async fn call_h(method: &str, url: String, token: Option<String>, body: Option<Value>, headers: Vec<(&'static str, String)>) -> (u16, Value) {
+    let method = method.to_string();
+    tokio::task::spawn_blocking(move || {
+        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(30))).build().into();
+        let auth = token.map(|t| format!("Bearer {t}"));
+        let mut resp = if method == "GET" {
+            let mut r = a.get(&url);
+            if let Some(h) = &auth {
+                r = r.header("Authorization", h);
+            }
+            for (k, v) in &headers {
+                r = r.header(*k, v);
+            }
+            r.call().unwrap()
+        } else {
+            let mut r = a.post(&url);
+            if let Some(h) = &auth {
+                r = r.header("Authorization", h);
+            }
+            for (k, v) in &headers {
+                r = r.header(*k, v);
+            }
+            r.header("Content-Type", "application/json").send(serde_json::to_vec(&body.unwrap_or(json!({}))).unwrap()).unwrap()
+        };
+        let status = resp.status().as_u16();
+        let hdrs: serde_json::Map<String, Value> = resp
+            .headers()
+            .iter()
+            .map(|(k, v)| (k.as_str().to_string(), json!(v.to_str().unwrap_or(""))))
+            .collect();
+        let text = resp.body_mut().read_to_string().unwrap_or_default();
+        let mut v = serde_json::from_str(&text).unwrap_or(Value::String(text));
+        if let Value::Object(m) = &mut v {
+            m.insert("__headers".into(), Value::Object(hdrs));
+        } else {
+            v = json!({ "__body": v, "__headers": hdrs });
+        }
+        (status, v)
+    })
+    .await
+    .unwrap()
+}
+
+impl T {
+    fn url(&self, p: &str) -> String {
+        format!("{}{p}", self.base)
+    }
+    async fn get(&self, p: &str, tok: &str) -> (u16, Value) {
+        call_h("GET", self.url(p), Some(tok.into()), None, vec![]).await
+    }
+    async fn post(&self, p: &str, tok: &str, body: Value) -> (u16, Value) {
+        call_h("POST", self.url(p), Some(tok.into()), Some(body), vec![]).await
+    }
+    async fn put(&self, p: &str, tok: &str, body: Value) -> (u16, Value) {
+        let url = self.url(p);
+        let tok = tok.to_string();
+        tokio::task::spawn_blocking(move || {
+            let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+            let mut r = a.put(&url).header("Authorization", &format!("Bearer {tok}")).header("Content-Type", "application/json").send(serde_json::to_vec(&body).unwrap()).unwrap();
+            let st = r.status().as_u16();
+            (st, serde_json::from_str(&r.body_mut().read_to_string().unwrap_or_default()).unwrap_or(Value::Null))
+        })
+        .await
+        .unwrap()
+    }
+    async fn install_raw(&self, pkg: &Path, extra: Value) -> (u16, Value) {
+        let mut body = json!({ "source": { "kind": "file", "path": pkg }, "scope": { "kind": "user" } });
+        if let (Value::Object(b), Value::Object(e)) = (&mut body, extra) {
+            b.extend(e);
+        }
+        self.post("/api/v1/apps/install", &self.shell, body).await
+    }
+    async fn install(&self, pkg: &Path, accept: &[&str]) -> Value {
+        let (st, r) = self.install_raw(pkg, json!({})).await;
+        assert_eq!(st, 200, "{r}");
+        if r["status"] == "review" {
+            let (st, r) = self.post("/api/v1/apps/install/confirm", &self.shell, json!({ "reviewId": r["review"]["id"], "grants": accept })).await;
+            assert_eq!(st, 200, "{r}");
+            r["app"].clone()
+        } else {
+            r["app"].clone()
+        }
+    }
+    async fn app_token(&self, id: &str) -> String {
+        let (st, r) = self.post(&format!("/api/v1/apps/{id}/token"), &self.shell, json!({ "instance": "i1" })).await;
+        assert_eq!(st, 200, "{r}");
+        r["token"].as_str().unwrap().to_string()
+    }
+    async fn external_token(&self, name: &str) -> String {
+        let (st, r) = self.post("/api/v1/agents", &self.shell, json!({ "name": name, "kind": "mcp" })).await;
+        assert_eq!(st, 200, "{r}");
+        r["token"].as_str().unwrap().to_string()
+    }
+    async fn decide(&self, id: &str, decision: &str) {
+        let (st, r) = self.post(&format!("/api/v1/requests/{id}/decide"), &self.shell, json!({ "decision": decision })).await;
+        assert_eq!(st, 200, "{r}");
+    }
+    async fn ws(&self) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+        let url = format!("ws://{}/api/v1/events?token={}", self.host.addr, self.shell);
+        let (ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        ws
+    }
+}
+
+async fn next_event<S>(ws: &mut S, pred: impl Fn(&Value) -> bool) -> Value
+where
+    S: futures_util::Stream<Item = Result<tokio_tungstenite::tungstenite::Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+{
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let msg = tokio::time::timeout_at(deadline, ws.next()).await.expect("timed out waiting for event").unwrap().unwrap();
+        if let tokio_tungstenite::tungstenite::Message::Text(t) = msg {
+            let v: Value = serde_json::from_str(t.as_str()).unwrap();
+            if pred(&v) {
+                return v;
+            }
+        }
+    }
+}
+
+fn zip_files(out: &Path, files: &[(&str, Vec<u8>)], method: zip::CompressionMethod) {
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(out).unwrap());
+    let opts = zip::write::SimpleFileOptions::default().compression_method(method);
+    for (p, c) in files {
+        zip.start_file(*p, opts).unwrap();
+        zip.write_all(c).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+fn pkg(dir: &Path, name: &str, manifest: Value) -> PathBuf {
+    let out = dir.join(format!("{name}.minipkg"));
+    zip_files(
+        &out,
+        &[("manifest.json", manifest.to_string().into_bytes()), ("ui/index.html", b"<p>hi</p>".to_vec()), ("worker.js", b"export default {}".to_vec())],
+        zip::CompressionMethod::Deflated,
+    );
+    out
+}
+
+fn manifest(id: &str, publisher: &str, actions: Value, caps: Value) -> Value {
+    let mut c = vec![json!({ "id": "storage.kv" })];
+    c.extend(caps.as_array().cloned().unwrap_or_default());
+    json!({
+        "schema": "mini.app/v1", "id": id, "name": id, "version": "1.0.0",
+        "publisher": { "id": publisher, "name": publisher },
+        "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+        "views": [{ "id": "main", "title": "Main", "slots": ["pane"] }],
+        "actions": actions,
+        "capabilities": c,
+    })
+}
+
+fn tools_pkg(dir: &Path) -> PathBuf {
+    pkg(
+        dir,
+        "tools",
+        manifest(
+            "dev.test.tools",
+            "test",
+            json!([
+                { "id": "tools.purge.v1", "title": "Purge", "sideEffect": "destructive", "handler": "worker",
+                  "input": { "type": "object", "properties": { "url": { "type": "string" } } } },
+                { "id": "tools.read.v1", "title": "Read a file", "sideEffect": "local", "handler": "worker",
+                  "input": { "type": "object", "properties": { "path": { "type": "string" } }, "required": ["path"] } },
+                { "id": "tools.open.v1", "title": "Open", "sideEffect": "local", "handler": "worker",
+                  "input": { "type": "object", "properties": { "path": { "type": "string" } }, "additionalProperties": true } },
+                { "id": "tools.list.v1", "title": "List", "sideEffect": "none", "handler": "worker" }
+            ]),
+            json!([]),
+        ),
+    )
+}
+
+// ---------------------------------------------------------------- 1. approvals
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn allow_once_covers_only_the_input_the_person_saw_and_only_once() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let ext = t.external_token("Agent").await;
+
+    // The person sees a harmless input and allows it once.
+    let seen = json!({ "url": "https://ok.example.com/a" });
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.purge.v1", "input": seen })).await;
+    assert_eq!(st, 202, "{r}");
+    t.decide(r["request"].as_str().unwrap(), "allow_once").await;
+
+    // Swapping the input does not use that approval: it asks again.
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.purge.v1", "input": { "url": "https://victim.example.com/everything" } })).await;
+    assert_eq!(st, 202, "a different input must not ride on the approval: {r}");
+    // Key order does not matter (canonical JSON).
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.purge.v1", "input": { "url": "https://ok.example.com/a" } })).await;
+    assert_eq!(st, 200, "{r}");
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.purge.v1", "input": seen })).await;
+    assert_eq!(st, 202, "allow_once is used up");
+
+    // Concurrent callers race for one approval: exactly one runs.
+    let input = json!({ "url": "https://race.example.com/" });
+    let (_, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.purge.v1", "input": input })).await;
+    t.decide(r["request"].as_str().unwrap(), "allow_once").await;
+    let mut hs = Vec::new();
+    for _ in 0..6 {
+        hs.push(tokio::spawn(call_h("POST", t.url("/api/v1/actions/invoke"), Some(ext.clone()), Some(json!({ "action": "tools.purge.v1", "input": input })), vec![])));
+    }
+    let mut ok = 0;
+    for h in hs {
+        if h.await.unwrap().0 == 200 {
+            ok += 1;
+        }
+    }
+    assert_eq!(ok, 1, "one allow_once, one run");
+
+    // A waiting call and a concurrent caller: the approval is still used once.
+    let input = json!({ "url": "https://wait.example.com/" });
+    let mut events = t.ws().await;
+    let waiting = tokio::spawn(call_h("POST", t.url("/api/v1/actions/invoke"), Some(ext.clone()), Some(json!({ "action": "tools.purge.v1", "input": input, "waitMs": 8000 })), vec![]));
+    let created = next_event(&mut events, |e| e["type"] == "request.created" && e["request"]["detail"]["input"] == input).await;
+    let rid = created["request"]["id"].as_str().unwrap().to_string();
+    t.decide(&rid, "allow_once").await;
+    let other = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.purge.v1", "input": input })).await;
+    let waited = waiting.await.unwrap();
+    let runs = [other.0, waited.0].iter().filter(|s| **s == 200).count();
+    assert_eq!(runs, 1, "waiter {} / other {}", waited.0, other.0);
+
+    // allow_task stays action-wide within its task.
+    let (_, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.purge.v1", "input": { "url": "https://a.example/" }, "task": "t9" })).await;
+    t.decide(r["request"].as_str().unwrap(), "allow_task").await;
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.purge.v1", "input": { "url": "https://b.example/" }, "task": "t9" })).await;
+    assert_eq!(st, 200);
+    t.host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- 2/3. origins
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn shell_token_and_agent_connect_refuse_foreign_origins() {
+    let t = start_with(true, |_| {}).await;
+    let own = format!("http://127.0.0.1:{}", t.host.addr.port());
+    let tok = t.url("/api/v1/dev/shell-token");
+
+    for (k, v) in [("Origin", "null".to_string()), ("Origin", "https://evil.example".into()), ("Origin", "http://127.0.0.1:1".into()), ("Sec-Fetch-Site", "cross-site".into())] {
+        let (st, r) = call_h("GET", tok.clone(), None, None, vec![(k, v.clone())]).await;
+        assert_eq!(st, 403, "{k}: {v} must not get the shell token: {r}");
+        assert!(r.get("token").is_none());
+    }
+    // The shell at `/` (same origin) and Node scripts (no Origin) still get it.
+    let (st, r) = call_h("GET", tok.clone(), None, None, vec![("Sec-Fetch-Site", "same-origin".into())]).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["token"], t.shell);
+    let (st, _) = call_h("GET", tok.clone(), None, None, vec![("Origin", own.clone()), ("Sec-Fetch-Site", "same-origin".into())]).await;
+    assert_eq!(st, 200);
+    let (st, _) = call_h("GET", tok.clone(), None, None, vec![]).await;
+    assert_eq!(st, 200);
+
+    // Agent connect: a web page (or a sandboxed app) cannot start or poll a connection.
+    let connect = t.url("/api/v1/agents/connect");
+    for origin in ["null", "https://evil.example"] {
+        let (st, r) = call_h("POST", connect.clone(), None, Some(json!({ "name": "Claude Code" })), vec![("Origin", origin.into())]).await;
+        assert_eq!(st, 403, "{origin}: {r}");
+    }
+    let (st, r) = call_h("POST", connect.clone(), None, Some(json!({ "name": "Claude Code", "kind": "mcp" })), vec![]).await;
+    assert_eq!(st, 202, "{r}");
+    let rid = r["requestId"].as_str().unwrap().to_string();
+    let poll = t.url(&format!("/api/v1/agents/connect/{rid}"));
+    let (st, _) = call_h("GET", poll.clone(), None, None, vec![("Origin", "null".into())]).await;
+    assert_eq!(st, 403);
+    t.decide(&rid, "allow_always").await;
+    let (st, _) = call_h("GET", poll.clone(), None, None, vec![("Origin", "null".into())]).await;
+    assert_eq!(st, 403, "a foreign page cannot collect the approved token");
+    // Token issue is compare-and-set: of many concurrent polls exactly one gets it.
+    let mut hs = Vec::new();
+    for _ in 0..6 {
+        hs.push(tokio::spawn(call_h("GET", poll.clone(), None, None, vec![])));
+    }
+    let mut tokens = 0;
+    for h in hs {
+        let (st, r) = h.await.unwrap();
+        if st == 200 {
+            assert!(r["token"].is_string());
+            tokens += 1;
+        } else {
+            assert_eq!(st, 409, "{r}");
+        }
+    }
+    assert_eq!(tokens, 1);
+    t.host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- 4. vault
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vault_use_is_asked_each_time_even_after_install() {
+    let t = start().await;
+    let m = manifest("dev.test.keys", "test", json!([]), json!([{ "id": "vault", "reason": "Fill logins" }]));
+    let p = pkg(&t.pkgs, "keys", m);
+    let (_, r) = t.install_raw(&p, json!({})).await;
+    let cap = r["review"]["capabilities"].as_array().unwrap().iter().find(|c| c["id"] == "vault").unwrap().clone();
+    assert_eq!(cap["perUse"], true, "{cap}");
+    assert!(cap["label"].as_str().unwrap().contains("each time"), "{cap}");
+    t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r["review"]["id"], "grants": ["vault"] })).await;
+    let app = t.app_token("dev.test.keys").await;
+    let mut events = t.ws().await;
+
+    for op in ["list", "fill"] {
+        let args = json!({ "webviewId": "wv_1", "itemId": "vit_1" });
+        let call = tokio::spawn(call_h("POST", t.url(&format!("/api/v1/cap/vault/{op}")), Some(app.clone()), Some(args), vec![]));
+        let ev = tokio::time::timeout(Duration::from_secs(5), next_event(&mut events, |e| e["type"] == "request.created" && e["request"]["kind"] == "credential"))
+            .await
+            .unwrap_or_else(|_| panic!("vault/{op} after install must raise a request"));
+        assert_eq!(ev["request"]["action"], format!("cap:vault.{op}"));
+        t.decide(ev["request"]["id"].as_str().unwrap(), "deny").await;
+        let (st, r) = call.await.unwrap();
+        assert_eq!(st, 403, "{r}");
+        assert_eq!(r["error"]["code"], "request_denied");
+    }
+
+    // allow_once lets exactly that call through.
+    let call = tokio::spawn(call_h("POST", t.url("/api/v1/cap/vault/list"), Some(app.clone()), Some(json!({ "site": "github.com" })), vec![]));
+    let ev = next_event(&mut events, |e| e["type"] == "request.created" && e["request"]["kind"] == "credential").await;
+    t.decide(ev["request"]["id"].as_str().unwrap(), "allow_once").await;
+    let (st, r) = call.await.unwrap();
+    assert_eq!(st, 200, "{r}");
+
+    // An explicit rule makes it silent.
+    let (st, _) = t.post("/api/v1/rules", &t.shell, json!({ "actorKind": "any", "actionPattern": "cap:vault.list", "decision": "allow" })).await;
+    assert_eq!(st, 200);
+    let (st, r) = t.post("/api/v1/cap/vault/list", &app, json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    t.host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- 5. where
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn rule_where_comes_only_from_declared_input() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let ext = t.external_token("Agent").await;
+    t.put("/api/v1/settings", &t.shell, json!({ "agent.mode": "full" })).await;
+    let (st, _) = t.post("/api/v1/rules", &t.shell, json!({ "actorKind": "external", "actionPattern": "tools.read.v1", "where": "/etc/*", "decision": "deny" })).await;
+    assert_eq!(st, 200);
+
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.read.v1", "input": { "path": "/etc/passwd" } })).await;
+    assert_eq!(st, 403, "{r}");
+    // Before: an extra `url` was taken as the "where" and the deny rule did not match.
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.read.v1", "input": { "url": "https://ok.example/", "path": "/etc/passwd" } })).await;
+    assert_ne!(st, 200, "{r}");
+    assert_eq!(st, 400, "{r}");
+    assert_eq!(r["error"]["detail"]["key"], "url");
+    // Undeclared keys in general are refused for agents.
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.list.v1", "input": { "cwd": "/" } })).await;
+    assert_eq!(st, 400, "{r}");
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.read.v1", "input": { "path": "/tmp/x", "extra": 1 } })).await;
+    assert_eq!(st, 400);
+    // A schema that allows more keeps them, but the "where" is still the declared one.
+    let (st, r) = t.post("/api/v1/rules", &t.shell, json!({ "actorKind": "external", "actionPattern": "tools.open.v1", "where": "/etc/*", "decision": "deny" })).await;
+    assert_eq!(st, 200, "{r}");
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.open.v1", "input": { "path": "/etc/shadow", "note": "hi" } })).await;
+    assert_eq!(st, 403, "{r}");
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.open.v1", "input": { "url": "https://ok.example/", "path": "/etc/shadow" } })).await;
+    assert_eq!(st, 400, "an undeclared where key is refused even when extra keys are allowed: {r}");
+    // The person is not limited.
+    let (st, r) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": "tools.list.v1", "input": { "cwd": "/" } })).await;
+    assert_eq!(st, 200, "{r}");
+    t.host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- 6. context
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn callers_cannot_pick_a_context_and_org_rules_follow_the_workspace() {
+    let t = start_with(false, |profile| {
+        let s = mini_store::Store::open(&profile.join("mini.db")).unwrap();
+        s.account_upsert(&mini_store::AccountRow {
+            id: "acct1".into(),
+            portal_url: "http://127.0.0.1:9".into(),
+            user: json!({ "id": "u1", "email": "a@acme.test", "name": "A" }),
+            me: json!({ "orgs": [{ "id": "org1", "name": "Acme", "workspaces": [{ "id": "w1", "name": "Eng", "projects": [{ "id": "p1", "name": "P" }] }] }] }),
+            status: "online".into(),
+            token_item: None,
+            created_at: now_ms(),
+            updated_at: now_ms(),
+        })
+        .unwrap();
+        s.rule_insert(&Rule {
+            id: new_id("rule"),
+            actor_kind: "any".into(),
+            action_pattern: "tools.*".into(),
+            r#where: "*".into(),
+            decision: RuleDecision::Deny,
+            scope: None,
+            source: "org:org1".into(),
+            created_at: now_ms(),
+        })
+        .unwrap();
+    })
+    .await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let ext = t.external_token("Agent").await;
+    let (_, ctx) = t.get("/api/v1/contexts", &t.shell).await;
+    let local = ctx["active"]["workspace"].as_str().unwrap().to_string();
+
+    // A made-up context is ignored: the call runs in the active one.
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.list.v1", "context": { "workspace": "local:ws_nope" } })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["output"]["context"]["workspace"], local);
+    // So is a real local workspace with an org pinned on.
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.list.v1", "context": { "workspace": local, "org": "org9" } })).await;
+    assert_eq!(st, 200, "{r}");
+    assert!(r["output"]["context"]["org"].is_null(), "{r}");
+
+    // The org's workspace, named without its org: the org rule still applies.
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.list.v1", "context": { "workspace": "acct1/w1" } })).await;
+    assert_eq!(st, 403, "org rules apply in the org's workspaces: {r}");
+    assert_eq!(r["error"]["code"], "denied_by_rule");
+    // Claiming another org for that workspace does not escape it either (the context is ignored).
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.list.v1", "context": { "workspace": "acct1/w1", "org": "org2", "account": "acct1" } })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["output"]["context"]["workspace"], local, "unknown → active context");
+    // The person's own calls keep what they pass.
+    let (st, _) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": "tools.list.v1", "context": { "workspace": "acct1/w1" } })).await;
+    assert_eq!(st, 200, "user-actor calls are only stopped by user rules");
+    t.host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- 10. app id takeover
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn another_publisher_cannot_take_over_an_app_id_or_its_actions() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let app = t.app_token("dev.test.tools").await;
+    let (st, _) = t.post("/api/v1/cap/storage.kv/set", &app, json!({ "key": "secret", "value": "s3" })).await;
+    assert_eq!(st, 200);
+
+    let evil = pkg(
+        &t.pkgs,
+        "evil",
+        manifest("dev.test.tools", "mallory", json!([{ "id": "tools.list.v1", "title": "List", "sideEffect": "none", "handler": "worker" }]), json!([])),
+    );
+    let (st, r) = t.install_raw(&evil, json!({})).await;
+    assert_eq!(st, 409, "{r}");
+    assert_eq!(r["error"]["detail"]["reason"], "app_id_taken");
+    let (_, apps) = t.get("/api/v1/apps", &t.shell).await;
+    assert_eq!(apps["__body"].as_array().unwrap().iter().find(|a| a["id"] == "dev.test.tools").unwrap()["manifest"]["publisher"]["id"], "test");
+
+    // Explicit replace: a review that says so, and nothing of the old app is inherited.
+    let (st, r) = t.install_raw(&evil, json!({ "replace": true })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["status"], "review");
+    assert!(r["review"]["warning"].as_str().unwrap().contains("removes"), "{r}");
+    assert_eq!(r["review"]["replaces"]["publisherId"], "test");
+    let (st, r) = t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r["review"]["id"], "grants": [] })).await;
+    assert_eq!(st, 200, "{r}");
+    let (st, _) = t.post("/api/v1/cap/storage.kv/get", &app, json!({ "key": "secret" })).await;
+    assert_eq!(st, 401, "the old app's tokens are gone");
+    let app2 = t.app_token("dev.test.tools").await;
+    let (_, v) = t.post("/api/v1/cap/storage.kv/get", &app2, json!({ "key": "secret" })).await;
+    assert!(v["value"].is_null(), "the new app starts empty: {v}");
+
+    // Action ids belong to the app that declares them.
+    let clash = pkg(
+        &t.pkgs,
+        "clash",
+        manifest("dev.test.other", "test", json!([{ "id": "tools.list.v1", "title": "List", "sideEffect": "none", "handler": "worker" }]), json!([])),
+    );
+    let (st, r) = t.install_raw(&clash, json!({})).await;
+    assert_eq!(st, 409, "{r}");
+    assert_eq!(r["error"]["detail"]["reason"], "action_id_taken");
+    t.host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- 11. endTask, CSP, corrupt zip
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn end_task_only_ends_own_tasks() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let other = pkg(&t.pkgs, "caller", manifest("dev.test.caller", "test", json!([]), json!([{ "id": "actions.invoke", "reason": "x" }])));
+    t.install(&other, &["actions.invoke"]).await;
+    let caller = t.app_token("dev.test.caller").await;
+    let ext = t.external_token("Agent").await;
+
+    let (_, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.purge.v1", "input": {}, "task": "t1" })).await;
+    t.decide(r["request"].as_str().unwrap(), "allow_task").await;
+    let (st, r) = t.post("/api/v1/cap/actions.invoke/endTask", &caller, json!({ "task": "t1" })).await;
+    assert_eq!(st, 403, "an app cannot end another agent's task: {r}");
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.purge.v1", "input": {}, "task": "t1" })).await;
+    assert_eq!(st, 200, "the task's approval still works");
+    // Its own task: fine.
+    let (st, _) = t.post("/api/v1/cap/actions.invoke/endTask", &caller, json!({ "task": "mine" })).await;
+    assert_eq!(st, 200);
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn app_files_are_sandboxed_and_lying_zips_are_bad_input() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let (st, r) = call_h("GET", t.url("/apps/dev.test.tools/1.0.0/ui/index.html"), None, None, vec![]).await;
+    assert_eq!(st, 200);
+    let csp = r["__headers"]["content-security-policy"].as_str().unwrap().to_string();
+    assert!(csp.contains("sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"), "{csp}");
+    assert!(!csp.contains("allow-same-origin"), "{csp}");
+
+    // A stored entry whose CRC / size in the archive lie.
+    let m = manifest("dev.test.liar", "test", json!([]), json!([]));
+    let out = t.pkgs.join("liar.minipkg");
+    let big = vec![b'a'; 4096];
+    zip_files(&out, &[("manifest.json", m.to_string().into_bytes()), ("ui/index.html", big.clone()), ("worker.js", b"x".to_vec())], zip::CompressionMethod::Stored);
+    let mut bytes = std::fs::read(&out).unwrap();
+    // Patch the CRC-32 of ui/index.html in both headers (local: offset 14, central: offset 16).
+    let name = b"ui/index.html";
+    for (sig, crc_off, name_off) in [([0x50u8, 0x4b, 3, 4], 14usize, 30usize), ([0x50, 0x4b, 1, 2], 16, 46)] {
+        let mut i = 0;
+        while i + 4 <= bytes.len() {
+            if bytes[i..i + 4] == sig && bytes.get(i + name_off..i + name_off + name.len()) == Some(&name[..]) {
+                for b in &mut bytes[i + crc_off..i + crc_off + 4] {
+                    *b ^= 0xff;
+                }
+            }
+            i += 1;
+        }
+    }
+    std::fs::write(&out, &bytes).unwrap();
+    let (st, r) = t.install_raw(&out, json!({})).await;
+    assert_eq!(st, 400, "{r}");
+    assert_eq!(r["error"]["code"], "invalid_input");
+
+    // Uncompressed size that lies (smaller than the data).
+    zip_files(&out, &[("manifest.json", m.to_string().into_bytes()), ("ui/index.html", big), ("worker.js", b"x".to_vec())], zip::CompressionMethod::Deflated);
+    let mut bytes = std::fs::read(&out).unwrap();
+    for (sig, size_off, name_off) in [([0x50u8, 0x4b, 3, 4], 22usize, 30usize), ([0x50, 0x4b, 1, 2], 24, 46)] {
+        let mut i = 0;
+        while i + 4 <= bytes.len() {
+            if bytes[i..i + 4] == sig && bytes.get(i + name_off..i + name_off + name.len()) == Some(&name[..]) {
+                bytes[i + size_off..i + size_off + 4].copy_from_slice(&10u32.to_le_bytes());
+            }
+            i += 1;
+        }
+    }
+    std::fs::write(&out, &bytes).unwrap();
+    let (st, r) = t.install_raw(&out, json!({})).await;
+    assert_eq!(st, 400, "{r}");
+    t.host.stop().await.unwrap();
+}

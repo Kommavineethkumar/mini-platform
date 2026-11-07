@@ -233,8 +233,8 @@ fn notes_pkg(dir: &Path) -> PathBuf {
         "actions": [
             {"id": "notes.create.v1", "title": "Create a note", "input": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}, "sideEffect": "local", "handler": "worker"},
             {"id": "notes.list.v1", "title": "List notes", "sideEffect": "none", "handler": "worker"},
-            {"id": "notes.purge.v1", "title": "Delete all notes", "sideEffect": "destructive", "handler": "worker"},
-            {"id": "notes.share.v1", "title": "Share a note", "sideEffect": "external", "handler": "worker"},
+            {"id": "notes.purge.v1", "title": "Delete all notes", "input": {"type": "object", "properties": {"url": {"type": "string"}}}, "sideEffect": "destructive", "handler": "worker"},
+            {"id": "notes.share.v1", "title": "Share a note", "input": {"type": "object", "properties": {"url": {"type": "string"}}}, "sideEffect": "external", "handler": "worker"},
             {"id": "notes.focus.v1", "title": "Focus a note", "sideEffect": "none", "handler": "ui"}
         ],
         "capabilities": [
