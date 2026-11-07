@@ -47,6 +47,7 @@ vi.mock("./mini", () => ({
 const P = await import("./pages");
 const S = await import("./state");
 const A = await import("./agent");
+const Acc = await import("./access");
 
 const call = (action: string, input: any = {}) => handlers.get(action)!(input);
 const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
@@ -129,11 +130,15 @@ describe("browser.read / click / type", () => {
     await expect(call("browser.type.v1", { selector: "#a" })).rejects.toMatchObject({ code: "invalid_input" });
   });
 
-  it("only touches agent tabs: personal and private ones are refused", async () => {
+  it("only touches agent tabs: the person's private tabs are always refused, personal ones need a yes (see automation.test.ts)", async () => {
     await open("mine", "https://mine.example/");
     await open("priv", "https://priv.example/", { private: true });
-    for (const tabId of ["mine", "priv"]) await expect(call("browser.read.v1", { tabId })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(call("browser.read.v1", { tabId: "priv" })).rejects.toMatchObject({ code: "forbidden" });
     await expect(call("browser.read.v1", { tabId: "zzz" })).rejects.toMatchObject({ code: "not_found" });
+    // nobody answers the question about "mine": the agent is told so, and nothing was read
+    Acc.accessTuning.waitMs = 20;
+    await expect(call("browser.read.v1", { tabId: "mine" })).rejects.toMatchObject({ code: "request_expired" });
+    expect(wv.eval).not.toHaveBeenCalled();
   });
 });
 

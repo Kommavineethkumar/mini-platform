@@ -18,7 +18,7 @@ export type TabAction =
   | { type: "touch"; id: string; now: number }
   | { type: "sleep"; id: string }
   | { type: "wake"; id: string }
-  | { type: "control"; id: string; control: "agent" | "person" }
+  | { type: "control"; id: string; control: "agent" | "person"; paused?: boolean }
   | { type: "release"; id: string }
   | { type: "snooze"; id: string; until: number; now: number }
   | { type: "unsnooze"; id: string; now: number }
@@ -113,9 +113,9 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
     case "wake":
       return bump(s, { tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, sleeping: false } : t)) });
     case "control":
-      return bump(s, { tabs: s.tabs.map((t) => (t.id === a.id && t.agent ? { ...t, control: a.control } : t)) });
+      return bump(s, { tabs: s.tabs.map((t) => (t.id === a.id && t.agent ? { ...t, control: a.control, paused: a.control === "person" && a.paused ? true : undefined } : t)) });
     case "release":
-      return bump(s, { tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, agent: false, control: undefined } : t)) });
+      return bump(s, { tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, agent: false, control: undefined, paused: undefined } : t)) });
     case "snooze": {
       const t = s.tabs.find((x) => x.id === a.id);
       if (!t || !(a.until > a.now)) return s;

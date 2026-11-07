@@ -121,3 +121,51 @@ describe("browser.snooze.wake.v1", () => {
     expect((await worker["browser.snooze.wake.v1"]({}, c)).woken).toBe(0);
   });
 });
+
+describe("browser.tabs.group.v1", () => {
+  const many: TabsState = {
+    rev: 1, activeId: "a", groups: [{ id: "g1", name: "Research", color: "#000000", collapsed: false }],
+    tabs: [
+      { id: "a", url: "https://a.example/x?token=1", title: "A", group: "g1", pinned: false, private: false, agent: false, lastActive: 1 },
+      { id: "b", url: "https://b.example/", title: "B", group: null, pinned: false, private: false, agent: false, lastActive: 2 },
+      { id: "c", url: "https://c.example/", title: "C", group: null, pinned: true, private: false, agent: false, lastActive: 3 },
+      { id: "p", url: "https://secret.example/", title: "Secret", group: null, pinned: false, private: true, agent: false, lastActive: 4 },
+      { id: "s", url: "https://s.example/", title: "Snoozed", group: null, pinned: false, private: false, agent: false, snoozedUntil: Date.now() + 1e6, lastActive: 5 },
+    ],
+  };
+  it("with no input it only lists titles and hosts, never full addresses or private tabs", async () => {
+    const c = ctx({ [KV.tabs]: many });
+    const out = await worker["browser.tabs.group.v1"]({}, c);
+    expect(out.tabs.map((t) => t.id)).toEqual(["a", "b", "c"]);
+    expect(out.tabs[0]).toEqual({ id: "a", title: "A", host: "a.example", group: "Research", pinned: false, agent: false });
+    expect(JSON.stringify(out)).not.toMatch(/token=1|secret\.example|s\.example/);
+    expect(out.applied).toEqual({ grouped: 0, ungrouped: 0, skipped: [] });
+    expect(c.kv.get(KV.tabs)).toBe(many); // nothing written
+  });
+  it("files tabs into a new group and an existing one, and says what it skipped", async () => {
+    const c = ctx({ [KV.tabs]: many });
+    const out = await worker["browser.tabs.group.v1"]({ groups: [{ name: "Shopping", tabIds: ["b", "c", "p", "zz", "s"] }, { name: "research", tabIds: ["b"] }] }, c);
+    expect(out.applied.grouped).toBe(2); // b into Shopping, then b again into the existing Research
+    expect(out.applied.skipped).toEqual(expect.arrayContaining([{ id: "c", reason: "pinned" }, { id: "p", reason: "not_found" }, { id: "zz", reason: "not_found" }, { id: "s", reason: "snoozed" }]));
+    const saved = c.kv.get(KV.tabs) as TabsState;
+    expect(saved.tabs.find((t) => t.id === "b")!.group).toBe(saved.groups.find((g) => g.name === "Research")!.id);
+    expect(saved.tabs.find((t) => t.id === "p")!.group).toBeNull();
+    expect(saved.groups.map((g) => g.name)).not.toContain("Shopping"); // emptied again by the second request, so removed
+  });
+  it("creates a group with a valid colour, ungroups, and removes a group nobody is in", async () => {
+    const c = ctx({ [KV.tabs]: many });
+    const made = await worker["browser.tabs.group.v1"]({ groups: [{ name: "Reading", tabIds: ["b"], color: "#ff0000" }] }, c);
+    expect(made.groups.find((g) => g.name === "Reading")).toEqual({ name: "Reading", count: 1 });
+    expect((c.kv.get(KV.tabs) as TabsState).groups.find((g) => g.name === "Reading")!.color).toBe("#ff0000");
+    const gone = await worker["browser.tabs.group.v1"]({ ungroup: ["a", "b", "nope"] }, c);
+    expect(gone.applied).toMatchObject({ ungrouped: 2, skipped: [{ id: "nope", reason: "not_found" }] });
+    expect((c.kv.get(KV.tabs) as TabsState).groups).toEqual([]);
+  });
+  it("rejects bad input before touching storage", async () => {
+    const c = ctx({ [KV.tabs]: many });
+    for (const bad of [{ groups: [{ name: "", tabIds: ["a"] }] }, { groups: [{ name: "x", tabIds: [] }] }, { groups: [{ name: "x", tabIds: [1] }] }, { groups: [{ name: "n".repeat(41), tabIds: ["a"] }] }, { ungroup: "a" }, { groups: Array.from({ length: 21 }, () => ({ name: "x", tabIds: ["a"] })) }]) {
+      await expect(worker["browser.tabs.group.v1"](bad as any, c)).rejects.toMatchObject({ code: "invalid_input" });
+    }
+    expect(c.kv.get(KV.tabs)).toBe(many);
+  });
+});

@@ -7,13 +7,14 @@ import { effect, signal, untracked } from "@preact/signals";
 import { audibleScript, findCountScript, clearFindScript } from "./core/scripts";
 import { READER_FETCH_SCRIPT, extractFromHtml, type Article } from "./core/reader";
 import { canPlace, claim, heartbeat, lostTabs, ownerOf, type Owners } from "./core/ownership";
-import { parsePrompt } from "./core/prompts";
+import { parsePrompt, type Prompt } from "./core/prompts";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { KV, type Tab } from "./core/types";
 import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
-import { dropTabPrompts, noteDownload, queuePrompt, quietToast, rememberedAnswer } from "./live";
+import { dropExpiredPrompts, dropTabPrompts, noteDownload, queuePrompt, quietToast, rememberedAnswer } from "./live";
+import { forgetNotes, noteForAgent } from "./agentNotes";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
 import { occlusionHolders } from "./shell";
 import { wv, type WebviewEvent } from "./webview";
@@ -63,6 +64,8 @@ let lastBounds: Bounds = { x: 0, y: 0, w: 800, h: 600 };
 let lastLocal: Bounds = { x: 0, y: 0, w: 800, h: 600 };
 /** Scroll positions to put back once a reopened page has loaded. */
 const scrollRestore = new Map<string, { x: number; y: number }>();
+/** The third-party cookie setting as the host spells it (CONTRACT § 3.1.1). */
+export const cookiePolicy = (): "allow" | "block" => (settings.value.blockThirdPartyCookies ? "block" : "allow");
 const dpr = () => Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
 /** What was last sent for each native view, so layout churn does not turn into host calls. */
 const sentBounds = new Map<string, string>();
@@ -237,7 +240,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab)) {
   // A hidden view (agent work with no window open) measures ~0: give the page a normal-sized viewport.
   if (b.w < 200 || b.h < 200) b = { x: 0, y: 0, w: 1000, h: 700 };
   try {
-    const made = await wv.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent, engine: target.id, scale: off ? dpr() : undefined });
+    const made = await wv.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent, engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy() });
     const { id } = made;
     // The host may say how it made the page; believe it over our guess.
     const offscreen = made.kind === "offscreen" || made.offscreen === true || (made.kind !== "native" && off);
@@ -272,13 +275,19 @@ export function retryPage(tabId: string) {
   return ensurePage(t);
 }
 
+const closedHooks = new Set<(tabId: string, wvId?: string) => void>();
+/** Run `fn` whenever a tab's page is closed (to drop what was remembered about it). */
+export const onPageClosed = (fn: (tabId: string, wvId?: string) => void) => { closedHooks.add(fn); };
+
 export async function closePage(tabId: string, opts: { keepClaim?: boolean } = {}) {
   const info = pages.value[tabId];
+  for (const f of closedHooks) { try { f(tabId, info?.wvId); } catch { /* a hook must not stop a close */ } }
   if (info?.wvId) { wvToTab.delete(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loadWaiters.delete(tabId);
   forgetTab(tabId);
+  forgetNotes(tabId);
   dropTabPrompts(tabId);
   if (audible.value.has(tabId)) { const n = new Set(audible.value); n.delete(tabId); audible.value = n; }
   void opts;
@@ -327,12 +336,15 @@ export function startPageEffects() {
   timers.push(setInterval(() => { if ((mode.value === "native" || isOff((activeTab.value && pages.value[activeTab.value.id]) || undefined)) && visible.value) void applyBounds(true); }, 2000));
   timers.push(setInterval(() => { void ownershipBeat().catch(() => {}); }, 2500));
   timers.push(setInterval(() => { void pollAudible(); }, 5000));
+  timers.push(setInterval(() => sweepPrompts(), 5000));
   timers.push(setInterval(() => { const t = activeTab.value; if (t) scheduleThumb(t.id, 0); }, 60_000));
   const onHide = () => hideAllPages();
   if (typeof window !== "undefined") window.addEventListener("pagehide", onHide);
   const timersStop = () => { timers.forEach(clearInterval); if (typeof window !== "undefined") window.removeEventListener("pagehide", onHide); };
   return [
     timersStop,
+    // The third-party cookie setting reaches the engine's stores when it is read at boot and whenever the person changes it.
+    effect(() => { const v = cookiePolicy(); untracked(() => void applyStorePolicy(v)); }),
     effect(() => {
       // Only the active tab (and its url/sleep state) should re-run this; creating pages must not re-trigger it.
       const t = activeTab.value;
@@ -379,11 +391,48 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
   else await ensurePage(t);
 }
 
+// ---------------------------------------------------------------- third-party cookies, inspector, reopen helpers
+
+let appliedPolicy: string | null = null;
+/**
+ * Tell the engine how to treat third-party cookies for the stores the Browser uses (`setStorePolicy`, CONTRACT § 3.1.1). New pages
+ * also get it on `create`, so a page never starts under an older policy. A host that does not know the op leaves the setting
+ * unapplied; the next change (or `force`) tries again.
+ */
+export async function applyStorePolicy(policy: "allow" | "block" = cookiePolicy(), force = false): Promise<boolean> {
+  if (!force && appliedPolicy === policy) return true;
+  appliedPolicy = policy;
+  let ok = false;
+  for (const store of ["personal", "agent"] as const) {
+    try { await wv.setStorePolicy(store, policy); ok = true; } catch { /* unsupported here, or no desktop */ }
+  }
+  if (!ok) appliedPolicy = null;
+  return ok;
+}
+export const resetStorePolicy = () => { appliedPolicy = null; };
+
+/** Open the engine's web inspector for the tab's page. Throws a plain sentence when this engine cannot. */
+export async function inspectTab(tabId: string): Promise<void> {
+  const id = pages.value[tabId]?.wvId;
+  if (!id) throw new MiniApiError("unsupported_role", "Inspect needs a page open in the Mini desktop app.");
+  try { await wv.inspect(id); }
+  catch (e) {
+    if (String((e as { code?: unknown }).code) === "unsupported") throw new MiniApiError("unsupported_role", "This engine has no web inspector.");
+    throw e;
+  }
+}
+
+/** Put the page back at this scroll position once it has loaded (reopening a closed tab). */
+export const restoreScrollOnLoad = (tabId: string, at: { x: number; y: number }) => { scrollRestore.set(tabId, at); };
+
+/** The tab's scroll position now, or undefined when it has none, is at the top, or the page does not answer in time. */
+export const scrollOf = (tabId: string, waitMs = 300) => (pages.value[tabId]?.wvId ? readScroll(tabId, waitMs) : Promise.resolve(undefined));
+
 // ---------------------------------------------------------------- engines: reopen, switch, rules
 
-const readScroll = async (tabId: string): Promise<{ x: number; y: number } | undefined> => {
+const readScroll = async (tabId: string, waitMs = 700): Promise<{ x: number; y: number } | undefined> => {
   try {
-    const r = await Promise.race([evalIn<[number, number]>(tabId, "[Math.round(window.scrollX), Math.round(window.scrollY)]"), sleep(700).then(() => undefined)]);
+    const r = await Promise.race([evalIn<[number, number]>(tabId, "[Math.round(window.scrollX), Math.round(window.scrollY)]"), sleep(waitMs).then(() => undefined)]);
     return Array.isArray(r) && (r[0] || r[1]) ? { x: Number(r[0]) || 0, y: Number(r[1]) || 0 } : undefined;
   } catch { return undefined; }
 };
@@ -552,7 +601,13 @@ function afterLoad(tabId: string) {
 
 // ---------------------------------------------------------------- events
 
-const answerRemembered = (e: WebviewEvent, allow: boolean) => { if (e.requestId) void wv.permissionDecision(e.id, e.requestId, allow).catch(() => {}); };
+const answerRemembered = (e: WebviewEvent, allow: boolean) => { if (e.requestId) void wv.answerPermission(e.id, e.requestId, allow).catch(() => {}); };
+
+/** True while an agent drives the tab: nobody is looking at its dialogs, so the Browser answers them (and tells the agent). */
+const agentDriven = (t: { agent: boolean; control?: string }) => t.agent && t.control !== "person";
+
+/** Drop questions the engine has stopped waiting for. */
+export function sweepPrompts(now = Date.now()) { dropExpiredPrompts(now); }
 
 function onEvent(e: WebviewEvent) {
   const tabId = wvToTab.get(e.id);
@@ -603,13 +658,10 @@ function onEvent(e: WebviewEvent) {
       else quietToast(`Downloading ${row.name}`);
       break;
     }
-    case "permission": case "authRequest": {
+    case "permission": case "authRequest": case "dialog": case "fileChooser": {
       const p = parsePrompt(e as unknown as Record<string, unknown>, { wvId: e.id, tabId, now: Date.now() });
       if (!p) break;
-      if (p.kind === "permission" && !tab.private) {
-        const known = rememberedAnswer(p.origin, p.permission);
-        if (known) { answerRemembered(e, known === "allow"); break; }
-      }
+      if (autoAnswer(p, tab)) break;
       queuePrompt(p);
       break;
     }
@@ -622,6 +674,32 @@ function onEvent(e: WebviewEvent) {
       break;
     }
   }
+}
+
+/**
+ * Questions nobody needs to be asked: a remembered permission answer, and a dialog or file chooser on a tab the agent is driving
+ * (the agent cannot pick files, and an alert must not hold it up). What was decided is kept for the agent's next result.
+ */
+function autoAnswer(p: Prompt, tab: Tab): boolean {
+  const quiet = (what: Promise<unknown>) => { void what.catch(() => {}); };
+  if (p.kind === "permission" && !tab.private && !tab.agent) {
+    const known = rememberedAnswer(p.origin, p.permission);
+    if (known) { quiet(wv.answerPermission(p.wvId, p.requestId, known === "allow")); return true; }
+  }
+  if (!agentDriven(tab)) return false;
+  if (p.kind === "dialog") {
+    // An alert, or leaving the page, is let through; a question (confirm, prompt) is declined, as it would be if nobody answered.
+    const accept = p.dialog === "alert" || p.dialog === "beforeunload";
+    quiet(wv.answerDialog(p.wvId, p.requestId, accept));
+    noteForAgent(tab.id, `The page showed ${p.dialog === "beforeunload" ? "a leave-page warning" : `a${p.dialog === "alert" ? "n alert" : ` ${p.dialog} dialog`}`}${p.message ? ` (“${p.message.slice(0, 160)}”)` : ""} and it was ${accept ? "accepted" : "dismissed"}.`);
+    return true;
+  }
+  if (p.kind === "file") {
+    quiet(wv.answerFileChooser(p.wvId, p.requestId, { cancel: true }));
+    noteForAgent(tab.id, "The page asked for a file to upload. The agent cannot choose files, so the request was cancelled. Ask the person to do this step.");
+    return true;
+  }
+  return false;
 }
 
 /** iframe load (preview mode) */
@@ -670,6 +748,23 @@ export function waitLoaded(tabId: string, timeoutMs = 15000): Promise<boolean> {
     const t = setTimeout(() => { resolve(false); }, timeoutMs);
     const set = loadWaiters.get(tabId) ?? new Set();
     set.add(() => { clearTimeout(t); resolve(true); });
+    loadWaiters.set(tabId, set);
+  });
+}
+
+/**
+ * Resolves true when the page finishes its next load: now if one is under way, otherwise the next one to start and end.
+ * False after timeoutMs, or when `abort()` turns true (the person took over). Never rejects.
+ */
+export function waitNextLoad(tabId: string, timeoutMs: number, abort: () => boolean = () => false): Promise<boolean> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v: boolean) => { if (done) return; done = true; clearTimeout(t); clearInterval(poll); loadWaiters.get(tabId)?.delete(cb); resolve(v); };
+    const cb = () => finish(true);
+    const t = setTimeout(() => finish(false), timeoutMs);
+    const poll = setInterval(() => { if (abort()) finish(false); }, 250);
+    const set = loadWaiters.get(tabId) ?? new Set();
+    set.add(cb);
     loadWaiters.set(tabId, set);
   });
 }

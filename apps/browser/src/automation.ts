@@ -1,0 +1,399 @@
+// Ref-based page automation for agents: browser.snapshot / click (ref) / fill / press / select / hover / scroll / wait_for /
+// console / network, written against the `host.webview` ops of CONTRACT § 3.1.1 (`snapshot`, `input`, `console`, `network`,
+// `overlay`). The shared rules live in agentGuard.ts; this file is what each action does with them:
+//
+//   1. refuse before any op when the person took over, paused or pressed Stop (and for a personal tab, ask once per run);
+//   2. find the page and check that its engine reports the feature (`features.automation`);
+//   3. show where the agent is about to act (overlay), then act with trusted input where the engine has it;
+//   4. on `stale_ref`, take a fresh snapshot, find the same element again by role and name, and retry once.
+//
+// Results that carry page content are marked untrusted and scanned for injection (core/injection.ts).
+import { MiniApiError } from "@mini/sdk";
+import { clipText, centerOf, describeNode, indexSnapshot, outlineOf, remapRef, reportsUnsupported, scrollDelta, sensitiveField, textOfNodes, waitSeconds, type Automation, type RefIndex, type SnapNode, type Snapshot } from "./core/automation";
+import { scanAll, untrustedEnvelope, wrapUntrusted, type InjectionResult } from "./core/injection";
+import { hasTextScript, viewportScript } from "./core/scripts";
+import type { Tab } from "./core/types";
+import { hostOf } from "./core/url";
+import { failAgentStep, setAgentStep } from "./live";
+import { takeNotes } from "./agentNotes";
+import { automationOf } from "./engines/registry";
+import { forgetOverlay, pointAt } from "./overlay";
+import { ensureLive, assertNotStopped, assertStillAllowed, mustBeDriving, pickTab, type TabInput } from "./agentGuard";
+import { engineOfTab, evalIn, onPageClosed, pages, settled, waitNextLoad, webviewIdOf } from "./pages";
+import { tabs } from "./state";
+import { wv, type InputArgs } from "./webview";
+
+/** Timings the tests shorten; real values are for a person watching. */
+export const tuning = { overlayLeadMs: 220, graceMs: 600, pollMs: 400, quietMs: 800 };
+
+// ---------------------------------------------------------------- the target of an action
+
+interface Target { tab: Tab; wvId: string; features: Automation | undefined }
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const codeOf = (e: unknown) => String((e as { code?: unknown } | null)?.code ?? "");
+
+/** An op's error as a sentence the agent can act on, with a code from the contract's list. */
+function agentError(e: unknown, what: string): never {
+  const msg = (e as Error | null)?.message?.trim() ?? "";
+  switch (codeOf(e)) {
+    case "unsupported": throw new MiniApiError("unsupported_role", `${what} isn't available in this browser engine.${msg ? ` ${msg}` : ""} Use another approach, or ask the person to do this step.`);
+    case "bad_args": throw new MiniApiError("invalid_input", `${what}: ${msg || "the page didn't accept that."}`);
+    case "timeout": throw new MiniApiError("timeout", `${what} took too long.${msg ? ` ${msg}` : ""}`);
+    case "not_found": throw new MiniApiError("not_found", `${what}: that element is not in the latest snapshot. Call browser.snapshot.v1 and use a ref from it.`);
+    case "stale_ref": throw staleError();
+  }
+  if (e instanceof MiniApiError) throw e;
+  throw new MiniApiError("internal", `${what} failed${msg ? `: ${msg}` : "."}`);
+}
+const staleError = () => new MiniApiError("conflict", "The page changed since the last snapshot, so that ref no longer points at anything. Call browser.snapshot.v1 for a fresh one and use a ref from it.", 0, { reason: "stale_ref" });
+
+/** Steps 1 and 2: may the agent act, on which page, can this engine do it. */
+async function prepare(input: TabInput | undefined, what: string, feature?: keyof Automation): Promise<Target> {
+  await assertNotStopped();
+  const tab = await pickTab(input);
+  mustBeDriving(tab);
+  await ensureLive(tab);
+  const wvId = webviewIdOf(tab.id);
+  const current = tabNow(tab);
+  if (!wvId) {
+    const why = !/^https?:/i.test(current.url) ? "This tab shows one of Mini's own pages, which has nothing to automate." : "Page automation needs the page open in the Mini desktop app.";
+    throw new MiniApiError("unsupported_role", why);
+  }
+  const features = automationOf(engineOfTab(tab.id));
+  if (feature && reportsUnsupported(features, feature)) throw new MiniApiError("unsupported_role", `${what} isn't available in this page's browser engine (it reports no ${feature} support). Use another approach, or ask the person to do this step.`);
+  return { tab: current, wvId, features };
+}
+const tabNow = (t: Tab): Tab => tabs.value.tabs.find((x) => x.id === t.id) ?? t;
+
+// ---------------------------------------------------------------- refs
+
+const refs = new Map<string, RefIndex>();
+const MAX_CACHED = 24;
+
+function validSnapshot(s: unknown): Snapshot {
+  const o = s as Partial<Snapshot> | null;
+  if (!o || !Array.isArray(o.nodes)) throw new MiniApiError("upstream_error", "The browser engine returned a snapshot Mini could not read.");
+  return {
+    url: String(o.url ?? ""), title: String(o.title ?? ""), documentId: String(o.documentId ?? ""),
+    frames: Array.isArray(o.frames) ? o.frames : [], nodes: o.nodes.filter((n): n is SnapNode => !!n && typeof n.ref === "string"), truncated: !!o.truncated,
+  };
+}
+
+async function takeSnapshot(t: Target, a: { maxNodes?: number; includeHidden?: boolean; frameId?: string } = {}): Promise<Snapshot> {
+  let raw: Snapshot;
+  try { raw = await wv.snapshot(t.wvId, { ...(a.frameId ? { frameId: a.frameId } : {}), ...(a.maxNodes ? { maxNodes: a.maxNodes } : {}), ...(a.includeHidden ? { includeHidden: true } : {}), bounds: true }); }
+  catch (e) { agentError(e, "Taking a snapshot"); }
+  const s = validSnapshot(raw);
+  // Only whole-page snapshots replace the cache; a frame's refs are added to it.
+  const prev = a.frameId ? refs.get(t.tab.id) : undefined;
+  const idx = indexSnapshot(prev ? { ...s, nodes: [...prev.nodes, ...s.nodes] } : s);
+  refs.set(t.tab.id, idx);
+  if (refs.size > MAX_CACHED) for (const k of refs.keys()) { if (refs.size <= MAX_CACHED) break; if (k !== t.tab.id) refs.delete(k); }
+  return s;
+}
+
+/** Run an op on a ref; if the page changed under it, snapshot again, find the same element and try once more. */
+async function withRef<T>(t: Target, ref: string, what: string, op: (ref: string) => Promise<T>): Promise<{ value: T; ref: string; remapped?: { from: string; to: string } }> {
+  try { return { value: await op(ref), ref }; }
+  catch (e) {
+    if (codeOf(e) !== "stale_ref") agentError(e, what);
+    const before = refs.get(t.tab.id);
+    const fresh = await takeSnapshot(t);
+    const next = remapRef(before, ref, fresh.nodes);
+    if (!next) throw staleError();
+    try { return { value: await op(next), ref: next, remapped: { from: ref, to: next } }; }
+    catch (e2) { agentError(e2, what); }
+  }
+}
+
+const nodeOf = (t: Target, ref: string): SnapNode | undefined => refs.get(t.tab.id)?.byRef.get(ref);
+
+function needRef(v: unknown, name = "ref"): string {
+  if (typeof v !== "string" || !v.trim() || v.length > 120) throw new MiniApiError("invalid_input", `${name} must be a ref from browser.snapshot.v1, for example "e12".`);
+  return v.trim();
+}
+
+/** Step 3: label the target on the page, then let a moment pass so the person sees it before it happens. */
+async function announce(t: Target, ref: string | undefined, verb: string) {
+  const node = ref ? nodeOf(t, ref) : undefined;
+  const text = node ? `${verb} ${describeNode(node)}` : ref ? `${verb} element ${ref}` : verb;
+  setAgentStep(t.tab.id, text);
+  const visibleToPerson = pages.value[t.tab.id] && !pages.value[t.tab.id]!.loading;
+  await pointAt(t.wvId, { ref, label: node ? `${verb}: ${node.name || node.role}` : verb, cursor: centerOf(node?.bounds) });
+  if (tuning.overlayLeadMs > 0 && visibleToPerson) await sleep(tuning.overlayLeadMs);
+  return node;
+}
+
+const withNotes = <T extends object>(t: Target, out: T): T & { notes?: string[] } => {
+  const notes = takeNotes(t.tab.id);
+  return notes.length ? { ...out, notes } : out;
+};
+
+/** The step failed: say so in the control bar, then pass the error on. */
+async function step<T>(t: Target | undefined, fn: () => Promise<T>): Promise<T> {
+  try { return await fn(); }
+  catch (e) { if (t) failAgentStep(t.tab.id, (e as Error).message); throw e; }
+}
+
+// ---------------------------------------------------------------- shared output pieces
+
+const sourceOf = (url: string, fallback: string) => hostOf(url) || fallback;
+const pageIdentity = (t: Target) => { const x = tabNow(t.tab); return { tabId: x.id, url: x.url, title: x.title }; };
+
+// ---------------------------------------------------------------- browser.snapshot.v1
+
+export async function snapshotAction(input: TabInput & { frameId?: string; maxNodes?: number; includeHidden?: boolean }) {
+  const t = await prepare(input, "Taking a snapshot", "snapshot");
+  return step(t, async () => {
+    setAgentStep(t.tab.id, "Reading the page");
+    const maxNodes = typeof input?.maxNodes === "number" ? Math.min(10000, Math.max(1, Math.floor(input.maxNodes))) : undefined;
+    const s = await takeSnapshot(t, { maxNodes, includeHidden: input?.includeHidden === true, frameId: typeof input?.frameId === "string" ? input.frameId : undefined });
+    const injection = scanAll([s.title, textOfNodes(s.nodes)]);
+    const source = sourceOf(s.url, "the page");
+    const o = outlineOf(s.nodes);
+    return withNotes(t, {
+      tabId: t.tab.id, url: s.url, title: s.title, documentId: s.documentId, frames: s.frames.map((f) => ({ frameId: f.frameId, ...(f.parentId ? { parentId: f.parentId } : {}), url: f.url, crossOrigin: f.crossOrigin })),
+      nodeCount: s.nodes.length, shownNodes: o.shown, truncated: s.truncated || o.truncated,
+      outline: wrapUntrusted(source, o.text || "(the page shows nothing the agent can use yet)", injection),
+      injection, untrusted: untrustedEnvelope(source, ["title", "outline"], injection),
+    });
+  });
+}
+
+// ---------------------------------------------------------------- click / fill / press / select / hover / scroll
+
+interface Acted { trusted: boolean; navigated?: boolean }
+
+/** Perform one `input` on a ref and report it. */
+async function actOnRef(t: Target, ref: string, what: string, verb: string, make: (ref: string) => InputArgs) {
+  await announce(t, ref, verb);
+  const r = await withRef<Acted>(t, ref, what, (rf) => wv.perform(t.wvId, make(rf)));
+  return { ...r, node: nodeOf(t, r.ref) ?? nodeOf(t, ref) };
+}
+const trace = (r: { value: Acted; remapped?: { from: string; to: string } }) => ({ trusted: !!r.value?.trusted, ...(r.remapped ? { remapped: r.remapped } : {}) });
+
+export async function clickByRef(input: TabInput & { ref?: string; doubleClick?: boolean; button?: string; modifiers?: string[] }) {
+  const ref = needRef(input.ref);
+  const t = await prepare(input, "Clicking", "snapshot");
+  return step(t, async () => {
+    const action = input.doubleClick ? "dblclick" : input.button === "right" ? "rightclick" : "click";
+    const mods = Array.isArray(input.modifiers) ? input.modifiers.filter((m): m is "Shift" | "Control" | "Alt" | "Meta" => ["Shift", "Control", "Alt", "Meta"].includes(m)) : undefined;
+    const r = await actOnRef(t, ref, "Click", "Click", (rf) => ({ action, ref: rf, ...(mods?.length ? { modifiers: mods } : {}) }));
+    await settled(t.tab.id, tuning.graceMs);
+    return withNotes(t, { ok: true, clicked: { role: r.node?.role ?? "", name: clipText(r.node?.name ?? "", 120) }, navigated: !!r.value.navigated, ...trace(r), ...pageIdentity(t) });
+  });
+}
+
+export async function fillAction(input: TabInput & { ref?: string; text?: string; submit?: boolean }) {
+  const ref = needRef(input?.ref);
+  if (typeof input?.text !== "string") throw new MiniApiError("invalid_input", "text is required (it may be empty to clear the field).");
+  if (input.text.length > 20000) throw new MiniApiError("invalid_input", "text is too long (at most 20,000 characters).");
+  const t = await prepare(input, "Filling a field", "snapshot");
+  return step(t, async () => {
+    const guard = sensitiveField(nodeOf(t, ref));
+    if (guard) throw new MiniApiError("denied_by_rule", `Guard is on: the agent doesn't touch ${guard}s. The person can fill it in, or use a saved login through the vault.`);
+    const r = await actOnRef(t, ref, "Fill", "Fill", (rf) => ({ action: "fill", ref: rf, text: input.text, clear: true }));
+    // After a re-found ref the guard must hold for the field that was really filled.
+    const filled = sensitiveField(r.node);
+    if (filled && r.ref !== ref) throw new MiniApiError("denied_by_rule", `Guard is on: the agent doesn't touch ${filled}s.`);
+    let navigated = !!r.value.navigated;
+    if (input.submit) {
+      const p = await withRef<Acted>(t, r.ref, "Submit", (rf) => wv.perform(t.wvId, { action: "press", ref: rf, key: "Enter" }));
+      navigated = navigated || !!p.value.navigated;
+      await settled(t.tab.id, tuning.graceMs);
+    }
+    return withNotes(t, { ok: true, filled: { role: r.node?.role ?? "", name: clipText(r.node?.name ?? "", 120) }, submitted: !!input.submit, navigated, ...trace(r), ...pageIdentity(t) });
+  });
+}
+
+const KEY = /^[\p{L}\p{N}+_ .,;'`\-=[\]\\/]{1,40}$/u;
+export async function pressAction(input: TabInput & { key?: string; ref?: string }) {
+  if (typeof input?.key !== "string" || !KEY.test(input.key.trim())) throw new MiniApiError("invalid_input", 'key must be a key name or chord such as "Enter", "Escape", "ArrowDown" or "Control+a".');
+  const ref = input.ref === undefined ? undefined : needRef(input.ref);
+  const t = await prepare(input, "Pressing a key", "snapshot");
+  return step(t, async () => {
+    const key = input.key!.trim();
+    await announce(t, ref, `Press ${key}`);
+    const r = ref ? await withRef<Acted>(t, ref, "Press", (rf) => wv.perform(t.wvId, { action: "press", ref: rf, key })) : { value: await wv.perform(t.wvId, { action: "press", key }).catch((e) => agentError(e, "Press")), ref: "", remapped: undefined };
+    if (/^(enter|return)$/i.test(key.split("+").pop() ?? "")) await settled(t.tab.id, tuning.graceMs);
+    return withNotes(t, { ok: true, key, navigated: !!r.value.navigated, ...trace(r), ...pageIdentity(t) });
+  });
+}
+
+export async function selectAction(input: TabInput & { ref?: string; values?: string[] }) {
+  const ref = needRef(input?.ref);
+  const values = Array.isArray(input?.values) ? input.values.filter((v): v is string => typeof v === "string").slice(0, 20) : [];
+  if (!values.length) throw new MiniApiError("invalid_input", "values must list at least one option to choose, by its text or value.");
+  const t = await prepare(input, "Choosing an option", "snapshot");
+  return step(t, async () => {
+    const r = await actOnRef(t, ref, "Select", "Choose", (rf) => ({ action: "select", ref: rf, values }));
+    return withNotes(t, { ok: true, selected: values, ...trace(r), ...pageIdentity(t) });
+  });
+}
+
+export async function hoverAction(input: TabInput & { ref?: string }) {
+  const ref = needRef(input?.ref);
+  const t = await prepare(input, "Hovering", "snapshot");
+  return step(t, async () => {
+    const r = await actOnRef(t, ref, "Hover", "Hover", (rf) => ({ action: "hover", ref: rf }));
+    return withNotes(t, { ok: true, hovered: { role: r.node?.role ?? "", name: clipText(r.node?.name ?? "", 120) }, ...trace(r), ...pageIdentity(t) });
+  });
+}
+
+export async function scrollAction(input: TabInput & { ref?: string; direction?: string; pages?: number; deltaX?: number; deltaY?: number }) {
+  const ref = input?.ref === undefined ? undefined : needRef(input.ref);
+  const t = await prepare(input, "Scrolling", "snapshot");
+  return step(t, async () => {
+    const explicit = input.direction !== undefined || input.pages !== undefined || input.deltaX !== undefined || input.deltaY !== undefined;
+    if (ref && !explicit) {
+      // A ref alone: bring that element into view.
+      const r = await actOnRef(t, ref, "Scroll", "Scroll to", (rf) => ({ action: "scroll", ref: rf }));
+      return withNotes(t, { ok: true, ...trace(r), ...pageIdentity(t) });
+    }
+    const delta = scrollDelta(input);
+    if (ref) {
+      const r = await actOnRef(t, ref, "Scroll", "Scroll", (rf) => ({ action: "scroll", ref: rf, delta }));
+      return withNotes(t, { ok: true, delta, ...trace(r), ...pageIdentity(t) });
+    }
+    // The page itself: wheel over the middle of the visible area.
+    let size = { w: 800, h: 600 };
+    try { const v = await evalIn<{ w: number; h: number }>(t.tab.id, viewportScript); if (v?.w > 0 && v?.h > 0) size = v; } catch { /* the default is fine */ }
+    setAgentStep(t.tab.id, "Scrolling");
+    const r = await wv.perform(t.wvId, { action: "scroll", point: { x: Math.round(size.w / 2), y: Math.round(size.h / 2) }, delta }).catch((e) => agentError(e, "Scroll"));
+    return withNotes(t, { ok: true, delta, trusted: !!r?.trusted, ...pageIdentity(t) });
+  });
+}
+
+// ---------------------------------------------------------------- browser.wait_for.v1
+
+export async function waitForAction(input: TabInput & { text?: string; textGone?: string; ref?: string; state?: string; navigation?: boolean; networkIdle?: boolean; timeoutSec?: number }) {
+  const conds = [typeof input?.text === "string" && input.text, typeof input?.textGone === "string" && input.textGone, typeof input?.ref === "string" && input.ref, input?.navigation === true, input?.networkIdle === true].filter(Boolean).length;
+  if (conds !== 1) throw new MiniApiError("invalid_input", "Give exactly one thing to wait for: text, textGone, ref, navigation or networkIdle.");
+  const seconds = waitSeconds(input.timeoutSec);
+  const t = await prepare(input, "Waiting", input.ref ? "snapshot" : undefined);
+  return step(t, async () => {
+    const started = Date.now();
+    const deadline = started + seconds * 1000;
+    const tabId = t.tab.id;
+    const stillOk = () => assertStillAllowed(tabId);
+    const timedOut = (what: string) => new MiniApiError("timeout", `Waited ${seconds} s for ${what}. It didn't happen. Call browser.snapshot.v1 to see where the page is.`);
+    let matched: string;
+
+    /** Check `probe` every poll until it is true; Stop and a take-over end the wait. */
+    const until = async (probe: () => Promise<boolean>, what: string) => {
+      for (;;) {
+        await stillOk();
+        if (await probe()) return;
+        if (Date.now() >= deadline) throw timedOut(what);
+        await sleep(Math.min(tuning.pollMs, Math.max(1, deadline - Date.now())));
+      }
+    };
+
+    if (input.text) {
+      const want = input.text.slice(0, 500);
+      setAgentStep(tabId, `Waiting for “${clipText(want, 50)}”`);
+      await until(async () => { try { return !!(await evalIn<boolean>(tabId, hasTextScript(want))); } catch { return false; } }, `the text “${clipText(want, 80)}”`);
+      matched = "text";
+    } else if (input.textGone) {
+      const want = input.textGone.slice(0, 500);
+      setAgentStep(tabId, `Waiting for “${clipText(want, 50)}” to go`);
+      await until(async () => { try { return !(await evalIn<boolean>(tabId, hasTextScript(want))); } catch { return false; } }, `the text “${clipText(want, 80)}” to disappear`);
+      matched = "textGone";
+    } else if (input.ref) {
+      const ref = needRef(input.ref);
+      const gone = input.state === "gone";
+      setAgentStep(tabId, gone ? "Waiting for an element to go" : "Waiting for an element");
+      await until(async () => {
+        const s = await takeSnapshot(t);
+        const there = s.nodes.some((n) => n.ref === ref);
+        return gone ? !there : there;
+      }, gone ? `element ${ref} to disappear` : `element ${ref} to appear`);
+      matched = gone ? "refGone" : "ref";
+    } else if (input.navigation) {
+      setAgentStep(tabId, "Waiting for the page to load");
+      const ok = await waitNextLoad(tabId, Math.max(1, deadline - Date.now()), () => { const x = tabs.value.tabs.find((y) => y.id === tabId); return !x || (x.agent && x.control === "person"); });
+      await stillOk();
+      if (!ok) throw timedOut("the page to finish loading");
+      matched = "navigation";
+    } else {
+      setAgentStep(tabId, "Waiting for the page to settle");
+      let next: number | undefined, quietSince = Date.now();
+      const net = !reportsUnsupported(t.features, "network");
+      await until(async () => {
+        if (pages.value[tabId]?.loading) { quietSince = Date.now(); return false; }
+        if (net) {
+          try {
+            const r = await wv.network(t.wvId, { since: next, limit: 1 });
+            if (next !== undefined && r.next !== next) quietSince = Date.now();
+            next = r.next;
+          } catch { /* no network log here: the page's own loading state has to do */ }
+        }
+        return Date.now() - quietSince >= tuning.quietMs;
+      }, "the network to go quiet");
+      matched = "networkIdle";
+    }
+    return withNotes(t, { ok: true, matched, waitedMs: Date.now() - started, ...pageIdentity(t) });
+  });
+}
+
+// ---------------------------------------------------------------- browser.console.v1 and browser.network.v1
+
+const SECRET_QUERY = /token|key|secret|auth|pass|sess|sid|code|sig|credential|bearer/i;
+/** A request address without secrets: values of query parameters that look like tokens or keys are removed. */
+export function redactUrl(raw: string): string {
+  try {
+    const u = new URL(raw);
+    if (u.username || u.password) { u.username = ""; u.password = ""; }
+    for (const k of [...u.searchParams.keys()]) if (SECRET_QUERY.test(k)) u.searchParams.set(k, "removed");
+    if (SECRET_QUERY.test(u.hash.slice(1).split("=")[0] ?? "") && u.hash.includes("=")) u.hash = "#removed";
+    return clipText(u.toString(), 300);
+  } catch { return clipText(raw.replace(/[?#].*$/, ""), 300); }
+}
+
+export async function consoleAction(input: TabInput & { since?: number; levels?: string[]; limit?: number }) {
+  const t = await prepare(input, "Reading the console", "console");
+  return step(t, async () => {
+    setAgentStep(t.tab.id, "Reading the page's console");
+    const limit = Math.min(200, Math.max(1, Math.floor(Number(input?.limit) || 100)));
+    const levels = Array.isArray(input?.levels) ? input.levels.filter((l) => ["error", "warning", "info", "log", "debug"].includes(l)) : undefined;
+    const r = await wv.consoleLog(t.wvId, { ...(typeof input?.since === "number" ? { since: input.since } : {}), ...(levels?.length ? { levels } : {}), limit }).catch((e) => agentError(e, "Reading the console"));
+    const entries = (r?.entries ?? []).slice(0, limit).map((e) => ({ seq: e.seq, level: e.level, text: clipText(String(e.text ?? ""), 500), ...(e.source ? { source: clipText(String(e.source), 200) } : {}), ...(e.line ? { line: e.line } : {}), ts: e.ts }));
+    const injection = scanAll(entries.map((e) => e.text));
+    const source = sourceOf(tabNow(t.tab).url, "the page");
+    return withNotes(t, { ...pageIdentity(t), entries, next: r?.next ?? 0, injection, untrusted: untrustedEnvelope(source, ["entries"], injection) });
+  });
+}
+
+export async function networkAction(input: TabInput & { since?: number; limit?: number; failedOnly?: boolean; urlContains?: string }) {
+  const t = await prepare(input, "Reading the network log", "network");
+  return step(t, async () => {
+    setAgentStep(t.tab.id, "Reading the page's network log");
+    const limit = Math.min(200, Math.max(1, Math.floor(Number(input?.limit) || 100)));
+    const r = await wv.network(t.wvId, { ...(typeof input?.since === "number" ? { since: input.since } : {}), limit: input?.failedOnly || input?.urlContains ? 500 : limit }).catch((e) => agentError(e, "Reading the network log"));
+    const needle = typeof input?.urlContains === "string" ? input.urlContains.toLowerCase() : "";
+    const entries = (r?.entries ?? [])
+      .filter((e) => (!input?.failedOnly || e.failed || (typeof e.status === "number" && e.status >= 400)) && (!needle || String(e.url).toLowerCase().includes(needle)))
+      .slice(0, limit)
+      .map((e) => ({ seq: e.seq, ...(e.method ? { method: e.method } : {}), url: redactUrl(String(e.url)), ...(e.status !== undefined ? { status: e.status } : {}), ...(e.type ? { type: e.type } : {}), ...(e.ms !== undefined ? { ms: e.ms } : {}), ...(e.bytes !== undefined ? { bytes: e.bytes } : {}), ...(e.failed ? { failed: true } : {}), ts: e.ts }));
+    const injection = scanAll(entries.map((e) => e.url));
+    const source = sourceOf(tabNow(t.tab).url, "the page");
+    return withNotes(t, { ...pageIdentity(t), entries, next: r?.next ?? 0, complete: r?.complete !== false, injection, untrusted: untrustedEnvelope(source, ["entries"], injection) });
+  });
+}
+
+export const AUTOMATION_ACTIONS: Record<string, (input: any) => Promise<unknown>> = {
+  "browser.snapshot.v1": snapshotAction,
+  "browser.fill.v1": fillAction,
+  "browser.press.v1": pressAction,
+  "browser.select.v1": selectAction,
+  "browser.hover.v1": hoverAction,
+  "browser.scroll.v1": scrollAction,
+  "browser.wait_for.v1": waitForAction,
+  "browser.console.v1": consoleAction,
+  "browser.network.v1": networkAction,
+};
+
+/** Forget everything remembered about a page when it closes. */
+export function forgetTarget(tabId: string, wvId?: string) { refs.delete(tabId); if (wvId) forgetOverlay(wvId); }
+onPageClosed(forgetTarget);

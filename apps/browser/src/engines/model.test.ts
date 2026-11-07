@@ -140,3 +140,16 @@ describe("host list object", () => {
     expect(parseEngines({ engines: [{ id: "system", selected: true }] })[0]!.current).toBe(true);
   });
 });
+
+describe("features.automation", () => {
+  it("is read from the engine list; an engine that says nothing stays unknown", () => {
+    const [a, b, c] = parseEngines([
+      { id: "system", features: { automation: { snapshot: true, inspect: false, network: "timing" } } },
+      { id: "dev.mini.engine.chromium", features: { devtools: true } },
+      { id: "dev.mini.engine.webkit" },
+    ]);
+    expect(a!.features!.automation).toEqual({ snapshot: true, inspect: false, network: "timing" });
+    expect(b!.features!.automation).toBeUndefined();
+    expect(c!.features).toBeUndefined();
+  });
+});

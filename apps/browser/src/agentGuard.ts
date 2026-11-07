@@ -1,0 +1,65 @@
+// The rules every agent action starts with, before any page op is called: which tab, may the agent touch it, did the person
+// take over or press Stop. Shared by the script-based actions (agent.ts) and the ref-based ones (automation.ts).
+import { MiniApiError } from "@mini/sdk";
+import { requirePersonalAccess } from "./access";
+import { KV, type Tab } from "./core/types";
+import { mini } from "./mini";
+import { ensurePage, pages, takePage, waitLoaded } from "./pages";
+import { dispatch, tabs } from "./state";
+
+/** Tabs the agent opened itself: normal or private (a per-task Incognito tab is a private agent tab). */
+export const agentTabs = () => tabs.value.tabs.filter((t) => t.agent);
+
+export interface TabInput { tabId?: string; runId?: string }
+
+/**
+ * The tab an action works on. Without `tabId`: the agent's latest tab. With one: an agent tab, or a personal tab once the person
+ * has said yes for this run (asked here, on first use). Private tabs of the person are never available.
+ */
+export async function pickTab(input: TabInput | undefined): Promise<Tab> {
+  const tabId = input?.tabId;
+  if (tabId) {
+    const t = tabs.value.tabs.find((x) => x.id === tabId);
+    if (!t) throw new MiniApiError("not_found", `There is no tab ${tabId}.`);
+    if (t.agent) return t;
+    if (t.private) throw new MiniApiError("forbidden", "That is one of the person's private tabs. The agent can't use it. Open a page with browser.navigate.v1 instead.");
+    await requirePersonalAccess(t, input?.runId);
+    return t;
+  }
+  const t = [...agentTabs()].sort((a, b) => b.lastActive - a.lastActive)[0];
+  if (!t) throw new MiniApiError("not_found", "No agent tab is open yet. Call browser.navigate.v1 first.");
+  return t;
+}
+
+const STOP_WINDOW_MS = 60_000;
+/** After the person presses Stop, agent actions are refused for a minute so a still-running task winds down. */
+export async function assertNotStopped() {
+  const at = await mini.kv.get<number>(KV.agentStop).catch(() => undefined);
+  if (at && Date.now() - at < STOP_WINDOW_MS) throw new MiniApiError("request_denied", "The person pressed Stop on the agent's tab. End the task now and tell them what you did so far.");
+}
+
+/** The person's own tabs have no "control"; an agent tab does, and the agent only acts while it holds it. */
+export function mustBeDriving(t: Tab) {
+  if (!t.agent || t.control !== "person") return;
+  if (t.paused) throw new MiniApiError("conflict", "The person paused the agent on this tab, so agent actions are paused here. Wait for them to resume it, or open a new agent tab with browser.navigate.v1 and newTab: true.");
+  throw new MiniApiError("conflict", "The person took over this tab, so agent actions are paused here. Ask them to resume the agent, or open a new agent tab with browser.navigate.v1 and newTab: true.");
+}
+
+/** The check a long action repeats while it waits: Stop or a take-over ends the wait with the same sentence a new action would get. */
+export async function assertStillAllowed(tabId: string) {
+  await assertNotStopped();
+  const t = tabs.value.tabs.find((x) => x.id === tabId);
+  if (!t) throw new MiniApiError("not_found", "The tab was closed.");
+  mustBeDriving(t);
+}
+
+/** Make sure the tab has a live page (a hidden view starts with none), and wait for it to load. */
+export async function ensureLive(t: Tab) {
+  if (t.sleeping) await dispatch({ type: "wake", id: t.id });
+  if (t.snoozedUntil) await dispatch({ type: "unsnooze", id: t.id, now: Date.now() });
+  // Another Browser view holds this tab's page: the agent works in the view it was asked in, so bring the page here.
+  if (pages.value[t.id]?.elsewhere) await takePage(t.id);
+  const fresh = tabs.value.tabs.find((x) => x.id === t.id)!;
+  await ensurePage(fresh);
+  await waitLoaded(t.id, 20000);
+}

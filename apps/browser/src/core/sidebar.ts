@@ -45,12 +45,15 @@ export interface EntryEnv {
   thumbs?: Readonly<Record<string, string>>;
   /** Engines, site rules and where each tab runs, for "Reopen in Chromium" and "Always open … in …". */
   engines?: EngineMenuCtx;
+  /** Whether the engine of this tab can open its web inspector; an engine that says it cannot hides "Inspect page". */
+  inspect?: (tabId: string) => boolean;
 }
 
 /** Menu the sidebar shows for a tab (context menu). */
-export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx): SidebarAction[] {
+export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false): SidebarAction[] {
   const out: SidebarAction[] = [];
-  if (t.agent) out.push(t.control === "person" ? { id: "resume", label: "Resume agent" } : { id: "takeover", label: "Take over this tab" });
+  if (t.agent && t.control !== "person") out.push({ id: "pause", label: "Pause agent" });
+  if (t.agent) out.push(t.control === "person" ? { id: "resume", label: t.paused ? "Resume agent" : "Hand back to agent" } : { id: "takeover", label: "Take over this tab" });
   if (!t.agent) out.push({ id: t.pinned ? "unpin" : "pin", label: t.pinned ? "Unpin tab" : "Pin tab" });
   if (t.snoozedUntil) out.push({ id: "unsnooze", label: "Bring back now" });
   else for (const p of SNOOZE_PRESETS) out.push({ id: `snooze:${p.id}`, label: `Snooze until ${p.label.toLowerCase()}` });
@@ -61,6 +64,7 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx): SidebarAc
     out.push({ id: "copyLink", label: "Copy link" });
   }
   if (eng && !t.agent) for (const a of engineActions(t, eng)) out.push({ id: a.id, label: a.label });
+  if (inspect && !t.sleeping && /^https?:/i.test(t.url)) out.push({ id: "inspect", label: "Inspect page" });
   out.push({ id: "duplicate", label: "Duplicate" });
   if (!t.sleeping && t.id !== s.activeId && !t.agent && !t.snoozedUntil) out.push({ id: "sleep", label: "Put to sleep" });
   out.push({ id: "close", label: "Close tab", destructive: true });
@@ -78,7 +82,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv): 
     order: index,
     openedAt: t.openedAt ?? t.lastActive,
     lastActiveAt: t.lastActive,
-    actions: tabActions(t, s, env.engines),
+    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id)),
   };
   if (t.private) e.subtitle = "Private";
   else {
@@ -149,6 +153,8 @@ export type Effect =
   | { kind: "sleep"; id: string }
   | { kind: "snoozed"; id: string; until: number }
   | { kind: "takeover"; id: string }
+  | { kind: "pause"; id: string }
+  | { kind: "inspect"; id: string }
   | { kind: "resume"; id: string }
   /** Open the tab's address again in `engine` (CONTRACT § 3.6). */
   | { kind: "reopen"; id: string; engine: string }
@@ -249,6 +255,8 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv): 
     case "copyLink": return { actions: [], effects: [{ kind: "copyLink", id: t.id }] };
     case "sleep": return { actions: [], effects: [{ kind: "sleep", id: t.id }] };
     case "takeover": return { actions: [], effects: [{ kind: "takeover", id: t.id }] };
+    case "pause": if (!t.agent) throw new CommandError("conflict", "Only the agent's tabs can be paused."); return { actions: [], effects: [{ kind: "pause", id: t.id }] };
+    case "inspect": if (!/^https?:/i.test(t.url)) throw new CommandError("conflict", "Only web pages can be inspected."); return { actions: [], effects: [{ kind: "inspect", id: t.id }] };
     case "resume": return { actions: [], effects: [{ kind: "resume", id: t.id }] };
     default: throw new CommandError("not_found", `Unknown action ${action}.`);
   }

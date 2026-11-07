@@ -1,7 +1,11 @@
 // Tab operations shared by the main view and the sidebar commands.
+import { signal } from "@preact/signals";
+import { closedEntry, popClosed, pushClosed, readClosed, type ClosedTab } from "./core/closed";
+import type { TabAction } from "./core/tabs";
+import { KV, type Tab } from "./core/types";
 import { INTERNAL_SCHEME, isInternal } from "./core/url";
 import { mini } from "./mini";
-import { closePage, navigate, sleepTab } from "./pages";
+import { closePage, navigate, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
 import { dispatch, homeUrl, tabs, uid } from "./state";
 import { occlude } from "./shell";
 import { useEffect } from "preact/hooks";
@@ -19,11 +23,59 @@ export async function activate(id: string) {
   await dispatch({ type: "activate", id, now: Date.now() });
 }
 
+// ---------------------------------------------------------------- recently closed tabs (B1b)
+
+/** How many closed tabs can be brought back; the menu item and Shift+Cmd+T follow it. */
+export const closedCount = signal(0);
+let closedQueue: Promise<unknown> = Promise.resolve();
+const closedSerial = <T>(fn: () => Promise<T>): Promise<T> => { const p = closedQueue.then(fn, fn); closedQueue = p.catch(() => {}); return p; };
+const readStored = async () => readClosed(await mini.kv.get(KV.closed).catch(() => undefined));
+
+export async function loadClosed() { closedCount.value = (await readStored()).length; }
+
+/** What to keep of a tab that is about to close, scroll position included. Null for tabs that are never kept. */
+async function closing(t: Tab): Promise<ClosedTab | null> {
+  if (t.private || t.agent) return null;
+  const scroll = await scrollOf(t.id).catch(() => undefined);
+  return closedEntry(t, tabs.value.groups, scroll, Date.now());
+}
+
 export async function closeTab(id: string) {
   const t = tabs.value.tabs.find((x) => x.id === id);
   if (!t) return;
+  // Read the scroll position while the page is still there, but let the tab go at once.
+  const entry = await closing(t);
+  if (entry) void closedSerial(async () => {
+    const next = pushClosed(await readStored(), entry);
+    await mini.kv.set(KV.closed, next);
+    closedCount.value = next.length;
+  }).catch(() => {});
   await dispatch({ type: "close", id });
   await closePage(id);
+}
+
+/** Shift+Cmd+T: open the tab that was closed last, in its group, and scroll it back when it has loaded. Null when there is none. */
+export async function reopenClosedTab(): Promise<ClosedTab | null> {
+  const entry = await closedSerial(async () => {
+    const { entry: e, rest } = popClosed(await readStored());
+    if (!e) return null;
+    await mini.kv.set(KV.closed, rest);
+    closedCount.value = rest.length;
+    return e;
+  });
+  if (!entry) return null;
+  const acts: TabAction[] = [];
+  let group: string | null = null;
+  if (entry.group && !entry.pinned) {
+    const g = tabs.value.groups.find((x) => x.id === entry.group!.id) ?? tabs.value.groups.find((x) => x.name === entry.group!.name);
+    if (g) group = g.id;
+    else { group = entry.group.id; acts.push({ type: "createGroup", id: group, name: entry.group.name, color: entry.group.color }); }
+  }
+  const id = uid("t");
+  acts.push({ type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: true, now: Date.now() });
+  await dispatch(...acts);
+  if (entry.scroll) restoreScrollOnLoad(id, entry.scroll);
+  return entry;
 }
 
 export async function duplicateTab(id: string) {

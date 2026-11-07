@@ -1,0 +1,259 @@
+// Settings and tools around the page: the third-party cookie setting reaching the engine, Reopen closed tab, Inspect element,
+// and the questions a page asks (permission, sign-in, dialog, file) going out and coming back, against a fake host.webview.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const store = new Map<string, unknown>();
+let events: ((e: any) => void) | null = null;
+let n = 0;
+
+const wv = {
+  create: vi.fn(async (_a: any) => ({ id: `wv${++n}` })),
+  navigate: vi.fn(async () => ({})), setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})), close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})),
+  eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
+  capture: vi.fn(), overlay: vi.fn(async () => ({})),
+  setStorePolicy: vi.fn(async (_s: string, _p: string) => ({})),
+  inspect: vi.fn(async (_id: string) => ({})),
+  answerDialog: vi.fn(async () => ({})), answerPermission: vi.fn(async () => ({})), answerFileChooser: vi.fn(async () => ({})), answerAuth: vi.fn(async () => ({})),
+  onEvent: vi.fn((fn: any) => { events = fn; return () => {}; }),
+};
+
+vi.mock("./webview", () => ({ wv }));
+vi.mock("./mini", () => ({
+  standalone: false, isVisible: () => true,
+  iframeRect: async () => ({ x: 0, y: 0, w: 900, h: 700 }), refreshRect: async () => ({ x: 0, y: 0, w: 900, h: 700 }),
+  hostRole: async () => null, viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}),
+  ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
+  mini: {
+    handle: () => {}, on: () => () => {},
+    kv: {
+      get: async (k: string) => store.get(k),
+      set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
+      delete: async (k: string) => { store.delete(k); }, list: async () => [],
+    },
+    ui: { toast: vi.fn(), openView: vi.fn() }, cap: vi.fn(async () => ({})),
+  },
+}));
+
+const P = await import("./pages");
+const S = await import("./state");
+const T = await import("./tabActions");
+const Live = await import("./live");
+const Reg = await import("./engines/registry");
+const { KV } = await import("./core/types");
+
+const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
+let wid = "wv1";
+const emit = (e: Record<string, unknown>) => events!({ type: "webview.event", id: wid, ...e });
+const ready = async (tabId: string) => { await vi.waitFor(() => expect(P.pages.value[tabId]?.wvId).toBeTruthy()); wid = P.pages.value[tabId]!.wvId!; return wid; };
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+let stop: (() => void)[] = [];
+beforeEach(async () => {
+  stop.forEach((s) => s()); stop = [];
+  store.clear(); n = 0; events = null;
+  Object.values(wv).forEach((f) => (f as any).mockClear?.());
+  wv.setStorePolicy.mockReset().mockResolvedValue({});
+  wv.eval.mockReset().mockResolvedValue({});
+  wv.inspect.mockReset().mockResolvedValue({});
+  for (const id of Object.keys(P.pages.value)) await P.closePage(id);
+  S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
+  P.mode.value = "unknown"; P.visible.value = true; P.cover.value = false;
+  Reg.engines.value = []; Reg.currentEngine.value = undefined;
+  Live.prompts.value = []; Live.sitePerms.value = {};
+  T.closedCount.value = 0;
+  S.settings.value = { ...S.settings.value, blockThirdPartyCookies: true };
+  P.resetStorePolicy();
+  const el = document.createElement("div");
+  (el as any).getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 600, right: 900, bottom: 600 });
+  P.setContainer(el);
+});
+
+describe("third-party cookie setting", () => {
+  it("is applied to both stores when the Browser starts, and passed when a page is created", async () => {
+    stop = P.startPageEffects();
+    await vi.waitFor(() => expect(wv.setStorePolicy).toHaveBeenCalledTimes(2));
+    expect(wv.setStorePolicy).toHaveBeenCalledWith("personal", "block");
+    expect(wv.setStorePolicy).toHaveBeenCalledWith("agent", "block");
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.create).toHaveBeenCalled());
+    expect(wv.create).toHaveBeenCalledWith(expect.objectContaining({ thirdPartyCookies: "block" }));
+  });
+
+  it("follows the person's change, once per change", async () => {
+    stop = P.startPageEffects();
+    await vi.waitFor(() => expect(wv.setStorePolicy).toHaveBeenCalledTimes(2));
+    S.settings.value = { ...S.settings.value, blockThirdPartyCookies: false };
+    await vi.waitFor(() => expect(wv.setStorePolicy).toHaveBeenCalledTimes(4));
+    expect(wv.setStorePolicy).toHaveBeenLastCalledWith("agent", "allow");
+    expect(P.cookiePolicy()).toBe("allow");
+    await P.applyStorePolicy("allow"); // nothing new to say
+    expect(wv.setStorePolicy).toHaveBeenCalledTimes(4);
+    await P.applyStorePolicy("allow", true); // unless asked to say it again (a new engine)
+    expect(wv.setStorePolicy).toHaveBeenCalledTimes(6);
+  });
+
+  it("an engine or host that cannot is tried again later, not marked done", async () => {
+    wv.setStorePolicy.mockRejectedValue(Object.assign(new Error("no"), { code: "unsupported" }));
+    expect(await P.applyStorePolicy("block")).toBe(false);
+    wv.setStorePolicy.mockResolvedValue({});
+    expect(await P.applyStorePolicy("block")).toBe(true);
+  });
+
+  it("one store failing does not stop the other", async () => {
+    wv.setStorePolicy.mockImplementation(async (s: string) => { if (s === "personal") throw new Error("x"); return {}; });
+    expect(await P.applyStorePolicy("block")).toBe(true);
+    expect(wv.setStorePolicy).toHaveBeenCalledWith("agent", "block");
+  });
+});
+
+describe("Reopen closed tab", () => {
+  it("brings back the last closed tab with its group and scroll position, and empties its place in the list", async () => {
+    stop = P.startPageEffects();
+    await S.dispatch({ type: "createGroup", id: "g1", name: "Research", color: "#336699" } as any);
+    await open("a", "https://a.example/doc", { title: "Doc", group: "g1" });
+    await open("b", "https://b.example/", { title: "B" });
+    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBeTruthy());
+    wv.eval.mockImplementation(async (_id: string, s: string) => (s.includes("scrollY") ? [0, 640] : {}));
+    await T.closeTab("a");
+    await vi.waitFor(() => expect(T.closedCount.value).toBe(1));
+    expect(store.get(KV.closed)).toEqual([expect.objectContaining({ url: "https://a.example/doc", title: "Doc", group: expect.objectContaining({ name: "Research" }), scroll: { x: 0, y: 640 } })]);
+    expect(S.tabs.value.tabs.map((t) => t.id)).toEqual(["b"]);
+
+    const e = await T.reopenClosedTab();
+    expect(e!.url).toBe("https://a.example/doc");
+    const back = S.tabs.value.tabs.find((t) => t.url === "https://a.example/doc")!;
+    expect(back).toMatchObject({ title: "Doc", group: "g1" });
+    expect(S.tabs.value.activeId).toBe(back.id);
+    expect(T.closedCount.value).toBe(0);
+    expect(store.get(KV.closed)).toEqual([]);
+    // the scroll goes back once the page has loaded
+    await vi.waitFor(() => expect(P.pages.value[back.id]?.wvId).toBeTruthy());
+    wv.eval.mockClear();
+    const wvId = P.pages.value[back.id]!.wvId!;
+    events!({ type: "webview.event", id: wvId, event: "loaded" });
+    await vi.waitFor(() => expect(wv.eval.mock.calls.some((c) => /scrollTo/.test(String(c[1])) && /640/.test(String(c[1])))).toBe(true));
+  });
+
+  it("recreates a group that was deleted since, and returns null when nothing was closed", async () => {
+    stop = P.startPageEffects();
+    expect(await T.reopenClosedTab()).toBeNull();
+    store.set(KV.closed, [{ url: "https://g.example/", title: "G", closedAt: 1, group: { id: "gone", name: "Old", color: "#112233" } }]);
+    await T.loadClosed();
+    expect(T.closedCount.value).toBe(1);
+    await T.reopenClosedTab();
+    expect(S.tabs.value.groups.map((g) => g.name)).toEqual(["Old"]);
+    expect(S.tabs.value.tabs[0]!.group).toBe("gone");
+  });
+
+  it("is last in, first out, and never records private tabs or the start page", async () => {
+    stop = P.startPageEffects();
+    await open("a", "https://a.example/");
+    await open("b", "https://b.example/");
+    await open("p", "https://p.example/", { private: true });
+    await open("n", "mini://newtab");
+    for (const id of ["a", "b", "p", "n"]) await T.closeTab(id);
+    await vi.waitFor(() => expect(T.closedCount.value).toBe(2));
+    expect((await T.reopenClosedTab())!.url).toBe("https://b.example/");
+    expect((await T.reopenClosedTab())!.url).toBe("https://a.example/");
+    expect(await T.reopenClosedTab()).toBeNull();
+    expect(JSON.stringify([...store.values()])).not.toContain("p.example");
+  });
+
+  it("keeps only the newest entries, in storage the Browser can read back after a restart", async () => {
+    for (let i = 0; i < 25; i++) { await open(`t${i}`, `https://s.example/${i}`); await T.closeTab(`t${i}`); }
+    await vi.waitFor(() => expect((store.get(KV.closed) as any[])?.length).toBe(20));
+    expect((store.get(KV.closed) as any[])[0].url).toBe("https://s.example/24");
+    T.closedCount.value = 0;
+    await T.loadClosed();
+    expect(T.closedCount.value).toBe(20);
+  });
+});
+
+describe("Inspect element", () => {
+  it("opens the engine's inspector for the tab's page", async () => {
+    stop = P.startPageEffects();
+    await open("i1", "https://a.example/");
+    const id = await ready("i1");
+    await P.inspectTab("i1");
+    expect(wv.inspect).toHaveBeenCalledWith(id);
+  });
+  it("says so in a sentence when the engine has none, or there is no page", async () => {
+    stop = P.startPageEffects();
+    await open("i2", "https://a.example/");
+    await ready("i2");
+    wv.inspect.mockRejectedValueOnce(Object.assign(new Error("x"), { code: "unsupported" }));
+    await expect(P.inspectTab("i2")).rejects.toMatchObject({ message: "This engine has no web inspector." });
+    await expect(P.inspectTab("nope")).rejects.toMatchObject({ code: "unsupported_role" });
+  });
+  it("an engine that reports no inspector is known from features.automation", async () => {
+    Reg.engines.value = [
+      { id: "system", family: "webkit", label: "Built-in", builtIn: true, installed: true, downloaded: true, available: true, current: true, features: { automation: { inspect: false } } },
+      { id: "dev.mini.engine.chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: true, available: true, features: { automation: { inspect: true } } },
+    ];
+    expect(Reg.automationOf("system")).toEqual({ inspect: false });
+    expect(Reg.automationOf("dev.mini.engine.chromium")).toEqual({ inspect: true });
+    expect(Reg.automationOf("unknown.engine")).toBeUndefined();
+  });
+});
+
+let qn = 0;
+let qid = "";
+describe("what a page asks, and the answer going back", () => {
+  beforeEach(async () => {
+    stop = P.startPageEffects();
+    qid = `q${++qn}`;
+    await open(qid, "https://a.example/");
+    await ready(qid);
+  });
+
+  it("a permission, a dialog, a file request and a sign-in are queued with everything the bar needs", () => {
+    emit({ event: "permission", requestId: "r1", permission: "camera", origin: "https://a.example" });
+    emit({ event: "dialog", requestId: "d1", kind: "confirm", message: "Sure?" });
+    emit({ event: "fileChooser", requestId: "f1", multiple: false, accept: [".png"] });
+    emit({ event: "authRequest", requestId: "u1", host: "a.example", realm: "Staging", scheme: "basic" });
+    expect(Live.prompts.value.map((p) => [p.kind, p.requestId, p.tabId, p.wvId])).toEqual([
+      ["permission", "r1", qid, wid], ["dialog", "d1", qid, wid], ["file", "f1", qid, wid], ["auth", "u1", qid, wid],
+    ]);
+  });
+
+  it("a remembered 'allow' answers at once for the person's tab, with nothing queued", () => {
+    Live.rememberAnswer("https://a.example", "camera", "allow");
+    emit({ event: "permission", requestId: "r2", permission: "camera", origin: "https://a.example" });
+    expect(Live.prompts.value).toEqual([]);
+    expect(wv.answerPermission).toHaveBeenCalledWith(wid, "r2", true);
+  });
+
+  it("a private tab does not use or leave remembered answers", async () => {
+    Live.rememberAnswer("https://p.example", "camera", "allow");
+    await open("pv", "https://p.example/", { private: true });
+    const pid = await ready("pv");
+    events!({ type: "webview.event", id: pid, event: "permission", requestId: "r3", permission: "camera", origin: "https://p.example" });
+    expect(wv.answerPermission).not.toHaveBeenCalled();
+    expect(Live.prompts.value).toHaveLength(1);
+  });
+
+  it("questions the engine has stopped waiting for are swept away", () => {
+    emit({ event: "dialog", requestId: "d1", kind: "alert", message: "Hi" });
+    emit({ event: "authRequest", requestId: "u1", host: "a.example" });
+    P.sweepPrompts(Date.now() + 61_000);
+    expect(Live.prompts.value.map((p) => p.requestId)).toEqual(["u1"]); // the sign-in waits longer
+    P.sweepPrompts(Date.now() + 121_000);
+    expect(Live.prompts.value).toEqual([]);
+  });
+
+  it("a page that closes takes its questions with it", async () => {
+    emit({ event: "dialog", requestId: "d1", kind: "alert", message: "Hi" });
+    await P.closePage(qid);
+    expect(Live.prompts.value).toEqual([]);
+  });
+
+  it("remembered answers can be taken back one at a time", () => {
+    Live.rememberAnswer("https://a.example", "camera", "allow");
+    Live.rememberAnswer("https://a.example", "geolocation", "deny");
+    Live.forgetAnswer("https://a.example", "camera");
+    expect(Live.sitePerms.value).toEqual({ "https://a.example": { geolocation: "deny" } });
+    Live.forgetAnswer("https://a.example", "geolocation");
+    expect(Live.sitePerms.value).toEqual({});
+    void flush;
+  });
+});

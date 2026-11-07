@@ -1,6 +1,7 @@
 // What the Browser knows about engines: the list the host gave, the engine Mini browses with, the site rules.
 // Signals, so the toolbar badge and menus follow `engine.changed` and edits at once.
 import { signal } from "@preact/signals";
+import type { Automation } from "../core/automation";
 import { KV } from "../core/types";
 import { hostGet, mini } from "../mini";
 import {
@@ -23,6 +24,9 @@ export function decline(tabId: string, host: string) {
 export const forgetTab = (tabId: string) => { declined.delete(tabId); };
 
 export const engineById = (id: string | null | undefined) => (id ? engines.value.find((e) => e.id === id) : undefined);
+
+/** What the engine can do for page automation (`features.automation`), or undefined when the host did not say. */
+export const automationOf = (engineId: string | null | undefined): Automation | undefined => engineById(engineId ?? currentEngine.value ?? "system")?.features?.automation;
 
 /** Which engine this tab opens in now (before its page exists). */
 export function targetFor(tab: { id: string; url: string; engine?: string | null }): Target {

@@ -1,0 +1,78 @@
+// See and steer (H8): the bar that tells the person what the agent is doing on a tab and lets them pause it, take the page, hand it
+// back, or stop it. It drives the tab's control state (Tab.control / Tab.paused), which the agent actions check before every
+// step (agentGuard.ts). The page itself carries the agent's cursor, highlight and frame (overlay.ts).
+import { useEffect, useState } from "preact/hooks";
+import { Button, Icon, Spinner } from "@mini/kit";
+import { accessGranted, accessRequests, answerAccess, grants, revokeAccess, type AccessRequest } from "../access";
+import type { Tab } from "../core/types";
+import { agentSteps } from "../live";
+import { mini } from "../mini";
+import { pauseAgent, resume, stopAgent, takeOver } from "../agent";
+
+/** How long after its last step the agent counts as "working" on one of the person's own tabs. */
+const RECENT_MS = 15_000;
+
+const stop = (id: string) => { void stopAgent(id); mini.ui.toast("Agent stopped. The tab is yours now."); };
+
+/** The bar for an agent tab, in whichever hands the page is. */
+export function ControlBar({ tab }: { tab: Tab }) {
+  const step = agentSteps.value[tab.id];
+  const driving = tab.control !== "person";
+  const err = step?.error && Date.now() - step.at < 30_000 ? step.error : null;
+  if (driving) {
+    return (
+      <div class="agent-bar" role="region" aria-label="Agent controls">
+        <Spinner />
+        <b>The agent is using this tab</b>
+        <span class="sub" title={step?.text}>{step?.text || "Your typing and clicks are paused here. Other tabs are yours."}</span>
+        {err && <span class="err" role="status" title={err}>{err}</span>}
+        <Button size="sm" icon="pause" onClick={() => void pauseAgent(tab.id)}>Pause</Button>
+        <Button size="sm" icon="hand" onClick={() => void takeOver(tab.id)}>Take over</Button>
+        <Button size="sm" icon="stop" onClick={() => stop(tab.id)}>Stop</Button>
+      </div>
+    );
+  }
+  const paused = !!tab.paused;
+  return (
+    <div class="agent-bar quiet" role="region" aria-label="Agent controls">
+      <Icon name={paused ? "pause" : "hand"} size={14} />
+      <b>{paused ? "The agent is paused" : "You have control of this tab"}</b>
+      <span class="sub">{paused ? "It waits here until you resume it." : "The agent is paused here until you hand it back."}</span>
+      <Button size="sm" kind="primary" icon="play" onClick={() => void resume(tab.id)}>{paused ? "Resume" : "Hand back"}</Button>
+      {paused && <Button size="sm" icon="hand" onClick={() => void takeOver(tab.id)}>Take over</Button>}
+      <Button size="sm" icon="stop" onClick={() => stop(tab.id)}>Stop</Button>
+    </div>
+  );
+}
+
+/** One of the person's own tabs while the agent works in it (they said yes for this run): a way to take that back. */
+export function PersonalTabBar({ tab }: { tab: Tab }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 3000); return () => clearInterval(t); }, []);
+  void grants.value;
+  const step = agentSteps.value[tab.id];
+  if (tab.agent || !step || Date.now() - step.at > RECENT_MS || !accessGranted()) return null;
+  return (
+    <div class="agent-bar" role="region" aria-label="Agent controls">
+      <Spinner />
+      <b>The agent is using this tab</b>
+      <span class="sub" title={step.text}>{step.text || "You said it could use your tabs for this task."}</span>
+      <Button size="sm" onClick={() => { revokeAccess(); mini.ui.toast("The agent can't use your tabs now."); }}>Take back access</Button>
+      <Button size="sm" icon="stop" onClick={() => stop(tab.id)}>Stop</Button>
+    </div>
+  );
+}
+
+/** The question "may the agent use your tab?", asked once per run before the first time (B21b). */
+export function AccessBar({ request, extra }: { request: AccessRequest; extra: number }) {
+  return (
+    <div class="prompt-bar" role="alertdialog" aria-label="The agent asks to use your tab">
+      <span class="prompt-ic" style={{ color: "var(--agent)" }}><Icon name="agent" size={15} /></span>
+      <span class="prompt-t">The agent wants to use your tab <b>{request.title.slice(0, 60) || request.host}</b>{request.host && request.title ? <span class="muted"> · {request.host}</span> : null}. It can read and act on your open tabs until this task ends.{extra > 0 && <span class="muted"> · {extra} more waiting</span>}</span>
+      <Button size="sm" onClick={() => answerAccess(request.id, false)}>Don't allow</Button>
+      <Button size="sm" kind="primary" onClick={() => answerAccess(request.id, true)}>Allow for this task</Button>
+    </div>
+  );
+}
+
+export const pendingAccess = () => accessRequests.value;

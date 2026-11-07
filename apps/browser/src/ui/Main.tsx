@@ -3,28 +3,30 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner } from "@mini/kit";
 import { isReadable, type Article } from "../core/reader";
 import { findBookmark } from "../core/bookmarks";
-import { forget } from "../core/prompts";
+
 import { snoozeLabel } from "../core/snooze";
 import { tabsToSleep } from "../core/tabs";
 import { KV } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
 import { MiniApiError } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSlot, sidebarGuess, standalone, viewParams } from "../mini";
-import { acceptEngine, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, mode, onFrameLoad, pages, navigate, reopenAll, reopenTab, retryPage, scheduleBounds, setContainer, setZoom, sleepTab, startPageEffects, takePage, visible } from "../pages";
+import { acceptEngine, applyStorePolicy, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, mode, onFrameLoad, pages, navigate, reopenAll, reopenTab, retryPage, scheduleBounds, setContainer, setZoom, sleepTab, startPageEffects, takePage, visible } from "../pages";
 import { badgeFor, engineActions, shortName, siteOf } from "../engines/model";
-import { engineById, engines as engineList, loadEngines, menuCtx, saveRule, setCurrent, siteRules } from "../engines/registry";
+import { automationOf, engineById, engines as engineList, loadEngines, menuCtx, saveRule, setCurrent, siteRules } from "../engines/registry";
+import { reportsUnsupported } from "../core/automation";
+import { accessRequests } from "../access";
 import { quietToast } from "../live";
-import { resume, stopAgent, takeOver } from "../agent";
-import { downloads, downloadsUnseen, dismissToast, prompts, queuePrompt, sitePerms, toasts } from "../live";
+import { downloads, downloadsUnseen, dismissToast, forgetAnswer, prompts, queuePrompt, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, homeUrl, instanceId, mutateBookmarks, ready, refreshTabs, settings, tabs, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
-import { activate, closeTab, copyText, newTab, openTab } from "../tabActions";
+import { activate, closeTab, closedCount, copyText, loadClosed, newTab, openTab, reopenClosedTab } from "../tabActions";
 import { BookmarksPage, HistoryPage, StartPage } from "./Pages";
 import { Omnibox, type OmniApi } from "./Omnibox";
 import { DEFAULT_READER, ReaderControls, ReaderView, type ReaderPrefs } from "./Reader";
 import { LoadBar } from "./LoadBar";
 import { DownloadsPopover } from "./Downloads";
-import { AuthDialog, PermissionBar } from "./Prompts";
+import { AuthDialog, FileBar, PageDialog, PermissionBar } from "./Prompts";
+import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
 import { PageNote } from "./PageNotes";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { TabStrip } from "./TabStrip";
@@ -64,6 +66,8 @@ export function Main() {
   const engInfo = tab ? engineInfoOfTab(tab.id) : undefined;
   const badge = web ? badgeFor(engInfo) : null;
   const offscreenTab = info?.adapter === "offscreen";
+  // Inspect Element is offered where the engine can open its inspector; an engine that says it cannot hides it (features.automation).
+  const inspectable = web && !!info?.wvId && !reportsUnsupported(automationOf(engInfo?.id ?? info?.engine), "inspect");
 
   // --- one-time wiring
   useEffect(() => {
@@ -118,12 +122,14 @@ export function Main() {
     const offEngine = mini.on("engine.changed", (e: any) => {
       if (typeof e?.to !== "string") return;
       setCurrent(e.to);
+      void applyStorePolicy(undefined, true);
       void loadEngines().then(() => reopenAll(e.to)).then((n) => { if (n > 0) quietToast(`${n === 1 ? "Your tab" : `${n} tabs`} reopened in ${shortName(engineById(e.to))}`); }).catch(() => {});
     });
     const onResize = () => { setNarrow(innerWidth < 520); scheduleBounds(); };
     onResize();
     addEventListener("resize", onResize);
     mini.kv.get<ReaderPrefs>(KV.readerPrefs).then((p) => { if (p && p.font && p.theme && p.size) setPrefsState({ ...DEFAULT_READER, ...p }); }).catch(() => {});
+    void loadClosed().catch(() => {});
     const url = viewParams().url;
     if (typeof url === "string") void openTab(url);
     if (standalone) demoFromQuery();
@@ -178,13 +184,26 @@ export function Main() {
       case "browser.reload": if (tab) void control(tab.id, "reload").catch(toastErr); break;
       case "browser.closeTab": if (tab) void closeTab(tab.id); break;
       case "browser.reader": void toggleReader(); break;
+      case "browser.reopenClosedTab": void reopenClosed(); break;
+      case "browser.inspect": void inspect(); break;
     }
+  }
+  async function reopenClosed() {
+    const e = await reopenClosedTab().catch(() => null);
+    quietToast(e ? `Reopened ${(e.title || displayUrl(e.url)).slice(0, 50)}` : "No closed tabs to reopen");
+  }
+  async function inspect() {
+    const t = activeTab.value;
+    if (!t || !isWebUrl(t.url) || !inspectable) return;
+    try { await inspectTab(t.id); } catch (e) { setNote((e as Error).message); }
   }
   function shortcut(e: KeyboardEvent) {
     const mod = e.metaKey || e.ctrlKey;
     if (!mod) return;
     const k = e.key.toLowerCase();
-    if (k === "t" && !e.shiftKey) { e.preventDefault(); runCommand("browser.newTab"); }
+    if (k === "t" && e.shiftKey) { e.preventDefault(); runCommand("browser.reopenClosedTab"); }
+    else if (k === "t") { e.preventDefault(); runCommand("browser.newTab"); }
+    else if ((e.code === "KeyI" || k === "i") && e.altKey) { e.preventDefault(); runCommand("browser.inspect"); }
     else if (k === "n" && e.shiftKey) { e.preventDefault(); runCommand("browser.newPrivateTab"); }
     else if (k === "w" && !e.shiftKey) { e.preventDefault(); runCommand("browser.closeTab"); }
     else if (k === "l") { e.preventDefault(); runCommand("browser.focusAddress"); }
@@ -273,13 +292,16 @@ export function Main() {
 
   const zoomed = tab?.zoom ?? 1;
   const agentDriving = !!tab?.agent && tab.control !== "person";
-  const agentPaused = !!tab?.agent && tab.control === "person";
   const stripMode = settings.value.tabStrip;
   const showStrip = stripMode === "always" || (stripMode === "auto" && (standalone || shellSidebar.value === false));
   const snoozed = tabs.value.tabs.filter((t) => t.snoozedUntil).sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
   const waiting = tab ? prompts.value.filter((p) => p.tabId === tab.id) : [];
   const perm = waiting.find((p) => p.kind === "permission");
   const auth = waiting.find((p) => p.kind === "auth");
+  const pageDialog = waiting.find((p) => p.kind === "dialog");
+  const fileAsk = waiting.find((p) => p.kind === "file");
+  const askAccess = accessRequests.value;
+  const tabHost = tab ? hostOf(tab.url) : "";
   const unseen = downloadsUnseen.value, busy = inProgress(downloads.value);
   const sec = tab ? securityOf(tab.url) : "none";
   const open = (kind: NonNullable<Menu>["kind"], el: Element, width: number) => setMenu(menu?.kind === kind ? null : { kind, ...anchorBelow(el, width) });
@@ -323,7 +345,9 @@ export function Main() {
         </div>
       )}
 
-      {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} />}
+      {askAccess[0] && <AccessBar key={askAccess[0].id} request={askAccess[0]} extra={askAccess.length - 1} />}
+      {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} canRemember={!tab?.private && !tab?.agent} />}
+      {fileAsk && fileAsk.kind === "file" && <FileBar key={fileAsk.requestId} prompt={fileAsk} host={tabHost} />}
 
       <div class={`br-card ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : ""}`}>
         <LoadBar loading={!!info?.loading && web} start={info?.loadStart} progress={info?.progress} />
@@ -367,31 +391,17 @@ export function Main() {
       )}
       {note && <div class="br-note" role="status"><Icon name="info" size={13} /><span style={{ flex: 1 }}>{note}</span><IconButton icon="x" label="Dismiss" size={12} onClick={() => setNote(null)} /></div>}
 
-      {agentDriving && tab && (
-        <div class="agent-bar" role="region" aria-label="Agent activity">
-          <Spinner />
-          <b>The agent is using this tab</b>
-          <span class="sub">Your typing and clicks are paused here. Other tabs are yours.</span>
-          <Button size="sm" icon="hand" onClick={() => void takeOver(tab.id)}>Take over</Button>
-          <Button size="sm" icon="stop" onClick={() => { void stopAgent(tab.id); mini.ui.toast("Agent stopped. The tab is yours now."); }}>Stop</Button>
-        </div>
-      )}
-      {agentPaused && tab && (
-        <div class="agent-bar" role="region" aria-label="Agent paused" style={{ background: "var(--fill)", borderTopColor: "var(--hair)" }}>
-          <Icon name="hand" size={14} />
-          <b>You took over this tab</b>
-          <span class="sub">The agent is paused here until you hand it back.</span>
-          <Button size="sm" icon="play" onClick={() => void resume(tab.id)}>Resume agent</Button>
-          <Button size="sm" icon="stop" onClick={() => { void stopAgent(tab.id); }}>Stop</Button>
-        </div>
-      )}
+      {tab?.agent && <ControlBar tab={tab} />}
+      {tab && !tab.agent && <PersonalTabBar tab={tab} />}
 
       {auth && auth.kind === "auth" && <AuthDialog key={auth.requestId} prompt={auth} />}
+      {pageDialog && pageDialog.kind === "dialog" && !auth && <PageDialog key={pageDialog.requestId} prompt={pageDialog} host={tabHost} />}
 
       {menu?.kind === "more" && (
         <Popup label="More" x={menu.x} y={menu.y} width={252} onClose={() => setMenu(null)}>
           <MenuItem icon="plus" shortcut="⌘T" onClick={() => { setMenu(null); runCommand("browser.newTab"); }}>New tab</MenuItem>
           <MenuItem icon="eyeoff" shortcut="⇧⌘N" onClick={() => { setMenu(null); runCommand("browser.newPrivateTab"); }}>New private tab</MenuItem>
+          <MenuItem icon="history" shortcut="⇧⌘T" disabled={closedCount.value === 0} onClick={() => { setMenu(null); runCommand("browser.reopenClosedTab"); }}>Reopen closed tab</MenuItem>
           <MenuSep />
           <MenuItem icon="history" onClick={() => { setMenu(null); void openInternal("history"); }}>History</MenuItem>
           <MenuItem icon="bookmark" onClick={() => { setMenu(null); void openInternal("bookmarks"); }}>Bookmarks</MenuItem>
@@ -409,6 +419,7 @@ export function Main() {
           {!standalone && <MenuItem icon="send" disabled={!shareData(tab)} onClick={() => { setMenu(null); void sharePage(); }}>Share page…</MenuItem>}
           <MenuItem icon="popout" onClick={() => { setMenu(null); if (tab && web) window.open(tab.url, "_blank", "noopener"); }}>Open in system browser</MenuItem>
           <MenuItem icon="search" shortcut="⌘F" onClick={() => { setMenu(null); openFind(); }}>Find in page</MenuItem>
+          {inspectable && <MenuItem icon="code" shortcut="⌥⌘I" onClick={() => { setMenu(null); runCommand("browser.inspect"); }}>Inspect element</MenuItem>}
           {tab && !tab.agent && !tab.private && (
             <>
               <MenuSep />
@@ -463,7 +474,7 @@ function demoFromQuery() {
     const id = activeTab.value?.id; if (!id) return;
     clearInterval(wait);
     if (want.includes("prompt")) queuePrompt({ kind: "permission", requestId: "demo1", wvId: "demo", tabId: id, origin: "https://maps.example.com", permission: "geolocation", at: Date.now() });
-    if (want.includes("auth")) queuePrompt({ kind: "auth", requestId: "demo2", wvId: "demo", tabId: id, host: "intranet.example.com", realm: "Staging", at: Date.now() });
+    if (want.includes("auth")) queuePrompt({ kind: "auth", requestId: "demo2", wvId: "demo", tabId: id, host: "intranet.example.com", realm: "Staging", scheme: "basic", isProxy: false, at: Date.now() });
   }, 200);
 }
 
@@ -480,6 +491,10 @@ function EngineItems({ tab, onDone }: { tab: { id: string; url: string; private:
     </>
   );
 }
+const permissionName = (p: string) => {
+  const names: Record<string, string> = { geolocation: "Location", camera: "Camera", microphone: "Microphone", notifications: "Notifications", "clipboard-read": "Clipboard", midi: "MIDI devices", screen: "Screen sharing" };
+  return names[p] ?? p.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
+};
 const engineOfTabId = (id: string) => engineInfoOfTab(id)?.id;
 
 function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; title: string; private: boolean; agent: boolean }; x: number; y: number; onClose(): void }) {
@@ -516,8 +531,14 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
       {remembered.length > 0 && (
         <div style={{ borderTop: "1px solid var(--hair)", padding: "8px 8px 6px" }}>
           <div class="sec-title" style={{ padding: "0 0 4px" }}>Permissions you answered</div>
-          {remembered.map(([p, d]) => <div key={p} style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, padding: "2px 0" }}><span>{p}</span><Pill kind={d === "allow" ? "ok" : "warn"}>{d === "allow" ? "Allowed" : "Blocked"}</Pill></div>)}
-          <Button size="sm" kind="ghost" onClick={() => { sitePerms.value = forget(sitePerms.value, origin); void mini.kv.set(KV.sitePerms, sitePerms.value).catch(() => {}); }}>Ask again</Button>
+          {remembered.map(([p, d]) => (
+            <div key={p} class="perm-row">
+              <span class="t">{permissionName(p)}</span>
+              <Pill kind={d === "allow" ? "ok" : "warn"}>{d === "allow" ? "Allowed" : "Blocked"}</Pill>
+              <Button size="sm" kind="ghost" label={`Ask again for ${permissionName(p)}`} onClick={() => forgetAnswer(origin, p)}>Ask again</Button>
+            </div>
+          ))}
+          <div class="muted" style={{ fontSize: 11.5, paddingTop: 4 }}>Mini asks again the next time this site wants it.</div>
         </div>
       )}
       {native && (

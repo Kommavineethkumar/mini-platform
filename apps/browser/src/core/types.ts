@@ -10,6 +10,8 @@ export interface Tab {
   agent: boolean;
   /** Who currently drives an agent tab. "person" = the person took over; agent actions are refused. */
   control?: "agent" | "person";
+  /** With `control: "person"`: the person only paused the agent (Pause) rather than taking the page (Take over). */
+  paused?: boolean;
   lastActive: number;
   sleeping?: boolean;
   /** Per-tab zoom factor (1 = 100%). */
@@ -83,6 +85,8 @@ export const KV = {
   thumbs: "browser.thumbs",
   /** Remembered permission answers by origin. */
   sitePerms: "browser.sitePerms",
+  /** Recently closed tabs, newest first (B1b), for Shift+Cmd+T. Never from private or agent tabs. */
+  closed: "browser.closed",
   /** The engine Mini browsed with when this view last looked (the host's core setting `browser.engine` is not readable by apps). */
   engine: "browser.engine",
   /** Site rules: host -> engine ("Always open meet.google.com in Chromium"). */

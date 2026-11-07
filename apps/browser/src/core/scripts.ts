@@ -99,3 +99,9 @@ return {mime:ct,b64:btoa(b)};
 
 /** True while a playing, unmuted video or audio element is in the page. */
 export const audibleScript = `(function(){var m=document.querySelectorAll('video,audio');for(var i=0;i<m.length;i++){var e=m[i];if(!e.paused&&!e.ended&&!e.muted&&e.volume>0&&e.readyState>2)return true;}return false;})()`;
+
+/** True when the page's visible text contains `text` (case-insensitive); the cheap check `browser.wait_for` repeats. */
+export const hasTextScript = (text: string) => `(function(){var t=${lit(text)}.toLowerCase();var h=((document.body&&document.body.innerText)||'').toLowerCase();return h.indexOf(t)>=0;})()`;
+
+/** The size of the visible page in CSS pixels, to scroll its middle. */
+export const viewportScript = `({w:window.innerWidth||0,h:window.innerHeight||0})`;

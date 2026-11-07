@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildEntries, CommandError, diffEntries, planCommand, tabActions, tabToEntry, wakeEntries, MAX_ENTRIES } from "./sidebar";
+import { buildEntries, CommandError, diffEntries, planAction, planCommand, tabActions, tabToEntry, wakeEntries, MAX_ENTRIES } from "./sidebar";
 import { emptyTabs, tabsReducer as r } from "./tabs";
 import type { TabAction } from "./tabs";
 import type { TabsState } from "./types";
@@ -194,5 +194,42 @@ describe("waking snoozed tabs without a view", () => {
     expect(e).toMatchObject({ id: "a", icon: "data:image/png;base64,REAL", thumbnail: "data:image/jpeg;base64,THUMB", lastActiveAt: 6000 });
     expect(e!.snoozedUntil).toBeUndefined();
     expect(tabToEntry(woken.tabs[1]!, woken, 1, { now: 1 }).snoozedUntil).toBe(90_000);
+  });
+});
+
+describe("pause, hand back and inspect from the sidebar", () => {
+  const withAgent = (control: "agent" | "person", paused?: boolean) => {
+    const s = apply(emptyTabs(), { type: "open", id: "ag", url: "https://a.example/", agent: true, now: 1 } as any, { type: "control", id: "ag", control, paused } as any);
+    return { s, t: s.tabs[0]! };
+  };
+  it("an agent tab being driven offers Pause and Take over; a paused one offers Resume agent", () => {
+    const d = withAgent("agent");
+    expect(tabActions(d.t, d.s).map((x) => x.id)).toEqual(expect.arrayContaining(["pause", "takeover"]));
+    const p = withAgent("person", true);
+    const ids = tabActions(p.t, p.s).map((x) => x.id);
+    expect(ids).toContain("resume");
+    expect(ids).not.toContain("pause");
+    expect(tabActions(p.t, p.s).find((x) => x.id === "resume")!.label).toBe("Resume agent");
+    const h = withAgent("person");
+    expect(tabActions(h.t, h.s).find((x) => x.id === "resume")!.label).toBe("Hand back to agent");
+  });
+  it("Inspect page only for web pages, and only when the engine can", () => {
+    const d = withAgent("agent");
+    expect(tabActions(d.t, d.s, undefined, false).map((x) => x.id)).not.toContain("inspect");
+    expect(tabActions(d.t, d.s, undefined, true).map((x) => x.id)).toContain("inspect");
+  });
+  it("pause and inspect become effects; pausing a person's tab is refused", () => {
+    const d = withAgent("agent");
+    expect(planAction(d.s, d.t, "pause", env).effects).toEqual([{ kind: "pause", id: "ag" }]);
+    expect(planAction(d.s, d.t, "inspect", env).effects).toEqual([{ kind: "inspect", id: "ag" }]);
+    const mine = r(emptyTabs(), { type: "open", id: "m", url: "https://m.example/", now: 1 } as any);
+    expect(() => planAction(mine, mine.tabs[0]!, "pause", env)).toThrow(/Only the agent's tabs/);
+    const internal = r(emptyTabs(), { type: "open", id: "n", url: "mini://newtab", now: 1 } as any);
+    expect(() => planAction(internal, internal.tabs[0]!, "inspect", env)).toThrow(/web pages/);
+  });
+  it("Hand back clears the pause", () => {
+    const p = withAgent("person", true);
+    const back = r(p.s, { type: "control", id: "ag", control: "agent" } as any);
+    expect(back.tabs[0]).toMatchObject({ control: "agent", paused: undefined });
   });
 });

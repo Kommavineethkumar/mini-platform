@@ -383,10 +383,10 @@ describe("pop-ups, downloads, prompts", () => {
     expect(live.prompts.value).toEqual([expect.objectContaining({ kind: "permission", tabId: "a", requestId: "r1" })]);
     live.prompts.value = [];
     live.rememberAnswer("https://a.example", "geolocation", "deny");
-    (wv as any).permissionDecision = vi.fn(async () => ({}));
+    (wv as any).answerPermission = vi.fn(async () => ({}));
     handler!({ type: "webview.event", id: "wv1", event: "permission", requestId: "r2", permission: "geolocation", origin: "https://a.example" });
     expect(live.prompts.value).toEqual([]);
-    expect((wv as any).permissionDecision).toHaveBeenCalledWith("wv1", "r2", false);
+    expect((wv as any).answerPermission).toHaveBeenCalledWith("wv1", "r2", false);
   });
 
   it("an authentication request is queued; navigating away drops the questions of that page", async () => {

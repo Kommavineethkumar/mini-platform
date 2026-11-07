@@ -1,0 +1,84 @@
+// The control bar drives the tab's control state that every agent action checks first (see automation.test.ts for the refusals).
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+
+const agent = {
+  pauseAgent: vi.fn(async (_id: string) => {}), takeOver: vi.fn(async (_id: string) => {}), resume: vi.fn(async (_id: string) => {}), stopAgent: vi.fn(async (_id: string) => {}),
+};
+const toast = vi.fn();
+vi.mock("../agent", () => agent);
+vi.mock("../mini", () => ({ standalone: false, mini: { ui: { toast }, kv: { get: async () => undefined, set: async () => {}, delete: async () => {} }, cap: vi.fn(async () => ({})) } }));
+
+const { ControlBar, AccessBar, PersonalTabBar } = await import("./ControlBar");
+const Live = await import("../live");
+const Acc = await import("../access");
+
+let root: HTMLElement;
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); Object.values(agent).forEach((f) => f.mockClear()); toast.mockClear(); Live.agentSteps.value = {}; Acc.revokeAccess(); });
+afterEach(() => { render(null, root); root.remove(); });
+
+const tab = (extra: Record<string, unknown> = {}) => ({ id: "ag", url: "https://a.example/", title: "A", group: null, pinned: false, private: false, agent: true, control: "agent", lastActive: 1, ...extra }) as any;
+const show = async (v: any) => { await act(() => { render(v, root); }); };
+const click = async (label: string) => { await act(() => { ([...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) as HTMLButtonElement).click(); }); };
+
+describe("while the agent drives", () => {
+  it("shows the current step and offers Pause, Take over and Stop", async () => {
+    Live.setAgentStep("ag", "Click: Checkout");
+    await show(h(ControlBar, { tab: tab() }));
+    expect(root.textContent).toContain("The agent is using this tab");
+    expect(root.textContent).toContain("Click: Checkout");
+    await click("Pause"); expect(agent.pauseAgent).toHaveBeenCalledWith("ag");
+    await click("Take over"); expect(agent.takeOver).toHaveBeenCalledWith("ag");
+    await click("Stop");
+    expect(agent.stopAgent).toHaveBeenCalledWith("ag");
+    expect(toast).toHaveBeenCalledWith("Agent stopped. The tab is yours now.");
+  });
+  it("shows what went wrong with the last step, in the agent's words", async () => {
+    Live.setAgentStep("ag", "Click: Pay");
+    Live.failAgentStep("ag", "That button has gone from the page.");
+    await show(h(ControlBar, { tab: tab() }));
+    expect(root.querySelector(".err")!.textContent).toBe("That button has gone from the page.");
+  });
+});
+
+describe("when the person has the page", () => {
+  it("taken over: Hand back and Stop, no Pause", async () => {
+    await show(h(ControlBar, { tab: tab({ control: "person" }) }));
+    expect(root.textContent).toContain("You have control of this tab");
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent!.trim())).toEqual(["Hand back", "Stop"]);
+    await click("Hand back");
+    expect(agent.resume).toHaveBeenCalledWith("ag");
+  });
+  it("paused: Resume, Take over and Stop", async () => {
+    await show(h(ControlBar, { tab: tab({ control: "person", paused: true }) }));
+    expect(root.textContent).toContain("The agent is paused");
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent!.trim())).toEqual(["Resume", "Take over", "Stop"]);
+    await click("Resume"); expect(agent.resume).toHaveBeenCalledWith("ag");
+    await click("Take over"); expect(agent.takeOver).toHaveBeenCalledWith("ag");
+  });
+});
+
+describe("the agent asks to use the person's own tab", () => {
+  it("Allow for this task and Don't allow answer the request", async () => {
+    const spy = vi.spyOn(Acc, "answerAccess");
+    const r = { id: "acc_1", tabId: "mine", title: "My bank", host: "bank.example", run: "r1", at: 1 };
+    await show(h(AccessBar, { request: r, extra: 1 }));
+    expect(root.textContent).toContain("The agent wants to use your tab My bank");
+    expect(root.textContent).toContain("1 more waiting");
+    await click("Allow for this task"); expect(spy).toHaveBeenLastCalledWith("acc_1", true);
+    await click("Don't allow"); expect(spy).toHaveBeenLastCalledWith("acc_1", false);
+  });
+  it("the person's tab shows the take-back bar only while the agent is working in it and a yes is in force", async () => {
+    await show(h(PersonalTabBar, { tab: tab({ agent: false, control: undefined }) }));
+    expect(root.textContent).toBe("");
+    Live.setAgentStep("ag", "Reading the page");
+    await show(h(PersonalTabBar, { tab: tab({ agent: false, control: undefined }) }));
+    expect(root.textContent).toBe(""); // no yes yet
+    Acc.grants.value = { r1: Date.now() };
+    await show(h(PersonalTabBar, { tab: tab({ agent: false, control: undefined }) }));
+    expect(root.textContent).toContain("Reading the page");
+    await click("Take back access");
+    expect(Acc.accessGranted()).toBe(false);
+  });
+});

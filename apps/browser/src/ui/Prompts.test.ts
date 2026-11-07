@@ -1,0 +1,183 @@
+// The bars and dialogs for what a page asks: each answer goes back through the matching op (CONTRACT § 3.1.1), the queue
+// forgets the question, and the sign-in password is sent to the engine and stored nowhere.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+
+const store = new Map<string, unknown>();
+const wv = {
+  answerPermission: vi.fn(async (..._a: any[]) => ({})), answerAuth: vi.fn(async (..._a: any[]) => ({})),
+  answerDialog: vi.fn(async (..._a: any[]) => ({})), answerFileChooser: vi.fn(async (..._a: any[]) => ({})),
+};
+const cap = vi.fn(async (..._a: any[]): Promise<any> => ({}));
+const vaultList = vi.fn(async (..._a: any[]): Promise<any[]> => []);
+const kvSet = vi.fn(async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); });
+const toast = vi.fn();
+
+vi.mock("../webview", () => ({ wv }));
+vi.mock("../tabActions", () => ({ useOcclusion: () => {} }));
+vi.mock("../mini", () => ({
+  standalone: false, isVisible: () => true,
+  mini: {
+    kv: { get: async (k: string) => store.get(k), set: kvSet, delete: async () => {}, list: async () => [] },
+    ui: { toast }, cap, vault: { list: vaultList }, on: () => () => {}, handle: () => {},
+  },
+}));
+
+const { PermissionBar, AuthDialog, PageDialog, FileBar } = await import("./Prompts");
+const Live = await import("../live");
+
+let root: HTMLElement;
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  Object.values(wv).forEach((f) => f.mockClear()); cap.mockReset().mockResolvedValue({}); vaultList.mockReset().mockResolvedValue([]); kvSet.mockClear(); toast.mockClear(); store.clear();
+  Live.prompts.value = []; Live.sitePerms.value = {};
+});
+afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; });
+
+const mount = async (vnode: any) => { await act(() => { render(vnode, root); }); await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const btn = (label: string | RegExp) => [...document.body.querySelectorAll("button")].find((b) => (typeof label === "string" ? b.textContent?.trim() === label : label.test(b.textContent ?? "")))!;
+const click = async (label: string | RegExp) => { await act(async () => { btn(label).click(); await new Promise((r) => setTimeout(r, 0)); }); };
+const type = async (input: HTMLInputElement, value: string) => { await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); }); };
+const queue = (p: any) => { Live.queuePrompt(p); return p; };
+
+describe("permission", () => {
+  const prompt = () => queue({ kind: "permission", requestId: "r1", wvId: "wv1", tabId: "t1", origin: "https://www.maps.example", permission: "geolocation", at: Date.now() });
+  it("Allow answers yes and remembers it for the site", async () => {
+    const p = prompt();
+    await mount(h(PermissionBar, { prompt: p, extra: 2, privateTab: false }));
+    expect(root.textContent).toContain("maps.example wants to know your location");
+    expect(root.textContent).toContain("2 more waiting");
+    await click("Allow");
+    expect(wv.answerPermission).toHaveBeenCalledWith("wv1", "r1", true);
+    expect(Live.prompts.value).toEqual([]);
+    expect(Live.sitePerms.value).toEqual({ "https://www.maps.example": { geolocation: "allow" } });
+  });
+  it("Block answers no and remembers that", async () => {
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false }));
+    await click("Block");
+    expect(wv.answerPermission).toHaveBeenCalledWith("wv1", "r1", false);
+    expect(Live.sitePerms.value["https://www.maps.example"]).toEqual({ geolocation: "deny" });
+  });
+  it("unticking Remember answers without keeping anything; private tabs never offer to", async () => {
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false }));
+    await act(() => { (root.querySelector('input[type="checkbox"]') as HTMLInputElement).click(); });
+    await click("Allow");
+    expect(wv.answerPermission).toHaveBeenCalledWith("wv1", "r1", true);
+    expect(Live.sitePerms.value).toEqual({});
+    render(null, root);
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: true }));
+    expect(root.querySelector('input[type="checkbox"]')).toBeNull();
+  });
+  it("when the engine cannot take the answer, the person is told", async () => {
+    wv.answerPermission.mockRejectedValueOnce(new Error("The question expired."));
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false }));
+    await click("Allow");
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining("The page didn't get your answer."));
+  });
+});
+
+describe("HTTP sign-in", () => {
+  const prompt = () => queue({ kind: "auth", requestId: "u1", wvId: "wv1", tabId: "t1", host: "staging.example:8443", realm: "Staging", scheme: "basic", isProxy: false, at: Date.now() });
+  it("sends what was typed to the engine and keeps it nowhere", async () => {
+    await mount(h(AuthDialog, { prompt: prompt() }));
+    expect(document.body.textContent).toContain("Sign in to staging.example");
+    expect(document.body.textContent).toContain("Staging");
+    expect(vaultList).toHaveBeenCalledWith({ site: "staging.example" });
+    const [user, pass] = [...document.body.querySelectorAll("input")] as HTMLInputElement[];
+    expect(pass!.type).toBe("password");
+    await type(user!, "sam"); await type(pass!, "hunter2-not-stored");
+    await click("Sign in");
+    expect(wv.answerAuth).toHaveBeenCalledWith("wv1", "u1", { username: "sam", password: "hunter2-not-stored" });
+    expect(Live.prompts.value).toEqual([]);
+    expect(JSON.stringify([...store.entries()])).not.toContain("hunter2");
+    expect(JSON.stringify(kvSet.mock.calls)).not.toContain("hunter2");
+    expect(JSON.stringify(toast.mock.calls)).not.toContain("hunter2");
+  });
+  it("Cancel cancels the challenge", async () => {
+    await mount(h(AuthDialog, { prompt: prompt() }));
+    await click("Cancel");
+    expect(wv.answerAuth).toHaveBeenCalledWith("wv1", "u1", { cancel: true });
+    expect(Live.prompts.value).toEqual([]);
+  });
+  it("offers saved logins from the vault and lets the vault answer, so no password reaches the Browser", async () => {
+    vaultList.mockResolvedValue([{ id: 7, title: "Staging admin", username: "root" }]);
+    await mount(h(AuthDialog, { prompt: prompt() }));
+    expect(document.body.textContent).toContain("Staging admin");
+    await click(/Staging admin/);
+    expect(cap).toHaveBeenCalledWith("vault", "fill", { webviewId: "wv1", itemId: "7", requestId: "u1" });
+    expect(wv.answerAuth).not.toHaveBeenCalled();
+    expect(Live.prompts.value).toEqual([]);
+  });
+  it("if the vault cannot answer, the dialog stays, says why, and offers typing", async () => {
+    vaultList.mockResolvedValue([{ id: 7, title: "Staging admin", username: "root" }]);
+    cap.mockRejectedValueOnce(new Error("The vault is locked."));
+    const p = prompt();
+    await mount(h(AuthDialog, { prompt: p }));
+    await click(/Staging admin/);
+    expect(document.body.textContent).toContain("couldn't sign in with “Staging admin” here (The vault is locked.)");
+    expect(Live.prompts.value).toHaveLength(1);
+    expect((document.body.querySelector("input") as HTMLInputElement).value).toBe("root");
+  });
+  it("says when a proxy is asking", async () => {
+    await mount(h(AuthDialog, { prompt: { ...prompt(), isProxy: true, realm: "" } }));
+    expect(document.body.textContent).toContain("the network proxy at staging.example");
+    expect(document.body.textContent).toContain("The proxy asks for a user name and password.");
+  });
+});
+
+describe("JavaScript dialogs", () => {
+  const dlg = (dialog: string, extra: Record<string, unknown> = {}) => queue({ kind: "dialog", requestId: "d1", wvId: "wv1", tabId: "t1", dialog, message: "Delete this?", defaultText: "", at: Date.now(), ...extra });
+  it("confirm: Continue says yes, Cancel says no", async () => {
+    await mount(h(PageDialog, { prompt: dlg("confirm"), host: "a.example" }));
+    expect(document.body.textContent).toContain("a.example asks");
+    expect(document.body.textContent).toContain("Delete this?");
+    await click("Continue");
+    expect(wv.answerDialog).toHaveBeenCalledWith("wv1", "d1", true, undefined);
+    expect(Live.prompts.value).toEqual([]);
+    render(null, root);
+    await mount(h(PageDialog, { prompt: dlg("confirm"), host: "a.example" }));
+    await click("Cancel");
+    expect(wv.answerDialog).toHaveBeenLastCalledWith("wv1", "d1", false, undefined);
+  });
+  it("prompt: the typed answer goes back; declining sends none", async () => {
+    await mount(h(PageDialog, { prompt: dlg("prompt", { message: "Name?", defaultText: "Sam" }), host: "a.example" }));
+    const input = document.body.querySelector("input") as HTMLInputElement;
+    expect(input.value).toBe("Sam");
+    await type(input, "Alex");
+    await click("Continue");
+    expect(wv.answerDialog).toHaveBeenCalledWith("wv1", "d1", true, "Alex");
+    render(null, root);
+    await mount(h(PageDialog, { prompt: dlg("prompt"), host: "a.example" }));
+    await click("Cancel");
+    expect(wv.answerDialog).toHaveBeenLastCalledWith("wv1", "d1", false, undefined);
+  });
+  it("alert has one button; leaving a page asks in the Browser's words", async () => {
+    await mount(h(PageDialog, { prompt: dlg("alert", { message: "Saved" }), host: "a.example" }));
+    expect(btn("Cancel")).toBeUndefined();
+    await click("Close");
+    expect(wv.answerDialog).toHaveBeenCalledWith("wv1", "d1", true, undefined);
+    render(null, root);
+    await mount(h(PageDialog, { prompt: dlg("beforeunload", { message: "" }), host: "a.example" }));
+    expect(document.body.textContent).toContain("Leave this page?");
+    await click("Stay on page");
+    expect(wv.answerDialog).toHaveBeenLastCalledWith("wv1", "d1", false, undefined);
+  });
+});
+
+describe("file chooser", () => {
+  const f = (extra: Record<string, unknown> = {}) => queue({ kind: "file", requestId: "f1", wvId: "wv1", tabId: "t1", multiple: false, accept: [".pdf", "image/*"], at: Date.now(), ...extra });
+  it("Choose file opens the system picker; the Browser never sees a path", async () => {
+    await mount(h(FileBar, { prompt: f(), host: "a.example" }));
+    expect(root.textContent).toContain("a.example wants a file (.pdf, image/*)");
+    await click("Choose file");
+    expect(wv.answerFileChooser).toHaveBeenCalledWith("wv1", "f1", { pick: true });
+    expect(Live.prompts.value).toEqual([]);
+  });
+  it("Cancel cancels; several files are asked for in the plural", async () => {
+    await mount(h(FileBar, { prompt: f({ multiple: true, accept: [] }), host: "a.example" }));
+    expect(root.textContent).toContain("wants files");
+    await click("Cancel");
+    expect(wv.answerFileChooser).toHaveBeenCalledWith("wv1", "f1", { cancel: true });
+  });
+});

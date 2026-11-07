@@ -5,8 +5,9 @@ import { MiniApiError } from "@mini/sdk";
 import { buildEntries, CommandError, diffEntries, planCommand, type Effect, type SidebarEntry } from "./core/sidebar";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
-import { audible, pages, reopenTab, engineOfTab } from "./pages";
-import { engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
+import { audible, inspectTab, pages, reopenTab, engineOfTab } from "./pages";
+import { reportsUnsupported } from "./core/automation";
+import { automationOf, engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
 import { shortName, siteOf } from "./engines/model";
 import { siteIcons } from "./icons";
 import { mini, standalone } from "./mini";
@@ -14,7 +15,7 @@ import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
 import { closeTab, copyText, duplicateTab, sleepNow } from "./tabActions";
 import { thumbs } from "./thumbs";
-import { resume, takeOver } from "./agent";
+import { pauseAgent, resume, takeOver } from "./agent";
 
 export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
 export const WAKE_SCHEDULE = "snooze.wake";
@@ -37,6 +38,7 @@ export const currentEntries = (): SidebarEntry[] =>
     icons: siteIcons.value,
     thumbs: thumbs.value,
     engines: engineList.value.length > 1 ? menuCtx(engineOfTab) : undefined,
+    inspect: (id) => !!pages.value[id]?.wvId && !reportsUnsupported(automationOf(engineOfTab(id)), "inspect"),
   });
 
 /** Send what changed since the last publish. Safe to call often; calls coalesce. */
@@ -113,6 +115,8 @@ async function perform(e: Effect): Promise<void> {
     case "copyLink": if (tab) mini.ui.toast((await copyText(tab.url)) ? "Link copied" : "Couldn't copy the link"); break;
     case "sleep": await sleepNow(e.id); break;
     case "takeover": await takeOver(e.id); break;
+    case "pause": await pauseAgent(e.id); break;
+    case "inspect": await inspectTab(e.id).catch((err) => mini.ui.toast((err as Error).message)); break;
     case "resume": await resume(e.id); break;
     case "reopen": {
       await reopenTab(e.id, { engine: e.engine });

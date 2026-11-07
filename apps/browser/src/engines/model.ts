@@ -5,6 +5,8 @@
 //   2. the engine a site rule names ("Always open meet.google.com in Chromium"), else
 //   3. the engine Mini browses with (core setting `browser.engine`).
 
+import { parseAutomation, type Automation } from "../core/automation";
+
 export type EngineKind = "native" | "offscreen";
 
 /** One row of `GET /api/v1/engines`, as far as the Browser reads it. */
@@ -22,7 +24,7 @@ export interface EngineInfo {
   current?: boolean;
   /** How pixels reach the screen. Absent: the built-in engine is a native view, a pack streams frames. */
   kind?: EngineKind;
-  features?: { extensions?: boolean | string; devtools?: boolean | string; drm?: string[] };
+  features?: { extensions?: boolean | string; devtools?: boolean | string; drm?: string[]; automation?: Automation };
 }
 
 export const SYSTEM = "system";
@@ -69,7 +71,7 @@ export function parseEngines(body: unknown): EngineInfo[] {
       reason: typeof r.reason === "string" ? r.reason : undefined,
       current: r.current === true || r.selected === true || (top !== undefined && r.id === top) ? true : undefined,
       kind: r.kind === "native" || r.kind === "offscreen" ? r.kind : undefined,
-      features: r.features && typeof r.features === "object" ? r.features : undefined,
+      features: r.features && typeof r.features === "object" ? { ...r.features, automation: parseAutomation(r.features.automation) } : undefined,
     });
   }
   return out;

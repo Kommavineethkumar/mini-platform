@@ -1,7 +1,7 @@
 // Small bits of live UI state that pages.ts feeds and the views draw: downloads, page prompts, quiet toasts.
 import { signal } from "@preact/signals";
 import { applyDownload, storable, type Download, type DownloadEvent } from "./core/downloads";
-import { addPrompt, dropForTab, dropPrompt, remember, remembered, type Prompt, type SitePerms } from "./core/prompts";
+import { addPrompt, dropExpired, dropForTab, dropPrompt, forgetOne, remember, remembered, type Prompt, type SitePerms } from "./core/prompts";
 import { KV } from "./core/types";
 import { mini } from "./mini";
 
@@ -33,11 +33,17 @@ export async function loadDownloads() {
 export const prompts = signal<Prompt[]>([]);
 export const sitePerms = signal<SitePerms>({});
 export const queuePrompt = (p: Prompt) => { prompts.value = addPrompt(prompts.value, p); };
+export const dropExpiredPrompts = (now = Date.now()) => { const next = dropExpired(prompts.value, now); if (next !== prompts.value) prompts.value = next; };
 export const settlePrompt = (requestId: string) => { prompts.value = dropPrompt(prompts.value, requestId); };
 export const dropTabPrompts = (tabId: string) => { if (prompts.value.some((p) => p.tabId === tabId)) prompts.value = dropForTab(prompts.value, tabId); };
 export const rememberedAnswer = (origin: string, permission: string) => remembered(sitePerms.value, origin, permission);
 export function rememberAnswer(origin: string, permission: string, decision: "allow" | "deny") {
   sitePerms.value = remember(sitePerms.value, origin, permission, decision);
+  void mini.kv.set(KV.sitePerms, sitePerms.value).catch(() => {});
+}
+/** Take back one remembered answer; the page is asked again next time. */
+export function forgetAnswer(origin: string, permission: string) {
+  sitePerms.value = forgetOne(sitePerms.value, origin, permission);
   void mini.kv.set(KV.sitePerms, sitePerms.value).catch(() => {});
 }
 export async function loadSitePerms() {
@@ -56,3 +62,14 @@ export function quietToast(text: string, action?: QuietToast["action"], ms = 420
   return id;
 }
 export const dismissToast = (id: number) => { toasts.value = toasts.value.filter((t) => t.id !== id); };
+
+// ---------------------------------------------------------------- what the agent is doing (the control bar's words)
+
+export interface AgentStep { text: string; at: number; error?: string }
+export const agentSteps = signal<Record<string, AgentStep>>({});
+export const setAgentStep = (tabId: string, text: string) => { agentSteps.value = { ...agentSteps.value, [tabId]: { text, at: Date.now() } }; };
+export const failAgentStep = (tabId: string, error: string) => {
+  const cur = agentSteps.value[tabId];
+  agentSteps.value = { ...agentSteps.value, [tabId]: { text: cur?.text ?? "", at: Date.now(), error } };
+};
+export const clearAgentStep = (tabId: string) => { if (tabId in agentSteps.value) { const { [tabId]: _g, ...rest } = agentSteps.value; agentSteps.value = rest; } };

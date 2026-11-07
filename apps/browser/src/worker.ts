@@ -5,7 +5,8 @@ import { searchHistory } from "./core/history";
 import { wakeEntries, type SidebarEntry } from "./core/sidebar";
 import { tabsReducer } from "./core/tabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
-import { normalizeWebUrl } from "./core/url";
+import { hostOf, normalizeWebUrl } from "./core/url";
+import { GROUP_COLORS } from "./core/types";
 
 interface Ctx { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>; log?(...a: unknown[]): void }
 
@@ -27,6 +28,59 @@ export default {
       snoozedUntil: t.snoozedUntil ?? null,
     }));
     return { tabs };
+  },
+
+  /**
+   * The agent tidies the person's tabs. Without `groups` it only lists what it may plan with: for each open tab its id, title,
+   * host and group name, never the full address, so a path or query string with a token in it stays out of the model's hands.
+   * With `groups` it files tabs into named groups (an existing group of that name is reused) and with `ungroup` takes tabs out.
+   * Private tabs are not in storage the worker reads; pinned and snoozed tabs are left where they are.
+   */
+  async "browser.tabs.group.v1"(input: { groups?: { name?: string; tabIds?: string[]; color?: string }[]; ungroup?: string[] } | undefined, ctx: Ctx) {
+    const wanted = Array.isArray(input?.groups) ? input!.groups! : [];
+    if (wanted.length > 20) throw new InvalidInput("Give at most 20 groups at a time.");
+    for (const g of wanted) {
+      const name = typeof g?.name === "string" ? g.name.trim() : "";
+      if (!name || name.length > 40) throw new InvalidInput("Each group needs a name of 1 to 40 characters.");
+      if (!Array.isArray(g.tabIds) || g.tabIds.length === 0 || g.tabIds.length > 60 || g.tabIds.some((x) => typeof x !== "string")) throw new InvalidInput(`Group "${name}" needs 1 to 60 tab ids from this list.`);
+    }
+    if (input?.ungroup !== undefined && (!Array.isArray(input.ungroup) || input.ungroup.length > 100 || input.ungroup.some((x) => typeof x !== "string"))) throw new InvalidInput("ungroup must list up to 100 tab ids.");
+    let state = (await get<TabsState>(ctx, KV.tabs)) ?? { tabs: [], groups: [], activeId: null, rev: 0 };
+    const skipped: { id: string; reason: string }[] = [];
+    let grouped = 0, ungrouped = 0;
+    const live = (tid: string) => state.tabs.find((t) => t.id === tid && !t.private);
+    for (const g of wanted) {
+      const name = g.name!.trim();
+      let grp = state.groups.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      const usable = g.tabIds!.filter((tid) => {
+        const t = live(tid);
+        const why = !t ? "not_found" : t.pinned ? "pinned" : t.snoozedUntil ? "snoozed" : null;
+        if (why) skipped.push({ id: tid, reason: why });
+        return !why;
+      });
+      if (!usable.length) continue;
+      if (!grp) {
+        const color = typeof g.color === "string" && /^#[0-9a-f]{6}$/i.test(g.color) ? g.color : GROUP_COLORS[state.groups.length % GROUP_COLORS.length];
+        state = tabsReducer(state, { type: "createGroup", id: id("g"), name, color });
+        grp = state.groups[state.groups.length - 1]!;
+      }
+      for (const tid of usable) { state = tabsReducer(state, { type: "setGroup", id: tid, group: grp.id }); grouped++; }
+    }
+    for (const tid of input?.ungroup ?? []) {
+      const t = live(tid);
+      if (!t) { skipped.push({ id: tid, reason: "not_found" }); continue; }
+      if (t.group) { state = tabsReducer(state, { type: "setGroup", id: tid, group: null }); ungrouped++; }
+    }
+    if (grouped || ungrouped) {
+      // A group nobody is in any more is not worth keeping.
+      for (const grp of state.groups.filter((x) => !state.tabs.some((t) => t.group === x.id))) state = tabsReducer(state, { type: "removeGroup", id: grp.id });
+      await set(ctx, KV.tabs, state);
+    }
+    const names = new Map(state.groups.map((x) => [x.id, x.name]));
+    const tabs = state.tabs.filter((t) => !t.private && !t.snoozedUntil).map((t) => ({
+      id: t.id, title: (t.title || hostOf(t.url)).slice(0, 120), host: hostOf(t.url), group: t.group ? names.get(t.group) ?? null : null, pinned: t.pinned, agent: t.agent,
+    }));
+    return { tabs, groups: state.groups.map((x) => ({ name: x.name, count: state.tabs.filter((t) => t.group === x.id).length })), applied: { grouped, ungrouped, skipped } };
   },
 
   /**
