@@ -226,15 +226,14 @@ pub async fn seed(s: &PortalState, seed_packages: &[Vec<u8>]) -> MiniResult<Demo
                 set(tx, MemberScope::Project, &parity, &vinny_id, "member")?;
             }
 
-            // org template: Team board required, the core apps suggested
+            // org template: Team board and Agent required on join, the other core apps suggested
             let mut items = Vec::new();
-            if let Some(id) = find_by_key(&manifests2, "teamboard") {
-                items.push(TemplateItem { package_id: id.clone(), version: None, required: true });
-            }
-            for key in ["notes", "terminal", "editor", "browser", "agent"] {
+            for (key, required) in
+                [("teamboard", true), ("agent", true), ("notes", false), ("terminal", false), ("editor", false), ("browser", false)]
+            {
                 if let Some(id) = find_by_key(&manifests2, key) {
                     if tx.package_by_id(id)?.is_some() {
-                        items.push(TemplateItem { package_id: id.clone(), version: None, required: false });
+                        items.push(TemplateItem { package_id: id.clone(), version: None, required });
                     }
                 }
             }

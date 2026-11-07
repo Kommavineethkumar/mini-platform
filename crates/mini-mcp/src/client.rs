@@ -77,14 +77,12 @@ fn safe_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 200 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-/// Parse one entry of `GET /api/v1/actions` (tolerates the duplicated `id` key that a flattened
-/// `ActionInfo` serializes to).
+/// Parse one entry of `GET /api/v1/actions`.
 fn parse_action(v: &Value) -> Option<ActionInfo> {
-    let id = v.get("id")?.as_str()?.to_string();
     let app_id = v.get("appId").and_then(Value::as_str).unwrap_or_default().to_string();
     let app_name = v.get("appName").and_then(Value::as_str).map(String::from).unwrap_or_else(|| app_id.clone());
     let def: ActionDef = serde_json::from_value(v.clone()).ok()?;
-    Some(ActionInfo { id, app_id, app_name, def })
+    Some(ActionInfo { app_id, app_name, def })
 }
 
 fn list_of<'a>(v: &'a Value, keys: &[&str]) -> Vec<&'a Value> {

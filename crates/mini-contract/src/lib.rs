@@ -453,11 +453,17 @@ pub enum InvokeResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActionInfo {
-    pub id: String,
     pub app_id: String,
     pub app_name: String,
+    /// The action definition; its `id` is the action id (serialized flat, once).
     #[serde(flatten)]
     pub def: ActionDef,
+}
+
+impl ActionInfo {
+    pub fn id(&self) -> &str {
+        &self.def.id
+    }
 }
 
 // ---------------------------------------------------------------- grants, rules, requests

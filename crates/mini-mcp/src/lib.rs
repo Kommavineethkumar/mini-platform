@@ -176,7 +176,7 @@ pub fn describe(info: &ActionInfo) -> String {
         "{d}\n\nApp: {} ({}). Action: {}. Side effect: {} ({meaning}). {ask}",
         info.app_name,
         info.app_id,
-        info.id,
+        info.id(),
         side_effect_str(def.side_effect)
     )
 }
@@ -438,7 +438,7 @@ impl McpServer {
         let mut map = HashMap::new();
         for a in &actions {
             let (_, wrapped) = input_schema(&a.def.input);
-            map.insert(tool_name(&a.id), ToolTarget { action: a.id.clone(), wrapped });
+            map.insert(tool_name(&a.def.id), ToolTarget { action: a.def.id.clone(), wrapped });
         }
         if let Ok(mut t) = self.tools.lock() {
             *t = map;
@@ -449,7 +449,7 @@ impl McpServer {
     /// Sorted tool names an actor sees (used to detect list changes).
     pub async fn tool_names(&self, actor: &Actor) -> MiniResult<Vec<String>> {
         let actions = self.gateway.list_actions(actor.clone()).await?;
-        let mut names: Vec<String> = actions.iter().map(|a| tool_name(&a.id)).collect();
+        let mut names: Vec<String> = actions.iter().map(|a| tool_name(&a.def.id)).collect();
         names.sort();
         Ok(names)
     }
@@ -460,7 +460,7 @@ impl McpServer {
         for a in &actions {
             let (schema, _) = input_schema(&a.def.input);
             tools.push(json!({
-                "name": tool_name(&a.id),
+                "name": tool_name(&a.def.id),
                 "title": format!("{}: {}", a.app_name, a.def.title),
                 "description": describe(a),
                 "inputSchema": schema,
@@ -649,8 +649,8 @@ impl McpServer {
             .filter(|a| filter.map(|f| a.app_id == f).unwrap_or(true))
             .map(|a| {
                 json!({
-                    "tool": tool_name(&a.id),
-                    "action": a.id,
+                    "tool": tool_name(&a.def.id),
+                    "action": a.def.id,
                     "app": a.app_id,
                     "appName": a.app_name,
                     "title": a.def.title,

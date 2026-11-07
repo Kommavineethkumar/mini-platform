@@ -85,7 +85,7 @@ pub fn list_actions(state: &S, ctx: &Context) -> MiniResult<Vec<ActionInfo>> {
             continue;
         }
         for def in &app.manifest.actions {
-            out.push(ActionInfo { id: def.id.clone(), app_id: app.id.clone(), app_name: app.manifest.name.clone(), def: def.clone() });
+            out.push(ActionInfo { app_id: app.id.clone(), app_name: app.manifest.name.clone(), def: def.clone() });
         }
     }
     Ok(out)

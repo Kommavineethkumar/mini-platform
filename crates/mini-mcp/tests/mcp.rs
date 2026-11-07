@@ -22,7 +22,7 @@ fn info(id: &str, app: &str, side: &str, input: Value) -> ActionInfo {
         "sideEffect": side, "handler": "worker"
     }))
     .unwrap();
-    ActionInfo { id: id.into(), app_id: app.into(), app_name: "Notes".into(), def }
+    ActionInfo { app_id: app.into(), app_name: "Notes".into(), def }
 }
 
 impl ActionGateway for FakeGateway {

@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""End-to-end check of the real `mini` binary: portal + host + apps + agents + MCP.
+
+Usage: python3 tools/e2e-demo.py [path/to/mini]   (default: target/debug/mini)
+
+Starts a seeded portal and a headless host on free ports in a temp dir, then walks the
+demo flow through the public HTTP APIs only. Exits non-zero on the first failed check.
+Standard library only.
+"""
+import json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIN = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, "target", "debug", "mini")
+passed = 0
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def check(cond, what, detail=None):
+    global passed
+    if not cond:
+        print(f"FAIL  {what}")
+        if detail is not None:
+            print("      " + json.dumps(detail)[:1200])
+        raise SystemExit(1)
+    passed += 1
+    print(f"ok    {what}")
+
+
+def http(method, url, data=None, token=None, headers=None, raw=False):
+    h = {"content-type": "application/json", "accept": "application/json, text/event-stream"}
+    if token:
+        h["authorization"] = "Bearer " + token
+    h.update(headers or {})
+    body = json.dumps(data).encode() if data is not None else None
+    req = urllib.request.Request(url, data=body, headers=h, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            payload = r.read()
+            return r.status, (payload if raw else json.loads(payload or b"null")), dict(r.headers)
+    except urllib.error.HTTPError as e:
+        payload = e.read()
+        try:
+            return e.code, json.loads(payload or b"null"), dict(e.headers)
+        except ValueError:
+            return e.code, payload.decode(errors="replace"), dict(e.headers)
+
+
+def wait_up(url, proc, log):
+    for _ in range(100):
+        if proc.poll() is not None:
+            print(open(log).read())
+            raise SystemExit(f"process exited early: {url}")
+        try:
+            urllib.request.urlopen(url, timeout=1)
+            return
+        except urllib.error.HTTPError:
+            return
+        except OSError:
+            time.sleep(0.1)
+    raise SystemExit(f"timed out waiting for {url}")
+
+
+def main():
+    if not os.path.exists(BIN):
+        raise SystemExit(f"binary not found: {BIN} (build with `cargo build -p mini`)")
+    tmp = tempfile.mkdtemp(prefix="mini-e2e-")
+    procs = []
+    try:
+        run(tmp, procs)
+    finally:
+        for p in procs:
+            p.terminate()
+        for p in procs:
+            try:
+                p.wait(5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+        if os.environ.get("KEEP") != "1":
+            shutil.rmtree(tmp, ignore_errors=True)
+        else:
+            print("kept", tmp)
+
+
+def run(tmp, procs):
+    env = dict(os.environ, MINI_HOME=os.path.join(tmp, "home"), RUST_LOG="warn")
+    pport, hport = free_port(), free_port()
+    P, H = f"http://127.0.0.1:{pport}", f"http://127.0.0.1:{hport}"
+
+    plog = os.path.join(tmp, "portal.log")
+    procs.append(subprocess.Popen([BIN, "portal", "--data", os.path.join(tmp, "portal"), "--listen", f"127.0.0.1:{pport}", "--seed-demo"],
+                                  stdout=open(plog, "w"), stderr=subprocess.STDOUT, env=env))
+    hlog = os.path.join(tmp, "host.log")
+    procs.append(subprocess.Popen([BIN, "serve", "--port", str(hport), "--profile", os.path.join(tmp, "home"), "--dev"],
+                                  stdout=open(hlog, "w"), stderr=subprocess.STDOUT, env=env))
+    wait_up(P + "/portal/v1/health", procs[0], plog)
+    wait_up(H + "/api/v1/status", procs[1], hlog)
+    time.sleep(0.3)
+    m = re.search(r"admin@acme\.test\s+\S+\s+(\S+)", open(plog).read())
+    check(m is not None, "portal seeded demo accounts")
+    admin_pw = m.group(1)
+    m = re.search(r"rahul@acme\.test\s+\S+\s+(\S+)", open(plog).read())
+    rahul_pw = m.group(1)
+
+    s, t, _ = http("GET", H + "/api/v1/dev/shell-token")
+    check(s == 200 and t.get("token"), "host issues a dev shell token")
+    T = t["token"]
+    api = lambda m, p, d=None, tok=T: http(m, H + p, d, tok)[:2]
+
+    # ---- local workspace, local catalog, install with permission review
+    s, ctx = api("GET", "/api/v1/contexts")
+    check(s == 200 and ctx["local"], "a local workspace exists on first run", ctx)
+    local_ws = ctx["local"][0]["id"]
+    s, cat = api("GET", "/api/v1/catalog?context=current")
+    ids = {c["packageId"] for c in cat}
+    check({"dev.mini.notes", "dev.mini.agent", "dev.mini.browser", "dev.mini.terminal", "dev.mini.portal", "dev.mini.editor"} <= ids,
+          "bundled catalog lists the six design-phase apps", sorted(ids))
+
+    def install(pkg, frm="local", scope=None):
+        s, r = api("POST", "/api/v1/apps/install", {"source": {"kind": "catalog", "from": frm, "packageId": pkg}, "scope": scope or {"kind": "user"}})
+        if s == 200 and r.get("status") == "review":
+            rev = r["review"]
+            caps = [c.get("id") or c.get("capability") for c in rev.get("capabilities", rev.get("requested", []))]
+            s, r = api("POST", "/api/v1/apps/install/confirm", {"reviewId": rev.get("id") or rev.get("reviewId"), "grants": [c for c in caps if c]})
+        return s, r
+
+    s, r = install("dev.mini.notes")
+    check(s == 200 and r.get("status") == "installed", "install Notes from the local catalog", r)
+    s, apps = api("GET", "/api/v1/apps?context=current")
+    check(any(a["id"] == "dev.mini.notes" for a in apps), "Notes is installed in the local workspace", apps)
+
+    # ---- worker actions as the user
+    s, r = api("POST", "/api/v1/actions/invoke", {"action": "notes.create.v1", "input": {"text": "Launch checklist\n- portal\n- agents"}})
+    check(s == 200 and r.get("status") == "ok", "user runs notes.create.v1 (QuickJS worker)", r)
+    s, r = api("POST", "/api/v1/actions/invoke", {"action": "notes.search.v1", "input": {"query": "checklist"}})
+    check(s == 200 and len(r["output"]["notes"]) == 1, "notes.search.v1 finds the stored note", r)
+    s, r = api("POST", "/api/v1/actions/invoke", {"action": "notes.create.v1", "input": {}})
+    check(s >= 400 or r.get("status") != "ok", "input is validated against the action schema", r)
+
+    # ---- connect to the portal and switch context
+    s, acct = api("POST", "/api/v1/accounts", {"portalUrl": P, "email": "admin@acme.test", "password": admin_pw})
+    check(s in (200, 201), "connect the host to the portal as admin@acme.test", acct)
+    acct_id = (acct.get("account") or acct)["id"]
+    s, ctx = api("GET", "/api/v1/contexts")
+    orgs = [o for a in ctx["accounts"] for o in a["orgs"]]
+    check(orgs and orgs[0]["workspaces"], "contexts show the Acme org with workspaces", ctx)
+    org = orgs[0]
+    ws = next((w for w in org["workspaces"] if w.get("projects")), org["workspaces"][0])
+    target = {"account": acct_id, "org": org["id"], "workspace": ws["id"]}
+    if ws.get("projects"):
+        target["project"] = ws["projects"][0]["id"]
+    s, r = api("PUT", "/api/v1/contexts/active", target)
+    check(s == 200, f"switch to {org['name']} / {ws['name']}" + (f" / {ws['projects'][0]['name']}" if ws.get('projects') else ""), r)
+
+    # the org template installs its required apps on switch (in the background)
+    for _ in range(50):
+        s, apps = api("GET", "/api/v1/apps?context=current")
+        app_ids = {a["id"] for a in apps}
+        if "dev.mini.agent" in app_ids:
+            break
+        time.sleep(0.2)
+    check("dev.mini.notes" in app_ids, "user-scope apps follow the user into the org context", sorted(app_ids))
+    check("dev.mini.agent" in app_ids, "the org template installs its required app (Agent) on join", sorted(app_ids))
+
+    s, r = api("POST", "/api/v1/actions/invoke", {"action": "notes.create.v1", "input": {"text": "Org launch checklist"}})
+    check(s == 200 and r.get("status") == "ok", "notes are per workspace: create one in the org workspace", r)
+
+    s, cat = api("GET", "/api/v1/catalog?context=current")
+    portal_items = [c for c in cat if str(c.get("source", "")).startswith("portal")]
+    check(portal_items, "the org catalog comes from the portal", cat)
+    pick = next((c for c in portal_items if not c.get("installed")), None)
+    if pick:
+        scope = {"kind": "workspace", "id": ws["id"]}
+        s, r = install(pick["packageId"], acct_id, scope)
+        check(s == 200 and r.get("status") == "installed", f"install {pick['name']} from the portal into the workspace", r)
+
+    # ---- the portal app's proxy path
+    s, r = api("GET", f"/api/v1/portal/{acct_id}/me")
+    check(s == 200, "host proxies portal API calls with the account token", r)
+
+    # ---- external agent: connect request, approval, token, MCP
+    s, r = api("POST", "/api/v1/agents/connect", {"name": "E2E agent", "kind": "claude-code"}, tok=None)
+    check(s in (200, 202) and r.get("requestId"), "an external agent asks to connect", r)
+    rid = r["requestId"]
+    s, reqs = api("GET", "/api/v1/requests?status=pending")
+    lst = reqs if isinstance(reqs, list) else reqs.get("requests", [])
+    check(any(q["id"] == rid for q in lst), "the connect request reaches the inbox", reqs)
+    s, r = api("POST", f"/api/v1/requests/{rid}/decide", {"decision": "allow_always"})
+    check(s == 200, "the user approves the agent", r)
+    s, r = api("GET", f"/api/v1/agents/connect/{rid}", tok=None)
+    check(s == 200 and r.get("token"), "the agent collects its token once", r)
+    X = r["token"]
+
+    mcp = lambda body, sid=None: http("POST", H + "/mcp", body, X, {"mcp-session-id": sid} if sid else None)
+    s, r, hdr = mcp({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "e2e", "version": "1"}}})
+    check(s == 200 and "result" in r, "MCP initialize over streamable HTTP", r)
+    sid = {k.lower(): v for k, v in hdr.items()}.get("mcp-session-id")
+    mcp({"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
+    s, r, _ = mcp({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, sid)
+    tools = {t["name"] for t in r["result"]["tools"]}
+    check(any("notes" in n for n in tools), "MCP tools/list exposes installed app actions", sorted(tools))
+    search = next(n for n in tools if "notes" in n and "search" in n)
+    s, r, _ = mcp({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": search, "arguments": {"query": "checklist"}}}, sid)
+    check(s == 200 and not r["result"].get("isError") and "Org launch checklist" in json.dumps(r["result"]),
+          "the agent searches notes through MCP (read-only, no prompt)", r)
+
+    # destructive action by the agent must ask the user
+    s, r = api("POST", "/api/v1/actions/invoke", {"action": "notes.list.v1", "input": {}})
+    note_id = r["output"]["notes"][0]["id"]
+    s, r = http("POST", H + "/api/v1/actions/invoke", {"action": "notes.delete.v1", "input": {"id": note_id}, "wait": False}, X)[:2]
+    check(s == 202 and r.get("status") == "pending", "a destructive agent action becomes an approval request", r)
+    s, d = api("POST", f"/api/v1/requests/{r['request']}/decide", {"decision": "deny", "note": "keep it"})
+    check(s == 200, "the user denies it", d)
+    s, r = api("POST", "/api/v1/actions/invoke", {"action": "notes.search.v1", "input": {"query": "checklist"}})
+    check(len(r["output"]["notes"]) == 1, "the note survives the denied request", r)
+
+    # ---- activity log
+    s, r = api("GET", "/api/v1/activity?limit=50")
+    items = r if isinstance(r, list) else r.get("items", r.get("activity", []))
+    actors = {json.dumps(i.get("actor"))[:40] for i in items}
+    check(len(items) >= 4, "activity log records user and agent actions", actors)
+
+    # ---- portal side: the member sees the org, cannot administer
+    s, r, _ = http("POST", P + "/portal/v1/auth/login", {"email": "rahul@acme.test", "password": rahul_pw})
+    check(s == 200 and r.get("token"), "a member signs in to the portal directly", r)
+    s, r, _ = http("GET", P + "/portal/v1/orgs/" + org["id"] + "/audit", None, r["token"])
+    check(s == 403, "a member cannot read the org audit log", r)
+
+    # ---- back to the local workspace
+    s, r = api("PUT", "/api/v1/contexts/active", {"workspace": local_ws})
+    s, apps = api("GET", "/api/v1/apps?context=current")
+    check(s == 200 and not any(a.get("scope", {}).get("kind") == "workspace" and a["id"] == (pick or {}).get("packageId") for a in apps),
+          "workspace-scoped installs stay in their workspace", [(a["id"], a.get("scope")) for a in apps])
+
+    print(f"\nall {passed} checks passed")
+
+
+if __name__ == "__main__":
+    main()
