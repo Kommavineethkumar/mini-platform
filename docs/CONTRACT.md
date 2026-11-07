@@ -195,6 +195,35 @@ For helpers that must keep running while the app is used: an engine pack's brows
 
 Event: `service.exited {appId, id, code, signal, expected}` (app-scoped) whenever a helper ends; `expected` is false when it was not asked to stop (a crash).
 
+### 3.6 Browser engines (decided 2026-11-07)
+
+Decisions: **light by default, choice up front, seamless switching.**
+- The person picks an engine during onboarding and can switch any time in Settings › Browser engine. Only engines that are available on this platform are offered.
+- **Built-in** costs nothing: WKWebView on macOS, WebKitGTK on Linux, WebView2 on Windows.
+- **WebKit** is a downloadable pack where the built-in engine is not WebKit (Windows), or where a newer WebKit is wanted (Linux, WPE). On macOS it *is* the built-in engine.
+- **Chromium (advanced, for developers)** is a downloadable pack.
+- Platforms: macOS, Linux and Windows now; iOS and Android later.
+
+**Engine packs** are `.minipkg` apps with an `engine` manifest block (`docs/research/BROWSER_ENGINES.md` § 4.1). The package stays tiny; the host downloads the per-platform artifact on demand, verifies `sha256` and `size`, unpacks it to `<profile>/engines/<packId>/<version>/`, and owns the helper process (one per engine and profile store, started on first use, stopped when idle for 5 min, when the pack is uninstalled, and when Mini quits).
+
+| Method | Path | Who | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/v1/engines` | S, A with `host.webview` | `[{id, family: "webkit"\|"chromium", label, builtIn, installed, downloaded, version?, downloadBytes?, diskBytes?, available, reason?, features: {extensions?, devtools?, drm?: [keySystems]}}]`. `id` is `"system"` or the pack's app id |
+| POST | `/api/v1/engines/{id}/download` | S | Starts or resumes the download; progress as event `engine.progress {id, phase: "downloading"\|"verifying"\|"unpacking"\|"ready"\|"error", received, total, error?}` |
+| DELETE | `/api/v1/engines/{id}/download` | S | Frees the artifact's disk; the pack stays installed |
+| POST | `/api/v1/engines/switch` | S | `{to, migrate?: true}`: moves the shared profile's cookies from the current engine into `to`, sets core setting `browser.engine`, emits `engine.changed {from, to}`. Result `{cookies: {moved, skipped}, notMoved: ["localStorage", "indexedDB", "serviceWorkers", "cache"], warnings: string[]}` |
+
+**One profile, several engines.** A store (`personal`, `agent`, `private`) is one logical profile. Each engine keeps its own physical storage for it, and cookies are carried across on every switch and whenever a tab opens in another engine. They are exported with the engine's own API (WKHTTPCookieStore, the WebKitGTK cookie manager, WebView2's CookieManager, CDP `Storage.getCookies`/`setCookies`). What cannot be carried across (site storage, IndexedDB, service workers, cache) is listed in the switch dialog: "Some sites may sign you out". History, bookmarks, passwords (Mini's vault) and tabs live in Mini, not in the engine, so they always carry over. `private` is never migrated.
+
+**`host.webview` with an engine.** `create` takes `engine?: "system" | <pack id>` (default: core setting `browser.engine`). Every op, event, ownership rule and limit stays the same.
+- Native engines (built-in) place a native view (§ 3.1).
+- Off-screen engines (the Chromium pack in phase 1) stream pixels to the owning app instead:
+  - event `webview.frame {id, seq, mime: "image/jpeg", data (base64), width, height, scale}`, app-scoped;
+  - the app acks each frame with op `frameAck {id, seq}` (flow control);
+  - the app sends input with op `input {id, events: [{type: "mouse"\|"wheel"\|"key"\|"text"\|"ime", …}]}`.
+- The host maps the ops onto the engine (CDP for Chromium) and enforces page ownership, so no app ever gets raw access to an engine.
+- Ops `cookies.export {store}` → `{cookies}` and `cookies.import {store, cookies}` are host-internal (`Actor::System` only), for the switch above.
+
 ### 3.2 Agent actor for the agent app
 
 An app that declares `{ "id": "actions.invoke", "as": "agent" }` (only allowed for apps whose grant was approved by the person at install, with the review text "can act as your agent") may pass `task` (the run id) on `actions.invoke/invoke` and on `POST /api/v1/actions/invoke`; the host then uses `Actor::Agent { runId: task, appId }`, so rules, Ask/Full/Read mode and requests apply as for an agent. Without `as: "agent"`, calls are `Actor::App`.
