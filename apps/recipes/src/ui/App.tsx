@@ -32,9 +32,10 @@ export function App() {
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
     if (rootRef.current) ro.observe(rootRef.current);
     const off = mini.on("command", (c) => {
-      const a = (c?.args ?? {}) as { recipeId?: string; tab?: Tab };
+      const a = (c?.args ?? {}) as { recipeId?: string; tab?: Tab; routineId?: string };
       if (c?.name === "view.params" && a.recipeId) setPanel({ kind: "detail", id: a.recipeId });
       if (c?.name === "view.params" && a.tab) setTab(a.tab);
+      if (c?.name === "view.params" && a.routineId) setOpen(a.routineId);
     });
     return () => { ro.disconnect(); off(); };
   }, []);

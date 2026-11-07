@@ -1,0 +1,242 @@
+// The frame layer (CONTRACT § 5, "Frame lifecycle"): every app iframe of the main window lives here, in a host
+// element that is created once and never moved in the DOM (moving an iframe reloads it). Panes, the dock and the
+// sidebar panel only render a <FrameSlot/> placeholder; the layer places each host over its placeholder's box
+// with a transform, once per animation frame when something moved. A frame with no placeholder on screen is
+// hidden (inert, `visibility {visible:false}`, `lifecycle {state:"hidden"}`) and stays alive until the
+// keep-alive policy (state/frameLru.ts) discards it.
+//
+// Each host is its own Preact root, so no parent diff can ever reorder (and so reload) the iframes.
+import { effect } from "@preact/signals";
+import { h, render } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
+import type { ViewItem } from "../../state/layout";
+import { discarding, markShown, mountedFrames, startFrameLifecycle, visibleFrames } from "../../state/frames";
+import { occluded } from "../../state/occlusion";
+import { appById, dragging, layout, maxPanes, sidebarMode, sidebarSheet, sidebarWidth, winW } from "../../state/store";
+import { AppFrame } from "../AppFrame";
+import { fallbackSize, hasArea, hostTransform, overlaps, placeIn, sameGeom, zFor, type Lift, type Stack } from "./geometry";
+import { notifyPlaced } from "./placed";
+import "./layer.css";
+
+// ---------------------------------------------------------------- placeholders
+const slots = new Map<string, HTMLElement[]>();
+let observer: ResizeObserver | null = null;
+let requestPlace: (followMs?: number) => void = () => {};
+
+/** Where a view's frame goes. Rendered by panes, the dock and the sidebar panel instead of the iframe itself. */
+export function FrameSlot({ item }: { item: ViewItem }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const list = slots.get(item.id) ?? [];
+    list.push(el);
+    slots.set(item.id, list);
+    observer?.observe(el);
+    requestPlace(450);
+    return () => {
+      const l = (slots.get(item.id) ?? []).filter((x) => x !== el);
+      if (l.length) slots.set(item.id, l); else slots.delete(item.id);
+      observer?.unobserve(el);
+      requestPlace(450);
+    };
+  }, [item.id]);
+  return <div ref={ref} class="fl-slot" data-frame-slot={item.id} />;
+}
+
+/** The placeholder a frame should cover: the most recent one that is on screen. */
+function pickSlot(id: string): { el: HTMLElement; box: DOMRect } | null {
+  const list = slots.get(id);
+  if (!list) return null;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const el = list[i]!;
+    if (!el.isConnected) continue;
+    const box = el.getBoundingClientRect();
+    if (box.width >= 2 && box.height >= 2) return { el, box };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- one frame (its own root)
+function LayerFrame({ id }: { id: string }) {
+  const m = mountedFrames.value.get(id);
+  const app = m ? appById.value.get(m.item.appId) : undefined;
+  if (!m || !app) return null;
+  const hidden = !visibleFrames.value.has(id) || discarding.value.has(id);
+  return <AppFrame item={m.item} app={app} hidden={hidden} layered />;
+}
+
+interface Host { div: HTMLDivElement; geom?: { r: { x: number; y: number; w: number; h: number }; t: string; o: string; z: number }; visible: boolean; radius?: string; covered: boolean; lifted: boolean }
+
+const radiusCache = new WeakMap<Element, string>();
+function radiusOf(slotEl: HTMLElement): string {
+  const box = slotEl.closest<HTMLElement>(".pane, .sb-panel, .pop");
+  if (!box) return "0";
+  let r = radiusCache.get(box);
+  if (r === undefined) { const v = getComputedStyle(box).borderBottomLeftRadius || "0px"; r = `0 0 ${v} ${v}`; radiusCache.set(box, r); }
+  return r;
+}
+
+/** The untransformed boxes of a transformed pane and of the slot inside it (layer coordinates). */
+function untransformed(pane: HTMLElement, slotEl: HTMLElement, layer: DOMRect) {
+  const parent = (pane.offsetParent as HTMLElement | null)?.getBoundingClientRect() ?? layer;
+  const px = parent.left - layer.left + pane.offsetLeft, py = parent.top - layer.top + pane.offsetTop;
+  let ox = 0, oy = 0;
+  for (let el: HTMLElement | null = slotEl; el && el !== pane; el = el.offsetParent as HTMLElement | null) { ox += el.offsetLeft; oy += el.offsetTop; }
+  return {
+    pane: { x: px, y: py, w: pane.offsetWidth, h: pane.offsetHeight },
+    slot: { x: Math.round(px + ox), y: Math.round(py + oy), w: slotEl.offsetWidth, h: slotEl.offsetHeight },
+  };
+}
+
+/** A menu (kit Popover) inside the same sidebar as the frame, overlapping it: the frame would hide the menu. */
+function menuOver(container: HTMLElement, r: { x: number; y: number; w: number; h: number }, layer: DOMRect): boolean {
+  for (const m of container.querySelectorAll<HTMLElement>(".mini-menu, [role='menu'], [role='dialog']")) {
+    const b = placeIn(m.getBoundingClientRect(), layer);
+    if (hasArea(b) && overlaps(b, r)) return true;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------- the layer
+function startLayer(layerEl: HTMLDivElement): () => void {
+  startFrameLifecycle();
+  const hosts = new Map<string, Host>();
+  let raf = 0;
+  let followUntil = 0;
+  let synced = false;
+
+  const sync = () => {
+    synced = false;
+    const m = mountedFrames.peek();
+    for (const id of m.keys()) {
+      if (hosts.has(id)) continue;
+      const div = document.createElement("div");
+      div.className = "fl-host";
+      div.dataset.frame = id;
+      div.dataset.hidden = "1";
+      div.inert = true;
+      layerEl.appendChild(div);
+      hosts.set(id, { div, visible: false, covered: false, lifted: false });
+      render(h(LayerFrame, { id }), div);
+    }
+    for (const [id, host] of hosts) {
+      if (m.has(id)) continue;
+      render(null, host.div);
+      host.div.remove();
+      hosts.delete(id);
+    }
+    requestPlace(0);
+  };
+
+  const place = () => {
+    raf = 0;
+    const layer = layerEl.getBoundingClientRect();
+    const drag = dragging.peek();
+    const vis = new Set<string>();
+    let main: { x: number; y: number; w: number; h: number } | null | undefined;
+    for (const [id, host] of hosts) {
+      const s = pickSlot(id);
+      let geom: Host["geom"];
+      let covered = false, lifted = false;
+      if (s) {
+        const at0 = placeIn(s.box, layer);
+        if (hasArea(at0)) {
+          const pane = s.el.closest<HTMLElement>(".pane");
+          const side = s.el.closest<HTMLElement>(".sidebar");
+          const stack: Stack = side ? (side.classList.contains("sheet") ? "sheet" : "sidebar") : pane?.classList.contains("lifting") ? "lifted" : "pane";
+          let at = at0;
+          let lift: Lift | null = null;
+          if (pane && (pane.style.transform || stack === "lifted")) {
+            const mtx = getComputedStyle(pane).transform;
+            if (mtx && mtx !== "none") { const u = untransformed(pane, s.el, layer); at = u.slot; lift = { box: u.pane, matrix: mtx }; }
+          }
+          const t = hostTransform(at, lift);
+          geom = { r: at, t: t.transform, o: t.origin, z: zFor(stack) };
+          lifted = stack === "lifted";
+          // Inside the sidebar the frame sits above the sidebar's own stacking context, so step aside for the
+          // sidebar's menus and, while something is dragged, for its drop zone.
+          if (side) covered = (stack === "sidebar" && drag !== null && drag !== id) || (occluded.peek() && menuOver(side, at, layer));
+          const r = radiusOf(s.el);
+          if (r !== host.radius) { host.radius = r; host.div.style.borderRadius = r; }
+        }
+      }
+      const visible = !!geom;
+      if (visible) vis.add(id);
+      if (geom && !sameGeom(host.geom, geom)) {
+        host.geom = geom;
+        const st = host.div.style;
+        st.transform = geom.t; st.transformOrigin = geom.o;
+        st.width = `${geom.r.w}px`; st.height = `${geom.r.h}px`; st.zIndex = String(geom.z);
+        notifyPlaced(id);
+      } else if (!geom && !host.geom) {
+        // Never shown (a hidden one-off frame, or parked before it was placed): lay it out once at a plausible size.
+        if (main === undefined) { const el = document.querySelector(".main"); main = el ? placeIn(el.getBoundingClientRect(), layer) : null; }
+        const f = fallbackSize(main);
+        host.geom = { r: f, t: `translate(${f.x}px, ${f.y}px)`, o: "0px 0px", z: 0 };
+        Object.assign(host.div.style, { transform: host.geom.t, width: `${f.w}px`, height: `${f.h}px`, zIndex: "0" });
+      }
+      if (visible !== host.visible) {
+        host.visible = visible;
+        if (visible) delete host.div.dataset.hidden; else host.div.dataset.hidden = "1";
+        host.div.inert = !visible;
+        markShown(id);
+        if (visible) notifyPlaced(id);
+      }
+      if (covered !== host.covered) { host.covered = covered; host.div.classList.toggle("fl-covered", covered); }
+      if (lifted !== host.lifted) { host.lifted = lifted; host.div.classList.toggle("fl-lift", lifted); }
+    }
+    const prev = visibleFrames.peek();
+    if (prev.size !== vis.size || [...vis].some((id) => !prev.has(id))) visibleFrames.value = vis;
+    const busy = drag !== null || !!document.querySelector(".shell.is-resizing, .shell.is-dragging");
+    if (performance.now() < followUntil || busy) raf = requestAnimationFrame(place);
+  };
+
+  requestPlace = (followMs = 0) => {
+    if (followMs) followUntil = Math.max(followUntil, performance.now() + followMs);
+    if (!raf) raf = requestAnimationFrame(place);
+  };
+
+  observer = new ResizeObserver(() => requestPlace(0));
+  observer.observe(layerEl);
+  for (const list of slots.values()) for (const el of list) observer.observe(el);
+
+  const stops = [
+    effect(() => { mountedFrames.value; if (!synced) { synced = true; queueMicrotask(sync); } }),
+    // Anything that moves slots without resizing them: layout swaps, sidebar width / mode / sheet, breakpoints.
+    effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; winW.value; maxPanes.value; requestPlace(450); }),
+    effect(() => { if (dragging.value !== null) requestPlace(0); else requestPlace(450); }),
+    effect(() => { occluded.value; requestPlace(300); }),
+  ];
+  const movesSlots = (e: Event) => {
+    const t = e.target;
+    if (!(t instanceof Element) || t.closest(".fl-host")) return;
+    if (t.closest(".fl-slot") || t.querySelector(".fl-slot")) requestPlace(450);
+  };
+  const onResize = () => requestPlace(250);
+  const onScroll = () => requestPlace(0);
+  window.addEventListener("resize", onResize);
+  window.addEventListener("scroll", onScroll, true);
+  for (const ev of ["transitionrun", "transitionend", "animationstart", "animationend"]) document.addEventListener(ev, movesSlots, true);
+  document.addEventListener("fullscreenchange", onResize);
+  sync();
+
+  return () => {
+    stops.forEach((s) => s());
+    observer?.disconnect(); observer = null;
+    cancelAnimationFrame(raf);
+    window.removeEventListener("resize", onResize);
+    window.removeEventListener("scroll", onScroll, true);
+    for (const ev of ["transitionrun", "transitionend", "animationstart", "animationend"]) document.removeEventListener(ev, movesSlots, true);
+    document.removeEventListener("fullscreenchange", onResize);
+    for (const host of hosts.values()) { render(null, host.div); host.div.remove(); }
+    hosts.clear();
+    requestPlace = () => {};
+  };
+}
+
+/** Mount once in the main window's shell, after the main area and before the sheets and overlays. */
+export function FrameLayer() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => startLayer(ref.current!), []);
+  return <div ref={ref} class="frame-layer" />;
+}

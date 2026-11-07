@@ -1,0 +1,8 @@
+# Build context for packaging/docker/Dockerfile: keep the multi-gigabyte folders out.
+.git
+target
+dist
+node_modules
+**/node_modules
+**/dist
+*.minipkg

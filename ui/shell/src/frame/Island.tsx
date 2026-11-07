@@ -1,6 +1,6 @@
 // Top-band island (S5): states by priority, click expands a card listing active runs and pending requests.
 import { useRef } from "preact/hooks";
-import { AppIcon, Button, Dot, Icon, IconButton, Spinner } from "@mini/kit";
+import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer } from "@mini/kit";
 import { api } from "../api/client";
 import { ISLAND_LABEL, type IslandEntry } from "../state/island";
 import {
@@ -19,7 +19,7 @@ function Progress({ e }: { e: IslandEntry }) {
   const done = Math.round(e.progress * total);
   return (
     <span role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(e.progress * 100)} aria-label="Progress" style={{ display: "inline-flex", gap: 2, flex: "none" }}>
-      {Array.from({ length: total }, (_, i) => <span style={{ width: 11, height: 3, borderRadius: 2, background: i < done ? "var(--ink)" : i === done ? "var(--agent)" : "var(--hair2)" }} />)}
+      {Array.from({ length: total }, (_, i) => <span style={{ width: 11, height: 3, borderRadius: 2, background: i < done ? "var(--ink)" : i === done ? "var(--agent)" : "var(--hair2)", transition: "background-color var(--dur-layout) var(--ease)" }} />)}
     </span>
   );
 }
@@ -28,9 +28,9 @@ function Face({ e }: { e: IslandEntry | null }) {
   if (!e) return <><Icon name="agent" size={13} /><span class="muted">Mini</span></>;
   switch (e.kind) {
     case "working":
-      return <><Spinner /><span class="tx">{e.text || nameOf(e)}</span><Progress e={e} />{(e.label || e.progress !== undefined) && <span style={{ color: "var(--agent-ink)" }}>{e.label ?? `${Math.round((e.progress ?? 0) * 100)}%`}</span>}</>;
+      return <><Breath size={7} /><Shimmer style={{ fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{e.text || nameOf(e)}</Shimmer>{(e.label || e.progress !== undefined) && <span class="num" style={{ color: "var(--agent-ink)" }}>{e.label ?? `${Math.round((e.progress ?? 0) * 100)}%`}</span>}<span class="isl-line"><ProgressLine value={e.progress} label="Progress" /></span></>;
     case "needs":
-      return <><Dot /><span class="tx">{e.text}</span><span style={{ color: "var(--agent-ink)" }}>Review</span></>;
+      return <><NeedsRing><Breath still size={7} /></NeedsRing><span class="tx">{e.text}</span><span style={{ color: "var(--agent-ink)", fontWeight: 500 }}>Review</span></>;
     case "listening":
       return <><span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "50%", background: "radial-gradient(circle at 35% 35%,#ffd2a8,var(--agent))", flex: "none" }} /><span class="tx">{e.text || "Listening…"}</span></>;
     case "done":
@@ -69,7 +69,7 @@ function Card() {
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: top ? (top.kind === "needs" || top.kind === "working" || top.kind === "listening" ? "var(--agent-ink)" : "var(--muted)") : "var(--muted)" }}>{top ? ISLAND_LABEL[top.kind] : "All quiet"}</div>
-            <div style={{ fontSize: 13.5, marginTop: 2 }}>{top ? top.text || nameOf(top) : "Nothing is running. Runs and requests will show up here."}</div>
+            <div style={{ fontSize: 13.5, marginTop: 2, letterSpacing: "var(--track-title)" }}>{top ? top.text || nameOf(top) : "Nothing is running. Runs and requests will show up here."}</div>
           </div>
           <IconButton icon="x" label="Close" onClick={() => { islandOpen.value = false; }} />
         </div>
@@ -79,18 +79,18 @@ function Card() {
             <span style={{ fontWeight: 600 }}>{nameOf(e)}</span>
             <Progress e={e} />
             <span class="muted" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>{e.text}</span>
-            <span style={{ fontSize: 11.5, color: e.kind === "working" ? "var(--agent-ink)" : "var(--muted)" }}>{ISLAND_LABEL[e.kind]}</span>
+            <span style={{ fontSize: 11.5, flex: "none", color: e.kind === "working" ? "var(--agent-ink)" : "var(--muted)" }}>{ISLAND_LABEL[e.kind]}</span>
           </button>
         ))}
         {pending.map((r) => (
           <div class="isl-need" key={r.id}>
-            <Dot />
+            <NeedsRing><Breath still size={7} /></NeedsRing>
             <span class="s"><b>Needs you:</b> {r.summary}</span>
             <Button size="sm" onClick={() => { dismissedRequests.value = new Set([...dismissedRequests.value, r.id]); }}>Not now</Button>
             <Button size="sm" kind="primary" onClick={() => { islandOpen.value = false; reviewRequestId.value = r.id; }}>Review</Button>
           </div>
         ))}
-        {more > 0 && <button type="button" class="muted" onClick={openRequests} style={{ border: 0, background: "transparent", textAlign: "left", padding: 0, fontSize: 12.5 }}>{more} more waiting. Open requests</button>}
+        {more > 0 && <button type="button" class="btn ghost sm" onClick={openRequests} style={{ alignSelf: "flex-start", color: "var(--muted)" }}>{more} more waiting. Open requests</button>}
       </div>
     </>
   );

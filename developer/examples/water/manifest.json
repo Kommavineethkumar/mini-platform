@@ -1,0 +1,81 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.acme.water",
+  "name": "Water",
+  "version": "0.1.0",
+  "publisher": { "id": "acme", "name": "Acme" },
+  "description": "Log the water you drink and see today's total on your dashboard.",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+  "views": [
+    { "id": "main", "title": "Water", "slots": ["pane", "sidebar-panel", "full-page"], "default": "pane" }
+  ],
+  "actions": [
+    {
+      "id": "water.log.v1",
+      "title": "Log water",
+      "description": "Adds an amount of water, in millilitres, to today's total.",
+      "input": { "type": "object", "properties": { "ml": { "type": "integer", "minimum": 1, "maximum": 5000, "description": "Millilitres drunk" } }, "required": ["ml"] },
+      "output": { "type": "object", "properties": { "todayMl": { "type": "integer" }, "goalMl": { "type": "integer" } }, "required": ["todayMl", "goalMl"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "water.today.v1",
+      "title": "Today's water",
+      "description": "Returns how much water was logged today and the daily goal.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "todayMl": { "type": "integer" }, "goalMl": { "type": "integer" } }, "required": ["todayMl", "goalMl"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "water.widget.today.v1",
+      "title": "Water today (widget data)",
+      "description": "Widget data: today's total against the goal.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object" },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "water.widget.week.v1",
+      "title": "Water this week (widget data)",
+      "description": "Widget data: a bar chart of the last few days.",
+      "input": { "type": "object", "properties": { "days": { "type": "integer", "minimum": 3, "maximum": 14 } } },
+      "output": { "type": "object" },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "today",
+      "title": "Water today",
+      "description": "What you have drunk today, against your goal",
+      "action": "water.widget.today.v1",
+      "sizes": ["s", "m"],
+      "defaultSize": "s",
+      "refreshSec": 300
+    },
+    {
+      "id": "week",
+      "title": "Water this week",
+      "description": "A bar for each of the last days",
+      "action": "water.widget.week.v1",
+      "sizes": ["m", "l"],
+      "defaultSize": "m",
+      "refreshSec": 600,
+      "input": { "type": "object", "properties": { "days": { "type": "integer", "minimum": 3, "maximum": 14, "default": 7 } } }
+    }
+  ],
+  "capabilities": [
+    { "id": "storage.kv", "reason": "Keep your daily totals on this device" }
+  ],
+  "settings": [
+    { "key": "goalMl", "type": "number", "title": "Daily goal (ml)", "default": 2000 }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}

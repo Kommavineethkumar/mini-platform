@@ -3,15 +3,15 @@
 use crate::cap::{janitor, Core, MainThread, NativeCmd, Timeouts, WebviewCap};
 use crate::events::{EventSink, HostSink};
 use crate::ipc::{self, ShellIpc, WindowOp};
-use crate::native::{MainView, Native, NativeNote, Notify, Reply};
-use crate::registry::Registry;
+use crate::native::{capture_state, MainView, MakeIpc, Native, NativeNote, Notify, Reply};
+use crate::registry::{Registry, MAIN_WINDOW};
 use crate::window_state::{MonitorRect, WindowState, MIN_HEIGHT, MIN_WIDTH};
 use crate::{scripts, DesktopOptions};
 use anyhow::Context as _;
 use mini_contract::{BoxFuture, Capability, Event as HostEvent, HostEnv, MiniError, MiniResult};
 use mini_host::{HostBuilder, RunningHost};
 use serde_json::{json, Value};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tao::dpi::{LogicalPosition, LogicalSize};
@@ -39,8 +39,8 @@ pub(crate) enum UserEvent {
     Native(NativeCmd, Reply),
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Menu(MenuAction),
-    /// A shell message that needs the window state (occlusion, viewport, appearance).
-    Shell(ShellIpc),
+    /// A shell message of window `.0` that needs the window state (occlusion, viewport, appearance, windows).
+    Shell(String, ShellIpc),
     /// Something finished on the main thread (a snapshot, a shell reload).
     Note(NativeNote),
     /// Tests and tools: look at the window from another thread.
@@ -49,8 +49,10 @@ pub(crate) enum UserEvent {
 }
 
 pub(crate) enum Probe {
-    ShellEval(String, tokio::sync::oneshot::Sender<String>),
+    /// `(window id, script, answer)`
+    ShellEval(String, String, tokio::sync::oneshot::Sender<String>),
     Frames(tokio::sync::oneshot::Sender<Value>),
+    Windows(tokio::sync::oneshot::Sender<Value>),
 }
 
 /// Sends native commands to the event loop and waits for the answer.
@@ -87,13 +89,25 @@ pub struct Ready {
 impl Ready {
     /// Run a script in the shell page and get its JSON result text (tests and tools only).
     pub async fn shell_eval(&self, script: &str) -> Option<String> {
+        self.shell_eval_in(MAIN_WINDOW, script).await
+    }
+
+    /// Like [`Ready::shell_eval`] in the shell of window `window` (`main` or a pop-out's id from [`Ready::windows`]).
+    pub async fn shell_eval_in(&self, window: &str, script: &str) -> Option<String> {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        self.proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Probe(Probe::ShellEval(script.to_string(), tx))).ok()?;
+        self.proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Probe(Probe::ShellEval(window.to_string(), script.to_string(), tx))).ok()?;
         tokio::time::timeout(Duration::from_secs(10), rx).await.ok()?.ok()
     }
 
-    /// Where the native pages really are: `{frames:[{id,x,y,w,h,visible,want}], occluded, viewport}` in window
-    /// logical pixels (tests and tools only).
+    /// The open windows: `[{id, kind: "main"|"pop", appId, viewId, title, x, y, w, h, pages}]` (tests and tools only).
+    pub async fn windows(&self) -> Option<Value> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Probe(Probe::Windows(tx))).ok()?;
+        tokio::time::timeout(Duration::from_secs(10), rx).await.ok()?.ok()
+    }
+
+    /// Where the native pages really are: `{frames:[{id,window,x,y,w,h,visible,want}], occluded, viewport, windows}` in
+    /// logical pixels of their own window (tests and tools only).
     pub async fn frames(&self) -> Option<Value> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Probe(Probe::Frames(tx))).ok()?;
@@ -180,6 +194,10 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     if let (Some(x), Some(y)) = (saved.x, saved.y) {
         wb = wb.with_position(LogicalPosition::new(x, y));
     }
+    // The Mini icon: taskbar and title bar on Windows and Linux; on macOS the Dock icon of a bare binary.
+    wb = wb.with_window_icon(crate::icon::window_icon());
+    #[cfg(target_os = "macos")]
+    crate::icon::set_macos_app_icon();
     #[cfg(target_os = "macos")]
     {
         use tao::platform::macos::WindowBuilderExtMacOS;
@@ -205,29 +223,43 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     #[cfg(not(windows))]
     let vibrant = cfg!(target_os = "macos");
 
-    // Requests from the shell page.
-    let ipc_handler: Box<dyn Fn(String)> = {
-        let window = window.clone();
+    // Requests from a shell page: one handler per window (each knows its own window).
+    let make_ipc: MakeIpc = {
         let proxy = proxy.clone();
-        Box::new(move |body| match ipc::parse(&body) {
-            Ok(ShellIpc::Window(WindowOp::Minimize)) => window.set_minimized(true),
-            Ok(ShellIpc::Window(WindowOp::Zoom)) => window.set_maximized(!window.is_maximized()),
-            Ok(ShellIpc::Window(WindowOp::Close)) => {
-                let _ = proxy.send_event(UserEvent::Quit);
-            }
-            Ok(ShellIpc::Window(WindowOp::StartDrag)) => {
-                let _ = window.drag_window();
-            }
-            Ok(ShellIpc::OpenExternal(url)) => {
-                if let Err(e) = ipc::open_external(&url) {
-                    tracing::debug!("could not open a link: {}", e.message);
+        Rc::new(move |win_id: &str, window: Weak<Window>| {
+            let proxy = proxy.clone();
+            let win_id = win_id.to_string();
+            Box::new(move |body: String| match ipc::parse(&body) {
+                Ok(ShellIpc::Window(WindowOp::Minimize)) => {
+                    if let Some(w) = window.upgrade() {
+                        w.set_minimized(true);
+                    }
                 }
-            }
-            // These need the pages: handled in the event loop (we are inside a webview callback here).
-            Ok(msg @ (ShellIpc::Occlude { .. } | ShellIpc::OcclusionPainted { .. } | ShellIpc::Viewport { .. } | ShellIpc::Window(WindowOp::Appearance(_)))) => {
-                let _ = proxy.send_event(UserEvent::Shell(msg));
-            }
-            Err(e) => tracing::debug!("ignored a shell message: {}", e.message),
+                Ok(ShellIpc::Window(WindowOp::Zoom)) => {
+                    if let Some(w) = window.upgrade() {
+                        w.set_maximized(!w.is_maximized());
+                    }
+                }
+                // Closing the main window quits; a pop-out closes alone (handled in the event loop).
+                Ok(ShellIpc::Window(WindowOp::Close)) if win_id == MAIN_WINDOW => {
+                    let _ = proxy.send_event(UserEvent::Quit);
+                }
+                Ok(ShellIpc::Window(WindowOp::StartDrag)) => {
+                    if let Some(w) = window.upgrade() {
+                        let _ = w.drag_window();
+                    }
+                }
+                Ok(ShellIpc::OpenExternal(url)) => {
+                    if let Err(e) = ipc::open_external(&url) {
+                        tracing::debug!("could not open a link: {}", e.message);
+                    }
+                }
+                // These need the pages or the window table: handled in the event loop (we are inside a webview callback here).
+                Ok(msg) => {
+                    let _ = proxy.send_event(UserEvent::Shell(win_id.clone(), msg));
+                }
+                Err(e) => tracing::debug!("ignored a shell message: {}", e.message),
+            })
         })
     };
     let notify: Notify = {
@@ -240,12 +272,12 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     let sink_dyn: Arc<dyn EventSink> = sink.clone();
     let mut native = Native::new(
         MainView {
-            window: window.clone(),
+            window,
             profile: &profile,
             host_url: host_url.clone(),
             token: running.shell_token.clone(),
             dev_tools: opts.dev_tools,
-            ipc: ipc_handler,
+            make_ipc,
             notify,
             vibrant,
             #[cfg(windows)]
@@ -284,7 +316,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     let dev = opts.dev_tools;
     let _ = (&title, dev);
 
-    event_loop.run_return(|event, _target, control_flow| {
+    event_loop.run_return(|event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
         let mut exit = false;
         match event {
@@ -298,38 +330,96 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 native.resize_main();
             }
             Event::UserEvent(UserEvent::Native(cmd, reply)) => native.exec(cmd, reply),
-            Event::UserEvent(UserEvent::Shell(msg)) => match msg {
-                ShellIpc::Occlude { on } => native.occlude(on),
-                ShellIpc::OcclusionPainted { seq } => native.occlusion_painted(seq),
-                ShellIpc::Viewport { w, h } => native.set_viewport(w, h),
-                ShellIpc::Window(WindowOp::Appearance(a)) => native.set_appearance(a),
+            Event::UserEvent(UserEvent::Shell(win, msg)) => match msg {
+                ShellIpc::Occlude { on } => native.occlude(&win, on),
+                ShellIpc::OcclusionPainted { seq } => native.occlusion_painted(&win, seq),
+                ShellIpc::Viewport { w, h } => native.set_viewport(&win, w, h),
+                ShellIpc::Window(WindowOp::Appearance(a)) => native.set_appearance(&win, a),
+                // A pop-out closes alone, with its view and its pages (the main window's close is handled where the message arrives).
+                ShellIpc::Window(WindowOp::Close) => {
+                    if native.close_pop(&win).is_some() {
+                        native.push_windows(None);
+                    }
+                }
+                ShellIpc::Window(WindowOp::MoveBack) => {
+                    if let Some(closed) = native.close_pop(&win) {
+                        native.push_windows(None);
+                        native.run_in_shell(&scripts::pop_back_script(&json!({ "appId": closed.app_id, "viewId": closed.view_id, "params": closed.params })));
+                        native.focus_main();
+                    }
+                }
+                ShellIpc::Window(WindowOp::Title(t)) => native.set_pop_title(&win, &t),
+                ShellIpc::Windows => native.push_windows(Some(&win)),
+                ShellIpc::OpenWindow(req) => {
+                    let outcome = if win == MAIN_WINDOW { native.open_window(target, &req) } else { Err("Only the main Mini window opens new windows.".to_string()) };
+                    if outcome.as_ref().is_ok_and(|o| !o.reused) {
+                        native.push_windows(None);
+                    }
+                    let reply = match outcome {
+                        Ok(o) => json!({ "nonce": req.nonce, "ok": true, "windowId": o.window_id, "reused": o.reused }),
+                        Err(error) => {
+                            tracing::debug!(app = %req.app_id, view = %req.view_id, "no new window: {error}");
+                            json!({ "nonce": req.nonce, "ok": false, "error": error })
+                        }
+                    };
+                    native.run_in_shell_of(&win, &scripts::window_result_script(&reply));
+                }
                 _ => {}
             },
             Event::UserEvent(UserEvent::Note(note)) => native.note(note),
-            Event::UserEvent(UserEvent::Probe(Probe::ShellEval(script, tx))) => native.eval_shell(&script, Box::new(move |r| {
+            Event::UserEvent(UserEvent::Probe(Probe::ShellEval(win, script, tx))) => native.eval_shell_in(&win, &script, Box::new(move |r| {
                 let _ = tx.send(r);
             })),
+            Event::UserEvent(UserEvent::Probe(Probe::Windows(tx))) => {
+                let _ = tx.send(native.windows_json());
+            }
             Event::UserEvent(UserEvent::Probe(Probe::Frames(tx))) => {
                 let _ = tx.send(native.frames());
             }
             Event::UserEvent(UserEvent::Menu(action)) => match action {
-                MenuAction::Settings => sink.emit(HostEvent::new("view.open", json!({ "appId": "core", "viewId": "settings", "slot": "pane" }))),
+                MenuAction::Settings => {
+                    // The main window shows Settings; a pop-out in front must not hide that.
+                    native.focus_main();
+                    sink.emit(HostEvent::new("view.open", json!({ "appId": "core", "viewId": "settings", "slot": "pane" })));
+                }
                 MenuAction::ToggleSidebar => native.run_in_shell(&scripts::shell_command_script("toggleSidebar")),
                 MenuAction::Reload => native.reload_main(),
             },
+            // The main window's close button (or Quit) ends the app; a pop-out's closes just that window.
+            Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } if native.window_id_of(window_id).is_some_and(|id| id != MAIN_WINDOW) => {
+                if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
+                    if native.close_pop(&id).is_some() {
+                        native.push_windows(None);
+                    }
+                }
+            }
             Event::UserEvent(UserEvent::Quit) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
-                last_normal = capture(native.window(), last_normal);
+                last_normal = capture_state(native.window(), last_normal);
                 finisher.finish(&mut native, last_normal);
                 exit = true;
             }
-            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
-                native.resize_main();
-                dirty = true;
+            Event::WindowEvent { window_id, event: WindowEvent::Resized(_), .. } => {
+                if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
+                    native.resize_window(&id);
+                    if id == MAIN_WINDOW {
+                        dirty = true;
+                    } else {
+                        native.window_changed(&id);
+                    }
+                }
             }
-            Event::WindowEvent { event: WindowEvent::Moved(_), .. } => dirty = true,
+            Event::WindowEvent { window_id, event: WindowEvent::Moved(_), .. } => {
+                if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
+                    if id == MAIN_WINDOW {
+                        dirty = true;
+                    } else {
+                        native.window_changed(&id);
+                    }
+                }
+            }
             // The Dock's Quit (macOS) ends the loop without a Quit message from us.
             Event::LoopDestroyed => {
-                last_normal = capture(native.window(), last_normal);
+                last_normal = capture_state(native.window(), last_normal);
                 finisher.finish(&mut native, last_normal);
             }
             _ => {}
@@ -346,11 +436,11 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             native.tick();
             if dirty {
                 dirty = false;
-                last_normal = capture(native.window(), last_normal);
+                last_normal = capture_state(native.window(), last_normal);
                 last_normal.save(&profile);
             }
         }
-        if native.has_children() || dirty {
+        if native.needs_tick() || dirty {
             *control_flow = ControlFlow::WaitUntil(next_tick);
         }
         // Occlusion timers (paint acknowledgement, lease) are finer than the tick.
@@ -367,7 +457,6 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     drop(menu_target);
     // Views, then window, then the runtime.
     drop(native);
-    drop(window);
     rt.shutdown_timeout(Duration::from_secs(2));
     Ok(())
 }
@@ -393,18 +482,6 @@ impl Finisher {
             let _ = rt.block_on(async { tokio::time::timeout(Duration::from_secs(5), running.stop()).await });
         }
     }
-}
-
-/// Current geometry, unless the window is maximized, fullscreen or minimized (then keep the last normal size).
-fn capture(window: &Window, last: WindowState) -> WindowState {
-    let maximized = window.is_maximized();
-    if maximized || window.fullscreen().is_some() || window.is_minimized() {
-        return WindowState { maximized, ..last };
-    }
-    let sf = window.scale_factor();
-    let size = window.inner_size().to_logical::<f64>(sf);
-    let pos = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
-    WindowState { width: size.width, height: size.height, x: pos.map(|p| p.x), y: pos.map(|p| p.y), maximized: false }
 }
 
 /// Resolves on Ctrl-C or SIGTERM.

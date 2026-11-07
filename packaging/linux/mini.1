@@ -1,0 +1,54 @@
+.TH MINI 1 "November 2026" "Mini" "User Commands"
+.SH NAME
+mini \- desktop workspace with mini apps, a headless host, a Portal server and an MCP bridge
+.SH SYNOPSIS
+.B mini
+[\fB\-\-profile\fR \fIDIR\fR] [\fB\-\-dev\fR]
+.br
+.B mini serve
+[\fB\-\-port\fR \fIN\fR] [\fB\-\-profile\fR \fIDIR\fR] [\fB\-\-dev\fR]
+.br
+.B mini portal
+[\fB\-\-data\fR \fIDIR\fR] [\fB\-\-listen\fR \fIADDR\fR] [\fB\-\-public\-url\fR \fIURL\fR] [\fB\-\-seed\-demo\fR]
+.br
+.B mini mcp
+[\fB\-\-name\fR \fINAME\fR]
+.br
+.B mini call
+\fIaction\fR [\fIjson\fR] [\fB\-\-as\-agent\fR \fINAME\fR] [\fB\-\-no\-wait\fR]
+.br
+.B mini app install
+\fIfile.minipkg\fR [\fB\-\-scope\fR \fIuser\fR|\fIworkspace\fR] [\fB\-\-yes\fR]
+.br
+.B mini \-\-version
+.SH DESCRIPTION
+Mini is one binary. Without a command it opens the desktop app: a native window (WebKitGTK on Linux) with the host
+inside.
+.TP
+.B serve
+Run the host without a window, on 127.0.0.1.
+.TP
+.B portal
+Run a Portal server (catalog, members, policies; SQLite). The default address is 127.0.0.1:7420. It speaks plain HTTP:
+put a TLS reverse proxy in front of it.
+.TP
+.B mcp
+Speak the Model Context Protocol on standard input and output, so that an external agent can use Mini. Mini asks you
+to approve the agent once.
+.TP
+.B call
+Invoke an action on the running host.
+.TP
+.B app install
+Install a packaged app after showing what it asks for.
+.SH ENVIRONMENT
+.TP
+.B MINI_HOME
+The folder for Mini's data. The default is $XDG_DATA_HOME/mini, or ~/.local/share/mini.
+.TP
+.B MINI_PORTAL_CLOSED
+With \fB1\fR, the Portal refuses self-service sign-up and organisation creation (invitations only).
+.SH FILES
+.TP
+.I ~/.local/share/mini
+The default profile folder.

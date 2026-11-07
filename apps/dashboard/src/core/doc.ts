@@ -1,0 +1,162 @@
+// The dashboard document: one per workspace, kept in the app's storage.kv (which is already per workspace).
+// Pure functions only: the store decides when to save.
+import type { CustomWidget, Doc, Instance, Kind, MapSpec, Size, WidgetDecl, WidgetRef } from "./types";
+import { KINDS, MIN_REFRESH, SIZES } from "./types";
+import { BUILTIN_DEFAULTS, builtinSpec } from "./builtins";
+
+export const DOC_KEY = "dashboard.v1";
+export const EXPORT_FORMAT = "mini.dashboard/v1";
+export const MAX_ITEMS = 60;
+export const MAX_CUSTOMS = 60;
+
+let counter = 0;
+export function uid(prefix = "w"): string {
+  const rnd = typeof crypto !== "undefined" && crypto.getRandomValues ? Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("") : Math.random().toString(16).slice(2, 10);
+  return `${prefix}_${rnd}${(counter++).toString(36)}`;
+}
+
+export const refKey = (r: WidgetRef): string => (r.t === "builtin" ? `builtin:${r.id}` : r.t === "app" ? `app:${r.app}:${r.widget}` : `custom:${r.id}`);
+
+/** Apps whose widgets belong on a first dashboard, with the words that pick the right one of their widgets. */
+export const DEFAULT_APP_WIDGETS: { app: string; match: RegExp }[] = [
+  { app: "dev.mini.teamboard", match: /due/i },
+  { app: "dev.mini.notes", match: /pin/i },
+  { app: "dev.mini.agent", match: /run/i },
+];
+
+/** The app widgets a fresh dashboard would include, from what is installed. */
+export function defaultAppPicks(available: WidgetDecl[]): WidgetDecl[] {
+  const out: WidgetDecl[] = [];
+  for (const d of DEFAULT_APP_WIDGETS) {
+    const mine = available.filter((w) => w.appId === d.app);
+    const pick = mine.find((w) => d.match.test(w.id) || d.match.test(w.title)) ?? mine[0];
+    if (pick) out.push(pick);
+  }
+  return out;
+}
+
+export const appKey = (w: { appId: string; id: string }) => `app:${w.appId}:${w.id}`;
+
+function appInstance(w: WidgetDecl): Instance {
+  return { id: uid(), ref: { t: "app", app: w.appId, widget: w.id }, size: w.sizes.includes(w.defaultSize) ? w.defaultSize : w.sizes[0] ?? "m" };
+}
+
+/** First run: greeting and composer, Needs you, Recent activity, Quick links, then the other apps' widgets. */
+export function defaultDoc(available: WidgetDecl[]): Doc {
+  const items: Instance[] = BUILTIN_DEFAULTS.map((b) => ({ id: uid(), ref: { t: "builtin", id: b.id } as WidgetRef, size: b.size, ...(b.input ? { input: b.input } : {}) }));
+  const picks = defaultAppPicks(available);
+  for (const w of picks) items.push(appInstance(w));
+  return { v: 1, items, customs: {}, edited: false, seeded: picks.map(appKey) };
+}
+
+/** A dashboard nobody has changed yet gains the default widgets of apps installed since. Returns the same doc when nothing is new. */
+export function reconcilePristine(doc: Doc, available: WidgetDecl[]): Doc {
+  if (doc.edited) return doc;
+  const fresh = defaultAppPicks(available).filter((w) => !doc.seeded.includes(appKey(w)));
+  if (!fresh.length) return doc;
+  return { ...doc, items: [...doc.items, ...fresh.map(appInstance)], seeded: [...doc.seeded, ...fresh.map(appKey)] };
+}
+
+// ---------------------------------------------------------------- edits (each returns a new doc and marks it edited)
+const touch = (d: Doc, patch: Partial<Doc>): Doc => ({ ...d, ...patch, edited: true });
+
+export const addInstance = (d: Doc, inst: Instance, at?: number): Doc => {
+  if (d.items.length >= MAX_ITEMS) return d;
+  const items = d.items.slice();
+  items.splice(at ?? items.length, 0, inst);
+  return touch(d, { items });
+};
+export const removeInstance = (d: Doc, id: string): Doc => touch(d, { items: d.items.filter((i) => i.id !== id) });
+export const setOrder = (d: Doc, ids: string[]): Doc => {
+  const by = new Map(d.items.map((i) => [i.id, i]));
+  const items = ids.map((id) => by.get(id)).filter((i): i is Instance => !!i);
+  for (const i of d.items) if (!ids.includes(i.id)) items.push(i);
+  return touch(d, { items });
+};
+export const setSize = (d: Doc, id: string, size: Size): Doc => touch(d, { items: d.items.map((i) => (i.id === id ? { ...i, size } : i)) });
+export const setInput = (d: Doc, id: string, input: Record<string, unknown> | undefined, title?: string): Doc =>
+  touch(d, { items: d.items.map((i) => (i.id === id ? { ...i, input, ...(title !== undefined ? { title: title || undefined } : {}) } : i)) });
+export const upsertCustom = (d: Doc, w: CustomWidget): Doc => touch(d, { customs: { ...d.customs, [w.id]: w } });
+export const dropUnusedCustoms = (d: Doc): Doc => {
+  const used = new Set(d.items.filter((i) => i.ref.t === "custom").map((i) => (i.ref as { id: string }).id));
+  const customs = Object.fromEntries(Object.entries(d.customs).filter(([id]) => used.has(id)));
+  return Object.keys(customs).length === Object.keys(d.customs).length ? d : { ...d, customs };
+};
+
+export function newCustom(p: Omit<CustomWidget, "id">): CustomWidget { return { id: uid("c"), ...p }; }
+
+// ---------------------------------------------------------------- reading what is stored or imported (never trusted)
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const s = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length ? v.slice(0, max) : undefined);
+const size = (v: unknown, fallback: Size = "m"): Size => ((SIZES as unknown[]).includes(v) ? (v as Size) : fallback);
+
+function cleanMap(v: unknown): MapSpec {
+  if (!isObj(v)) return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(v)) {
+    if (typeof val === "string") out[k] = val.slice(0, 300);
+    else if (k === "item" && isObj(val)) out[k] = Object.fromEntries(Object.entries(val).filter(([, x]) => typeof x === "string").map(([kk, x]) => [kk, (x as string).slice(0, 300)]));
+    else if (k === "series" && isObj(val)) out[k] = Object.fromEntries(Object.entries(val).filter(([, x]) => typeof x === "string").map(([kk, x]) => [kk, (x as string).slice(0, 300)]));
+    else if (k === "columns" && Array.isArray(val)) out[k] = val.filter(isObj).slice(0, 12).map((c) => ({ title: s(c.title, 60) ?? "", path: s(c.path, 300) ?? "" }));
+  }
+  return out as MapSpec;
+}
+
+function cleanCustom(id: string, v: unknown): CustomWidget | null {
+  if (!isObj(v) || !isObj(v.source)) return null;
+  const action = s(v.source.action, 200);
+  const template = v.template as Kind;
+  if (!action || !KINDS.includes(template)) return null;
+  const refresh = typeof v.refreshSec === "number" && Number.isFinite(v.refreshSec) ? (v.refreshSec <= 0 ? 0 : Math.max(MIN_REFRESH, Math.min(86400, Math.round(v.refreshSec)))) : 300;
+  const w: CustomWidget = { id, title: s(v.title, 80) ?? "Widget", source: { action, ...(isObj(v.source.input) ? { input: v.source.input } : {}) }, template, map: cleanMap(v.map), refreshSec: refresh };
+  const description = s(v.description, 200); if (description) w.description = description;
+  const appId = s(v.appId, 200); if (appId) w.appId = appId;
+  return w;
+}
+
+function cleanRef(v: unknown): WidgetRef | null {
+  if (!isObj(v)) return null;
+  if (v.t === "builtin" && typeof v.id === "string" && builtinSpec(v.id)) return { t: "builtin", id: v.id };
+  if (v.t === "app" && typeof v.app === "string" && typeof v.widget === "string") return { t: "app", app: v.app.slice(0, 200), widget: v.widget.slice(0, 200) };
+  if (v.t === "custom" && typeof v.id === "string") return { t: "custom", id: v.id.slice(0, 100) };
+  return null;
+}
+
+/** Bring anything that was stored or pasted into a valid Doc; unknown or broken parts are dropped, never thrown. */
+export function sanitizeDoc(raw: unknown): Doc | null {
+  if (!isObj(raw) || !Array.isArray(raw.items)) return null;
+  const customs: Record<string, CustomWidget> = {};
+  if (isObj(raw.customs)) for (const [id, c] of Object.entries(raw.customs).slice(0, MAX_CUSTOMS)) { if (!/^[\w-]{1,100}$/.test(id)) continue; const w = cleanCustom(id, c); if (w) customs[id] = w; }
+  const seen = new Set<string>();
+  const items: Instance[] = [];
+  for (const it of raw.items.slice(0, MAX_ITEMS)) {
+    if (!isObj(it)) continue;
+    const ref = cleanRef(it.ref);
+    if (!ref || (ref.t === "custom" && !customs[ref.id])) continue;
+    let id = s(it.id, 100) && /^[\w-]+$/.test(it.id as string) ? (it.id as string) : uid();
+    if (seen.has(id)) id = uid();
+    seen.add(id);
+    const inst: Instance = { id, ref, size: size(it.size) };
+    if (isObj(it.input)) inst.input = it.input;
+    const title = s(it.title, 80); if (title) inst.title = title;
+    items.push(inst);
+  }
+  return { v: 1, items, customs, edited: raw.edited !== false, seeded: Array.isArray(raw.seeded) ? raw.seeded.filter((x): x is string => typeof x === "string").slice(0, 60) : [] };
+}
+
+export function exportDoc(d: Doc, now = Date.now()): string {
+  return JSON.stringify({ format: EXPORT_FORMAT, exportedAt: new Date(now).toISOString(), dashboard: { items: d.items, customs: d.customs } }, null, 2);
+}
+
+export type Imported = { ok: true; doc: Doc; widgets: number; custom: number } | { ok: false; error: string };
+
+export function parseImport(text: string): Imported {
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch { return { ok: false, error: "That is not valid JSON. Paste a dashboard exported from Mini." }; }
+  if (!isObj(raw)) return { ok: false, error: "That file does not look like a dashboard." };
+  if (raw.format !== undefined && raw.format !== EXPORT_FORMAT) return { ok: false, error: "That dashboard was made by a newer version of Mini and cannot be read here." };
+  const body = isObj(raw.dashboard) ? raw.dashboard : raw;
+  const doc = sanitizeDoc({ ...body, edited: true });
+  if (!doc) return { ok: false, error: "That file does not look like a dashboard." };
+  return { ok: true, doc, widgets: doc.items.length, custom: Object.keys(doc.customs).length };
+}

@@ -1,0 +1,168 @@
+// The Dashboard's own widgets. They draw from the same state as any other widget (`WState`), but their data is not WidgetData.
+import { useRef, useState } from "preact/hooks";
+import { Button, Icon, Pill, Stat, ago } from "@mini/kit";
+import type { RequestsResult, ActivityRow, AppSummary } from "../client";
+import { activityTitle } from "../client";
+import type { QuickLink } from "../core/builtins";
+import { clock } from "../core/format";
+import type { Instance } from "../core/types";
+import type { Store, WState } from "../store";
+import { useStore } from "./ctx";
+
+export function BuiltinView({ inst, state, id, preview }: { inst: Instance; state: WState; id: string; preview?: boolean }) {
+  switch (id) {
+    case "greeting": return <Greeting inst={inst} preview={preview} />;
+    case "needs-you": return <NeedsYou state={state} />;
+    case "activity": return <Activity state={state} />;
+    case "links": return <Links inst={inst} />;
+    case "clock": return <ClockView />;
+    case "summary": return <Summary state={state} />;
+    default: return <div class="empty"><div class="e-tx">This built-in widget is not available in this version.</div></div>;
+  }
+}
+
+const SUGGESTIONS = ["What needs my attention today?", "Summarise what changed since yesterday", "Plan my day from my notes and tasks"];
+
+function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
+  const store = useStore();
+  const c = clock(store.minute.value);
+  const name = typeof inst.input?.name === "string" ? inst.input.name.trim() : "";
+  const [text, setText] = useState("");
+  const [status, setStatus] = useState<string | null>(null);
+  const timer = useRef<number>();
+  const send = async (prompt: string) => {
+    const p = prompt.trim();
+    if (!p || preview) return;
+    setText("");
+    setStatus("Asking the Agent…");
+    try {
+      const how = await store.host.askAgent(p);
+      if (how === "cancelled") setText(p);
+      setStatus(how === "intent" ? "Sent to the Agent." : how === "cancelled" ? null : how === "pending" ? "Waiting for your approval in Requests." : "Opened the Agent with your question.");
+    }
+    catch (e) { setStatus("Couldn't reach the Agent. Try again."); setText(p); }
+    window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setStatus(null), 5000);
+  };
+  return (
+    <div class="greet">
+      <div class="g-top">
+        <span class="g-orb" aria-hidden="true"><Icon name="agent" size={15} stroke={1.6} /></span>
+        <div>
+          <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
+          <div class="g-date num">{c.date} · {c.time}</div>
+        </div>
+      </div>
+      <form class="composer" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
+        <input class="c-in" value={text} placeholder="Ask the agent anything…" aria-label="Ask the agent anything" onInput={(e) => setText((e.target as HTMLInputElement).value)} maxLength={4000} />
+        <button type="submit" class="c-send" aria-label="Send to the agent" disabled={!text.trim()}><Icon name="send" size={15} stroke={1.6} /></button>
+      </form>
+      <div class="chips" role="group" aria-label="Suggestions">
+        {SUGGESTIONS.map((s) => <button type="button" class="chip btn-chip" onClick={() => void send(s)}>{s}</button>)}
+        <span class="g-status" role="status" aria-live="polite">{status}</span>
+      </div>
+    </div>
+  );
+}
+
+function NeedsYou({ state }: { state: WState }) {
+  const store = useStore();
+  const data = state.data as RequestsResult | undefined;
+  const openRequests = (id?: string, decision?: string) => { store.open({ app: "core", view: "requests", params: id ? { request: id, decision } : undefined }); if (id) store.say("Opening Requests so you can confirm."); };
+  if (!data) return null;
+  if (!data.ok) {
+    return (
+      <div class="empty">
+        <span class="e-ic"><Icon name="bell" size={16} /></span>
+        <div class="e-tx">{data.reason === "forbidden" ? "Dashboard can't list your waiting requests yet. Open Requests to see them." : data.message}</div>
+        <Button size="sm" onClick={() => openRequests()}>Open Requests</Button>
+      </div>
+    );
+  }
+  if (!data.requests.length) return <div class="empty"><span class="e-ic ok"><Icon name="check" size={16} /></span><div class="e-tx">All clear. Nothing is waiting for you.</div></div>;
+  return (
+    <div class="wv">
+      <ul class="list ny" role="list">
+        {data.requests.map((r) => (
+          <li class="li ny-i" key={r.id}>
+            <span class="li-dot" style={{ background: r.risk === "high" ? "var(--danger)" : r.risk === "medium" ? "var(--warn-ink)" : "var(--accent)" }} aria-hidden="true" />
+            <span class="li-tx">
+              <span class="li-t wrap">{r.summary}</span>
+              <span class="li-s">{[r.actorName, r.kind.replace("_", " "), ago(r.createdAt)].filter(Boolean).join(" · ")}</span>
+            </span>
+            {r.risk !== "low" && <Pill kind={r.risk === "high" ? "danger" : "warn"}>{r.risk} risk</Pill>}
+            <span class="ny-btns">
+              <Button size="sm" kind="danger" label={`Deny: ${r.summary}`} onClick={() => openRequests(r.id, "deny")}>Deny</Button>
+              <Button size="sm" kind="primary" label={`Approve: ${r.summary}`} onClick={() => openRequests(r.id, "approve")}>Approve</Button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <button type="button" class="wv-foot link" onClick={() => openRequests()}>Open Requests<Icon name="right" size={12} /></button>
+    </div>
+  );
+}
+
+const ACTOR_ICON: Record<string, string> = { agent: "agent", user: "user", external: "link", app: "box", system: "gear" };
+
+function Activity({ state }: { state: WState }) {
+  const store = useStore();
+  const rows = (state.data as ActivityRow[] | undefined) ?? [];
+  if (!state.data) return null;
+  if (!rows.length) return <div class="empty"><span class="e-ic"><Icon name="history" size={16} /></span><div class="e-tx">Nothing has happened yet. Activity appears here as you and your agents use Mini.</div></div>;
+  return (
+    <div class="wv">
+      <ul class="list" role="list">
+        {rows.map((r) => (
+          <li class="li" key={r.id}>
+            <button type="button" class="li-main" onClick={() => store.open({ app: "core", view: "activity" })} title="Open Activity">
+              <span class="li-ic" style={{ color: r.result === "denied" || r.result === "error" ? "var(--danger)" : r.result === "pending" ? "var(--warn-ink)" : r.actorKind === "agent" ? "var(--agent)" : undefined }}><Icon name={ACTOR_ICON[r.actorKind] ?? "box"} size={15} /></span>
+              <span class="li-tx"><span class="li-t">{activityTitle(r)}</span><span class="li-s">{r.actorKind === "agent" ? "Agent" : r.actorKind === "user" ? "You" : r.appId?.replace(/^dev\.mini\./, "") ?? r.actorKind}{r.result !== "ok" ? ` · ${r.result}` : ""}</span></span>
+              <span class="li-time num">{ago(r.at)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button type="button" class="wv-foot link" onClick={() => store.open({ app: "core", view: "activity" })}>All activity<Icon name="right" size={12} /></button>
+    </div>
+  );
+}
+
+export function openLink(store: Store, l: QuickLink) {
+  if (l.url) { try { const u = new URL(l.url); if (u.protocol === "http:" || u.protocol === "https:") window.open(u.href, "_blank", "noopener,noreferrer"); } catch { store.say("That link is not a valid web address."); } return; }
+  if (l.app) store.open({ app: l.app, view: l.view });
+}
+
+function Links({ inst }: { inst: Instance }) {
+  const store = useStore();
+  const links = (Array.isArray(inst.input?.links) ? inst.input!.links : []) as QuickLink[];
+  if (!links.length) return <div class="empty"><span class="e-ic"><Icon name="link" size={16} /></span><div class="e-tx">No links yet. Choose Edit, then the gear on this widget, to add some.</div></div>;
+  return (
+    <div class="links" role="list">
+      {links.map((l) => (
+        <button type="button" role="listitem" class="lk" onClick={() => openLink(store, l)} title={l.url ?? `${l.app}${l.view ? ` · ${l.view}` : ""}`}>
+          <span class="lk-ic"><Icon name={l.icon && l.icon.length < 20 ? l.icon : l.url ? "globe" : "box"} size={15} /></span>
+          <span class="lk-t">{l.title}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ClockView() {
+  const store = useStore();
+  const c = clock(store.minute.value);
+  return <div class="clockw"><div class="ck-time num">{c.time}</div><div class="ck-date">{c.date}</div></div>;
+}
+
+function Summary({ state }: { state: WState }) {
+  const d = state.data as { summary: AppSummary; widgets: number; today: number | null; capped: boolean } | undefined;
+  if (!d) return null;
+  return (
+    <div class="sum">
+      <div><Stat n={d.summary.count ?? "–"} label={d.summary.source === "apps" ? "apps installed" : "apps with actions"} size={28} /></div>
+      <div title={d.summary.sessions === null ? "Dashboard is not allowed to list open sessions yet" : undefined}><Stat n={d.summary.sessions ?? "–"} label="open sessions" size={28} /></div>
+      <div><Stat n={d.widgets} label="widgets available" size={28} /></div>
+      <div><Stat n={d.today === null ? "–" : d.capped ? `${d.today}+` : d.today} label="actions today" size={28} /></div>
+    </div>
+  );
+}

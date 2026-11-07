@@ -13,7 +13,7 @@ export type Slot = "full-page" | "pane" | "dock" | "sidebar-panel" | "topbar-isl
 export type SideEffect = "none" | "local" | "external" | "destructive";
 export type Handler = "worker" | "ui";
 
-export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot }
+export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot; /** Never discard this view's frame while hidden (CONTRACT § 5, "Frame lifecycle"). */ keepAlive?: boolean }
 export interface ActionDef {
   id: string; title: string; description?: string;
   input?: unknown; output?: unknown;
@@ -25,7 +25,7 @@ export interface SettingDef { key: string; type: "string" | "number" | "boolean"
 export type CapabilityId =
   | "storage.kv" | "host.fs" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model"
   | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data"
-  | "schedule" | "device.microphone" | "shell.sidebar";
+  | "schedule" | "device.microphone" | "shell.sidebar" | "host.service";
 
 export interface Manifest {
   schema: "mini.app/v1";
@@ -37,6 +37,102 @@ export interface Manifest {
   roles?: string[]; minHost?: string;
   /** Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. */
   orgSettings?: OrgSettingDef[];
+  /** Widgets for the Dashboard (CONTRACT § 3.7). */
+  widgets?: WidgetDef[];
+  /** Intents this app handles (CONTRACT § 3.8). */
+  intents?: IntentDef[];
+}
+
+// ---------------------------------------------------------------- widgets (CONTRACT § 3.7)
+
+export type WidgetSize = "s" | "m" | "l" | "xl";
+export interface WidgetDef {
+  id: string; title: string; description?: string;
+  /** One of the app's own actions, sideEffect "none", returning WidgetData. */
+  action: string;
+  sizes?: WidgetSize[]; defaultSize?: WidgetSize;
+  /** ≥ 30; also refreshed on focus and on demand. */
+  refreshSec?: number;
+  /** JSON schema of per-instance settings (the action's input). */
+  input?: unknown;
+}
+/** One entry of `GET /api/v1/widgets?context=current`. */
+export interface WidgetInfo extends Required<Pick<WidgetDef, "id" | "title" | "action" | "sizes" | "defaultSize" | "refreshSec">> {
+  key: string; appId: string; appName: string; icon: string; description: string; input: unknown;
+}
+export type WidgetTint = "accent" | "agent" | "ok" | "warn" | "danger";
+export interface WidgetOpen { app: string; view?: string; params?: unknown }
+export interface WidgetAction { id: string; input?: unknown; label: string }
+export interface WidgetItem {
+  id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: WidgetTint;
+  /** Click opens a view. */
+  open?: WidgetOpen;
+  /** Button runs an action (normal rules apply). */
+  action?: WidgetAction;
+}
+/** What a widget action returns. The Dashboard draws it with Mini's own components. */
+export interface WidgetData {
+  kind: "metric" | "list" | "chart" | "table" | "markdown" | "progress" | "timeline" | "empty";
+  title?: string; subtitle?: string; updatedAt?: number;
+  /** metric */
+  value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
+  /** list, timeline */
+  items?: WidgetItem[];
+  /** chart */
+  series?: { name: string; points: [number | string, number][] }[]; chart?: "line" | "bar" | "area";
+  /** table */
+  columns?: string[]; rows?: (string | number)[][];
+  /** markdown (no HTML) */
+  markdown?: string;
+  progress?: { value: number; max: number; label?: string };
+  footer?: { text: string; open?: WidgetOpen };
+  empty?: { text: string; action?: WidgetAction };
+}
+
+// ---------------------------------------------------------------- intents (CONTRACT § 3.8)
+
+export type StandardIntent = "share.text" | "share.url" | "share.file" | "open.url" | "create.note" | "create.task" | "ask.agent";
+export interface IntentDataMap {
+  "share.text": { text: string; title?: string };
+  "share.url": { url: string; title?: string; excerpt?: string };
+  "share.file": { path: string } | { name: string; mime: string; base64: string };
+  "open.url": { url: string };
+  "create.note": { text: string; title?: string };
+  "create.task": { title: string; notes?: string; due?: string | number };
+  "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[] };
+}
+export interface IntentDef {
+  intent: StandardIntent | (string & {});
+  title: string;
+  /** Run this own action headless; `data` is its input (renamed by `map`). */
+  action?: string;
+  /** Or open this own view with `params: {intent, data}`. */
+  view?: string;
+  /** Input key → "$.path" into data, a template "{$.title}\n{$.url}", or a literal. */
+  map?: Record<string, unknown>;
+  /** Only for data with a url: the URL schemes taken (["file"]). Empty: any. */
+  schemes?: string[];
+}
+/** One entry of `GET /api/v1/intents` (shell only). */
+export interface IntentHandler {
+  id: string; intent: string; appId: string; appName: string; title: string; kind: "action" | "view";
+  action?: string; view?: string; sideEffect?: SideEffect; schemes?: string[]; icon: string;
+}
+/** What `intent.send` answers (`intent.result`). */
+export interface IntentResult { ok: boolean; handler: string | null; output?: unknown; error?: MiniError; status?: "ok" | "opened" | "cancelled" | "denied" | "pending" | "error" | "none" }
+
+// ---------------------------------------------------------------- top-bar status items (CONTRACT § 5)
+
+export interface StatusItem {
+  /** A kit icon name (`download`, `mic` …) or a data: image ≤ 8 KB. */
+  icon: string;
+  /** ≤ 40 characters. */
+  text?: string; tooltip?: string;
+  /** 0..1 */
+  progress?: number;
+  tint?: WidgetTint;
+  /** A menu instead of a plain click: picking one sends `command status.menu {id}`. */
+  menu?: { id: string; label: string }[];
 }
 
 export interface OrgSettingDef {
@@ -132,6 +228,9 @@ export type BridgeMessage =
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
   | { mini: 1; type: "command"; name: string; args?: unknown; id?: string }
   | { mini: 1; type: "commandResult"; re: string; output?: unknown; error?: MiniError }
+  // Intents (CONTRACT § 3.8): the shell shows its chooser and answers with intent.result.
+  | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean }
+  | { mini: 1; type: "intent.result"; re: string; ok: boolean; handler: string | null; output?: unknown; error?: MiniError; status?: string }
   // Microphone bridge (CONTRACT § 5): apps declaring `device.microphone` (and holding an allow grant) record through the shell.
   | { mini: 1; type: "mic.start"; id: string; deviceId?: string; maxMs?: number }
   | { mini: 1; type: "mic.stop"; id: string }

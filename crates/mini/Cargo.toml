@@ -27,3 +27,52 @@ anyhow = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 ureq = { workspace = true }
+
+# Windows resources (icon, version information, manifest). A plain build-dependency, gated on the *target* inside
+# build.rs: `[target.'cfg(windows)'.build-dependencies]` follows the host and would break a cross build from Linux.
+[build-dependencies]
+embed-resource = "3"
+
+# ---------------------------------------------------------------------------------------------------------------
+# Release metadata. Read by scripts/package-*.sh|ps1 (the [package.metadata.mini-release] keys) and by `cargo deb`.
+# Packaging details: docs/RELEASING.md and docs/DISTRIBUTION.md.
+# ---------------------------------------------------------------------------------------------------------------
+[package.metadata.mini-release]
+display-name = "Mini"
+bundle-id = "dev.mini.Mini"
+publisher = "Mini"
+homepage = "https://mini.invalid"
+category-macos = "public.app-category.productivity"
+min-macos = "13.0"
+min-windows = "10.0.17763"
+
+[package.metadata.deb]
+name = "mini"
+maintainer = "Mini <packaging@mini.invalid>"
+copyright = "2026, Mini contributors"
+changelog = "../../packaging/linux/changelog"
+extended-description = """\
+Mini is a small desktop core plus mini apps: workspaces, a sidebar, a browser, an agent, a terminal, an editor and \
+notes. One native binary runs the desktop app, a headless host (`mini serve`), a Portal server (`mini portal`) \
+and an MCP bridge for external agents (`mini mcp`)."""
+section = "web"
+priority = "optional"
+depends = "$auto, libwebkit2gtk-4.1-0, libgtk-3-0"
+assets = [
+  ["target/release/mini", "usr/bin/", "755"],
+  ["../../packaging/linux/mini.desktop", "usr/share/applications/", "644"],
+  ["../../packaging/linux/dev.mini.Mini.metainfo.xml", "usr/share/metainfo/", "644"],
+  ["../../assets/brand/linux/hicolor/16x16/apps/mini.png", "usr/share/icons/hicolor/16x16/apps/", "644"],
+  ["../../assets/brand/linux/hicolor/22x22/apps/mini.png", "usr/share/icons/hicolor/22x22/apps/", "644"],
+  ["../../assets/brand/linux/hicolor/24x24/apps/mini.png", "usr/share/icons/hicolor/24x24/apps/", "644"],
+  ["../../assets/brand/linux/hicolor/32x32/apps/mini.png", "usr/share/icons/hicolor/32x32/apps/", "644"],
+  ["../../assets/brand/linux/hicolor/48x48/apps/mini.png", "usr/share/icons/hicolor/48x48/apps/", "644"],
+  ["../../assets/brand/linux/hicolor/64x64/apps/mini.png", "usr/share/icons/hicolor/64x64/apps/", "644"],
+  ["../../assets/brand/linux/hicolor/128x128/apps/mini.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
+  ["../../assets/brand/linux/hicolor/256x256/apps/mini.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+  ["../../assets/brand/linux/hicolor/512x512/apps/mini.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
+  ["../../assets/brand/linux/hicolor/scalable/apps/mini.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+  ["../../assets/brand/linux/hicolor/symbolic/apps/mini-symbolic.svg", "usr/share/icons/hicolor/symbolic/apps/", "644"],
+  ["../../packaging/linux/mini.1", "usr/share/man/man1/mini.1", "644"],
+  ["../../README.md", "usr/share/doc/mini/README.md", "644"],
+]

@@ -1,0 +1,92 @@
+//! Windows only: give `mini.exe` its icon, version information and an application manifest.
+//!
+//! The decision is made on the *target* (`CARGO_CFG_TARGET_OS`), not the host, so a cross build from Linux or macOS
+//! (`--target x86_64-pc-windows-gnu`) gets the same resources as a native MSVC build. For that reason `embed-resource`
+//! is a plain build-dependency: `[target.'cfg(windows)'.build-dependencies]` is evaluated for the host and would
+//! leave a cross build without it. On every other target this script does nothing.
+//!
+//! The icon is `assets/brand/mini.ico` (see assets/brand/build_icons.py). The version comes from Cargo, so
+//! `mini --version`, the Windows "Details" tab and the installer all show the same number.
+
+use std::path::PathBuf;
+
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=../../assets/brand/mini.ico");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let ico = manifest_dir.join("../../assets/brand/mini.ico").canonicalize().expect("assets/brand/mini.ico is missing");
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap();
+    let mut parts = version.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse::<u16>().unwrap_or(0));
+    let (major, minor, patch) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+
+    // Forward slashes: windres and rc both accept them and neither needs escaping.
+    let ico = ico.to_string_lossy().replace('\\', "/");
+    let ico = ico.strip_prefix("//?/").unwrap_or(&ico).to_string();
+
+    let manifest = out_dir.join("mini.manifest");
+    std::fs::write(&manifest, MANIFEST).unwrap();
+    let manifest = manifest.to_string_lossy().replace('\\', "/");
+    let manifest = manifest.strip_prefix("//?/").unwrap_or(&manifest).to_string();
+
+    let rc = format!(
+        r#"#define VS_VERSION_INFO 1
+1 ICON "{ico}"
+1 24 "{manifest}"
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION {major},{minor},{patch},0
+ PRODUCTVERSION {major},{minor},{patch},0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "Mini"
+      VALUE "FileDescription", "Mini"
+      VALUE "FileVersion", "{version}"
+      VALUE "InternalName", "mini"
+      VALUE "LegalCopyright", "Copyright (c) Mini contributors"
+      VALUE "OriginalFilename", "mini.exe"
+      VALUE "ProductName", "Mini"
+      VALUE "ProductVersion", "{version}"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
+"#
+    );
+    let rc_path = out_dir.join("mini.rc");
+    std::fs::write(&rc_path, rc).unwrap();
+    embed_resource::compile(&rc_path, embed_resource::NONE).manifest_required().unwrap();
+}
+
+/// asInvoker (no UAC prompt, no file virtualisation), Windows 10/11 and long paths. DPI awareness is set by the window
+/// library at run time, so it is not repeated here.
+const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+    </application>
+  </compatibility>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings xmlns:ws2="http://schemas.microsoft.com/SMI/2016/WindowsSettings">
+      <ws2:longPathAware>true</ws2:longPathAware>
+    </windowsSettings>
+  </application>
+</assembly>
+"#;

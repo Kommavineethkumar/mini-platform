@@ -1,0 +1,257 @@
+#!/usr/bin/env bash
+# Package Mini for macOS: Mini.app (signed, notarized, stapled) inside a DMG, plus a zip of the app.
+#
+#   scripts/package-macos.sh                       arm64, ad-hoc signed (runs on this Mac; Gatekeeper warns elsewhere)
+#   scripts/package-macos.sh --arch universal      arm64 + x86_64
+#   MINI_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" \
+#     MINI_NOTARY_KEY_FILE=AuthKey_XXXX.p8 MINI_NOTARY_KEY_ID=XXXX MINI_NOTARY_ISSUER=uuid \
+#     scripts/package-macos.sh --arch universal    signed, notarized, stapled
+#
+# Options
+#   --arch arm64|x86_64|universal   default arm64 (Apple silicon). universal needs both Rust targets installed.
+#   --binary PATH                   package this already built `mini` instead of building (any arch)
+#   --skip-ui                       the UI is already built (pnpm build)
+#   --skip-build                    use target/<triple>/release/mini as it is
+#   --no-dmg                        only Mini.app and the zip
+#   --no-notarize                   sign but do not notarize, even if credentials are set
+#   --out DIR                       output folder, default dist/
+#
+# Environment
+#   MINI_SIGN_IDENTITY     Developer ID Application identity (name or SHA-1). Empty: ad-hoc signature, no notarization.
+#   MINI_SIGN_KEYCHAIN     keychain that holds the identity (CI creates a temporary one). Optional.
+#   Notarization, first set that is complete wins:
+#     MINI_NOTARY_PROFILE                                  a profile saved with `xcrun notarytool store-credentials`
+#     MINI_NOTARY_KEY_FILE, MINI_NOTARY_KEY_ID, MINI_NOTARY_ISSUER   App Store Connect API key (best for CI)
+#     MINI_NOTARY_APPLE_ID, MINI_NOTARY_PASSWORD, MINI_NOTARY_TEAM_ID   Apple ID and an app-specific password
+#   MINI_BUILD_NUMBER      CFBundleVersion, default the version
+set -euo pipefail
+# shellcheck source=package-common.sh
+. "$(dirname "$0")/package-common.sh"
+
+arch=arm64 binary='' skip_ui='' skip_build='' no_dmg='' no_notarize=''
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --arch) arch=${2:?--arch needs a value}; shift 2 ;;
+    --binary) binary=${2:?--binary needs a path}; shift 2 ;;
+    --skip-ui) skip_ui=1; shift ;;
+    --skip-build) skip_build=1; shift ;;
+    --no-dmg) no_dmg=1; shift ;;
+    --no-notarize) no_notarize=1; shift ;;
+    --out) mkdir -p "${2:?--out needs a folder}"; OUT=$(cd "$2" && pwd); shift 2 ;;
+    -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown option $1 (try --help)" ;;
+  esac
+done
+
+[ "$(uname -s)" = Darwin ] || die "package-macos.sh runs on macOS (it needs codesign, hdiutil and notarytool)"
+case "$arch" in arm64|x86_64|universal) ;; *) die "--arch must be arm64, x86_64 or universal" ;; esac
+
+version=$(mini_version)
+name=$(meta display-name); name=${name:-Mini}
+bundle_id=$(meta bundle-id); bundle_id=${bundle_id:-dev.mini.Mini}
+publisher=$(meta publisher); publisher=${publisher:-Mini}
+category=$(meta category-macos); category=${category:-public.app-category.productivity}
+min_macos=$(meta min-macos); min_macos=${min_macos:-13.0}
+build_number=${MINI_BUILD_NUMBER:-$version}
+identity=${MINI_SIGN_IDENTITY:-}
+pkgdir=$ROOT/packaging/macos
+stage=$OUT/.stage-macos
+app=$stage/$name.app
+base=$name-$version-macos-$arch
+
+mkdir -p "$OUT"
+rm -rf "$stage"; mkdir -p "$stage"
+
+# ---------------------------------------------------------------- 1. the binary
+triples() {
+  case "$arch" in
+    arm64) echo aarch64-apple-darwin ;;
+    x86_64) echo x86_64-apple-darwin ;;
+    universal) echo "aarch64-apple-darwin x86_64-apple-darwin" ;;
+  esac
+}
+if [ -n "$binary" ]; then
+  [ -f "$binary" ] || die "no such file: $binary"
+  exe=$binary
+else
+  if [ -z "$skip_build" ]; then
+    [ -n "$skip_ui" ] || build_ui
+    for t in $(triples); do
+      rustup target add "$t" >/dev/null 2>&1 || true
+      log "cargo build --release -p mini --target $t"
+      (cd "$ROOT" && cargo build --release --locked -p mini --target "$t")
+    done
+  fi
+  if [ "$arch" = universal ]; then
+    need lipo "install the Xcode command line tools"
+    exe=$stage/mini-universal
+    lipo -create -output "$exe" \
+      "$(target_dir)/aarch64-apple-darwin/release/mini" "$(target_dir)/x86_64-apple-darwin/release/mini"
+  else
+    # shellcheck disable=SC2046 # one triple
+    exe=$(target_dir)/$(triples)/release/mini
+  fi
+fi
+[ -f "$exe" ] || die "binary not found: $exe"
+
+# ---------------------------------------------------------------- 2. Mini.app
+log "$name.app $version ($arch)"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$exe" "$app/Contents/MacOS/mini"
+chmod 755 "$app/Contents/MacOS/mini"
+cp "$ROOT/assets/brand/mini.icns" "$app/Contents/Resources/Mini.icns"
+printf 'APPL????' > "$app/Contents/PkgInfo"
+year=$(date +%Y)
+sed -e "s|@NAME@|$name|g" -e "s|@BUNDLE_ID@|$bundle_id|g" -e "s|@VERSION@|$version|g" \
+    -e "s|@BUILD@|$build_number|g" -e "s|@MIN_MACOS@|$min_macos|g" -e "s|@CATEGORY@|$category|g" \
+    -e "s|@YEAR@|$year|g" -e "s|@PUBLISHER@|$publisher|g" \
+    "$pkgdir/Info.plist.in" > "$app/Contents/Info.plist"
+plutil -lint "$app/Contents/Info.plist" >/dev/null
+
+# The binary's own version must match the bundle, or an update check would disagree with About.
+if exe_version=$("$app/Contents/MacOS/mini" --version 2>/dev/null); then
+  [ "$exe_version" = "mini $version" ] || die "binary says '$exe_version' but Cargo says $version"
+fi
+
+# ---------------------------------------------------------------- 3. sign
+sign_flags=(--force --options runtime --entitlements "$pkgdir/Mini.entitlements")
+if [ -n "$identity" ]; then
+  log "codesign with Developer ID"
+  sign_flags+=(--timestamp --sign "$identity")
+  [ -z "${MINI_SIGN_KEYCHAIN:-}" ] || sign_flags+=(--keychain "$MINI_SIGN_KEYCHAIN")
+else
+  warn "MINI_SIGN_IDENTITY is not set: signing ad hoc. This build runs on this Mac only; other Macs show a Gatekeeper warning and it is not notarized."
+  sign_flags+=(--timestamp=none --sign -)
+fi
+codesign "${sign_flags[@]}" "$app"
+codesign --verify --strict --verbose=2 "$app"
+codesign --display --verbose=2 --entitlements - "$app" 2>&1 | sed 's/^/    /' | head -30
+
+# ---------------------------------------------------------------- 4. notarize
+notary_args=()
+if [ -n "${MINI_NOTARY_PROFILE:-}" ]; then
+  notary_args=(--keychain-profile "$MINI_NOTARY_PROFILE")
+elif [ -n "${MINI_NOTARY_KEY_FILE:-}" ] && [ -n "${MINI_NOTARY_KEY_ID:-}" ] && [ -n "${MINI_NOTARY_ISSUER:-}" ]; then
+  notary_args=(--key "$MINI_NOTARY_KEY_FILE" --key-id "$MINI_NOTARY_KEY_ID" --issuer "$MINI_NOTARY_ISSUER")
+elif [ -n "${MINI_NOTARY_APPLE_ID:-}" ] && [ -n "${MINI_NOTARY_PASSWORD:-}" ] && [ -n "${MINI_NOTARY_TEAM_ID:-}" ]; then
+  notary_args=(--apple-id "$MINI_NOTARY_APPLE_ID" --password "$MINI_NOTARY_PASSWORD" --team-id "$MINI_NOTARY_TEAM_ID")
+fi
+notarize=
+if [ -z "$identity" ]; then
+  :   # ad hoc builds cannot be notarized
+elif [ -n "$no_notarize" ]; then
+  warn "--no-notarize: signed with Developer ID but not notarized"
+elif [ ${#notary_args[@]} -eq 0 ]; then
+  warn "no notarization credentials in the environment (MINI_NOTARY_PROFILE, MINI_NOTARY_KEY_*, or MINI_NOTARY_APPLE_ID/PASSWORD/TEAM_ID): signed but not notarized"
+else
+  notarize=1
+fi
+
+# notarize FILE: submit, wait, and stop with Apple's log if the result is not Accepted.
+notarize_file() {
+  local file=$1 result="$stage/notary-result.json" status id
+  log "notarytool submit $(basename "$file") (this waits for Apple, usually 2 to 10 minutes)"
+  xcrun notarytool submit "$file" "${notary_args[@]}" --wait --output-format json > "$result" || true
+  status=$(plutil -extract status raw -o - "$result" 2>/dev/null || echo unknown)
+  id=$(plutil -extract id raw -o - "$result" 2>/dev/null || echo unknown)
+  if [ "$status" != "Accepted" ]; then
+    warn "notarization status: $status (submission $id)"
+    xcrun notarytool log "$id" "${notary_args[@]}" 2>&1 | head -60 >&2 || true
+    die "notarization failed"
+  fi
+  log "notarization accepted ($id)"
+}
+
+if [ -n "$notarize" ]; then
+  ditto -c -k --keepParent "$app" "$stage/notarize-app.zip"
+  notarize_file "$stage/notarize-app.zip"
+  xcrun stapler staple "$app"
+  xcrun stapler validate "$app"
+  spctl --assess --type execute --verbose=2 "$app" || warn "spctl did not accept the app"
+fi
+
+# ---------------------------------------------------------------- 5. zip of the (stapled) app
+zip_out=$OUT/$base.zip
+rm -f "$zip_out"
+ditto -c -k --keepParent "$app" "$zip_out"
+record_checksum "$zip_out"
+
+# ---------------------------------------------------------------- 6. DMG
+make_dmg() {
+  local vol=$name dmg_rw="$stage/rw.dmg" dmg_out=$OUT/$base.dmg
+  local src=$stage/dmg-src
+  need hdiutil "this runs on macOS"
+  rm -rf "$src"; mkdir -p "$src/.background"
+  cp -R "$app" "$src/"
+  ln -s /Applications "$src/Applications"
+  # Retina-aware background: tiffutil joins the 1x and 2x drawings into one multi-resolution TIFF.
+  if tiffutil -cathidpicheck "$pkgdir/dmg-background.png" "$pkgdir/dmg-background@2x.png" -out "$src/.background/background.tiff" >/dev/null 2>&1; then
+    bg=background.tiff
+  else
+    cp "$pkgdir/dmg-background.png" "$src/.background/background.png"; bg=background.png
+  fi
+  cp "$ROOT/assets/brand/mini.icns" "$src/.VolumeIcon.icns"
+
+  # A stale mount of the same name would make Finder address the wrong disk.
+  hdiutil detach "/Volumes/$vol" -force >/dev/null 2>&1 || true
+  rm -f "$dmg_rw"
+  hdiutil create -srcfolder "$src" -volname "$vol" -fs HFS+ -format UDRW -ov "$dmg_rw" >/dev/null
+  hdiutil attach -readwrite -noverify -noautoopen "$dmg_rw" >/dev/null
+  [ -d "/Volumes/$vol" ] || die "could not mount the disk image at /Volumes/$vol"
+
+  if command -v SetFile >/dev/null 2>&1; then SetFile -a C "/Volumes/$vol" || true; fi
+  # Window size, icon positions and background through Finder. This needs a logged-in GUI session (CI macOS runners have
+  # one); if it fails the DMG still works, it just opens with Finder's default layout.
+  if ! osascript >/dev/null 2>&1 <<OSA
+tell application "Finder"
+  tell disk "$vol"
+    open
+    set current view of container window to icon view
+    set toolbar visible of container window to false
+    set statusbar visible of container window to false
+    set the bounds of container window to {200, 120, 860, 520}
+    set viewOptions to the icon view options of container window
+    set arrangement of viewOptions to not arranged
+    set icon size of viewOptions to 128
+    set text size of viewOptions to 13
+    set background picture of viewOptions to file ".background:$bg"
+    set position of item "$name.app" of container window to {180, 190}
+    set position of item "Applications" of container window to {480, 190}
+    close
+    open
+    update without registering applications
+    delay 2
+    close
+  end tell
+end tell
+OSA
+  then
+    warn "Finder could not lay out the DMG window (no GUI session?); it will open with the default layout"
+  fi
+  sync
+  local i
+  for i in 1 2 3 4 5; do
+    hdiutil detach "/Volumes/$vol" >/dev/null 2>&1 && break
+    sleep 2
+    [ "$i" -lt 5 ] || hdiutil detach "/Volumes/$vol" -force >/dev/null
+  done
+  rm -f "$dmg_out"
+  hdiutil convert "$dmg_rw" -format UDZO -imagekey zlib-level=9 -o "$dmg_out" >/dev/null
+
+  if [ -n "$identity" ]; then
+    local dmg_sign=(--force --timestamp --sign "$identity")
+    [ -z "${MINI_SIGN_KEYCHAIN:-}" ] || dmg_sign+=(--keychain "$MINI_SIGN_KEYCHAIN")
+    codesign "${dmg_sign[@]}" "$dmg_out"
+  fi
+  if [ -n "$notarize" ]; then
+    notarize_file "$dmg_out"
+    xcrun stapler staple "$dmg_out"
+    xcrun stapler validate "$dmg_out"
+  fi
+  record_checksum "$dmg_out"
+}
+[ -n "$no_dmg" ] || make_dmg
+
+rm -rf "$stage"
+log "done"
+ls -lh "$OUT/$base".*

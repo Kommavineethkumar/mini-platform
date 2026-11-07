@@ -1,0 +1,295 @@
+name: release
+
+# Push a tag like v0.2.0 (it must equal the version in Cargo: see docs/RELEASING.md) and this builds Mini on macOS,
+# Windows and Linux, packages it, signs where the secrets exist, and drafts a GitHub release with checksums, an SBOM
+# and build attestations. Nothing is published until a person reviews the draft and clicks Publish.
+#
+# Run it by hand (Actions > release > Run workflow) to rehearse: it builds and packages everything and uploads the
+# files as workflow artifacts, but creates no release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - id: v
+        shell: bash
+        run: |
+          cargo_version=$(cargo pkgid -p mini | sed 's/.*[#@]//')
+          echo "version=$cargo_version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag_version=${GITHUB_REF_NAME#v}
+            if [ "$tag_version" != "$cargo_version" ]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match the crate version $cargo_version (workspace.package.version in Cargo.toml)"
+              exit 1
+            fi
+          fi
+          echo "Releasing Mini $cargo_version"
+
+  macos:
+    name: macOS (universal)
+    needs: check
+    runs-on: macos-14
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-universal
+
+      # Signing needs MACOS_CERTIFICATE (a base64 .p12 of the "Developer ID Application" certificate), its password,
+      # MACOS_SIGN_IDENTITY, and the App Store Connect API key for notarization. Without them the build is ad hoc
+      # signed (it runs, but Gatekeeper warns on other Macs). See docs/RELEASING.md.
+      - name: Import the signing certificate
+        env:
+          CERT_P12: ${{ secrets.MACOS_CERTIFICATE }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+        run: |
+          if [ -z "$CERT_P12" ] || [ -z "$SIGN_IDENTITY" ]; then
+            echo "::warning::MACOS_CERTIFICATE or MACOS_SIGN_IDENTITY is not set: the macOS build will be ad hoc signed and not notarized"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/mini-build.keychain-db"
+          keychain_password=$(uuidgen)
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          {
+            echo "MINI_SIGN_IDENTITY=$SIGN_IDENTITY"
+            echo "MINI_SIGN_KEYCHAIN=$keychain"
+          } >> "$GITHUB_ENV"
+          if [ -n "$NOTARY_KEY" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER" ]; then
+            printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+            {
+              echo "MINI_NOTARY_KEY_FILE=$RUNNER_TEMP/AuthKey.p8"
+              echo "MINI_NOTARY_KEY_ID=$NOTARY_KEY_ID"
+              echo "MINI_NOTARY_ISSUER=$NOTARY_ISSUER"
+            } >> "$GITHUB_ENV"
+          else
+            echo "::warning::notarization secrets are not set: the app is signed but not notarized"
+          fi
+
+      - name: Package (universal)
+        env:
+          MINI_BUILD_NUMBER: ${{ github.run_number }}
+        run: scripts/package-macos.sh --arch universal
+
+      - name: Remove the keychain and the API key
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/mini-build.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            dist/*
+            !dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Windows (x64)
+    needs: check
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis --no-progress -y
+          }
+
+      # Either a code-signing certificate (WINDOWS_PFX_BASE64 + WINDOWS_PFX_PASSWORD) or Azure Artifact Signing
+      # (repository variables AZ_SIGN_ENDPOINT, AZ_SIGN_ACCOUNT, AZ_SIGN_PROFILE and the AZURE_* secrets). See docs/RELEASING.md.
+      # The Azure branch installs Microsoft's signing dlib from NuGet; check the package name against Microsoft's current
+      # documentation when you set it up (the service was renamed from Trusted Signing to Artifact Signing).
+      - name: Prepare Azure Artifact Signing
+        if: ${{ vars.AZ_SIGN_ENDPOINT != '' }}
+        shell: pwsh
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'azsign'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          nuget install Microsoft.Trusted.Signing.Client -OutputDirectory $dir -ExcludeVersion -NonInteractive
+          $dlib = Get-ChildItem -Path $dir -Recurse -Filter Azure.CodeSigning.Dlib.dll | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1
+          $meta = Join-Path $dir 'metadata.json'
+          @{ Endpoint = '${{ vars.AZ_SIGN_ENDPOINT }}'; CodeSigningAccountName = '${{ vars.AZ_SIGN_ACCOUNT }}'; CertificateProfileName = '${{ vars.AZ_SIGN_PROFILE }}' } | ConvertTo-Json | Set-Content $meta
+          "MINI_AZ_SIGN_DLIB=$($dlib.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "MINI_AZ_SIGN_METADATA=$meta" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Package
+        shell: pwsh
+        env:
+          MINI_WIN_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          MINI_WIN_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: scripts\package-windows.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            dist/*
+            !dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    name: Linux (x64)
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+
+      - name: Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            desktop-file-utils appstream-util
+
+      - name: cargo-deb
+        run: cargo install cargo-deb --locked
+
+      - name: Package
+        run: scripts/package-linux.sh
+
+      # The checks the .deb should always pass.
+      - name: Check the packages
+        run: |
+          desktop-file-validate packaging/linux/mini.desktop
+          appstream-util validate-relax packaging/linux/dev.mini.Mini.metainfo.xml
+          dpkg-deb --info dist/mini_*_amd64.deb
+          dpkg-deb --contents dist/mini_*_amd64.deb | grep -E 'usr/bin/mini|mini.desktop|hicolor/256x256'
+          tmp=$(mktemp -d)
+          dpkg-deb -x dist/mini_*_amd64.deb "$tmp"
+          "$tmp/usr/bin/mini" --version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: |
+            dist/*
+            !dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Draft the release
+    # Only for a real tag. A manual run stops at the uploaded artifacts.
+    if: github.ref_type == 'tag'
+    needs: [check, macos, windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      # A software bill of materials for everything that goes into the binary (Cargo.lock and pnpm-lock.yaml).
+      - name: SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: dist/mini-${{ needs.check.outputs.version }}.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Checksums
+        working-directory: dist
+        run: |
+          rm -f SHA256SUMS
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Build attestations
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
+
+      - name: Release notes
+        run: scripts/package-notes.sh "$GITHUB_REF_NAME" dist > RELEASE_NOTES.md
+
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --draft --verify-tag \
+            --title "Mini ${GITHUB_REF_NAME#v}" \
+            --notes-file RELEASE_NOTES.md \
+            "${flags[@]}"

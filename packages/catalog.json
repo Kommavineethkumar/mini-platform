@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.0.0",
-    "sha256": "e5e2b617d90a951320428716e551a6f9f1eee21551558695110335dba43ec74d",
-    "size": 59746,
+    "sha256": "ea9bb97e25ea1b9a7b07f9c40f3806850ce090d45a5da6a805fa4eeaf46464c2",
+    "size": 66297,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -23,6 +23,7 @@
       "views": [
         {
           "id": "main",
+          "keepAlive": true,
           "title": "Agent",
           "slots": [
             "full-page",
@@ -32,6 +33,7 @@
         },
         {
           "id": "panel",
+          "keepAlive": true,
           "title": "Agent",
           "slots": [
             "pane",
@@ -189,6 +191,131 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "agent.widget.runs.v1",
+          "title": "Agent runs widget",
+          "description": "The latest agent runs and their status, as a Dashboard widget.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "agent.widget.needs.v1",
+          "title": "Needs you widget",
+          "description": "Steps of agent runs waiting for your decision, as a Dashboard widget.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "runs",
+          "title": "Agent runs",
+          "description": "The latest runs and what they are doing",
+          "action": "agent.widget.runs.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 60,
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "title": "How many",
+                "minimum": 1,
+                "maximum": 20,
+                "default": 5
+              }
+            }
+          }
+        },
+        {
+          "id": "needs-you",
+          "title": "Needs you",
+          "description": "Agent steps waiting for your decision",
+          "action": "agent.widget.needs.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 30,
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "title": "How many",
+                "minimum": 1,
+                "maximum": 20,
+                "default": 5
+              }
+            }
+          }
+        }
+      ],
+      "intents": [
+        {
+          "intent": "ask.agent",
+          "title": "Ask the Agent",
+          "view": "panel"
+        },
+        {
+          "intent": "share.url",
+          "title": "Ask the Agent about it",
+          "view": "panel"
+        },
+        {
+          "intent": "share.text",
+          "title": "Ask the Agent about it",
+          "view": "panel"
         }
       ],
       "capabilities": [
@@ -267,8 +394,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.2.0",
-    "sha256": "67f761ecb1b85dc429d0eb58980f11b6c828b10dd1428ab62ac826c25038fbbc",
-    "size": 84779,
+    "sha256": "f8f4c17c70c471e427fb001f727bb007cf52af004b0f5cf9dc6ee5967365e07b",
+    "size": 90514,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -608,6 +735,17 @@
           "handler": "worker"
         }
       ],
+      "intents": [
+        {
+          "intent": "open.url",
+          "title": "Open in Browser",
+          "view": "main",
+          "schemes": [
+            "http",
+            "https"
+          ]
+        }
+      ],
       "capabilities": [
         {
           "id": "host.webview",
@@ -697,10 +835,172 @@
     }
   },
   {
+    "packageId": "dev.mini.dashboard",
+    "version": "1.0.0",
+    "sha256": "5f64a4c8488f4beb56c51d028eb9c541f195989084f5c88876934e08bec76586",
+    "size": 76247,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.dashboard",
+      "name": "Dashboard",
+      "version": "1.0.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own.",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Dashboard",
+          "slots": [
+            "full-page",
+            "pane",
+            "window"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "actions": [
+        {
+          "id": "dashboard.widget.add.v1",
+          "title": "Add a widget to the Dashboard",
+          "description": "Adds a widget that shows what a read-only action returns. Give the action to read, a template (metric, list, chart, table, markdown, progress or timeline) and a map from the action's output to the template, with JSONPath-like strings such as \"$.notes[0].title\".",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "Short widget title"
+              },
+              "description": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "description": "Id of the action to read; its side effect must be none"
+              },
+              "input": {
+                "type": "object",
+                "description": "Input for that action",
+                "additionalProperties": true
+              },
+              "template": {
+                "type": "string",
+                "enum": [
+                  "metric",
+                  "list",
+                  "chart",
+                  "table",
+                  "markdown",
+                  "progress",
+                  "timeline"
+                ]
+              },
+              "map": {
+                "type": "object",
+                "description": "Fields of the template as paths into the action's output, e.g. {\"items\": \"$.notes\", \"item\": {\"title\": \"$.title\"}}",
+                "additionalProperties": true
+              },
+              "refreshSec": {
+                "type": "integer",
+                "minimum": 30
+              },
+              "size": {
+                "type": "string",
+                "enum": [
+                  "s",
+                  "m",
+                  "l",
+                  "xl"
+                ]
+              }
+            },
+            "required": [
+              "title",
+              "action",
+              "template"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "queued": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "queued"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "dashboard.widgets.list.v1",
+          "title": "List Dashboard widgets",
+          "description": "Lists the widgets on the Dashboard of this workspace (their titles and sources).",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "widgets": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "widgets"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Keep your dashboard layout and your own widgets"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Read what your apps' widgets show by running their read-only actions"
+        },
+        {
+          "id": "activity.read",
+          "reason": "Show recent activity on your dashboard"
+        },
+        {
+          "id": "shell.views",
+          "reason": "Open an app's view when you click a widget, and hand questions to the Agent"
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "81e74d89e99d352f2c599b424af34cea0697f252bcecaf7619ef15e8966b1687",
-    "size": 283785,
+    "sha256": "b9d4638ecd84994ba59f7a10ddacf99fa10816d827ad966a878b349751a77f15",
+    "size": 289161,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -855,6 +1155,16 @@
           "handler": "worker"
         }
       ],
+      "intents": [
+        {
+          "intent": "open.url",
+          "title": "Open in Editor",
+          "view": "main",
+          "schemes": [
+            "file"
+          ]
+        }
+      ],
       "capabilities": [
         {
           "id": "host.fs",
@@ -875,8 +1185,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "10c6d34aa7d56c316d0cfd825741452a0be6ad03038bdc37ed44b6dad762e70e",
-    "size": 25800,
+    "sha256": "30ef885b8ab5dc9ec39ec469b2d6c5032b0e441034dcdc9deddbffea21301022",
+    "size": 30879,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -961,8 +1271,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.0.0",
-    "sha256": "e00746e10ddeb6678d6b58fa10c79e36da98b8a622fb29220f7bc42c2babf41d",
-    "size": 33107,
+    "sha256": "18dac92aff6ad74f3a9df250878841861d514cae5e7a2072232c45328606d23e",
+    "size": 38668,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -1163,6 +1473,87 @@
           },
           "sideEffect": "destructive",
           "handler": "worker"
+        },
+        {
+          "id": "notes.widget.pinned.v1",
+          "title": "Pinned notes widget",
+          "description": "Your pinned notes, as a Dashboard widget.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "pinned",
+          "title": "Pinned notes",
+          "description": "The notes you pinned, most recently edited first",
+          "action": "notes.widget.pinned.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "title": "How many",
+                "minimum": 1,
+                "maximum": 20,
+                "default": 5
+              }
+            }
+          }
+        }
+      ],
+      "intents": [
+        {
+          "intent": "share.url",
+          "title": "Save to Notes",
+          "action": "notes.create.v1",
+          "map": {
+            "text": "{$.title}\n{$.url}\n\n{$.excerpt}"
+          }
+        },
+        {
+          "intent": "share.text",
+          "title": "Save to Notes",
+          "action": "notes.create.v1",
+          "map": {
+            "text": "{$.title}\n\n{$.text}"
+          }
+        },
+        {
+          "intent": "create.note",
+          "title": "New note",
+          "action": "notes.create.v1",
+          "map": {
+            "text": "{$.title}\n\n{$.text}"
+          }
         }
       ],
       "capabilities": [
@@ -1197,8 +1588,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "985a6babf28d5a5ffa82aa01b00e604b8f33267bd5c6bf03e44aa0ae8fbe3a96",
-    "size": 72315,
+    "sha256": "fe413171ca91e5eee159ec6ef251dee53694291f95705b1235c573de233a2bb1",
+    "size": 77742,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -1278,8 +1669,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.0.0",
-    "sha256": "be0da511d360cb4e1a1596a7c85ca4323478bc4d4f9486add6afd9b5ac7bdc0c",
-    "size": 51049,
+    "sha256": "b6512c08f8b48d7b06ea2d14f1b2456e41fcc7917bd6c8233510d642cd2753e6",
+    "size": 57833,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -1555,6 +1946,61 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "recipes.widget.next.v1",
+          "title": "Next routines widget",
+          "description": "Your enabled routines by when they run next, as a Dashboard widget.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "next-routines",
+          "title": "Next routines",
+          "description": "What runs next on its own, and anything that failed",
+          "action": "recipes.widget.next.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 60,
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "title": "How many",
+                "minimum": 1,
+                "maximum": 20,
+                "default": 5
+              }
+            }
+          }
         }
       ],
       "capabilities": [
@@ -1606,8 +2052,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.0.0",
-    "sha256": "93f90f4a53660cc4b75d613643b789da4fe6eaee844908410ed60d458368928b",
-    "size": 57250,
+    "sha256": "3f514f2350fc3c0667b5aa44e6676709e4b794a495eccd6890c20c9aa6072acc",
+    "size": 64114,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -1896,6 +2342,147 @@
           },
           "sideEffect": "external",
           "handler": "worker"
+        },
+        {
+          "id": "teamboard.widget.due.v1",
+          "title": "Due soon widget",
+          "description": "Open tasks on this board due in the next days (overdue first), as a Dashboard widget.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "teamboard.widget.mine.v1",
+          "title": "My open tasks widget",
+          "description": "Open tasks on this board assigned to you, as a Dashboard widget.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "due-soon",
+          "title": "Due soon",
+          "description": "Tasks due in the next 7 days",
+          "action": "teamboard.widget.due.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 300,
+          "input": {
+            "type": "object",
+            "properties": {
+              "days": {
+                "type": "integer",
+                "title": "Days ahead",
+                "minimum": 1,
+                "maximum": 60,
+                "default": 7
+              },
+              "limit": {
+                "type": "integer",
+                "title": "How many",
+                "minimum": 1,
+                "maximum": 20,
+                "default": 6
+              }
+            }
+          }
+        },
+        {
+          "id": "my-open",
+          "title": "My open tasks",
+          "description": "Tasks assigned to you that are not done",
+          "action": "teamboard.widget.mine.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 300,
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "title": "How many",
+                "minimum": 1,
+                "maximum": 20,
+                "default": 6
+              }
+            }
+          }
+        }
+      ],
+      "intents": [
+        {
+          "intent": "create.task",
+          "title": "Add to the team board",
+          "action": "teamboard.task.create.v1",
+          "map": {
+            "title": "$.title",
+            "notes": "$.notes",
+            "due": "$.due"
+          }
+        },
+        {
+          "intent": "share.url",
+          "title": "Add as a task",
+          "action": "teamboard.task.create.v1",
+          "map": {
+            "title": "$.title",
+            "notes": "{$.url}\n\n{$.excerpt}"
+          }
         }
       ],
       "orgSettings": [
@@ -2003,8 +2590,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.0.0",
-    "sha256": "90c8595030e86d63a1299c8ae9f2c2225218d4be782f9e0b642fae5821f2ff71",
-    "size": 119184,
+    "sha256": "5c2d109ed9d034d0087e082bc946f02bf7c76d087f0c796f805d294ec6087609",
+    "size": 124259,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -2023,6 +2610,7 @@
       },
       "views": [
         {
+          "keepAlive": true,
           "id": "main",
           "title": "Terminal",
           "slots": [
@@ -2176,8 +2764,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "1.0.0",
-    "sha256": "e08fca2feb5d602ca291a4cf69c3c6ea4246ca174214cfb15c77c552a29f13da",
-    "size": 39589,
+    "sha256": "31b2fd8e4524693d75a6f8444afb9190c4de34539fa6e6736aae8dc1b0c64b53",
+    "size": 44629,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
@@ -2349,8 +2937,8 @@
   {
     "packageId": "dev.mini.voice-island",
     "version": "1.0.0",
-    "sha256": "ba2801d3263a53184e7e0a627d55f42362442b1698bfa79706b5ca94f7140dd3",
-    "size": 41032,
+    "sha256": "76f775e645fa462d8845f81c84bda289fc2c20fbd005dde8796f56719694440e",
+    "size": 46146,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice-island",
@@ -2379,6 +2967,7 @@
         },
         {
           "id": "bar",
+          "keepAlive": true,
           "title": "Voice Island",
           "slots": [
             "topbar-island"

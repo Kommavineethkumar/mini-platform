@@ -4,6 +4,7 @@ import { runTurn } from "./core/loop";
 import { AgentStore, K } from "./core/store";
 import type { Mode } from "./core/types";
 import { createWorkerPlatform } from "./platform/worker";
+import { needsYouWidget, runsWidget } from "./core/widgets";
 
 interface AskInput {
   prompt: string;
@@ -76,6 +77,18 @@ export default {
   async "agent.runs.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     return { runs: (await store.listRuns()).slice(0, clampInt(input?.limit, 1, 200, 50)) };
+  },
+
+  async "agent.widget.runs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
+    const store = new AgentStore(createWorkerPlatform(ctx).store);
+    return runsWidget(await store.listRuns(), input);
+  },
+
+  async "agent.widget.needs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
+    const store = new AgentStore(createWorkerPlatform(ctx).store);
+    const waiting = (await store.listRuns()).filter((r) => r.status === "waiting").slice(0, 20);
+    const runs = (await Promise.all(waiting.map((r) => store.getRun(r.id)))).filter((r): r is NonNullable<typeof r> => !!r);
+    return needsYouWidget(runs, input);
   },
 
   async "agent.conversations.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {

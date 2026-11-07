@@ -4,6 +4,9 @@
 # Runs examples/align.rs under Xvfb with the real shell (ui/shell/dist): drags the sidebar, collapses it,
 # splits and resizes panes, and asserts after each step that the native page's frame matches the iframe
 # rect within 1 px; then opens the palette and a pane menu over the page and checks the snapshot swap.
+# Last it pops the view out into its own native window and checks that the page follows (placed in that
+# window and aligned with its iframe, hidden by that window's occlusion only), that "Move back to main
+# window" and Ctrl+W close the window with its page, and that the main window's page is never touched.
 # Screenshots (ImageMagick `import`) and the log go to the output dir.
 #
 # Usage: crates/mini-desktop/scripts/align-linux.sh [output-dir]      (default: a temp dir, printed at the end)

@@ -1,6 +1,6 @@
 // The layout engine: 1/2/3 columns + optional bottom dock on a CSS grid, resizable grips, drag-to-move with
-// lift / tilt / settle motion (M6). Panes render in a stable order (by id) and are only *placed* by grid styles,
-// so moving a view never reparents its iframe.
+// lift / tilt / settle motion (M6). Panes hold no iframes: an app view's body is a <FrameSlot/> placeholder and its
+// iframe lives in the frame layer (frame/layer/), placed over the slot, so no pane change can reload an app.
 import { signal } from "@preact/signals";
 import { useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
@@ -12,8 +12,8 @@ import {
   appById, closeApp, closeView, dragging, focusView, focused, itemTitle, launchable, layout, maxPanes, moveDialogFor, moveItem, openBeside, openCore, openView, popOut, setLayout,
   slotsOf, titles, winH, islands,
 } from "../state/store";
-import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
+import { FrameSlot } from "./layer/FrameLayer";
 
 const dropHover = signal<string | null>(null);
 const resizing = signal(false);
@@ -21,11 +21,12 @@ export const isInteracting = () => dragging.value !== null || resizing.value;
 const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 // ---------------------------------------------------------------- body
-export function ViewBody({ item, hidden }: { item: ViewItem; hidden?: boolean }) {
+/** A view's body: a core page inline, an app view as the placeholder its frame-layer iframe is placed over. */
+export function ViewBody({ item }: { item: ViewItem }) {
   if (item.appId === CORE) return <CorePage pageId={item.viewId} params={item.params} />;
   const app = appById.value.get(item.appId);
   if (!app) return <div class="frame-note"><Icon name="warn" size={20} /><div>This app is no longer installed.</div></div>;
-  return <AppFrame item={item} app={app} hidden={hidden} />;
+  return <FrameSlot item={item} />;
 }
 
 // ---------------------------------------------------------------- pane header + menu

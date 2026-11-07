@@ -21,11 +21,13 @@ pub mod dispatch;
 pub mod engines;
 pub mod env;
 pub mod error;
+pub mod intents;
 pub mod portal;
 pub mod schedule;
 pub mod service;
 pub mod sidebar;
 pub mod state;
+pub mod widgets;
 mod ws;
 
 pub use backends::{PtyApi, PtyAttachment, PtyInput, VaultApi};
@@ -479,6 +481,15 @@ pub fn read_runtime(profile_dir: &std::path::Path) -> anyhow::Result<RuntimeInfo
 pub fn default_profile_dir() -> PathBuf {
     if let Some(h) = std::env::var_os("MINI_HOME").filter(|v| !v.is_empty()) {
         return PathBuf::from(h);
+    }
+    // Windows: %APPDATA%\Mini (roaming profile), falling back to %USERPROFILE%.
+    if cfg!(windows) {
+        if let Some(d) = std::env::var_os("APPDATA").filter(|v| !v.is_empty()) {
+            return PathBuf::from(d).join("Mini");
+        }
+        if let Some(d) = std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()) {
+            return PathBuf::from(d).join("AppData").join("Roaming").join("Mini");
+        }
     }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     if cfg!(target_os = "macos") {

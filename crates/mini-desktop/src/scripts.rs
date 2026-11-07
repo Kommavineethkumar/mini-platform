@@ -109,12 +109,26 @@ pub fn parse_fill_reply(raw: &str) -> MiniResult<Value> {
 /// `vibrant`: the window is glass (macOS `NSVisualEffectView` behind a transparent shell); the shell then
 /// keeps its chrome transparent and paints only its cards. Also reported as `window.__MINI__.vibrant`.
 pub fn shell_init_script(token: &str, host_url: &str, platform: &str, dev: bool, ipc_nonce: &str, vibrant: bool) -> String {
+    shell_init_script_for(&WindowInit { window_id: crate::registry::MAIN_WINDOW, pop: false }, token, host_url, platform, dev, ipc_nonce, vibrant)
+}
+
+/// Which window an init script is for: `window.__MINI__.windowId` (a pop-out's shell names its one frame after
+/// it, so the desktop can tell which window a native page belongs in) and the `mini-pop` class.
+pub struct WindowInit<'a> {
+    pub window_id: &'a str,
+    pub pop: bool,
+}
+
+/// [`shell_init_script`] for any window (the main window or a pop-out). Every window gets the token the same
+/// way, with its own IPC nonce, and the same top-frame guard on Windows; the token is never in a URL.
+pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, platform: &str, dev: bool, ipc_nonce: &str, vibrant: bool) -> String {
     let mut s = format!(
-        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {}, vibrant: {} }});",
+        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {}, vibrant: {}, windowId: {}, windows: true }});",
         js_string(token),
         js_string(host_url),
         js_string(platform),
-        vibrant
+        vibrant,
+        js_string(win.window_id)
     );
     // Class on <html> before the first paint, so a glass window never flashes an opaque sidebar. At document
     // start the root element may not exist yet (WebView2): then it is added as soon as the parser creates it.
@@ -123,6 +137,7 @@ pub fn shell_init_script(token: &str, host_url: &str, platform: &str, dev: bool,
         ["mini-desktop".to_string(), format!("mini-{platform}")]
             .into_iter()
             .chain(vibrant.then(|| "mini-vibrant".to_string()))
+            .chain(win.pop.then(|| "mini-pop".to_string()))
             .map(|c| js_string(&c))
             .collect::<Vec<_>>()
             .join(",")
@@ -214,6 +229,24 @@ fn js_json(v: &Value) -> String {
     v.to_string().replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029")
 }
 
+/// The answer to a `window.open` request, to the shell that asked: `window.__MINI_SHELL__.windowResult(msg)`
+/// with `{nonce, ok, windowId?, reused?, error?}`.
+pub fn window_result_script(msg: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.windowResult && window.__MINI_SHELL__.windowResult({})", js_json(msg))
+}
+
+/// The open pop-outs, to a shell: `window.__MINI_SHELL__.windows([{id, appId, viewId}])`. Shells use it to decide which
+/// window answers an app's UI-handled actions (the pop-out that shows the app, else the main window).
+pub fn windows_script(list: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.windows && window.__MINI_SHELL__.windows({})", js_json(list))
+}
+
+/// A pop-out asked to go back: the main window's shell opens its view again, `window.__MINI_SHELL__.popBack(msg)`
+/// with `{appId, viewId, params?}`.
+pub fn pop_back_script(msg: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.popBack && window.__MINI_SHELL__.popBack({})", js_json(msg))
+}
+
 /// The hook the shell exposes for native menu commands.
 pub fn shell_command_script(name: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.command && window.__MINI_SHELL__.command({})", js_string(name))
@@ -274,7 +307,7 @@ mod tests {
     #[test]
     fn shell_init_script_sets_the_global_and_gates_the_context_menu() {
         let prod = shell_init_script("msh_abc", "http://127.0.0.1:7410", "macos", false, "nonce123", true);
-        assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\", vibrant: true });"));
+        assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\", vibrant: true, windowId: \"main\", windows: true });"));
         assert!(prod.contains("contextmenu"));
         assert!(prod.contains("mini-vibrant") && prod.contains("\"mini-macos\""));
         let dev = shell_init_script("t", "h", "linux", true, "nonce123", false);
@@ -325,5 +358,32 @@ mod tests {
             shell_command_script("toggleSidebar"),
             "window.__MINI_SHELL__ && window.__MINI_SHELL__.command && window.__MINI_SHELL__.command(\"toggleSidebar\")"
         );
+    }
+
+    #[test]
+    fn pop_out_windows_get_their_own_id_class_and_nonce() {
+        let pop = shell_init_script_for(&WindowInit { window_id: "win_2", pop: true }, "msh_abc", "http://127.0.0.1:7410", "linux", false, "nonce-pop", false);
+        assert!(pop.contains("windowId: \"win_2\", windows: true"));
+        assert!(pop.contains("\"mini-desktop\",\"mini-linux\",\"mini-pop\""));
+        assert!(pop.contains("\"nonce-pop\"") && pop.contains("msh_abc"));
+        let main = shell_init_script("msh_abc", "http://127.0.0.1:7410", "linux", false, "n", false);
+        assert!(main.contains("windowId: \"main\"") && !main.contains("mini-pop"));
+        // on Windows the pop-out is guarded against app iframes exactly like the main window
+        let win = shell_init_script_for(&WindowInit { window_id: "win_2", pop: true }, "t", "h", "windows", false, "n", true);
+        assert!(win.starts_with("(function(){if(window.top!==window.self)return;") && win.contains("mini-pop"));
+        // a window id is data, not code
+        let odd = shell_init_script_for(&WindowInit { window_id: "x\"});alert(1);({\"", pop: true }, "t", "h", "linux", false, "n", false);
+        assert!(!odd.contains("x\"});alert"));
+    }
+
+    #[test]
+    fn window_hooks_call_the_shell_with_json() {
+        let r = window_result_script(&json!({"nonce": "w1", "ok": false, "error": "no\u{2028}pe"}));
+        assert!(r.starts_with("window.__MINI_SHELL__ && window.__MINI_SHELL__.windowResult && window.__MINI_SHELL__.windowResult({"));
+        assert!(r.contains("\"nonce\":\"w1\"") && !r.contains('\u{2028}'));
+        let w = windows_script(&json!([{"id": "win_1", "appId": "dev.mini.notes", "viewId": "main"}]));
+        assert!(w.contains("windows([{") && w.contains("\"id\":\"win_1\""));
+        let b = pop_back_script(&json!({"appId": "dev.mini.notes", "viewId": "main"}));
+        assert!(b.contains("popBack({") && b.contains("\"appId\":\"dev.mini.notes\""));
     }
 }

@@ -2,7 +2,7 @@
 import { effect, signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { InstalledApp, Slot } from "@mini/types";
-import { Button, Icon } from "@mini/kit";
+import { AppIcon, Button, Icon, Spinner } from "@mini/kit";
 import { api, explain, hostUrl } from "../api/client";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
 import { applyIsland } from "../state/island";
@@ -13,6 +13,11 @@ import { sameRect, shellZoom, toWindowRect, type Rect } from "./rect";
 import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
 import { micBridge, micFrameOf } from "./micRuntime";
+import { onPlaced } from "./layer/placed";
+import { rememberTitle } from "../state/frames";
+
+/** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
+const lifecycleOf = (hidden: boolean | undefined) => (hidden ? "hidden" : "active");
 
 /** App-requested context menu, rendered by <AppContextMenu/> at shell level. */
 export const appMenu = signal<{ ctx: FrameCtx; reqId?: string; items: MenuSpec[]; x: number; y: number } | null>(null);
@@ -26,11 +31,17 @@ export function frameSrc(app: InstalledApp, viewId: string, instance: string): s
   return `${hostUrl()}/apps/${enc(app.id)}/${enc(app.version)}/${entry}?view=${enc(viewId)}&instance=${enc(instance)}`;
 }
 
-export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; app: InstalledApp; hidden?: boolean; slotOverride?: Slot }) {
+/**
+ * One app view's iframe. `layered`: it lives in the frame layer (frame/layer/), which places it over its slot and
+ * tells it when it moved; `hidden` then flips without remounting anything (the iframe keeps running).
+ */
+export function AppFrame({ item, app, hidden, slotOverride, layered }: { item: ViewItem; app: InstalledApp; hidden?: boolean; slotOverride?: Slot; layered?: boolean }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [err, setErr] = useState("");
   const [attempt, setAttempt] = useState(0);
+  // Apps that never say hello (no SDK) still lose the boot placeholder a moment after their page loaded.
+  const [loaded, setLoaded] = useState(false);
   const view = app.manifest.views.find((v) => v.id === item.viewId) ?? app.manifest.views[0];
   const src = view ? frameSrc(app, view.id, item.id) : null;
   // Latest props for handlers registered once per frame.
@@ -45,10 +56,26 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
     if (next && ctx?.ready) { post(ctx, { type: "slot", slot: next }); slotSent.current = next; }
   }, [slotNow, item.id]);
 
+  // Shown ⇄ hidden without a reload: tell the app (visibility + lifecycle) and let go of what only a visible
+  // frame may hold (pop-up room over native pages, the microphone).
+  const shownRef = useRef(!hidden);
+  const releaseHold = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const shown = !hidden;
+    if (shownRef.current === shown) return;
+    shownRef.current = shown;
+    const ctx = frameById(item.id);
+    if (!ctx?.ready) return;
+    if (!shown) { releaseHold.current?.(); micBridge.release(micFrameOf(ctx), "clip"); }
+    post(ctx, { type: "visibility", visible: shown && document.visibilityState === "visible" });
+    post(ctx, { type: "lifecycle", state: lifecycleOf(hidden) });
+  }, [hidden, item.id]);
+
   useEffect(() => {
     const win = ref.current?.contentWindow;
     if (!win || !view || !src) return;
     setPhase("loading");
+    setLoaded(false);
     let rectOn = false;
     let raf = 0;
     const tokenR = api.appToken(app.id, { id: view.id, instance: item.id });
@@ -84,6 +111,7 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
     const follow = (ms = 450) => { followUntil = Math.max(followUntil, performance.now() + ms); schedule(); };
     // An app asked for pop-up room over its native pages (`occlude` message, CONTRACT § 5).
     let appHold: (() => void) | null = null;
+    releaseHold.current = () => { if (appHold) { appHold(); appHold = null; } };
 
     const handler = async (msg: AppMessage) => {
       const { item: it, app: a, hidden: hid } = live.current;
@@ -101,10 +129,12 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
             markReady(reg.ctx);
             setPhase("ready");
             post(reg.ctx, { type: "visibility", visible: !hid && document.visibilityState === "visible" });
+            post(reg.ctx, { type: "lifecycle", state: lifecycleOf(hid) });
           } catch (e) { setErr(explain(e)); setPhase("error"); }
           break;
         }
         case "setTitle":
+          rememberTitle(it.id, { title: msg.title, subtitle: msg.subtitle });
           if (!hid) titles.value = { ...titles.value, [it.id]: { title: msg.title, subtitle: msg.subtitle } };
           break;
         case "island":
@@ -156,14 +186,16 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
     if (ref.current) ro.observe(ref.current);
     const onResize = () => follow(250);
     const onMotion = () => follow();
-    window.addEventListener("resize", onResize);
-    window.addEventListener("scroll", schedule, true);
-    // Sidebar collapse, rail and sheet changes animate: follow the frame until the motion ends.
-    document.addEventListener("transitionrun", onMotion, true);
-    document.addEventListener("transitionend", onMotion, true);
-    document.addEventListener("animationstart", onMotion, true);
-    document.addEventListener("animationend", onMotion, true);
-    document.addEventListener("fullscreenchange", onResize);
+    const motionEvents = ["transitionrun", "transitionend", "animationstart", "animationend"] as const;
+    // In the frame layer, the layer tells the frame when it moved (it already follows layout, sidebar and motion).
+    // Elsewhere (pop-out window, voice island) the frame follows the window itself.
+    const offPlaced = layered ? onPlaced(item.id, () => { if (rectOn) { cancelAnimationFrame(raf); pushRect(); } }) : null;
+    if (!layered) {
+      window.addEventListener("resize", onResize);
+      window.addEventListener("scroll", schedule, true);
+      for (const ev of motionEvents) document.addEventListener(ev, onMotion, true);
+      document.addEventListener("fullscreenchange", onResize);
+    }
     const onVis = () => {
       const visible = !live.current.hidden && document.visibilityState === "visible";
       // A window that goes to the background stops listening: the clip so far goes back to the app that asked.
@@ -172,16 +204,18 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
     };
     document.addEventListener("visibilitychange", onVis);
     // Anything that moves the frame without resizing it (layout swaps, sidebar width) also re-pushes the rect.
-    const stop = effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; dragging.value; follow(); });
+    const stop = layered ? () => {} : effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; dragging.value; follow(); });
     return () => {
       gone = true; clearTimeout(renewTimer);
       micBridge.release(micFrameOf(reg.ctx), "drop"); // the frame is gone: nobody to give audio to
       if (appHold) { appHold(); appHold = null; }
-      stop(); ro.disconnect(); cancelAnimationFrame(raf);
-      window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);
-      document.removeEventListener("transitionrun", onMotion, true); document.removeEventListener("transitionend", onMotion, true);
-      document.removeEventListener("animationstart", onMotion, true); document.removeEventListener("animationend", onMotion, true);
-      document.removeEventListener("fullscreenchange", onResize);
+      releaseHold.current = null;
+      stop(); offPlaced?.(); ro.disconnect(); cancelAnimationFrame(raf);
+      if (!layered) {
+        window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);
+        for (const ev of motionEvents) document.removeEventListener(ev, onMotion, true);
+        document.removeEventListener("fullscreenchange", onResize);
+      }
       document.removeEventListener("visibilitychange", onVis);
       reg.unregister();
     };
@@ -199,8 +233,11 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
         data-native={app.manifest.capabilities?.some((c) => c.id === "host.webview") ? "1" : undefined}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
         sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
+        onLoad={() => { setTimeout(() => setLoaded(true), 1500); }}
       />
-      {phase === "loading" && !hidden && <div class="frame-note" style={{ pointerEvents: "none", background: "transparent" }} aria-hidden="true" />}
+      {phase === "loading" && !hidden && (layered
+        ? !loaded && <BootNote app={app} />
+        : <div class="frame-note" style={{ pointerEvents: "none", background: "transparent" }} aria-hidden="true" />)}
       {phase === "error" && (
         <div class="frame-note" role="alert">
           <Icon name="warn" size={20} />
@@ -209,5 +246,15 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
         </div>
       )}
     </>
+  );
+}
+
+/** While a frame boots: the ground at once, then the app's icon and a spinner (frame/layer/layer.css). */
+function BootNote({ app }: { app: InstalledApp }) {
+  return (
+    <div class="fl-boot" role="status" aria-label={`Opening ${app.manifest.name}`}>
+      <AppIcon src={api.iconUrl(app.id)} size={28} fallback="box" />
+      <Spinner size={14} color="var(--muted)" />
+    </div>
   );
 }

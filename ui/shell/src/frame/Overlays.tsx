@@ -1,13 +1,13 @@
 // Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, Toast } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, ToastStack, type StackToast } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision } from "@mini/types";
 import { api, explain } from "../api/client";
 import { post } from "./bridge";
 import { appMenu } from "./AppFrame";
 import { getPages } from "../state/pages";
 import {
-  appById, confirmDlg, contexts, createWorkspace, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, refreshRequests, reviewRequestId, shortcutsOpen, toasts, toast,
+  appById, confirmDlg, contexts, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, refreshRequests, reviewRequestId, shortcutsOpen, toasts, toast,
 } from "../state/store";
 import { findItem } from "../state/layout";
 import { occlude, snapshots } from "../state/occlusion";
@@ -30,20 +30,61 @@ export function OcclusionLayer() {
 }
 
 // ---------------------------------------------------------------- toasts
+/** Requests that arrived in the last few minutes surface as actionable toasts (older ones wait in the island). */
+const FRESH_MS = 10 * 60 * 1000;
+const asMs = (t: number) => (t < 1e12 ? t * 1000 : t);
+
+function requestToasts(): StackToast[] {
+  const open = reviewRequestId.value;
+  const gone = dismissedRequests.value;
+  // The Requests page already lists them: no toasts on top of it.
+  if (layout.value.items.some((i) => i.appId === "core" && i.viewId === "requests")) return [];
+  const now = Date.now();
+  return pendingRequests.value
+    .filter((r) => r.id !== open && !gone.has(r.id) && now - asMs(r.createdAt) < FRESH_MS)
+    .slice(-3)
+    .map((r) => {
+      const decide = async (d: Decision) => {
+        try { await api.decide(r.id, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${r.summary}` : `Allowed once: ${r.summary}`, { icon: d === "deny" ? "x" : "check" }); }
+        catch (e) { toast(explain(e), { icon: "warn" }); }
+      };
+      const review = () => { reviewRequestId.value = r.id; };
+      // High-risk requests and installs are only answered from the full review.
+      const quick = r.risk !== "high" && r.kind !== "install" && r.kind !== "update";
+      return {
+        id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
+        text: r.summary, sub: `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`,
+        actions: quick
+          ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: () => decide("allow_once") }]
+          : [{ label: "Review", kind: "primary", run: review }],
+      } satisfies StackToast;
+    });
+}
+
 export function Toasts() {
   const ref = useRef<HTMLDivElement>(null);
-  const n = toasts.value.length;
+  const plain: StackToast[] = toasts.value.map((t) => ({
+    id: t.id, text: t.text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
+    actions: t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }] : undefined,
+  }));
+  // Requests stay in front of plain notices (the last item is the front of the stack).
+  const items = [...plain, ...requestToasts()];
+  const n = items.length;
   // Toasts occlude native pages only when they actually overlap one (pages sit over `iframe[data-native]`).
   useLayoutEffect(() => {
-    const el = ref.current;
+    const el = ref.current?.querySelector(".mini-toasts");
     if (!n || !el) return;
     const box = toWindowRect(el.getBoundingClientRect());
-    const over = [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-native]")].some((f) => intersects(box, toWindowRect(f.getBoundingClientRect())));
+    const tall = { ...box, y: box.y - 160, h: box.h + 160 };
+    const over = [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-native]")].some((f) => intersects(tall, toWindowRect(f.getBoundingClientRect())));
     return over ? occlude("toast") : undefined;
   }, [n]);
   return (
-    <div ref={ref} class="toasts" aria-live="polite" aria-atomic="false">
-      {toasts.value.map((t) => <Toast key={t.id} text={t.text} icon={t.icon} action={t.action} onAction={() => { t.onAction?.(); dismissToast(t.id); }} />)}
+    <div ref={ref} class="toasts">
+      <ToastStack items={items} label="Notifications" onDismiss={(id) => {
+        if (typeof id === "string" && id.startsWith("req:")) dismissedRequests.value = new Set([...dismissedRequests.value, id.slice(4)]);
+        else dismissToast(id as number);
+      }} />
     </div>
   );
 }

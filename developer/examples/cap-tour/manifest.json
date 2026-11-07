@@ -1,0 +1,399 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.acme.cap-tour",
+  "name": "Capability Tour",
+  "version": "0.1.0",
+  "publisher": {
+    "id": "acme",
+    "name": "Acme"
+  },
+  "description": "One small action per capability, used by the Mini developer docs.",
+  "icon": "icon.svg",
+  "category": "developer",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Capability Tour",
+      "slots": [
+        "pane",
+        "full-page"
+      ],
+      "default": "pane"
+    }
+  ],
+  "actions": [
+    {
+      "id": "captour.kv.v1",
+      "title": "Count with storage.kv",
+      "description": "Adds one to a counter kept in storage.kv and returns it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "captour.fs.v1",
+      "title": "Write and read a file",
+      "description": "Writes a small text file into the workspace folder and reads it back.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "captour.process.v1",
+      "title": "Run echo",
+      "description": "Runs the allowed command echo and returns its output.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "word": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "word"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "stdout": {
+            "type": "string"
+          },
+          "code": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stdout",
+          "code"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "captour.fetch.v1",
+      "title": "Fetch a URL",
+      "description": "Fetches the host's own status endpoint through net.fetch.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "integer"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker"
+    },
+    {
+      "id": "captour.model.v1",
+      "title": "Ask a model",
+      "description": "Asks the person's configured model one question. Fails with a plain message when no model is set up.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker"
+    },
+    {
+      "id": "captour.notify.v1",
+      "title": "Show a toast and a badge",
+      "description": "Shows a toast and sets the app's badge.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "shown": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shown"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "captour.sidebar.v1",
+      "title": "Publish a sidebar entry",
+      "description": "Publishes one entry to Mini's sidebar and reads it back.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "captour.invoke.v1",
+      "title": "Call another action",
+      "description": "Calls captour.kv.v1 through the dispatcher with ctx.invoke.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "captour.title.v1",
+      "title": "Set the window title",
+      "description": "Sets the title of the open Capability Tour view. Needs the view to be open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "The new title"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "captour.receive.v1",
+      "title": "Receive some text",
+      "description": "Keeps the last text another app sent through the create.note intent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 100000,
+            "description": "The text"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "An optional title"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "saved": {
+            "type": "boolean"
+          },
+          "length": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "saved",
+          "length"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep a counter"
+    },
+    {
+      "id": "host.fs",
+      "roots": [
+        "${workspace}"
+      ],
+      "mode": "rw",
+      "reason": "Write a small file into your workspace folder"
+    },
+    {
+      "id": "host.process",
+      "commands": [
+        "echo"
+      ],
+      "reason": "Run echo to show how commands work"
+    },
+    {
+      "id": "net.fetch",
+      "hosts": [
+        "127.0.0.1"
+      ],
+      "reason": "Read Mini's own status page"
+    },
+    {
+      "id": "model",
+      "reason": "Ask your configured model a question"
+    },
+    {
+      "id": "notify",
+      "reason": "Tell you when something happened"
+    },
+    {
+      "id": "schedule",
+      "reason": "Run the counter on a timer"
+    },
+    {
+      "id": "shell.sidebar",
+      "reason": "Show one entry in Mini's sidebar"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Call this app's own counter action"
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0",
+  "intents": [
+    {
+      "intent": "create.note",
+      "title": "Keep in Capability Tour",
+      "action": "captour.receive.v1"
+    }
+  ]
+}

@@ -1,0 +1,146 @@
+# Testing
+
+Mini is tested at six levels. Pick the lowest level that can catch the bug, and add a higher one only for what a lower one cannot see.
+
+| Level | Tool | Proves | Needs |
+| --- | --- | --- | --- |
+| 1. Rust unit tests | `cargo test -p <crate>` | A function or module does its job | Rust |
+| 2. Rust integration tests | `crates/*/tests/*.rs` | A crate's public behaviour, against real SQLite, real HTTP and real processes | Rust |
+| 3. vitest | `pnpm -r test` | TypeScript logic: SDK, kit, shell state, app cores and workers | Node |
+| 4. The real binary | `python3 tools/e2e-demo.py`, `node tools/shell-shots.mjs` | Portal, host, apps, agents and MCP together; the real shell in a browser | the `mini` binary, Chrome for shots |
+| 5. The real window | `tools/desktop-check.sh` | The native window, WebKit-only problems, native pages, occlusion | Linux, Xvfb |
+| 6. Shell quality | `tools/frames-check.mjs`, `tools/ui-audit.mjs` | Frames never reload; alignment and target sizes | the `mini` binary, Chrome |
+
+Every pull request should run levels 1 to 3 for what it touched. Run 4 when you changed anything an app, the host API, a capability or the shell would notice.
+
+## 1 and 2. Rust
+
+```sh
+cargo test -p mini-host                  # one crate, always
+cargo test -p mini-host --test security  # one integration test file
+cargo clippy -p mini-host
+cargo test --workspace --exclude mini-desktop   # what CI runs; only when nobody else is mid-change
+cargo test -p mini-desktop --lib         # the window crate's tests that need no display
+```
+
+Conventions:
+
+* **Unit tests** live next to the code (`#[cfg(test)] mod tests`). **Integration tests** live in `crates/<crate>/tests/`: `mini-host` has `host.rs`, `security.rs`, `portal.rs`, `schedule.rs`, `service.rs`, `sidebar.rs`, `engines.rs` and `intents_widgets.rs`; `mini-portal` has `api.rs`, `appconfig.rs`, `boardfields.rs`, `tasks.rs` with shared helpers in `tests/common/`; `mini-runtime` has `worker.rs`; `mini-mcp` has `connect.rs` and `mcp.rs`.
+* **No mocks for the product.** Tests start a real host or portal on a free port with a temp profile and talk HTTP. Use the helpers in the existing test files (and `mini-caps/src/testutil.rs`) rather than inventing a new harness.
+* **Security tests are first-class.** `crates/mini-host/tests/security.rs` holds the cases for token scoping, actor spoofing, path confinement, and "an approval covers exactly this input". A change to dispatch, grants or capabilities adds a case there.
+* Keep tests fast (a second or two each) and independent: each makes its own temp dir. Never touch `~/.local/share/mini`.
+* The `mini-desktop` crate needs a display for most of its code. Its pure parts (cookie conversion, IPC nonce, URL policy, geometry, occlusion planning) have unit tests; the rest is covered by level 5. `crates/mini-desktop/scripts/smoke-linux.sh` checks cookie export and import against the real WebKitGTK under Xvfb.
+
+## 3. vitest
+
+```sh
+pnpm -r test                              # everything
+pnpm --filter @mini/sdk test              # one package
+pnpm typecheck                            # tsc for every package
+```
+
+* **SDK** (`sdk/js/test/`): a harness fakes the shell and the host, so bridge, intents, lifecycle, sidebar and occlusion are tested without a browser.
+* **Shell** (`ui/shell/src/**/*.test.ts`): state and message validation (`bridgeMsg.test.ts`), the frame LRU, events, layout. Pure logic, no DOM where possible.
+* **Apps** (`apps/<name>/test/`): the app's pure core and its worker with a fake `ctx`. Follow Notes: `test/fake-ctx.ts` is an in-memory `storage.kv`; every action is tested by calling the worker function directly, including bad input and the exact error message.
+* **Kit**: components that carry logic (keyboard handling, focus scope) have tests next to them.
+
+A good vitest test names a behaviour ("keeps the sidebar showing pinned notes"), not a function, and asserts on what a caller sees.
+
+## 4. The real binary
+
+Both scripts start their own host (and, for `e2e-demo`, a portal) on free ports in a temp directory, so they never touch your profile. Build first: `cargo build -p mini` (and `pnpm build` if you changed UI, SDK or apps, since those are embedded).
+
+```sh
+python3 tools/e2e-demo.py [target/debug/mini]     # standard library only; stops at the first failed check
+node tools/shell-shots.mjs [target/debug/mini]    # SHOTS=/tmp/mini-shell-shots THEME=light|dark CHROME=...
+KEEP=1 python3 tools/e2e-demo.py                  # keep the temp dir (logs, databases) to inspect
+```
+
+**`tools/e2e-demo.py`** walks the demo flow through the public HTTP APIs only: seeds a portal with the Acme org, connects the host to it, switches context, installs apps from the bundled catalog and the review, runs worker actions as the person and as an agent, approves and denies agent requests, checks the activity log and that a member cannot read the org audit log, and more. It prints one `ok` line per check.
+
+**`tools/shell-shots.mjs`** sets up everything through the host API (connect account, install, switch context), then drives the real shell in headless Chrome like a person would, saves light and dark screenshots, and **fails on any console error**.
+
+### Adding a check to `e2e-demo.py`
+
+```python
+# inside run(): `api(method, path, body)` returns (status, json) with the shell token
+s, r = api("POST", "/api/v1/actions/invoke", {"action": "notes.create.v1", "input": {"text": "x"}})
+check(s == 200 and r.get("status") == "ok", "user runs notes.create.v1", r)   # third argument is printed on failure
+```
+
+Put the check where the state it needs already exists, keep it independent of later steps, and make the message say what is true when it passes.
+
+### Adding a check to `shell-shots.mjs`
+
+```js
+// uses the shared check(cond, what, detail), `page`, and `snap(name)` from the script
+await page.click('button.app-btn[aria-label="Notes"]');
+const frames = page.frames().filter((f) => f.url().includes("/apps/dev.mini.notes/"));
+check(frames.length > 0, "Notes opens in a sandboxed iframe");
+const txt = await frames[0].evaluate(() => document.body.innerText);
+check(txt.includes("Launch checklist"), "Notes shows the notes created through the worker", txt.slice(0, 200));
+await snap("02-notes");
+```
+
+Click and read the way a person would (accessible names such as `aria-label`, visible text) rather than through incidental CSS classes.
+
+## The per-app browser checks and the dev host
+
+`tools/e2e/*.e2e.mjs` check Notes, Terminal and Editor against `tools/dev-host`, a stand-in host with a fake shell, in headless Chrome (`node tools/e2e/notes.e2e.mjs`). They need `pnpm build` and `node tools/pack-apps.mjs` first, because the dev host serves `packages/`. See `tools/README.md`. A new app gets one by copying `tools/e2e/notes.e2e.mjs` and the helpers in `tools/e2e/lib.mjs` (`setup`, `check`, `snap`, `done`). The documentation for app developers shows a complete example (`developer/examples/water/e2e/water.e2e.mjs`).
+
+## 5. The real window: `tools/desktop-check.sh`
+
+```sh
+tools/desktop-check.sh target/debug/mini          # Linux; needs xvfb-run, ImageMagick (import), xdotool, python3, curl
+SHOTS=/tmp/mini-desktop-shots KEEP=1 tools/desktop-check.sh
+```
+
+Starts Xvfb and the real desktop app (WRY + WebKitGTK), opens a login page from a tiny local server, drives a native page in the Browser pane, opens the palette over it and checks the page is still shown and the pop-up is visible (occlusion), and **fails when WebKit logs a console error or security refusal** in the shell or any app frame. Use it for anything that touches CSP, the sandbox, native pages or window code, because headless Chrome behaves differently from WebKit. Screenshots go to `$SHOTS`. CI runs it on Linux with `WEBKIT_DISABLE_COMPOSITING_MODE=1`.
+
+There is no automated check of the macOS and Windows windows yet; verify those by hand when you change `mini-desktop` (`crates/mini-desktop/README.md` lists what to look at on each platform).
+
+## 6. Shell quality checks
+
+Both scripts start a fresh host with the real binary and drive the shell in headless Chrome.
+
+```sh
+node tools/frames-check.mjs [target/debug/mini] [--ui DIR] [--rounds N] [--measure-only]
+node tools/ui-audit.mjs [target/debug/mini]              # STRICT=1 exits 1 on any finding; JSON=out.json
+```
+
+* **`frames-check.mjs`** installs Notes, Terminal, Editor, Browser and Agent, then switches between them, splits panes, docks, moves a view to the sidebar and resizes the window. It asserts that **no app iframe navigates again after its first load** (switching must never reload a frame), that the Terminal keeps its session and scrollback, and it prints renderer memory and time-to-switch. `--ui DIR` serves another shell build so you can compare two builds; `--measure-only` prints numbers without failing.
+* **`ui-audit.mjs`** audits the core pages at four sizes in two themes and reports `small-target`, `text-clipped`, `h-overflow`, `focus-clipped`, `icon-off-centre`, `row-height`, `padding-mismatch` and `baseline` findings. As a module (`import { audit, summarize } from "./ui-audit.mjs"`) it audits any Playwright page, which is how you check a new page: call `await audit(page)` after the page settles and fix every finding.
+
+Neither is part of CI yet. Run them before a change to the frame, the sidebar, panes or kit components, and attach the numbers or findings to the pull request.
+
+## Browser checks: ground rules
+
+* Set `CHROME` if Chrome is not at `/usr/bin/google-chrome`. Containers need `--no-sandbox`, which the helpers already pass.
+* Wait for state, not time: `waitForSelector`, `waitForFunction`. Use `waitForTimeout` only to let an animation finish before a screenshot.
+* A screenshot taken in the middle of an animation of a `backdrop-filter` overlay can make headless Chrome drop later mouse input; wait for the animation first (the helpers do).
+* Do not use `deviceScaleFactor` above 1 in checks that click: higher values made headless Chrome drop input in our runs (`MINI_DSF`).
+
+## CI
+
+`.github/workflows/build.yml` runs on every push to `main`, every pull request and by hand, on macOS (arm64), Linux (x64) and Windows (x64), and cancels superseded runs.
+
+1. Install the Linux packages for the window (and Xvfb, xdotool, ImageMagick for the desktop check).
+2. `pnpm install --frozen-lockfile`.
+3. `pnpm build`: case check, SDK, UI, shell, apps, packages.
+4. `cargo test --workspace --exclude mini-desktop`, then `cargo test -p mini-desktop --lib`.
+5. `cargo build --release -p mini`.
+6. Linux only: `tools/desktop-check.sh` and `crates/mini-desktop/scripts/smoke-linux.sh` under Xvfb.
+7. Upload the binary (and the desktop-check screenshots).
+
+`release.yml` runs on tags (`v<version>`): it checks the tag against the Cargo version, builds, signs and packages for each OS, and drafts the release; see `docs/RELEASING.md`.
+
+To reproduce CI locally, run steps 2 to 5 yourself; they are the same commands.
+
+## Writing a good test: a checklist
+
+1. It fails without your change. (Revert the fix and see it fail.)
+2. It asserts on behaviour a user or caller would notice, including the **error message** for failures.
+3. It uses real storage, HTTP and processes, and a temp dir.
+4. It does not depend on the clock, the network, another test, or your profile.
+5. For a security rule, there is a test that the **forbidden** thing is refused, not just that the allowed thing works.
+6. It is fast enough that people will run it.

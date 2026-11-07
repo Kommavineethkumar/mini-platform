@@ -15,6 +15,11 @@ export interface FrameCtx {
 }
 
 const frames = new Map<Window, FrameCtx>();
+/** Messages the shell handles centrally instead of in the frame's own handler (intents: frame/IntentChooser.tsx). */
+const central = new Map<string, (ctx: FrameCtx, msg: AppMessage) => void>();
+export function handleCentrally<T extends AppMessage["type"]>(type: T, fn: (ctx: FrameCtx, msg: Extract<AppMessage, { type: T }>) => void) {
+  central.set(type, fn as (ctx: FrameCtx, msg: AppMessage) => void);
+}
 const pending = new Map<string, { ctx: FrameCtx; resolve: (r: { output?: unknown; error?: { code?: string; message?: string } }) => void; timer: ReturnType<typeof setTimeout> }>();
 let listening = false;
 let seq = 0;
@@ -33,7 +38,8 @@ function onMessage(ev: MessageEvent) {
     }
     return;
   }
-  try { ctx.handler(msg); } catch (e) { console.error("[mini] bridge handler failed", e); }
+  const c = central.get(msg.type);
+  try { if (c) c(ctx, msg); else ctx.handler(msg); } catch (e) { console.error("[mini] bridge handler failed", e); }
 }
 
 export function registerFrame(ctx: Omit<FrameCtx, "ready" | "readyWaiters">): { ctx: FrameCtx; unregister: () => void } {

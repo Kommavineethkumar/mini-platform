@@ -60,7 +60,7 @@ export function AppSettings(props: {
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
           <AppIcon appId={a.id} name={m.name} category={m.category} size={48} />
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650 }}>{m.name}</h1>
+            <h1 class="t-head" style={{ margin: 0 }}>{m.name}</h1>
             <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{m.publisher.name} · {a.version}{slots.length ? ` · ${slots.join(", ")}` : ""}</div>
           </div>
           {a.source === "dev" && <Pill kind="warn">Dev build</Pill>}

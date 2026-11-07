@@ -7,7 +7,7 @@ export function SectionHead({ title, sub, right }: { title: string; sub?: string
   return (
     <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650, letterSpacing: "-.01em" }}>{title}</h1>
+        <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>
         {sub && <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{sub}</div>}
       </div>
       {right}
@@ -34,13 +34,13 @@ export function RowMenu({ label, items }: { label: string; items: { text: string
 export function Choice({ selected, onClick, title, sub, lead, name }: { selected: boolean; onClick: () => void; title: ComponentChildren; sub?: ComponentChildren; lead?: ComponentChildren; name?: string }) {
   return (
     <button type="button" role="radio" aria-checked={selected} onClick={onClick} data-name={name}
-      style={{ display: "flex", gap: 10, alignItems: "flex-start", textAlign: "left", padding: "12px 14px", border: 0, borderRadius: 12, background: "var(--raised)", boxShadow: selected ? "0 0 0 1.5px var(--ink)" : "var(--canvas-shadow)", width: "100%" }}>
+      style={{ display: "flex", gap: 10, alignItems: "flex-start", textAlign: "left", padding: "12px 14px", border: 0, borderRadius: 12, background: "var(--raised)", boxShadow: selected ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)", width: "100%", transition: "box-shadow var(--dur-fast) var(--ease)" }}>
       {lead}
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: 13.5, fontWeight: 600 }}>{title}</span>
         {sub && <span class="muted" style={{ display: "block", fontSize: 12, marginTop: 2 }}>{sub}</span>}
       </span>
-      <span aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: "50%", marginTop: 2, boxShadow: `inset 0 0 0 ${selected ? "5px var(--accent)" : "1.5px var(--hair2)"}` }} />
+      <span aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: "50%", marginTop: 2, boxShadow: `inset 0 0 0 ${selected ? "5px var(--accent)" : "1.5px var(--hair3)"}`, transition: "box-shadow var(--dur-base) var(--ease)" }} />
     </button>
   );
 }

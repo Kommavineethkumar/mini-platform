@@ -58,3 +58,11 @@ export function statusLine(d: Download, now: number): string {
 
 /** Persisted list: never private downloads, and no in-progress rows (the app may have closed mid-way). */
 export const storable = (list: Download[]): Download[] => list.filter((d) => !d.private).map((d) => (d.state === "started" ? { ...d, state: "failed" as const, endedAt: d.endedAt ?? d.startedAt } : d));
+
+/** The top-bar status item while downloads run (CONTRACT § 5, `notify/status`), or null when none do. */
+export function downloadStatus(list: Download[]): { icon: string; text: string; tooltip: string; tint: "accent" } | null {
+  const running = list.filter((d) => d.state === "started");
+  if (!running.length) return null;
+  const tooltip = running.length === 1 ? `Downloading ${running[0]!.name}` : `${running.length} downloads in progress`;
+  return { icon: "download", text: String(running.length), tooltip: tooltip.slice(0, 200), tint: "accent" };
+}

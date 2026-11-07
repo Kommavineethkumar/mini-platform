@@ -26,6 +26,7 @@
     },
     {
       "id": "bar",
+      "keepAlive": true,
       "title": "Voice Island",
       "slots": [
         "topbar-island"

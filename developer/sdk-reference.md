@@ -1,0 +1,499 @@
+# SDK reference
+
+`@mini/sdk` is the app-side library: the handshake with the shell, a typed client for the host, helpers for the shell-mediated UI, worker typings and the Vite preset. It has no runtime dependencies. The tables in this page are **generated** from `sdk/js/src` and `sdk/types` by `node tools/build-dev-docs.mjs sync`, so they match the code; the prose around them is written by hand.
+
+| Import | What it is |
+| --- | --- |
+| `@mini/sdk` | `mini` (the singleton), `createMini`, `MiniApiError`, `isMiniError`, the SSE parser, `checkWidgetData`, and every type from `@mini/types` |
+| `@mini/sdk/worker` | `defineWorker`, `WorkerCtx`, `ActionMap`: for `src/worker.ts` |
+| `@mini/sdk/vite` | `defineMiniApp`, `checkManifest`: the Vite preset |
+| `@mini/types` | The manifest, actor, grant, request and event types, mirrored from `mini-contract` |
+
+## Starting up
+
+```ts
+import { mini } from "@mini/sdk";
+
+const init = await mini.ready();   // handshake with the shell; also sets the dark class on <html>
+```
+
+`mini.ready()` posts `hello` to the shell, waits up to 4 seconds for `init` and resolves to `{hostUrl, token, app, view, context, theme, settings}`. It rejects with `not_in_mini` when the page is not inside Mini. Until it resolves, every other member throws `not_ready`. The promise is cached, so calling it twice is fine. For development without a shell, pass a standalone init:
+
+```ts
+await mini.ready({ standalone: { hostUrl: "http://127.0.0.1:7410", token: "<an app token>" } });
+```
+
+### Options and init
+
+<!-- sdk:begin type:ReadyOptions -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `timeoutMs?` | `number` | How long to wait for the shell's `init` (default 4000 ms). |
+| `standalone?` | `(Partial<InitInfo> & Pick<InitInfo, "hostUrl" \| "token">)` | Development outside the shell: skip the handshake and use this init info. |
+<!-- sdk:end -->
+
+<!-- sdk:begin type:InitInfo -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `hostUrl` | `string` | The host's base URL. |
+| `token` | `string` | The app token (24 hours; the shell pushes a fresh one before it expires). |
+| `app` | `{ id: string; version: string; }` | This app's id and version. |
+| `view` | `{ id: string; instance: string; slot: Slot; params?: unknown; }` | This view's id, instance, slot and params. |
+| `context` | `Context` | The active context. |
+| `theme` | `Theme` | `light` or `dark`. |
+| `settings` | `Record<string, unknown>` | Saved settings merged over defaults. |
+<!-- sdk:end -->
+
+## The mini object
+
+Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their own sections below.
+
+<!-- sdk:begin mini -->
+| Member | What it does |
+| --- | --- |
+| `mini.hostUrl: string` | The host's base URL, for example `http://127.0.0.1:7410`. |
+| `mini.app: { id: string; version: string; }` | This app's id and version. |
+| `mini.view: { id: string; instance: string; slot: Slot; params?: unknown; }` | This view: `{id, instance, slot, params}`. `slot` is the slot at start; `params` came from `openView`. |
+| `mini.context: Context` | The active context: `{account?, org?, workspace, project?}`. Updated when the person switches. |
+| `mini.theme: Theme` | `"light"` or `"dark"`. The SDK also toggles the `dark` class on `<html>`. |
+| `mini.settings: Record<string, unknown>` | The person's saved settings merged over the manifest defaults. Secrets read as `{set: boolean}`. |
+| `mini.ready(opts?: ReadyOptions): Promise<InitInfo>` | Handshake with the shell. Resolves with the init info; rejects with `not_in_mini` outside Mini. |
+| `mini.isReady: boolean` | `true` once `ready()` has resolved. |
+| `mini.cap<T = any>(capability: string, op: string, args?: unknown): Promise<T>` | Call any capability you declared: `mini.cap("storage.kv", "get", {key})`. The typed helpers below are wrappers around this. |
+| `mini.capStream<T = any>(capability: string, op: string, args?: unknown): AsyncGenerator<T>` | Like `cap`, for operations that stream (Server-Sent Events), such as `model/complete`. Iterate the chunks; stop iterating to cancel. |
+| `mini.invoke(action: string, input?: unknown, opts?: InvokeOptions): Promise<InvokeResponse>` | Call an action and get the raw answer: `ok`, `pending` (a person has to decide) or `denied`. |
+| `mini.invokeOrWait(action: string, input?: unknown, opts?: InvokeOrWaitOptions): Promise<InvokeResponse>` | Like `invoke`, but waits for a pending request to be decided (default up to 10 minutes) and then runs it. |
+| `mini.call<O = unknown>(action: string, input?: unknown, opts?: InvokeOrWaitOptions): Promise<O>` | Invoke and return just the output; throws MiniApiError when denied or failed. Waits for approvals. |
+| `mini.typed<Actions>(): { invoke, call, handle }` | Typed view over your own action map: `const notes = mini.typed<NotesActions>(); await notes.call("notes.create.v1", { text })`. |
+| `mini.handle<I = any, O = any>(actionId: string, fn: (input: I) => O \| Promise<O>): () => void` | Answer a `handler: "ui"` action. Returns an unsubscribe function. |
+| `mini.updateSettings(patch: Record<string, unknown>): Promise<Record<string, unknown>>` | Save app settings (validated by the host against manifest `settings`). |
+| `mini.on(event: "lifecycle", cb: (info: LifecycleInfo) => void): () => void` | Subscribe to a local event (`theme`, `context`, `visibility`, `rect`, `settings`, `command`, `intent`) or a host event such as `apps.changed`. Returns an unsubscribe function. |
+| `mini.on<K extends keyof MiniEventMap>(event: K, cb: (v: MiniEventMap[K]) => void): () => void` | (overload) |
+| `mini.on(event: string, cb: (e: MiniEvent) => void): () => void` | (overload) |
+<!-- sdk:end -->
+
+`mini.call` is what a view normally uses: it runs the action, waits if a person has to decide, and returns just the output. `mini.invoke` hands you the raw answer (`ok`, `pending` or `denied`) when you want to show your own waiting state. `mini.invokeOrWait` waits like `call` but returns the answer.
+
+<!-- sdk:begin type:InvokeOptions -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `task?` | `string` | An agent run id, for apps that declare `actions.invoke` with `as: "agent"`. |
+| `waitMs?` | `number` | How long the host waits for a decision before answering `pending`. |
+| `context?` | `Context` | Run in another context the person has. |
+<!-- sdk:end -->
+
+<!-- sdk:begin type:InvokeOrWaitOptions -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `timeoutMs?` | `number` | Give up waiting for a person after this long (default 10 minutes). |
+| `signal?` | `AbortSignal` | Abort the wait. |
+| `task?` | `string` | An agent run id. |
+| `waitMs?` | `number` | How long each host call waits. |
+| `context?` | `Context` | Run in another context the person has. |
+<!-- sdk:end -->
+
+### Events: mini.on
+
+Local events come from the shell; any other name is a **host event** (see [Concepts](concepts.md) and the repository's `docs/CONTRACT.md` § 7), delivered over one lazily opened WebSocket. `mini.on` returns an unsubscribe function.
+
+<!-- sdk:begin type:MiniEventMap -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `theme` | `Theme` | `"light"` or `"dark"`. |
+| `context` | `Context` | The new context after a switch. |
+| `visibility` | `boolean` | `false` when the view is hidden: stop timers and animation. |
+| `rect` | `Bounds` | The iframe's rectangle in window coordinates (after `requestRect`). |
+| `settings` | `Record<string, unknown>` | Saved settings changed. |
+| `command` | `{ name: string; args?: unknown; }` | Any command the shell sends: UI actions, `toast.action`, `view.params`, sidebar and status commands. |
+| `intent` | `IntentDelivery<string>` | A view handler got an intent (CONTRACT § 3.8): at open (`init.view.params`) and on later hand-offs. |
+<!-- sdk:end -->
+
+<!-- sdk:begin type:MiniEvent -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `type` | `string` | The event name, for example `apps.changed`. |
+| `at` | `number` | When it happened, in milliseconds. |
+| `appId?` | `string` | Set on events scoped to one app. |
+<!-- sdk:end -->
+
+Host events an app commonly wants: `apps.changed`, `app.settings`, `context.changed`, `settings.changed`, `schedule.fired {id, status, at}`, `sidebar.changed`, `service.exited`. An app token receives only events tagged with its own app id, `context.changed`, and requests it raised.
+
+## mini.actions
+
+<!-- sdk:begin mini.actions -->
+| Member | What it does |
+| --- | --- |
+| `mini.actions.list(): Promise<any[]>` | Every action this app may invoke in the current context (`GET /api/v1/actions`). |
+<!-- sdk:end -->
+
+## mini.kv
+
+<!-- sdk:begin mini.kv -->
+| Member | What it does |
+| --- | --- |
+| `mini.kv.get<T = unknown>(key: string): Promise<T \| undefined>` | Value stored under `key`, or `undefined` when missing. |
+| `mini.kv.set(key: string, value: unknown): Promise<void>` | Store any JSON value under a key (per app and workspace). |
+| `mini.kv.delete(key: string): Promise<void>` | Remove a key. |
+| `mini.kv.list(prefix?: string): Promise<string[]>` | Keys starting with `prefix` (all keys when omitted). |
+<!-- sdk:end -->
+
+## mini.fs
+
+<!-- sdk:begin mini.fs -->
+| Member | What it does |
+| --- | --- |
+| `mini.fs.read(path: string, opts?: { encoding?: "utf8" \| "base64"; }): Promise<string>` | Read a file as text, or as base64 with `encoding: "base64"`. Files over 10 MB are refused. |
+| `mini.fs.write(path: string, content: string, opts?: { encoding?: "utf8" \| "base64"; createDirs?: boolean; }): Promise<void>` | Write text (or base64) to a file; `createDirs` creates missing parents. Needs `mode: "rw"`. |
+| `mini.fs.list(path: string): Promise<FsEntry[]>` | List a folder: `[{name, kind, size, mtime}]`. |
+| `mini.fs.stat(path: string): Promise<FsStat>` | Information about a path; a missing path is not an error (`exists: false`). |
+| `mini.fs.mkdir(path: string, opts?: { recursive?: boolean; }): Promise<void>` | Create a folder (`recursive` to create parents). |
+| `mini.fs.remove(path: string, opts?: { recursive?: boolean; }): Promise<void>` | Delete a file or folder (`recursive` for non-empty folders). |
+<!-- sdk:end -->
+
+## mini.net
+
+<!-- sdk:begin mini.net -->
+| Member | What it does |
+| --- | --- |
+| `mini.net.fetch(url: string, init?: NetInit): Promise<NetResponse>` | `fetch` through the host (`net.fetch` capability, host allowlist enforced by the host). |
+<!-- sdk:end -->
+
+## mini.model
+
+<!-- sdk:begin mini.model -->
+| Member | What it does |
+| --- | --- |
+| `mini.model.models(): Promise<any[]>` | The configured models: `[{provider, id, default}]`. |
+| `mini.model.complete(req: ModelRequest): AsyncIterable<ModelChunk>` | Streaming completion. Iterate the chunks; stop iterating to cancel. Provider keys never reach the app. |
+| `mini.model.completeText(req: ModelRequest): Promise<string>` | Convenience: collect the text of a completion. |
+<!-- sdk:end -->
+
+<!-- sdk:begin type:ModelRequest -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `provider?` | `string` | A configured provider id; omit to use the person's default. |
+| `model?` | `string` | A model name; omit for the provider's default. |
+| `system?` | `string` | System prompt. |
+| `messages` | `ModelMessage[]` | The conversation so far. |
+| `tools?` | `unknown[]` | Tool definitions the model may call. |
+| `maxTokens?` | `number` | Upper bound on the reply length. |
+<!-- sdk:end -->
+
+## mini.vault
+
+<!-- sdk:begin mini.vault -->
+| Member | What it does |
+| --- | --- |
+| `mini.vault.list(opts?: { site?: string; }): Promise<VaultItemMeta[]>` | Metadata only — secrets never reach apps. |
+| `mini.vault.fill(args: { webviewId: string; itemId: string; }): Promise<void>` | Fill a credential into one of this app's native webviews. |
+<!-- sdk:end -->
+
+## mini.portal and mini.activity
+
+<!-- sdk:begin mini.portal -->
+| Member | What it does |
+| --- | --- |
+| `mini.portal.request<T = any>(account: string, method: string, path: string, body?: unknown): Promise<T>` | Call the portal API as the signed-in person (capability `portal.api`, first-party Portal app). |
+<!-- sdk:end -->
+
+<!-- sdk:begin mini.activity -->
+| Member | What it does |
+| --- | --- |
+| `mini.activity.list(q?: ActivityQuery): Promise<ActivityEvent[]>` | Read the activity log. Needs the `activity.read` capability. |
+<!-- sdk:end -->
+
+## mini.pty
+
+<!-- sdk:begin mini.pty -->
+| Member | What it does |
+| --- | --- |
+| `mini.pty.spawn(opts?: PtySpawnOptions): Promise<PtySession>` | Start a shell in a folder. Returns the session; connect with `connect`. |
+| `mini.pty.list(): Promise<PtySession[]>` | Terminal sessions this app owns. |
+| `mini.pty.kill(id: string): Promise<void>` | End a terminal session. |
+| `mini.pty.resize(id: string, cols: number, rows: number): Promise<void>` | Change a terminal's size in columns and rows. |
+| `mini.pty.write(id: string, data: string): Promise<void>` | Send input to a terminal. |
+| `mini.pty.connect(id: string): PtyConnection` | Open the data socket of a terminal: write input, receive output, resize. |
+<!-- sdk:end -->
+
+<!-- sdk:begin type:PtySpawnOptions -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `cwd?` | `string` | Start folder (must be inside the granted roots). |
+| `shell?` | `string` | Shell program; default the person's shell. |
+| `cols?` | `number` | Terminal width in columns. |
+| `rows?` | `number` | Terminal height in rows. |
+| `env?` | `Record<string, string>` | Extra environment variables. |
+<!-- sdk:end -->
+
+## mini.webview
+
+<!-- sdk:begin mini.webview -->
+| Member | What it does |
+| --- | --- |
+| `mini.webview.create(opts: WebviewCreateOptions): Promise<Webview>` | Create a native web page (desktop) or an iframe fallback, placed over your view's rectangle. |
+<!-- sdk:end -->
+
+<!-- sdk:begin type:WebviewCreateOptions -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `url` | `string` | The first address; `about:blank` if omitted. |
+| `bounds?` | `Bounds` | Window-coordinate bounds for a native webview. Optional when `container` is given. |
+| `container?` | `HTMLElement` | Element the webview should cover. Native webviews follow its rectangle; without a desktop host an `<iframe>` is created inside it. |
+<!-- sdk:end -->
+
+## mini.ui
+
+Everything that is the shell's to do: titles, toasts, the island, menus, opening views.
+
+<!-- sdk:begin mini.ui -->
+| Member | What it does |
+| --- | --- |
+| `mini.ui.setTitle(title: string, subtitle?: string): void` | Set the pane title and an optional subtitle (for example a count). |
+| `mini.ui.island(state: string, text: string, progress?: number): void` | Dynamic-island content: state is a short word ("working", "done", …). |
+| `mini.ui.toast(text: string, action?: string): void` | Show a toast. With `action`, the toast has a button; a click arrives as `command toast.action`. |
+| `mini.ui.openView(opts: OpenViewOptions): void` | Ask the shell to open a view (of this app, or another installed app). |
+| `mini.ui.focus(): void` | Ask the shell to focus this view. |
+| `mini.ui.contextMenu(items: ContextMenuItem[], at?: { x: number; y: number; }): Promise<string \| null>` | Native-style context menu; resolves with the chosen item id or null when dismissed. |
+| `mini.ui.rect(): Promise<Bounds>` | The iframe's rectangle in window coordinates. |
+| `mini.ui.occlude(on: boolean): void` | Native pages (`mini.webview`, desktop only) are drawn above every HTML layer, including this app's own menus and popovers. Call `occlude(true)` while a menu, popover or suggestion list of yours may cover one of your pages, and `occlude(false)` when it closes: the shell swaps the pages for pictures in between. Harmless outside the desktop window. |
+<!-- sdk:end -->
+
+<!-- sdk:begin type:OpenViewOptions -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `app?` | `string` | Another app's id, or `core` for a Mini page; default this app. Opening another app's view needs `shell.views`. |
+| `view` | `string` | The view id. |
+| `slot?` | `Slot` | Where to open it; default the view's default slot. |
+| `params?` | `unknown` | Passed to the view as `init.view.params`, or as a `view.params` command if it is already open. |
+<!-- sdk:end -->
+
+<!-- sdk:begin type:ContextMenuItem -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | `string` | Returned when picked. |
+| `label` | `string` | Shown to the person. |
+| `icon?` | `string` | A kit icon name. |
+| `shortcut?` | `string` | Display text such as `⌘D`. |
+| `danger?` | `boolean` | Draws the item as destructive. |
+| `disabled?` | `boolean` | Shown but not selectable. |
+<!-- sdk:end -->
+
+## mini.sidebar
+
+<!-- sdk:begin mini.sidebar -->
+| Member | What it does |
+| --- | --- |
+| `mini.sidebar.set(entries: SidebarEntry[]): Promise<number>` | Replace all of this app's entries in the current workspace. |
+| `mini.sidebar.upsert(entries: SidebarEntry[]): Promise<number>` | Add or replace entries by `id`. |
+| `mini.sidebar.remove(ids: string[]): Promise<number>` | Remove entries by id. |
+| `mini.sidebar.list(): Promise<SidebarEntry[]>` | This app's own entries. |
+| `mini.sidebar.on<K extends SidebarCommand>(command: K, fn: (args: SidebarCommandArgs[K]) => unknown): () => void` | Answer `sidebar.<command>`. Several listeners may listen to one command; the first that returns a value other than `undefined` supplies the `commandResult` output. Returns an unsubscribe function. |
+<!-- sdk:end -->
+
+<!-- sdk:begin type:SidebarEntry -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | `string` | Unique within the app. |
+| `kind` | `SidebarEntryKind` | `tab`, `task`, `session`, `chat`, `run` or `item`; decides where Mini files it. |
+| `title` | `string` | The first line. |
+| `subtitle?` | `string` | A second line. |
+| `icon?` | `string` | `data:` URL (SVG/PNG, ≤ 8 KB) or a path inside the app's package. |
+| `url?` | `string` | Tabs: the page URL (shown as the domain). |
+| `group?` | `{ id: string; title: string; color?: string; }` | Arc folder / Stacks pile. |
+| `parentId?` | `string` | Opener (lineage); agent tabs nest under their chat. |
+| `pinned?` | `boolean` | Show among favourites. |
+| `openedAt?` | `number` | Milliseconds. Day places entries on its time spine. |
+| `lastActiveAt?` | `number` | Milliseconds; the Day layout places entries on its time spine. |
+| `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |
+| `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; badge?: number \| string; }` | Active, loading, audible, agent, unread, badge. |
+| `thumbnail?` | `string` | `data:` URL ≤ 64 KB (Stacks piles). |
+| `order?` | `number` | Sort hint within a group. |
+| `actions?` | `{ id: string; label: string; destructive?: boolean; }[]` | Context menu items; picking one sends `sidebar.action {id, action}`. |
+<!-- sdk:end -->
+
+## mini.island
+
+For the Voice Island app only today: other apps' `island.mode` requests are dropped.
+
+<!-- sdk:begin mini.island -->
+| Member | What it does |
+| --- | --- |
+| `mini.island.mode: IslandMode` | The mode last reported by the shell (`rest` until it says otherwise). |
+| `mini.island.info: IslandModeEvent \| null` | The last message the shell sent, with the rectangles; null before the first. |
+| `mini.island.setMode(mode: IslandMode): Promise<IslandModeEvent>` | Ask for a mode. Resolves with the shell's first answer (`start`, or `end` when nothing had to move, or `refused`). |
+| `mini.island.on(listener: (e: IslandModeEvent) => void): () => void` | Every `island.mode` message from the shell (answers and unsolicited ones). Returns the unsubscribe function. |
+<!-- sdk:end -->
+
+## mini.status, mini.intents and mini.widgets
+
+**New.** These follow CONTRACT § 5 (top-bar status items), § 3.8 and § 3.7. They exist in the SDK; whether a given host honours them depends on its version (see [Integrating with Mini](integrating.md)).
+
+<!-- sdk:begin mini.status -->
+| Member | What it does |
+| --- | --- |
+| `mini.status.set(item: StatusItem): Promise<void>` | Show or replace this app's status item. |
+| `mini.status.clear(): Promise<void>` | Remove it. |
+| `mini.status.onClick(fn: () => unknown): () => void` | The person clicked the item (no menu). Returns an unsubscribe function. |
+| `mini.status.onMenu(fn: (id: string) => unknown): () => void` | The person picked a menu item. |
+<!-- sdk:end -->
+
+<!-- sdk:begin type:StatusItem -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `icon` | `string` | A kit icon name (`download`, `mic` …) or a data: image ≤ 8 KB. |
+| `text?` | `string` | ≤ 40 characters. |
+| `tooltip?` | `string` | Hover text. |
+| `progress?` | `number` | 0..1 |
+| `tint?` | `WidgetTint` | `accent`, `agent`, `ok`, `warn` or `danger`. |
+| `menu?` | `{ id: string; label: string; }[]` | A menu instead of a plain click: picking one sends `command status.menu {id}`. |
+<!-- sdk:end -->
+
+<!-- sdk:begin mini.intents -->
+| Member | What it does |
+| --- | --- |
+| `mini.intents.send<K extends StandardIntent \| (string & {})>(req: IntentRequest<K>): Promise<IntentResult>` | Ask the shell to hand `data` to an app that handles `intent`. Resolves when it was delivered, cancelled or failed. |
+| `mini.intents.initial(): IntentDelivery \| null` | The intent this view was opened with, if any (also delivered to `mini.on("intent")`). |
+<!-- sdk:end -->
+
+<!-- sdk:begin type:IntentResult -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `ok` | `boolean` | True when a handler took it. |
+| `handler` | `string \| null` | The chosen handler's id, or null. |
+| `output?` | `unknown` | What an action handler returned. |
+| `error?` | `MiniError` | Why it failed. |
+| `status?` | `"none" \| "ok" \| "opened" \| "cancelled" \| "denied" \| "pending" \| "error"` | `ok`, `opened`, `cancelled`, `denied`, `pending`, `error` or `none` (no handler installed). |
+<!-- sdk:end -->
+
+<!-- sdk:begin mini.widgets -->
+| Member | What it does |
+| --- | --- |
+| `mini.widgets.list(): Promise<WidgetInfo[]>` | Every installed app's widgets in the current context. Needs `actions.invoke` (or the shell). |
+| `mini.widgets.data(widget: Pick<WidgetInfo, "action">, input?: unknown): Promise<WidgetData>` | Run a widget's action and return its checked `WidgetData` (throws `invalid_input` when it is not valid). |
+<!-- sdk:end -->
+
+## Worker context
+
+In `src/worker.ts` the default export is an action table, built with `defineWorker` so the compiler checks inputs and outputs against your action map.
+
+```ts
+import { defineWorker } from "@mini/sdk/worker";
+
+export type Actions = { "notes.count.v1": { input: Record<string, never>; output: { n: number } } };
+
+export default defineWorker<Actions>({
+  async "notes.count.v1"(_input, ctx) {
+    const keys = await ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix: "note:" });
+    return { n: keys.keys.length };
+  },
+});
+```
+
+<!-- sdk:begin type:WorkerCtx -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `actor` | `Actor` | Who called: `user`, `app`, `agent`, `external` or `system`. |
+| `context` | `Context` | The context the call runs in. |
+| `task?` | `string` | Agent/run id when called by an agent. |
+| `cap` | `<T = any>(capability: string, op: string, args?: unknown) => Promise<T>` | Call a capability you declared in the manifest: `ctx.cap("storage.kv", "get", { key })`. |
+| `invoke` | `(action: string, input?: unknown) => Promise<InvokeResponse>` | Invoke another action (yours or another app's) through the dispatcher. |
+| `log` | `(...args: unknown[]) => void` | Write to the host log (never log secrets). |
+| `settings` | `Record<string, unknown>` | The person's saved settings merged over the manifest defaults; secrets are included. |
+<!-- sdk:end -->
+
+- `ctx.cap` passes the capability's result through unchanged: `storage.kv/get` resolves to `{value}`, not the bare value. A streaming op such as `model/complete` resolves to an **array of chunks**. A host error rejects with an `Error` that has `code` and `detail`.
+- `ctx.invoke` resolves to the called action's **output** and rejects with the error `code` if the call is denied; if a person has not decided within the remaining time it rejects with `code: "timeout"` and `detail.request`. The declared type says `Promise<InvokeResponse>`, which is wrong for the current host; cast it (see [the FAQ](faq.md#why-does-ctxinvoke-not-return-the-status)).
+- Limits: 30 seconds per call (up to 10 minutes with `timeoutMs`), 64 MB heap, no DOM, no `fetch`, no Node, no direct filesystem. The worker must be one module with no imports; the Vite preset bundles it and fails the build otherwise.
+- Throw an `Error` with a message that makes sense to a person: it reaches them as written.
+
+## Errors
+
+Everything that fails throws a `MiniApiError` with `code`, `message`, `status` and `detail`. Show `error.message` to people and branch on `error.code`; use `isMiniError(e)` to narrow.
+
+<!-- sdk:begin type:ErrorCode -->
+`"unauthenticated"` · `"forbidden"` · `"not_found"` · `"invalid_input"` · `"capability_not_declared"` · `"capability_not_granted"` · `"denied_by_rule"` · `"request_expired"` · `"request_denied"` · `"conflict"` · `"unsupported_role"` · `"worker_error"` · `"timeout"` · `"upstream_error"` · `"internal"`
+<!-- sdk:end -->
+
+Three more codes are raised by the SDK itself: `not_in_mini` (no shell around the page, or it never answered), `not_ready` (you used `mini` before `await mini.ready()`) and `network_error` (the host is unreachable). `timeout` is also raised client-side when a bridge request or an approval wait runs out.
+
+## Types you will meet
+
+<!-- sdk:begin type:Context -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `account?` | `string` | The connected portal account, for organisation contexts. |
+| `org?` | `string` | The organisation id. |
+| `workspace` | `string` | The workspace id (`local:ws_...` or `acct_.../ws_...`). |
+| `project?` | `string` | The project id, when working inside a project. |
+<!-- sdk:end -->
+
+<!-- sdk:begin type:Actor -->
+| Variants |
+| --- |
+| `{ kind: "user"; }` |
+| `{ kind: "app"; appId: string; }` |
+| `{ kind: "agent"; runId: string; appId: string; }` |
+| `{ kind: "external"; agentId: string; name: string; }` |
+| `{ kind: "system"; }` |
+<!-- sdk:end -->
+
+<!-- sdk:begin type:InvokeResponse -->
+| Variants |
+| --- |
+| `{ status: "ok"; output: unknown; invocation: string; }` |
+| `{ status: "pending"; request: string; expiresAt: number; invocation: string; }` |
+| `{ status: "denied"; error: MiniError; invocation: string; }` |
+<!-- sdk:end -->
+
+<!-- sdk:begin type:Slot -->
+`"full-page"` · `"pane"` · `"dock"` · `"sidebar-panel"` · `"topbar-island"` · `"window"`
+<!-- sdk:end -->
+
+<!-- sdk:begin type:SideEffect -->
+`"none"` · `"local"` · `"external"` · `"destructive"`
+<!-- sdk:end -->
+
+<!-- sdk:begin type:CapabilityId -->
+`"storage.kv"` · `"host.fs"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"`
+<!-- sdk:end -->
+
+## The Vite preset
+
+```ts
+// vite.config.ts
+import { defineMiniApp } from "@mini/sdk/vite";
+export default defineMiniApp({ root: import.meta.dirname });
+```
+
+| Option | Meaning |
+| --- | --- |
+| `root` | The app folder, the one holding `manifest.json`. Pass `import.meta.dirname` |
+| `worker` | Worker source relative to `root`. Default `src/worker.ts` (or `.js`) when it exists |
+| `vite` | Extra Vite config merged over the preset |
+
+`vite build` writes `dist/manifest.json`, `dist/icon.svg`, `dist/ui/` (with a relative base, so it works from any path) and `dist/worker.js`. It fails when the manifest is invalid, when a `handler: "worker"` action is declared with no `src/worker.ts`, when the worker has an `import`, or when `worker.js` does not export an action the manifest routes to it.
+
+## The bridge, for reference
+
+`mini.ui` and friends wrap these messages. You rarely need them, but they are what the shell validates (every message carries `"mini": 1`; text is limited to 200 or 500 characters; at most 30 menu items).
+
+| App to shell | Fields |
+| --- | --- |
+| `hello` | `id?` (answered with `init`) |
+| `setTitle` | `title`, `subtitle?` |
+| `island` | `state`, `text`, `progress?` |
+| `openView` | `app?`, `view`, `slot?`, `params?` |
+| `toast` | `text`, `action?` |
+| `contextMenu` | `id?`, `items`, `x?`, `y?` |
+| `requestRect` | `id?` |
+| `occlude` | `on` |
+| `intent.send` | `id`, `intent`, `data`, `choose?` (**New**) |
+| `commandResult` | `re`, `output?`, `error?` |
+
+| Shell to app | Fields |
+| --- | --- |
+| `init` | `hostUrl`, `token`, `app`, `view`, `context`, `theme`, `settings` |
+| `theme`, `context`, `settings`, `visibility`, `rect`, `slot`, `token` | the new value |
+| `command` | `name`, `args`, `task?`: UI actions, `toast.action`, `view.params`, sidebar commands, `status.click`, `status.menu` |
+| `lifecycle` | `state`: `active`, `hidden` or `discarding` (**New**) |
+| `intent.result` | `re`, `ok`, `handler`, `output?` (**New**) |

@@ -1,0 +1,325 @@
+# Manifest reference
+
+`manifest.json` sits at the root of the package and declares everything the host needs to know before running a line of your code. The schema id is `mini.app/v1`. The Rust definition in `crates/mini-contract` is the source of truth; `@mini/types` mirrors it, and the tables below are generated from `@mini/types` so they cannot drift.
+
+The Vite preset (`defineMiniApp`) validates the manifest at build time (id, version, publisher, views, actions) and the host validates it again at install. Unknown top-level fields are ignored by both, which is how fields added to a newer host stay harmless on an older one.
+
+## A complete example
+
+```json file=examples/water/manifest.json
+{
+  "schema": "mini.app/v1",
+  "id": "dev.acme.water",
+  "name": "Water",
+  "version": "0.1.0",
+  "publisher": { "id": "acme", "name": "Acme" },
+  "description": "Log the water you drink and see today's total on your dashboard.",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+  "views": [
+    { "id": "main", "title": "Water", "slots": ["pane", "sidebar-panel", "full-page"], "default": "pane" }
+  ],
+  "actions": [
+    {
+      "id": "water.log.v1",
+      "title": "Log water",
+      "description": "Adds an amount of water, in millilitres, to today's total.",
+      "input": { "type": "object", "properties": { "ml": { "type": "integer", "minimum": 1, "maximum": 5000, "description": "Millilitres drunk" } }, "required": ["ml"] },
+      "output": { "type": "object", "properties": { "todayMl": { "type": "integer" }, "goalMl": { "type": "integer" } }, "required": ["todayMl", "goalMl"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "water.today.v1",
+      "title": "Today's water",
+      "description": "Returns how much water was logged today and the daily goal.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "todayMl": { "type": "integer" }, "goalMl": { "type": "integer" } }, "required": ["todayMl", "goalMl"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "water.widget.today.v1",
+      "title": "Water today (widget data)",
+      "description": "Widget data: today's total against the goal.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object" },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "water.widget.week.v1",
+      "title": "Water this week (widget data)",
+      "description": "Widget data: a bar chart of the last few days.",
+      "input": { "type": "object", "properties": { "days": { "type": "integer", "minimum": 3, "maximum": 14 } } },
+      "output": { "type": "object" },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "today",
+      "title": "Water today",
+      "description": "What you have drunk today, against your goal",
+      "action": "water.widget.today.v1",
+      "sizes": ["s", "m"],
+      "defaultSize": "s",
+      "refreshSec": 300
+    },
+    {
+      "id": "week",
+      "title": "Water this week",
+      "description": "A bar for each of the last days",
+      "action": "water.widget.week.v1",
+      "sizes": ["m", "l"],
+      "defaultSize": "m",
+      "refreshSec": 600,
+      "input": { "type": "object", "properties": { "days": { "type": "integer", "minimum": 3, "maximum": 14, "default": 7 } } }
+    }
+  ],
+  "capabilities": [
+    { "id": "storage.kv", "reason": "Keep your daily totals on this device" }
+  ],
+  "settings": [
+    { "key": "goalMl", "type": "number", "title": "Daily goal (ml)", "default": 2000 }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}
+```
+
+## Top-level fields
+
+<!-- sdk:begin type:Manifest -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `schema` | `"mini.app/v1"` | Always `mini.app/v1`. |
+| `id` | `string` | Reverse-DNS app id. |
+| `name` | `string` | Display name. |
+| `version` | `string` | Semver. |
+| `publisher` | `{ id: string; name: string; }` | `{id, name}`; the name is shown to people. |
+| `description?` | `string` | One or two sentences for the Library. |
+| `icon?` | `string` | Path of an SVG in the package. |
+| `category?` | `string` | `browser`, `agent`, `developer`, `productivity`, `communication`, `data`, `admin`, `other`. |
+| `entry` | `{ ui?: string; worker?: string; }` | Package paths of the UI entry and the worker. |
+| `views` | `ViewDef[]` | The screens of the app; the first is the main view. |
+| `actions` | `ActionDef[]` | The typed functions the app offers. |
+| `capabilities` | `CapabilityRequest[]` | What the app needs, each with a reason. |
+| `settings?` | `SettingDef[]` | Per-person options. |
+| `roles?` | `string[]` | `desktop`, `server`. Recorded; not enforced yet. |
+| `minHost?` | `string` | Minimum Mini version. |
+| `orgSettings?` | `OrgSettingDef[]` | Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. |
+| `widgets?` | `WidgetDef[]` | Widgets for the Dashboard (CONTRACT § 3.7). |
+| `intents?` | `IntentDef[]` | Intents this app handles (CONTRACT § 3.8). |
+<!-- sdk:end -->
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `schema` | yes | Exactly `"mini.app/v1"` |
+| `id` | yes | Reverse-DNS, `[a-z0-9.-]`, 3 to 100 characters, must contain a dot. Unique per portal. Another publisher cannot take an id that is already installed (`conflict`, `app_id_taken`) |
+| `name` | yes | Shown in the sidebar, the Library and the install review |
+| `version` | yes | Semver (`1.2.0`, prerelease allowed). A package with a higher version is an update |
+| `publisher` | yes | `{id, name}`. `name` is the display string people see |
+| `description` | no | One or two sentences for the Library |
+| `icon` | no | Path of an SVG inside the package, normally `icon.svg`: a 16-pixel grid, `stroke="currentColor"`, no fills |
+| `category` | no | `browser`, `agent`, `developer`, `productivity`, `communication`, `data`, `admin` or `other` (default `other`) |
+| `entry` | yes | `{ui?, worker?}`: package paths such as `ui/index.html` and `worker.js`. Views need `entry.ui`; worker actions need `entry.worker` |
+| `roles` | no | Where the app can run: `desktop`, `server`. Default `["desktop"]`. Recorded today; the host does not refuse on it yet |
+| `minHost` | no | Minimum Mini version (semver). An older Mini refuses the install with "This app needs Mini X or newer." |
+
+Package limits: 50 MB, relative paths only, no `..`, no symlinks.
+
+## views
+
+<!-- sdk:begin type:ViewDef -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | `string` | View id, used in `openView` and `?view=`. |
+| `title` | `string` | Default pane title. |
+| `slots` | `Slot[]` | Where the view may live. |
+| `default?` | `Slot` | Where it opens by default. |
+| `keepAlive?` | `boolean` | New: never discard this view's frame while hidden. |
+<!-- sdk:end -->
+
+- `slots` must come from `full-page`, `pane`, `dock`, `sidebar-panel`, `topbar-island`, `window`. An unknown slot is an install error.
+- The first view (`views[0]`) is the app's **main view**: the shell opens it when someone clicks the app, and it answers UI actions that name no view.
+- `keepAlive: true` (**New**) opts a view out of being discarded while hidden. The shell keeps up to `core.frames.keepAlive` (default 6) hidden frames and discards the least recently used one, after sending it `lifecycle {state: "discarding"}` and waiting 300 ms. Use it for views that cannot rebuild their state: a terminal session, a running recording. Most views should not.
+- A view in `topbar-island` is a small card in the top band. Only `dev.mini.voice-island` may take over the whole band.
+
+## actions
+
+<!-- sdk:begin type:ActionDef -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | `string` | `name.verb.v1`; unique across installed apps. |
+| `title` | `string` | Short, plain-words name shown in requests and to agents. |
+| `description?` | `string` | What it does and when to use it. Agents read this. |
+| `input?` | `unknown` | JSON Schema for the input. Declare every property. |
+| `output?` | `unknown` | JSON Schema for the output. |
+| `sideEffect` | `SideEffect` | `none`, `local`, `external` or `destructive`. |
+| `handler` | `Handler` | `worker` runs headless; `ui` is answered by an open view. |
+| `timeoutMs?` | `number` | Per-call timeout for worker handlers (default 30000, at most 600000). |
+<!-- sdk:end -->
+
+- `id` looks like `name.verb.v1`: at least three dot-separated parts, the last starting with `v`. Ids are unique across **all installed apps** (`conflict`, `action_id_taken`), so prefix them with something yours: `water.log.v1`, not `log.v1`. A breaking change gets a new version (`water.log.v2`); keep `v1` working for callers that still use it.
+- `input` and `output` are JSON Schema objects. Declare **every** property you accept. Agents and external agents get `invalid_input` (`detail.reason: "undeclared_input"`) for keys the schema does not declare, unless the schema sets `additionalProperties: true`. The host also checks `required` and basic types before your code runs.
+- `sideEffect` is the class agents are judged by. Choose honestly: see [Actions and agents](actions-and-agents.md).
+- `handler: "worker"` runs `worker.js` headless. `handler: "ui"` is answered by an open view with `mini.handle(actionId, fn)`; add `"view": "main"` (only valid with `handler: "ui"`) to name the view that answers, otherwise the main view does.
+- `timeoutMs` applies to worker handlers: default 30 000, at most 600 000.
+
+## capabilities
+
+<!-- sdk:begin type:CapabilityRequest -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | `CapabilityId` | One of the capability ids. |
+| `reason?` | `string` | Plain words for the install review. |
+<!-- sdk:end -->
+
+`{ "id": "net.fetch", "hosts": ["api.example.com"], "reason": "Fetch the weather" }`. Everything except `id` and `reason` is a **constraint** specific to the capability. An unknown `id` is an install error. The `reason` is shown to the person on the install review; write it for them, not for you ("Keep your notes on this device", not "kv access").
+
+| Capability | Constraints | Granted |
+| --- | --- | --- |
+| `storage.kv` | none (namespaced per app and workspace) | Automatically |
+| `host.fs` | `roots`: folders (`${workspace}`, `${home}`, `~`, absolute paths); `mode`: `"r"` (default) or `"rw"` | Install review |
+| `host.pty` | none | Install review |
+| `host.process` | `commands`: exact command names allowed | Install review |
+| `net.fetch` | `hosts`: `example.com`, `*.example.com`, `127.0.0.1` | Install review |
+| `host.webview` | none (desktop only) | Install review |
+| `host.service` | `commands`: names on `PATH`, absolute paths or `${dataDir}/...` | Install review |
+| `vault` | none | Install review, then a request on every use |
+| `model` | none | Install review |
+| `actions.invoke` | `as: "agent"` for the agent app only | Install review |
+| `notify` | none | Automatically |
+| `schedule` | none | Install review (the label reads "Run its own actions on a schedule while Mini is open") |
+| `shell.sidebar` | none | Automatically once declared |
+| `shell.views` | none | Install review: lets the app open other apps' views |
+| `activity.read` | none | Install review |
+| `device.microphone` | none | Install review |
+| `portal.api` | none | First-party Portal and Team board apps, or by admin rule |
+| `browser.data` | none | First-party Browser app |
+
+Details and examples for each are in the [Capabilities guide](capabilities.md).
+
+## settings
+
+Settings are per-person options that Mini shows in the app's settings page and that your code reads from `mini.settings` and `ctx.settings`.
+
+<!-- sdk:begin type:SettingDef -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `key` | `string` | Setting key. |
+| `type` | `"string" \| "number" \| "boolean" \| "enum" \| "secret"` | `string`, `number`, `boolean`, `enum` or `secret`. |
+| `title` | `string` | Label in the settings page. |
+| `description?` | `string` | Help text. |
+| `options?` | `string[]` | Enum choices. |
+| `default?` | `unknown` | Used until the person changes it. |
+<!-- sdk:end -->
+
+| `type` | Value | Notes |
+| --- | --- | --- |
+| `string` | text | |
+| `number` | number | |
+| `boolean` | true or false | |
+| `enum` | one of `options` | `options` is a list of strings |
+| `secret` | text | Read back to views as `{set: true}`; workers read the real value from `ctx.settings` |
+
+A value of the wrong type, or a key you did not declare, is refused. See [Storage and settings](storage-and-settings.md).
+
+## orgSettings
+
+`orgSettings` lets an **organisation** configure your app: org admins set a value for the whole org, workspace admins override it for a workspace, project managers for a project. The effective value is `default`, overridden by org, then workspace, then project.
+
+<!-- sdk:begin type:OrgSettingDef -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `key` | `string` | Setting key. |
+| `type` | `"string" \| "number" \| "boolean" \| "enum" \| "text" \| "integer" \| "json"` | `string`, `text`, `number`, `integer`, `boolean`, `enum` or `json`. |
+| `title` | `string` | Label in the Portal. |
+| `description?` | `string` | Help text. |
+| `options?` | `(string \| { value: string; label?: string; })[]` | Enum choices: strings or `{value, label}`. |
+| `default?` | `unknown` | Used when nobody set it. |
+| `min?` | `number` | Lower bound for numbers. |
+| `max?` | `number` | Upper bound for numbers. |
+| `maxLength?` | `number` | Longest string. |
+| `levels?` | `("org" \| "workspace" \| "project")[]` | Where it may be set: `org`, `workspace`, `project`. |
+<!-- sdk:end -->
+
+```json
+"orgSettings": [
+  { "key": "dailyGoalMl", "type": "integer", "title": "Daily goal (ml)", "min": 500, "max": 6000, "default": 2000 },
+  { "key": "unit", "type": "enum", "title": "Unit", "options": [{ "value": "ml", "label": "Millilitres" }, { "value": "oz", "label": "Ounces" }], "default": "ml" },
+  { "key": "teamName", "type": "string", "title": "Team name", "maxLength": 60, "levels": ["org"] }
+]
+```
+
+- At most 64 entries; `json` values are at most 64 KB. A malformed list is blocked when you publish (`invalid_org_settings`).
+- `levels` limits where a key can be set; the default is all three.
+- Writes are strict (wrong type, out of range, or an unknown enum option is a `400` with the field named) and reads are forgiving (a stored value that no longer fits is simply not returned and stays stored).
+- **Reading them.** The portal serves the effective values at `GET /orgs/{org}/apps/{appId}/config?workspace=&project=`. Today an app reaches that through the `portal.api` capability, which is reserved for first-party apps; a third-party app declaring `orgSettings` gets the admin UI in the Portal app but cannot yet read the values itself. See [Storage and settings](storage-and-settings.md#organisation-settings) and the FAQ.
+
+## widgets
+
+**New** (CONTRACT § 3.7). A widget is data, not a frame: it names one of your own `sideEffect: "none"` actions that returns [`WidgetData`](integrating.md#widgets-on-the-dashboard), and the Dashboard draws it with Mini's own components.
+
+<!-- sdk:begin type:WidgetDef -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | `string` | Widget id, unique within the app. |
+| `title` | `string` | Shown in the gallery and as the default widget title. |
+| `description?` | `string` | One line shown in the widget gallery. |
+| `action` | `string` | One of the app's own actions, sideEffect "none", returning WidgetData. |
+| `sizes?` | `WidgetSize[]` | Grid sizes it supports: `s` 1x1, `m` 2x1, `l` 2x2, `xl` 4x2. |
+| `defaultSize?` | `WidgetSize` | The size a new instance gets. |
+| `refreshSec?` | `number` | ≥ 30; also refreshed on focus and on demand. |
+| `input?` | `unknown` | JSON schema of per-instance settings (the action's input). |
+<!-- sdk:end -->
+
+- `action` must be an action of this app with `sideEffect: "none"`.
+- `sizes` are grid cells: `s` is 1x1, `m` 2x1, `l` 2x2, `xl` 4x2.
+- `refreshSec` is at least 30; the Dashboard also refreshes on focus and on demand.
+- `input` is a JSON Schema for per-instance settings; the Dashboard shows a small form for it and passes the values as the action's input.
+
+## intents
+
+**New** (CONTRACT § 3.8). An intent declares that your app can receive content from other apps ("send to...").
+
+<!-- sdk:begin type:IntentDef -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `intent` | `StandardIntent \| (string & {})` | A standard intent such as `share.url`, or your own `vendor.thing`. |
+| `title` | `string` | The line the chooser shows, for example "Save to Notes". |
+| `action?` | `string` | Run this own action headless; `data` is its input (renamed by `map`). |
+| `view?` | `string` | Or open this own view with `params: {intent, data}`. |
+| `map?` | `Record<string, unknown>` | Input key → "$.path" into data, a template "{$.title}\n{$.url}", or a literal. |
+| `schemes?` | `string[]` | Only for data with a url: the URL schemes taken (["file"]). Empty: any. |
+<!-- sdk:end -->
+
+```json
+"intents": [
+  { "intent": "share.url", "title": "Save to Notes", "action": "notes.create.v1", "map": { "text": "$.url" } },
+  { "intent": "ask.agent", "title": "Ask the Agent", "view": "panel" }
+]
+```
+
+Each intent points at exactly one of your own **actions** (run headless; the intent data is the action's input, reshaped with `map`) or your own **views** (opened with `params: {intent, data}`). Delivery goes through the dispatcher **as the sending app**, so your rules and approvals apply. The standard intents and their data are in [Integrating with Mini](integrating.md#intents-send-to).
+
+## engine (engine packs only)
+
+Browser engine packs add an `engine` block (protocol `mini.webview/1`, per-platform artifacts with `sha256` and `size`). It is raw JSON checked by the host and documented in the repository's `docs/CONTRACT.md` § 3.6. Ordinary apps never use it.
+
+## What the host and the build reject
+
+| Problem | Where it fails |
+| --- | --- |
+| `schema` is not `mini.app/v1`, bad `id`, bad `version`, empty `name` | Build and install |
+| A slot that does not exist | Install |
+| `views` without `entry.ui`; a `handler: "worker"` action without `entry.worker` | Install |
+| A worker action declared in the manifest but not exported by `worker.js` | Build |
+| An action id that is not `name.verb.vN`, or appears twice | Build and install |
+| An action `view` that is not one of your views, or set on a worker action | Install |
+| An unknown capability id | Install |
+| `minHost` newer than this Mini | Install |
+| An `entry.ui`, `entry.worker` or `icon` file missing from the package | Pack and install |

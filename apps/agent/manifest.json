@@ -3,15 +3,47 @@
   "id": "dev.mini.agent",
   "name": "Agent",
   "version": "1.0.0",
-  "publisher": { "id": "mini", "name": "Mini" },
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
   "description": "Mini's built-in agent. Chat with it, and it uses your installed apps' actions to get things done, asking before anything external or destructive.",
   "icon": "icon.svg",
   "category": "agent",
-  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
   "views": [
-    { "id": "main", "title": "Agent", "slots": ["full-page", "pane"], "default": "full-page" },
-    { "id": "panel", "title": "Agent", "slots": ["pane", "sidebar-panel"], "default": "pane" },
-    { "id": "run", "title": "Run", "slots": ["pane", "full-page"], "default": "full-page" }
+    {
+      "id": "main",
+      "keepAlive": true,
+      "title": "Agent",
+      "slots": [
+        "full-page",
+        "pane"
+      ],
+      "default": "full-page"
+    },
+    {
+      "id": "panel",
+      "keepAlive": true,
+      "title": "Agent",
+      "slots": [
+        "pane",
+        "sidebar-panel"
+      ],
+      "default": "pane"
+    },
+    {
+      "id": "run",
+      "title": "Run",
+      "slots": [
+        "pane",
+        "full-page"
+      ],
+      "default": "full-page"
+    }
   ],
   "actions": [
     {
@@ -21,21 +53,53 @@
       "input": {
         "type": "object",
         "properties": {
-          "prompt": { "type": "string", "minLength": 1, "description": "What the agent should do or answer." },
-          "maxSteps": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Most tool calls before it stops. Defaults to the app setting." },
-          "conversationId": { "type": "string", "description": "Continue an existing conversation." },
-          "model": { "type": "string", "description": "Model id from model/models. Defaults to the app setting." }
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What the agent should do or answer."
+          },
+          "maxSteps": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Most tool calls before it stops. Defaults to the app setting."
+          },
+          "conversationId": {
+            "type": "string",
+            "description": "Continue an existing conversation."
+          },
+          "model": {
+            "type": "string",
+            "description": "Model id from model/models. Defaults to the app setting."
+          }
         },
-        "required": ["prompt"]
+        "required": [
+          "prompt"
+        ]
       },
       "output": {
         "type": "object",
         "properties": {
-          "text": { "type": "string" },
-          "runId": { "type": "string" },
-          "conversationId": { "type": "string" },
-          "status": { "type": "string", "enum": ["done", "stopped", "error"] },
-          "steps": { "type": "integer" }
+          "text": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "conversationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "done",
+              "stopped",
+              "error"
+            ]
+          },
+          "steps": {
+            "type": "integer"
+          }
         }
       },
       "sideEffect": "local",
@@ -46,8 +110,29 @@
       "id": "agent.run.cancel.v1",
       "title": "Stop the agent's current run",
       "description": "Asks the agent to stop the run with this id (or the latest running one). Runs started from the Agent view stop within a couple of seconds; headless runs cannot be interrupted.",
-      "input": { "type": "object", "properties": { "task": { "type": "string", "description": "Run id. Defaults to the latest running run." } } },
-      "output": { "type": "object", "properties": { "cancelled": { "type": "boolean" }, "runId": { "type": "string" }, "reason": { "type": "string" } } },
+      "input": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "description": "Run id. Defaults to the latest running run."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "cancelled": {
+            "type": "boolean"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -55,8 +140,24 @@
       "id": "agent.runs.list.v1",
       "title": "List agent runs",
       "description": "Recent runs of Mini's agent with status, step count and tokens.",
-      "input": { "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 200 } } },
-      "output": { "type": "object", "properties": { "runs": { "type": "array" } } },
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "runs": {
+            "type": "array"
+          }
+        }
+      },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -64,27 +165,222 @@
       "id": "agent.conversations.list.v1",
       "title": "List agent conversations",
       "description": "Conversations with Mini's agent, newest first.",
-      "input": { "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 200 } } },
-      "output": { "type": "object", "properties": { "conversations": { "type": "array" } } },
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "conversations": {
+            "type": "array"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.widget.runs.v1",
+      "title": "Agent runs widget",
+      "description": "The latest agent runs and their status, as a Dashboard widget.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.widget.needs.v1",
+      "title": "Needs you widget",
+      "description": "Steps of agent runs waiting for your decision, as a Dashboard widget.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
       "sideEffect": "none",
       "handler": "worker"
     }
   ],
+  "widgets": [
+    {
+      "id": "runs",
+      "title": "Agent runs",
+      "description": "The latest runs and what they are doing",
+      "action": "agent.widget.runs.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 60,
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "title": "How many",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 5
+          }
+        }
+      }
+    },
+    {
+      "id": "needs-you",
+      "title": "Needs you",
+      "description": "Agent steps waiting for your decision",
+      "action": "agent.widget.needs.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 30,
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "title": "How many",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 5
+          }
+        }
+      }
+    }
+  ],
+  "intents": [
+    {
+      "intent": "ask.agent",
+      "title": "Ask the Agent",
+      "view": "panel"
+    },
+    {
+      "intent": "share.url",
+      "title": "Ask the Agent about it",
+      "view": "panel"
+    },
+    {
+      "intent": "share.text",
+      "title": "Ask the Agent about it",
+      "view": "panel"
+    }
+  ],
   "capabilities": [
-    { "id": "model", "reason": "Talk to the model you chose in Settings › Models. Keys stay in Mini." },
-    { "id": "actions.invoke", "as": "agent", "reason": "Can act as your agent: call your apps' actions under your agent mode and rules." },
-    { "id": "storage.kv", "reason": "Keep conversations, runs and recipes." },
-    { "id": "shell.sidebar", "reason": "Show your chats and running tasks in Mini's sidebar" },
-    { "id": "notify", "reason": "Show progress in the island." },
-    { "id": "shell.views", "reason": "Open the run inspector, Requests and Settings." },
-    { "id": "activity.read", "reason": "Show what a run did and touched." }
+    {
+      "id": "model",
+      "reason": "Talk to the model you chose in Settings › Models. Keys stay in Mini."
+    },
+    {
+      "id": "actions.invoke",
+      "as": "agent",
+      "reason": "Can act as your agent: call your apps' actions under your agent mode and rules."
+    },
+    {
+      "id": "storage.kv",
+      "reason": "Keep conversations, runs and recipes."
+    },
+    {
+      "id": "shell.sidebar",
+      "reason": "Show your chats and running tasks in Mini's sidebar"
+    },
+    {
+      "id": "notify",
+      "reason": "Show progress in the island."
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open the run inspector, Requests and Settings."
+    },
+    {
+      "id": "activity.read",
+      "reason": "Show what a run did and touched."
+    }
   ],
   "settings": [
-    { "key": "defaultMode", "type": "enum", "title": "Default mode", "description": "Mode the composer starts in. Mini's agent mode setting decides what is enforced.", "options": ["ask", "full", "read"], "default": "ask" },
-    { "key": "defaultModel", "type": "string", "title": "Default model", "description": "A model id from Settings › Models. Empty uses Mini's default.", "default": "" },
-    { "key": "maxSteps", "type": "number", "title": "Max steps per run", "description": "Most tool calls in one run before the agent stops.", "default": 25 },
-    { "key": "research", "type": "boolean", "title": "Research mode by default", "description": "Read more sources and cite them; allows more steps.", "default": false }
+    {
+      "key": "defaultMode",
+      "type": "enum",
+      "title": "Default mode",
+      "description": "Mode the composer starts in. Mini's agent mode setting decides what is enforced.",
+      "options": [
+        "ask",
+        "full",
+        "read"
+      ],
+      "default": "ask"
+    },
+    {
+      "key": "defaultModel",
+      "type": "string",
+      "title": "Default model",
+      "description": "A model id from Settings › Models. Empty uses Mini's default.",
+      "default": ""
+    },
+    {
+      "key": "maxSteps",
+      "type": "number",
+      "title": "Max steps per run",
+      "description": "Most tool calls in one run before the agent stops.",
+      "default": 25
+    },
+    {
+      "key": "research",
+      "type": "boolean",
+      "title": "Research mode by default",
+      "description": "Read more sources and cite them; allows more steps.",
+      "default": false
+    }
   ],
-  "roles": ["desktop", "server"],
+  "roles": [
+    "desktop",
+    "server"
+  ],
   "minHost": "0.1.0"
 }

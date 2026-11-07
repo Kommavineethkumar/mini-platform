@@ -1,0 +1,92 @@
+// The real HostApi: the SDK for what it covers (invoke, activity, kv, views), plain fetch with the app token for the rest.
+import { mini } from "@mini/sdk";
+import type { Bridge } from "./bridge";
+import { DashError, asDashError, parseActions, parseActivity, parseRequests, parseWidgets, widgetsFromApps, type AppSummary, type HostApi, type OpenArgs, type RequestsResult, type WidgetList } from "./client";
+
+const code = (e: unknown) => (e as { code?: string })?.code ?? "";
+
+export function createHost(bridge: Bridge): HostApi {
+  /** GET with the app token; throws the host's `{error:{code,message}}` as a coded error. */
+  async function get<T = unknown>(path: string): Promise<T> {
+    const token = bridge.token(), base = bridge.hostUrl() ?? mini.hostUrl;
+    if (!token) throw new DashError("unauthenticated", "Dashboard has not been given access yet. Reopen it from Mini.");
+    let r: Response;
+    try { r = await fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${token}` } }); }
+    catch { throw new DashError("network_error", "Can't reach Mini right now. Is it still running?"); }
+    const text = await r.text();
+    let body: any = null;
+    try { body = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+    if (!r.ok) throw new DashError(body?.error?.code ?? (r.status === 404 ? "not_found" : r.status === 403 ? "forbidden" : "internal"), body?.error?.message ?? `The host answered ${r.status}.`);
+    return body as T;
+  }
+
+  const unwrap = async (action: string, input: unknown, wait: boolean) => {
+    try {
+      if (wait) return await mini.call(action, input);
+      const r = await mini.invoke(action, input);
+      if (r.status === "ok") return r.output;
+      if (r.status === "pending") throw new DashError("pending", "This needs your approval first. Open Requests to allow it, then refresh.", true);
+      throw new DashError(r.error.code, r.error.message);
+    } catch (e) { throw asDashError(e); }
+  };
+
+  let requestsDenied = false;
+  return {
+    async widgets(): Promise<WidgetList> {
+      try {
+        const decls = parseWidgets(await get("/api/v1/widgets?context=current"));
+        return { decls, source: "widgets" };
+      } catch (e) {
+        // An older host has no widgets endpoint (CONTRACT § 3.7): fall back to the apps' manifests, when this app may read them.
+        if (code(e) === "not_found" || code(e) === "forbidden" || code(e) === "unsupported_role") {
+          try { return { decls: widgetsFromApps(await get("/api/v1/apps?context=current")), source: "apps", note: "Read from the apps' manifests: this Mini has no widgets endpoint." }; }
+          catch { return { decls: [], source: "none", note: "This Mini does not list apps' widgets for Dashboard yet. Your own widgets still work." }; }
+        }
+        throw asDashError(e);
+      }
+    },
+    async actions() { try { return parseActions(await get("/api/v1/actions?context=current")); } catch (e) { throw asDashError(e); } },
+    invokeRead: (a, i) => unwrap(a, i, false),
+    invokePerson: (a, i) => unwrap(a, i, true),
+    async activity(limit) { try { return parseActivity(await mini.activity.list({ limit })); } catch (e) { throw asDashError(e); } },
+    async requests(): Promise<RequestsResult> {
+      // An app token may not read requests today (CHANGE_REQUESTS DB3): ask once, then stop knocking.
+      if (requestsDenied) return { ok: false, reason: "forbidden", message: "Dashboard may not list requests yet." };
+      try { return { ok: true, requests: parseRequests(await get("/api/v1/requests?status=pending&limit=20")) }; }
+      catch (e) {
+        const d = asDashError(e);
+        const denied = d.code === "forbidden" || d.code === "unauthenticated";
+        if (denied) requestsDenied = true;
+        return { ok: false, reason: denied ? "forbidden" : "error", message: d.message };
+      }
+    },
+    async summary(): Promise<AppSummary> {
+      // Apps and sessions are shell/CLI-only reads today (CHANGE_REQUESTS DB2); work out what an app may see.
+      try {
+        const apps = (await get<any[]>("/api/v1/apps?context=current")).filter((a) => a?.enabled !== false).map((a) => ({ id: String(a.id), name: String(a.name ?? a.id) }));
+        let sessions: number | null = null;
+        try { sessions = (await get<any[]>("/api/v1/sessions?context=current")).length; } catch { /* not allowed for apps */ }
+        return { count: apps.length, apps, sessions, source: "apps" };
+      } catch {
+        const acts = await this.actions();
+        const ids = [...new Set(acts.map((a) => a.appId).filter(Boolean))];
+        return { count: ids.length, apps: ids.map((id) => ({ id, name: id })), sessions: null, source: "actions" };
+      }
+    },
+    appIconUrl: (id) => `${bridge.hostUrl() ?? mini.hostUrl}/api/v1/apps/${encodeURIComponent(id)}/icon`,
+    openView(a: OpenArgs) { mini.ui.openView({ app: a.app, view: a.view ?? "main", ...(a.slot ? { slot: a.slot as any } : {}), ...(a.params !== undefined ? { params: a.params } : {}) }); },
+    async askAgent(prompt, attachments) {
+      // The shell's chooser decides who takes `ask.agent`; "Always use this" is remembered there.
+      try {
+        const r = await mini.intents.send({ intent: "ask.agent", data: { prompt, ...(attachments?.length ? { attachments } : {}) } });
+        if (r.ok) return "intent";
+        if (r.status === "cancelled") return "cancelled";
+        if (r.status === "pending") return "pending";
+      } catch { /* an older shell without intents: fall through */ }
+      // No app handles it (or this shell has no intents): open the Agent's own panel with the question.
+      mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt, send: true, source: "dashboard", ...(attachments?.length ? { attachments } : {}) } });
+      return "view";
+    },
+    toast: (t) => mini.ui.toast(t),
+  };
+}

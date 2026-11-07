@@ -145,6 +145,61 @@ pub struct Manifest {
     /// JSON here; the host parses and checks it (`mini-host/src/engines`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<Value>,
+    /// Widgets the app offers to the Dashboard (CONTRACT § 3.7). Each is backed by one of the app's own
+    /// actions with side effect `none` that returns `WidgetData`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub widgets: Vec<WidgetDef>,
+    /// Intents the app handles ("send to …", CONTRACT § 3.8).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub intents: Vec<IntentDef>,
+}
+
+/// Widget sizes in grid cells: `s` 1×1, `m` 2×1, `l` 2×2, `xl` 4×2.
+pub const WIDGET_SIZES: &[&str] = &["s", "m", "l", "xl"];
+pub const WIDGET_MIN_REFRESH_SEC: u32 = 30;
+/// The intents every Mini knows (CONTRACT § 3.8). Apps may also use their own (`acme.thing`).
+pub const STANDARD_INTENTS: &[&str] = &["share.text", "share.url", "share.file", "open.url", "create.note", "create.task", "ask.agent"];
+
+/// A widget (CONTRACT § 3.7).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetDef {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    /// One of this app's own actions, side effect `none`, returning `WidgetData`.
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sizes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_size: Option<String>,
+    /// Seconds between refreshes, at least 30 (also refreshed on focus and on demand).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_sec: Option<u32>,
+    /// JSON schema of per-instance settings (the action's input).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<Value>,
+}
+
+/// An intent the app handles (CONTRACT § 3.8): exactly one of `action` (run headless, `data` is the
+/// input, renamed by `map`) or `view` (opened with `params: {intent, data}`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct IntentDef {
+    pub intent: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
+    /// Input key → `$.path` into `data`, a template with `{$.path}` parts, or a literal. Only with `action`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<serde_json::Map<String, Value>>,
+    /// Only for data with a `url`: the URL schemes this handler takes (`["file"]`, `["http", "https"]`).
+    /// Empty: any. Lets the Editor take `open.url` for `file:` URLs without showing up for web pages.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub schemes: Vec<String>,
 }
 
 fn default_category() -> String {
@@ -181,6 +236,9 @@ pub struct ViewDef {
     pub slots: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<String>,
+    /// Never discard this view's frame while it is hidden (CONTRACT § 5, "Frame lifecycle").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_alive: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -333,7 +391,101 @@ impl Manifest {
                 return Err(MiniError::invalid(format!("unknown capability {}", c.id)));
             }
         }
+        self.validate_widgets()?;
+        self.validate_intents()?;
         Ok(())
+    }
+
+    /// § 3.7: unique ids, the action is this app's own with side effect `none`, known sizes, refresh ≥ 30 s.
+    fn validate_widgets(&self) -> MiniResult<()> {
+        let mut seen = std::collections::HashSet::new();
+        for w in &self.widgets {
+            let id_ok = !w.id.is_empty() && w.id.len() <= 100 && w.id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+            if !id_ok {
+                return Err(MiniError::invalid(format!("widget id {:?} must be 1–100 characters of a-z, 0-9, . - _", w.id)));
+            }
+            if !seen.insert(w.id.as_str()) {
+                return Err(MiniError::invalid(format!("duplicate widget {}", w.id)));
+            }
+            if w.title.trim().is_empty() || w.title.chars().count() > 100 {
+                return Err(MiniError::invalid(format!("widget {} needs a title of at most 100 characters", w.id)));
+            }
+            let Some(a) = self.action(&w.action) else {
+                return Err(MiniError::invalid(format!("widget {} names {}, which is not one of this app's actions", w.id, w.action)));
+            };
+            if a.side_effect != SideEffect::None {
+                return Err(MiniError::invalid(format!("widget {}: action {} must have side effect none", w.id, w.action)));
+            }
+            if let Some(s) = w.sizes.iter().find(|s| !WIDGET_SIZES.contains(&s.as_str())) {
+                return Err(MiniError::invalid(format!("widget {}: unknown size {s} (s, m, l, xl)", w.id)));
+            }
+            if let Some(d) = &w.default_size {
+                let allowed = if w.sizes.is_empty() { WIDGET_SIZES.contains(&d.as_str()) } else { w.sizes.contains(d) };
+                if !allowed {
+                    return Err(MiniError::invalid(format!("widget {}: defaultSize {d} is not one of its sizes", w.id)));
+                }
+            }
+            if w.refresh_sec.is_some_and(|r| r < WIDGET_MIN_REFRESH_SEC) {
+                return Err(MiniError::invalid(format!("widget {}: refreshSec must be at least {WIDGET_MIN_REFRESH_SEC}", w.id)));
+            }
+            if w.input.as_ref().is_some_and(|i| !i.is_object()) {
+                return Err(MiniError::invalid(format!("widget {}: input must be a JSON schema object", w.id)));
+            }
+        }
+        Ok(())
+    }
+
+    /// § 3.8: a dotted intent name, a title, exactly one of an own action or an own view; `map` only with an action.
+    fn validate_intents(&self) -> MiniResult<()> {
+        let mut seen = std::collections::HashSet::new();
+        for i in &self.intents {
+            let name_ok = i.intent.len() >= 3
+                && i.intent.len() <= 100
+                && i.intent.contains('.')
+                && !i.intent.starts_with('.')
+                && !i.intent.ends_with('.')
+                && i.intent.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_'));
+            if !name_ok {
+                return Err(MiniError::invalid(format!("intent {:?} must look like share.url ([a-z0-9._-], 3–100 characters)", i.intent)));
+            }
+            if i.title.trim().is_empty() || i.title.chars().count() > 100 {
+                return Err(MiniError::invalid(format!("intent {} needs a title of at most 100 characters", i.intent)));
+            }
+            let target = match (&i.action, &i.view) {
+                (Some(a), None) => {
+                    if self.action(a).is_none() {
+                        return Err(MiniError::invalid(format!("intent {} names {a}, which is not one of this app's actions", i.intent)));
+                    }
+                    a.clone()
+                }
+                (None, Some(v)) => {
+                    if !self.views.iter().any(|x| &x.id == v) {
+                        return Err(MiniError::invalid(format!("intent {} names the unknown view {v}", i.intent)));
+                    }
+                    if i.map.is_some() {
+                        return Err(MiniError::invalid(format!("intent {}: map only applies to an action", i.intent)));
+                    }
+                    format!("view:{v}")
+                }
+                _ => return Err(MiniError::invalid(format!("intent {} needs exactly one of action or view", i.intent))),
+            };
+            if !seen.insert((i.intent.clone(), target)) {
+                return Err(MiniError::invalid(format!("intent {} is declared twice for the same handler", i.intent)));
+            }
+            if i.schemes.len() > 10 || i.schemes.iter().any(|x| x.is_empty() || x.len() > 32 || !x.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '+' | '-' | '.'))) {
+                return Err(MiniError::invalid(format!("intent {}: schemes must be lowercase URL schemes like https or file", i.intent)));
+            }
+            if let Some(m) = &i.map {
+                if m.len() > 50 || m.keys().any(|k| k.is_empty() || k.len() > 100) {
+                    return Err(MiniError::invalid(format!("intent {}: map has too many or invalid keys", i.intent)));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn widget(&self, id: &str) -> Option<&WidgetDef> {
+        self.widgets.iter().find(|w| w.id == id)
     }
 
     pub fn declares(&self, capability: &str) -> Option<&CapabilityRequest> {
@@ -786,6 +938,16 @@ mod tests {
     }
 
     #[test]
+    fn view_keep_alive_is_optional_and_round_trips() {
+        let m = sample();
+        assert!(!m.views[0].keep_alive);
+        assert!(serde_json::to_value(&m.views[0]).unwrap().get("keepAlive").is_none());
+        let v: ViewDef = serde_json::from_value(serde_json::json!({"id": "main", "title": "Terminal", "slots": ["pane"], "keepAlive": true})).unwrap();
+        assert!(v.keep_alive);
+        assert_eq!(serde_json::to_value(&v).unwrap()["keepAlive"], true);
+    }
+
+    #[test]
     fn rejects_bad_action_id() {
         let mut m = sample();
         m.actions[0].id = "create".into();
@@ -807,6 +969,57 @@ mod tests {
         m.actions[1].view = Some("main".into());
         m.actions[0].view = Some("main".into()); // a worker action cannot name a view
         assert!(m.validate().is_err());
+    }
+
+    #[test]
+    fn widgets_are_optional_and_validated() {
+        let m = sample();
+        assert!(m.widgets.is_empty() && m.intents.is_empty());
+        assert!(serde_json::to_value(&m).unwrap().get("widgets").is_none(), "empty lists are not serialised");
+        let mut m = sample();
+        m.actions.push(serde_json::from_value(serde_json::json!(
+            {"id": "notes.widget.pinned.v1", "title": "Pinned", "sideEffect": "none", "handler": "worker"}
+        )).unwrap());
+        let w = |v: serde_json::Value| -> WidgetDef { serde_json::from_value(v).unwrap() };
+        m.widgets = vec![w(serde_json::json!({"id": "pinned", "title": "Pinned notes", "action": "notes.widget.pinned.v1", "sizes": ["s", "m"], "defaultSize": "m", "refreshSec": 60}))];
+        m.validate().unwrap();
+        let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+        assert_eq!(back, m);
+        assert_eq!(serde_json::to_value(&m).unwrap()["widgets"][0]["defaultSize"], "m");
+        let bad = |mut f: Box<dyn FnMut(&mut WidgetDef)>| { let mut c = m.clone(); f(&mut c.widgets[0]); c.validate().is_err() };
+        assert!(bad(Box::new(|w| w.action = "notes.create.v1".into())), "side effect must be none");
+        assert!(bad(Box::new(|w| w.action = "other.widget.v1".into())), "own action only");
+        assert!(bad(Box::new(|w| w.sizes = vec!["huge".into()])));
+        assert!(bad(Box::new(|w| w.default_size = Some("l".into()))), "defaultSize must be in sizes");
+        assert!(bad(Box::new(|w| w.refresh_sec = Some(5))));
+        assert!(bad(Box::new(|w| w.title = " ".into())));
+        let mut dup = m.clone();
+        dup.widgets.push(dup.widgets[0].clone());
+        assert!(dup.validate().is_err());
+    }
+
+    #[test]
+    fn intents_are_validated() {
+        let mut m = sample();
+        let i = |v: serde_json::Value| -> IntentDef { serde_json::from_value(v).unwrap() };
+        m.intents = vec![
+            i(serde_json::json!({"intent": "share.url", "title": "Save to Notes", "action": "notes.create.v1", "map": {"text": "$.url"}})),
+            i(serde_json::json!({"intent": "create.note", "title": "New note", "view": "main"})),
+        ];
+        m.validate().unwrap();
+        let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+        assert_eq!(back, m);
+        let bad = |idx: usize, f: &dyn Fn(&mut IntentDef)| { let mut c = m.clone(); f(&mut c.intents[idx]); c.validate().is_err() };
+        assert!(bad(0, &|x| x.action = Some("gone.thing.v1".into())));
+        assert!(bad(0, &|x| x.view = Some("main".into())), "not both");
+        assert!(bad(1, &|x| x.view = None), "one of them");
+        assert!(bad(1, &|x| x.view = Some("nope".into())));
+        assert!(bad(1, &|x| x.map = Some(Default::default())), "map needs an action");
+        assert!(bad(0, &|x| x.intent = "Share URL".into()));
+        assert!(bad(0, &|x| x.intent = "share".into()));
+        let mut dup = m.clone();
+        dup.intents.push(dup.intents[0].clone());
+        assert!(dup.validate().is_err());
     }
 
     #[test]

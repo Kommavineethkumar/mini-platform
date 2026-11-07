@@ -1,7 +1,8 @@
 # mini-desktop
 
 The Mini desktop window: a Tao window with a WRY webview on the shell, plus native child webviews for the
-`host.webview` capability (the Browser app's tabs). macOS (WKWebView) is the primary target; Linux
+`host.webview` capability (the Browser app's tabs), plus pop-out windows: any app view can live in its own native
+window. macOS (WKWebView) is the primary target; Linux
 (WebKitGTK) runs and is tested under Xvfb; Windows (WebView2) is built and cross-compiled but has not run on a
 Windows machine yet (see "Windows" below).
 
@@ -41,8 +42,10 @@ returns an error that tells the person to use `mini serve`.
   sets the window's `NSAppearance` (`{type:"window",op:"appearance"}`). WebKit's automatic content insets are switched
   off on the shell webview so CSS `y = 0` is the window's top. Linux: normal decorations, opaque.
 * The shell webview loads the host URL. An initialization script (main frame only, so app iframes never see it) sets
-  `window.__MINI__ = { token, hostUrl, desktop: true, platform: "macos" | "linux" | "windows", vibrant }` and the classes
-  `mini-desktop mini-<platform>` (plus `mini-vibrant` on macOS) on `<html>` before the first paint. The token is never in a URL.
+  `window.__MINI__ = { token, hostUrl, desktop: true, platform: "macos" | "linux" | "windows", vibrant, windowId, windows: true }`
+  (`windowId` is `main` here; `windows: true` says the desktop can open pop-outs) and the classes
+  `mini-desktop mini-<platform>` (plus `mini-vibrant` on macOS, `mini-pop` in a pop-out) on `<html>` before the first paint.
+  The token is never in a URL.
 * The context menu is disabled except with `dev_tools`; the web inspector is only available with `dev_tools`
   (and, for macOS release builds, wry's `devtools` feature, which uses a private API and is not enabled).
 * The shell can only navigate within the host origin. `target="_blank"` links in the shell open in the system
@@ -60,6 +63,40 @@ All. View: Reload (⌘R, dev only), Toggle Sidebar (⌘\\), Enter Full Screen. W
   in the shell. **The shell must define `window.__MINI_SHELL__.command(name)`** (shell-frame; see the change request).
 * **Reload** reloads the shell (dev only).
 
+### Pop-out windows
+
+An app view can be moved into its own native window (pane menu "Open in new window", the pane's "Pop out" button,
+`POST /views/open` or `openView` with `slot: "window"`). Before this the shell asked the browser engine for a popup,
+which a native window refuses, and showed "Your browser blocked the new window."
+
+* **Flow.** The main shell sends `{type:"window.open", appId, viewId, params, title, nonce}`. The desktop creates a Tao
+  window with its own WRY shell webview on `<host>/?pop=<app>%2F<view>[&params=<json>]` (params are percent-encoded and
+  capped at 6 KB; the id characters are validated), and answers the shell with `windowResult {nonce, ok, windowId, reused}`
+  or `{nonce, ok:false, error}` (plain language; the shell toasts it). A view that already has a window (same app, view,
+  params) is brought to the front (`reused`). Only the main window may open pop-outs; at most 12 are open at once.
+* **Token.** The pop shell gets the token like the main shell: an init script (top frame only), its own IPC nonce, never
+  in the URL. Each window has its own `windowId` (`win_1`, `win_2`, ...; `main` for the main window).
+* **Shell side.** `?pop=` renders only that view with a slim 38 px title bar (icon, app name and live view title, a
+  "Window options" menu with "Move back to main window" and "Close window"; Ctrl/Cmd+W closes). It handles theme, context
+  changes, the token push and the bridge like the main shell, never saves the layout, and forwards `openView` to the main
+  window. Moving a view out or back **reloads the app frame** (the view's own saved state, params and the host's data
+  survive; transient in-memory UI state does not). In `mini serve` (a browser) the same URL opens as a browser popup.
+* **Geometry.** Size and position are remembered per `app/view` in `<profile>/windows.json` (capped at 200 entries).
+  Defaults 980 x 700, minimum 420 x 280, cascaded 28 px from the last window, always clamped onto a monitor.
+* **Chrome.** The title is the app's name (plus the live view title). macOS uses the same glass as the main window
+  (transparent title bar, vibrancy) with the traffic lights centred 19 pt down and 14 pt in; Windows and Linux use the
+  platform title bar.
+* **Closing.** Closing a pop-out (its close button, Ctrl/Cmd+W, "Close window") closes just that view and its native
+  pages. "Move back to main window" closes it and opens the view in the main window (`popBack`). Closing the main window
+  quits and the pop-outs close with it.
+* **Pages follow their window.** A frame's `viewInstance` decides where its `host.webview` pages go. The pop-out's frame
+  instance is `pop_<windowId>` (`ui/shell/src/state/popWindows.ts`, `popFrameId`); the registry maps it to the window, so
+  an app must pass `view.instance` (from its `init`) as `viewInstance`. A closed pop-out's instance is `not_found`; it
+  never falls back to the main window. See "Where pages go".
+* **UI actions.** `action.ui_invoke` runs in exactly one shell (`shouldAnswerUi`): the pop-out that shows the app, else the
+  main window. Shells learn the open windows from `__MINI_SHELL__.windows(list)`, which the desktop pushes after every
+  open and close (and on `{type:"windows"}`).
+
 ## Shell to desktop IPC
 
 The shell calls `window.ipc.postMessage(JSON.stringify(message))`. Messages are accepted only from pages on the
@@ -69,15 +106,20 @@ host origin; anything else is ignored.
 | --- | --- |
 | `{"type":"window","op":"minimize"}` | minimize the window |
 | `{"type":"window","op":"zoom"}` | toggle maximized (macOS zoom) |
-| `{"type":"window","op":"close"}` | quit the app cleanly |
+| `{"type":"window","op":"close"}` | main: quit the app cleanly; pop-out: close just that window and its pages |
 | `{"type":"window","op":"startDrag"}` | start moving the window (call from `mousedown` on a custom title-bar area; `-webkit-app-region` is not supported by WKWebView) |
 | `{"type":"window","op":"appearance","value":"system\|light\|dark"}` | macOS: the window's appearance (glass, traffic lights); no-op elsewhere |
+| `{"type":"window.open","appId","viewId","params"?,"title"?,"nonce"}` | main only: open the view in a pop-out window; the answer is `__MINI_SHELL__.windowResult({nonce, ok, windowId?, reused?, error?})` |
+| `{"type":"window","op":"moveBack"}` | pop-out only: close it and open its view in the main window (`__MINI_SHELL__.popBack({appId, viewId, params})` in the main shell) |
+| `{"type":"window","op":"title","value":"…"}` | set the window's native title (the shell sends app name and live view title) |
+| `{"type":"windows"}` | ask for the open pop-outs; answered with `__MINI_SHELL__.windows([{id, appId, viewId}])` |
 | `{"type":"openExternal","url":"https://…"}` | open the link in the system browser (`open` / `xdg-open`); only `http` and `https` |
-| `{"type":"occlude","on":bool}` | pop-ups over native pages: hold (repeated every second as a lease) or release; see below |
+| `{"type":"occlude","on":bool}` | pop-ups over native pages: hold (repeated every second as a lease) or release; see below. Per window: the message belongs to the window that sent it |
 | `{"type":"occlusionPainted","seq":n}` | the shell painted the snapshots of occlusion `seq`; the pages are hidden |
 | `{"type":"viewport","w":n,"h":n}` | the shell's CSS viewport, so the desktop can detect a top inset and place pages under it |
 
-The per-launch nonce is added by wrapping `UserMessageHandler.prototype.postMessage` in the shell's own realm
+Every window has its own nonce, and every message is handled for the window it came from (a pop-out cannot act on the
+main window). The per-launch nonce is added by wrapping `UserMessageHandler.prototype.postMessage` in the shell's own realm
 (WebKit may hand out a fresh `messageHandlers` namespace after a garbage collection, which silently dropped later
 messages when only that object was patched). App iframes are other realms: their messages carry no nonce and are dropped.
 
@@ -115,10 +157,15 @@ Side effects: `navigate`, `eval`, `fillCredentials` are `external`; the rest `no
   `WebContext`s under `<profile>/webdata/{personal,agent,shell}`. macOS: `WKWebsiteDataStore` identifiers
   (macOS 14+); on older macOS the personal and agent pages share the default store.
 * **Lifetime**: pages close on `close`/`closeAll`, when the app is uninstalled, disabled or loses the capability (a
-  janitor asks the host every 5 s while pages exist), and on quit. Apps should call `closeAll {viewInstance}` when
+  janitor asks the host every 5 s while pages exist), when their window closes, and on quit. Apps should call `closeAll {viewInstance}` when
   their view goes away.
 
 ### Where pages go
+
+A page goes into the window of the frame that creates it: `viewInstance` `pop_<windowId>` is that pop-out, anything
+else is the main window (`Registry::route`). Bounds, the occlusion state machine, the viewport inset, focus and
+z-order are all per window, and `frames()` reports each page's `window`. A pop-out that is gone answers `not_found`, so
+a late call from its dying frame cannot create a page in the main window.
 
 `bounds` are the app iframe rect the shell reports (window CSS px at zoom 1; the shell multiplies by any zoom of its
 own and rounds edges, `ui/shell/src/frame/rect.ts`) plus the app's container offset. The desktop maps them with
@@ -132,7 +179,7 @@ full screen, coalesced per animation frame and only when it changed.
 
 ### Pop-ups over native pages (occlusion)
 
-Protocol in CONTRACT § 5. `src/occlusion.rs` is the state machine (pure, unit tested): `on` snapshots the visible
+Protocol in CONTRACT § 5. Each window has its own state machine: a menu in a pop-out hides only that window's pages. `src/occlusion.rs` is the state machine (pure, unit tested): `on` snapshots the visible
 pages, hands them to the shell (`window.__MINI_SHELL__.occlusion({seq, pages})`), waits for `occlusionPainted`
 (at most 600 ms), then hides the views; `off` shows them first and then clears the pictures. While hidden, shown
 and new pages stay hidden and `setBounds` moves the picture. A lease (no `on` for 3.5 s), a shell reload and slow
@@ -187,6 +234,9 @@ download link instead of failing silently.
 * **Webviews.** The shell webview and every page are WebView2 controls (`build_as_child` HWNDs, `set_bounds`) that
   share one environment and one user data folder, `<profile>/webdata/webview2`. Stores are separated by WebView2
   *profiles* in that environment: `mini-shell`, `mini-personal`, `mini-agent`; `private` uses an InPrivate profile.
+* **Pop-outs.** Each pop-out has its own `build_as_child` shell control in the shared environment (profile `mini-shell`),
+  and its pages are children of its own window. Not run on Windows yet; check that a pop-out opens, its pages follow it
+  and closing it closes them.
 * **Window.** Native title bar (dark when the shell theme is dark: `set_theme`). Mica or Acrylic behind the shell is
   opt-in with `MINI_WINDOWS_BACKDROP=mica|acrylic` (`window-vibrancy`; the window becomes transparent, which is why it
   is not the default). Without it the window is opaque and the shell paints its own background. Minimum size 960 x 600,
@@ -230,8 +280,15 @@ Runs `examples/align.rs` under Xvfb with the real shell (`ui/shell/dist`) and a 
 with a native page the way the SDK does. Drags the sidebar, collapses it (rail, hidden, full), splits into two and
 three panes and drags a pane grip; after each step the page's real GTK frame must match the iframe rect within
 1 px. Then checks `capture`, opens the palette and a pane menu (the page is swapped for its snapshot and comes back),
-and the lease. Screenshots `1-page.png`, `2-palette.png`, `3-menu.png`, `4-after.png`. `Ready::shell_eval` and
-`Ready::frames` exist for this.
+and the lease. Then pops the view out into a second native window and checks that the page is placed in it (not in the main window)
+and aligned with that window's iframe, that its menu hides only its own page, and that "Move back to main window" and
+Ctrl+W close the window and its page. Screenshots `1-page.png`, `2-palette.png`, `3-menu.png`, `4-after.png`,
+`5-popout.png`, `6-popout-menu.png`, `7-after-close.png`. `Ready::shell_eval`, `Ready::shell_eval_in(window, ..)`,
+`Ready::windows` and `Ready::frames` (with each page's `window` and a `windows` list) exist for this.
+
+`tools/desktop-check.sh` does the same with the real `mini` binary: it pops Notes and the Browser out through
+`POST /views/open` (`slot: "window"`), moves the Browser's native page into its pop-out, closes each window with Ctrl+W
+and asserts that the window, its page and nothing else went away and that WebKit logged no errors.
 
 ## Smoke test (Linux)
 
@@ -251,16 +308,16 @@ names and counts are printed.
 | file | what |
 | --- | --- |
 | `src/app.rs` | `run`, `run_with`, the event loop, shutdown |
-| `src/native.rs` | main-thread window and webview code (macOS `build_as_child`, Linux `GtkOverlay`) |
+| `src/native.rs` | main-thread window and webview code: all windows (main and pop-outs), their pages, occlusion and viewport (macOS `build_as_child`, Linux `GtkOverlay`) |
 | `src/cap.rs` | the `host.webview` capability, routing, janitor |
 | `src/ops.rs` | op parsing and validation, bounds, URL policy |
 | `src/geometry.rs` | shell CSS rect → native frame (zoom, inset, device pixels, AppKit flip), traffic light origins |
 | `src/occlusion.rs` | the pop-ups-over-native-pages state machine |
-| `src/registry.rs` | ownership and page state |
+| `src/registry.rs` | ownership and page state; the window table and `route` (`viewInstance` to window) |
 | `src/scripts.rs` | injected JavaScript (init, eval wrapper, find, fill) |
 | `src/events.rs` | `webview.event` |
-| `src/ipc.rs` | shell IPC messages, `openExternal` |
-| `src/window_state.rs` | `window.json` |
+| `src/ipc.rs` | shell IPC messages, `window.open` requests and the pop-out URL, `openExternal` |
+| `src/window_state.rs` | `window.json` (main) and `windows.json` (pop-outs): placement, cascade, clamping |
 | `src/cookies.rs` | cookie type, validation, JSON and per-engine conversions (platform neutral, unit tested) |
 | `src/gtk_cookies.rs` | Linux cookie export/import (`cfg(target_os = "linux")`) |
 | `src/win.rs` | Windows: backdrop, title bar theme, snapshots, cookies, folders, links, random bytes (`cfg(windows)`) |

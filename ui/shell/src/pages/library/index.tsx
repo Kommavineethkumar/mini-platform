@@ -138,7 +138,7 @@ function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, se
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={40} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 650, overflowWrap: "anywhere" }}>{e.name}</div>
+          <div class="ell" title={e.name} style={{ fontSize: "var(--fs-title)", fontWeight: 650, letterSpacing: "var(--track-title)" }}>{e.name}</div>
           <div class="muted" style={{ fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{entryByline(e, tree)}</div>
         </div>
         {dev ? <Pill kind="warn">Dev build</Pill>
@@ -146,7 +146,8 @@ function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, se
           : status ? <Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill>
           : <Button size="sm" onClick={stop(onGet)}>Get</Button>}
       </div>
-      <div class="muted" style={{ fontSize: 12.5, flex: 1, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{e.description}</div>
+      <div class="muted" style={{ fontSize: 12.5, lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{e.description}</div>
+      <span style={{ flex: 1 }} />
       {e.slots && e.slots.length > 0 && <Chips items={e.slots} />}
     </Card>
   );

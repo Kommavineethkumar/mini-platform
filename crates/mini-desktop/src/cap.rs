@@ -13,7 +13,7 @@ use std::time::Duration;
 /// A validated, ownership-checked request for the main thread.
 #[derive(Debug)]
 pub enum NativeCmd {
-    Create { id: String, app_id: String, view_instance: String, url: String, bounds: Bounds, store: Store, visible: bool },
+    Create { id: String, app_id: String, view_instance: String, window: String, url: String, bounds: Bounds, store: Store, visible: bool },
     Navigate { id: String, url: String },
     SetBounds { id: String, bounds: Bounds },
     SetVisible { id: String, visible: bool },
@@ -99,12 +99,15 @@ impl Core {
         let script = self.timeouts.script;
         match op {
             Op::Create { url, bounds, store, view_instance, visible } => {
+                // The page goes into the window of the frame that asks (a pop-out's frame, else the main window).
+                let window = self.registry.route(&app, &view_instance)?;
                 let id = new_id("wv");
                 self.registry.insert(
                     &id,
                     Entry {
                         app_id: app.clone(),
                         view_instance: view_instance.clone(),
+                        window: window.clone(),
                         context: call.context.clone(),
                         store,
                         url: url.clone(),
@@ -113,7 +116,7 @@ impl Core {
                         visible,
                     },
                 )?;
-                let cmd = NativeCmd::Create { id: id.clone(), app_id: app, view_instance, url, bounds, store, visible };
+                let cmd = NativeCmd::Create { id: id.clone(), app_id: app, view_instance, window, url, bounds, store, visible };
                 match self.send(cmd, native).await {
                     Ok(_) => Ok(json!({ "id": id })),
                     Err(e) => {
@@ -299,7 +302,7 @@ mod tests {
             let this = self.clone();
             Box::pin(async move {
                 let label = match &cmd {
-                    NativeCmd::Create { id, app_id, view_instance, url, store, .. } => format!("create {id} {app_id} {view_instance} {url} {store:?}"),
+                    NativeCmd::Create { id, app_id, view_instance, window, url, store, .. } => format!("create {id} {app_id} {view_instance} {window} {url} {store:?}"),
                     NativeCmd::Navigate { id, url } => format!("navigate {id} {url}"),
                     NativeCmd::SetBounds { id, bounds } => format!("bounds {id} {},{},{},{}", bounds.x, bounds.y, bounds.w, bounds.h),
                     NativeCmd::SetVisible { id, visible } => format!("visible {id} {visible}"),
@@ -441,7 +444,7 @@ mod tests {
         let id = create(&cap, "dev.mini.browser", "vi_1").await;
         assert!(id.starts_with("wv_"));
         assert_eq!(reg.get(&id).unwrap().app_id, "dev.mini.browser");
-        assert_eq!(mock.seen(), vec![format!("create {id} dev.mini.browser vi_1 https://example.com/ Personal")]);
+        assert_eq!(mock.seen(), vec![format!("create {id} dev.mini.browser vi_1 main https://example.com/ Personal")]);
     }
 
     #[tokio::test]
@@ -476,6 +479,33 @@ mod tests {
         assert_eq!(e.code, ErrorCode::NotFound);
         // the owner still can
         assert_eq!(run(&cap, app_call("a", "eval", json!({"id": id, "script": "1+1"}))).await.unwrap(), json!({"result": 42}));
+    }
+
+
+    #[tokio::test]
+    async fn pages_follow_the_window_of_the_frame_that_creates_them() {
+        use crate::registry::{pop_instance, WindowInfo};
+        let (cap, mock, reg) = setup();
+        reg.add_window("win_1", WindowInfo { app_id: "dev.mini.browser".into(), view_id: "main".into() });
+        // a frame of the pop-out: the page goes into that window, and the books say so
+        let inst = pop_instance("win_1");
+        let id = create(&cap, "dev.mini.browser", &inst).await;
+        assert_eq!(reg.get(&id).unwrap().window, "win_1");
+        assert_eq!(mock.seen(), vec![format!("create {id} dev.mini.browser {inst} win_1 https://example.com/ Personal")]);
+        // a frame of the main window
+        let main_id = create(&cap, "dev.mini.browser", "v_main1").await;
+        assert_eq!(reg.get(&main_id).unwrap().window, "main");
+        assert_eq!(reg.ids_in_window("win_1"), vec![id.clone()]);
+        // another app cannot use the pop-out, and nothing reaches the window for it
+        let n = mock.seen().len();
+        let e = run(&cap, app_call("dev.other", "create", json!({"bounds": {"x":0,"y":0,"w":1,"h":1}, "viewInstance": inst}))).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        // once the window is closed its instance cannot create pages (they would otherwise land in the main window)
+        reg.remove_window("win_1");
+        let e = run(&cap, app_call("dev.mini.browser", "create", json!({"bounds": {"x":0,"y":0,"w":1,"h":1}, "viewInstance": inst}))).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::NotFound);
+        assert_eq!(mock.seen().len(), n);
+        assert_eq!(reg.len(), 2);
     }
 
     #[tokio::test]

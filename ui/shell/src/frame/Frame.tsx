@@ -4,7 +4,7 @@ import { useEffect } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { columns } from "../state/layout";
 import {
-  closeView, confirmDlg, dragging, finishOnboarding, focusView, focused, hiddenFrames, appById, itemTitle, layout, moveDialogFor, navigate, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId,
+  closeView, confirmDlg, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, moveDialogFor, navigate, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId,
   setMode, shortcutsOpen, sidebarMode, sidebarSheet, sidebarWidth, titles, activeLabel, islandOpen, resolvedTheme,
 } from "../state/store";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
@@ -15,6 +15,7 @@ import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
 import { Palette } from "./Palette";
 import { Panes, isInteracting } from "./Panes";
+import { FrameLayer } from "./layer/FrameLayer";
 import { Sidebar } from "./Sidebar";
 import { TopBand, toggleSidebar } from "./TopBand";
 
@@ -83,22 +84,18 @@ export function Frame() {
   return (
     <div class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${dragging.value ? " is-dragging" : ""}${isInteracting() && !dragging.value ? " is-resizing" : ""}`}
       style={{ "--sbw": mode === "full" ? `${sidebarWidth.value}px` : mode === "rail" ? "56px" : "0px" }}>
-      <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); document.querySelector<HTMLElement>(".pane iframe, .pane")?.focus(); }}>Skip to content</a>
+      <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; (document.querySelector<HTMLElement>(id ? `iframe[data-item="${CSS.escape(id)}"]` : ".pane") ?? document.querySelector<HTMLElement>(".pane"))?.focus(); }}>Skip to content</a>
       {mode !== "hidden" && <Sidebar />}
       <TopBand />
       <main id="main" class="main"><Panes /></main>
+      {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
+      <FrameLayer />
       {sidebarSheet.value && (mode !== "full") && (
         <>
           <div class="sb-scrim" onClick={() => { sidebarSheet.value = false; }} />
           <Sidebar sheet />
         </>
       )}
-      <div aria-hidden="true" style={{ position: "fixed", width: 0, height: 0, overflow: "hidden", visibility: "hidden" }}>
-        {hiddenFrames.value.map((h) => {
-          const app = appById.value.get(h.appId);
-          return app ? <AppFrame key={h.id} item={{ id: h.id, appId: h.appId, viewId: h.viewId, slot: "pane" }} app={app} hidden /> : null;
-        })}
-      </div>
       <Overlays />
     </div>
   );
@@ -118,19 +115,6 @@ export function Gate() {
 }
 export const hasOnboardingPage = () => !!resolvePage("onboarding").def;
 
-/** `?pop=app/view`: a single view filling its own browser window (the pop-out target). */
-export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) {
-  const app = appById.value.get(appId);
-  const params = (() => { try { const p = new URLSearchParams(location.search).get("params"); return p ? JSON.parse(p) : undefined; } catch { return undefined; } })();
-  const item = { id: `pop_${appId}_${viewId}`, appId, viewId, slot: "pane" as const, params };
-  useEffect(() => { document.title = app ? `${app.manifest.name} · Mini` : "Mini"; }, [app?.id]);
-  return (
-    <div class="pop shell nosb" style={{ background: "var(--ground)" }}>
-      <div class="pbody" id="main" role="main">
-        {appId === "core" ? <CorePage pageId={viewId} params={params} /> : app ? <AppFrame item={item} app={app} slotOverride="window" /> : <div class="frame-note">That app is not installed.</div>}
-      </div>
-      <Overlays />
-    </div>
-  );
-}
+/** `?pop=app/view`: a single view in its own window (PopWindow.tsx; native window or browser popup). */
+export { PopWindow } from "./PopWindow";
 void columns; void layout; void moveDialogFor; void navigate;

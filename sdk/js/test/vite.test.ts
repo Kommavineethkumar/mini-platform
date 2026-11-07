@@ -11,4 +11,11 @@ describe("checkManifest", () => {
     const p = checkManifest({ ...ok, schema: "x", id: "A", version: "1", views: [{ id: "m" }], actions: [{ id: "bad", sideEffect: "huge", handler: "cloud" }, { id: "a.b.v1", sideEffect: "none", handler: "ui" }, { id: "a.b.v1", sideEffect: "none", handler: "ui" }] });
     expect(p.join("\n")).toMatch(/schema[\s\S]*id must be[\s\S]*semver[\s\S]*views\[0\][\s\S]*actions\[0\]\.id[\s\S]*sideEffect[\s\S]*handler[\s\S]*duplicate action id a\.b\.v1/);
   });
+  it("checks widgets and intents", () => {
+    const good = { ...ok, widgets: [{ id: "w", title: "W", action: "notes.list.v1", sizes: ["s"], defaultSize: "s", refreshSec: 60 }], intents: [{ intent: "create.note", title: "New", view: "main" }] };
+    expect(checkManifest(good)).toEqual([]);
+    const p = checkManifest({ ...ok, actions: [...ok.actions, { id: "notes.create.v1", sideEffect: "local", handler: "worker" }],
+      widgets: [{ id: "w", title: "W", action: "notes.create.v1", refreshSec: 5 }], intents: [{ intent: "share.url", title: "X", action: "notes.list.v1", view: "main" }, { intent: "x", title: "Y", view: "nope" }] });
+    expect(p.join("\n")).toMatch(/sideEffect "none"[\s\S]*refreshSec[\s\S]*exactly one[\s\S]*intents\[1\]\.intent[\s\S]*not one of this app's views/);
+  });
 });

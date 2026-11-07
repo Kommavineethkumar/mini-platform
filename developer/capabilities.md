@@ -1,0 +1,280 @@
+# Capabilities guide
+
+A capability is a host service you ask for in the manifest. Each section below says what it does, how to declare it, what a call looks like, and what the person sees. Worker examples come from the **Capability Tour** app (`developer/examples/cap-tour`), which is built, installed and called against the real binary by `developer/examples/verify.mjs`; view-side examples in the same app are type-checked.
+
+Three rules apply to all of them:
+
+1. Declare it with a `reason` the person will understand. Without a declaration the call fails with `capability_not_declared`; without a grant, `capability_not_granted`.
+2. Ask for the least that works: one folder, one host, one command.
+3. Expect refusal. A rule, an agent mode or an organisation policy can stop any call with `denied_by_rule`, or turn it into a request. Show the message; it is written for people.
+
+Workers call `ctx.cap(capability, op, args)`; views call `mini.cap(...)` or a typed helper such as `mini.kv`. The arguments and results are the same.
+
+## storage.kv
+
+Key-value storage for your app, namespaced per app **and workspace**, so a person with two workspaces has two separate sets of data. Values are any JSON. Granted automatically.
+
+| Op | Args | Result |
+| --- | --- | --- |
+| `get` | `{key}` | `{value}` (`null` when missing) |
+| `set` | `{key, value}` | `{}` |
+| `delete` | `{key}` | `{}` |
+| `list` | `{prefix?}` | `{keys}` |
+
+```json
+{ "id": "storage.kv", "reason": "Keep your notes on this device" }
+```
+
+```ts file=examples/cap-tour/src/worker.ts region=kv
+// storage.kv: get returns { value }, never the bare value.
+async "captour.kv.v1"(_input, ctx) {
+  const cur = await ctx.cap<{ value?: number | null }>("storage.kv", "get", { key: "count" });
+  const count = (cur.value ?? 0) + 1;
+  await ctx.cap("storage.kv", "set", { key: "count", value: count });
+  return { count };
+},
+```
+
+One key per record (`note:n_abc`) scales better than one big array: each write is small and two writers do not overwrite each other. See [Storage and settings](storage-and-settings.md).
+
+## host.fs
+
+Read and write files inside folders you name. Every path is resolved by the operating system (so `..` and symlinks cannot escape) and must land inside a root.
+
+```json
+{ "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Write a small file into your workspace folder" }
+```
+
+`roots` accepts `${workspace}` (the workspace's folder), `${home}` or `~`, and absolute paths. `mode` is `"r"` (default) or `"rw"`. A relative path starts at the first root. Ops: `read`, `write`, `list`, `stat`, `mkdir`, `remove`. Files over 10 MB are refused; `write` takes `createDirs` and `append`; `watch` is not supported yet. A workspace with no folder gives `invalid_input` ("this workspace has no folder"). The review reads "Read and change files in [...]" and shows your folders.
+
+```ts file=examples/cap-tour/src/worker.ts region=fs
+// host.fs: paths must stay inside the roots the manifest declared. A relative path starts at the first root,
+// so with roots ["${workspace}"] "captour.txt" is a file in the workspace's folder.
+async "captour.fs.v1"(input, ctx) {
+  const path = "captour.txt";
+  await ctx.cap("host.fs", "write", { path, content: input.text });
+  const read = await ctx.cap<{ content: string }>("host.fs", "read", { path });
+  const list = await ctx.cap<{ entries: { name: string }[] }>("host.fs", "list", { path: "." });
+  return { path, content: read.content, entries: list.entries.map((e) => e.name) };
+},
+```
+
+## host.process
+
+Run a program from an allow-list. Output is capped at 1 MB and the call has a timeout (default 30 seconds, at most 10 minutes). **A timeout is a normal result** (`timedOut: true`), not an error. The child gets only a small set of environment variables (`PATH`, `HOME`, `USER`, `LANG` and a few more), never Mini's tokens.
+
+```json
+{ "id": "host.process", "commands": ["echo"], "reason": "Run echo to show how commands work" }
+```
+
+```ts file=examples/cap-tour/src/worker.ts region=process
+// host.process: only commands listed in the manifest. A timeout is a normal result, not an error.
+async "captour.process.v1"(input, ctx) {
+  const r = await ctx.cap<{ code: number; stdout: string; timedOut: boolean }>("host.process", "run", { command: "echo", args: [input.word], timeoutMs: 5000 });
+  return { stdout: r.stdout.trim(), code: r.code };
+},
+```
+
+Name commands exactly; `["git"]` allows `git`, not `/usr/bin/git`. Prefer a specific command over a shell: a `sh` entry lets the app run anything. The review reads "Run programs on this Mac".
+
+## host.pty
+
+Interactive terminals for people (the Terminal app uses this). Ops: `spawn`, `write`, `resize`, `kill`, `list`; data flows over a WebSocket, which `mini.pty.connect` wraps. Use `host.process` for anything that is not a person typing.
+
+```ts file=examples/cap-tour/src/views.ts region=pty
+// host.pty: a real terminal. Spawn it, then connect the data socket.
+const session = await mini.pty.spawn({ cols: 80, rows: 24 });
+const conn = mini.pty.connect(session.id);
+conn.onData((chunk) => console.log(chunk)); // output arrives as it is produced
+conn.send("echo hello\n");
+```
+
+## net.fetch
+
+HTTP requests, made by the host, to hosts you list. `hosts` accepts `example.com` (exact), `*.example.com` (subdomains) and `*` (any public host, which the portal scan flags). Loopback and private addresses need an **exact** entry such as `127.0.0.1` or `10.0.0.5:8080`; wildcards never match them, and a wildcard-matched name that resolves to a private address is refused. Redirects are followed (at most 5) and each hop is checked again. Bodies up to 10 MB, 30 seconds per request.
+
+```json
+{ "id": "net.fetch", "hosts": ["api.example.com", "*.cdn.example.com"], "reason": "Fetch the weather forecast" }
+```
+
+```ts file=examples/cap-tour/src/worker.ts region=fetch
+// net.fetch: the host performs the request; only hosts from the manifest are reachable.
+async "captour.fetch.v1"(input, ctx) {
+  const r = await ctx.cap<{ status: number; body?: string }>("net.fetch", "request", { method: "GET", url: input.url, headers: { accept: "application/json" } });
+  let role: string | undefined;
+  try { role = JSON.parse(r.body ?? "{}").role; } catch { /* not JSON */ }
+  return { status: r.status, role };
+},
+```
+
+A host that is not on the list fails with `forbidden` and a message naming it. The page's own CSP also allows connections only to the host and to your declared `net.fetch` hosts, so a direct `fetch()` from your iframe works only for those. Prefer the capability: it is the one a person reviewed.
+
+## host.webview
+
+Native web pages for apps like a browser. Desktop only; in `mini serve` the SDK falls back to an iframe that cannot be read or searched. Pages are owned by the creating app instance and closed with it (24 per app, 64 in all). Only `http`, `https` and `about:blank` URLs open. Because native pages draw above HTML, anything of yours that pops up over a page must call `mini.ui.occlude(true)` while open (see [UI guidelines](ui-guidelines.md)).
+
+```ts file=examples/cap-tour/src/views.ts region=webview
+// host.webview: a native page placed over your view's rectangle (desktop). Elsewhere the SDK falls back to an iframe.
+const page = await mini.webview.create({ url: "https://example.com", bounds: await mini.ui.rect() });
+await page.navigate("https://example.com/docs");
+await page.close();
+```
+
+## host.service
+
+A helper program that keeps running while your app is used: a local language server, a model runtime, a browser engine speaking CDP. It belongs to your app: stopped when the app is stopped, disabled or uninstalled, and when Mini quits. `${port}` in `args` becomes a free loopback port; the call returns once the helper accepts connections. At most 4 helpers per app and 16 in all. Your iframe reaches it through a proxy on the host's own origin, with your app token.
+
+```json
+{ "id": "host.service", "commands": ["my-language-server"], "reason": "Run a language server while you edit" }
+```
+
+```ts file=examples/cap-tour/src/views.ts region=service
+// host.service: a helper that keeps running while your app is used. The command must be one the manifest lists.
+const started = await mini.cap<{ service: { id: string; port: number; proxy: string } }>("host.service", "start", { id: "lsp", command: "my-language-server", args: ["--port", "${port}"] });
+const res = await fetch(`${mini.hostUrl}${started.service.proxy}/health`, { headers: { Authorization: "Bearer <your app token>" } });
+console.log(res.status);
+```
+
+## vault
+
+Access to saved logins without ever seeing a secret. `list` returns metadata; `fill` puts a credential into one of your own native pages, and only on the login's own site. Accepting the capability does not allow silent use: **every** `list` and `fill` raises a request, unless the person set an "always allow" rule. Show a waiting state, because the call can take up to two minutes.
+
+```ts file=examples/cap-tour/src/views.ts region=vault
+// vault: metadata only. Listing and filling raise a request each time, so be ready to wait for the person.
+const logins = await mini.vault.list({ site: "example.com" });
+if (logins[0]) await mini.vault.fill({ webviewId: page.id, itemId: logins[0].id });
+```
+
+## model
+
+Use the person's own models. Provider keys are injected by the host and never appear in your code or in an error. `models` lists what is configured; `complete` streams; `transcribe` turns audio into text.
+
+```json
+{ "id": "model", "reason": "Summarise your notes with your own AI model" }
+```
+
+```ts file=examples/cap-tour/src/views.ts region=model
+// model: stream a completion from the person's own model. Keys never reach your code.
+let text = "";
+for await (const chunk of mini.model.complete({ messages: [{ role: "user", content: "Give me three names for a water tracker" }], maxTokens: 120 })) {
+  if (chunk.type === "text") { text += chunk.text; root.textContent = text; }
+  else if (chunk.type === "error") throw new Error(chunk.message ?? "The model could not answer.");
+}
+```
+
+From a worker, `model/complete` resolves to an **array of chunks** (`text`, `tool_use`, `done`, `error`) instead of a stream:
+
+```ts file=examples/cap-tour/src/worker.ts region=model
+// model.complete streams: from a worker the result is an array of chunks.
+async "captour.model.v1"(input, ctx) {
+  const chunks = await ctx.cap<{ type: string; text?: string; message?: string }[]>("model", "complete", { messages: [{ role: "user", content: input.question }], maxTokens: 200 });
+  const failed = chunks.find((c) => c.type === "error");
+  if (failed) throw new Error(failed.message ?? "The model could not answer.");
+  return { answer: chunks.filter((c) => c.type === "text").map((c) => c.text).join("") };
+},
+```
+
+With no provider configured the call fails with `not_found` and a message telling the person to add one in **Settings › Models**. Show it as written. Calling a model is `external` (the prompt leaves the device for the provider), so an agent that triggers it may be asked. `transcribe {audio, mime, language?}` takes up to 25 MB of base64 audio.
+
+## actions.invoke
+
+Call actions of other apps, or your own, through the dispatcher. The target's rules and approvals apply; the actor is your app.
+
+```json
+{ "id": "actions.invoke", "reason": "Ask the Notes app to save a note" }
+```
+
+```ts file=examples/cap-tour/src/worker.ts region=invoke
+// ctx.invoke: another action, through the same dispatcher (rules and approvals apply). At run time it resolves to the
+// action's output, and rejects with the error code when the call is denied. (The SDK types it as InvokeResponse; see the FAQ.)
+async "captour.invoke.v1"(_input, ctx) {
+  const out = (await ctx.invoke("captour.kv.v1", {})) as unknown as { count: number };
+  return { count: out.count };
+},
+```
+
+From a view, `mini.invoke`, `mini.call` and `mini.invokeOrWait` use the same path (a view does not need to declare `actions.invoke` to call its **own** actions). The Agent app alone may declare `{"id": "actions.invoke", "as": "agent"}` to run calls as an agent.
+
+## notify
+
+Toasts, island activities, badges and, **New**, one status item. They only emit events; the shell draws them. Granted automatically.
+
+```ts file=examples/cap-tour/src/worker.ts region=notify
+// notify: toast, island and badge only emit events; the shell draws them.
+async "captour.notify.v1"(input, ctx) {
+  await ctx.cap("notify", "toast", { text: input.text });
+  await ctx.cap("notify", "badge", { count: 1 });
+  return { shown: true };
+},
+```
+
+The view-side helpers (`mini.ui.toast`, `mini.ui.island`, `mini.status`) wrap the same capability; see [Integrating with Mini](integrating.md).
+
+## schedule
+
+Run one of your own **worker** actions on a timer while Mini is open: `every` (`"15m"`, `"2h"`, `"1d"`), `daily: "HH:MM"` with `days` or `weekdays`, or a `cron` expression. Up to 50 per app per workspace. The host wakes at each minute boundary and invokes due entries through the normal dispatcher as your app; runs that need a decision raise a request, and every run is written to activity. Runs missed while Mini was closed fire once at the next tick.
+
+Only the app itself may manage its schedules. That means a **view** (with its app token), or a worker action that your app invoked; a person or an agent calling your action directly gets `forbidden` ("Only the app itself can manage its schedules."). The usual pattern is a view that sets the schedule when the person turns a feature on.
+
+```ts file=examples/cap-tour/src/views.ts region=schedule
+// schedule: ask the host to run one of your own worker actions on a timer. Call it from your view (the app itself).
+await mini.cap("schedule", "set", { id: "morning", action: "captour.kv.v1", daily: "08:30", weekdays: true, tzOffsetMinutes: -new Date().getTimezoneOffset() });
+const { schedules } = await mini.cap<{ schedules: { id: string; describe: string; nextAt: number | null }[] }>("schedule", "list");
+console.log(schedules.map((s) => `${s.id}: ${s.describe}`));
+mini.on("schedule.fired", (e) => console.log("ran", e));
+```
+
+`daily` and `cron` times are local time given as `tzOffsetMinutes` (minutes east of UTC); a daylight-saving change moves a run until you set it again.
+
+## shell.sidebar
+
+Publish entries to Mini's sidebar. You never draw into it; Mini shows your entries in whichever layout the person picked. Granted automatically once declared. See [Integrating with Mini](integrating.md#the-sidebar).
+
+```ts file=examples/cap-tour/src/worker.ts region=sidebar
+// shell.sidebar: publish entries; Mini draws them.
+async "captour.sidebar.v1"(input, ctx) {
+  await ctx.cap("shell.sidebar", "set", { entries: [{ id: "tour-1", kind: "item", title: input.title, subtitle: "From the capability tour", lastActiveAt: Date.now() }] });
+  const list = await ctx.cap<{ entries: { id: string }[] }>("shell.sidebar", "list", {});
+  return { ids: list.entries.map((e) => e.id) };
+},
+```
+
+## shell.views
+
+Open views of **other** apps and hand them work (for example, open the Agent with a prompt). Opening your own views needs no capability. The review reads "Open other apps and hand them what to do". An app that opens the Agent with `send: true` is effectively allowed to start agent runs, and the person should know that.
+
+```ts file=examples/cap-tour/src/views.ts region=views
+// shell.views: open another app's view and hand it work. The person approves this capability at install.
+mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: "Summarise my notes", send: true } });
+```
+
+## activity.read
+
+Read the activity log (who did what, with what result). Use it for audit-style views; the log never contains secrets.
+
+```ts file=examples/cap-tour/src/views.ts region=activity
+// activity.read: what has happened, newest first.
+const recent = await mini.activity.list({ limit: 10 });
+mini.ui.toast(`${recent.length} recent events`);
+```
+
+## device.microphone
+
+Record through the shell. App frames have an opaque origin, so the browser refuses `getUserMedia` inside them; the shell records on your behalf and sends you the clip. Declare the capability and speak the `mic.*` bridge messages (CONTRACT § 5): `mic.start {id, maxMs?}`, `mic.stop`, `mic.cancel`, `mic.devices`. Only one recording at a time in the whole shell, audio goes only to the frame that started it, the island shows a red "Mic in use" indicator, and the shell lets go when your frame goes away or the window goes to the background. Voice (`apps/voice/src/platform/shellmic.ts`) is the reference client.
+
+## portal.api and browser.data
+
+`portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them.
+
+## Errors you should handle
+
+| Code | Typical cause | What to show |
+| --- | --- | --- |
+| `capability_not_declared` | You forgot the manifest entry | A bug in your app: fix the manifest |
+| `capability_not_granted` | The person declined, or revoked it later | "<App> is not allowed to ... Allow it in the app's settings." |
+| `denied_by_rule` / `request_denied` | A rule or a person said no | "That was not allowed." Do not retry in a loop |
+| `request_expired` | Nobody answered in time | "Nobody answered the approval request in time." |
+| `forbidden` | A path outside the roots, a host or command not on the list | The message already names the problem |
+| `not_found` | No model set up, a missing file | The message says what to do |
+| `invalid_input` | Bad arguments | Usually your bug; the message names the field |
+| `upstream_error` / `timeout` | A provider or the network failed | "Try again" |

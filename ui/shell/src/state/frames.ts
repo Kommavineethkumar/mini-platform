@@ -1,0 +1,123 @@
+// Live app frames: which iframes exist, which are parked (hidden but alive), and the discard policy
+// (CONTRACT § 5, "Frame lifecycle"). The policy is pure (frameLru.ts); this file holds the signals and wires them
+// to the store. The DOM side (placing frames over their slots) is frame/layer/.
+import { batch, computed, effect, signal } from "@preact/signals";
+import { api } from "../api/client";
+import { frameById, post } from "../frame/bridge";
+import { CORE, type ViewItem } from "./layout";
+import { DISCARD_GRACE_MS, DEFAULT_KEEP_ALIVE, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
+import { appById, eventTaps, hiddenFrames, hooks, layout, readSetting, titles } from "./store";
+
+/** Views that left the layout but whose frames stay alive, hidden. */
+export const parked = signal<Parked[]>([]);
+/** Frames told `lifecycle {state:"discarding"}`, going away after the grace period. */
+export const discarding = signal<ReadonlySet<string>>(new Set());
+/** `core.frames.keepAlive`. */
+export const keepAliveLimit = signal(DEFAULT_KEEP_ALIVE);
+/** Frames on screen right now (written by the frame layer after each placement). */
+export const visibleFrames = signal<ReadonlySet<string>>(new Set());
+
+export type MountKind = "layout" | "parked" | "transient";
+export interface Mounted { item: ViewItem; kind: MountKind }
+
+/** Every app frame that should exist: views in the layout, parked views, and hidden one-off frames (UI actions). */
+export const mountedFrames = computed<ReadonlyMap<string, Mounted>>(() => {
+  const out = new Map<string, Mounted>();
+  for (const i of layout.value.items) if (i.appId !== CORE) out.set(i.id, { item: i, kind: "layout" });
+  for (const p of parked.value) if (!out.has(p.item.id)) out.set(p.item.id, { item: p.item, kind: "parked" });
+  for (const h of hiddenFrames.value) if (!out.has(h.id)) out.set(h.id, { item: { id: h.id, appId: h.appId, viewId: h.viewId, slot: "pane" }, kind: "transient" });
+  return out;
+});
+
+/** Live titles of parked views (the store forgets titles of views that leave the layout). */
+const lastTitles = new Map<string, { title: string; subtitle?: string }>();
+export function rememberTitle(id: string, t: { title: string; subtitle?: string }) { lastTitles.set(id, t); }
+
+const isKeepAlive = (item: ViewItem) => appById.value.get(item.appId)?.manifest.views.find((v) => v.id === item.viewId)?.keepAlive === true;
+
+/** Views the person closed (⌘W, Close view, Close and stop): their frames go at once. */
+const closing = new Set<string>();
+const closingApps = new Set<string>();
+
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+function discard(ids: readonly string[]) {
+  if (!ids.length) return;
+  const next = new Set(discarding.value);
+  for (const id of ids) {
+    if (next.has(id)) continue;
+    next.add(id);
+    const ctx = frameById(id);
+    // Give the app a moment to save; a frame that never said hello has nothing to save.
+    if (ctx?.ready) post(ctx, { type: "lifecycle", state: "discarding" });
+    timers.set(id, setTimeout(() => drop(id), ctx?.ready ? DISCARD_GRACE_MS : 0));
+  }
+  discarding.value = next;
+}
+function drop(id: string) {
+  timers.delete(id);
+  batch(() => {
+    parked.value = parked.value.filter((p) => p.item.id !== id);
+    const d = new Set(discarding.value); d.delete(id); discarding.value = d;
+  });
+  lastTitles.delete(id);
+}
+
+function enforce() {
+  discard(planDiscard(parked.value, keepAliveLimit.value, isKeepAlive, discarding.value));
+}
+
+/** Note that a frame was on screen (LRU order). */
+export function markShown(id: string, now = Date.now()) {
+  if (parked.value.some((p) => p.item.id === id)) parked.value = touch(parked.value, id, now);
+}
+
+let started = false;
+/** Wire the lifecycle to the store. Idempotent; the frame layer calls it once. */
+export function startFrameLifecycle() {
+  if (started) return;
+  started = true;
+  hooks.framesClosed = (items, appId) => {
+    for (const i of items) closing.add(i.id);
+    if (appId) {
+      closingApps.add(appId);
+      // Parked frames of a stopped app go now, even when no view of it is in the layout.
+      if (parked.peek().some((p) => p.item.appId === appId)) parked.value = parked.peek().filter((p) => p.item.appId !== appId);
+    }
+  };
+  hooks.reuseFrame = (appId, viewId) => reusable(parked.value, appId, viewId, discarding.value);
+
+  let prev: readonly ViewItem[] = layout.peek().items;
+  effect(() => {
+    const next = layout.value.items;
+    const left = removedItems(prev, next, CORE);
+    prev = next;
+    const inLayout = new Set(next.map((i) => i.id));
+    const cur = parked.peek();
+    const closedNow = new Set(closing);
+    for (const p of cur) if (closingApps.has(p.item.appId)) closedNow.add(p.item.id);
+    closing.clear(); closingApps.clear();
+    if (!left.length && !cur.some((p) => inLayout.has(p.item.id) || closedNow.has(p.item.id))) return;
+    batch(() => {
+      parked.value = park(cur, left, inLayout, closedNow, Date.now());
+      // A view that came back gets its live title again (the store dropped it when the view left).
+      const back = cur.filter((p) => inLayout.has(p.item.id) && lastTitles.has(p.item.id) && !titles.peek()[p.item.id]);
+      if (back.length) titles.value = { ...titles.peek(), ...Object.fromEntries(back.map((p) => [p.item.id, lastTitles.get(p.item.id)!])) };
+    });
+    for (const id of closedNow) lastTitles.delete(id);
+    enforce();
+  });
+  // Apps that went away (uninstalled, disabled) take their parked frames with them.
+  effect(() => {
+    const apps = appById.value;
+    const gone = parked.peek().filter((p) => !apps.get(p.item.appId)?.enabled);
+    if (gone.length) parked.value = parked.peek().filter((p) => !gone.includes(p));
+  });
+  effect(() => { keepAliveLimit.value; enforce(); });
+
+  const loadLimit = () => api.coreSettings().then((s) => {
+    const v = readSetting<unknown>(s as Record<string, unknown>, "frames.keepAlive", readSetting<unknown>(s as Record<string, unknown>, "core.frames.keepAlive", DEFAULT_KEEP_ALIVE));
+    keepAliveLimit.value = clampLimit(v);
+  }).catch(() => {});
+  void loadLimit();
+  eventTaps.add((ev) => { if (ev.type === "settings.changed") void loadLimit(); });
+}

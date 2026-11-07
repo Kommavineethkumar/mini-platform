@@ -1,5 +1,5 @@
 // Command palette (S4). One field, scopes, results from actions / apps / views / core pages, schema-driven forms.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Kbd, Pill, Segmented, Tile, useFocusScope } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { api, explain } from "../api/client";
@@ -117,7 +117,9 @@ export function Palette() {
   // Native pages are drawn above the shell: swap them for pictures while the palette is open.
   useEffect(() => occlude("palette"), []);
 
-  useEffect(() => { input.current?.focus(); api.actions().then(setActions).catch(() => {}); }, [catalogVersion.value, apps.value.length]);
+  // Focus before the first paint so keys typed right after ⌘K are not lost.
+  useLayoutEffect(() => { input.current?.focus(); }, []);
+  useEffect(() => { api.actions().then(setActions).catch(() => {}); }, [catalogVersion.value, apps.value.length]);
 
   const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value]);
   const agent = agentApp.value;

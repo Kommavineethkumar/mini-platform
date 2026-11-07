@@ -1,0 +1,74 @@
+// Frame layer math (pure, unit tested in geometry.test.ts).
+//
+// Every app iframe lives in one layer and is placed over its slot placeholder. The layer only ever writes a
+// `transform` and a size, so a move is a compositor update and the iframe is never re-parented (which would
+// reload it).
+import type { Rect } from "../rect";
+
+interface Box { left: number; top: number; right: number; bottom: number }
+
+/**
+ * Where a host goes inside the layer: the placeholder's box relative to the layer's box. Edges are rounded
+ * (not sizes), like rect.ts, so neighbouring panes stay flush.
+ */
+export function placeIn(slot: Box, layer: Box): Rect {
+  const x0 = Math.round(slot.left - layer.left), y0 = Math.round(slot.top - layer.top);
+  const x1 = Math.round(slot.right - layer.left), y1 = Math.round(slot.bottom - layer.top);
+  return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
+}
+
+/** A placeholder with no area shows nothing: its frame is hidden. */
+export const hasArea = (r: Rect) => r.w >= 2 && r.h >= 2;
+
+export interface Lift {
+  /** The untransformed box of the transformed ancestor (the pane being dragged or settling), in layer coordinates. */
+  box: Rect;
+  /** Its computed transform (`matrix(…)`), not "none". */
+  matrix: string;
+}
+
+/**
+ * The host's CSS transform. Plain placement is a translate. Inside a transformed pane (drag tilt, settle) the
+ * host must follow the pane's own transform around the pane's centre: with origin O = C − b,
+ * O + b + M(p − O) = C + M(b + p − C), which is exactly where the pane draws that point.
+ */
+export function hostTransform(at: Rect, lift?: Lift | null): { transform: string; origin: string } {
+  if (!lift || !lift.matrix || lift.matrix === "none") return { transform: `translate(${at.x}px, ${at.y}px)`, origin: "0px 0px" };
+  const cx = lift.box.x + lift.box.w / 2, cy = lift.box.y + lift.box.h / 2;
+  return { transform: `translate(${at.x}px, ${at.y}px) ${lift.matrix}`, origin: `${round2(cx - at.x)}px ${round2(cy - at.y)}px` };
+}
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Where the placeholder sits, which decides the host's stacking (see layer.css). */
+export type Stack = "pane" | "lifted" | "sidebar" | "sheet";
+
+/**
+ * z-index per stack. The layer has no stacking context of its own, so hosts sit in the shell's: over panes (auto)
+ * and grips (3), over the sidebar (6) for the sidebar panel, over the sidebar sheet (45) for a panel shown in the
+ * sheet, over a lifted pane (50). Everything the shell pops up (drop zones 40, menus 35, dialogs 40+, the
+ * occlusion pictures 20, the palette 60, toasts 80) stays above pane frames.
+ */
+export function zFor(stack: Stack): number {
+  switch (stack) {
+    case "lifted": return 51;
+    case "sheet": return 46;
+    case "sidebar": return 7;
+    default: return 1;
+  }
+}
+
+/** Do two rects overlap by more than a hairline? */
+export function overlaps(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
+}
+
+/** The size a hidden frame that was never placed gets (so it lays out once, at a plausible size). */
+export function fallbackSize(main: Rect | null): Rect {
+  if (main && hasArea(main)) return { x: main.x, y: main.y, w: main.w, h: main.h };
+  return { x: 0, y: 0, w: 960, h: 640 };
+}
+
+/** Same geometry and transform: nothing to write. */
+export function sameGeom(a: { r: Rect; t: string; o: string; z: number } | undefined, b: { r: Rect; t: string; o: string; z: number }): boolean {
+  return !!a && a.r.x === b.r.x && a.r.y === b.r.y && a.r.w === b.r.w && a.r.h === b.r.h && a.t === b.t && a.o === b.o && a.z === b.z;
+}

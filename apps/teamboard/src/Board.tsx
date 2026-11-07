@@ -57,7 +57,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   useEffect(() => {
     const off = mini.on("command", (c) => {
       const t = (c as { name?: string; args?: { task?: string } }).args?.task;
-      if (t) wanted.current = t;
+      if (t) { wanted.current = t; setWantTick((n) => n + 1); }
     });
     return off;
   }, []);

@@ -1,4 +1,5 @@
 import { createMini } from "./mini";
+import { withLifecycle } from "./lifecycle";
 
 export * from "@mini/types";
 export { createMini } from "./mini";
@@ -18,7 +19,11 @@ export type { Webview, WebviewCreateOptions, WebviewEvent, Bounds } from "./webv
 export type { MiniUi, ContextMenuItem, OpenViewOptions } from "./ui";
 export type { OccludeUi } from "./occlude";
 export * from "./island";
+export { onLifecycle, lifecycleState, withLifecycle, type LifecycleState, type LifecycleInfo } from "./lifecycle";
+export { intentOf, INTENT_TIMEOUT_MS, type MiniIntents, type IntentRequest, type IntentDelivery } from "./intents";
+export { makeStatus, type MiniStatus } from "./status";
+export { checkWidgetData, isWidgetData, WIDGET_KINDS, WIDGET_TINTS, type MiniWidgets } from "./widgets";
 export { SIDEBAR_COMMANDS, type MiniSidebar, type SidebarEntry, type SidebarEntryKind, type SidebarCommand, type SidebarCommandArgs } from "./sidebar";
 
 /** The singleton for the current page. `await mini.ready()` first. */
-export const mini = createMini();
+export const mini = withLifecycle(createMini());

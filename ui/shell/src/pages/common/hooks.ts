@@ -47,7 +47,9 @@ export function useWatch(read: () => unknown, cb: () => void) {
   }, []);
 }
 
-/** Wraps a mutating call: tracks `busy` and a plain-words `error`. */
+/** Wraps a mutating call: tracks `busy` and a plain-words `error`.
+ *  `run` resolves to the call's result, to `true` when the call succeeded without a result (void calls, 204s),
+ *  and to `undefined` only when it failed, so `if (ok !== undefined)` means "it worked" for every call. */
 export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -55,7 +57,8 @@ export function useAction() {
     setBusy(true);
     setError(undefined);
     try {
-      return await fn();
+      const v = await fn();
+      return v === undefined ? (true as unknown as T) : v;
     } catch (e) {
       setError(humanError(e));
       return undefined;

@@ -3,21 +3,63 @@
   "id": "dev.mini.notes",
   "name": "Notes",
   "version": "1.0.0",
-  "publisher": { "id": "mini", "name": "Mini" },
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
   "description": "Quick plain-text notes for each workspace. Search, pin, and let the agent read and write them.",
   "icon": "icon.svg",
   "category": "productivity",
-  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
   "views": [
-    { "id": "main", "title": "Notes", "slots": ["pane", "full-page", "sidebar-panel"], "default": "pane" }
+    {
+      "id": "main",
+      "title": "Notes",
+      "slots": [
+        "pane",
+        "full-page",
+        "sidebar-panel"
+      ],
+      "default": "pane"
+    }
   ],
   "actions": [
     {
       "id": "notes.create.v1",
       "title": "Create a note",
       "description": "Adds a note. The first line becomes its title.",
-      "input": { "type": "object", "properties": { "text": { "type": "string", "description": "Note text (markdown-ish plain text)" }, "pinned": { "type": "boolean" } }, "required": ["text"] },
-      "output": { "type": "object", "properties": { "id": { "type": "string" }, "note": { "type": "object" } }, "required": ["id"] },
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Note text (markdown-ish plain text)"
+          },
+          "pinned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "note": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -25,8 +67,34 @@
       "id": "notes.list.v1",
       "title": "List notes",
       "description": "Lists notes, pinned first, then most recently edited.",
-      "input": { "type": "object", "properties": { "pinned": { "type": "boolean", "description": "Only pinned notes" }, "limit": { "type": "integer", "minimum": 1, "maximum": 500 } } },
-      "output": { "type": "object", "properties": { "notes": { "type": "array", "items": { "type": "object" } } }, "required": ["notes"] },
+      "input": {
+        "type": "object",
+        "properties": {
+          "pinned": {
+            "type": "boolean",
+            "description": "Only pinned notes"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "notes"
+        ]
+      },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -34,8 +102,36 @@
       "id": "notes.search.v1",
       "title": "Search notes",
       "description": "Finds notes whose title or text contains every word of the query.",
-      "input": { "type": "object", "properties": { "query": { "type": "string" }, "limit": { "type": "integer", "minimum": 1, "maximum": 200 } }, "required": ["query"] },
-      "output": { "type": "object", "properties": { "notes": { "type": "array", "items": { "type": "object" } } }, "required": ["notes"] },
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "notes"
+        ]
+      },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -43,8 +139,34 @@
       "id": "notes.update.v1",
       "title": "Update a note",
       "description": "Changes a note's text and/or pinned state.",
-      "input": { "type": "object", "properties": { "id": { "type": "string" }, "text": { "type": "string" }, "pinned": { "type": "boolean" } }, "required": ["id"] },
-      "output": { "type": "object", "properties": { "note": { "type": "object" } }, "required": ["note"] },
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "pinned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -52,19 +174,138 @@
       "id": "notes.delete.v1",
       "title": "Delete a note",
       "description": "Permanently deletes a note.",
-      "input": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] },
-      "output": { "type": "object", "properties": { "deleted": { "type": "boolean" } }, "required": ["deleted"] },
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deleted"
+        ]
+      },
       "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.widget.pinned.v1",
+      "title": "Pinned notes widget",
+      "description": "Your pinned notes, as a Dashboard widget.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
       "handler": "worker"
     }
   ],
+  "widgets": [
+    {
+      "id": "pinned",
+      "title": "Pinned notes",
+      "description": "The notes you pinned, most recently edited first",
+      "action": "notes.widget.pinned.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "title": "How many",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 5
+          }
+        }
+      }
+    }
+  ],
+  "intents": [
+    {
+      "intent": "share.url",
+      "title": "Save to Notes",
+      "action": "notes.create.v1",
+      "map": {
+        "text": "{$.title}\n{$.url}\n\n{$.excerpt}"
+      }
+    },
+    {
+      "intent": "share.text",
+      "title": "Save to Notes",
+      "action": "notes.create.v1",
+      "map": {
+        "text": "{$.title}\n\n{$.text}"
+      }
+    },
+    {
+      "intent": "create.note",
+      "title": "New note",
+      "action": "notes.create.v1",
+      "map": {
+        "text": "{$.title}\n\n{$.text}"
+      }
+    }
+  ],
   "capabilities": [
-    { "id": "storage.kv", "reason": "Keep your notes on this device" },
-    { "id": "shell.sidebar", "reason": "Show your pinned notes in Mini's sidebar" }
+    {
+      "id": "storage.kv",
+      "reason": "Keep your notes on this device"
+    },
+    {
+      "id": "shell.sidebar",
+      "reason": "Show your pinned notes in Mini's sidebar"
+    }
   ],
   "settings": [
-    { "key": "sort", "type": "enum", "title": "Sort notes by", "options": ["recent", "title"], "default": "recent" }
+    {
+      "key": "sort",
+      "type": "enum",
+      "title": "Sort notes by",
+      "options": [
+        "recent",
+        "title"
+      ],
+      "default": "recent"
+    }
   ],
-  "roles": ["desktop", "server"],
+  "roles": [
+    "desktop",
+    "server"
+  ],
   "minHost": "0.1.0"
 }

@@ -14,12 +14,16 @@ export type AppMessage =
   | { type: "occlude"; on: boolean }
   | { type: "contextMenu"; id?: string; items: MenuSpec[]; x?: number; y?: number }
   | { type: "commandResult"; re: string; output?: unknown; error?: { code?: string; message?: string } }
+  | { type: "intent.send"; id: string; intent: string; data: Record<string, unknown>; choose: boolean }
   | MicMessage;
 
 export interface MenuSpec { id: string; label: string; icon?: string; danger?: boolean; separator?: boolean; disabled?: boolean }
 
 export const SLOTS: readonly string[] = ["full-page", "pane", "dock", "sidebar-panel", "topbar-island", "window"];
 const LIMITS = { title: 200, text: 500, id: 200, items: 30 };
+/** Largest intent `data` the shell passes on (serialised JSON); the host checks the shape (CONTRACT § 3.8). */
+export const INTENT_DATA_MAX = 3 * 1024 * 1024;
+const INTENT_NAME = /^[a-z0-9][a-z0-9._-]{1,98}[a-z0-9]$/;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length <= max ? v : undefined);
@@ -91,6 +95,13 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (!re) return null;
       const e = isObj(d.error) ? { code: str(d.error.code, 60), message: str(d.error.message, LIMITS.text) } : undefined;
       return { type: "commandResult", re, output: d.output, error: e };
+    }
+    case "intent.send": { // CONTRACT § 3.8: needs an id (the answer is `intent.result {re}`)
+      if (!id || typeof d.intent !== "string" || !INTENT_NAME.test(d.intent) || !d.intent.includes(".") || !isObj(d.data)) return null;
+      let size = Infinity;
+      try { size = JSON.stringify(d.data).length; } catch { /* cyclic: drop */ }
+      if (size > INTENT_DATA_MAX) return null;
+      return { type: "intent.send", id, intent: d.intent, data: d.data, choose: d.choose === true };
     }
     case "mic.start": case "mic.stop": case "mic.cancel": case "mic.devices":
       return parseMicMessage(d); // needs an id (every answer is addressed to it)

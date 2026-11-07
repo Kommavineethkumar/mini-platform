@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { activityTitle, asDashError, explain, parseActions, parseActivity, parseDecl, parseRequests, parseWidgets, widgetsFromApps } from "../src/client";
+
+describe("widget declarations", () => {
+  it("reads GET /api/v1/widgets", () => {
+    const w = parseWidgets({ widgets: [
+      { key: "dev.mini.notes/pinned", appId: "dev.mini.notes", appName: "Notes", icon: "/api/v1/apps/dev.mini.notes/icon", id: "pinned", title: "Pinned", description: "d", action: "notes.widget.pinned.v1", sizes: ["m", "s", "bogus"], defaultSize: "m", refreshSec: 60, input: { type: "object" } },
+      { appId: "x" }, null,
+    ] });
+    expect(w).toHaveLength(1);
+    expect(w[0]).toMatchObject({ appId: "dev.mini.notes", appName: "Notes", sizes: ["s", "m"], defaultSize: "m", refreshSec: 60 });
+  });
+  it("clamps refresh to 30 s and fixes a default size that is not allowed", () => {
+    const d = parseDecl({ appId: "a", id: "w", title: "W", action: "a.w.v1", sizes: ["s"], defaultSize: "xl", refreshSec: 5 })!;
+    expect(d).toMatchObject({ sizes: ["s"], defaultSize: "s", refreshSec: 30 });
+    expect(parseDecl({ appId: "a", id: "w", title: "W", action: "a.w.v1" })).toMatchObject({ sizes: ["m"], refreshSec: 300 });
+  });
+  it("falls back to the apps' manifests", () => {
+    const w = widgetsFromApps([
+      { id: "dev.mini.notes", name: "Notes", enabled: true, manifest: { widgets: [{ id: "pinned", title: "Pinned", action: "notes.widget.pinned.v1", sizes: ["s", "m"] }] } },
+      { id: "dev.off", name: "Off", enabled: false, manifest: { widgets: [{ id: "x", title: "X", action: "x.v1" }] } },
+      { id: "dev.none", name: "None", manifest: {} },
+    ]);
+    expect(w).toHaveLength(1);
+    expect(w[0]).toMatchObject({ appId: "dev.mini.notes", appName: "Notes", icon: "/api/v1/apps/dev.mini.notes/icon" });
+  });
+});
+
+describe("other host data", () => {
+  it("actions", () => {
+    const a = parseActions([{ id: "a.b.v1", appId: "a", title: "T", sideEffect: "none", input: { type: "object" } }, { id: "c.v1", sideEffect: "weird" }, { nope: 1 }]);
+    expect(a.map((x) => [x.id, x.sideEffect])).toEqual([["a.b.v1", "none"], ["c.v1", "none"]]);
+  });
+  it("pending requests only", () => {
+    const r = parseRequests([{ id: "r1", kind: "action", summary: "Run it", risk: "high", status: "pending", actor: { kind: "agent" }, createdAt: 5 }, { id: "r2", status: "allowed" }, { nope: 1 }]);
+    expect(r).toEqual([{ id: "r1", kind: "action", summary: "Run it", risk: "high", appId: undefined, actorName: "Agent", createdAt: 5 }]);
+  });
+  it("activity rows read well", () => {
+    const [a] = parseActivity({ events: [{ id: "e1", at: 9, kind: "action", summary: "dev.mini.notes: Create a note", result: "ok", actor: { kind: "agent" }, appId: "dev.mini.notes" }] });
+    expect(a).toMatchObject({ id: "e1", at: 9, actorKind: "agent" });
+    expect(activityTitle(a)).toBe("Create a note");
+  });
+});
+
+describe("errors in plain words", () => {
+  it("explains codes", () => {
+    expect(explain({ code: "network_error" })).toContain("Can't reach Mini");
+    expect(explain({ code: "request_denied" })).toBe("You said no to that.");
+    expect(explain({ code: "capability_not_granted" })).toContain("not allowed");
+    expect(explain({ code: "worker_error", message: "Disk full" })).toBe("Disk full");
+    expect(explain(new Error("boom"))).toBe("boom");
+    expect(asDashError({ code: "timeout" }).message).toContain("too long");
+  });
+});

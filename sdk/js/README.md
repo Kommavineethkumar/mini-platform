@@ -70,6 +70,9 @@ What you get after `ready()`:
 * `mini.cap(capability, op, args)` and `mini.capStream(...)` (Server-Sent Events as an async iterator): the generic form of everything above.
 * `mini.invoke(action, input)` returns the dispatcher's `InvokeResponse` (`ok`, `pending`, or `denied`). `mini.invokeOrWait(action, input)` waits for the person to decide on a pending request, then runs it. `mini.call(action, input)` returns just the output and throws on anything else.
 * `mini.handle(actionId, fn)` answers a `handler: "ui"` action.
+* `mini.intents.send({intent, data})` hands content to another app (CONTRACT § 3.8); a view named by a manifest `intents[].view` receives it with `mini.on("intent", ({intent, data}) => …)`.
+* `mini.status.set({icon, text?, tooltip?, progress?, tint?, menu?})`, `clear()`, `onClick(fn)`, `onMenu(fn)`: one small item in Mini's top band (CONTRACT § 5).
+* `mini.widgets.list()` and `mini.widgets.data(widget)` (needs `actions.invoke`); `checkWidgetData(v)` checks a widget action's output in your tests (CONTRACT § 3.7).
 
 ### 3. Typed actions
 
@@ -124,6 +127,37 @@ The preset validates the manifest (ids, slots, handlers, capabilities) and fails
 * `node tools/pack-apps.mjs` zips every `apps/*/dist` into `packages/<appId>.minipkg` and writes `packages/catalog.json`. The output is deterministic (same bytes every time).
 * The real host installs the package: `mini app install packages/dev.acme.my-app.minipkg`.
 * Without the host: `tools/dev-host` is a small stand-in (storage, `host.fs`, `host.pty`, action invoke, events, a fake shell). `tools/README.md` has the details. Your own app tests are plain vitest; the template shows how to test the worker with a fake `ctx`.
+
+## Working with other apps and with Mini
+
+**Intents** ("send to …"). Declare what you take, in the manifest:
+
+```jsonc
+"intents": [
+  { "intent": "share.url", "title": "Save to Notes", "action": "notes.create.v1", "map": { "text": "{$.title}\n{$.url}" } },
+  { "intent": "ask.agent", "title": "Ask the Agent", "view": "panel" },
+  { "intent": "open.url", "title": "Open in Editor", "view": "main", "schemes": ["file"] }
+]
+```
+
+With `action`, the intent's `data` is the action's input; `map` renames fields (`"$.path"`, a `"{$.a} {$.b}"` template, or a literal). The action runs as the **sending** app, so your rules and approvals apply. With `view`, the view opens with `params: {intent, data, from}`: listen with `mini.on("intent", fn)`. `schemes` limits a handler to data whose `url` has one of those schemes. Send with:
+
+```ts
+const r = await mini.intents.send({ intent: "share.url", data: { url, title } });
+// r: { ok, handler, status: "ok" | "opened" | "cancelled" | "none" | "denied" | "pending" | "error", output?, error? }
+```
+
+The shell shows its chooser (⌘1–9 picks, "Always use this" is remembered per intent in the core setting `intents.defaults`); you only learn the chosen handler's id. Standard intents and their data: `share.text {text, title?}`, `share.url {url, title?, excerpt?}`, `share.file {path} | {name, mime, base64}`, `open.url {url}`, `create.note {text, title?}`, `create.task {title, notes?, due?}`, `ask.agent {prompt, attachments?}`.
+
+**Widgets.** Offer data to the Dashboard: a widget names one of your own actions with `sideEffect: "none"` that returns `WidgetData` (`@mini/types`).
+
+```jsonc
+"widgets": [{ "id": "pinned", "title": "Pinned notes", "action": "notes.widget.pinned.v1", "sizes": ["s", "m", "l"], "defaultSize": "m", "refreshSec": 120 }]
+```
+
+Test every widget action: `expect(checkWidgetData(await worker["notes.widget.pinned.v1"]({}, ctx))).toBeNull()`. The Vite preset and the host refuse widgets whose action is missing, someone else's, or not `none`.
+
+**Status items.** `await mini.status.set({ icon: "download", text: "2", tooltip: "2 downloads", progress: 0.4 })` shows one small item in the top band (kit icon names or a `data:` image). Clicks arrive through `mini.status.onClick`, menu picks (`menu: [{id, label}]`) through `mini.status.onMenu`. The item goes away with `clear()` or when the app is stopped, turned off or removed.
 
 ## Errors
 

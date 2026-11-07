@@ -33,7 +33,7 @@ type BtnKind = "" | "primary" | "ghost" | "danger";
 export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string }) {
   const cls = ["btn", props.kind, props.size].filter(Boolean).join(" ");
   return (
-    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick as any} disabled={props.disabled} style={{ opacity: props.disabled ? 0.4 : undefined, ...props.style }}>
+    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick as any} disabled={props.disabled} style={props.style}>
       {props.icon && <Icon name={props.icon} size={14} />}
       {props.children}
     </button>
@@ -69,8 +69,8 @@ export const Kbd = ({ children }: { children?: ComponentChildren }) => <span cla
 export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange?: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange?.(!on)}
-      style={{ position: "relative", width: 30, height: 18, flex: "none", border: 0, borderRadius: 9, background: on ? "var(--ok)" : "var(--fill2)", padding: 0, boxShadow: "inset 0 0 0 1px var(--hair)", opacity: disabled ? 0.45 : 1, transition: "background var(--t-quick) var(--e-quick)" }}>
-      <span style={{ position: "absolute", left: on ? 14 : 2, top: 2, width: 14, height: 14, borderRadius: "50%", background: "#fff", boxShadow: "0 1px 2px rgba(0,0,0,.25)", transition: "left var(--t-quick) var(--e-quick)" }} />
+      style={{ position: "relative", width: 30, height: 18, flex: "none", border: 0, borderRadius: 9, background: on ? "var(--ok)" : "var(--fill2)", padding: 0, boxShadow: "inset 0 0 0 1px var(--hair)", opacity: disabled ? 0.45 : 1, transition: "background-color var(--dur-base) var(--ease)", boxSizing: "content-box", outlineOffset: 2 }}>
+      <span style={{ position: "absolute", left: 2, top: 2, width: 14, height: 14, borderRadius: "50%", background: "#fff", boxShadow: "0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25)", transform: on ? "translateX(12px)" : "none", transition: "transform var(--dur-base) var(--ease)" }} />
     </button>
   );
 }
@@ -79,7 +79,7 @@ export function Checkbox({ checked, onChange, label, sub, disabled }: { checked:
   return (
     <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, opacity: disabled ? 0.5 : 1 }}>
       <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange?.((e.target as HTMLInputElement).checked)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
-      <span aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: 4, display: "inline-flex", alignItems: "center", justifyContent: "center", ...(checked ? { background: "var(--accent)", color: "var(--on-accent)" } : { boxShadow: "inset 0 0 0 1.5px var(--hair2)" }) }}>
+      <span aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: 4, marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", transition: "background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease)", ...(checked ? { background: "var(--accent)", color: "var(--on-accent)" } : { boxShadow: "inset 0 0 0 1.5px var(--hair3)" }) }}>
         {checked && <Icon name="check" size={11} />}
       </span>
       <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: 12 }}>{sub}</span>}</span>
@@ -91,20 +91,43 @@ export function Radio({ checked, onChange, label, sub, name }: { checked: boolea
   return (
     <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13 }}>
       <input type="radio" name={name} checked={checked} onChange={() => onChange?.()} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
-      <span aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: "50%", boxShadow: `inset 0 0 0 ${checked ? "5px var(--accent)" : "1.5px var(--hair2)"}` }} />
+      <span aria-hidden="true" style={{ width: 16, height: 16, flex: "none", marginTop: 1, borderRadius: "50%", boxShadow: `inset 0 0 0 ${checked ? "5px var(--accent)" : "1.5px var(--hair3)"}`, transition: "box-shadow var(--dur-base) var(--ease)" }} />
       <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: 12 }}>{sub}</span>}</span>
     </label>
   );
 }
 
+/** Positions an indicator under the selected child of `ref` (transform + width only), once laid out. */
+function useIndicator(ref: RefObject<HTMLElement>, sel: string, dep: unknown) {
+  const [box, setBox] = useState<{ x: number; w: number } | null>(null);
+  const [ready, setReady] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current?.querySelector<HTMLElement>(sel);
+    const next = el ? { x: el.offsetLeft, w: el.offsetWidth } : null;
+    if (next?.x !== box?.x || next?.w !== box?.w) setBox(next);
+  });
+  useEffect(() => { if (box && !ready) { const r = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(r); } }, [box, ready]);
+  void dep;
+  return { box, ready };
+}
+
 export function Segmented<T extends string>({ items, value, onChange, label }: { items: { value: T; label: ComponentChildren }[]; value: T; onChange: (v: T) => void; label?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { box, ready } = useIndicator(ref, 'button[aria-selected="true"]', value);
+  const move = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const i = items.findIndex((it) => it.value === value);
+    const n = items[(i + (e.key === "ArrowRight" ? 1 : items.length - 1)) % items.length];
+    if (n) { e.preventDefault(); onChange(n.value); requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('button[aria-selected="true"]')?.focus()); }
+  };
   return (
-    <div role="tablist" aria-label={label} style={{ display: "inline-flex", padding: 2, gap: 2, borderRadius: 9, background: "var(--fill2)", flex: "none" }}>
+    <div ref={ref} role="tablist" aria-label={label} class={`mini-seg${ready ? " ready" : ""}`} onKeyDown={move}>
+      {box && <span class="thumb" aria-hidden="true" style={{ width: box.w, transform: `translateX(${box.x}px)` }} />}
       {items.map((it) => {
         const on = it.value === value;
         return (
-          <button type="button" role="tab" aria-selected={on} onClick={() => onChange(it.value)}
-            style={{ height: 24, padding: "0 10px", borderRadius: 7, border: 0, display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, whiteSpace: "nowrap", background: on ? "var(--raised)" : "transparent", boxShadow: on ? "var(--pill-shadow)" : "none", fontWeight: on ? 600 : 400, color: on ? "var(--ink)" : "var(--muted)" }}>
+          <button type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} onClick={() => onChange(it.value)}
+            style={!box && on ? { background: "var(--raised)", boxShadow: "var(--pill-shadow)" } : undefined}>
             {it.label}
           </button>
         );
@@ -113,15 +136,15 @@ export function Segmented<T extends string>({ items, value, onChange, label }: {
   );
 }
 
-export function Tabs<T extends string>({ items, value, onChange }: { items: { value: T; label: ComponentChildren }[]; value: T; onChange: (v: T) => void }) {
+export function Tabs<T extends string>({ items, value, onChange, label }: { items: { value: T; label: ComponentChildren }[]; value: T; onChange: (v: T) => void; label?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { box, ready } = useIndicator(ref, 'button[aria-selected="true"]', value);
   return (
-    <div role="tablist" style={{ display: "flex", borderBottom: "1px solid var(--hair)" }}>
+    <div ref={ref} role="tablist" aria-label={label} class={`mini-tabs${ready ? " ready" : ""}`}>
       {items.map((it) => (
-        <button type="button" role="tab" aria-selected={it.value === value} onClick={() => onChange(it.value)}
-          style={{ padding: "8px 2px", marginRight: 18, fontSize: 13, border: 0, background: "transparent", color: it.value === value ? "var(--ink)" : "var(--muted)", fontWeight: it.value === value ? 600 : 400, boxShadow: it.value === value ? "inset 0 -2px 0 var(--ink)" : "none" }}>
-          {it.label}
-        </button>
+        <button type="button" role="tab" aria-selected={it.value === value} onClick={() => onChange(it.value)}>{it.label}</button>
       ))}
+      {box && <span class="bar" aria-hidden="true" style={{ width: box.w, transform: `translateX(${box.x}px)` }} />}
     </div>
   );
 }
@@ -133,13 +156,13 @@ export function Field(props: { label?: string; value: string; onInput?: (v: stri
     <div style={{ width: props.width }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <div style={{ position: "relative" }}>
-        {props.icon && <span style={{ position: "absolute", left: 9, top: 7, color: "var(--muted)" }}><Icon name={props.icon} size={15} /></span>}
+        {props.icon && <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
         <input id={id} name={props.name} class="inp" type={props.type ?? "text"} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
           aria-label={props.label ? undefined : props.placeholder}
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
           onKeyDown={(e) => { if (e.key === "Enter") props.onEnter?.(); }}
           style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? 'ui-monospace,"SF Mono",Menlo,monospace' : undefined, fontSize: props.mono ? 12 : undefined, boxShadow: props.error ? "0 0 0 1.5px var(--danger)" : undefined, opacity: props.disabled ? 0.55 : 1 }} />
-        {props.trailing && <span style={{ position: "absolute", right: 8, top: 5, display: "flex", gap: 6, alignItems: "center" }}>{props.trailing}</span>}
+        {props.trailing && <span style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: 6, alignItems: "center" }}>{props.trailing}</span>}
       </div>
       {props.error ? <div class="hint" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div class="hint">{props.hint}</div>}
     </div>
@@ -166,9 +189,9 @@ export function Select<T extends string>(props: { label?: string; value: T; opti
       <div style={{ position: "relative" }}>
         <select id={id} class="inp" value={props.value} disabled={props.disabled} onChange={(e) => props.onChange((e.target as HTMLSelectElement).value as T)}
           style={{ appearance: "none", WebkitAppearance: "none", paddingRight: 28 }}>
-          {props.options.map((o) => <option value={o.value}>{o.label}</option>)}
+          {props.options.map((o) => <option value={o.value} selected={o.value === props.value}>{o.label}</option>)}
         </select>
-        <span style={{ position: "absolute", right: 9, top: 8, color: "var(--muted)", pointerEvents: "none" }}><Icon name="down" size={13} /></span>
+        <span style={{ position: "absolute", right: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--muted)", pointerEvents: "none" }}><Icon name="down" size={13} /></span>
       </div>
       {props.hint && <div class="hint">{props.hint}</div>}
     </div>
@@ -212,7 +235,7 @@ export function Stat({ n, unit, label, size = 30 }: { n: ComponentChildren; unit
 export function StepsBar({ done, total, current, height = 6 }: { done: number; total: number; current?: number; height?: number }) {
   return (
     <div style={{ display: "flex", gap: 4 }} role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
-      {Array.from({ length: total }, (_, i) => <span style={{ flex: 1, height, borderRadius: height / 2, background: i < done ? "var(--ink)" : i === current ? "var(--agent)" : "var(--hair2)" }} />)}
+      {Array.from({ length: total }, (_, i) => <span style={{ flex: 1, height, borderRadius: height / 2, background: i < done ? "var(--ink)" : i === current ? "var(--agent)" : "var(--hair2)", transition: "background-color var(--dur-layout) var(--ease)" }} />)}
     </div>
   );
 }
@@ -245,14 +268,14 @@ export function Bars({ values, width = 200, height = 60, highlight }: { values: 
 }
 
 export function Card({ children, style, onClick, selected }: { children?: ComponentChildren; style?: JSX.CSSProperties; onClick?: () => void; selected?: boolean }) {
-  return <div class="card" onClick={onClick} style={{ padding: 14, boxShadow: selected ? "0 0 0 1.5px var(--ink)" : undefined, ...style }}>{children}</div>;
+  return <div class="card" onClick={onClick} style={{ padding: 14, boxShadow: selected ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : undefined, ...style }}>{children}</div>;
 }
 
 export function Section({ title, sub, right, children, gap = 10 }: { title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; children?: ComponentChildren; gap?: number }) {
   return (
     <section style={{ display: "flex", flexDirection: "column", gap }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <h3 style={{ margin: 0, fontSize: 13.5, fontWeight: 650 }}>{title}</h3>
+        <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: 650, lineHeight: 1.3 }}>{title}</h3>
         {sub && <span class="muted" style={{ fontSize: 12 }}>{sub}</span>}
         <span style={{ flex: 1 }} />
         {right}
@@ -280,7 +303,7 @@ export function PageHead({ title, sub, right, icon, count }: { title: ComponentC
       {icon && <Tile icon={icon} size={34} radius={10} />}
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650, letterSpacing: "-.01em" }}>{title}</h1>
+          <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>
           {count !== undefined && <Badge>{count}</Badge>}
         </div>
         {sub && <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{sub}</div>}
@@ -290,11 +313,11 @@ export function PageHead({ title, sub, right, icon, count }: { title: ComponentC
   );
 }
 
-export function SubNav<T extends string>({ title, items, value, onChange, header, footer, width = 206 }: { title?: string; items: ({ group: string } | { value: T; label: string; icon: IconName | string; right?: ComponentChildren })[]; value: T; onChange: (v: T) => void; header?: ComponentChildren; footer?: ComponentChildren; width?: number }) {
+export function SubNav<T extends string>({ title, items, value, onChange, header, footer, width = 224 }: { title?: string; items: ({ group: string } | { value: T; label: string; icon: IconName | string; right?: ComponentChildren })[]; value: T; onChange: (v: T) => void; header?: ComponentChildren; footer?: ComponentChildren; width?: number }) {
   return (
     <nav aria-label={title ?? "Sections"} style={{ width, flex: "none", borderRight: "1px solid var(--hair)", display: "flex", flexDirection: "column", paddingBottom: 8, overflow: "auto" }}>
       {header}
-      {title && <div style={{ padding: "14px 12px 6px", fontWeight: 650, fontSize: 13.5 }}>{title}</div>}
+      {title && <div style={{ padding: "25px 14px 8px", fontWeight: 650, fontSize: "var(--fs-title)", letterSpacing: "var(--track-title)" }}>{title}</div>}
       <div style={{ flex: 1 }}>
         {items.map((it) =>
           "group" in it ? (
@@ -332,17 +355,20 @@ export function Table<T>({ columns, rows, onRowClick, selected, compact, empty }
 
 export function Empty({ icon, title, sub, action }: { icon: IconName | string; title: ComponentChildren; sub?: ComponentChildren; action?: ComponentChildren }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 10, padding: 28 }}>
+    <div class="mini-empty">
       <Tile icon={icon} size={40} color="var(--muted)" bg="var(--wash)" radius={12} />
-      <div style={{ fontSize: 14, fontWeight: 600 }}>{title}</div>
-      {sub && <div class="muted" style={{ fontSize: 12.5, maxWidth: 320 }}>{sub}</div>}
-      {action}
+      <div class="et">{title}</div>
+      {sub && <div class="es">{sub}</div>}
+      {action && <div class="ea">{action}</div>}
     </div>
   );
 }
+/** Same as Empty (the name the canvas uses). */
+export const EmptyState = Empty;
 
+/** A shimmering placeholder block while content loads. */
 export const Skeleton = ({ width = "100%", height = 10, radius = 5 }: { width?: number | string; height?: number; radius?: number }) => (
-  <span aria-hidden="true" style={{ display: "block", width, height, borderRadius: radius, background: "var(--fill2)" }} />
+  <span aria-hidden="true" class="mini-skel" style={{ width, height, borderRadius: radius }} />
 );
 
 export function ErrorNote({ error }: { error: { message?: string; code?: string } | string | null | undefined }) {
@@ -361,12 +387,12 @@ const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:n
  * Focus management for overlays: moves focus inside on mount, restores it on unmount, closes on Escape and
  * (when `trap`) keeps Tab inside. With `menu`, Arrow keys / Home / End move between `[role=menuitem]` buttons.
  */
-export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; autofocus?: boolean } = {}) {
+export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; autofocus?: boolean; first?: string } = {}) {
   useEffect(() => {
     const el = ref.current;
     const prev = document.activeElement as HTMLElement | null;
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) {
-      const first = el.querySelector<HTMLElement>(o.menu ? '[role="menuitem"]:not(:disabled)' : "[autofocus],input,textarea,select," + FOCUSABLE);
+      const first = (o.first ? el.querySelector<HTMLElement>(o.first) : null) ?? el.querySelector<HTMLElement>(o.menu ? '[role="menuitem"]:not(:disabled)' : "[autofocus],input,textarea,select," + FOCUSABLE);
       (first ?? el).focus({ preventScroll: true });
     }
     const onKey = (e: KeyboardEvent) => {
@@ -422,26 +448,26 @@ export function Ticks({ done, total, current, w = 12, h = 3, gap = 2 }: { done: 
 }
 
 export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void }) {
-  return <div onClick={onClick} style={{ position: "fixed", inset: 0, background: dark ? "var(--scrim-dark)" : "var(--scrim)", backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)", zIndex: 40, animation: "mini-fade var(--t-quick) var(--e-quick)" }} />;
+  return <div class="mini-scrim" onClick={onClick} style={dark ? undefined : { background: "var(--scrim)" }} />;
 }
 
 export function Dialog({ title, sub, children, footer, width = 560, onClose, label }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  useFocusScope(ref, { onEscape: onClose, trap: true });
+  // Focus the first control in the body, else the footer's main button, never the close button first.
+  useFocusScope(ref, { onEscape: onClose, trap: true, first: '.db [autofocus], .db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"], .df .btn.primary:not([disabled]), .df button:not([disabled])' });
   useOverlayHold("dialog");
   return (
     <>
       <Scrim dark onClick={onClose} />
-      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label ?? (typeof title === "string" ? title : "Dialog")}
-        style={{ position: "fixed", left: "50%", top: "12vh", transform: "translateX(-50%)", width, maxWidth: "calc(100vw - 32px)", maxHeight: "76vh", borderRadius: 16, background: "var(--sheet)", boxShadow: "var(--pop-shadow)", display: "flex", flexDirection: "column", overflow: "hidden", zIndex: 41, animation: "mini-pop var(--t-quick) var(--e-quick)" }}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label ?? (typeof title === "string" ? title : "Dialog")} class="mini-dialog" style={{ width }}>
         {title && (
-          <div style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "18px 20px 0" }}>
-            <div style={{ flex: 1 }}><div style={{ fontSize: 16, fontWeight: 650 }}>{title}</div>{sub && <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{sub}</div>}</div>
+          <div class="dh">
+            <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}><div class="tt">{title}</div>{sub && <div class="st">{sub}</div>}</div>
             {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
           </div>
         )}
-        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "16px 20px", display: "flex", flexDirection: "column", gap: 14 }}>{children}</div>
-        {footer && <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center", padding: "14px 20px", borderTop: "1px solid var(--hair)" }}>{footer}</div>}
+        <div class="db">{children}</div>
+        {footer && <div class="df">{footer}</div>}
       </div>
     </>
   );
@@ -452,16 +478,15 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   useFocusScope(ref, { onEscape: onClose });
   useOverlayHold("sheet");
   return (
-    <aside ref={ref} tabIndex={-1} aria-label={label ?? (typeof title === "string" ? title : "Details")}
-      style={{ position: "absolute", right: 10, top: 10, bottom: 10, width, maxWidth: "calc(100% - 20px)", borderRadius: 12, background: "var(--sheet)", boxShadow: "var(--pop-shadow)", display: "flex", flexDirection: "column", overflow: "hidden", zIndex: 30, animation: "mini-sheet var(--t-move) var(--e-move)" }}>
+    <aside ref={ref} tabIndex={-1} aria-label={label ?? (typeof title === "string" ? title : "Details")} class="mini-sheet" style={{ width }}>
       {title && (
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "16px 18px 12px", borderBottom: "1px solid var(--hair)" }}>
-          <div style={{ flex: 1 }}><div style={{ fontSize: 16, fontWeight: 650 }}>{title}</div>{sub && <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{sub}</div>}</div>
+        <div class="dh">
+          <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}><div class="tt">{title}</div>{sub && <div class="st">{sub}</div>}</div>
           {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
         </div>
       )}
-      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "14px 18px", display: "flex", flexDirection: "column", gap: 14 }}>{children}</div>
-      {footer && <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", padding: "12px 18px", borderTop: "1px solid var(--hair)" }}>{footer}</div>}
+      <div class="db">{children}</div>
+      {footer && <div class="df">{footer}</div>}
     </aside>
   );
 }
@@ -485,7 +510,7 @@ export function Popover({ children, x, y, width = 260, onClose, label = "Menu", 
   return (
     <>
       {onClose && <div onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} style={{ position: "fixed", inset: 0, zIndex: 34 }} />}
-      <div ref={ref} role="menu" aria-label={label} class="mini-menu" style={{ left: pos.left, top: pos.top, width }}>{children}</div>
+      <div ref={ref} role="menu" aria-label={label} class={`mini-menu${up ? " up" : ""}`} style={{ left: pos.left, top: pos.top, width }}>{children}</div>
     </>
   );
 }
@@ -505,12 +530,14 @@ export function MenuItem({ icon, children, shortcut, onClick, danger, agent, sel
 
 export const MenuSep = () => <div role="separator" class="mi-sep" />;
 
-export function Toast({ text, action, onAction, icon = "check" }: { text: ComponentChildren; action?: string; onAction?: () => void; icon?: IconName | string }) {
+/** One toast (the stack lives in toasts.tsx). */
+export function Toast({ text, action, onAction, icon = "check", sub, onDismiss }: { text: ComponentChildren; action?: string; onAction?: () => void; icon?: IconName | string; sub?: ComponentChildren; onDismiss?: () => void }) {
   return (
-    <div role="status" style={{ height: 42, borderRadius: 12, background: "var(--ink)", color: "var(--ground)", display: "flex", alignItems: "center", gap: 10, padding: "0 14px", fontSize: 13, minWidth: 300, maxWidth: 480, animation: "mini-rise var(--t-move) var(--e-move)" }}>
-      <Icon name={icon} size={14} />
-      <span style={{ flex: 1 }}>{text}</span>
-      {action && <button type="button" onClick={onAction} style={{ border: 0, background: "transparent", color: "inherit", fontWeight: 600 }}>{action}</button>}
+    <div role="status" class="mini-toast" style={{ minWidth: 300, maxWidth: 480 }}>
+      <span class="ti"><Icon name={icon} size={15} /></span>
+      <span class="tt">{text}{sub && <span class="ts">{sub}</span>}</span>
+      {action && <span class="ta"><Button size="sm" onClick={onAction}>{action}</Button></span>}
+      {onDismiss && <button type="button" class="ib tx" aria-label="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>}
     </div>
   );
 }

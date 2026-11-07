@@ -1,0 +1,137 @@
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { AppIcon, Button, Field, Icon, Segmented } from "@mini/kit";
+import { BUILTINS } from "../core/builtins";
+import { cellsFor } from "../core/grid";
+import { buildInput, fieldsOf, initialValues, type Raw } from "../core/schemaForm";
+import { normalizeWidgetData } from "../core/data";
+import type { Instance, JsonSchema, Size, WidgetDecl, WidgetRef } from "../core/types";
+import { asDashError } from "../client";
+import type { Store, WState } from "../store";
+import { Body } from "./Grid";
+import { Modal } from "./Modal";
+import { SchemaForm } from "./SchemaForm";
+import { modal, useStore } from "./ctx";
+import { ROW_H, GAP } from "./gridctl";
+import type { Actions } from "./render";
+
+export const DASH_APP = "dev.mini.dashboard";
+
+interface Entry { key: string; ref: WidgetRef; title: string; description: string; appId: string; appName: string; iconUrl?: string; builtinIcon?: string; sizes: Size[]; defaultSize: Size; schema?: JsonSchema; decl?: WidgetDecl }
+
+export function entriesOf(store: Store): Entry[] {
+  const builtins: Entry[] = BUILTINS.map((b) => ({ key: `b:${b.id}`, ref: { t: "builtin", id: b.id }, title: b.title, description: b.description, appId: DASH_APP, appName: "Dashboard", builtinIcon: b.icon, sizes: b.sizes, defaultSize: b.defaultSize, schema: b.schema }));
+  const apps: Entry[] = store.decls.value.map((w) => ({ key: `a:${w.appId}:${w.id}`, ref: { t: "app", app: w.appId, widget: w.id }, title: w.title, description: w.description ?? "", appId: w.appId, appName: w.appName, iconUrl: store.host.appIconUrl(w.appId), sizes: w.sizes, defaultSize: w.defaultSize, schema: w.input, decl: w }));
+  return [...builtins, ...apps];
+}
+
+/** Load a widget once for a preview: the real data, the same way the Dashboard would. */
+export function usePreview(store: Store, entry: Entry | undefined, input: Record<string, unknown> | undefined, nonce: number): WState {
+  const [st, setSt] = useState<WState>({ status: "loading" });
+  const seq = useRef(0);
+  const sig = JSON.stringify([entry?.key, input, nonce]);
+  useEffect(() => {
+    if (!entry) return;
+    const my = ++seq.current;
+    setSt({ status: "loading" });
+    (async () => {
+      try {
+        const data = entry.ref.t === "builtin" ? await store.loadBuiltin(entry.ref.id) : normalizeWidgetData(await store.host.invokeRead(entry.decl!.action, input ?? {}));
+        if (my === seq.current) setSt({ status: "ok", data, at: Date.now() });
+      } catch (e) { if (my === seq.current) setSt({ status: "error", error: asDashError(e).message }); }
+    })();
+  }, [sig]);
+  return st;
+}
+
+/** A card drawn at its real cell size, scaled down to fit the preview pane. */
+export function PreviewCard({ inst, st, title, width = 340, act }: { inst: Instance; st: WState; title: string; width?: number; act: Actions }) {
+  const { w: cw, h: ch } = cellsFor(inst.size, 4);
+  const cell = 170; // a cell in the real grid is about this wide
+  const W = cw * cell + (cw - 1) * GAP, H = ch * ROW_H + (ch - 1) * GAP;
+  const k = Math.min(1, width / W);
+  return (
+    <div class="pv-wrap" style={{ width: W * k, height: H * k }}>
+      <section class={`w pv${inst.ref.t === "builtin" && inst.ref.id === "greeting" ? " bare" : ""}`} data-size={inst.size} style={{ width: W, height: H, transform: `scale(${k})`, transformOrigin: "0 0" }}>
+        {!(inst.ref.t === "builtin" && inst.ref.id === "greeting") && <header class="wh"><h3 class="wh-t">{title}</h3></header>}
+        <div class="wb"><Body inst={inst} st={st} act={act} retry={() => void 0} /></div>
+      </section>
+    </div>
+  );
+}
+
+export const noActions: Actions = { open: () => {}, run: async () => false };
+
+export function Gallery() {
+  const store = useStore();
+  const all = useMemo(() => entriesOf(store), [store.decls.value]);
+  const [q, setQ] = useState("");
+  const [app, setApp] = useState<string>("*");
+  const [sel, setSel] = useState<Entry | undefined>(undefined);
+  const [size, setSize] = useState<Size>("m");
+  const [raw, setRaw] = useState<Raw>({});
+  const [nonce, setNonce] = useState(0);
+  const apps = useMemo(() => { const m = new Map<string, { name: string; n: number }>(); for (const e of all) { const x = m.get(e.appId) ?? { name: e.appName, n: 0 }; x.n++; m.set(e.appId, x); } return [...m]; }, [all]);
+  const shown = all.filter((e) => (app === "*" || e.appId === app) && (!q.trim() || `${e.title} ${e.description} ${e.appName}`.toLowerCase().includes(q.trim().toLowerCase())));
+  const fields = useMemo(() => fieldsOf(sel?.schema), [sel?.key]);
+  const built = useMemo(() => buildInput(fields, raw), [fields, raw]);
+  const input = fields.length && !Object.keys(built.errors).length ? built.value : undefined;
+  // The preview waits a moment after the person stops typing in the settings form.
+  const [liveInput, setLiveInput] = useState<Record<string, unknown> | undefined>(undefined);
+  useEffect(() => { const t = setTimeout(() => setLiveInput(input), 350); return () => clearTimeout(t); }, [JSON.stringify(input)]);
+  const st = usePreview(store, sel, liveInput, nonce);
+  const choose = (e: Entry) => { setSel(e); setSize(e.defaultSize); setRaw(initialValues(fieldsOf(e.schema))); setLiveInput(undefined); };
+  const inst: Instance | undefined = sel ? { id: "preview", ref: sel.ref, size, input: input } : undefined;
+  const add = () => {
+    if (!sel) return;
+    if (Object.keys(built.errors).length) return;
+    store.add({ ref: sel.ref, size, ...(input && Object.keys(input).length ? { input } : {}) });
+    store.say(`${sel.title} added to your dashboard.`);
+    modal.value = null;
+  };
+  useEffect(() => { if (!sel && shown.length) choose(shown[0]); }, []);
+
+  return (
+    <Modal title="Add a widget" sub="Widgets show what your apps know. Pick one to preview it with your own data." width={980} onClose={() => (modal.value = null)}
+      footer={<>
+        <Button kind="ghost" icon="wand" onClick={() => (modal.value = { t: "builder" })}>Build your own…</Button>
+        <span style={{ flex: 1 }} />
+        {sel && <Segmented<Size> label="Size" items={sel.sizes.map((s) => ({ value: s, label: s.toUpperCase() }))} value={size} onChange={setSize} />}
+        <Button onClick={() => (modal.value = null)}>Cancel</Button>
+        <Button kind="primary" icon="plus" disabled={!sel || Object.keys(built.errors).length > 0} onClick={add}>Add to dashboard</Button>
+      </>}>
+      <div class="gal">
+        <nav class="gal-apps" aria-label="Apps">
+          <Field value={q} onInput={setQ} placeholder="Search widgets" icon="search" />
+          <ul>
+            <li><button type="button" class="ga" aria-current={app === "*"} onClick={() => setApp("*")}><span>All widgets</span><span class="num">{all.length}</span></button></li>
+            {apps.map(([id, a]) => (
+              <li><button type="button" class="ga" aria-current={app === id} onClick={() => setApp(id)}>
+                {id === DASH_APP ? <Icon name="grid" size={14} /> : <AppIcon src={store.host.appIconUrl(id)} size={14} />}<span class="ga-n">{a.name}</span><span class="num">{a.n}</span>
+              </button></li>
+            ))}
+          </ul>
+          {store.declsNote.value && <p class="muted gal-note">{store.declsNote.value}</p>}
+        </nav>
+        <div class="gal-list" role="listbox" aria-label="Widgets">
+          {shown.length === 0 && <div class="empty"><span class="e-ic"><Icon name="search" size={16} /></span><div class="e-tx">No widgets match “{q}”.</div><Button size="sm" onClick={() => { setQ(""); setApp("*"); }}>Clear search</Button></div>}
+          {shown.map((e) => (
+            <button type="button" role="option" aria-selected={sel?.key === e.key} class="gc" onClick={() => choose(e)} onDblClick={() => { choose(e); }}>
+              <span class="gc-ic">{e.builtinIcon ? <Icon name={e.builtinIcon} size={16} /> : <AppIcon src={e.iconUrl!} size={16} />}</span>
+              <span class="gc-tx"><span class="gc-t">{e.title}</span><span class="gc-d">{e.description || e.appName}</span></span>
+              <span class="gc-s">{e.sizes.map((s) => s.toUpperCase()).join(" ")}</span>
+            </button>
+          ))}
+        </div>
+        <aside class="gal-pv" aria-label="Preview">
+          {sel && inst ? (
+            <>
+              <div class="pv-head"><b>{sel.title}</b><span class="muted">{sel.appName}</span><span style={{ flex: 1 }} /><button type="button" class="ib" aria-label="Reload preview" onClick={() => setNonce((n) => n + 1)}><Icon name="refresh" size={13} /></button></div>
+              <div class="pv-stage"><PreviewCard inst={inst} st={st} title={sel.title} act={noActions} /></div>
+              {fields.length > 0 && <div class="pv-set"><div class="cap">Settings</div><SchemaForm fields={fields} raw={raw} errors={built.errors} onChange={setRaw} /></div>}
+            </>
+          ) : <div class="empty"><div class="e-tx">Choose a widget to preview it.</div></div>}
+        </aside>
+      </div>
+    </Modal>
+  );
+}

@@ -2,12 +2,14 @@ import { useEffect } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import { Frame, Gate, PopWindow, hasOnboardingPage } from "./frame/Frame";
 import { installUiInvoke } from "./frame/uiInvoke";
+import { IntentChooser, installIntents } from "./frame/IntentChooser";
 import { pushAllSettings, pushSettingsNow } from "./frame/settingsPush";
 import { boot, firstRun, hooks, init, popMode } from "./state/store";
 
 export function App() {
   useEffect(() => {
     installUiInvoke();
+    installIntents();
     hooks.afterApps = () => { void pushAllSettings(); };
     hooks.pushSettings = pushSettingsNow;
     void init();
@@ -24,7 +26,7 @@ export function App() {
       </div>
     );
   }
-  if (popMode) return <PopWindow appId={popMode.appId} viewId={popMode.viewId} />;
+  if (popMode) return <><PopWindow appId={popMode.appId} viewId={popMode.viewId} /><IntentChooser /></>;
   if (firstRun.value && hasOnboardingPage()) return <Gate />;
-  return <Frame />;
+  return <><Frame /><IntentChooser /></>;
 }

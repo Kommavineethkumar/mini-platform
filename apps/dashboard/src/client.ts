@@ -1,0 +1,131 @@
+// The Dashboard's view of the host, as one typed interface. The real implementation talks HTTP with the app token and the
+// SDK; tests use a fake with the same shape. Everything the person could read as an error is turned into plain words here.
+import type { ActionDef, JsonSchema, Size, WidgetDecl } from "./core/types";
+import { MIN_REFRESH, SIZES } from "./core/types";
+
+export class DashError extends Error {
+  constructor(public code: string, message: string, public pending?: boolean) { super(message); }
+}
+
+export interface PendingRequest { id: string; kind: string; summary: string; risk: "low" | "medium" | "high"; appId?: string; actorName?: string; createdAt: number }
+export interface ActivityRow { id: string; at: number; appId?: string; action?: string; kind: string; summary: string; result: string; actorKind: string }
+export interface WidgetList { decls: WidgetDecl[]; source: "widgets" | "apps" | "none"; note?: string }
+export type RequestsResult = { ok: true; requests: PendingRequest[] } | { ok: false; reason: "forbidden" | "error"; message: string };
+export interface AppSummary { count: number | null; apps: { id: string; name: string }[]; sessions: number | null; source: "apps" | "actions" }
+export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string }
+
+export interface HostApi {
+  widgets(): Promise<WidgetList>;
+  actions(): Promise<ActionDef[]>;
+  /** Run an action to draw a widget. A `none` action that needs a decision is reported, never waited for. */
+  invokeRead(action: string, input: unknown): Promise<unknown>;
+  /** Run an action because the person pressed a button: waits for approvals. */
+  invokePerson(action: string, input: unknown): Promise<unknown>;
+  activity(limit: number): Promise<ActivityRow[]>;
+  requests(): Promise<RequestsResult>;
+  summary(): Promise<AppSummary>;
+  appIconUrl(appId: string): string;
+  openView(a: OpenArgs): void;
+  /** `ask.agent`: the intent chooser first; when no one answers, the Agent's own panel. */
+  askAgent(prompt: string, attachments?: { kind: string; title: string; label: string; text: string }[]): Promise<"intent" | "view" | "cancelled" | "pending">;
+  toast(text: string): void;
+}
+
+/** What went wrong, in words a person can act on. */
+export function explain(e: unknown, what = "That"): string {
+  const code = (e as { code?: string })?.code;
+  const msg = (e as { message?: string })?.message ?? String(e);
+  switch (code) {
+    case "network_error": return "Can't reach Mini right now. Is it still running?";
+    case "timeout": return `${what} took too long. Try again.`;
+    case "request_denied": return "You said no to that.";
+    case "request_expired": return "Nobody answered the approval request in time.";
+    case "denied_by_rule": return "A rule blocks that.";
+    case "capability_not_granted":
+    case "capability_not_declared": return "Dashboard is not allowed to do that. Allow it in the app's settings.";
+    case "forbidden": return msg && msg !== "forbidden" ? msg : "Dashboard is not allowed to do that.";
+    case "not_found": return "That is no longer there. The app may have been removed.";
+    case "worker_error":
+    case "upstream_error": return msg;
+    case "unsupported_role": return "That is not available on this Mini.";
+    default: return msg || "Something went wrong.";
+  }
+}
+
+export const asDashError = (e: unknown): DashError => (e instanceof DashError ? e : new DashError((e as { code?: string })?.code ?? "internal", explain(e)));
+
+// ---------------------------------------------------------------- parsing what the host sends (never trusted)
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown, max = 300): string | undefined => (typeof v === "string" && v ? v.slice(0, max) : undefined);
+
+function parseSizes(v: unknown): Size[] {
+  const s = (Array.isArray(v) ? v : []).filter((x): x is Size => (SIZES as unknown[]).includes(x));
+  return s.length ? SIZES.filter((z) => s.includes(z)) : ["m"];
+}
+
+export function parseDecl(w: unknown, app?: { id: string; name: string; icon?: string }): WidgetDecl | null {
+  if (!isObj(w)) return null;
+  const appId = str(w.appId, 200) ?? app?.id, id = str(w.id, 100), action = str(w.action, 200), title = str(w.title, 100);
+  if (!appId || !id || !action || !title) return null;
+  const sizes = parseSizes(w.sizes);
+  const defaultSize = (SIZES as unknown[]).includes(w.defaultSize) && sizes.includes(w.defaultSize as Size) ? (w.defaultSize as Size) : sizes[0];
+  const refresh = typeof w.refreshSec === "number" && w.refreshSec > 0 ? Math.max(MIN_REFRESH, w.refreshSec) : 300;
+  return { appId, appName: str(w.appName, 100) ?? app?.name ?? appId, icon: str(w.icon, 300) ?? app?.icon, id, title, description: str(w.description, 300), action, sizes, defaultSize, refreshSec: refresh, input: isObj(w.input) ? (w.input as JsonSchema) : undefined };
+}
+
+/** `GET /api/v1/widgets` → `{widgets: [...]}` (or a bare array). */
+export function parseWidgets(json: unknown): WidgetDecl[] {
+  const list = Array.isArray(json) ? json : isObj(json) && Array.isArray(json.widgets) ? json.widgets : [];
+  return list.map((w) => parseDecl(w)).filter((w): w is WidgetDecl => !!w);
+}
+
+/** Fallback: `GET /api/v1/apps` rows carry the manifest, whose `widgets` field has the same declarations. */
+export function widgetsFromApps(json: unknown): WidgetDecl[] {
+  const list = Array.isArray(json) ? json : [];
+  const out: WidgetDecl[] = [];
+  for (const a of list) {
+    if (!isObj(a) || a.enabled === false) continue;
+    const m = isObj(a.manifest) ? a.manifest : {};
+    const app = { id: String(a.id ?? m.id ?? ""), name: String(a.name ?? m.name ?? a.id ?? ""), icon: typeof a.id === "string" ? `/api/v1/apps/${a.id}/icon` : undefined };
+    for (const w of Array.isArray(m.widgets) ? m.widgets : []) { const d = parseDecl(w, app); if (d) out.push(d); }
+  }
+  return out;
+}
+
+export function parseActions(json: unknown): ActionDef[] {
+  const list = Array.isArray(json) ? json : isObj(json) && Array.isArray(json.actions) ? json.actions : [];
+  const out: ActionDef[] = [];
+  for (const a of list) {
+    if (!isObj(a) || typeof a.id !== "string") continue;
+    const se = a.sideEffect;
+    out.push({ id: a.id, appId: String(a.appId ?? ""), title: str(a.title, 200) ?? a.id, description: str(a.description, 400), input: isObj(a.input) ? (a.input as JsonSchema) : undefined, output: isObj(a.output) ? (a.output as JsonSchema) : undefined, sideEffect: se === "local" || se === "external" || se === "destructive" ? se : "none", handler: str(a.handler, 20) });
+  }
+  return out;
+}
+
+export function parseRequests(json: unknown): PendingRequest[] {
+  const list = Array.isArray(json) ? json : isObj(json) && Array.isArray(json.requests) ? json.requests : [];
+  const out: PendingRequest[] = [];
+  for (const r of list) {
+    if (!isObj(r) || typeof r.id !== "string" || (r.status !== undefined && r.status !== "pending")) continue;
+    const actor = isObj(r.actor) ? r.actor : {};
+    out.push({ id: r.id, kind: str(r.kind, 30) ?? "action", summary: str(r.summary, 300) ?? "A request needs your decision", risk: r.risk === "high" || r.risk === "medium" ? r.risk : "low", appId: str(r.appId, 200), actorName: str(actor.name, 100) ?? (actor.kind === "agent" ? "Agent" : undefined), createdAt: typeof r.createdAt === "number" ? r.createdAt : Date.now() });
+  }
+  return out;
+}
+
+export function parseActivity(json: unknown): ActivityRow[] {
+  const list = Array.isArray(json) ? json : isObj(json) && Array.isArray(json.events) ? json.events : [];
+  const out: ActivityRow[] = [];
+  for (const r of list) {
+    if (!isObj(r) || typeof r.id !== "string") continue;
+    const actor = isObj(r.actor) ? r.actor : {};
+    out.push({ id: r.id, at: typeof r.at === "number" ? r.at : 0, appId: str(r.appId, 200), action: str(r.action, 200), kind: str(r.kind, 40) ?? "event", summary: str(r.summary, 300) ?? str(r.action, 200) ?? "Something happened", result: str(r.result, 20) ?? "ok", actorKind: str(actor.kind, 20) ?? "user" });
+  }
+  return out;
+}
+
+/** Activity summaries often start with "<app id>: …"; show the part a person reads. */
+export function activityTitle(r: ActivityRow): string { return r.summary.replace(/^dev\.[\w.-]+:\s*/, ""); }
+
+export const asView = (app: string, view?: string, params?: unknown): OpenArgs => ({ app, view: view ?? "main", ...(params !== undefined ? { params } : {}) });

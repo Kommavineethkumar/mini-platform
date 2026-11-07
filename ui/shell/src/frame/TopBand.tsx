@@ -1,9 +1,64 @@
-import { IconButton } from "@mini/kit";
+import { useEffect, useState } from "preact/hooks";
+import { Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, layout, focused, titles, itemTitle, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, paletteOpen } from "../state/store";
 import { columns } from "../state/layout";
 import { IslandCard, IslandView } from "./Island";
 import { VoiceIslandHost } from "./voice/VoiceIslandHost";
 import { takeover } from "./voice/hostState";
+import { appName } from "../state/sidebar";
+import { statusView, wireStatus, type ShownStatus } from "../state/status";
+import { appCommand } from "./appCommand";
+import "./intents.css";
+
+// ---------------------------------------------------------------- status items (CONTRACT § 5)
+
+function StatusIcon({ icon }: { icon: string }) {
+  return icon.startsWith("data:") ? <img class="tb-st-img" src={icon} alt="" aria-hidden="true" /> : <Icon name={icon} size={15} />;
+}
+
+const label = (i: ShownStatus) => [appName(i.appId), i.tooltip ?? i.text].filter(Boolean).join(": ");
+const activate = (i: ShownStatus, menuId?: string) => void (menuId ? appCommand(i.appId, "status.menu", { id: menuId }) : appCommand(i.appId, "status.click", {}));
+
+type Open = { x: number; y: number; items: ShownStatus[]; overflow: boolean } | null;
+
+/** The top band's status items: at most 4, most recent first, the rest behind "More". */
+function StatusItems() {
+  useEffect(() => { wireStatus(); }, []);
+  const [menu, setMenu] = useState<Open>(null);
+  const { shown, more } = statusView.value;
+  if (!shown.length) return null;
+  const at = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: r.right - 240, y: r.bottom + 6 }; };
+  const click = (i: ShownStatus, e: MouseEvent) => { if (i.menu?.length) setMenu({ ...at(e), items: [i], overflow: false }); else activate(i); };
+  return (
+    <div class="tb-status nodrag" role="group" aria-label="Status">
+      {shown.map((i) => (
+        <button key={i.appId} type="button" class="tb-st" data-tint={i.tint} aria-label={label(i)} title={label(i)} aria-haspopup={i.menu?.length ? "menu" : undefined} onClick={(e) => click(i, e as unknown as MouseEvent)}>
+          <StatusIcon icon={i.icon} />
+          {i.text && <span class="tb-st-t">{i.text}</span>}
+          {i.progress !== undefined && <span class="tb-st-bar" aria-hidden="true"><i style={{ width: `${Math.round(i.progress * 100)}%` }} /></span>}
+        </button>
+      ))}
+      {more.length > 0 && (
+        <button type="button" class="tb-st" aria-label={`${more.length} more status item${more.length > 1 ? "s" : ""}`} title="More" aria-haspopup="menu" onClick={(e) => setMenu({ ...at(e as unknown as MouseEvent), items: more, overflow: true })}>
+          <Icon name="more" size={15} /><span class="tb-st-t">{more.length}</span>
+        </button>
+      )}
+      {menu && (
+        <Popover x={menu.x} y={menu.y} width={240} label="Status" onClose={() => setMenu(null)}>
+          {menu.items.map((i, n) => (
+            <div key={i.appId}>
+              {n > 0 && <MenuSep />}
+              {menu.overflow || !i.menu?.length
+                ? <MenuItem icon={i.icon.startsWith("data:") ? "box" : i.icon} sub={i.tooltip ?? i.text} onClick={() => { setMenu(null); if (!i.menu?.length) activate(i); }}>{appName(i.appId)}</MenuItem>
+                : null}
+              {i.menu?.map((m) => <MenuItem key={m.id} indent={menu.overflow ? 18 : 0} onClick={() => { setMenu(null); activate(i, m.id); }}>{m.label}</MenuItem>)}
+            </div>
+          ))}
+        </Popover>
+      )}
+    </div>
+  );
+}
 
 export function toggleSidebar() {
   if (sidebarMode.value === "full") sidebarCollapsed.value = true;
@@ -33,6 +88,7 @@ export function TopBand() {
       <div class="tb-center nodrag"><IslandView /></div>
       <span style={{ flex: 1 }} />
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
+      <StatusItems />
       <div class="tb-layouts" role="group" aria-label="Layout">
         {([1, 2, 3] as const).map((m) => (
           <button key={m} type="button" class="ib" aria-label={`${m} pane${m > 1 ? "s" : ""}`} aria-pressed={layout.value.mode === m} title={`${m} pane${m > 1 ? "s" : ""} (⌘${m})`}

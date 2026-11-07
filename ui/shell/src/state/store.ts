@@ -10,6 +10,7 @@ import {
   type MoveTarget, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
 import { pageIcon, pageTitle } from "./pages";
+import { desktopWindowId, isDesktop, openNativeWindow, paramsFit, popUrl, shouldAnswerUi, windowsSupported } from "./popWindows";
 import { viewParamsCommand } from "./viewParams";
 
 // ------------------------------------------------------------------ small persistence helpers
@@ -170,12 +171,13 @@ export const dismissToast = (id: number) => { toasts.value = toasts.value.filter
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let saveWs = "";
 function scheduleSave() {
+  if (popMode) return; // a pop-out shows one view and has no layout of its own: the main window's layout is never overwritten
   saveWs = activeWorkspaceId.value;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 600);
 }
 export function flushSave() {
-  if (!saveTimer) return;
+  if (popMode || !saveTimer) return;
   clearTimeout(saveTimer);
   saveTimer = undefined;
   if (!saveWs || saveWs !== activeWorkspaceId.value) return;
@@ -216,6 +218,8 @@ export interface OpenRequest { appId: string; viewId?: string; slot?: Slot; para
 
 /** Open a view of an installed app or a core page (appId "core"). Returns the item id, or null. */
 export function openView(req: OpenRequest): string | null {
+  // A pop-out has no layout: whatever it opens is opened by the main window (the host sends it `view.open`).
+  if (popMode) { forwardOpen(req); return null; }
   let viewId = req.viewId;
   let slot = req.slot;
   if (req.appId !== CORE) {
@@ -224,7 +228,8 @@ export function openView(req: OpenRequest): string | null {
     const view = app.manifest.views.find((v) => v.id === viewId) ?? app.manifest.views[0];
     if (!view) { toast(`${app.manifest.name} has nothing to show.`, { icon: "warn" }); return null; }
     viewId = view.id;
-    if (!slot || !view.slots.includes(slot)) slot = view.default && view.slots.includes(view.default) ? view.default : (SLOT_PREF.find((s) => view.slots.includes(s)) ?? "pane");
+    // `window` (a pop-out) is always allowed when the view exists (CONTRACT § 2 slots).
+    if (slot !== "window" && (!slot || !view.slots.includes(slot))) slot = view.default && view.slots.includes(view.default) ? view.default : (SLOT_PREF.find((s) => view.slots.includes(s)) ?? "pane");
   } else {
     viewId = viewId ?? "settings";
     slot = slot ?? "pane";
@@ -236,11 +241,13 @@ export function openView(req: OpenRequest): string | null {
       if (sub) req = { ...req, params: { sub, ...(req.params && typeof req.params === "object" ? (req.params as object) : {}) } };
     }
   }
-  if (slot === "window") { popOut({ appId: req.appId, viewId: viewId!, params: req.params }); return null; }
-  const r = lOpen(layout.value, { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance }, { focusedId: focusedId.value, placement: req.placement });
+  if (slot === "window") { popOut({ appId: req.appId, viewId: viewId!, params: req.params }, { keep: true }); return null; }
+  // A parked (hidden, still running) frame of the same view takes the open instead of a new iframe (state/frames.ts).
+  const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId!) : undefined;
+  const r = lOpen(layout.value, { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance, id: reuse }, { focusedId: focusedId.value, placement: req.placement });
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
-  const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && layout.value.items.some((i) => i.id === r.id);
+  const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || layout.value.items.some((i) => i.id === r.id));
   commit(r.layout, r.closed, r.id);
   sidebarSheet.value = false;
   if (reopened) deliverParams(r.id, req.params);
@@ -265,6 +272,7 @@ export function navigate(r: string) { const [p = "", ...rest] = r.split("/"); op
 
 export function closeView(id: string) {
   const r = lClose(layout.value, id);
+  hooks.framesClosed(r.closed);
   commit(r.layout, r.closed);
 }
 export function closeApp(appId: string) {
@@ -274,6 +282,7 @@ export function closeApp(appId: string) {
   batch(() => {
     islands.value = applyIsland(islands.value, { appId, state: "rest" });
     hiddenFrames.value = hiddenFrames.value.filter((h) => h.appId !== appId);
+    hooks.framesClosed(closed, appId);
     commit(l, closed);
   });
   // The views are gone; now the host ends what the app is still doing (worker calls, terminals) and revokes its tokens.
@@ -310,11 +319,46 @@ export function setSidePanel(id: string) {
 export const sidePanelItem = computed(() => sidePanelOf(layout.value) ?? null);
 export const dockItem = computed(() => dockOf(layout.value) ?? null);
 
-export function popOut(v: { appId: string; viewId: string; params?: unknown }) {
-  const q = new URLSearchParams({ pop: `${encodeURIComponent(v.appId)}/${encodeURIComponent(v.viewId)}` });
-  if (v.params !== undefined) q.set("params", JSON.stringify(v.params));
-  const w = window.open(`${location.origin}/?${q}`, `mini-${v.appId}-${v.viewId}`, "popup,width=980,height=700");
-  if (!w) toast("Your browser blocked the new window.", { icon: "warn" });
+/** What a pop-out is titled: the app's name (a core page's own title). */
+function popTitle(appId: string, viewId: string): string {
+  return appId === CORE ? pageTitle(viewId) : appById.value.get(appId)?.manifest.name ?? appId;
+}
+
+/** The open view that `popOut` moves: the focused one if it matches, else the first with the same view and params. */
+function itemToMove(v: { appId: string; viewId: string; params?: unknown }): ViewItem | undefined {
+  const same = (i: ViewItem) => i.appId === v.appId && i.viewId === v.viewId && JSON.stringify(i.params ?? null) === JSON.stringify(v.params ?? null);
+  const f = focused.value;
+  return f && same(f) ? f : layout.value.items.find(same);
+}
+
+/**
+ * Open a view in its own window (desktop: a real native window; `mini serve`: a browser popup). Unless `keep`, this
+ * is a *move*: the pane that showed the view closes once the window is up, so the view lives in one place. The view
+ * starts again in the new window (its iframe reloads; what it saved in the host is there), and "Move back to main
+ * window" in the pop-out's menu does the same in reverse. Failures are shown in plain words.
+ */
+export function popOut(v: { appId: string; viewId: string; params?: unknown }, o: { keep?: boolean } = {}) {
+  const from = o.keep ? undefined : itemToMove(v);
+  const moved = () => { if (from && findItem(layout.value, from.id)) closeView(from.id); };
+  if (!paramsFit(v.params)) { toast("This view has too much open in it to move into a new window.", { icon: "warn" }); return; }
+  if (isDesktop()) {
+    if (!windowsSupported()) { toast("This version of the Mini window cannot open extra windows. Update Mini and try again.", { icon: "warn" }); return; }
+    void openNativeWindow({ appId: v.appId, viewId: v.viewId, params: v.params, title: popTitle(v.appId, v.viewId) }).then((r) => {
+      if (r.ok) moved();
+      else toast(r.error, { icon: "warn" });
+    });
+    return;
+  }
+  const w = window.open(popUrl(location.origin, v), `mini-${v.appId}-${v.viewId}`, "popup,width=980,height=700");
+  if (!w) { toast("Your browser blocked the new window. Allow pop-ups for this page, then try again.", { icon: "warn" }); return; }
+  moved();
+}
+
+/** A pop-out opens things through the host (the main window handles `view.open`); an app view uses the shell token. */
+function forwardOpen(req: OpenRequest) {
+  const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views[0]?.id);
+  if (!viewId) return;
+  api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, params: req.params }).catch((e) => toast(explain(e), { icon: "warn" }));
 }
 
 export async function moveToWorkspace(id: string, targetWorkspace: string, name: string) {
@@ -410,7 +454,9 @@ export async function signOut(accountId: string) {
 }
 
 // ------------------------------------------------------------------ events
-export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: () => void; pushSettings: (appId: string | undefined, settings: unknown) => void; appChanged: (appId: string, change: string) => void } = { uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {} };
+export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: () => void; pushSettings: (appId: string | undefined, settings: unknown) => void; appChanged: (appId: string, change: string) => void;
+  /** Frame lifecycle (state/frames.ts): the person closed these views; a parked frame that can take an open. */
+  framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string) => string | undefined } = { uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
 let debounced: Record<string, ReturnType<typeof setTimeout>> = {};
 function later(key: string, fn: () => Promise<unknown>, ms = 120) {
   clearTimeout(debounced[key]);
@@ -454,6 +500,7 @@ export function handleEvent(ev: MiniEvent) {
       break;
     }
     case "view.open": {
+      if (popMode) break; // the main window opens views; a pop-out would open a second copy
       const appId = s(ev.appId);
       if (!appId) break;
       const req = { appId, viewId: s(ev.viewId) ?? s(ev.view), slot: s(ev.slot) as Slot | undefined, params: ev.params ?? undefined };
@@ -472,7 +519,10 @@ export function handleEvent(ev: MiniEvent) {
     case "settings.changed": later("settings", async () => { const t = themeFromSettings(await api.coreSettings()); if (t && t !== themePref.value) { themePref.value = t; ls.set("mini.theme", t); } }); break;
     case "contexts.changed": later("contexts", refreshContexts); break;
     case "events.lagged": later("resync", async () => { await Promise.all([refreshApps(), refreshRequests(), refreshContexts(), refreshSessions()]); }, 0); break;
-    case "action.ui_invoke": hooks.uiInvoke(ev); break;
+    case "action.ui_invoke":
+      // Every window's shell hears this; the action must run once (in the pop-out that shows the app, else the main window).
+      if (shouldAnswerUi(s(ev.appId) ?? s(ev.app), desktopWindowId(), !!popMode)) hooks.uiInvoke(ev);
+      break;
     case "catalog.changed": catalogVersion.value++; break;
     case "activity.appended": activityTick.value++; break;
     case "sessions.changed": later("sessions", refreshSessions, 150); break;
@@ -536,5 +586,12 @@ const firstRunNow = computed(() => boot.value.state === "ready" && !onboarded.va
  *  onboarding itself installs apps (the engine pack, picked apps), which must not end it half-way. */
 const firstRunLatched = signal(false);
 effect(() => { if (firstRunNow.value) firstRunLatched.value = true; });
-export const firstRun = computed(() => !onboarded.value && (firstRunNow.value || (firstRunLatched.value && boot.value.state === "ready")));
-export function finishOnboarding() { onboarded.value = true; ls.set("mini.onboarded", true); }
+/** Onboarding left half-way (quit during first run) resumes, whatever got installed or joined meanwhile. */
+const ONBOARDING_PROGRESS_KEY = "mini.onboarding.progress"; // pages/onboarding/logic.ts PROGRESS_KEY
+const hasOnboardingProgress = (() => { try { return localStorage.getItem(ONBOARDING_PROGRESS_KEY) !== null; } catch { return false; } })();
+export const firstRun = computed(() => !onboarded.value && (firstRunNow.value || ((firstRunLatched.value || hasOnboardingProgress) && boot.value.state === "ready")));
+export function finishOnboarding() {
+  onboarded.value = true;
+  ls.set("mini.onboarded", true);
+  try { localStorage.removeItem(ONBOARDING_PROGRESS_KEY); } catch { /* private mode */ }
+}

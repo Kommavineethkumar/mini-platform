@@ -171,6 +171,8 @@ fn dummy_manifest() -> mini_contract::Manifest {
         roles: vec![],
         min_host: None,
         engine: None,
+        widgets: vec![],
+        intents: vec![],
     }
 }
 
@@ -815,6 +817,17 @@ pub async fn invoke(state: &S, actor: Actor, req: InvokeRequest) -> MiniResult<I
 
 /// `mode`: optional stricter agent mode for this call (CR A4), applied to agent/external actors only.
 pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>) -> MiniResult<InvokeResponse> {
+    invoke_inner(state, actor, req, mode, false).await
+}
+
+/// Deliver an intent (CONTRACT § 3.8) to the handler action the person picked, as the **sending app**:
+/// the receiver's rules, approvals and input checks apply as for any app call, but the sender needs no
+/// `actions.invoke` grant (the person chose the handler in the chooser). See intents.rs.
+pub async fn invoke_for_intent(state: &S, sender: Actor, req: InvokeRequest) -> MiniResult<InvokeResponse> {
+    invoke_inner(state, sender, req, None, true).await
+}
+
+async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via_intent: bool) -> MiniResult<InvokeResponse> {
     let actor = effective_actor(state, actor, req.task.as_deref())?;
     let ctx = effective_context(state, &actor, req.context.as_ref())?;
     let (app, def) = find_action(state, &ctx, &req.action)?;
@@ -826,7 +839,7 @@ pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode:
 
     // An app calling another app's action needs actions.invoke.
     if let Actor::App { app_id } | Actor::Agent { app_id, .. } = &actor {
-        if app_id != &app.id {
+        if app_id != &app.id && !via_intent {
             let caller = apps::find_app(state, app_id)?.ok_or_else(|| MiniError::forbidden("Calling app is not installed."))?;
             grant_constraints(state, &caller, "actions.invoke")?;
         }

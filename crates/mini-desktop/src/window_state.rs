@@ -1,6 +1,8 @@
-//! Remembered window geometry, stored in `<profile>/window.json`.
+//! Remembered window geometry: the main window in `<profile>/window.json`, every pop-out window per app and
+//! view in `<profile>/windows.json`.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const MIN_WIDTH: f64 = 960.0;
@@ -8,6 +10,18 @@ pub const MIN_HEIGHT: f64 = 600.0;
 pub const DEFAULT_WIDTH: f64 = 1280.0;
 pub const DEFAULT_HEIGHT: f64 = 820.0;
 const MAX_SIZE: f64 = 16_000.0;
+
+/// Pop-out windows (a single app view) may be much smaller than the main window.
+pub const POP_MIN_WIDTH: f64 = 420.0;
+pub const POP_MIN_HEIGHT: f64 = 280.0;
+pub const POP_DEFAULT_WIDTH: f64 = 980.0;
+pub const POP_DEFAULT_HEIGHT: f64 = 700.0;
+/// A pop-out opens this far right of and below the last one (or the main window).
+pub const CASCADE: f64 = 28.0;
+/// At most this many pop-out windows at once.
+pub const MAX_POP_WINDOWS: usize = 12;
+/// At most this many remembered geometries in `windows.json`.
+const MAX_REMEMBERED: usize = 200;
 
 /// Logical (scale independent) geometry.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -55,10 +69,15 @@ impl WindowState {
     }
 
     /// Clamp to the allowed range and drop a position that is no longer on any screen.
-    pub fn sanitized(mut self, monitors: &[MonitorRect]) -> WindowState {
+    pub fn sanitized(self, monitors: &[MonitorRect]) -> WindowState {
+        self.sanitized_with(monitors, (MIN_WIDTH, MIN_HEIGHT), (DEFAULT_WIDTH, DEFAULT_HEIGHT))
+    }
+
+    /// [`WindowState::sanitized`] with other minimum and default sizes (pop-out windows).
+    pub fn sanitized_with(mut self, monitors: &[MonitorRect], min: (f64, f64), default: (f64, f64)) -> WindowState {
         let fix = |v: f64, min: f64, default: f64| if v.is_finite() { v.clamp(min, MAX_SIZE) } else { default };
-        self.width = fix(self.width, MIN_WIDTH, DEFAULT_WIDTH);
-        self.height = fix(self.height, MIN_HEIGHT, DEFAULT_HEIGHT);
+        self.width = fix(self.width, min.0, default.0);
+        self.height = fix(self.height, min.1, default.1);
         if let (Some(x), Some(y)) = (self.x, self.y) {
             // A usable position leaves at least a 100 x 60 corner of the window on some screen.
             let visible = x.is_finite()
@@ -74,6 +93,88 @@ impl WindowState {
         }
         self
     }
+}
+
+/// The key a pop-out's geometry is remembered under.
+pub fn pop_key(app_id: &str, view_id: &str) -> String {
+    format!("{app_id}/{view_id}")
+}
+
+/// Remembered geometry of pop-out windows, per app and view (`<profile>/windows.json`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PopStates(BTreeMap<String, WindowState>);
+
+impl PopStates {
+    pub fn path(profile: &Path) -> PathBuf {
+        profile.join("windows.json")
+    }
+
+    /// Anything unreadable gives an empty set.
+    pub fn load(profile: &Path) -> PopStates {
+        std::fs::read(Self::path(profile)).ok().and_then(|b| serde_json::from_slice::<PopStates>(&b).ok()).unwrap_or_default()
+    }
+
+    /// Atomic like [`WindowState::save`]; failures are only logged.
+    pub fn save(&self, profile: &Path) {
+        let path = Self::path(profile);
+        let tmp = path.with_extension("json.tmp");
+        let result = serde_json::to_vec_pretty(self)
+            .map_err(std::io::Error::other)
+            .and_then(|body| std::fs::write(&tmp, body))
+            .and_then(|_| std::fs::rename(&tmp, &path));
+        if let Err(e) = result {
+            tracing::debug!("could not save the pop-out window state: {e}");
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<WindowState> {
+        self.0.get(key).copied()
+    }
+
+    /// Remember a geometry. The file stays small: a new key is dropped when there are already too many.
+    pub fn set(&mut self, key: &str, state: WindowState) {
+        if self.0.contains_key(key) || self.0.len() < MAX_REMEMBERED {
+            self.0.insert(key.to_string(), state);
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// Where a new pop-out window goes: its remembered size and position when they still fit on a screen, else
+/// the default size cascaded from `anchor` (the main window's position) by the number of pop-outs `open`
+/// already. The result is always fully on one screen when it can be (a window larger than the screen is
+/// shrunk to it). With no monitor information the position is left to the system.
+pub fn place_pop(saved: Option<WindowState>, anchor: Option<(f64, f64)>, open: usize, monitors: &[MonitorRect]) -> WindowState {
+    let min = (POP_MIN_WIDTH, POP_MIN_HEIGHT);
+    let default = (POP_DEFAULT_WIDTH, POP_DEFAULT_HEIGHT);
+    let remembered_pos = saved.is_some_and(|s| s.x.is_some() && s.y.is_some());
+    let base = saved.unwrap_or(WindowState { width: default.0, height: default.1, x: None, y: None, maximized: false });
+    let mut s = base.sanitized_with(monitors, min, default);
+    if monitors.is_empty() {
+        return s;
+    }
+    if !remembered_pos || s.x.is_none() {
+        let step = CASCADE * (open as f64 + 1.0);
+        let (ax, ay) = anchor.unwrap_or((monitors[0].0 + 80.0, monitors[0].1 + 60.0));
+        s.x = Some(ax + step);
+        s.y = Some(ay + step);
+    }
+    let (x, y) = (s.x.unwrap_or(0.0), s.y.unwrap_or(0.0));
+    // The monitor holding the window's centre (else the first one).
+    let (cx, cy) = (x + s.width / 2.0, y + s.height / 2.0);
+    let &(mx, my, mw, mh) = monitors.iter().find(|&&(mx, my, mw, mh)| cx >= mx && cx < mx + mw && cy >= my && cy < my + mh).unwrap_or(&monitors[0]);
+    s.width = s.width.min(mw).max(min.0.min(mw));
+    s.height = s.height.min(mh).max(min.1.min(mh));
+    s.x = Some(x.clamp(mx, (mx + mw - s.width).max(mx)));
+    s.y = Some(y.clamp(my, (my + mh - s.height).max(my)));
+    s
 }
 
 #[cfg(test)]
@@ -128,5 +229,69 @@ mod tests {
         // half a position is no position
         let half = WindowState { y: None, ..on };
         assert_eq!(half.sanitized(&[SCREEN]).x, None);
+    }
+
+    #[test]
+    fn pop_states_round_trip_and_stay_small() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(PopStates::load(dir.path()).is_empty());
+        let mut p = PopStates::default();
+        let s = WindowState { width: 700.0, height: 500.0, x: Some(10.0), y: Some(20.0), maximized: false };
+        p.set(&pop_key("dev.mini.notes", "main"), s);
+        p.save(dir.path());
+        assert_eq!(PopStates::load(dir.path()).get("dev.mini.notes/main"), Some(s));
+        assert!(!dir.path().join("windows.json.tmp").exists());
+        assert!(PopStates::load(dir.path()).get("dev.mini.browser/main").is_none());
+        std::fs::write(dir.path().join("windows.json"), b"[1,2").unwrap();
+        assert!(PopStates::load(dir.path()).is_empty());
+        for i in 0..(MAX_REMEMBERED + 20) {
+            p.set(&format!("a{i}/v"), s);
+        }
+        assert_eq!(p.len(), MAX_REMEMBERED);
+        // a known key can still be updated when the file is full
+        let t = WindowState { width: 800.0, ..s };
+        p.set("dev.mini.notes/main", t);
+        assert_eq!(p.get("dev.mini.notes/main"), Some(t));
+    }
+
+    #[test]
+    fn a_new_pop_out_cascades_from_the_main_window_and_stays_on_screen() {
+        let w = place_pop(None, Some((100.0, 80.0)), 0, &[SCREEN]);
+        assert_eq!((w.width, w.height), (POP_DEFAULT_WIDTH, POP_DEFAULT_HEIGHT));
+        assert_eq!((w.x, w.y), (Some(128.0), Some(108.0)));
+        let second = place_pop(None, Some((100.0, 80.0)), 1, &[SCREEN]);
+        assert_eq!((second.x, second.y), (Some(156.0), Some(136.0)));
+        // near the bottom right: pushed back so the whole window is visible
+        let low = place_pop(None, Some((1800.0, 1000.0)), 0, &[SCREEN]);
+        assert_eq!((low.x, low.y), (Some(1920.0 - POP_DEFAULT_WIDTH), Some(1080.0 - POP_DEFAULT_HEIGHT)));
+        // a small screen shrinks the window to it
+        let small = place_pop(None, None, 0, &[(0.0, 0.0, 800.0, 600.0)]);
+        assert_eq!((small.width, small.height, small.x, small.y), (800.0, 600.0, Some(0.0), Some(0.0)));
+        // no monitor information: size only
+        let blind = place_pop(None, Some((5.0, 5.0)), 0, &[]);
+        assert_eq!((blind.x, blind.y), (None, None));
+    }
+
+    #[test]
+    fn a_remembered_pop_out_comes_back_where_it_was_unless_that_is_gone() {
+        let saved = WindowState { width: 640.0, height: 480.0, x: Some(300.0), y: Some(200.0), maximized: false };
+        let w = place_pop(Some(saved), Some((0.0, 0.0)), 3, &[SCREEN]);
+        assert_eq!((w.width, w.height, w.x, w.y), (640.0, 480.0, Some(300.0), Some(200.0)));
+        // its monitor was unplugged: cascade instead, size kept
+        let far = WindowState { x: Some(5000.0), ..saved };
+        let w = place_pop(Some(far), Some((100.0, 100.0)), 0, &[SCREEN]);
+        assert_eq!((w.width, w.height, w.x, w.y), (640.0, 480.0, Some(128.0), Some(128.0)));
+        // partly off the screen: pulled in
+        let edge = WindowState { x: Some(1700.0), y: Some(900.0), ..saved };
+        let w = place_pop(Some(edge), None, 0, &[SCREEN]);
+        assert_eq!((w.x, w.y), (Some(1920.0 - 640.0), Some(1080.0 - 480.0)));
+        // tiny or absurd sizes are clamped
+        let tiny = WindowState { width: 10.0, height: 10.0, ..saved };
+        let w = place_pop(Some(tiny), None, 0, &[SCREEN]);
+        assert_eq!((w.width, w.height), (POP_MIN_WIDTH, POP_MIN_HEIGHT));
+        // second monitor to the left is respected
+        let left = WindowState { x: Some(-1500.0), y: Some(100.0), ..saved };
+        let w = place_pop(Some(left), None, 0, &[SCREEN, (-1920.0, 0.0, 1920.0, 1080.0)]);
+        assert_eq!(w.x, Some(-1500.0));
     }
 }

@@ -1,0 +1,74 @@
+// `mini.intents`: hand content to other apps without knowing who handles it (CONTRACT § 3.8).
+//
+//   const r = await mini.intents.send({ intent: "share.url", data: { url, title } });
+//   if (r.ok) mini.ui.toast(`Sent to ${r.handler}`);
+//
+// The shell shows its chooser (icon, app name, title; ⌘1–9 picks; "Always use this" is remembered per intent),
+// delivers to the chosen handler and answers `intent.result {re, ok, handler, output?}`. The sender never learns
+// which other apps are installed: `handler` is the chosen handler's id only.
+//
+// Receiving, in a view named by a manifest `intents[].view`:
+//
+//   mini.on("intent", ({ intent, data }) => { if (intent === "create.note") startNote(data.text); });
+//
+// The listener gets the intent the view was opened with (`init.view.params`) and every later hand-off
+// (`command view.params`). Action handlers need nothing: the intent's data is the action's input.
+import type { IntentDataMap, IntentResult, MiniError, StandardIntent } from "@mini/types";
+import { MiniApiError } from "./errors";
+import { isRecord } from "./protocol";
+
+export interface IntentRequest<K extends string = string> {
+  intent: K;
+  data: K extends StandardIntent ? IntentDataMap[K] : unknown;
+  /** Show the chooser even when the person picked "Always use this" for this intent. */
+  choose?: boolean;
+}
+
+/** What a view handler receives. */
+export interface IntentDelivery<K extends string = string> {
+  intent: K;
+  data: K extends StandardIntent ? IntentDataMap[K] : Record<string, unknown>;
+  /** The sending app's id. */
+  from?: string;
+}
+
+export interface MiniIntents {
+  /** Ask the shell to hand `data` to an app that handles `intent`. Resolves when it was delivered, cancelled or failed. */
+  send<K extends StandardIntent | (string & {})>(req: IntentRequest<K>): Promise<IntentResult>;
+  /** The intent this view was opened with, if any (also delivered to `mini.on("intent")`). */
+  initial(): IntentDelivery | null;
+}
+
+/** How long the SDK waits for the person to pick (the chooser stays up until they do). */
+export const INTENT_TIMEOUT_MS = 10 * 60_000;
+const NAME = /^[a-z0-9][a-z0-9._-]{1,98}[a-z0-9]$/;
+
+/** The intent hand-off inside view params (`{intent, data, from?}`), or null. */
+export function intentOf(params: unknown): IntentDelivery | null {
+  if (!isRecord(params) || typeof params.intent !== "string" || !NAME.test(params.intent) || !params.intent.includes(".")) return null;
+  const data = isRecord(params.data) ? params.data : {};
+  return { intent: params.intent, data: data as any, from: typeof params.from === "string" ? params.from : undefined };
+}
+
+type Requester = (type: string, payload: Record<string, unknown>, timeoutMs: number) => Promise<Record<string, unknown>>;
+
+export function makeIntents(request: Requester, initialParams: () => unknown): MiniIntents {
+  return {
+    async send(req) {
+      if (!req || typeof req.intent !== "string" || !NAME.test(req.intent) || !req.intent.includes(".")) {
+        throw new MiniApiError("invalid_input", "intent must look like share.url");
+      }
+      if (!isRecord(req.data)) throw new MiniApiError("invalid_input", "data must be an object");
+      const m = await request("intent.send", { intent: req.intent, data: req.data, ...(req.choose ? { choose: true } : {}) }, INTENT_TIMEOUT_MS);
+      const error = isRecord(m.error) ? (m.error as unknown as MiniError) : undefined;
+      return {
+        ok: m.ok === true,
+        handler: typeof m.handler === "string" ? m.handler : null,
+        ...(m.output !== undefined ? { output: m.output } : {}),
+        ...(error ? { error } : {}),
+        ...(typeof m.status === "string" ? { status: m.status as IntentResult["status"] } : {}),
+      };
+    },
+    initial: () => intentOf(initialParams()),
+  };
+}

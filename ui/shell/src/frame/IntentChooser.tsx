@@ -1,0 +1,163 @@
+// Intents (CONTRACT § 3.8): `intent.send` from an app frame → the native chooser → delivery → `intent.result`.
+//
+// The shell lists the handlers installed in the context (GET /api/v1/intents, the sender's own left out and
+// handlers whose URL schemes do not fit dropped), shows them in a kit Dialog (so native pages are occluded like
+// for any overlay): icon, app name, handler title; ↑/↓ and ↵, ⌘1–9 picks, Esc cancels. "Always use this" is
+// remembered per intent in the core setting `intents.defaults`; a remembered handler is used without asking
+// (unless the sender passed `choose: true`), and the toast after it offers "Change". Delivery is the host's
+// (POST /api/v1/intents/deliver): an action runs as the sending app, so the receiver's rules apply; a view is
+// opened with `params: {intent, data}`. The sender only learns the chosen handler's id.
+import { signal } from "@preact/signals";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { AppIcon, Button, Checkbox, Dialog, Kbd } from "@mini/kit";
+import type { IntentHandler } from "@mini/types";
+import { api, explain, hostUrl, shellToken } from "../api/client";
+import { appById, readSetting, toast } from "../state/store";
+import { DEFAULTS_KEY, fitting, intentNoun, intentVerb, pickIndex, rememberedFor, summarize, withDefault } from "../state/intents";
+import { handleCentrally, post, type FrameCtx } from "./bridge";
+import "./intents.css";
+
+interface Ask {
+  intent: string;
+  data: Record<string, unknown>;
+  from: { appId: string; name: string };
+  handlers: IntentHandler[];
+  done: (choice: { handler: IntentHandler; always: boolean } | null) => void;
+}
+
+/** The chooser on screen (one at a time; later sends wait their turn). */
+export const intentAsk = signal<Ask | null>(null);
+const queue: Ask[] = [];
+const MAX_QUEUED = 4;
+
+const base = () => hostUrl().replace(/\/$/, "");
+async function hostFetch<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const r = await fetch(`${base()}${path}`, {
+    method, headers: { Authorization: `Bearer ${shellToken()}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j?.error?.message ?? `HTTP ${r.status}`), { code: j?.error?.code ?? "internal" });
+  return j as T;
+}
+
+function show(a: Ask) {
+  if (!intentAsk.value) intentAsk.value = a;
+  else queue.push(a);
+}
+function next() { intentAsk.value = queue.shift() ?? null; }
+
+type Result = { ok: boolean; handler: string | null; status: string; output?: unknown; error?: { code: string; message: string } };
+const reply = (ctx: FrameCtx, re: string, r: Result) => post(ctx, { type: "intent.result", re, ...r });
+const fail = (code: string, message: string, status = "error"): Result => ({ ok: false, handler: null, status, error: { code, message } });
+
+async function readDefaults(): Promise<unknown> {
+  try { return readSetting<unknown>(await api.coreSettings() as Record<string, unknown>, DEFAULTS_KEY, {}); } catch { return {}; }
+}
+async function saveDefault(intent: string, handlerId: string | null) {
+  try { await api.saveCoreSettings({ [DEFAULTS_KEY]: withDefault(await readDefaults(), intent, handlerId) }); }
+  catch (e) { toast(`Could not remember that: ${explain(e)}`, { icon: "warn" }); }
+}
+
+async function deliver(ctx: FrameCtx, intent: string, data: Record<string, unknown>, h: IntentHandler, remembered: boolean): Promise<Result> {
+  try {
+    const r = await hostFetch<Result & { status: string }>("POST", "/api/v1/intents/deliver", { from: ctx.appId, intent, data, handler: h.id });
+    if (r.ok) {
+      const label = h.kind === "view" ? `Opened in ${h.appName}` : `Sent to ${h.appName}`;
+      if (remembered) toast(`${label}. You chose it for ${intentNoun(intent)}.`, { action: "Change", onAction: () => void saveDefault(intent, null).then(() => toast("Mini will ask next time.")) });
+      else if (h.kind === "action") toast(`${label}.`, { icon: "check" });
+    } else if (r.status === "pending") toast(`${h.appName} is waiting for your approval in Requests.`, { icon: "warn" });
+    else toast(r.error?.message ?? `${h.appName} could not take it.`, { icon: "warn" });
+    return { ok: r.ok, handler: h.id, status: r.status, ...(r.output !== undefined ? { output: r.output } : {}), ...(r.error ? { error: r.error } : {}) };
+  } catch (e) {
+    toast(explain(e), { icon: "warn" });
+    return { ok: false, handler: h.id, status: "error", error: { code: (e as { code?: string }).code ?? "internal", message: explain(e) } };
+  }
+}
+
+/** Handle `intent.send` from a frame. */
+export async function onIntentSend(ctx: FrameCtx, msg: { id: string; intent: string; data: Record<string, unknown>; choose: boolean }) {
+  const name = appById.value.get(ctx.appId)?.manifest.name ?? ctx.appId;
+  let handlers: IntentHandler[];
+  try {
+    const q = new URLSearchParams({ intent: msg.intent, from: ctx.appId, context: "current" });
+    handlers = fitting((await hostFetch<{ handlers: IntentHandler[] }>("GET", `/api/v1/intents?${q}`)).handlers ?? [], msg.data);
+  } catch (e) { reply(ctx, msg.id, fail("internal", explain(e))); return; }
+  if (!handlers.length) {
+    toast(`No app here takes ${intentNoun(msg.intent)} yet. Get one in the Library.`, { icon: "warn" });
+    reply(ctx, msg.id, fail("not_found", "No installed app handles this.", "none"));
+    return;
+  }
+  if (!msg.choose) {
+    const remembered = rememberedFor(await readDefaults(), msg.intent, handlers);
+    if (remembered) { reply(ctx, msg.id, await deliver(ctx, msg.intent, msg.data, remembered, true)); return; }
+  }
+  if (queue.length >= MAX_QUEUED) { reply(ctx, msg.id, fail("conflict", "Too many requests are waiting for a choice.")); return; }
+  const choice = await new Promise<{ handler: IntentHandler; always: boolean } | null>((done) => show({ intent: msg.intent, data: msg.data, from: { appId: ctx.appId, name }, handlers, done }));
+  if (!choice) { reply(ctx, msg.id, fail("not_found", "Nothing was chosen.", "cancelled")); return; }
+  if (choice.always) await saveDefault(msg.intent, choice.handler.id);
+  reply(ctx, msg.id, await deliver(ctx, msg.intent, msg.data, choice.handler, false));
+}
+
+let installed = false;
+export function installIntents() {
+  if (installed) return;
+  installed = true;
+  handleCentrally("intent.send", (ctx, msg) => { void onIntentSend(ctx, msg); });
+}
+
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** The chooser itself. Mounted once at the shell's root. */
+export function IntentChooser() {
+  const a = intentAsk.value;
+  if (!a) return null;
+  return <ChooserDialog key={`${a.from.appId}:${a.intent}:${a.handlers.length}`} ask={a} />;
+}
+
+function ChooserDialog({ ask }: { ask: Ask }) {
+  const [sel, setSel] = useState(0);
+  const [always, setAlways] = useState(false);
+  const rows = useRef<(HTMLButtonElement | null)[]>([]);
+  const settled = useRef(false);
+  const finish = (handler: IntentHandler | null) => {
+    if (settled.current) return;
+    settled.current = true;
+    ask.done(handler ? { handler, always } : null);
+    next();
+  };
+  useEffect(() => { rows.current[0]?.focus(); }, []);
+  useEffect(() => () => { if (!settled.current) { settled.current = true; ask.done(null); } }, []);
+  const move = (i: number) => { const n = ask.handlers.length; const j = (i + n) % n; setSel(j); rows.current[j]?.focus(); };
+  const onKey = (e: KeyboardEvent) => {
+    const k = pickIndex(e);
+    if (k !== null) { e.preventDefault(); if (ask.handlers[k]) finish(ask.handlers[k]!); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); move(sel + 1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); move(sel - 1); }
+    else if (e.key === "Home") { e.preventDefault(); move(0); }
+    else if (e.key === "End") { e.preventDefault(); move(ask.handlers.length - 1); }
+  };
+  const summary = summarize(ask.intent, ask.data);
+  const mod = isMac ? "⌘" : "Ctrl+";
+  return (
+    <Dialog title={intentVerb(ask.intent)} sub={<><span class="ic-from">From {ask.from.name}</span>{summary && <> · <span class="ic-what">{summary}</span></>}</>} width={420} onClose={() => finish(null)} label={`${intentVerb(ask.intent)}: choose an app`}>
+      <div class="ic" onKeyDown={onKey as any}>
+        <div class="ic-list" role="listbox" aria-label="Apps" aria-activedescendant={`ic-${sel}`}>
+          {ask.handlers.map((h, i) => (
+            <button key={h.id} id={`ic-${i}`} ref={(el) => { rows.current[i] = el; }} type="button" role="option" aria-selected={i === sel} class={`ic-row${i === sel ? " sel" : ""}`}
+              onClick={() => finish(h)} onFocus={() => setSel(i)} onMouseEnter={() => setSel(i)}>
+              <span class="ic-icon"><AppIcon src={`${base()}${h.icon}`} size={18} /></span>
+              <span class="ic-text"><span class="ic-title">{h.title}</span><span class="ic-app">{h.appName}</span></span>
+              {i < 9 && <Kbd>{`${mod}${i + 1}`}</Kbd>}
+            </button>
+          ))}
+        </div>
+        <div class="ic-foot">
+          <Checkbox checked={always} onChange={setAlways} label={`Always use this for ${intentNoun(ask.intent)}`} />
+          <span style={{ flex: 1 }} />
+          <Button size="sm" onClick={() => finish(null)}>Cancel</Button>
+          <Button size="sm" kind="primary" onClick={() => finish(ask.handlers[sel] ?? null)}>Send</Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}

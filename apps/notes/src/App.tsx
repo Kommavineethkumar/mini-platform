@@ -96,6 +96,11 @@ export function App() {
     const onHide = () => { void flush(); };
     window.addEventListener("focus", onFocus); window.addEventListener("pagehide", onHide);
     const offSet = mini.on("settings", () => setNotes((c) => (c ? sortNotes(c, sortSetting()) : c)));
+    // A later hand-off (a Dashboard widget, the sidebar) to the open view: `command view.params {noteId}`.
+    const offParams = mini.on("command", ({ name, args }) => {
+      const id = name === "view.params" ? (args as { noteId?: unknown } | undefined)?.noteId : undefined;
+      if (typeof id === "string") void load().then(() => openNote(id));
+    });
     // Pinned notes in Mini's sidebar: clicking one opens it here; "Unpin" from its menu unpins it.
     const offSbOpen = mini.sidebar?.on("activate", async ({ id }) => { await openNote(id); return { opened: true }; }) ?? (() => {});
     const offSbAct = mini.sidebar?.on("action", async ({ id, action }) => {
@@ -105,7 +110,7 @@ export function App() {
     }) ?? (() => {});
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
     if (rootRef.current) ro.observe(rootRef.current);
-    return () => { offCtx(); offVis(); offSet(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); };
+    return () => { offCtx(); offVis(); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); };
   }, []);
 
   useEffect(() => { mini.ui.setTitle("Notes", notes ? `${notes.length} ${notes.length === 1 ? "note" : "notes"}` : undefined); }, [notes?.length]);

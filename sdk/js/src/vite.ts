@@ -44,6 +44,31 @@ export function checkManifest(m: any): string[] {
     if (!["none", "local", "external", "destructive"].includes(a?.sideEffect)) p.push(`actions[${i}].sideEffect must be none|local|external|destructive`);
     if (!["worker", "ui"].includes(a?.handler)) p.push(`actions[${i}].handler must be worker|ui`);
   }
+  // Widgets (CONTRACT § 3.7) and intents (§ 3.8): the same rules as mini-contract's Manifest::validate.
+  const actions = new Map<string, any>((Array.isArray(m.actions) ? m.actions : []).map((a: any) => [a?.id, a]));
+  const views = new Set((Array.isArray(m.views) ? m.views : []).map((v: any) => v?.id));
+  const wseen = new Set<string>();
+  for (const [i, w] of (Array.isArray(m.widgets) ? m.widgets : []).entries()) {
+    if (!w?.id || !/^[A-Za-z0-9._-]{1,100}$/.test(w.id)) p.push(`widgets[${i}].id must be 1-100 characters of a-z, 0-9, . - _`);
+    else if (wseen.has(w.id)) p.push(`duplicate widget ${w.id}`);
+    else wseen.add(w.id);
+    if (typeof w?.title !== "string" || !w.title.trim()) p.push(`widgets[${i}].title is required`);
+    const a = actions.get(w?.action);
+    if (!a) p.push(`widgets[${i}].action ${w?.action} is not one of this app's actions`);
+    else if (a.sideEffect !== "none") p.push(`widgets[${i}].action ${w.action} must have sideEffect "none"`);
+    const sizes: unknown[] = Array.isArray(w?.sizes) ? w.sizes : [];
+    if (sizes.some((s) => !["s", "m", "l", "xl"].includes(s as string))) p.push(`widgets[${i}].sizes must be s, m, l or xl`);
+    if (w?.defaultSize !== undefined && !(sizes.length ? sizes : ["s", "m", "l", "xl"]).includes(w.defaultSize)) p.push(`widgets[${i}].defaultSize must be one of its sizes`);
+    if (w?.refreshSec !== undefined && !(typeof w.refreshSec === "number" && w.refreshSec >= 30)) p.push(`widgets[${i}].refreshSec must be at least 30`);
+  }
+  for (const [i, it] of (Array.isArray(m.intents) ? m.intents : []).entries()) {
+    if (typeof it?.intent !== "string" || !/^[a-z0-9][a-z0-9._-]{1,98}[a-z0-9]$/.test(it.intent) || !it.intent.includes(".")) p.push(`intents[${i}].intent must look like share.url`);
+    if (typeof it?.title !== "string" || !it.title.trim()) p.push(`intents[${i}].title is required`);
+    if (!!it?.action === !!it?.view) p.push(`intents[${i}] needs exactly one of action or view`);
+    else if (it.action && !actions.has(it.action)) p.push(`intents[${i}].action ${it.action} is not one of this app's actions`);
+    else if (it.view && !views.has(it.view)) p.push(`intents[${i}].view ${it.view} is not one of this app's views`);
+    if (it?.map !== undefined && it?.view) p.push(`intents[${i}].map only applies to an action`);
+  }
   return p;
 }
 

@@ -1,5 +1,6 @@
-// General: theme, start page, sidebar.
-import { Button, ErrorNote, Segmented, Select, SettingRow } from "@mini/kit";
+// General: theme, motion, start page, sidebar.
+import { useState } from "preact/hooks";
+import { Button, ErrorNote, getMotion, reducedMotion, Segmented, Select, SettingRow, setMotion } from "@mini/kit";
 import { launchable, setTheme, themePref, type ThemePref } from "../../state";
 import { sidebarCollapsed } from "../../state/store";
 import { setSidebarLayout, sidebarLayout } from "../../state/sidebar";
@@ -13,9 +14,18 @@ import { SectionHead } from "./SettingsUi";
 export function General(props: PageProps) {
   const cs = useCoreSettings();
   const act = useAction();
-  const start = cs.get<string>("general.startPage", "restore");
   const apps = launchable.value;
+  const startOptions = [{ value: "restore", label: "Where I left off" }, { value: "library", label: "Library" }, ...apps.map((a) => ({ value: `app:${a.id}`, label: a.manifest.name }))];
+  // The host's default ("home") and apps that are gone behave like "restore" (see state/store.ts), so show that.
+  const rawStart = cs.get<string>("general.startPage", "restore");
+  const start = startOptions.some((o) => o.value === rawStart) ? rawStart : "restore";
   const collapsed = sidebarCollapsed.value;
+  const [motion, setMotionState] = useState<"full" | "reduced">(() => (getMotion() === "system" ? (reducedMotion() ? "reduced" : "full") : (getMotion() as "full" | "reduced")));
+  const pickMotion = (v: "full" | "reduced") => {
+    setMotionState(v);
+    setMotion(v);
+    void cs.save("general.motion", v).catch(() => {});
+  };
   return (
     <>
       <SectionHead title="General" sub="How Mini looks and where it opens" />
@@ -23,9 +33,11 @@ export function General(props: PageProps) {
         <div class="card" style={{ padding: "2px 16px" }}>
           <SettingRow first title="Theme" sub="System follows your Mac."
             control={<Segmented<ThemePref> label="Theme" value={themePref.value} onChange={setTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
+          <SettingRow title="Motion" sub="Reduced keeps fades and drops movement, pulses and shimmer. Mini starts from your system's Reduce motion setting."
+            control={<Segmented<"full" | "reduced"> label="Motion" value={motion} onChange={pickMotion} items={[{ value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} />} />
           <SettingRow title="Start page" sub="What Mini shows when it opens."
             control={<Select width={240} value={start} onChange={(v) => void act.run(() => cs.save("general.startPage", v))}
-              options={[{ value: "restore", label: "Where I left off" }, { value: "library", label: "Library" }, ...apps.map((a) => ({ value: `app:${a.id}`, label: a.manifest.name }))]} />} />
+              options={startOptions} />} />
           <SettingRow title="Sidebar" sub="Collapse it to a narrow rail to give panes more room."
             control={<Segmented<"full" | "rail"> label="Sidebar" value={collapsed ? "rail" : "full"} onChange={(v) => { sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />
           <SettingRow title="Sidebar layout" sub="Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."

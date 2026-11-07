@@ -234,3 +234,40 @@ fn default_capabilities_cover_the_contract() {
         }
     }
 }
+
+#[tokio::test]
+async fn notify_status_sets_and_clears_one_item_per_app() {
+    let env = FakeEnv::temp();
+    let status = |args: serde_json::Value| {
+        let env = env.clone();
+        async move { call_cap(&env, &NotifyCap, Some("dev.t"), "w", "status", args, json!({})).await }
+    };
+    status(json!({"icon": "download", "text": "2", "tooltip": "2 downloads", "progress": 0.25, "tint": "accent",
+        "menu": [{"id": "show", "label": "Show downloads"}, {"id": "cancel", "label": "Cancel all"}], "junk": 1}))
+        .await
+        .unwrap();
+    let ev = &env.events_of("status")[0];
+    assert_eq!(ev.app_id.as_deref(), Some("dev.t"));
+    let item = &ev.payload["item"];
+    assert_eq!(ev.payload["appId"], "dev.t");
+    assert_eq!(item["icon"], "download");
+    assert_eq!(item["text"], "2");
+    assert_eq!(item["progress"], 0.25);
+    assert_eq!(item["menu"][1]["id"], "cancel");
+    assert!(item.get("junk").is_none());
+    assert!(item["at"].as_i64().unwrap() > 0);
+    status(json!({"clear": true})).await.unwrap();
+    assert!(env.events_of("status")[1].payload["item"].is_null());
+    for bad in [
+        json!({}),
+        json!({"icon": "Not An Icon!"}),
+        json!({"icon": "mic", "progress": 2}),
+        json!({"icon": "mic", "tint": "pink"}),
+        json!({"icon": "mic", "text": "x".repeat(41)}),
+        json!({"icon": "mic", "menu": [{"id": "a"}]}),
+        json!({"icon": "mic", "menu": "nope"}),
+    ] {
+        let e = status(bad.clone()).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput, "{bad}");
+    }
+}

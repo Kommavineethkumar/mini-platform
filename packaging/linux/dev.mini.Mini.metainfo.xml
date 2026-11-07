@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.mini.Mini</id>
+  <name>Mini</name>
+  <summary>Workspaces, a browser, an agent, a terminal, an editor and notes in one small app</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <developer_name>Mini</developer_name>
+  <description>
+    <p>Mini is a small desktop core plus mini apps. The core is the shell: workspaces, layout, the sidebar, approvals, activity and settings. Everything else is an app you install from a catalog: Browser, Agent, Terminal, Editor, Notes and more.</p>
+    <p>Organisations can run a Portal that hosts their catalog, members, policies and templates. External agents can use Mini through MCP, and Mini asks you before they do anything risky.</p>
+  </description>
+  <launchable type="desktop-id">mini.desktop</launchable>
+  <provides><binary>mini</binary></provides>
+  <categories><category>Utility</category></categories>
+  <content_rating type="oars-1.1"/>
+  <requires><display_length compare="ge">768</display_length></requires>
+  <releases>
+    <release version="0.1.0" date="2026-11-07"/>
+  </releases>
+</component>

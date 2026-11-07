@@ -76,6 +76,9 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/views/open", post(views_open))
         .route("/sessions", get(list_sessions))
         .route("/sidebar", get(list_sidebar))
+        .route("/widgets", get(list_widgets))
+        .route("/intents", get(list_intents))
+        .route("/intents/deliver", post(deliver_intent).layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/actions", get(list_actions))
         .route("/actions/invoke", post(invoke))
         .route("/actions/ui-result", post(ui_result))
@@ -704,6 +707,36 @@ async fn list_sidebar(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
     ok(crate::sidebar::for_context(&s, &ctx)?)
 }
 
+/// Widgets of every enabled app in a context (CONTRACT § 3.7). S, or an app with `actions.invoke` (the Dashboard).
+async fn list_widgets(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    if !c.is_user() {
+        let own = c.app_id.clone().ok_or_else(|| forbidden("Only the shell and apps may list widgets."))?;
+        let app = apps::find_app(&s, &own)?.ok_or_else(|| forbidden("App not installed."))?;
+        dispatch::grant_constraints(&s, &app, "actions.invoke")?;
+    }
+    let ctx = ctx_from_query(&s, &q)?;
+    ok(crate::widgets::for_context(&s, &ctx)?)
+}
+
+/// Intent handlers in a context (CONTRACT § 3.8), for the shell's chooser. `?intent=` narrows, `?from=` leaves out the sender.
+async fn list_intents(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let ctx = ctx_from_query(&s, &q)?;
+    let intent = q.get("intent").map(String::as_str).filter(|i| !i.is_empty());
+    let from = q.get("from").map(String::as_str).filter(|i| !i.is_empty());
+    ok(crate::intents::list_json(&s, &ctx, intent, from)?)
+}
+
+/// Deliver an intent to the handler the person picked: `{from, intent, data, handler}` (S). See intents.rs.
+async fn deliver_intent(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let field = |k: &str| b.get(k).and_then(Value::as_str).filter(|v| !v.is_empty() && v.len() <= 200).ok_or_else(|| err(ErrorCode::InvalidInput, format!("{k} is required")));
+    let (from, intent, handler) = (field("from")?, field("intent")?, field("handler")?);
+    let data = b.get("data").cloned().unwrap_or_else(|| json!({}));
+    let ctx = s.current_context()?;
+    ok(crate::intents::deliver(&s, &ctx, crate::intents::Delivery { from, intent, data: &data, handler }).await?)
+}
+
 async fn views_open(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     let ctx = s.current_context()?;
     let app_id = b["appId"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "appId is required"))?.to_string();
@@ -877,6 +910,30 @@ fn may_see_request(c: &Caller, r: &mini_contract::ApprovalRequest) -> bool {
 }
 
 async fn list_requests(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    // Apps holding `activity.read` (the Dashboard's "Needs you") may see what is waiting, as summaries
+    // only: no inputs or details, and deciding stays with the person (shell).
+    if !c.is_user() {
+        let app_id = c.app_id.clone().ok_or_else(|| forbidden("Listing requests needs activity.read."))?;
+        let app = apps::find_app(&s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
+        dispatch::grant_constraints(&s, &app, "activity.read")?;
+        s.store.requests_expire(now_ms())?;
+        let limit = q.get("limit").and_then(|l| l.parse().ok()).unwrap_or(50).min(200);
+        let pending = s.store.request_list(Some(RequestStatus::Pending), limit)?;
+        let rows: Vec<Value> = to_value(&pending)
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|r| {
+                json!({
+                    "id": r["id"], "kind": r["kind"], "summary": r["summary"], "risk": r["risk"],
+                    "status": r["status"], "createdAt": r["createdAt"], "expiresAt": r["expiresAt"],
+                    "actor": { "kind": r["actor"]["kind"] }, "action": r["action"],
+                })
+            })
+            .collect();
+        return ok(Value::Array(rows));
+    }
     c.need_sc()?;
     s.store.requests_expire(now_ms())?;
     let status = match q.get("status").map(String::as_str) {

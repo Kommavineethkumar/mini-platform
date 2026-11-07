@@ -1,0 +1,40 @@
+# Mini Portal as a system service.
+#
+#   sudo install -m 755 mini /usr/local/bin/mini                      (a headless build: scripts/build.sh --headless)
+#   sudo install -m 644 mini-portal.service /etc/systemd/system/
+#   sudo install -m 600 mini-portal.env.example /etc/mini-portal.env  (then edit it)
+#   sudo systemctl daemon-reload && sudo systemctl enable --now mini-portal
+#
+# Data lives in /var/lib/mini-portal (SQLite + blobs): back that folder up.
+[Unit]
+Description=Mini Portal
+Documentation=https://mini.invalid/docs/distribution
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/mini-portal.env
+ExecStart=/bin/sh -c 'exec /usr/local/bin/mini portal --data /var/lib/mini-portal --listen "$${MINI_PORTAL_LISTEN:-127.0.0.1:7420}" $${MINI_PORTAL_PUBLIC_URL:+--public-url "$$MINI_PORTAL_PUBLIC_URL"}'
+Restart=on-failure
+RestartSec=3
+
+# A throw-away user, a private state directory, no access to anything else.
+DynamicUser=yes
+StateDirectory=mini-portal
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -5,13 +5,74 @@ use mini_contract::{MiniError, MiniResult};
 use serde_json::Value;
 
 const MAX_BODY: usize = 8 * 1024;
+/// The largest `params` (as JSON text) a window request may carry: they travel in the new window's URL.
+pub const MAX_WINDOW_PARAMS: usize = 6 * 1024;
+const MAX_TITLE: usize = 200;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+fn is_id(s: &str, allow_slash: bool) -> bool {
+    let mut chars = s.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && s.len() <= 128
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') || (allow_slash && c == '/'))
+}
+
+fn parse_window_request(v: &Value) -> MiniResult<WindowRequest> {
+    let app_id = v.get("appId").and_then(|x| x.as_str()).filter(|x| is_id(x, false)).ok_or_else(|| MiniError::invalid("appId is not a valid app id."))?;
+    let view_id = v.get("viewId").and_then(|x| x.as_str()).filter(|x| is_id(x, false)).ok_or_else(|| MiniError::invalid("viewId is not a valid view id."))?;
+    let nonce = v
+        .get("nonce")
+        .and_then(|x| x.as_str())
+        .filter(|x| !x.is_empty() && x.len() <= 64 && x.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
+        .ok_or_else(|| MiniError::invalid("nonce must be 1 to 64 letters, digits, _ or -."))?;
+    let params = match v.get("params") {
+        None | Some(Value::Null) => None,
+        Some(p) => {
+            if p.to_string().len() > MAX_WINDOW_PARAMS {
+                return Err(MiniError::invalid("The view's parameters are too large for a new window."));
+            }
+            Some(p.clone())
+        }
+    };
+    let title: String = v.get("title").and_then(|x| x.as_str()).unwrap_or("").chars().filter(|c| !c.is_control()).take(MAX_TITLE).collect();
+    let title = if title.trim().is_empty() { app_id.to_string() } else { title };
+    Ok(WindowRequest { app_id: app_id.to_string(), view_id: view_id.to_string(), params, title, nonce: nonce.to_string() })
+}
+
+/// Percent-encode everything but the RFC 3986 unreserved characters.
+pub fn percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// The shell address a pop-out window loads: `<host>/?pop=<app>%2F<view>[&params=<json>]` (the shell's
+/// `popMode`). The token is never in it; the desktop injects that.
+pub fn pop_url(host_url: &str, req: &WindowRequest) -> String {
+    let mut url = format!("{}/?pop={}%2F{}", host_url.trim_end_matches('/'), percent_encode(&req.app_id), percent_encode(&req.view_id));
+    if let Some(p) = &req.params {
+        url.push_str("&params=");
+        url.push_str(&percent_encode(&p.to_string()));
+    }
+    url
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindowOp {
     Minimize,
     Zoom,
+    /// The main window: quit. A pop-out: close just that window (and its view).
     Close,
     StartDrag,
+    /// A pop-out only: close it and open its view again in the main window.
+    MoveBack,
+    /// A pop-out only: the native window title follows the view's title.
+    Title(String),
     /// Follow the shell's theme (macOS: the window's `NSAppearance`, so vibrancy and the traffic lights match).
     Appearance(Appearance),
 }
@@ -23,9 +84,25 @@ pub enum Appearance {
     Dark,
 }
 
+/// `{type:"window.open", appId, viewId, params, title, nonce}`: open a view in its own native window.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowRequest {
+    pub app_id: String,
+    pub view_id: String,
+    pub params: Option<Value>,
+    pub title: String,
+    /// Chosen by the shell; the desktop's answer (`__MINI_SHELL__.windowResult`) carries it back.
+    pub nonce: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShellIpc {
     Window(WindowOp),
+    /// Only the main window's shell may ask; see [`WindowRequest`].
+    OpenWindow(WindowRequest),
+    /// `{type:"windows"}`: send me the list of open pop-outs (`__MINI_SHELL__.windows`). The desktop also pushes it
+    /// to every window whenever a pop-out opens or closes.
+    Windows,
     OpenExternal(String),
     /// CONTRACT § 5 "Pop-ups over native pages": hold (`on`, repeated as a heartbeat) or release occlusion.
     Occlude { on: bool },
@@ -35,7 +112,8 @@ pub enum ShellIpc {
     Viewport { w: f64, h: f64 },
 }
 
-/// Parse one message: `{"type":"window","op":"minimize|zoom|close|startDrag"}`,
+/// Parse one message: `{"type":"window","op":"minimize|zoom|close|startDrag|moveBack"}`,
+/// `{"type":"window","op":"title","value":"…"}`, `{"type":"window.open","appId","viewId","params"?,"title"?,"nonce"}`,
 /// `{"type":"window","op":"appearance","value":"system|light|dark"}`, `{"type":"openExternal","url":"https://…"}`,
 /// `{"type":"occlude","on":bool}`, `{"type":"occlusionPainted","seq":n}` or `{"type":"viewport","w":n,"h":n}`.
 /// Anything else is an error (and is ignored).
@@ -50,6 +128,11 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             Some("zoom") => Ok(ShellIpc::Window(WindowOp::Zoom)),
             Some("close") => Ok(ShellIpc::Window(WindowOp::Close)),
             Some("startDrag") => Ok(ShellIpc::Window(WindowOp::StartDrag)),
+            Some("moveBack") => Ok(ShellIpc::Window(WindowOp::MoveBack)),
+            Some("title") => {
+                let t: String = v.get("value").and_then(|x| x.as_str()).ok_or_else(|| MiniError::invalid("value must be text."))?.chars().filter(|c| !c.is_control()).take(MAX_TITLE).collect();
+                Ok(ShellIpc::Window(WindowOp::Title(t)))
+            }
             Some("appearance") => match v.get("value").and_then(|o| o.as_str()) {
                 Some("system") => Ok(ShellIpc::Window(WindowOp::Appearance(Appearance::System))),
                 Some("light") => Ok(ShellIpc::Window(WindowOp::Appearance(Appearance::Light))),
@@ -58,6 +141,8 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             },
             _ => Err(MiniError::invalid("Unknown window operation.")),
         },
+        Some("windows") => Ok(ShellIpc::Windows),
+        Some("window.open") => Ok(ShellIpc::OpenWindow(parse_window_request(&v)?)),
         Some("occlude") => match v.get("on").and_then(|o| o.as_bool()) {
             Some(on) => Ok(ShellIpc::Occlude { on }),
             None => Err(MiniError::invalid("on must be true or false.")),
@@ -163,7 +248,7 @@ mod tests {
 
     #[test]
     fn window_ops_parse() {
-        for (op, want) in [("minimize", WindowOp::Minimize), ("zoom", WindowOp::Zoom), ("close", WindowOp::Close), ("startDrag", WindowOp::StartDrag)] {
+        for (op, want) in [("minimize", WindowOp::Minimize), ("zoom", WindowOp::Zoom), ("close", WindowOp::Close), ("startDrag", WindowOp::StartDrag), ("moveBack", WindowOp::MoveBack)] {
             assert_eq!(parse(&format!(r#"{{"type":"window","op":"{op}"}}"#)).unwrap(), ShellIpc::Window(want));
         }
         assert!(parse(r#"{"type":"window","op":"fullscreen"}"#).is_err());
@@ -223,5 +308,66 @@ mod tests {
         let (prog, args) = external_command("https://example.com/?a=1&b=$(id)");
         assert!(prog == "open" || prog == "xdg-open");
         assert_eq!(args, vec!["https://example.com/?a=1&b=$(id)".to_string()]);
+    }
+
+    #[test]
+    fn window_open_is_validated() {
+        let ok = parse(r#"{"type":"window.open","appId":"dev.mini.notes","viewId":"main","params":{"note":"n_1"},"title":"Notes","nonce":"w-1_a"}"#).unwrap();
+        assert_eq!(
+            ok,
+            ShellIpc::OpenWindow(WindowRequest {
+                app_id: "dev.mini.notes".into(),
+                view_id: "main".into(),
+                params: Some(serde_json::json!({"note": "n_1"})),
+                title: "Notes".into(),
+                nonce: "w-1_a".into()
+            })
+        );
+        // params and title are optional; the title falls back to the app id, control characters go
+        let min = parse(r#"{"type":"window.open","appId":"core","viewId":"settings","nonce":"n1","title":"  \u0007 "}"#).unwrap();
+        let ShellIpc::OpenWindow(r) = min else { panic!("not a window request") };
+        assert_eq!((r.params, r.title.as_str()), (None, "core"));
+        let long = format!(r#"{{"type":"window.open","appId":"a","viewId":"v","nonce":"n","title":"{}"}}"#, "x".repeat(500));
+        let ShellIpc::OpenWindow(r) = parse(&long).unwrap() else { panic!() };
+        assert_eq!(r.title.len(), 200);
+        // everything the desktop puts in a URL or a window table is checked
+        for bad in [
+            r#"{"type":"window.open","viewId":"v","nonce":"n"}"#,
+            r#"{"type":"window.open","appId":"a","nonce":"n"}"#,
+            r#"{"type":"window.open","appId":"a","viewId":"v"}"#,
+            r#"{"type":"window.open","appId":"a/../b","viewId":"v","nonce":"n"}"#,
+            r#"{"type":"window.open","appId":"a b","viewId":"v","nonce":"n"}"#,
+            r#"{"type":"window.open","appId":"a","viewId":"x/y","nonce":"n"}"#,
+            r#"{"type":"window.open","appId":"a","viewId":"v","nonce":"bad nonce"}"#,
+            r#"{"type":"window.open","appId":"a","viewId":"v","nonce":""}"#,
+            r#"{"type":"window.open","appId":"-a","viewId":"v","nonce":"n"}"#,
+            r#"{"type":"window.open","appId":1,"viewId":"v","nonce":"n"}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        let big = serde_json::json!({"type":"window.open","appId":"a","viewId":"v","nonce":"n","params":{"x":"y".repeat(MAX_WINDOW_PARAMS)}}).to_string();
+        assert!(big.len() > MAX_BODY || parse(&big).is_err());
+        assert!(parse(&big).is_err());
+    }
+
+    #[test]
+    fn the_window_list_can_be_asked_for() {
+        assert_eq!(parse(r#"{"type":"windows"}"#).unwrap(), ShellIpc::Windows);
+    }
+
+    #[test]
+    fn window_title_and_move_back_parse() {
+        assert_eq!(parse(r#"{"type":"window","op":"title","value":"Notes \u0000 two"}"#).unwrap(), ShellIpc::Window(WindowOp::Title("Notes  two".into())));
+        assert!(parse(r#"{"type":"window","op":"title"}"#).is_err());
+        assert!(parse(r#"{"type":"window","op":"title","value":3}"#).is_err());
+    }
+
+    #[test]
+    fn pop_urls_hold_the_view_and_params_but_never_a_token() {
+        let req = |params| WindowRequest { app_id: "dev.mini.notes".into(), view_id: "main".into(), params, title: "Notes".into(), nonce: "n".into() };
+        assert_eq!(pop_url("http://127.0.0.1:7410", &req(None)), "http://127.0.0.1:7410/?pop=dev.mini.notes%2Fmain");
+        assert_eq!(pop_url("http://127.0.0.1:7410/", &req(Some(serde_json::json!({"a": "b c&d"})))), "http://127.0.0.1:7410/?pop=dev.mini.notes%2Fmain&params=%7B%22a%22%3A%22b%20c%26d%22%7D");
+        assert_eq!(percent_encode("é/?#"), "%C3%A9%2F%3F%23");
+        assert!(!pop_url("http://h", &req(None)).contains("token"));
     }
 }

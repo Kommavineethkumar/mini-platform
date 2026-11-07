@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PtySession, mini } from "@mini/sdk";
 import { Button, Empty, ErrorNote, Icon, IconButton, MenuItem, Pill, Popover, Spinner } from "@mini/kit";
 import { LiveSession, copyToClipboard } from "./live";
-import { SessionView, agentPrompt, orderSessions, sidebarEntries, subline } from "./sessions";
+import { SessionView, explainIntent, orderSessions, sidebarEntries, subline } from "./sessions";
 
 const AGENT_APP = "dev.mini.agent";
 
@@ -104,7 +104,8 @@ export function App() {
     const text = s?.term.getSelection() ?? "";
     if (!text.trim()) { mini.ui.toast("Select some terminal output first"); return; }
     const title = sessionsRef.current.find((x) => x.id === id)?.title ?? "terminal";
-    mini.ui.openView({ app: AGENT_APP, view: "main", slot: "pane", params: { prefill: agentPrompt(text, title), attachments: [{ kind: "terminal", label: title, text: text.slice(0, 40_000) }], source: "terminal" } });
+    // Through intents: the shell picks the handler (the Agent, or another app that answers ask.agent).
+    void mini.intents.send(explainIntent(text, title)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch((e) => mini.ui.toast(explain(e)));
   }, []);
 
   // ---- boot
@@ -234,7 +235,7 @@ export function App() {
         <Popover x={Math.min(menu.x, window.innerWidth - 250)} y={Math.min(menu.y, window.innerHeight - 140)} width={284} onClose={() => setMenu(null)} label="Terminal menu">
           <MenuItem icon="copy" onClick={doCopy} shortcut="⌘C">{selection ? "Copy" : "Copy (nothing selected)"}</MenuItem>
           <MenuItem icon="doc" onClick={doPaste} shortcut="⌘V">Paste</MenuItem>
-          <MenuItem icon="agent" agent onClick={() => { setMenu(null); askAgent(); }} shortcut="⌘⇧A" sub={agent === false ? "not installed" : undefined}>Ask the agent about this…</MenuItem>
+          <MenuItem icon="agent" agent onClick={() => { setMenu(null); askAgent(); }} shortcut="⌘⇧A" sub={agent === false ? "not installed" : undefined}>Explain this error</MenuItem>
         </Popover>
       )}
     </div>

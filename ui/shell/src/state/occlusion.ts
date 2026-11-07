@@ -25,15 +25,17 @@ export const occlusionReasons = computed(() => [...holders.value.values()]);
 
 /** Hold occlusion while an overlay is open; call the returned function once when it closes. */
 export function occlude(reason: string): () => void {
+  // peek(): overlays call this from inside effects; reading `.value` there would subscribe the
+  // effect to the holders it writes, a "Cycle detected" loop.
   const key = Symbol(reason);
-  const next = new Map(holders.value);
+  const next = new Map(holders.peek());
   next.set(key, reason);
   holders.value = next;
   let released = false;
   return () => {
     if (released) return;
     released = true;
-    const after = new Map(holders.value);
+    const after = new Map(holders.peek());
     after.delete(key);
     holders.value = after;
   };

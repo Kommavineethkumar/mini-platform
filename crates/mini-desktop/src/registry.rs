@@ -1,5 +1,6 @@
-//! Who owns which native webview, plus the state the capability can answer without a window
-//! (`list`). Shared between the tokio side (capability calls) and the main thread (webview events).
+//! Who owns which native webview, which window each one lives in, plus the state the capability can answer
+//! without a window (`list`). Shared between the tokio side (capability calls) and the main thread (webview
+//! events).
 
 use crate::ops::Store;
 use mini_contract::{Context, MiniError, MiniResult};
@@ -10,10 +11,30 @@ use std::sync::{Arc, Mutex, MutexGuard};
 pub const MAX_PER_APP: usize = 24;
 pub const MAX_TOTAL: usize = 64;
 
+/// The id of the main window.
+pub const MAIN_WINDOW: &str = "main";
+/// A pop-out window's view instance is its window id behind this prefix (`pop_win_3`): the shell names the
+/// one frame of a pop-out that way, so a page's `viewInstance` says which window the page belongs in.
+pub const POP_INSTANCE_PREFIX: &str = "pop_";
+
+/// The view instance of the one frame in pop-out window `window_id`.
+pub fn pop_instance(window_id: &str) -> String {
+    format!("{POP_INSTANCE_PREFIX}{window_id}")
+}
+
+/// What the desktop knows about a pop-out window (the main window is not listed).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowInfo {
+    pub app_id: String,
+    pub view_id: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct Entry {
     pub app_id: String,
     pub view_instance: String,
+    /// The window the page lives in (`main` or a pop-out's id); fixed when the page is created.
+    pub window: String,
     /// The context the creating call ran in (used to probe whether the app is still allowed).
     pub context: Context,
     pub store: Store,
@@ -26,6 +47,8 @@ pub struct Entry {
 #[derive(Clone, Default)]
 pub struct Registry {
     inner: Arc<Mutex<HashMap<String, Entry>>>,
+    /// The open pop-out windows (written on the main thread, read when a page is created).
+    windows: Arc<Mutex<HashMap<String, WindowInfo>>>,
 }
 
 impl Registry {
@@ -36,6 +59,46 @@ impl Registry {
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Entry>> {
         // A panic on another thread must not take the registry down with it.
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn lock_windows(&self) -> MutexGuard<'_, HashMap<String, WindowInfo>> {
+        self.windows.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A pop-out window opened.
+    pub fn add_window(&self, id: &str, info: WindowInfo) {
+        self.lock_windows().insert(id.to_string(), info);
+    }
+
+    /// A pop-out window closed.
+    pub fn remove_window(&self, id: &str) -> Option<WindowInfo> {
+        self.lock_windows().remove(id)
+    }
+
+    pub fn window(&self, id: &str) -> Option<WindowInfo> {
+        self.lock_windows().get(id).cloned()
+    }
+
+    /// The window a page created by `app_id` from the frame `view_instance` goes into. A pop-out's frame (its
+    /// instance is `pop_<window id>`) puts pages in that window, but only for the app the window shows; a
+    /// pop-out that is gone (or never was) is `not_found`, never the main window, so a late page cannot land
+    /// over the wrong view. Every other instance (the main window's frames) is the main window.
+    pub fn route(&self, app_id: &str, view_instance: &str) -> MiniResult<String> {
+        let Some(window_id) = view_instance.strip_prefix(POP_INSTANCE_PREFIX) else {
+            return Ok(MAIN_WINDOW.to_string());
+        };
+        match self.window(window_id) {
+            None => Err(MiniError::not_found("That window was closed.")),
+            Some(w) if w.app_id == app_id => Ok(window_id.to_string()),
+            Some(_) => Err(MiniError::forbidden("That window belongs to another app.")),
+        }
+    }
+
+    /// Ids of the pages living in `window`, oldest id first.
+    pub fn ids_in_window(&self, window: &str) -> Vec<String> {
+        let mut ids: Vec<String> = self.lock().iter().filter(|(_, e)| e.window == window).map(|(id, _)| id.clone()).collect();
+        ids.sort();
+        ids
     }
 
     /// Reserve an id for a new page. Enforces the per-app and total limits.
@@ -160,6 +223,7 @@ mod tests {
         Entry {
             app_id: app.into(),
             view_instance: inst.into(),
+            window: MAIN_WINDOW.into(),
             context: Context { workspace: "local:ws_1".into(), ..Default::default() },
             store: Store::Personal,
             url: "about:blank".into(),
@@ -224,5 +288,34 @@ mod tests {
         assert_eq!(v[0]["loading"], true);
         r.remove("wv_1");
         assert!(r.list_json("a").as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn pages_are_routed_to_the_window_of_their_frame() {
+        let r = Registry::new();
+        // the main window's frames use their layout ids
+        assert_eq!(r.route("a", "v_1abc").unwrap(), "main");
+        assert_eq!(r.route("a", "main").unwrap(), "main");
+        r.add_window("win_1", WindowInfo { app_id: "a".into(), view_id: "main".into() });
+        assert_eq!(r.route("a", &pop_instance("win_1")).unwrap(), "win_1");
+        // another app cannot put a page into somebody else's pop-out
+        assert_eq!(r.route("b", &pop_instance("win_1")).unwrap_err().code, ErrorCode::Forbidden);
+        // a window that was closed (or never opened) is not the main window
+        assert_eq!(r.route("a", &pop_instance("win_9")).unwrap_err().code, ErrorCode::NotFound);
+        r.remove_window("win_1");
+        assert_eq!(r.route("a", &pop_instance("win_1")).unwrap_err().code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn pages_can_be_listed_per_window() {
+        let r = Registry::new();
+        let mut in_pop = entry("a", "pop_win_1");
+        in_pop.window = "win_1".into();
+        r.insert("wv_1", entry("a", "i")).unwrap();
+        r.insert("wv_2", in_pop.clone()).unwrap();
+        r.insert("wv_3", in_pop).unwrap();
+        assert_eq!(r.ids_in_window("win_1"), vec!["wv_2", "wv_3"]);
+        assert_eq!(r.ids_in_window("main"), vec!["wv_1"]);
+        assert!(r.ids_in_window("win_2").is_empty());
     }
 }

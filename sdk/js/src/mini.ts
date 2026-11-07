@@ -12,6 +12,9 @@ import { makeUi, MiniUi } from "./ui";
 import { makeIsland } from "./island";
 import { Bounds, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
+import { intentOf, makeIntents, type IntentDelivery } from "./intents";
+import { makeStatus } from "./status";
+import { makeWidgets } from "./widgets";
 
 export interface MiniEventMap {
   theme: Theme;
@@ -20,8 +23,10 @@ export interface MiniEventMap {
   rect: Bounds;
   settings: Record<string, unknown>;
   command: { name: string; args?: unknown };
+  /** A view handler got an intent (CONTRACT § 3.8): at open (`init.view.params`) and on later hand-offs. */
+  intent: IntentDelivery;
 }
-const LOCAL_EVENTS = new Set(["theme", "context", "visibility", "rect", "settings", "command"]);
+const LOCAL_EVENTS = new Set(["theme", "context", "visibility", "rect", "settings", "command", "intent"]);
 
 export interface InvokeOptions { task?: string; waitMs?: number; context?: Context }
 export interface InvokeOrWaitOptions extends InvokeOptions { /** Give up waiting for a person's decision after this long (default 10 minutes). */ timeoutMs?: number; signal?: AbortSignal }
@@ -65,6 +70,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let events: EventsSocket | null = null;
   const local = new Map<string, Set<(v: any) => void>>();
   const handlers = new Map<string, (input: unknown) => unknown | Promise<unknown>>();
+  /** The init params' intent goes to the first `intent` listener only once. */
+  let initialIntentSeen = false;
 
   const notReady = () => new MiniApiError("not_ready", "mini is not ready yet: `await mini.ready()` before using it.");
   const need = (): InitInfo => { if (!state) throw notReady(); return state; };
@@ -88,6 +95,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   async function onCommand(b: Bridge, m: Envelope) {
     const name = String(m.name ?? "");
     emit("command", { name, args: m.args });
+    if (name === "view.params") {
+      const it = intentOf(isRecord(m.args) ? m.args.params : undefined);
+      if (it) { initialIntentSeen = true; emit("intent", it); }
+    }
     const h = handlers.get(name);
     if (!h) return; // not a `handler: "ui"` action of ours: leave it to `mini.on("command")` listeners
     let output: unknown, error: MiniError | undefined;
@@ -204,6 +215,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       let set = local.get(event);
       if (!set) local.set(event, (set = new Set()));
       set.add(cb);
+      if (event === "intent" && !initialIntentSeen && state) {
+        const it = intentOf(state.view.params);
+        if (it) { initialIntentSeen = true; queueMicrotask(() => { try { cb(it); } catch (e) { console.error("[mini] listener failed", e); } }); }
+      }
       return () => { set!.delete(cb); };
     }
     if (!events) throw notReady();
@@ -215,6 +230,11 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const ui = () => makeUi(bridge ?? (() => { throw notReady(); })());
   const uiProxy: MiniUi = new Proxy({} as MiniUi, { get: (_t, k) => (ui() as any)[k] });
   const sidebar = makeSidebar(callerBase, (name, fn) => mini.handle(name, fn));
+  const status = makeStatus(callerBase, (name, fn) => mini.handle(name, fn));
+  const intents = makeIntents(async (type, payload, timeoutMs) => {
+    const b = bridge ?? (() => { throw notReady(); })();
+    return (await b.request(type, payload, timeoutMs)) as Record<string, unknown>;
+  }, () => state?.view.params);
 
   const mini = {
     ready,
@@ -259,6 +279,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     /** Take over the top bar or the voice stage: `mini.island.setMode("bar")`. CONTRACT § 5, "Island takeover". */
     island: makeIsland(),
     sidebar,
+    /** Hand content to other apps: `mini.intents.send({intent: "share.url", data: {url}})`. CONTRACT § 3.8. */
+    intents,
+    /** One small item in the top band: `mini.status.set({icon: "download", text: "2"})`. CONTRACT § 5. */
+    status,
+    /** Installed apps' widgets and their data. CONTRACT § 3.7. */
+    widgets: makeWidgets(callerBase, (action, input) => call(action, input)),
   };
   return mini;
 }

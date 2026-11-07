@@ -1,0 +1,55 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.dashboard",
+  "name": "Dashboard",
+  "version": "1.0.0",
+  "publisher": { "id": "mini", "name": "Mini" },
+  "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own.",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+  "views": [
+    { "id": "main", "title": "Dashboard", "slots": ["full-page", "pane", "window"], "default": "full-page" }
+  ],
+  "actions": [
+    {
+      "id": "dashboard.widget.add.v1",
+      "title": "Add a widget to the Dashboard",
+      "description": "Adds a widget that shows what a read-only action returns. Give the action to read, a template (metric, list, chart, table, markdown, progress or timeline) and a map from the action's output to the template, with JSONPath-like strings such as \"$.notes[0].title\".",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "description": "Short widget title" },
+          "description": { "type": "string" },
+          "action": { "type": "string", "description": "Id of the action to read; its side effect must be none" },
+          "input": { "type": "object", "description": "Input for that action", "additionalProperties": true },
+          "template": { "type": "string", "enum": ["metric", "list", "chart", "table", "markdown", "progress", "timeline"] },
+          "map": { "type": "object", "description": "Fields of the template as paths into the action's output, e.g. {\"items\": \"$.notes\", \"item\": {\"title\": \"$.title\"}}", "additionalProperties": true },
+          "refreshSec": { "type": "integer", "minimum": 30 },
+          "size": { "type": "string", "enum": ["s", "m", "l", "xl"] }
+        },
+        "required": ["title", "action", "template"]
+      },
+      "output": { "type": "object", "properties": { "queued": { "type": "boolean" }, "id": { "type": "string" } }, "required": ["queued"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "dashboard.widgets.list.v1",
+      "title": "List Dashboard widgets",
+      "description": "Lists the widgets on the Dashboard of this workspace (their titles and sources).",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "widgets": { "type": "array", "items": { "type": "object" } } }, "required": ["widgets"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "capabilities": [
+    { "id": "storage.kv", "reason": "Keep your dashboard layout and your own widgets" },
+    { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions" },
+    { "id": "activity.read", "reason": "Show recent activity on your dashboard" },
+    { "id": "shell.views", "reason": "Open an app's view when you click a widget, and hand questions to the Agent" }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}

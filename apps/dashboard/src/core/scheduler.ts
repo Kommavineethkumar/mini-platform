@@ -1,0 +1,140 @@
+// Refreshing every widget on its own `refreshSec`, without a timer per widget.
+//
+// One timer waits for the next widget that is due. Refreshes run a few at a time. While the Dashboard is hidden nothing
+// runs and nothing is scheduled; when it comes back, anything that went stale refreshes at once. A widget that fails
+// retries with a growing delay (so a broken action is not hammered), and a manual refresh always runs.
+import { MIN_REFRESH } from "./types";
+
+export interface Clock {
+  now(): number;
+  setTimer(fn: () => void, ms: number): unknown;
+  clearTimer(handle: unknown): void;
+}
+export const realClock: Clock = { now: () => Date.now(), setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
+
+interface Entry { id: string; every: number; load: () => Promise<void>; lastStart: number; lastOk: boolean; fails: number; nextAt: number; running: boolean; hasRun: boolean }
+
+export interface SchedulerOptions { clock?: Clock; concurrency?: number; maxBackoffMs?: number }
+
+export class Scheduler {
+  private entries = new Map<string, Entry>();
+  private paused = false;
+  private handle: unknown = null;
+  private active = 0;
+  private queue: string[] = [];
+  private readonly clock: Clock;
+  private readonly concurrency: number;
+  private readonly maxBackoff: number;
+
+  constructor(opts: SchedulerOptions = {}) {
+    this.clock = opts.clock ?? realClock;
+    this.concurrency = opts.concurrency ?? 3;
+    this.maxBackoff = opts.maxBackoffMs ?? 15 * 60_000;
+  }
+
+  /** Start tracking a widget: it loads right away (unless paused), then every `refreshSec` (at least 30 s). `refreshSec` 0 = load once. */
+  add(id: string, refreshSec: number, load: () => Promise<void>): void {
+    this.remove(id);
+    const every = refreshSec > 0 ? Math.max(MIN_REFRESH, refreshSec) * 1000 : 0;
+    const e: Entry = { id, every, load, lastStart: 0, lastOk: true, fails: 0, nextAt: this.clock.now(), running: false, hasRun: false };
+    this.entries.set(id, e);
+    if (!this.paused) this.enqueue(id); else this.arm();
+  }
+
+  remove(id: string): void {
+    this.entries.delete(id);
+    this.queue = this.queue.filter((q) => q !== id);
+    this.arm();
+  }
+
+  has(id: string): boolean { return this.entries.has(id); }
+  get isPaused(): boolean { return this.paused; }
+  get size(): number { return this.entries.size; }
+
+  /** Refresh one widget now ("on demand"). A hidden Dashboard stays quiet: the widget is marked due and runs when it comes back. */
+  refresh(id: string): void {
+    const e = this.entries.get(id);
+    if (!e) return;
+    e.nextAt = this.clock.now();
+    if (this.paused) return;
+    this.enqueue(id);
+  }
+
+  refreshAll(): void { for (const id of this.entries.keys()) this.refresh(id); }
+
+  /** The Dashboard got focus or came back to view: refresh what is older than its interval (or half of it, at least 15 s). */
+  onFocus(): void {
+    if (this.paused) return;
+    const now = this.clock.now();
+    for (const e of this.entries.values()) {
+      if (e.running) continue;
+      const age = now - e.lastStart;
+      const threshold = e.every ? Math.max(15_000, e.every / 2) : Infinity;
+      if (!e.hasRun || age >= threshold || !e.lastOk) this.enqueue(e.id);
+    }
+  }
+
+  pause(): void {
+    this.paused = true;
+    if (this.handle !== null) { this.clock.clearTimer(this.handle); this.handle = null; }
+    this.queue = [];
+  }
+
+  resume(): void {
+    if (!this.paused) return;
+    this.paused = false;
+    this.onFocus();
+    this.arm();
+  }
+
+  dispose(): void { this.pause(); this.entries.clear(); }
+
+  // ---------------------------------------------------------------- internals
+  private enqueue(id: string): void {
+    const e = this.entries.get(id);
+    if (!e || e.running || this.queue.includes(id)) return;
+    this.queue.push(id);
+    this.pump();
+  }
+
+  private pump(): void {
+    while (!this.paused && this.active < this.concurrency && this.queue.length) {
+      const id = this.queue.shift()!;
+      const e = this.entries.get(id);
+      if (!e || e.running) continue;
+      void this.run(e);
+    }
+  }
+
+  private async run(e: Entry): Promise<void> {
+    e.running = true; this.active++;
+    e.lastStart = this.clock.now();
+    try { await e.load(); e.lastOk = true; e.fails = 0; }
+    catch { e.lastOk = false; e.fails++; }
+    finally {
+      e.running = false; e.hasRun = true; this.active--;
+      if (this.entries.get(e.id) === e) {
+        e.nextAt = e.every ? this.clock.now() + (e.lastOk ? e.every : Math.min(this.maxBackoff, Math.max(e.every, 30_000) * 2 ** (e.fails - 1))) : Infinity;
+      }
+      this.pump();
+      this.arm();
+    }
+  }
+
+  /** One timer for the soonest due widget. */
+  private arm(): void {
+    if (this.handle !== null) { this.clock.clearTimer(this.handle); this.handle = null; }
+    if (this.paused) return;
+    let next = Infinity;
+    for (const e of this.entries.values()) if (!e.running && e.nextAt < next) next = e.nextAt;
+    if (!Number.isFinite(next)) return;
+    const wait = Math.max(0, next - this.clock.now());
+    this.handle = this.clock.setTimer(() => { this.handle = null; this.tick(); }, wait);
+  }
+
+  private tick(): void {
+    const now = this.clock.now();
+    for (const e of this.entries.values()) if (!e.running && e.nextAt <= now) this.enqueue(e.id);
+    this.arm();
+  }
+}

@@ -537,6 +537,39 @@ export interface RunOutput extends RunRecord {
   handoff?: { app: string; view: string; params: Record<string, unknown> };
 }
 
+/** `WidgetData` (CONTRACT § 3.7) of the "Next routines" widget. Structural: no imports. */
+export interface RoutinesWidget {
+  kind: "list" | "empty"; title: string; updatedAt: number;
+  items?: { id: string; title: string; subtitle?: string; badge?: string; tint?: "accent" | "agent" | "ok" | "warn" | "danger"; time?: number; icon: string; open: { app: string; view: string; params: Record<string, unknown> } }[];
+  footer?: { text: string; open: { app: string; view: string; params: Record<string, unknown> } };
+  empty?: { text: string; action?: { id: string; label: string; input?: unknown } };
+}
+
+/** Enabled routines by their next run (soonest first; custom cron schedules last), flagged when the last run failed. */
+export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] })[], titleOf: (recipeId: string) => string | undefined, input: { limit?: number } | undefined, now = Date.now()): RoutinesWidget {
+  const limit = typeof input?.limit === "number" && Number.isFinite(input.limit) ? Math.min(20, Math.max(1, Math.floor(input.limit))) : 5;
+  const open = (params: Record<string, unknown>) => ({ app: "dev.mini.recipes", view: "main", params: { tab: "routines", ...params } });
+  const on = routines.filter((r) => r.enabled).map((r) => ({ r, next: nextRuns(r.schedule, r.tzOffsetMinutes, now, 1)[0] }));
+  if (!on.length) return { kind: "empty", title: "Next routines", updatedAt: now, empty: { text: routines.length ? "Every routine is paused." : "No routines yet. Schedule a recipe to run on its own." } };
+  on.sort((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity) || a.r.createdAt - b.r.createdAt);
+  const paused = routines.length - on.length;
+  return {
+    kind: "list", title: "Next routines", updatedAt: now,
+    items: on.slice(0, limit).map(({ r, next }) => {
+      const last = r.history?.[0];
+      const failed = last && (last.status === "error" || last.status === "partial");
+      return {
+        id: r.id, title: r.label || titleOf(r.recipeId) || r.recipeId,
+        subtitle: [describeSchedule(r.schedule), failed ? "last run failed" : ""].filter(Boolean).join(" · "),
+        ...(next !== undefined ? { badge: formatWhen(next, r.tzOffsetMinutes, now), time: next } : { badge: "Custom" }),
+        ...(failed ? { tint: "danger" as const } : {}),
+        icon: "clock", open: open({ routineId: r.id }),
+      };
+    }),
+    footer: { text: paused ? `${on.length} on · ${paused} paused` : `${on.length} routine${on.length === 1 ? "" : "s"}`, open: open({}) },
+  };
+}
+
 export type RecipesActions = {
   "recipes.list.v1": { input: { category?: string; q?: string }; output: { recipes: Recipe[] } };
   "recipes.save.v1": { input: { recipe: Recipe }; output: { recipe: Recipe } };
@@ -545,6 +578,7 @@ export type RecipesActions = {
   "recipes.routine.fire.v1": { input: { routineId: string }; output: RunRecord };
   "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };
+  "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
 };
 
 /** Hand-off params for the Agent's panel (apps/agent/src/core/launch.ts). */

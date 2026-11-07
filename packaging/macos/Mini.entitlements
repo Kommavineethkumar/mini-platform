@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements for the Developer ID build (not sandboxed: Mini runs a terminal, reads folders you
+  grant it and starts the processes you ask for).
+
+  What is deliberately absent:
+    com.apple.security.cs.allow-jit / allow-unsigned-executable-memory   WKWebView renders in Apple's own WebContent
+        process, which has its own entitlements. Mini's QuickJS is an interpreter, so Mini needs no JIT.
+    com.apple.security.cs.disable-library-validation                      Mini loads no third-party plug-in libraries.
+    com.apple.security.get-task-allow                                     notarization refuses it.
+-->
+<plist version="1.0">
+<dict>
+  <!-- Voice, Voice Island, and pages in the Browser that ask for the microphone. -->
+  <key>com.apple.security.device.audio-input</key><true/>
+  <!-- Only so that pages in the Browser can ask for the camera (see NSCameraUsageDescription in Info.plist). -->
+  <key>com.apple.security.device.camera</key><true/>
+  <!-- The host listens on 127.0.0.1 for the shell, apps and `mini mcp`; the Portal and the model providers are reached
+       as a client. These two only take effect if the app is ever sandboxed (Mac App Store); the hardened runtime
+       does not need them. They are kept so that turning the sandbox on later does not break networking. -->
+  <key>com.apple.security.network.client</key><true/>
+  <key>com.apple.security.network.server</key><true/>
+</dict>
+</plist>

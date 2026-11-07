@@ -23,6 +23,7 @@ import {
   handoffFor,
   mayRun,
   newId,
+  nextRoutinesWidget,
   render,
   renderDeep,
   resolveInputs,
@@ -54,6 +55,16 @@ async function allRecipes(ctx: WorkerCtx): Promise<Recipe[]> {
   const out: Recipe[] = BUILTIN.filter((b) => !hidden.includes(b.id)).map((b) => ({ ...b, ...(byId.get(b.id) ?? {}), builtin: true }));
   const mine = stored.filter((r) => !BUILTIN.some((b) => b.id === r.id)).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   return [...out, ...mine];
+}
+
+async function listRoutines(ctx: WorkerCtx): Promise<(Routine & { history: RunRecord[] })[]> {
+  const routines: (Routine & { history: RunRecord[] })[] = [];
+  for (const k of await kv.keys(ctx, KEY.routine)) {
+    const r = await kv.get<Routine>(ctx, k);
+    if (r) routines.push({ ...r, history: ((await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? []).slice(0, 10) });
+  }
+  routines.sort((a, b) => a.createdAt - b.createdAt);
+  return routines;
 }
 
 async function findRecipe(ctx: WorkerCtx, id: string): Promise<Recipe | undefined> {
@@ -258,13 +269,13 @@ export default defineWorker<RecipesActions>({
   },
 
   async "recipes.routines.list.v1"(_input, ctx) {
-    const routines: (Routine & { history: RunRecord[] })[] = [];
-    for (const k of await kv.keys(ctx, KEY.routine)) {
-      const r = await kv.get<Routine>(ctx, k);
-      if (r) routines.push({ ...r, history: ((await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? []).slice(0, 10) });
-    }
-    routines.sort((a, b) => a.createdAt - b.createdAt);
-    return { routines };
+    return { routines: await listRoutines(ctx) };
+  },
+
+  async "recipes.widget.next.v1"(input, ctx) {
+    const routines = await listRoutines(ctx);
+    const recipes = await allRecipes(ctx);
+    return nextRoutinesWidget(routines, (id) => recipes.find((r) => r.id === id)?.title, input);
   },
 
   async "recipes.activity.v1"(input, ctx) {

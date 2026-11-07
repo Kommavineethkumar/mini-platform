@@ -21,7 +21,30 @@ export type NotesActions = {
   "notes.search.v1": { input: { query: string; limit?: number }; output: { notes: SearchHit[] } };
   "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean }; output: { note: NoteView } };
   "notes.delete.v1": { input: { id: string }; output: { deleted: boolean } };
+  "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
 };
+
+/** `WidgetData` (CONTRACT § 3.7) of the "Pinned notes" widget. Structural: no imports in this file. */
+export interface PinnedWidget {
+  kind: "list" | "empty"; title: string; updatedAt: number;
+  items?: { id: string; title: string; subtitle?: string; time: number; icon: string; open: { app: string; view: string; params: { noteId: string } } }[];
+  footer?: { text: string; open: { app: string; view: string } };
+  empty?: { text: string };
+}
+
+export const APP_ID = "dev.mini.notes";
+
+/** The pinned notes as a widget list, most recently edited first. */
+export function pinnedWidget(notes: Note[], limit = 5, now = Date.now()): PinnedWidget {
+  const pinned = notes.filter((n) => n.pinned).sort((a, b) => b.updatedAt - a.updatedAt);
+  if (!pinned.length) return { kind: "empty", title: "Pinned notes", updatedAt: now, empty: { text: "No pinned notes yet. Pin a note to keep it here." } };
+  const items = pinned.slice(0, limit).map((n) => {
+    const sub = previewOf(n.text, 80);
+    return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: "pin", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };
+  });
+  const rest = pinned.length - items.length;
+  return { kind: "list", title: "Pinned notes", updatedAt: now, items, footer: { text: rest > 0 ? `${rest} more pinned` : "All notes", open: { app: APP_ID, view: "main" } } };
+}
 
 /** First non-empty line, minus markdown heading/list markers. */
 export function titleOf(text: string): string {

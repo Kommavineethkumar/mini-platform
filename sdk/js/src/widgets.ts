@@ -1,0 +1,91 @@
+// `mini.widgets`: the widgets installed apps offer (CONTRACT § 3.7), and a checker for `WidgetData`.
+//
+//   const all = await mini.widgets.list();            // GET /api/v1/widgets?context=current (needs actions.invoke)
+//   const data = await mini.widgets.data(all[0]);      // runs the widget's action, checks the result
+//
+// In an app that offers widgets, test each widget action with `checkWidgetData(output)` (null = valid).
+import type { WidgetData, WidgetInfo } from "@mini/types";
+import type { CapCaller } from "./caps";
+import { MiniApiError } from "./errors";
+
+export const WIDGET_KINDS: readonly WidgetData["kind"][] = ["metric", "list", "chart", "table", "markdown", "progress", "timeline", "empty"];
+export const WIDGET_TINTS = ["accent", "agent", "ok", "warn", "danger"] as const;
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const optStr = (o: Record<string, unknown>, k: string) => o[k] === undefined || o[k] === null || typeof o[k] === "string";
+const isNum = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+const goodOpen = (v: unknown) => v === undefined || v === null || (isObj(v) && typeof v.app === "string" && !!v.app);
+const goodAction = (v: unknown) => v === undefined || v === null || (isObj(v) && typeof v.id === "string" && !!v.id && typeof v.label === "string" && !!v.label);
+
+/** Why `v` is not valid `WidgetData`, or null when it is. Mirrors `mini-host/src/widgets.rs`. */
+export function checkWidgetData(v: unknown): string | null {
+  if (!isObj(v)) return "WidgetData must be an object";
+  if (!WIDGET_KINDS.includes(v.kind as WidgetData["kind"])) return `kind must be one of ${WIDGET_KINDS.join(", ")}`;
+  for (const k of ["title", "subtitle", "caption", "unit"]) if (!optStr(v, k)) return `${k} must be a string`;
+  if (v.updatedAt !== undefined && v.updatedAt !== null && !(isNum(v.updatedAt) && (v.updatedAt as number) >= 0)) return "updatedAt must be a time in milliseconds";
+  const items = v.items;
+  if (items !== undefined && items !== null) {
+    if (!Array.isArray(items) || items.length > 100) return "items must be a list of at most 100";
+    for (const [i, it] of items.entries()) {
+      if (!isObj(it)) return `items[${i}] must be an object`;
+      if (typeof it.title !== "string" || !it.title) return `items[${i}].title is required`;
+      for (const k of ["subtitle", "icon", "badge", "id"]) if (!optStr(it, k)) return `items[${i}].${k} must be a string`;
+      if (it.tint !== undefined && it.tint !== null && !(WIDGET_TINTS as readonly unknown[]).includes(it.tint)) return `items[${i}].tint must be one of ${WIDGET_TINTS.join(", ")}`;
+      if (it.time !== undefined && it.time !== null && !isNum(it.time)) return `items[${i}].time must be a time in milliseconds`;
+      if (!goodOpen(it.open)) return `items[${i}].open needs app`;
+      if (!goodAction(it.action)) return `items[${i}].action needs id and label`;
+    }
+  }
+  switch (v.kind) {
+    case "metric": if (!(typeof v.value === "string" || isNum(v.value))) return "a metric needs a value"; break;
+    case "list": case "timeline": if (!Array.isArray(items)) return `a ${v.kind} needs items`; break;
+    case "chart": {
+      if (!Array.isArray(v.series)) return "a chart needs series";
+      for (const [i, s] of v.series.entries()) {
+        if (!isObj(s) || typeof s.name !== "string" || !Array.isArray(s.points)) return `series[${i}] needs a name and points`;
+        if (!s.points.every((p) => Array.isArray(p) && p.length === 2 && (typeof p[0] === "string" || isNum(p[0])) && isNum(p[1]))) return `series[${i}] points are [x, y]`;
+      }
+      if (v.chart !== undefined && v.chart !== null && !["line", "bar", "area"].includes(v.chart as string)) return "chart must be line, bar or area";
+      break;
+    }
+    case "table":
+      if (!Array.isArray(v.columns) || !v.columns.every((c) => typeof c === "string")) return "a table needs columns";
+      if (!Array.isArray(v.rows) || !v.rows.every((r) => Array.isArray(r) && r.every((c) => typeof c === "string" || isNum(c)))) return "a table needs rows of strings and numbers";
+      break;
+    case "markdown": if (typeof v.markdown !== "string") return "a markdown widget needs markdown"; break;
+    case "progress": if (!isObj(v.progress) || !isNum(v.progress.value) || !isNum(v.progress.max)) return "progress needs value and max"; break;
+    case "empty":
+      if (!isObj(v.empty) || typeof v.empty.text !== "string") return "an empty widget needs empty.text";
+      if (!goodAction(v.empty.action)) return "empty.action needs id and label";
+      break;
+  }
+  if (v.footer !== undefined && v.footer !== null) {
+    if (!isObj(v.footer) || typeof v.footer.text !== "string") return "footer needs text";
+    if (!goodOpen(v.footer.open)) return "footer.open needs app";
+  }
+  return null;
+}
+
+export const isWidgetData = (v: unknown): v is WidgetData => checkWidgetData(v) === null;
+
+export interface MiniWidgets {
+  /** Every installed app's widgets in the current context. Needs `actions.invoke` (or the shell). */
+  list(): Promise<WidgetInfo[]>;
+  /** Run a widget's action and return its checked `WidgetData` (throws `invalid_input` when it is not valid). */
+  data(widget: Pick<WidgetInfo, "action">, input?: unknown): Promise<WidgetData>;
+}
+
+export function makeWidgets(c: CapCaller, call: (action: string, input: unknown) => Promise<unknown>): MiniWidgets {
+  return {
+    async list() {
+      const r = await c.request<{ widgets?: WidgetInfo[] }>("GET", "/api/v1/widgets?context=current");
+      return Array.isArray(r?.widgets) ? r.widgets : [];
+    },
+    async data(widget, input) {
+      const out = await call(widget.action, input ?? {});
+      const problem = checkWidgetData(out);
+      if (problem) throw new MiniApiError("invalid_input", `${widget.action} did not return valid widget data: ${problem}`);
+      return out as WidgetData;
+    },
+  };
+}

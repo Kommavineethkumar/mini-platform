@@ -62,7 +62,7 @@ export function ActivityPage(props: PageProps) {
         <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 1.3fr) minmax(260px, 1fr) minmax(200px, .7fr)", gap: 12 }}>
           <div class="card" style={{ padding: 16 }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, fontWeight: 600 }}><span>Actions</span><span class="muted" style={{ fontWeight: 400, fontSize: 12 }}>Last 20 weeks</span></div>
-            <div style={{ marginTop: 8 }}><Stat n={sum.actions.toLocaleString()} unit="actions" label={busy ? `Busiest weekday: ${busy}` : "No activity yet"} /></div>
+            <div style={{ marginTop: 8 }}><Stat n={sum.actions.toLocaleString()} unit="actions" label={busy ? `Busiest weekday: ${busy}` : "No busy weekday yet"} /></div>
             <div style={{ marginTop: 12, overflow: "hidden" }}>{grid.length ? <HeatGrid days={grid} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: 12 }}>Nothing to show yet.</span>}</div>
           </div>
           <div class="card" style={{ padding: 16 }}>

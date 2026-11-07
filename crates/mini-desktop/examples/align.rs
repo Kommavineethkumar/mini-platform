@@ -7,6 +7,11 @@
 //! Then it opens the palette and a pane menu and checks that the page was swapped for a snapshot (native
 //! view hidden, picture in the shell), taking screenshots with ImageMagick's `import`.
 //!
+//! Last, the pop-out windows (CONTRACT § 5): the view is moved into its own native window through the pane's
+//! "Pop out" button, its native page must follow it (placed in that window, aligned with that window's
+//! iframe, hidden by that window's occlusion only), "Move back to main window" and closing the window must
+//! close its page, and the main window's page must be untouched throughout.
+//!
 //! Environment: `MINI_ALIGN_OUT` (screenshots and profile, default a temp dir), `MINI_SHELL_DIST`
 //! (default `<repo>/ui/shell/dist`).
 
@@ -35,23 +40,26 @@ The pink border is the page's edge. Pop-ups must appear above it.</span></div>"#
 const APP_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>Align</title>
 <body style="margin:0;background:#2f6fe4;color:#fff;font:14px sans-serif"><div style="padding:12px">Iframe (under the native page)</div>
 <script>
-let host, token, page = null, busy = false, want = null;
+let host, token, instance = "align", page = null, busy = false, want = null;
 const call = (op, args) => fetch(host + "/api/v1/cap/host.webview/" + op, { method: "POST",
   headers: { "content-type": "application/json", authorization: "Bearer " + token }, body: JSON.stringify(args) }).then(r => r.json());
 async function sync() {
   if (busy || !want) return; busy = true;
   const b = want; want = null;
   try {
-    if (!page) { const r = await call("create", { url: host + "/page.html", bounds: b, viewInstance: "align" }); page = r.id || (r.output && r.output.id); }
+    if (!page) { const r = await call("create", { url: host + "/page.html", bounds: b, viewInstance: instance }); page = r.id || (r.output && r.output.id); }
     else await call("setBounds", { id: page, bounds: b });
   } catch (e) { console.error(e); }
   busy = false; if (want) sync();
 }
 addEventListener("message", (ev) => {
   const m = ev.data; if (!m || m.mini !== 1) return;
-  if (m.type === "init") { host = m.hostUrl; token = m.token; parent.postMessage({ mini: 1, type: "requestRect", id: "r1" }, "*"); }
+  if (m.type === "init") { host = m.hostUrl; token = m.token; instance = m.view.instance; parent.postMessage({ mini: 1, type: "requestRect", id: "r1" }, "*"); }
   if (m.type === "rect") { want = { x: m.x, y: m.y, w: m.w, h: m.h }; sync(); }
 });
+// Like real apps: close this view's pages when the frame goes away (a pane closed, or moved to a window).
+addEventListener("pagehide", () => { if (host) fetch(host + "/api/v1/cap/host.webview/closeAll", { method: "POST", keepalive: true,
+  headers: { "content-type": "application/json", authorization: "Bearer " + token }, body: JSON.stringify({ viewInstance: instance }) }); });
 parent.postMessage({ mini: 1, type: "hello", id: "h1" }, "*");
 </script>"#;
 
@@ -160,6 +168,14 @@ async fn js(ready: &Ready, expr: &str) -> Value {
     serde_json::from_str(&inner).unwrap_or(Value::Null)
 }
 
+/// Evaluate an expression in the shell of window `win` (`main` or a pop-out's id).
+async fn js_in(ready: &Ready, win: &str, expr: &str) -> Value {
+    let script = format!("JSON.stringify((function(){{ try {{ return ({expr}); }} catch (e) {{ return {{ error: String(e) }}; }} }})())");
+    let raw = ready.shell_eval_in(win, &script).await.unwrap_or_default();
+    let inner: String = serde_json::from_str(&raw).unwrap_or_default();
+    serde_json::from_str(&inner).unwrap_or(Value::Null)
+}
+
 const IFRAME_RECT: &str = r#"(() => { const f = document.querySelector('iframe[src*="aligncheck"]'); if (!f) return null;
   const r = f.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()"#;
 
@@ -233,6 +249,126 @@ async fn occluded(ready: &Ready, want: bool) -> (bool, Value) {
         }
         tokio::time::sleep(Duration::from_millis(60)).await;
     }
+}
+
+
+/// The open pop-out windows (`ready.windows()` without the main window).
+async fn pops(ready: &Ready) -> Vec<Value> {
+    ready.windows().await.and_then(|w| w.as_array().cloned()).unwrap_or_default().into_iter().filter(|w| w["kind"] == "pop").collect()
+}
+
+/// Native pages per window: `(main, pop)` counts and the pop's first frame, from `ready.frames()`.
+async fn pages_by_window(ready: &Ready, pop: &str) -> (usize, usize, Option<Value>) {
+    let f = ready.frames().await.unwrap_or(Value::Null);
+    let all = f["frames"].as_array().cloned().unwrap_or_default();
+    let in_main = all.iter().filter(|x| x["window"] == "main").count();
+    let in_pop: Vec<&Value> = all.iter().filter(|x| x["window"] == pop).collect();
+    (in_main, in_pop.len(), in_pop.first().map(|v| (*v).clone()))
+}
+
+/// Poll `cond` for up to `secs` seconds.
+async fn until<F: std::future::Future<Output = bool>>(secs: u64, mut cond: impl FnMut() -> F) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(secs) {
+        if cond().await {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    false
+}
+
+fn report(ok: bool, label: &str, failures: &mut Vec<String>) {
+    println!("ALIGN {}  {label}", if ok { "ok  " } else { "FAIL" });
+    if !ok {
+        failures.push(label.to_string());
+    }
+}
+
+/// Pop the view out, check where its page is, move it back, pop it out again and close the window.
+async fn popout_phase(ready: &Ready, out: &Path, failures: &mut Vec<String>) {
+    // Start from the one pane in the main window with its native page.
+    let ok = until(6, || async { pages_by_window(ready, "-").await.0 == 1 }).await;
+    report(ok, "pop-out: the main window has the app's native page", failures);
+
+    // The pane's "Pop out" button: a move. The pane (and its page) leave the main window; the window opens.
+    js(ready, "(document.querySelector('.pane [aria-label=\"Pop out\"]').click(), 'ok')").await;
+    let ok = until(8, || async { pops(ready).await.len() == 1 }).await;
+    report(ok, "pop-out: a second native window opened", failures);
+    let Some(win) = pops(ready).await.first().and_then(|w| w["id"].as_str().map(String::from)) else { return };
+    let info = pops(ready).await.first().cloned().unwrap_or(Value::Null);
+    report(info["title"] == "Align check" && info["appId"] == APP, &format!("pop-out: titled with the app's name ({})", info["title"]), failures);
+    println!("ALIGN pop-out window: {info}");
+
+    // Its page is in that window (not the main one), aligned with that window's iframe.
+    let ok = until(8, || async { let (m, p, _) = pages_by_window(ready, &win).await; m == 0 && p == 1 }).await;
+    let (m, p, _) = pages_by_window(ready, &win).await;
+    report(ok, &format!("pop-out: the native page lives in {win} (main {m}, pop {p}); the pane's page left the main window"), failures);
+    let pop_rect = r#"(() => { const f = document.querySelector('iframe[src*="aligncheck"]'); if (!f) return null; const r = f.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()"#;
+    let start = Instant::now();
+    let mut aligned_ok = false;
+    let mut last = String::new();
+    while start.elapsed() < Duration::from_secs(5) {
+        let want = bounds(&js_in(ready, &win, pop_rect).await);
+        let got = pages_by_window(ready, &win).await.2.as_ref().and_then(bounds);
+        if let (Some(w), Some(g)) = (want, got) {
+            last = format!("iframe {:.1},{:.1} {:.1}x{:.1}  native {:.0},{:.0} {:.0}x{:.0}", w.x, w.y, w.w, w.h, g.x, g.y, g.w, g.h);
+            if close_to(w, g, 1.0) {
+                aligned_ok = true;
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    report(aligned_ok, &format!("pop-out: the page is aligned with the pop-out's iframe: {last}"), failures);
+    println!("ALIGN pop shell: {}", js_in(ready, &win, "({ id: window.__MINI__ && window.__MINI__.windowId, html: document.documentElement.className, bar: !!document.querySelector('.pop-bar'), token: !!(window.__MINI__ && window.__MINI__.token), urlHasToken: location.href.includes('token') })").await);
+    let shell = js_in(ready, &win, "({ token: !!(window.__MINI__ && window.__MINI__.token), urlHasToken: location.href.includes('token'), bar: !!document.querySelector('.pop-bar') })").await;
+    report(shell["token"] == true && shell["urlHasToken"] == false && shell["bar"] == true, "pop-out: the shell has the token (injected, not in the URL) and its slim title bar", failures);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    screenshot(out, "5-popout.png");
+
+    // Occlusion is per window: the app opens again in the main window (a second page there); a menu in the
+    // pop-out hides only the pop-out's page.
+    let _ = http(ready, "POST", "/api/v1/views/open", Some(json!({"appId": APP, "viewId": "main"}))).await;
+    let ok = until(8, || async { let (m, p, _) = pages_by_window(ready, &win).await; m == 1 && p == 1 }).await;
+    report(ok, "pop-out: the main window has its own page again beside the pop-out's", failures);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    js_in(ready, &win, "(document.querySelector('.pop-bar [aria-label=\"Window options\"]').click(), 'ok')").await;
+    let ok = until(5, || async {
+        let f = ready.frames().await.unwrap_or(Value::Null);
+        let all = f["frames"].as_array().cloned().unwrap_or_default();
+        let pop_hidden = all.iter().any(|x| x["window"] == win.as_str() && x["visible"] == false);
+        let main_shown = all.iter().any(|x| x["window"] == "main" && x["visible"] == true);
+        let pics = js_in(ready, &win, "document.querySelectorAll('.occlusion-layer img').length").await.as_u64().unwrap_or(0);
+        pop_hidden && main_shown && pics > 0
+    })
+    .await;
+    report(ok, "pop-out: its menu swaps its own page for a snapshot; the main window's page stays native", failures);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    screenshot(out, "6-popout-menu.png");
+
+    // "Move back to main window": the window closes with its page; the view is in the main window.
+    js_in(ready, &win, "(Array.from(document.querySelectorAll('[role=\"menuitem\"]')).find(b => /Move back to main window/.test(b.textContent)).click(), 'ok')").await;
+    let ok = until(6, || async { pops(ready).await.is_empty() }).await;
+    report(ok, "pop-out: Move back closes the window", failures);
+    let (m, p, _) = pages_by_window(ready, &win).await;
+    report(p == 0 && m >= 1, &format!("pop-out: the pop-out's page closed with it (main {m}, pop {p})"), failures);
+    let ok = until(4, || async { js(ready, "document.querySelectorAll('iframe[src*=\"aligncheck\"]').length").await.as_u64().unwrap_or(0) >= 1 }).await;
+    report(ok, "pop-out: the view is shown in the main window again", failures);
+
+    // Out again, then close the window: its page closes, nothing else changes.
+    js(ready, "(document.querySelector('.pane [aria-label=\"Pop out\"]').click(), 'ok')").await;
+    let ok = until(8, || async { pops(ready).await.len() == 1 }).await;
+    report(ok, "pop-out: opened again", failures);
+    let win2 = pops(ready).await.first().and_then(|w| w["id"].as_str().map(String::from)).unwrap_or_default();
+    let ok = until(8, || async { pages_by_window(ready, &win2).await.1 == 1 }).await;
+    report(ok, &format!("pop-out: the page is in {win2}"), failures);
+    js_in(ready, &win2, "(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', ctrlKey: true, bubbles: true })), 'ok')").await;
+    let ok = until(6, || async { pops(ready).await.is_empty() }).await;
+    report(ok, "pop-out: Ctrl+W closes the window", failures);
+    let (m, p, _) = pages_by_window(ready, &win2).await;
+    report(p == 0 && m == 0, &format!("pop-out: its page closed with the window (main {m}, pop {p})"), failures);
+    screenshot(out, "7-after-close.png");
 }
 
 async fn drive(ready: Ready, out: PathBuf) {
@@ -374,6 +510,8 @@ async fn drive(ready: Ready, out: PathBuf) {
     if !back {
         failures.push("lease".into());
     }
+
+    popout_phase(&ready, &out, &mut failures).await;
 
     if failures.is_empty() {
         println!("ALIGN RESULT OK");

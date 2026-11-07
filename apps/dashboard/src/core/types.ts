@@ -1,0 +1,84 @@
+// Shapes shared by the Dashboard's logic and views. WidgetData is CONTRACT § 3.7; the rest is the Dashboard's own.
+
+export type Size = "s" | "m" | "l" | "xl";
+export const SIZES: Size[] = ["s", "m", "l", "xl"];
+export type Kind = "metric" | "list" | "chart" | "table" | "markdown" | "progress" | "timeline" | "empty";
+export const KINDS: Kind[] = ["metric", "list", "chart", "table", "markdown", "progress", "timeline", "empty"];
+export type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
+export const TINTS: Tint[] = ["accent", "agent", "ok", "warn", "danger"];
+
+export interface OpenTarget { app: string; view?: string; params?: unknown }
+export interface ActionRef { id: string; input?: unknown; label: string }
+export interface WidgetItem {
+  id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: Tint;
+  open?: OpenTarget; action?: ActionRef;
+}
+export interface WidgetData {
+  kind: Kind;
+  title?: string; subtitle?: string; updatedAt?: number;
+  value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
+  items?: WidgetItem[];
+  series?: { name: string; points: [number | string, number][] }[]; chart?: "line" | "bar" | "area";
+  columns?: string[]; rows?: (string | number)[][];
+  markdown?: string;
+  progress?: { value: number; max: number; label?: string };
+  footer?: { text: string; open?: OpenTarget };
+  empty?: { text: string; action?: ActionRef };
+}
+
+export interface JsonSchema {
+  type?: string | string[]; properties?: Record<string, JsonSchema>; required?: string[]; description?: string; title?: string;
+  enum?: unknown[]; default?: unknown; minimum?: number; maximum?: number; items?: JsonSchema; format?: string;
+  oneOf?: JsonSchema[]; anyOf?: JsonSchema[]; const?: unknown; additionalProperties?: unknown; maxLength?: number;
+}
+
+/** A widget an app declares (`GET /api/v1/widgets`, or the `widgets` field of a manifest). */
+export interface WidgetDecl {
+  appId: string; appName: string; icon?: string;
+  id: string; title: string; description?: string;
+  action: string; sizes: Size[]; defaultSize: Size; refreshSec: number; input?: JsonSchema;
+}
+
+export interface ActionDef {
+  id: string; appId: string; title: string; description?: string;
+  input?: JsonSchema; output?: JsonSchema; sideEffect: "none" | "local" | "external" | "destructive"; handler?: string;
+}
+
+export interface AppInfo { id: string; name: string; icon?: string; version?: string }
+
+// ---- the map of a custom widget: JSONPath-like strings ("$.a.b[0]"), or literal text; "{{$.a}} of {{$.b}}" interpolates.
+export interface MapSpec {
+  title?: string; subtitle?: string; caption?: string; footer?: string; updatedAt?: string;
+  value?: string; unit?: string; delta?: string; goodWhen?: "up" | "down";
+  max?: string; label?: string;
+  items?: string;
+  item?: { id?: string; title?: string; subtitle?: string; icon?: string; badge?: string; time?: string; tint?: string; openApp?: string; openView?: string; openParams?: string };
+  series?: { path: string; x: string; y: string; name?: string };
+  chart?: "line" | "bar" | "area";
+  rows?: string; columns?: { title: string; path: string }[];
+  markdown?: string;
+  emptyText?: string;
+}
+
+export interface CustomWidget {
+  id: string; title: string; description?: string;
+  source: { action: string; input?: Record<string, unknown> };
+  template: Kind; map: MapSpec; refreshSec: number;
+  /** App that owns the source action, for the gallery's "by app" filter. */
+  appId?: string;
+}
+
+export type WidgetRef = { t: "builtin"; id: string } | { t: "app"; app: string; widget: string } | { t: "custom"; id: string };
+export interface Instance { id: string; ref: WidgetRef; size: Size; input?: Record<string, unknown>; title?: string }
+
+export interface Doc {
+  v: 1;
+  items: Instance[];
+  customs: Record<string, CustomWidget>;
+  /** False until the person changes something: only then do newly installed apps' default widgets join on their own. */
+  edited: boolean;
+  /** Keys ("app:widget") already offered by default, so removing one does not bring it back. */
+  seeded: string[];
+}
+
+export const MIN_REFRESH = 30;

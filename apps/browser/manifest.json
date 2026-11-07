@@ -337,6 +337,17 @@
       "handler": "worker"
     }
   ],
+  "intents": [
+    {
+      "intent": "open.url",
+      "title": "Open in Browser",
+      "view": "main",
+      "schemes": [
+        "http",
+        "https"
+      ]
+    }
+  ],
   "capabilities": [
     {
       "id": "host.webview",

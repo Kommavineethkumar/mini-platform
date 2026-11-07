@@ -1,0 +1,52 @@
+// Send a shell → app `command` to an app's best open frame (CONTRACT § 5), for things the person does in core UI
+// that belong to an app: top-bar status items (`status.click`, `status.menu {id}`). Frames are tried best-first
+// (state/uiFrames.ts: main view first, sidebar-panel last); a frame that answers `not_found` or does not answer
+// passes it on. With no frame open, the app's main view is opened first (the person clicked its item).
+import { callFrame, frameById, framesOf, waitReady, type FrameCtx } from "./bridge";
+import { appById, hiddenFrames, layout, openView, toast } from "../state/store";
+import { isNoHandler, orderFrames } from "../state/uiFrames";
+
+function locate(appId: string) {
+  return framesOf(appId).map((ctx) => {
+    const item = layout.value.items.find((i) => i.id === ctx.itemId);
+    if (item) return { ctx, viewId: item.viewId, slot: item.slot as string, ready: ctx.ready };
+    const h = hiddenFrames.value.find((x) => x.id === ctx.itemId);
+    return { ctx, viewId: h?.viewId ?? "", slot: "hidden", ready: ctx.ready };
+  });
+}
+
+async function frameFor(itemId: string, ms = 8000): Promise<FrameCtx | null> {
+  for (let i = 0; i < ms / 50; i++) {
+    const c = frameById(itemId);
+    if (c) return (await waitReady(c, ms)) ? c : null;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return null;
+}
+
+/** Resolves with the app's answer (`output`), or null when no frame took it. */
+export async function appCommand(appId: string, name: string, args: unknown = {}, opts: { open?: boolean; timeoutMs?: number } = {}): Promise<unknown> {
+  const app = appById.value.get(appId);
+  if (!app || !app.enabled) return null;
+  const mainView = app.manifest.views[0]?.id;
+  const tried = new Set<string>();
+  const attempt = async (): Promise<{ done: boolean; out: unknown }> => {
+    for (;;) {
+      const next = orderFrames(locate(appId), { mainView }).find((f) => !tried.has(f.ctx.itemId));
+      if (!next) return { done: false, out: null };
+      tried.add(next.ctx.itemId);
+      if (!(await waitReady(next.ctx, 4000))) continue;
+      const res = await callFrame(next.ctx, name, args, opts.timeoutMs ?? 2500);
+      if (isNoHandler(res.error) || res.error?.code === "timeout") continue;
+      if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { icon: "warn" }); return { done: true, out: null }; }
+      return { done: true, out: res.output ?? null };
+    }
+  };
+  const first = await attempt();
+  if (first.done || opts.open === false || !mainView || !app.manifest.entry?.ui) return first.out;
+  // Nobody open took it: show the app's main view and ask it.
+  const id = openView({ appId, viewId: mainView });
+  if (!id) return null;
+  await frameFor(id);
+  return (await attempt()).out;
+}

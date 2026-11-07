@@ -5,7 +5,9 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
 import { findField, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
 import type { Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
-import { boardApi } from "./portal";
+import { NoBoardError, boardApi } from "./portal";
+import { dueSoonWidget, myOpenWidget, notInOrganisation } from "./widgets";
+import type { TaskWidget } from "./widgets";
 import type { PortalClient } from "./portal";
 
 export type Actions = {
@@ -26,6 +28,8 @@ export type Actions = {
     output: { task: SlimTask };
   };
   "teamboard.task.comment.v1": { input: { id: string; body: string }; output: { comment: Comment } };
+  "teamboard.widget.due.v1": { input: { days?: number; limit?: number } | undefined; output: TaskWidget };
+  "teamboard.widget.mine.v1": { input: { limit?: number } | undefined; output: TaskWidget };
 };
 
 /** A field as the fields action describes it: names and option labels, which is what `fields` accepts. */
@@ -116,7 +120,23 @@ function dueOf(v: unknown): string | null | undefined {
   return v.trim() === "" ? null : v.trim();
 }
 
+/** Run a widget on the context's board; outside an organisation it says so instead of failing. */
+async function widget(ctx: WorkerCtx, title: string, assignee: string | undefined, draw: (d: Awaited<ReturnType<ReturnType<typeof boardApi>["board"]>>) => TaskWidget): Promise<TaskWidget> {
+  let api;
+  try { api = need(ctx); } catch (e) { if (e instanceof NoBoardError) return notInOrganisation(title); throw e; }
+  try { return draw(await api.board(assignee ? { assignee } : {})); }
+  catch (e) { if (e instanceof NoBoardError) return notInOrganisation(title); throw e; }
+}
+
 export default defineWorker<Actions>({
+  "teamboard.widget.due.v1"(input, ctx) {
+    return widget(ctx, "Due soon", undefined, (d) => dueSoonWidget(d, input));
+  },
+
+  "teamboard.widget.mine.v1"(input, ctx) {
+    return widget(ctx, "My open tasks", "me", (d) => myOpenWidget(d, input));
+  },
+
   async "teamboard.tasks.list.v1"(input, ctx) {
     const api = boardApi(capClient(ctx), ctx.context as Ctx);
     const raw = typeof input?.assignee === "string" ? input.assignee.trim() : "";

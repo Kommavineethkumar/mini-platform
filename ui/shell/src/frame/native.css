@@ -25,11 +25,11 @@ html.mini-vibrant .shell .slot-empty { background: color-mix(in srgb, var(--grou
 
 /* ---------------------------------------------------------------- Spotlight-like palette
    Translucent material, accent selection, a light scrim. */
-.palette { background: color-mix(in srgb, var(--sheet) 92%, transparent); -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8); box-shadow: var(--menu-shadow), 0 24px 60px rgba(0,0,0,.22); border-radius: 14px; }
+.palette { background: var(--float-bg); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--pop-shadow); border-radius: var(--r-2xl); }
 .pal-item[aria-selected="true"] { background: var(--sys-accent); color: #fff; }
 .pal-item[aria-selected="true"] .tl .b { color: rgba(255,255,255,.78); }
 .pal-item[aria-selected="true"] .kbd { color: rgba(255,255,255,.85); box-shadow: inset 0 0 0 1px rgba(255,255,255,.4); }
-.pal-scrim { background: color-mix(in srgb, var(--scrim-dark) 60%, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.pal-scrim { background: color-mix(in srgb, var(--scrim-dark) 70%, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .palette { background: var(--sheet); } }
 @media (prefers-reduced-transparency: reduce) { .palette { background: var(--sheet); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 

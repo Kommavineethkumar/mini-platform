@@ -52,11 +52,12 @@ export function adapt(Page: ComponentType<PageProps>): ComponentType<PageProps> 
   return ShellPage as unknown as ComponentType<PageProps>;
 }
 
-/** Finish onboarding: remember it, open the first app and close the welcome view. */
+/** Finish onboarding: remember it, open the Dashboard (else the first app) and close the welcome view. */
 export function leaveOnboarding() {
   store.finishOnboarding();
   const welcome = layoutSignal.value.items.find((i) => i.appId === "core" && i.viewId === "onboarding");
-  const first = store.launchable.value[0];
+  const all = store.launchable.value;
+  const first = all.find((a) => a.id.split(".").pop() === "dashboard") ?? all[0];
   if (first) store.openView({ appId: first.id, placement: "replace" });
   if (welcome) store.closeView(welcome.id);
 }

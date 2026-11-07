@@ -170,6 +170,9 @@ use tao::window::Window;
 pub const LIGHTS_CENTRE_Y: f64 = 25.0;
 /// The close button's left edge.
 pub const LIGHTS_X: f64 = 16.0;
+/// A pop-out window's slim title bar is 38 pt tall (`.pop-bar` in the shell): the lights are centred in it.
+pub const POP_LIGHTS_CENTRE_Y: f64 = 19.0;
+pub const POP_LIGHTS_X: f64 = 14.0;
 
 fn ns_window(window: &Window) -> Option<&NSWindow> {
     let ptr = window.ns_window() as *const NSWindow;
@@ -192,10 +195,11 @@ pub fn install_vibrancy(window: &Window) {
     content.addSubview_positioned_relativeTo(&effect, NSWindowOrderingMode::Below, None);
 }
 
-/// Put the traffic lights on the sidebar's first row: grow the title bar container to twice the centre
-/// line and move the three buttons to it. AppKit resets them on some changes, so this runs again on every
-/// resize. Skipped in full screen (the title bar lives in its own window there).
-pub fn place_traffic_lights(window: &Window) {
+/// Put the traffic lights on the sidebar's first row (`pop`: on a pop-out's slim title bar): grow the title bar
+/// container to twice the centre line and move the three buttons to it. AppKit resets them on some changes, so
+/// this runs again on every resize. Skipped in full screen (the title bar lives in its own window there).
+pub fn place_traffic_lights(window: &Window, pop: bool) {
+    let (centre, x0) = if pop { (POP_LIGHTS_CENTRE_Y, POP_LIGHTS_X) } else { (LIGHTS_CENTRE_Y, LIGHTS_X) };
     let Some(win) = ns_window(window) else { return };
     if win.styleMask().contains(NSWindowStyleMask::FullScreen) {
         return;
@@ -213,16 +217,16 @@ pub fn place_traffic_lights(window: &Window) {
         let d = mini.frame().origin.x - close.frame().origin.x;
         if d > 0.0 { d } else { 20.0 }
     };
-    let height = (LIGHTS_CENTRE_Y * 2.0).max(container.frame().size.height);
+    let height = (centre * 2.0).max(container.frame().size.height);
     let win_h = win.frame().size.height;
     let mut cf = container.frame();
     cf.size.height = height;
     cf.origin.y = win_h - height;
     container.setFrame(cf);
     titlebar.setFrame(container.bounds());
-    let origins = geometry::traffic_light_origins(height, bh, LIGHTS_CENTRE_Y, LIGHTS_X, spacing);
+    let origins = geometry::traffic_light_origins(height, bh, centre, x0, spacing);
     for (button, (x, y)) in [close, mini, zoom].iter().zip(origins) {
-        let y = if titlebar.isFlipped() { LIGHTS_CENTRE_Y - bh / 2.0 } else { y };
+        let y = if titlebar.isFlipped() { centre - bh / 2.0 } else { y };
         button.setFrameOrigin(NSPoint::new(x, y));
     }
 }

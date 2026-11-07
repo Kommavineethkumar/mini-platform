@@ -286,6 +286,147 @@
       },
       "sideEffect": "external",
       "handler": "worker"
+    },
+    {
+      "id": "teamboard.widget.due.v1",
+      "title": "Due soon widget",
+      "description": "Open tasks on this board due in the next days (overdue first), as a Dashboard widget.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "teamboard.widget.mine.v1",
+      "title": "My open tasks widget",
+      "description": "Open tasks on this board assigned to you, as a Dashboard widget.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "due-soon",
+      "title": "Due soon",
+      "description": "Tasks due in the next 7 days",
+      "action": "teamboard.widget.due.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 300,
+      "input": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days ahead",
+            "minimum": 1,
+            "maximum": 60,
+            "default": 7
+          },
+          "limit": {
+            "type": "integer",
+            "title": "How many",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 6
+          }
+        }
+      }
+    },
+    {
+      "id": "my-open",
+      "title": "My open tasks",
+      "description": "Tasks assigned to you that are not done",
+      "action": "teamboard.widget.mine.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 300,
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "title": "How many",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 6
+          }
+        }
+      }
+    }
+  ],
+  "intents": [
+    {
+      "intent": "create.task",
+      "title": "Add to the team board",
+      "action": "teamboard.task.create.v1",
+      "map": {
+        "title": "$.title",
+        "notes": "$.notes",
+        "due": "$.due"
+      }
+    },
+    {
+      "intent": "share.url",
+      "title": "Add as a task",
+      "action": "teamboard.task.create.v1",
+      "map": {
+        "title": "$.title",
+        "notes": "{$.url}\n\n{$.excerpt}"
+      }
     }
   ],
   "orgSettings": [

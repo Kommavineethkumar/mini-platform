@@ -273,6 +273,61 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "recipes.widget.next.v1",
+      "title": "Next routines widget",
+      "description": "Your enabled routines by when they run next, as a Dashboard widget.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "next-routines",
+      "title": "Next routines",
+      "description": "What runs next on its own, and anything that failed",
+      "action": "recipes.widget.next.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 60,
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "title": "How many",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 5
+          }
+        }
+      }
     }
   ],
   "capabilities": [

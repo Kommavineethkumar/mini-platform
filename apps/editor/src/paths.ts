@@ -52,3 +52,33 @@ export const LANG_LABEL: Record<string, string> = { javascript: "JavaScript", js
 
 export const MAX_OPEN_BYTES = 2 * 1024 * 1024;
 export const looksBinary = (text: string): boolean => text.includes("\0") || text.includes("���");
+
+// ---------------------------------------------------------------- open.url (CONTRACT § 3.8)
+
+/** The local path of a `file:` URL (`file:///Users/a/x.rs`, `file://localhost/…`), or null for anything else. */
+export function fileUrlPath(url: unknown): string | null {
+  if (typeof url !== "string" || !/^file:\/\//i.test(url)) return null;
+  const rest = url.slice(7);
+  const slash = rest.indexOf("/");
+  if (slash < 0) return null;
+  const host = rest.slice(0, slash);
+  if (host && host.toLowerCase() !== "localhost") return null; // a file on another machine
+  let path: string;
+  try { path = decodeURIComponent(rest.slice(slash).split(/[?#]/)[0]!); } catch { return null; }
+  if (/^\/[a-zA-Z]:\//.test(path)) path = path.slice(1); // file:///C:/x on Windows
+  return path.includes("\0") ? null : path;
+}
+
+/**
+ * Where an absolute path may sit inside the workspace folder named `rootName`: the part after each "/<rootName>/",
+ * innermost first. The caller checks each against the real file (the host refuses anything outside the folder).
+ */
+export function relCandidates(abs: string, rootName: string): string[] {
+  const p = abs.replace(/\\/g, "/");
+  const marker = `/${rootName}/`;
+  const out: string[] = [];
+  for (let i = p.lastIndexOf(marker); i >= 0; i = i === 0 ? -1 : p.lastIndexOf(marker, i - 1)) {
+    try { const r = relPath(p.slice(i + marker.length)); if (r && !out.includes(r)) out.push(r); } catch { /* has .. */ }
+  }
+  return out;
+}

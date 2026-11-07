@@ -63,9 +63,27 @@ function pageAttachment(v: unknown): ContextAttachment | undefined {
   };
 }
 
+/**
+ * Intents (CONTRACT § 3.8) arrive as `{intent, data, from}`. `ask.agent` `{prompt, attachments?: [{kind, title, text?, url?}]}`
+ * is the same hand-off in the intent's words (attachments with only a URL become a line naming it); `share.url` and
+ * `share.text` attach the page or text and leave the question to the person.
+ */
+function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
+  if (typeof p.intent !== "string" || !isRecord(p.data)) return p;
+  const d = p.data;
+  // "Ask the Agent about it": a shared page or text becomes context; the person writes the question.
+  if (p.intent === "share.url") return { page: { url: str(d.url), title: str(d.title), text: str(d.excerpt) }, source: "intent" };
+  if (p.intent === "share.text") return { attachments: [{ kind: "text", label: str(d.title) || "Shared text", text: str(d.text) }], source: "intent" };
+  if (p.intent !== "ask.agent") return p;
+  const attachments = Array.isArray(d.attachments)
+    ? d.attachments.filter(isRecord).map((a) => ({ kind: a.kind, label: str(a.title) || str(a.label), text: str(a.text) || (str(a.url) ? `URL: ${str(a.url)}` : "") }))
+    : [];
+  return { prompt: str(d.prompt), attachments, source: "intent" };
+}
+
 /** Read the launch hand-off from view params (or a `view.params` command). Never throws. */
 export function parseLaunch(params: unknown): Launch {
-  const p = isRecord(params) ? params : {};
+  const p = fromIntent(isRecord(params) ? params : {});
   const prefill = (str(p.prefill) || str(p.prompt) || str(p.text)).slice(0, MAX_PREFILL);
   const attachments: ContextAttachment[] = [];
   const page = pageAttachment(p.page);

@@ -1,0 +1,71 @@
+import { useEffect } from "preact/hooks";
+import { Button, Icon, Toast } from "@mini/kit";
+import { StoreCtx, modal } from "./ctx";
+import { Grid } from "./Grid";
+import { Gallery } from "./Gallery";
+import { Builder } from "./Builder";
+import { IODialog, ResetDialog, SettingsDialog } from "./Dialogs";
+import type { Store } from "../store";
+
+function Toolbar({ store }: { store: Store }) {
+  const editing = store.editing.value;
+  return (
+    <header class="bar">
+      <h1>Dashboard</h1>
+      <span class="grow" />
+      {editing ? (
+        <div class="bar-btns" role="toolbar" aria-label="Edit dashboard">
+          <Button kind="primary" icon="plus" onClick={() => (modal.value = { t: "gallery" })}>Add widget</Button>
+          <Button icon="wand" onClick={() => (modal.value = { t: "builder" })}>Build widget</Button>
+          <Button kind="ghost" icon="download" onClick={() => (modal.value = { t: "io" })}>Export or import</Button>
+          <Button kind="ghost" icon="refresh" onClick={() => (modal.value = { t: "reset" })}>Reset</Button>
+          <Button onClick={() => { store.editing.value = false; void store.flush(); }}>Done</Button>
+        </div>
+      ) : (
+        <div class="bar-btns">
+          <Button kind="ghost" icon="refresh" label="Refresh all widgets" onClick={() => store.refreshAll()}>Refresh</Button>
+          <Button icon="edit" onClick={() => { store.editing.value = true; }}>Edit</Button>
+        </div>
+      )}
+    </header>
+  );
+}
+
+export function App({ store }: { store: Store }) {
+  const doc = store.doc.value;
+  const m = modal.value;
+  // Escape leaves edit mode when nothing else is open.
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && store.editing.value && !modal.value && !(e.target as HTMLElement)?.closest?.("input,textarea,select")) store.editing.value = false; };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [store]);
+  useEffect(() => { const t = store.toastText.value; if (!t) return; const h = setTimeout(() => { if (store.toastText.value === t) store.toastText.value = undefined; }, 4200); return () => clearTimeout(h); }, [store.toastText.value]);
+
+  return (
+    <StoreCtx.Provider value={store}>
+      <div class={`dash${store.editing.value ? " is-editing" : ""}`}>
+        <Toolbar store={store} />
+        <div class="scroll">
+          {store.loadError.value && <p class="bad-t pad" role="alert">{store.loadError.value}</p>}
+          {!doc ? <div class="boot" role="status">Loading your dashboard…</div>
+            : doc.items.length === 0 ? (
+              <div class="blank">
+                <span class="e-ic"><Icon name="grid" size={18} /></span>
+                <h2>Your dashboard is empty</h2>
+                <p class="muted">Add widgets from your apps, or build your own.</p>
+                <div class="row-c"><Button kind="primary" icon="plus" onClick={() => { store.editing.value = true; modal.value = { t: "gallery" }; }}>Add widget</Button><Button onClick={() => store.resetToDefault()}>Use the default dashboard</Button></div>
+              </div>
+            ) : <Grid />}
+        </div>
+        <div class="sr" aria-live="polite" role="status">{store.announce.value}</div>
+        {store.toastText.value && <div class="toast-pos"><Toast text={store.toastText.value} /></div>}
+        {m?.t === "gallery" && <Gallery />}
+        {m?.t === "builder" && <Builder edit={m.edit} seedAction={m.seed?.decl?.action} />}
+        {m?.t === "io" && <IODialog />}
+        {m?.t === "reset" && <ResetDialog />}
+        {m?.t === "settings" && <SettingsDialog instance={m.instance} />}
+      </div>
+    </StoreCtx.Provider>
+  );
+}

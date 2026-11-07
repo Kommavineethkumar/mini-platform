@@ -93,7 +93,7 @@ function WorkspaceFrame({ frame, tiles, selected, loading, onOpen }: { frame: Fr
   return (
     <div role="button" tabIndex={0} aria-label={`Open ${frame.name}`} aria-current={frame.active ? "true" : undefined}
       onClick={() => onOpen()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
-      style={{ width: 360, maxWidth: "100%", borderRadius: 14, background: "var(--ground)", padding: 12, display: "flex", flexDirection: "column", gap: 10, boxShadow: frame.active ? "0 0 0 2px var(--ink)" : selected ? "0 0 0 1.5px var(--hair2)" : "var(--canvas-shadow)" }}>
+      style={{ width: 360, maxWidth: "100%", borderRadius: 14, background: "var(--ground)", padding: 12, display: "flex", flexDirection: "column", gap: 10, boxShadow: frame.active ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : selected ? "0 0 0 1.5px var(--hair3), var(--card-shadow)" : "var(--card-shadow)", transition: "box-shadow var(--dur-fast) var(--ease)" }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
         <b style={{ fontWeight: 650, fontSize: 13.5 }}>{frame.name}</b>
         <span class="muted" style={{ fontSize: 12 }}>{plural(tiles.length, "view")}</span>

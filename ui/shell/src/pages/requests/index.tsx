@@ -51,12 +51,12 @@ export function RequestsPage(props: PageProps) {
       <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
         <div style={{ width: 360, flex: "none", borderRight: "1px solid var(--hair)", display: "flex", flexDirection: "column", minHeight: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "16px 16px 10px" }}>
-            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650 }}>Requests</h1>
+            <h1 class="t-head" style={{ margin: 0 }}>Requests</h1>
             <Badge>{String(pending.length).padStart(2, "0")}</Badge>
             <span style={{ flex: 1 }} />
             <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); setSel(undefined); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
           </div>
-          <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "0 8px 12px" }}>
+          <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "4px 8px 12px" }}>
             {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} />
               : list.loading && !list.data ? <div style={{ padding: 8 }}><Loading /></div>
               : tab === "waiting" ? (

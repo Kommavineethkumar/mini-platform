@@ -7,7 +7,7 @@ import { Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Spinner
 import { baseExtensions, langCompartment } from "./cm";
 import { explain, fsx, indexFiles, isNoWorkspace } from "./files";
 import { loadLang } from "./lang";
-import { LANG_LABEL, Lang, MAX_OPEN_BYTES, basename, dirname, join, langOf, looksBinary, relPath } from "./paths";
+import { LANG_LABEL, Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, fileUrlPath, join, langOf, looksBinary, relCandidates, relPath } from "./paths";
 import { QuickOpen } from "./QuickOpen";
 import { DirState, Tree } from "./Tree";
 
@@ -219,6 +219,21 @@ export function App() {
     } catch (e) { setError(`Could not create the file: ${explain(e)}`); }
   };
 
+  /** A file: URL → the workspace-relative path of the same file (same size and time), then open it. */
+  const openFileUrl = async (url: unknown) => {
+    const abs = fileUrlPath(url);
+    if (!abs) { setError("Editor opens files on this computer (file: links) only."); return; }
+    try {
+      const [root, target] = await Promise.all([mini.fs.stat(WORKSPACE), mini.fs.stat(abs)]);
+      if (!target.exists) { setError(`${abs} does not exist.`); return; }
+      for (const rel of relCandidates(abs, typeof root.name === "string" ? root.name : "")) {
+        const st = await fsx.stat(rel).catch(() => null);
+        if (st?.exists && st.size === target.size && st.mtime === target.mtime) { await openFile(rel); return; }
+      }
+      setError(`${abs} is not inside your workspace folder.`);
+    } catch (e) { setError(explain(e)); }
+  };
+
   // ------------------------------------------------------------------ lifecycle
   useEffect(() => {
     void loadDir("").then(() => {
@@ -229,6 +244,8 @@ export function App() {
     const onFocus = () => { void checkExternal(); };
     window.addEventListener("focus", onFocus);
     const offCtx = mini.on("context", () => { tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setDirs({}); setExpanded(new Set()); indexed.current = false; void loadDir(""); });
+    // open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
+    const offIntent = mini.on("intent", (i) => { if (i.intent === "open.url") void openFileUrl((i.data as { url?: unknown }).url); });
     const offOpen = mini.handle("editor.open.v1", async (input: { path: string; line?: number; column?: number }) => {
       const path = await openFile(input.path, { line: input.line, column: input.column });
       return { opened: true, path };
@@ -243,7 +260,7 @@ export function App() {
       else if (mod && !e.shiftKey && e.key.toLowerCase() === "g" && view.current) { e.preventDefault(); view.current.focus(); gotoLine(view.current); }
     };
     window.addEventListener("keydown", key);
-    return () => { offVis(); offCtx(); offOpen(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("keydown", key); };
+    return () => { offVis(); offCtx(); offOpen(); offIntent(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("keydown", key); };
   }, []);
 
   useEffect(() => { if (compact) setShowTree(false); else setShowTree(true); }, [compact]);

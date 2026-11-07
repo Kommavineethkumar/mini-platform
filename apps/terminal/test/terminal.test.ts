@@ -60,3 +60,14 @@ describe("terminal manifest and worker", () => {
     expect(calls[0]).toEqual(["host.pty", "list", {}]);
   });
 });
+
+import { explainIntent } from "../src/sessions";
+describe("Explain this error (ask.agent intent)", () => {
+  it("sends the selection as a terminal attachment with a prefilled prompt", () => {
+    const i = explainIntent("error: boom\n\n", "zsh · mini");
+    expect(i.intent).toBe("ask.agent");
+    expect(i.data.prompt).toContain("zsh · mini");
+    expect(i.data.attachments).toEqual([{ kind: "terminal", title: "zsh · mini", text: "error: boom" }]);
+    expect(explainIntent("x".repeat(50_000), "t").data.attachments[0]!.text).toHaveLength(40_000);
+  });
+});

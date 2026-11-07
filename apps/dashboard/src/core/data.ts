@@ -1,0 +1,122 @@
+// WidgetData arrives from other apps' actions: treat it as untrusted. `normalizeWidgetData` clamps sizes, drops unknown
+// fields and wrong types, and turns anything undrawable into an "empty" widget, so the renderers can trust their input.
+import type { ActionRef, Kind, OpenTarget, Tint, WidgetData, WidgetItem } from "./types";
+import { KINDS, TINTS } from "./types";
+
+export const LIMITS = { items: 100, rows: 200, columns: 12, series: 6, points: 400, str: 2000, md: 20000 };
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown, max = LIMITS.str): string | undefined => (typeof v === "string" ? v.slice(0, max) : typeof v === "number" && Number.isFinite(v) ? String(v) : undefined);
+const fin = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+
+function open(v: unknown): OpenTarget | undefined {
+  if (!isObj(v)) return undefined;
+  const app = str(v.app, 200);
+  if (!app) return undefined;
+  const o: OpenTarget = { app };
+  const view = str(v.view, 200); if (view) o.view = view;
+  if (v.params !== undefined) o.params = v.params;
+  return o;
+}
+function action(v: unknown): ActionRef | undefined {
+  if (!isObj(v)) return undefined;
+  const id = str(v.id, 200), label = str(v.label, 60);
+  if (!id || !label) return undefined;
+  return v.input === undefined ? { id, label } : { id, label, input: v.input };
+}
+
+function item(v: unknown): WidgetItem | null {
+  if (!isObj(v)) return null;
+  const title = str(v.title, 300);
+  if (!title) return null;
+  const it: WidgetItem = { title };
+  const id = str(v.id, 200); if (id) it.id = id;
+  const subtitle = str(v.subtitle, 400); if (subtitle) it.subtitle = subtitle;
+  const icon = str(v.icon, 40); if (icon) it.icon = icon;
+  const badge = str(v.badge, 40); if (badge) it.badge = badge;
+  const time = fin(v.time); if (time !== undefined) it.time = time;
+  if (typeof v.tint === "string" && (TINTS as string[]).includes(v.tint)) it.tint = v.tint as Tint;
+  const o = open(v.open); if (o) it.open = o;
+  const a = action(v.action); if (a) it.action = a;
+  return it;
+}
+
+export function emptyData(text: string, extra?: Partial<WidgetData>): WidgetData { return { kind: "empty", empty: { text }, ...extra }; }
+
+export function normalizeWidgetData(raw: unknown): WidgetData {
+  if (!isObj(raw)) return emptyData("This widget returned something Dashboard can't draw.");
+  const kind = raw.kind as Kind;
+  if (!KINDS.includes(kind)) return emptyData("This widget returned something Dashboard can't draw.");
+  const d: WidgetData = { kind };
+  const title = str(raw.title, 200); if (title) d.title = title;
+  const subtitle = str(raw.subtitle, 300); if (subtitle) d.subtitle = subtitle;
+  const updatedAt = fin(raw.updatedAt); if (updatedAt !== undefined) d.updatedAt = updatedAt;
+  if (isObj(raw.footer)) { const t = str(raw.footer.text, 200); if (t) d.footer = { text: t, open: open(raw.footer.open) }; }
+  switch (kind) {
+    case "metric": {
+      const v = raw.value;
+      d.value = typeof v === "number" && Number.isFinite(v) ? v : str(v, 80) ?? "–";
+      const unit = str(raw.unit, 24); if (unit) d.unit = unit;
+      const caption = str(raw.caption, 200); if (caption) d.caption = caption;
+      if (isObj(raw.delta) && fin(raw.delta.value) !== undefined) d.delta = { value: raw.delta.value as number, good: typeof raw.delta.good === "boolean" ? raw.delta.good : undefined };
+      break;
+    }
+    case "list":
+    case "timeline": {
+      const items = (Array.isArray(raw.items) ? raw.items : []).slice(0, LIMITS.items * 3).map(item).filter((x): x is WidgetItem => !!x).slice(0, LIMITS.items);
+      if (!items.length) {
+        const e = isObj(raw.empty) ? raw.empty : {};
+        const out: WidgetData = { kind: "empty", empty: { text: str(e.text, 200) ?? "Nothing here yet." } };
+        const a = action(e.action); if (a) out.empty!.action = a;
+        if (d.title) out.title = d.title;
+        if (d.footer) out.footer = d.footer;
+        return out;
+      }
+      d.items = items;
+      break;
+    }
+    case "chart": {
+      d.chart = raw.chart === "bar" || raw.chart === "area" ? raw.chart : "line";
+      const series = (Array.isArray(raw.series) ? raw.series : []).slice(0, LIMITS.series).map((s) => {
+        if (!isObj(s) || !Array.isArray(s.points)) return null;
+        const points = s.points.slice(0, LIMITS.points).map((p): [number | string, number] | null => {
+          if (!Array.isArray(p) || p.length < 2) return null;
+          const y = fin(p[1]); const x = typeof p[0] === "number" && Number.isFinite(p[0]) ? p[0] : str(p[0], 40);
+          return y === undefined || x === undefined ? null : [x, y];
+        }).filter((p): p is [number | string, number] => !!p);
+        return points.length ? { name: str(s.name, 60) ?? "", points } : null;
+      }).filter((s): s is NonNullable<typeof s> => !!s);
+      if (!series.length) return { ...emptyData("No data to chart yet."), ...(d.title ? { title: d.title } : {}) };
+      d.series = series;
+      break;
+    }
+    case "table": {
+      const columns = (Array.isArray(raw.columns) ? raw.columns : []).slice(0, LIMITS.columns).map((c) => str(c, 60) ?? "");
+      const n = columns.length;
+      const rows = (Array.isArray(raw.rows) ? raw.rows : []).slice(0, LIMITS.rows).filter(Array.isArray).map((r) => (r as unknown[]).slice(0, n || LIMITS.columns).map((c) => (typeof c === "number" && Number.isFinite(c) ? c : str(c, 300) ?? "")));
+      if (!rows.length) return { ...emptyData("No rows."), ...(d.title ? { title: d.title } : {}) };
+      d.columns = n ? columns : rows[0].map((_, i) => `Column ${i + 1}`);
+      d.rows = rows;
+      break;
+    }
+    case "markdown": {
+      const md = str(raw.markdown, LIMITS.md);
+      if (!md || !md.trim()) return { ...emptyData("Nothing to show."), ...(d.title ? { title: d.title } : {}) };
+      d.markdown = md;
+      break;
+    }
+    case "progress": {
+      const p = isObj(raw.progress) ? raw.progress : {};
+      const max = fin(p.max); const value = fin(p.value) ?? 0;
+      d.progress = { value, max: max && max > 0 ? max : 100 };
+      const label = str(p.label, 120); if (label) d.progress.label = label;
+      break;
+    }
+    case "empty": {
+      const e = isObj(raw.empty) ? raw.empty : {};
+      d.empty = { text: str(e.text, 300) ?? "Nothing here yet." };
+      const a = action(e.action); if (a) d.empty.action = a;
+      break;
+    }
+  }
+  return d;
+}

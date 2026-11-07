@@ -1,0 +1,129 @@
+// Frame lifecycle wired to the store: switching apps parks frames instead of destroying them, opening the same
+// view again re-uses the running frame, closing discards it, and the keep-alive LRU tells apps before it drops them.
+// The store touches `window`/`document`/`localStorage` when it loads, so give it a tiny fake DOM first.
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+beforeAll(() => {
+  const mem = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
+  vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" });
+  vi.stubGlobal("window", { innerWidth: 1400, innerHeight: 900, matchMedia: undefined, addEventListener() {}, location: { search: "" } });
+  vi.stubGlobal("document", { documentElement: { classList: { toggle() {} }, style: {}, setAttribute() {}, removeAttribute() {}, getAttribute: () => null }, addEventListener() {}, visibilityState: "visible" });
+});
+beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, statusText: "OK", text: async () => "{}" })); });
+afterEach(() => { vi.useRealTimers(); });
+
+const app = (id: string, views: { id: string; keepAlive?: boolean; slots?: string[] }[] = [{ id: "main" }]) => ({
+  id, version: "1.0.0", enabled: true, required: false, source: "local", sha256: "", installedAt: 0, dir: "", scope: { kind: "user" },
+  manifest: { schema: "mini.app/v1", id, name: id, version: "1.0.0", publisher: { id: "mini", name: "Mini" }, entry: { ui: "ui/index.html" }, actions: [], capabilities: [],
+    views: views.map((v) => ({ title: v.id, slots: v.slots ?? ["pane", "dock"], default: "pane", ...v })) },
+}) as never;
+
+async function setup(names: string[], extra: never[] = []) {
+  const s = await import("./store");
+  const f = await import("./frames");
+  const bridge = await import("../frame/bridge");
+  f.startFrameLifecycle();
+  s.apps.value = [...names.map((n) => app(n)), ...extra];
+  s.layout.value = { mode: 1, items: [] };
+  f.parked.value = [];
+  f.keepAliveLimit.value = 6;
+  const posted = new Map<string, unknown[]>();
+  /** A running frame for an item (as AppFrame registers it), ready, recording what the shell posts it. */
+  const frame = (itemId: string, appId: string) => {
+    const msgs: unknown[] = [];
+    posted.set(itemId, msgs);
+    const reg = bridge.registerFrame({ itemId, appId, win: { postMessage: (m: unknown) => void msgs.push(m) } as unknown as Window, hostOrigin: "http://127.0.0.1:7410", handler() {} });
+    bridge.markReady(reg.ctx);
+    return reg;
+  };
+  return { s, f, frame, posted };
+}
+
+describe("frame lifecycle", () => {
+  it("replacing a view parks its frame and opening it again re-uses the same item (no new iframe)", async () => {
+    const { s, f } = await setup(["a.one", "a.two"]);
+    const one = s.openView({ appId: "a.one" })!;
+    const two = s.openView({ appId: "a.two" })!; // replaces the only column
+    expect(s.layout.value.items.map((i) => i.id)).toEqual([two]);
+    expect(f.parked.value.map((p) => p.item.id)).toEqual([one]);
+    expect([...f.mountedFrames.value.keys()].sort()).toEqual([one, two].sort());
+    const again = s.openView({ appId: "a.one" });
+    expect(again).toBe(one);
+    expect(f.parked.value.map((p) => p.item.id)).toEqual([two]);
+  });
+
+  it("layout changes (fewer columns, full page) park instead of destroying", async () => {
+    const { s, f } = await setup(["a.one", "a.two"]);
+    const one = s.openView({ appId: "a.one" })!;
+    const two = s.openView({ appId: "a.two", placement: "beside" })!;
+    s.setMode(1);
+    expect(f.parked.value.map((p) => p.item.id)).toEqual([two]);
+    expect(s.openView({ appId: "a.two", placement: "beside" })).toBe(two);
+    s.moveItem(two, { slot: "dock" });
+    expect(f.parked.value).toEqual([]);
+    expect(f.mountedFrames.value.get(two)?.item.slot).toBe("dock");
+    void one;
+  });
+
+  it("closing a view discards its frame at once", async () => {
+    const { s, f } = await setup(["a.one", "a.two"]);
+    const one = s.openView({ appId: "a.one" })!;
+    s.openView({ appId: "a.two", placement: "beside" });
+    s.closeView(one);
+    expect(f.parked.value).toEqual([]);
+    expect(f.mountedFrames.value.has(one)).toBe(false);
+  });
+
+  it("re-using a parked frame with new params hands them over as view.params", async () => {
+    const { s, frame, posted } = await setup(["a.one", "a.two"]);
+    const one = s.openView({ appId: "a.one" })!;
+    frame(one, "a.one");
+    s.openView({ appId: "a.two" });
+    s.openView({ appId: "a.one", params: { note: "n1" } });
+    expect(posted.get(one)).toContainEqual(expect.objectContaining({ type: "command", name: "view.params", args: expect.objectContaining({ note: "n1" }) }));
+  });
+
+  it("keeps at most keepAlive hidden frames: the least recently used is told and then dropped", async () => {
+    const names = ["b.1", "b.2", "b.3", "b.4"];
+    const { s, f, frame, posted } = await setup(names);
+    f.keepAliveLimit.value = 2;
+    const ids: string[] = [];
+    for (const n of names) {
+      vi.advanceTimersByTime(10);
+      const id = s.openView({ appId: n })!;
+      ids.push(id);
+      frame(id, n);
+    }
+    // b.4 is shown; b.1..b.3 are parked, limit 2 → b.1 (oldest) is discarding.
+    expect(f.discarding.value.has(ids[0]!)).toBe(true);
+    expect(posted.get(ids[0]!)).toContainEqual({ mini: 1, type: "lifecycle", state: "discarding" });
+    expect(f.parked.value.map((p) => p.item.id)).toContain(ids[0]);
+    // A discarding frame is not handed out again.
+    expect(s.openView({ appId: "b.1" })).not.toBe(ids[0]);
+    vi.advanceTimersByTime(300);
+    expect(f.mountedFrames.value.has(ids[0]!)).toBe(false);
+  });
+
+  it("never discards a keepAlive view", async () => {
+    const { s, f } = await setup(["c.1", "c.2", "c.3"], [app("c.term", [{ id: "main", keepAlive: true }])]);
+    f.keepAliveLimit.value = 0;
+    const term = s.openView({ appId: "c.term" })!;
+    vi.advanceTimersByTime(5);
+    s.openView({ appId: "c.1" });
+    vi.advanceTimersByTime(5);
+    s.openView({ appId: "c.2" });
+    vi.advanceTimersByTime(400);
+    expect(f.parked.value.map((p) => p.item.id)).toEqual([term]);
+    expect(s.openView({ appId: "c.term" })).toBe(term);
+  });
+
+  it("stopping an app drops its parked frames too", async () => {
+    const { s, f } = await setup(["d.1", "d.2"]);
+    s.openView({ appId: "d.1" });
+    s.openView({ appId: "d.2" });
+    expect(f.parked.value).toHaveLength(1);
+    s.closeApp("d.1");
+    expect(f.parked.value).toHaveLength(0);
+  });
+});

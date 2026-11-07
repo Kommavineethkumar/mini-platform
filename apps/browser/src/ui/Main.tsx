@@ -29,7 +29,8 @@ import { PageNote } from "./PageNotes";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { TabStrip } from "./TabStrip";
 import { OffscreenPages } from "./Offscreen";
-import { inProgress } from "../core/downloads";
+import { downloadStatus, inProgress } from "../core/downloads";
+import { openUrlOf, shareData } from "../core/share";
 
 type ReaderState = { state: "loading" } | { state: "ready"; article: Article & { url: string }; at: string } | { state: "error"; message: string };
 const readers = signal<Record<string, ReaderState>>({});
@@ -100,6 +101,19 @@ export function Main() {
     const offSlot = onSlot(() => { void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); }); });
     void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); });
     const offCmd = mini.on("command", (c: { name: string }) => runCommand(c.name));
+    // open.url (CONTRACT § 3.8): the shell opens this view with `{intent, data}`, or hands it to the running one.
+    const offIntent = standalone ? () => {} : mini.on("intent", (i) => { const url = openUrlOf(i); if (url) void openTab(url); });
+    // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list.
+    let statusShown = false;
+    if (!standalone) stops.push(effect(() => {
+      const item = downloadStatus(downloads.value);
+      if (item) { statusShown = true; void mini.status.set(item).catch(() => {}); }
+      else if (statusShown) { statusShown = false; void mini.status.clear().catch(() => {}); }
+    }));
+    const offStatus = standalone ? () => {} : mini.status.onClick(() => {
+      const el = document.querySelector('button[aria-label^="Downloads"]');
+      if (el) setMenu({ kind: "downloads", ...anchorBelow(el, 340) });
+    });
     // The person switched engines (Settings › Browser engine): every open page reopens in the new one, tabs and history stay.
     const offEngine = mini.on("engine.changed", (e: any) => {
       if (typeof e?.to !== "string") return;
@@ -148,7 +162,7 @@ export function Main() {
     const onKey = (e: KeyboardEvent) => shortcut(e);
     addEventListener("keydown", onKey);
     return () => {
-      stops.forEach((s) => s()); offVis(); offRect(); offSlot(); offCmd(); offEngine(); clearInterval(pt); clearInterval(sleepT);
+      stops.forEach((s) => s()); offVis(); offRect(); offSlot(); offCmd(); offIntent(); offStatus(); offEngine(); clearInterval(pt); clearInterval(sleepT);
       removeEventListener("resize", onResize); removeEventListener("keydown", onKey);
       for (const ev of ["pointerdown", "keydown", "focus"]) removeEventListener(ev, touch, true);
     };
@@ -242,6 +256,17 @@ export function Main() {
     if (!t) { void openTab(url); return; }
     setReader(t.id, null);
     void navigate(t.id, url);
+  }
+  /** "Share page…": hand the page to whichever app the person picks (share.url, CONTRACT § 3.8). */
+  async function sharePage() {
+    const t = activeTab.value;
+    const r = readers.value[t?.id ?? ""];
+    const data = shareData(t, r && r.state === "ready" ? r.article.text?.slice(0, 2000) : undefined);
+    if (!data) return;
+    try {
+      const res = await mini.intents.send({ intent: "share.url", data });
+      if (!res.ok && res.status === "error" && res.error) quietToast(res.error.message);
+    } catch (e) { quietToast((e as Error).message); }
   }
   const beside = (url: string) => mini.ui.openView({ view: "main", slot: "pane", params: { url } });
   const ask = (q: string, article?: Article & { url: string }) => mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "pane", params: article ? { prompt: q, page: { url: article.url, title: article.title, text: article.text } } : { prompt: q } });
@@ -381,6 +406,7 @@ export function Main() {
             </div>
           )}
           <MenuItem icon="link" onClick={async () => { setMenu(null); if (tab) mini.ui.toast((await copyText(tab.url)) ? "Link copied" : "Couldn't copy the link"); }}>Copy link</MenuItem>
+          {!standalone && <MenuItem icon="send" disabled={!shareData(tab)} onClick={() => { setMenu(null); void sharePage(); }}>Share page…</MenuItem>}
           <MenuItem icon="popout" onClick={() => { setMenu(null); if (tab && web) window.open(tab.url, "_blank", "noopener"); }}>Open in system browser</MenuItem>
           <MenuItem icon="search" shortcut="⌘F" onClick={() => { setMenu(null); openFind(); }}>Find in page</MenuItem>
           {tab && !tab.agent && !tab.private && (

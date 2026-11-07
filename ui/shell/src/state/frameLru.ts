@@ -1,0 +1,69 @@
+// Frame lifecycle policy (CONTRACT § 5, "Frame lifecycle"). Pure, so it is unit tested (frameLru.test.ts).
+//
+// App frames are never re-created for a layout change. A view that leaves the layout without the person closing
+// it (replaced by another app, a column dropped by a layout change, a workspace switch) is *parked*: its iframe
+// stays alive, hidden. At most `limit` parked frames are kept (least recently used first out), except views
+// whose manifest says `keepAlive: true`. Opening the same app view again re-uses a parked frame.
+import type { ViewItem } from "./layout";
+
+export const DEFAULT_KEEP_ALIVE = 6;
+export const MAX_KEEP_ALIVE = 24;
+/** How long an app has to save after `lifecycle {state:"discarding"}` before its frame goes. */
+export const DISCARD_GRACE_MS = 300;
+
+export interface Parked {
+  item: ViewItem;
+  /** When the frame was last on screen (or parked), ms. */
+  lastActive: number;
+}
+
+/** App views (not core pages) in `prev` that are not in `next` (by id). */
+export function removedItems(prev: readonly ViewItem[], next: readonly ViewItem[], core = "core"): ViewItem[] {
+  const ids = new Set(next.map((i) => i.id));
+  return prev.filter((i) => i.appId !== core && !ids.has(i.id));
+}
+
+/**
+ * The parked list after a layout change: views that left are parked (unless the person closed them), views that
+ * came back are taken out. Most recent last.
+ */
+export function park(parked: readonly Parked[], left: readonly ViewItem[], inLayout: ReadonlySet<string>, closedByUser: ReadonlySet<string>, now: number): Parked[] {
+  const kept = parked.filter((p) => !inLayout.has(p.item.id) && !closedByUser.has(p.item.id));
+  const known = new Set(kept.map((p) => p.item.id));
+  for (const it of left) if (!closedByUser.has(it.id) && !known.has(it.id)) { kept.push({ item: it, lastActive: now }); known.add(it.id); }
+  return kept;
+}
+
+/**
+ * Which parked frames to discard: everything beyond the `limit` most recently used, never a keep-alive view and
+ * never one already being discarded. Returns ids, least recently used first.
+ */
+export function planDiscard(parked: readonly Parked[], limit: number, keepAlive: (item: ViewItem) => boolean, discarding: ReadonlySet<string> = new Set()): string[] {
+  const n = clampLimit(limit);
+  const candidates = parked
+    .filter((p) => !discarding.has(p.item.id) && !keepAlive(p.item))
+    .sort((a, b) => b.lastActive - a.lastActive); // most recent first
+  return candidates.slice(n).reverse().map((p) => p.item.id);
+}
+
+/** A parked frame showing the same app view, most recently used first, that can take a new open. */
+export function reusable(parked: readonly Parked[], appId: string, viewId: string, discarding: ReadonlySet<string> = new Set()): string | undefined {
+  let best: Parked | undefined;
+  for (const p of parked) {
+    if (p.item.appId !== appId || p.item.viewId !== viewId || discarding.has(p.item.id)) continue;
+    if (!best || p.lastActive >= best.lastActive) best = p;
+  }
+  return best?.item.id;
+}
+
+/** `core.frames.keepAlive` → a sane number (0 keeps nothing hidden alive; negative or garbage → default). */
+export function clampLimit(v: unknown): number {
+  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
+  if (typeof n !== "number" || !Number.isFinite(n) || n < 0) return DEFAULT_KEEP_ALIVE;
+  return Math.min(MAX_KEEP_ALIVE, Math.floor(n));
+}
+
+/** Mark a parked frame as just used (it was on screen). */
+export function touch(parked: readonly Parked[], id: string, now: number): Parked[] {
+  return parked.map((p) => (p.item.id === id ? { ...p, lastActive: now } : p));
+}

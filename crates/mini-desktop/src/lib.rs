@@ -28,6 +28,8 @@ mod gtk_cookies;
 #[cfg(windows)]
 mod win;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod icon;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod app;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use app::{run, run_with, Ready};
