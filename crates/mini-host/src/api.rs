@@ -992,6 +992,10 @@ async fn activity_stats(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult
 
 async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(String, String)>, JsonBody(args): JsonBody<Value>) -> ApiResult<Response> {
     let app_id = c.app_id.clone().ok_or_else(|| forbidden("Capabilities are called with an app token."))?;
+    // `schedule` is the host's own: served here until the contract lists it (then caps::call routes it).
+    if capability == crate::schedule::CAPABILITY && !mini_contract::CAPABILITIES.contains(&crate::schedule::CAPABILITY) {
+        return Ok(Json(crate::schedule::app_call(&s, &c.actor, &op, &args)?).into_response());
+    }
     let out = caps::call(&s, c.actor.clone(), app_id, None, &capability, &op, args).await?;
     Ok(match out {
         CapOutput::Json(v) => Json(v).into_response(),

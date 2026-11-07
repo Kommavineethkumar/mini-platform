@@ -1,0 +1,114 @@
+// A second open of a view that is already running hands it the new params (CONTRACT § 5 `view.params`, CR AF1/V6).
+// The store touches `window`/`document`/`localStorage` when it loads, so give it a tiny fake DOM first.
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewParamsCommand } from "./viewParams";
+
+beforeAll(() => {
+  const mem = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
+  vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" });
+  vi.stubGlobal("window", { innerWidth: 1400, innerHeight: 900, matchMedia: undefined, addEventListener() {}, location: { search: "" } });
+  vi.stubGlobal("document", { documentElement: { classList: { toggle() {} }, style: {} }, addEventListener() {}, visibilityState: "visible" });
+});
+beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, statusText: "OK", text: async () => "{}" })); });
+afterEach(() => { vi.useRealTimers(); });
+
+const agent = (id = "dev.mini.agent") => ({
+  id, version: "1.0.0", enabled: true, required: false, source: "local", sha256: "", installedAt: 0, dir: "", scope: { kind: "user" },
+  manifest: { schema: "mini.app/v1", id, name: "Agent", version: "1.0.0", publisher: { id: "mini", name: "Mini" }, entry: { ui: "ui/index.html" }, actions: [], capabilities: [],
+    views: [{ id: "panel", title: "Agent", slots: ["pane", "sidebar-panel"] }, { id: "main", title: "Agent", slots: ["pane"] }] },
+}) as never;
+
+async function frameFor(itemId: string, appId: string) {
+  const bridge = await import("../frame/bridge");
+  const posted: unknown[] = [];
+  const reg = bridge.registerFrame({ itemId, appId, win: { postMessage: (m: unknown, origin: string) => void posted.push([m, origin]) } as unknown as Window, hostOrigin: "http://127.0.0.1:7410", handler() {} });
+  return { bridge, reg, posted, ready: () => bridge.markReady(reg.ctx) };
+}
+
+describe("view.params command", () => {
+  it("carries the full params, and an object's own fields too", () => {
+    const p = { prompt: "hello", send: true, source: "voice" };
+    expect(viewParamsCommand(p)).toEqual({ type: "command", name: "view.params", args: { ...p, params: p } });
+    expect(viewParamsCommand("text")).toEqual({ type: "command", name: "view.params", args: { params: "text" } });
+    expect(viewParamsCommand([1])).toEqual({ type: "command", name: "view.params", args: { params: [1] } });
+  });
+});
+
+describe("opening a view that is already open", () => {
+  it("posts view.params to its running frame, every time", async () => {
+    const s = await import("./store");
+    s.apps.value = [agent()];
+    s.layout.value = { mode: 1, items: [] };
+    const first = s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel", params: { prompt: "one", send: true } });
+    expect(first).toBeTruthy();
+    const f = await frameFor(first!, "dev.mini.agent");
+    f.ready();
+    expect(f.posted).toEqual([]); // the first open travels in init.view.params, not as a command
+
+    const second = s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel", params: { prompt: "two", send: true } });
+    expect(second).toBe(first); // same instance, re-focused
+    const third = s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel", params: { prompt: "two", send: true } });
+    expect(third).toBe(first);
+    expect(f.posted).toHaveLength(2); // an identical second hand-off still arrives
+    expect(f.posted[0]).toEqual([{ mini: 1, type: "command", name: "view.params", args: { prompt: "two", send: true, params: { prompt: "two", send: true } } }, "*"]);
+    // The layout item now holds the latest params too, so a reload of the frame would start with them.
+    expect(s.layout.value.items.find((i) => i.id === first)?.params).toEqual({ prompt: "two", send: true });
+    f.reg.unregister();
+  });
+
+  it("does not post to a frame that has not said hello yet (its init carries the params)", async () => {
+    const s = await import("./store");
+    s.apps.value = [agent()];
+    s.layout.value = { mode: 1, items: [] };
+    const first = s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel", params: { prompt: "one" } })!;
+    const f = await frameFor(first, "dev.mini.agent");
+    s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel", params: { prompt: "two" } });
+    expect(f.posted).toEqual([]);
+    f.reg.unregister();
+  });
+
+  it("does not post when the open carries no params, or the view was not open", async () => {
+    const s = await import("./store");
+    s.apps.value = [agent()];
+    s.layout.value = { mode: 1, items: [] };
+    const first = s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel" })!;
+    const f = await frameFor(first, "dev.mini.agent");
+    f.ready();
+    s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel" });
+    expect(f.posted).toEqual([]);
+    // A different view of the same app is a different instance: no command to the first.
+    const other = s.openView({ appId: "dev.mini.agent", viewId: "main", slot: "pane", params: { prompt: "x" } });
+    expect(other).not.toBe(first);
+    expect(f.posted).toEqual([]);
+    f.reg.unregister();
+  });
+
+  it("only the matching frame gets it", async () => {
+    const s = await import("./store");
+    s.apps.value = [agent(), agent("dev.mini.voice")];
+    s.layout.value = { mode: 2, items: [] };
+    const a = s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel", params: { prompt: "a" } })!;
+    const v = s.openView({ appId: "dev.mini.voice", viewId: "panel", slot: "pane", params: { prompt: "v" } })!;
+    const fa = await frameFor(a, "dev.mini.agent"), fv = await frameFor(v, "dev.mini.voice");
+    fa.ready(); fv.ready();
+    s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel", params: { prompt: "a2" } });
+    expect(fa.posted).toHaveLength(1);
+    expect(fv.posted).toEqual([]);
+    fa.reg.unregister(); fv.reg.unregister();
+  });
+});
+
+describe("core views with a sub-route", () => {
+  it("'settings/models' opens the settings page with sub 'models' (HOST_API views/open, view.open event)", async () => {
+    const s = await import("./store");
+    s.layout.value = { mode: 1, items: [] };
+    const id = s.openView({ appId: "core", viewId: "settings/developer" })!;
+    const item = s.layout.value.items.find((i) => i.id === id)!;
+    expect(item).toMatchObject({ appId: "core", viewId: "settings", params: { sub: "developer" } });
+    // and an event for it lands in the same item
+    s.handleEvent({ type: "view.open", at: 0, appId: "core", viewId: "settings/models", params: null } as never);
+    expect(s.layout.value.items.filter((i) => i.appId === "core")).toHaveLength(1);
+    expect(s.layout.value.items.find((i) => i.appId === "core")).toMatchObject({ viewId: "settings", params: { sub: "models" } });
+  });
+});

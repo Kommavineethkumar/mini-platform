@@ -8,6 +8,7 @@ import {
 } from "../state/store";
 import { useFocusScope } from "@mini/kit";
 import { getPages } from "../state/pages";
+import { micActive, micBridge } from "./micRuntime";
 
 const nameOf = (e: IslandEntry) => (e.appId.startsWith("core") ? "Mini" : appById.value.get(e.appId)?.manifest.name ?? e.appId);
 
@@ -98,6 +99,8 @@ export function IslandView() {
   const e = island.value;
   const voice = launchable.value.find((a) => a.id.split(".").pop() === "voice");
   const open = islandOpen.value;
+  const mic = micActive.value;
+  const micWho = mic ? appById.value.get(mic.appId)?.manifest.name ?? mic.appId : "";
   const label = e ? `${ISLAND_LABEL[e.kind]}: ${e.text}` : "Mini is idle";
   return (
     <>
@@ -105,9 +108,14 @@ export function IslandView() {
         <button type="button" class="island" aria-haspopup="dialog" aria-expanded={open} aria-label={`${label}. ${open ? "Close" : "Open"} activity`} onClick={() => { islandOpen.value = !open; }}>
           <Face e={e} />
         </button>
+        {mic && (
+          <button type="button" class="mic-live" data-testid="mic-live" aria-label={`Microphone in use by ${micWho}. Stop listening`} title={`${micWho} is using your microphone. Click to stop.`} onClick={() => micBridge.stopByUser()}>
+            <span class="rec" aria-hidden="true" />Mic in use
+          </button>
+        )}
         {voice && <button type="button" class="voice" onClick={() => openView({ appId: voice.id })}><Icon name="mic" size={13} />Voice</button>}
       </div>
-      <div class="sr-only" role="status" aria-live="polite">{e && e.kind !== "rest" ? label : ""}</div>
+      <div class="sr-only" role="status" aria-live="polite">{mic ? `Microphone in use by ${micWho}` : e && e.kind !== "rest" ? label : ""}</div>
     </>
   );
 }

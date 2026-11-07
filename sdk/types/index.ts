@@ -24,7 +24,8 @@ export interface SettingDef { key: string; type: "string" | "number" | "boolean"
 
 export type CapabilityId =
   | "storage.kv" | "host.fs" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model"
-  | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data";
+  | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data"
+  | "schedule" | "device.microphone";
 
 export interface Manifest {
   schema: "mini.app/v1";
@@ -119,7 +120,18 @@ export type BridgeMessage =
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
   | { mini: 1; type: "command"; name: string; args?: unknown; id?: string }
-  | { mini: 1; type: "commandResult"; re: string; output?: unknown; error?: MiniError };
+  | { mini: 1; type: "commandResult"; re: string; output?: unknown; error?: MiniError }
+  // Microphone bridge (CONTRACT § 5): apps declaring `device.microphone` (and holding an allow grant) record through the shell.
+  | { mini: 1; type: "mic.start"; id: string; deviceId?: string; maxMs?: number }
+  | { mini: 1; type: "mic.stop"; id: string }
+  | { mini: 1; type: "mic.cancel"; id: string }
+  | { mini: 1; type: "mic.devices"; id: string }
+  | { mini: 1; type: "mic.pending"; re: string }
+  | { mini: 1; type: "mic.started"; re: string; mime: string }
+  | { mini: 1; type: "mic.level"; value: number }
+  | { mini: 1; type: "mic.clip"; re: string; mime: string; audio: string; durationMs: number; peak: number; reason?: "stop" | "max" | "hidden" | "user" }
+  | { mini: 1; type: "mic.devices"; re: string; devices: { id: string; label: string }[] }
+  | { mini: 1; type: "mic.error"; re: string; name: string; message: string };
 
 // model/complete wire format (HOST_API § model/complete)
 export type ModelBlock =

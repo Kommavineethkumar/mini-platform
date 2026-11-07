@@ -767,3 +767,192 @@ async fn models_lists_configured_models() {
     assert_eq!(ms[2]["default"], true);
     assert!(!r.to_string().contains("vit_key"));
 }
+
+// ---- model/transcribe ----
+
+mod transcribe {
+    use super::*;
+    use crate::model::transcribe::{is_speech_model, plan_for, select_transcriber, TranscribeRequest, MAX_AUDIO_BYTES};
+    use base64::Engine;
+
+    fn b64(bytes: &[u8]) -> String {
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    }
+
+    async fn transcribe(env: &Arc<FakeEnv>, args: Value) -> MiniResult<Value> {
+        call_cap(env, &ModelCap, Some("dev.mini.voice"), "w", "transcribe", args, json!({})).await
+    }
+
+    fn clip() -> Value {
+        json!({"audio": b64(b"RIFF-fake-audio-bytes"), "mime": "audio/webm;codecs=opus", "language": "en-IN"})
+    }
+
+    #[tokio::test]
+    async fn posts_multipart_to_an_openai_compatible_server() {
+        let (port, seen) = mock("200 OK", "application/json", "{\"text\":\" Open the parity inventory. \"}".into(), false);
+        let env = env_with(
+            json!([{"id": "oa", "kind": "openai_compatible", "baseUrl": format!("http://127.0.0.1:{port}/v1/"), "apiKeyItem": "vit_key", "models": ["llama", "whisper-large-v3"]}]),
+        );
+        let out = transcribe(&env, clip()).await.unwrap();
+        assert_eq!(out, json!({"text": "Open the parity inventory."}));
+
+        let req = seen.lock().unwrap()[0].clone();
+        let lower = req.to_ascii_lowercase();
+        assert!(req.starts_with("POST /v1/audio/transcriptions "), "{req}");
+        assert!(lower.contains("authorization: bearer sk-test-123"), "{req}");
+        assert!(lower.contains("content-type: multipart/form-data; boundary="), "{req}");
+        let body = &req[req.find("\r\n\r\n").unwrap() + 4..];
+        assert!(body.contains("name=\"model\"\r\n\r\nwhisper-large-v3\r\n"), "{body}");
+        assert!(body.contains("name=\"language\"\r\n\r\nen\r\n"), "{body}");
+        assert!(body.contains("name=\"response_format\"\r\n\r\njson\r\n"), "{body}");
+        assert!(body.contains("name=\"file\"; filename=\"audio.webm\"\r\nContent-Type: audio/webm\r\n\r\nRIFF-fake-audio-bytes\r\n"), "{body}");
+        assert!(body.trim_end().ends_with("--"), "{body}");
+        // the key is never part of what comes back
+        assert!(!out.to_string().contains("sk-test-123"));
+    }
+
+    #[tokio::test]
+    async fn local_whisper_server_without_a_key() {
+        let (port, seen) = mock("200 OK", "application/json", "{\"text\":\"hello\"}".into(), true);
+        let env = env_with(
+            json!([{"id": "whisper", "kind": "openai_compatible", "baseUrl": format!("http://127.0.0.1:{port}/v1"), "models": ["Systran/faster-whisper-small"]}]),
+        );
+        let out = transcribe(&env, json!({"audio": b64(b"x"), "mime": "audio/wav"})).await.unwrap();
+        assert_eq!(out["text"], "hello");
+        let req = seen.lock().unwrap()[0].clone();
+        assert!(!req.to_ascii_lowercase().contains("authorization:"), "{req}");
+        assert!(req.contains("\r\n\r\nSystran/faster-whisper-small\r\n") || req.contains("Systran/faster-whisper-small"), "{req}");
+        assert!(req.contains("filename=\"audio.wav\""));
+        assert!(!req.contains("name=\"language\""), "no language means auto-detect");
+    }
+
+    #[tokio::test]
+    async fn plain_text_answers_and_http_errors() {
+        let (port, _) = mock("200 OK", "text/plain", "just words\n".into(), false);
+        let env = env_with(json!([{"id": "w", "kind": "openai_compatible", "baseUrl": format!("http://127.0.0.1:{port}/v1"), "models": ["whisper-1"]}]));
+        assert_eq!(transcribe(&env, clip()).await.unwrap()["text"], "just words");
+
+        let (port, _) = mock("401 Unauthorized", "application/json", "{\"error\":{\"message\":\"Incorrect API key provided\"}}".into(), false);
+        let env = env_with(json!([{"id": "oa", "kind": "openai", "baseUrl": format!("http://127.0.0.1:{port}/v1"), "apiKeyItem": "vit_key", "models": []}]));
+        let e = transcribe(&env, clip()).await.expect_err("401");
+        assert_eq!(e.code, ErrorCode::UpstreamError);
+        assert_eq!(e.message, "Incorrect API key provided");
+        assert_eq!(e.detail.as_ref().unwrap()["status"], 401);
+
+        let (port, _) = mock("200 OK", "application/json", "{\"nope\":1}".into(), false);
+        let env = env_with(json!([{"id": "w", "kind": "openai_compatible", "baseUrl": format!("http://127.0.0.1:{port}/v1"), "models": ["whisper-1"]}]));
+        assert_eq!(transcribe(&env, clip()).await.expect_err("no text").code, ErrorCode::UpstreamError);
+
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let env = env_with(json!([{"id": "w", "kind": "openai_compatible", "baseUrl": format!("http://127.0.0.1:{port}/v1"), "models": ["whisper-1"]}]));
+        let e = transcribe(&env, clip()).await.expect_err("closed port");
+        assert_eq!(e.code, ErrorCode::UpstreamError);
+        assert!(e.message.contains('w'), "{}", e.message);
+    }
+
+    #[test]
+    fn size_limit_is_25_mb() {
+        let ok = vec![0u8; MAX_AUDIO_BYTES];
+        let r = TranscribeRequest::parse(&json!({"audio": b64(&ok), "mime": "audio/wav"})).unwrap();
+        assert_eq!(r.audio.len(), MAX_AUDIO_BYTES);
+
+        let big = vec![0u8; MAX_AUDIO_BYTES + 1];
+        let e = TranscribeRequest::parse(&json!({"audio": b64(&big), "mime": "audio/wav"})).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput);
+        assert!(e.message.contains("25 MB"));
+        assert_eq!(e.detail.as_ref().unwrap()["maxBytes"], MAX_AUDIO_BYTES);
+
+        // far too long to even decode: refused from the length alone
+        let huge = "A".repeat(MAX_AUDIO_BYTES / 3 * 4 + 100);
+        assert_eq!(TranscribeRequest::parse(&json!({"audio": huge, "mime": "audio/wav"})).unwrap_err().code, ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn arguments_are_validated() {
+        let bad = |v: Value| TranscribeRequest::parse(&v).unwrap_err();
+        assert_eq!(bad(json!({"mime": "audio/wav"})).code, ErrorCode::InvalidInput); // no audio
+        assert_eq!(bad(json!({"audio": b64(b"x")})).code, ErrorCode::InvalidInput); // no mime
+        assert!(bad(json!({"audio": "!!!not base64", "mime": "audio/wav"})).message.contains("base64"));
+        assert!(bad(json!({"audio": "", "mime": "audio/wav"})).message.contains("empty"));
+        assert!(bad(json!({"audio": b64(b"x"), "mime": "text/html"})).message.contains("audio type"));
+        assert!(bad(json!({"audio": b64(b"x"), "mime": "audio/wav\r\nX: y"})).message.contains("audio type"));
+        assert!(bad(json!({"audio": b64(b"x"), "mime": "audio/wav", "language": "english!"})).message.contains("language"));
+
+        let r = TranscribeRequest::parse(&json!({"audio": b64(b"x"), "mime": "Audio/MP4; codecs=mp4a.40.2", "language": "pt_BR"})).unwrap();
+        assert_eq!((r.mime.as_str(), r.language.as_deref()), ("audio/mp4", Some("pt")));
+        let r = TranscribeRequest::parse(&json!({"audio": b64(b"x"), "mime": "audio/ogg", "language": "auto"})).unwrap();
+        assert_eq!(r.language, None);
+    }
+
+    #[test]
+    fn provider_selection() {
+        let providers = parse_providers(Some(json!([
+            {"id": "claude", "kind": "anthropic", "apiKeyItem": "k", "models": ["c1"]},
+            {"id": "local", "kind": "ollama", "models": ["llama3"], "default": true},
+            {"id": "lm", "kind": "openai_compatible", "baseUrl": "http://127.0.0.1:1/v1", "models": ["qwen"]},
+            {"id": "oa", "kind": "openai", "apiKeyItem": "k", "models": ["gpt-1"]},
+            {"id": "wh", "kind": "openai_compatible", "baseUrl": "http://127.0.0.1:2/v1", "models": ["whisper-small"]},
+        ])))
+        .unwrap();
+        let req = |provider: Option<&str>, model: Option<&str>| TranscribeRequest {
+            audio: vec![1],
+            mime: "audio/webm".into(),
+            language: None,
+            provider: provider.map(Into::into),
+            model: model.map(Into::into),
+        };
+        let pick = |routing: Option<Value>, r: TranscribeRequest| {
+            select_transcriber(&providers, routing.as_ref(), &r).map(|(p, m)| format!("{}/{}", p.id, m))
+        };
+        // automatic: the first provider that can transcribe (chat-only servers and Ollama are skipped)
+        assert_eq!(pick(None, req(None, None)).unwrap(), "oa/whisper-1");
+        // routing task, plain or with a provider
+        assert_eq!(pick(Some(json!({"transcribe": "wh/whisper-small"})), req(None, None)).unwrap(), "wh/whisper-small");
+        assert_eq!(pick(Some(json!({"transcribe": {"provider": "wh", "model": "w2"}})), req(None, None)).unwrap(), "wh/w2");
+        // explicit choice wins over routing; a chat-only compatible server can be named on purpose
+        assert_eq!(pick(Some(json!({"transcribe": "wh/whisper-small"})), req(Some("lm"), None)).unwrap(), "lm/qwen");
+        assert_eq!(pick(None, req(Some("oa"), Some("gpt-4o-transcribe"))).unwrap(), "oa/gpt-4o-transcribe");
+        // errors
+        assert_eq!(pick(None, req(Some("local"), None)).unwrap_err().code, ErrorCode::InvalidInput);
+        assert_eq!(pick(None, req(Some("nope"), None)).unwrap_err().code, ErrorCode::NotFound);
+
+        let only_chat = parse_providers(Some(json!([
+            {"id": "claude", "kind": "anthropic", "apiKeyItem": "k", "models": ["c1"]},
+            {"id": "lm", "kind": "openai_compatible", "baseUrl": "http://127.0.0.1:1/v1", "models": ["qwen"]},
+        ])))
+        .unwrap();
+        let e = select_transcriber(&only_chat, None, &req(None, None)).unwrap_err();
+        assert_eq!(e.code, ErrorCode::NotFound);
+        assert!(e.message.contains("voice model"), "{}", e.message);
+        assert_eq!(select_transcriber(&[], None, &req(None, None)).unwrap_err().code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn plan_urls_keys_and_boundary() {
+        let env = FakeEnv::temp();
+        env.secrets.lock().unwrap().insert(("vit_key".into(), "key".into()), "sk-test-123".into());
+        let providers = parse_providers(Some(json!([
+            {"id": "oa", "kind": "openai", "apiKeyItem": "vit_key", "models": []},
+            {"id": "nokey", "kind": "openai", "models": []},
+            {"id": "nourl", "kind": "openai_compatible", "models": ["whisper-1"]},
+        ])))
+        .unwrap();
+        let r = TranscribeRequest::parse(&clip()).unwrap();
+        let plan = plan_for(&providers[0], "whisper-1", &r, env.as_ref()).unwrap();
+        assert_eq!(plan.url, "https://api.openai.com/v1/audio/transcriptions");
+        assert_eq!(plan.authorization.as_deref(), Some("Bearer sk-test-123"));
+        let boundary = plan.content_type.split("boundary=").nth(1).unwrap().to_string();
+        assert!(String::from_utf8_lossy(&plan.body).contains(&format!("--{boundary}--")));
+        assert_eq!(plan_for(&providers[1], "m", &r, env.as_ref()).err().unwrap().code, ErrorCode::InvalidInput); // no key
+        assert_eq!(plan_for(&providers[2], "m", &r, env.as_ref()).err().unwrap().code, ErrorCode::InvalidInput); // no baseUrl
+    }
+
+    #[test]
+    fn transcribe_is_an_external_side_effect() {
+        assert!(ModelCap.ops().contains(&"transcribe"));
+        assert_eq!(ModelCap.op_side_effect("transcribe"), SideEffect::External);
+        assert_eq!(ModelCap.op_side_effect("complete"), SideEffect::External);
+        assert_eq!(ModelCap.op_side_effect("models"), SideEffect::None);
+        assert!(is_speech_model("Systran/faster-whisper-small") && is_speech_model("gpt-4o-transcribe") && !is_speech_model("llama3"));
+    }
+}

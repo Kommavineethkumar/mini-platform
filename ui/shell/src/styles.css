@@ -80,6 +80,10 @@ button { -webkit-tap-highlight-color: transparent; }
 .island-wrap .island { box-shadow: none; background: transparent; }
 .island-wrap .voice { position: relative; height: 30px; border: 0; background: transparent; display: flex; align-items: center; gap: 5px; padding: 0 12px 0 10px; color: var(--muted); font-size: 12px; border-radius: 0 15px 15px 0; -webkit-app-region: no-drag; }
 .island-wrap .voice::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--hair2); }
+.island-wrap .mic-live { position: relative; height: 30px; border: 0; background: transparent; display: flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--danger-ink); font-size: 12px; font-weight: 600; -webkit-app-region: no-drag; border-radius: 0; }
+.island-wrap .mic-live::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--hair2); }
+.island-wrap .mic-live .rec { width: 9px; height: 9px; border-radius: 50%; background: var(--danger); flex: none; animation: mic-rec 1.4s ease-in-out infinite; }
+@keyframes mic-rec { 50% { opacity: .35 } }
 .island-card { position: absolute; left: 50%; top: 9px; transform: translateX(-50%); width: min(470px, calc(100vw - 24px)); border-radius: 15px; background: var(--raised); box-shadow: var(--pop-shadow); padding: 12px; z-index: 31; animation: isl-in var(--t-move) var(--e-move); display: flex; flex-direction: column; gap: 10px; -webkit-app-region: no-drag; }
 @keyframes isl-in { from { opacity: 0; transform: translateX(-50%) scale(.96) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
 .isl-scrim { position: fixed; inset: 0; z-index: 30; }
@@ -152,5 +156,5 @@ button { -webkit-tap-highlight-color: transparent; }
 .mono-box { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; background: var(--wash); border-radius: 8px; padding: 8px 10px; white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; }
 
 @media (prefers-reduced-motion: reduce) {
-  .sidebar.sheet, .island-card, .palette, .zone { animation-duration: 1ms; }
+  .sidebar.sheet, .island-card, .palette, .zone, .mic-live .rec { animation-duration: 1ms; animation-iteration-count: 1; }
 }

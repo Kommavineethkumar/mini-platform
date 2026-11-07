@@ -1,0 +1,31 @@
+// Wires the microphone bridge (state/mic.ts) to the real browser, the host's grants and the app frames.
+import { api } from "../api/client";
+import { createMicBridge, micAccess, type MicFrame } from "../state/mic";
+import { hooks } from "../state/store";
+import { listInputs, openCapture } from "./micCapture";
+import { post, type FrameCtx } from "./bridge";
+
+export const micBridge = createMicBridge({
+  // Asked on every use, so a revoked grant takes effect at once.
+  gate: async (appId) => {
+    const app = await api.app(appId);
+    return micAccess(app, app.grants ?? []);
+  },
+  open: openCapture,
+  devices: listInputs,
+  visible: () => document.visibilityState === "visible",
+});
+export const micActive = micBridge.active;
+
+const frames = new WeakMap<FrameCtx, MicFrame>();
+/** The bridge's handle for a frame: one object per frame, so audio can only go back to who asked. */
+export function micFrameOf(ctx: FrameCtx): MicFrame {
+  let f = frames.get(ctx);
+  if (!f) { f = { appId: ctx.appId, post: (msg) => post(ctx, msg) }; frames.set(ctx, f); }
+  return f;
+}
+
+// An app that is stopped, turned off or removed loses the microphone straight away.
+hooks.appChanged = (appId, change) => {
+  if (change === "stopped" || change === "disabled" || change === "uninstalled") micBridge.releaseApp(appId, "error");
+};

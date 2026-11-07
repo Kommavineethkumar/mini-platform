@@ -110,3 +110,6 @@ export function ruleFromEvent(e: ActivityEvent): { actionPattern: string; actorK
   const where = typeof e.detail?.site === "string" ? e.detail.site : typeof e.detail?.host === "string" ? e.detail.host : "*";
   return { actionPattern: pattern, actorKind: kind, where };
 }
+
+/** Only a safety net for a dropped socket: the live `activity.appended` tick is what normally refreshes the page. */
+export const FALLBACK_POLL_MS = 60_000;

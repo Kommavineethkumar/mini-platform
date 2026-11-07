@@ -21,6 +21,7 @@ pub mod dispatch;
 pub mod env;
 pub mod error;
 pub mod portal;
+pub mod schedule;
 pub mod state;
 mod ws;
 
@@ -171,6 +172,9 @@ impl HostBuilder {
         for c in self.capabilities.drain(..) {
             caps.insert(c.id().to_string(), c);
         }
+        // The host's own scheduler provider (`schedule`), unless the caller brought one.
+        let schedule_cap = Arc::new(schedule::ScheduleCap::default());
+        caps.entry(schedule::CAPABILITY.to_string()).or_insert_with(|| schedule_cap.clone() as Arc<dyn Capability>);
         let session_token = |kind: TokenKind, prefix: &str| -> anyhow::Result<String> {
             let t = state::random_token(prefix);
             store
@@ -210,6 +214,7 @@ impl HostBuilder {
             ui_dir: self.ui_dir.clone(),
         });
         state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
+        schedule_cap.bind(&state);
         Ok(Host { state, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file })
     }
 }
@@ -297,6 +302,9 @@ impl Host {
                 }
             });
         }
+        // Routines: one task, woken at most once a minute (schedule.rs).
+        let scheduler = schedule::Scheduler::new(state.clone());
+        scheduler.spawn(stop_rx.clone());
         let server = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async move {
             while !*stop_rx.borrow() {
                 if stop_rx.changed().await.is_err() {
@@ -321,6 +329,7 @@ impl Host {
             shutdown: ShutdownHandle(stop_tx),
             join,
             state,
+            scheduler,
         })
     }
 }
@@ -341,6 +350,7 @@ pub struct RunningHost {
     pub shutdown: ShutdownHandle,
     join: tokio::task::JoinHandle<anyhow::Result<()>>,
     state: S,
+    scheduler: schedule::Scheduler,
 }
 
 impl RunningHost {
@@ -352,6 +362,16 @@ impl RunningHost {
     }
     pub fn gateway(&self) -> Arc<dyn ActionGateway> {
         Arc::new(env::HostGateway { state: self.state.clone() })
+    }
+    /// Run the schedules due at `now_ms` right away (as the minute tick would) and wait for those runs.
+    /// Returns how many ran. For tests and tools; the host ticks on its own.
+    pub async fn run_schedules(&self, now_ms: i64) -> usize {
+        let runs = self.scheduler.tick(now_ms);
+        let n = runs.len();
+        for r in runs {
+            let _ = r.await;
+        }
+        n
     }
     /// Wait until the server stops (after `shutdown`).
     pub async fn wait(self) -> anyhow::Result<()> {

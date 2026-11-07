@@ -86,13 +86,18 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 * `net.fetch/request {method, url, headers, body}` → `{status, url, headers, body | bodyBase64}` (`url` = final URL after redirects)
 * `model/complete {provider?, model?, system?, messages, tools?, maxTokens?, stream:true}` → SSE stream of `{type:"text"|"tool_use"|"done"|"error", ...}` (keys injected by host)
 * `model/models` → configured models
+* `model/transcribe {audio: base64, mime, language?, provider?, model?}` → `{text}`: speech to text through an OpenAI-compatible `/audio/transcriptions` endpoint (OpenAI, or a local Whisper server with the same API). Side effect `external`; audio over 25 MB decoded is `invalid_input` (`detail.maxBytes`); no usable provider is `not_found` ("set up a voice model in Settings › Models"). Details: CONTRACT.md § 3.0. Body limit: see CHANGE_REQUESTS V4
 * `vault/list {site?}` → metadata only; `vault/fill {webviewId, itemId}`
 * `actions.invoke/list` → invocable actions; `actions.invoke/endTask {task}` ends `allow_task` grants for a run (only the task's owner: the first agent run or external agent that used the task id; `forbidden` otherwise); `actions.invoke/wait {request, timeoutMs}` → same as `GET /api/v1/requests/{id}/wait` (for workers, which have no HTTP). Only requests raised by the calling app or its agent runs are visible (`not_found` otherwise); `timeoutMs` defaults to 30 000 and is capped at 120 000
+
+### `model/transcribe`
+Request `{audio, mime, language?, provider?, model?}`: `audio` is the recording in base64 (≤ 25 MB decoded), `mime` an audio type (`audio/webm;codecs=opus` from `MediaRecorder` is fine), `language` a code like `en` or `en-IN` (omit to auto-detect), `provider` an `openai` or `openai_compatible` provider id (omit to let the host choose: routing task `transcribe`, then OpenAI, then a compatible server that lists a speech model). Result `{text}`. Errors: `invalid_input` (bad base64, empty, too large, bad `mime`/`language`, provider that cannot transcribe), `not_found` (no voice model set up, unknown provider), `upstream_error` (the provider refused or was unreachable; message in plain words, key never included), `timeout`.
 
 ### `model/complete` wire format
 Request `{provider?, model?, system?, messages, tools?, maxTokens?, temperature?, stream?: true}`. Messages `{role: "user"|"assistant", content: string | Block[]}` with blocks `{type:"text", text}`, `{type:"tool_use", id, name, input}`, `{type:"tool_result", toolUseId, content, isError?}`. Tools `{name, description, inputSchema}`. Stream chunks: `{type:"text", text}`, `{type:"tool_use", id, name, input}`, `{type:"done", stopReason, usage:{inputTokens, outputTokens}}`, `{type:"error", message}`. With `stream:false` the result is `{text, toolUses, stopReason, usage}`.
 * `actions.invoke/invoke {action, input}` → as § 4 with actor = calling app (or `agent:<run>` if the call carries a run token)
 * `notify/island {state, text, progress?}`; `notify/toast {text}`
+* `schedule/set {id, action, input?, label?, enabled?, tzOffsetMinutes?, every | daily (+days | weekdays) | cron}` → `{schedule}`; `schedule/list` → `{schedules}`; `schedule/remove {id}` → `{removed}`. The app's own worker actions only, per app × workspace; the host fires due entries once a minute as `Actor::App` through the dispatcher and logs `schedule.run` in activity (CONTRACT § 3.3). App tokens only (`forbidden` for the shell, agents and other apps)
 * `host.webview/create {bounds, url}` → `{id}`; `navigate {id, url}`; `setBounds {id, bounds}`; `close {id}`; events arrive on the events WS as `webview.event`
 * `browser.data/history.list {q, limit}` …
 

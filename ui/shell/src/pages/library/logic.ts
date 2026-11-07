@@ -1,6 +1,6 @@
 // Library logic that does not need the DOM (unit tested).
 import type { CapabilityRequest, CatalogEntry, ContextsTree, InstalledApp, SettingDef, Slot } from "@mini/types";
-import type { InstallReview } from "../../api/client";
+import { HostError, type ExistingApp, type InstallReview } from "../../api/client";
 import { orgIndex, orgName } from "../common/scopes";
 
 export type LibTab = "apps" | "installed" | "updates";
@@ -93,12 +93,12 @@ export const slotsOf = (a: InstalledApp): Slot[] => [...new Set(a.manifest.views
 
 // ---------------------------------------------------------------- install review
 
-export interface ReviewLine { id: string; reason?: string; constraints?: unknown; autoGranted: boolean; isNew: boolean; accepted: boolean }
+export interface ReviewLine { id: string; reason?: string; constraints?: unknown; autoGranted: boolean; isNew: boolean; accepted: boolean; perUse: boolean }
 
 /** Lines for the review dialog. `previous` is the installed manifest when this is an update, so new permissions are marked. */
 export function reviewLines(review: InstallReview, previous?: { capabilities: CapabilityRequest[] }): ReviewLine[] {
   const had = new Set<string>(previous?.capabilities.map((c) => c.id));
-  return review.capabilities.map((c) => ({ ...c, isNew: previous ? !had.has(c.id) : false, accepted: true }));
+  return review.capabilities.map((c) => ({ ...c, perUse: c.perUse === true, isNew: previous ? !had.has(c.id) : false, accepted: true }));
 }
 
 /** Capability ids to confirm: automatic ones always, the rest only when the person left them on. */
@@ -190,3 +190,31 @@ export function grantUntil(expiresAt: number | undefined, now = Date.now()): str
   if (expiresAt <= now) return "Expired";
   return `Until ${new Date(expiresAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })}`;
 }
+
+// ---------------------------------------------------------------- id taken (SEC1)
+
+/** The installed app a package would take over: the host refuses with `conflict` and `detail {reason: "app_id_taken", existing}`. */
+export function takenBy(e: unknown): ExistingApp | undefined {
+  if (!(e instanceof HostError) || e.code !== "conflict") return undefined;
+  const d = e.detail as { reason?: unknown; existing?: Partial<ExistingApp> } | undefined;
+  if (d?.reason !== "app_id_taken") return undefined;
+  const x = d.existing ?? {};
+  return { ...x, name: String(x.name ?? "another app"), publisher: String(x.publisher ?? "another publisher"), source: String(x.source ?? ""), version: String(x.version ?? "") };
+}
+
+/** Where an installed app came from, in words ("local" = the catalog bundled with Mini, "portal:<id>" = a connected portal). */
+export function sourceText(source: string): string {
+  if (source === "local") return "Mini's built-in catalog";
+  if (source.startsWith("portal:")) return "your organisation's portal";
+  if (source === "dev") return "a development build";
+  if (source === "file") return "a package file";
+  return source || "an unknown source";
+}
+
+/** One sentence: who the app you already have is from. */
+export function existingText(a: ExistingApp): string {
+  return `${a.name}${a.version ? ` ${a.version}` : ""} from ${a.publisher || "another publisher"}, installed from ${sourceText(a.source)}`;
+}
+
+/** What replacing removes, for the confirmation. */
+export const REPLACE_LOSSES = ["Everything the app stored on this Mac", "Its settings", "The permissions you gave it"] as const;

@@ -83,15 +83,34 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `net.fetch` | `hosts` allowlist (`*.example.com`) | request (method, url, headers, body) | install review |
 | `host.webview` | — | create, navigate, setBounds, show, hide, back, forward, reload, close, eval (own pages only), find, events | install review; desktop only |
 | `vault` | — | list (metadata), fill (into own webview; only into a page on the login's site or a subdomain of it), use (host-internal: `Actor::System` only; apps get `forbidden`) | declared + accepted at install, then a `credential` request **per use** of `list`/`fill` by an app or agent, unless an explicit allow rule (`cap:vault.<op>`) or an earlier `allow_always` on such a request (grant `grantedBy: "request"`) covers it; a deny rule blocks it |
-| `model` | — | complete (streaming), models | install review |
+| `model` | — | complete (streaming), models, transcribe | install review |
 | `actions.invoke` | — | invoke (another app's action; target's rules apply) | install review |
 | `notify` | — | island, toast, badge | automatically |
 | `portal.api` | — | request (proxied to a connected portal as the user) | first-party Portal app only, or by admin rule |
 | `shell.views` | — | open, move, close (own views or any if granted) | automatically for own views |
 | `activity.read` | — | list | install review |
 | `browser.data` | — | history.*, bookmarks.*, downloads.* | first-party Browser app |
+| `schedule` | — (the app's own `handler: "worker"` actions only; entries per app × workspace) | set, list, remove (§ 3.3) | automatically. Served by the host; until `CAPABILITIES` in `mini-contract` lists it (CR RC2) apps call it without declaring it, and only from their views (`POST /api/v1/cap/schedule/{op}` with the app token) |
 
 Grants (JSON is camelCase): `{ id, appId, capability, constraints, scope, decision: "allow"|"deny", grantedBy, createdAt, expiresAt? }`.
+
+### 3.0 `model/transcribe` (speech to text)
+
+`model/transcribe {audio, mime, language?, provider?, model?}` → `{text}`. Side effect `external` (the person's voice leaves the device for the chosen provider), so agents are asked before using it.
+
+| arg | meaning |
+| --- | --- |
+| `audio` | the recording, base64 (standard alphabet). Empty is `invalid_input`; **more than 25 MB decoded is `invalid_input`** with `detail.maxBytes` |
+| `mime` | media type of the recording: `audio/*` (`audio/webm`, `audio/ogg`, `audio/mp4`, `audio/wav`, `audio/mpeg`, `audio/flac` …) or `video/webm`, `video/mp4`, `video/ogg`, `application/ogg`. Parameters such as `;codecs=opus` are ignored. Anything else is `invalid_input` |
+| `language?` | a language code (`en`, `en-IN`, `de_DE`); the primary subtag is sent. Omitted or `auto`: the provider detects it |
+| `provider?` | id of a configured provider; it must be `openai` or `openai_compatible` (`invalid_input` for other kinds, `not_found` for an unknown id) |
+| `model?` | speech model name; default below |
+
+The host posts `multipart/form-data` (`file`, `model`, `response_format=json`, `language?`) to `{baseUrl}/audio/transcriptions` with the provider's key as a bearer token (none for a keyless local server), so it works with OpenAI and with local servers that copy the OpenAI audio API (whisper.cpp server, faster-whisper-server, LocalAI …). The answer's `text` is returned trimmed; a plain-text body is accepted too.
+
+Provider choice when `provider` is absent: the `transcribe` entry of `/models/routing` (`"<provider>/<model>"`, `{provider, model}` or a plain model name), else the default provider if it can transcribe, else the first provider (in list order) that can: an `openai` one, or an `openai_compatible` one that lists a speech model (a model id containing `whisper`, `transcribe`, `speech`, `stt`, `parakeet`, `canary` or `voxtral`). A chat-only OpenAI-compatible server is never picked by itself; name it with `provider` to force it. Model choice: `model`, else the routing entry's model, else the provider's first speech model, else `whisper-1` for OpenAI, else the provider's first model. With nothing usable the call fails with `not_found` and a message saying to set up a voice model in Settings › Models; an upstream refusal is `upstream_error` (with `detail {provider, status}`). Keys never appear in a result or an error.
+
+Limits: HTTP callers are also bound by the host's JSON body limit (2 MB, about 1.5 MB of audio, CR V4); the 25 MB check is the operation's own.
 
 ### 3.1 `host.webview` ops (desktop; implemented by `mini-desktop`)
 
@@ -110,6 +129,18 @@ Grants (JSON is camelCase): `{ id, appId, capability, constraints, scope, decisi
 | `list` | `{}` | `{webviews:[{id, url, title, loading}]}` |
 
 Events on the events socket: `{type:"webview.event", appId, id, event:"navigated"|"title"|"loading"|"loaded"|"newWindow"|"download"|"closed", url?, title?}`. Webviews are owned by the creating app instance and closed with it. Private webviews use a non-persistent data store; agent webviews use a separate persistent store from personal ones.
+
+### 3.3 `schedule` (routines; implemented in `mini-host/src/schedule.rs`)
+
+An app schedules one of its **own worker actions**. While Mini runs, the host wakes at each minute boundary (never more than once a minute; when nothing is due it reads one row) and invokes due entries through the normal dispatcher as `Actor::App {appId}` in the context the entry was set in, so rules and approvals apply (a run that raises a request waits up to 10 min). Every run is written to activity as `schedule.run` (`result` `ok` | `pending` | `denied` | `error`, `detail {schedule, label, scheduledFor, durationMs, invocation, error, request}`) and emits the app-scoped event `schedule.fired {id, status, at}`. A run that is still going when the next one is due is skipped (logged). Missed runs while Mini was closed fire once at the next tick. An entry whose app was uninstalled or whose workspace was deleted is removed at its next due time (`schedule.removed`). Stored in the host kv (`core:schedule`).
+
+| op | args | result |
+| --- | --- | --- |
+| `set` | `{id, action, input?, label?, enabled?, tzOffsetMinutes?}` plus exactly one of `every` (minutes as a number, or `"15m"`/`"2h"`/`"1d"`; 1 min–7 days), `daily: "HH:MM"` (with `days: [0–6]`, 0 = Sunday, or `weekdays: true`), `cron: "m h dom mon dow"` (cron-lite: `*`, lists, ranges, `/step`; day-of-month and day-of-week are OR-ed when both are set). `id` 1–64 of `A-Za-z0-9._-:`; `input` an object ≤ 64 KB; `tzOffsetMinutes` minutes east of UTC (−840…840) for `daily`/`cron` (DST moves a run until the app sets it again). Max 50 per app × workspace. Upserts and keeps `runs`/`last*` | `{schedule}` |
+| `list` | `{}` | `{schedules: [schedule]}` sorted by `nextAt` |
+| `remove` | `{id}` | `{removed}` |
+
+`schedule`: `{id, appId, workspace, context, label?, spec: {kind: "every", minutes} \| {kind: "daily", at, days} \| {kind: "cron", expr}, describe, tzOffsetMinutes, action, input, enabled, createdAt, updatedAt, nextAt, lastAt, lastStatus, lastError, lastInvocation, runs}` (`nextAt` is null when disabled). Errors: `invalid_input` (another app's action, a UI action, a bad spec), `forbidden` (not an app token, or not the app itself), `not_found` (unknown op).
 
 ### 3.2 Agent actor for the agent app
 
@@ -161,13 +192,44 @@ Shell-mediated messages (app → shell). The shell validates every message (sour
 | `contextMenu` | `id?`, `items:[{id?, label?, icon?, danger?, disabled?, separator?}]`, `x?`, `y?` | shows a menu at `x,y` (iframe coordinates, default 24,24). With an `id`, the shell answers `commandResult {re: <id>, output: {selected: <item id> \| null}}` (item id defaults to its index; `null` = dismissed) |
 | `commandResult` | `re`, `output?`, `error?{code, message}` | reply to a shell → app `command` |
 
-Shell → app: `init` (reply to `hello`), `theme`, `context` (on switch), `visibility {visible}`, `rect {x,y,w,h}` (iframe rect in window coordinates), `settings`, `slot {slot}`, `token {token}`, `command {name, args, task?}`. `command` is used for: UI-handled actions (`name` = the action id, `args` = input; the app replies `commandResult {re, output | error}`, see `POST /api/v1/actions/ui-result` for the host side); `toast.action {action}`; and the palette hand-off to the agent app (`name: "palette.ask"`, `args: {text}`, sent only when the agent view is already running; a newly opened agent view instead gets `init.view.params = {prompt, source: "palette"}`). A `slot` message for slot changes is not implemented (the iframe keeps its first `init.view.slot`).
+Shell → app: `init` (reply to `hello`), `theme`, `context` (on switch), `visibility {visible}`, `rect {x,y,w,h}` (iframe rect in window coordinates), `settings`, `slot {slot}`, `token {token}`, `command {name, args, task?}`. `command` is used for: UI-handled actions (`name` = the action id, `args` = input; the app replies `commandResult {re, output | error}`, see `POST /api/v1/actions/ui-result` for the host side); `toast.action {action}`; `view.params` (see below); and the palette hand-off to the agent app (`name: "palette.ask"`, `args: {text}`, sent only when the agent view is already running; a newly opened agent view instead gets `init.view.params = {prompt, source: "palette"}`). A `slot` message for slot changes is not implemented (the iframe keeps its first `init.view.slot`).
 
 `slot {slot}` and `token {token}` keep an iframe that is not reloaded up to date. When a person drags a view to another slot the iframe keeps running (its pane id is stable), so the shell sends `slot` with the new slot (`pane`, `dock`, `sidebar-panel`, `full-page`, `window`) after every move; `init.view.slot` is only the slot at start. App tokens last 24 h: the shell mints a new one about an hour before the old one expires and pushes it as `token`; the app should use it for later calls and reconnects. Both messages are additive: an app that ignores them keeps working until its token expires.
 
 `command` for a UI-handled action also carries `task` (the agent run id, when the caller is an agent run) beside `args`, so the app can tie the action to a run. A manifest may name the view that answers a UI action with `ActionDef.view` (a view id, only for `handler: "ui"`). The shell asks open frames of the app best-first (that view, then the main view `views[0]`, and sidebar-panel frames last); a frame without a handler answers `commandResult` with `error.code = "not_found"` and the shell asks the next one. Only when none handled it does the shell mount the handler view hidden.
 
 Every message carries `"mini": 1` and an optional `"id"`; replies carry `"re": id`.
+
+**`view.params`.** `openView` (an app's message, `POST /api/v1/views/open`, the palette, a `view.open` event) for a view that is already open in the same slot re-focuses it. A running iframe read `init.view.params` once, so the shell also posts it `{mini:1, type:"command", name:"view.params", args}` whenever the open carried `params`, even when they are unchanged (a second hand-off is a new hand-off). `args.params` is the full params value; when the params are an object their own fields are also spread into `args` (`args.recipeId`, `args.params.recipeId`). A frame that has not answered `hello` yet gets nothing: its `init` carries the latest params. No `commandResult` is expected.
+
+### Microphone (`device.microphone`)
+
+App frames have an opaque origin, so Chrome refuses `getUserMedia` inside them. The shell page records on the app's behalf. Every message carries `mini: 1`; app → shell messages carry an `id`, and every answer carries `re: <id>`.
+
+| app → shell | fields | shell does |
+| --- | --- | --- |
+| `mic.start` | `id`, `deviceId?`, `maxMs?` | records until `mic.stop`, `mic.cancel` or `maxMs` (default and cap 120 000 ms, minimum 500) |
+| `mic.stop` | `id` | ends the recording and sends the clip |
+| `mic.cancel` | `id` | throws the recording away, no answer |
+| `mic.devices` | `id` | lists audio inputs |
+
+| shell → app | fields | when |
+| --- | --- | --- |
+| `mic.pending` | `re` | at once for `mic.start` and `mic.devices`, so the app can tell a slow permission prompt from a shell that has no bridge |
+| `mic.started` | `re`, `mime` | recording; then unsolicited `mic.level` |
+| `mic.level` | `value` (raw RMS 0..1) | about 25 a second while recording |
+| `mic.clip` | `re`, `mime`, `audio` (base64), `durationMs`, `peak`, `reason` | once, after `mic.stop` (`stop`), at `maxMs` (`max`), when the window went to the background (`hidden`) or the person pressed the indicator (`user`) |
+| `mic.devices` | `re`, `devices: [{id, label}]` | answer to `mic.devices` |
+| `mic.error` | `re`, `name`, `message` | `name` is a DOMException name: `NotAllowedError` (no `device.microphone` declared or no Allow grant, the view is hidden, the window is in the background, or the person said no in the browser), `NotReadableError` (the microphone is already in use), `NotFoundError`, `AbortError` (the app was stopped, disabled or removed while recording) … |
+
+Rules the shell enforces:
+
+* Only an app whose manifest declares `device.microphone` **and** holds a live Allow grant for it is served (the grant is read from `GET /api/v1/apps/{id}` on every `mic.start` and `mic.devices`, so revoking it takes effect at the next use). Others get `mic.pending` then `mic.error NotAllowedError`.
+* One recording at a time, in the whole shell. A second `mic.start` gets `NotReadableError`.
+* Audio and levels go only to the frame that started the recording. `mic.stop`/`mic.cancel` from any other frame, or with another `id`, are ignored.
+* While recording the island shows a red "Mic in use" indicator (press it to stop; the app receives `mic.clip` with `reason: "user"`).
+* The shell lets go of the microphone when the frame unmounts, is reloaded (a new `hello` from the same window), or its app is stopped, disabled or uninstalled (`apps.changed`; the app gets `mic.error AbortError`), and when the window goes to the background (the clip so far is delivered, `reason: "hidden"`). A hidden frame (mounted only to answer a UI action) cannot start a recording.
+* The recording is WebM/Opus where the browser supports it (`mime` says what it is).
 
 ## 6. Worker (`worker.js`, headless)
 

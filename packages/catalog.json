@@ -263,8 +263,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.0.0",
-    "sha256": "901b89f11c4c4dcad343eaf9fec71f488cdcbdd249b42b38e1da4d2164ed4990",
-    "size": 59389,
+    "sha256": "0bf53639f726d1c41c355afe8a729a305bddb36c65c34527d36c07e8a7ed727d",
+    "size": 59421,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -597,6 +597,10 @@
         {
           "id": "host.webview",
           "reason": "Show web pages in tabs"
+        },
+        {
+          "id": "shell.views",
+          "reason": "Ask the Agent about the page you are reading."
         },
         {
           "id": "storage.kv",
@@ -1140,10 +1144,590 @@
     }
   },
   {
+    "packageId": "dev.mini.recipes",
+    "version": "1.0.0",
+    "sha256": "71b88af1f5ca9594c43f22009bf8dbb5210a83a8b0586ee0891fbde34a1566b2",
+    "size": 49088,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.recipes",
+      "name": "Recipes",
+      "version": "1.0.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Team board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open.",
+      "icon": "icon.svg",
+      "category": "agent",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Recipes",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "full-page"
+        },
+        {
+          "id": "sidebar",
+          "title": "Recipes",
+          "slots": [
+            "sidebar-panel",
+            "pane"
+          ],
+          "default": "sidebar-panel"
+        }
+      ],
+      "actions": [
+        {
+          "id": "recipes.list.v1",
+          "title": "List recipes",
+          "description": "The recipes in this workspace: built-in ones and your own, with their inputs, steps, prompt, apps and mode.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string",
+                "enum": [
+                  "all",
+                  "notes",
+                  "browser",
+                  "developer",
+                  "team",
+                  "other",
+                  "mine"
+                ]
+              },
+              "q": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "recipes": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "recipes"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "recipes.run.v1",
+          "title": "Run a recipe",
+          "description": "Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Recipe id from recipes.list.v1"
+              },
+              "inputs": {
+                "type": "object",
+                "description": "Input values by name"
+              },
+              "headless": {
+                "type": "boolean",
+                "description": "Run the agent part in the background instead of handing it to the Agent view"
+              },
+              "tzOffsetMinutes": {
+                "type": "integer",
+                "description": "Minutes east of UTC for dates in templates"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "steps": {
+                "type": "array"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 600000
+        },
+        {
+          "id": "recipes.routine.fire.v1",
+          "title": "Run a routine now",
+          "description": "The scheduled entry point: runs a routine's recipe headless with its saved inputs and keeps the result in its history.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "routineId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "routineId"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 600000
+        },
+        {
+          "id": "recipes.routines.list.v1",
+          "title": "List routines",
+          "description": "Routines in this workspace with their schedule and recent runs.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "routines": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "routines"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "recipes.save.v1",
+          "title": "Save a recipe",
+          "description": "Creates or updates a recipe.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "recipe": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "recipe"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "recipe": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "recipe"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "recipes.delete.v1",
+          "title": "Delete a recipe",
+          "description": "Deletes one of your recipes, or hides a built-in one.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "deleted": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "deleted"
+            ]
+          },
+          "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
+          "id": "recipes.activity.v1",
+          "title": "Summarise a day of activity",
+          "description": "What happened in Mini today or yesterday, grouped by app, as short plain text.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "day": {
+                "type": "string",
+                "enum": [
+                  "today",
+                  "yesterday"
+                ]
+              },
+              "tzOffsetMinutes": {
+                "type": "integer"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Keep your recipes, routines and their run history."
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Run a recipe's steps: call the actions of Notes, Browser and your other apps, under your rules."
+        },
+        {
+          "id": "activity.read",
+          "reason": "Summarise yesterday's activity for the standup recipe."
+        },
+        {
+          "id": "notify",
+          "reason": "Tell you when a routine has run."
+        },
+        {
+          "id": "shell.views",
+          "reason": "Hand a recipe to the Agent and open its view."
+        },
+        {
+          "id": "schedule",
+          "reason": "Run your routines on time."
+        }
+      ],
+      "settings": [
+        {
+          "key": "notify",
+          "type": "enum",
+          "title": "When a routine finishes",
+          "options": [
+            "toast",
+            "island",
+            "none"
+          ],
+          "default": "toast"
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
+    "packageId": "dev.mini.teamboard",
+    "version": "1.0.0",
+    "sha256": "00b3636cad7eec9147c1b4fbf424e2ac54fdae5bbe68d3fd418a9a7c624f0337",
+    "size": 38736,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.teamboard",
+      "name": "Team board",
+      "version": "1.0.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Your organisation's shared task board. Tasks belong to a workspace or project and are assigned to people or to agents, who can add, update and comment on them too.",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Team board",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "full-page"
+        },
+        {
+          "id": "mine",
+          "title": "My tasks",
+          "slots": [
+            "sidebar-panel"
+          ],
+          "default": "sidebar-panel"
+        }
+      ],
+      "actions": [
+        {
+          "id": "teamboard.tasks.list.v1",
+          "title": "List team board tasks",
+          "description": "Lists the tasks on the board of the current workspace (or project), grouped by column order. Filter by assignee, column, label or words in the title or notes. Returns the board's columns too.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "assignee": {
+                "type": "string",
+                "description": "\"me\", \"unassigned\", \"agents\" (any agent), a person's name or email, or \"agent:<name>\""
+              },
+              "column": {
+                "type": "string",
+                "description": "Column name or id, e.g. \"Doing\""
+              },
+              "label": {
+                "type": "string"
+              },
+              "query": {
+                "type": "string",
+                "description": "Words that must appear in the title or notes"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "board": {
+                "type": "object",
+                "description": "{workspace, project, columns:[{id,name}]}"
+              },
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "board",
+              "tasks"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "teamboard.task.create.v1",
+          "title": "Create a team board task",
+          "description": "Adds a task to the board of the current workspace (or project). It is shared with everyone in the workspace. Assign it to a person (name or email, or \"me\") or to an agent (\"agent:<name>\").",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "What needs doing (up to 200 characters)"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "column": {
+                "type": "string",
+                "description": "Column name or id (default: the first column, To do)"
+              },
+              "assignee": {
+                "type": "string",
+                "description": "\"me\", a person's name or email, or \"agent:<name>\""
+              },
+              "due": {
+                "type": "string",
+                "description": "Due date, YYYY-MM-DD"
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "title"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "task"
+            ]
+          },
+          "sideEffect": "external",
+          "handler": "worker"
+        },
+        {
+          "id": "teamboard.task.update.v1",
+          "title": "Update a team board task",
+          "description": "Changes a task: title, notes, column (moving it), assignee, due date or labels. Only the fields you pass change; pass null for assignee or due to clear them.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Task id from the list action"
+              },
+              "title": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "column": {
+                "type": "string",
+                "description": "Move the task to this column (name or id)"
+              },
+              "assignee": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "\"me\", a person's name or email, \"agent:<name>\", or null to unassign"
+              },
+              "due": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "YYYY-MM-DD, or null to clear"
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "task"
+            ]
+          },
+          "sideEffect": "external",
+          "handler": "worker"
+        },
+        {
+          "id": "teamboard.task.comment.v1",
+          "title": "Comment on a team board task",
+          "description": "Adds a comment to a task. Everyone who can see the board reads it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Task id from the list action"
+              },
+              "body": {
+                "type": "string",
+                "description": "The comment (up to 4000 characters)"
+              }
+            },
+            "required": [
+              "id",
+              "body"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "comment": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "comment"
+            ]
+          },
+          "sideEffect": "external",
+          "handler": "worker"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "portal.api",
+          "reason": "Read and change your team's tasks on your organisation's portal"
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.terminal",
     "version": "1.0.0",
-    "sha256": "acecd6351b5fe9fb21273319a770f9d8aad1278249a6fb87d270a9d2d52123dd",
-    "size": 116938,
+    "sha256": "ac2eeb8ad5b1e23c387b80bbcca04af4173376502c095e30ec9467469bd998f9",
+    "size": 116969,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -1295,6 +1879,183 @@
         {
           "id": "host.pty",
           "reason": "Run shell sessions"
+        },
+        {
+          "id": "shell.views",
+          "reason": "Send a selection or an error to the Agent."
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
+    "packageId": "dev.mini.voice",
+    "version": "1.0.0",
+    "sha256": "485e1895253485e435c1c7b1fdd6b0277644d1dd938930442274fba70b239800",
+    "size": 37645,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.voice",
+      "name": "Voice",
+      "version": "1.0.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Talk to Mini. Hold a key or tap to speak, and your words are sent on as a message. Voice can read confirmations aloud.",
+      "icon": "icon.svg",
+      "category": "agent",
+      "entry": {
+        "ui": "ui/index.html"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Voice",
+          "slots": [
+            "pane",
+            "full-page",
+            "sidebar-panel"
+          ],
+          "default": "pane"
+        }
+      ],
+      "actions": [
+        {
+          "id": "voice.speak.v1",
+          "title": "Say something aloud",
+          "description": "Reads a short text aloud with the person's chosen voice, if spoken replies are on. Use it for a brief spoken answer or confirmation, not for long text.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "description": "What to say. Plain sentences; markdown is stripped."
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "spoken": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "spoken"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "voice.stop.v1",
+          "title": "Stop talking or listening",
+          "description": "Stops any spoken reply and cancels a recording in progress.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "stopped": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "stopped"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "model",
+          "reason": "Turn your speech into text with the voice model you chose in Settings › Models. Audio goes only to that provider."
+        },
+        {
+          "id": "shell.views",
+          "reason": "Hand what you said to the Agent and open Settings › Models."
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Check that the Agent started and finished, so Voice can confirm out loud."
+        },
+        {
+          "id": "device.microphone",
+          "reason": "Hear you while you hold the talk key."
+        }
+      ],
+      "settings": [
+        {
+          "key": "pttKey",
+          "type": "enum",
+          "title": "Talk shortcut",
+          "description": "Hold to talk, release to send. A quick press toggles. Works while the Voice view is focused.",
+          "options": [
+            "Alt+Space",
+            "Ctrl+Space",
+            "Space",
+            "F9"
+          ],
+          "default": "Alt+Space"
+        },
+        {
+          "key": "inputDevice",
+          "type": "string",
+          "title": "Input device",
+          "description": "Microphone to record from. Empty uses the system default.",
+          "default": ""
+        },
+        {
+          "key": "provider",
+          "type": "string",
+          "title": "Transcription provider",
+          "description": "A provider id from Settings › Models, \"browser\" for the browser's speech recognition, or empty for automatic.",
+          "default": ""
+        },
+        {
+          "key": "language",
+          "type": "string",
+          "title": "Language",
+          "description": "Language code such as en-US or de-DE. Empty follows the browser.",
+          "default": ""
+        },
+        {
+          "key": "speakReplies",
+          "type": "boolean",
+          "title": "Speak replies",
+          "description": "Read confirmations and answers aloud.",
+          "default": true
+        },
+        {
+          "key": "voice",
+          "type": "string",
+          "title": "Voice",
+          "description": "Name of a voice installed on this device. Empty uses the default.",
+          "default": ""
+        },
+        {
+          "key": "rate",
+          "type": "number",
+          "title": "Speaking rate",
+          "description": "1 is normal speed.",
+          "default": 1
         }
       ],
       "roles": [

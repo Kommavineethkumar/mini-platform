@@ -1,0 +1,108 @@
+// "Use a recipe" (A6 card → M4 set-up): what it does, which apps it needs, its inputs, then Run or make it a routine.
+import { Button, Checkbox, Field, Icon, Pill, Select, Sheet } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { useMemo, useState } from "preact/hooks";
+import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
+import { api, explain, handOff, openLibrary } from "./api";
+import { AppTiles, RunResult, StepsPreview } from "./parts";
+
+export function initialValues(recipe: Recipe, given?: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(recipe.inputs.map((i) => [i.name, given?.[i.name] ?? i.default ?? ""]));
+}
+
+export function InputsForm({ recipe, values, onChange }: { recipe: Recipe; values: Record<string, string>; onChange: (v: Record<string, string>) => void }) {
+  if (!recipe.inputs.length) return <div class="rc-sub">This recipe needs no inputs.</div>;
+  return (
+    <>
+      {recipe.inputs.map((i) => {
+        const set = (v: string) => onChange({ ...values, [i.name]: v });
+        const label = `${i.label}${i.required ? "" : " (optional)"}`;
+        if (i.type === "choice") return <Select key={i.name} label={label} value={values[i.name] ?? ""} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={set} />;
+        return (
+          <Field key={i.name} label={label} value={values[i.name] ?? ""} onInput={set} placeholder={i.placeholder ?? (i.type === "url" ? "https://…" : "")}
+            type={i.type === "url" ? "url" : "text"} mono={i.type === "path"} icon={i.type === "url" ? "link" : i.type === "path" ? "file" : undefined}
+            hint={i.type === "path" ? "A path inside the workspace; ${workspace} is its folder." : undefined} />
+        );
+      })}
+    </>
+  );
+}
+
+export function Detail({ recipe, installed, onClose, onEdit, onRoutine }: { recipe: Recipe; installed: Set<string>; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
+  const [values, setValues] = useState(() => initialValues(recipe, (mini.view.params as { inputs?: Record<string, string> } | undefined)?.inputs));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<RunOutput | null>(null);
+  const [background, setBackground] = useState(false);
+  const missing = recipe.apps.filter((a) => installed.size > 0 && !installed.has(a));
+  const agentMissing = !!recipe.prompt.trim() && installed.size > 0 && !installed.has(AGENT_APP);
+
+  const preview = useMemo(() => {
+    if (!recipe.prompt.trim()) return "";
+    const vars = { ...values, inputs: values, ...dateVars(Date.now(), deviceTzOffset()), steps: recipe.steps.map(() => ({ output: "…" })) };
+    return composePrompt(recipe, render(recipe.prompt, vars));
+  }, [recipe, values]);
+
+  const run = async () => {
+    setError(null); setResult(null);
+    try { resolveInputs(recipe, values); } catch (e) { setError((e as Error).message); return; }
+    setBusy(true);
+    try {
+      const out = await api.run(recipe.id, values, background);
+      setResult(out);
+      if (out.handoff) { handOff(out); mini.ui.toast("Sent to the agent"); }
+      else if (out.status === "ok") mini.ui.toast(`${recipe.title}: ${out.summary}`);
+    } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+  };
+
+  return (
+    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={onClose} label={`Recipe ${recipe.title}`}
+      footer={<>
+        <Button icon="edit" kind="ghost" onClick={onEdit}>Edit</Button>
+        <span style={{ flex: 1 }} />
+        <Button icon="clock" onClick={() => onRoutine(values)}>Make it a routine</Button>
+        <Button kind="primary" icon="play" onClick={run} disabled={busy || missing.length > 0}>{busy ? "Running…" : "Run"}</Button>
+      </>}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <AppTiles recipe={recipe} installed={installed} />
+        <span style={{ flex: 1 }} />
+        <Pill icon="shield" kind={recipe.mode === "full" ? "warn" : "neutral"}>{MODE_INFO[recipe.mode].label} mode</Pill>
+      </div>
+
+      {(recipe.apps.length > 0 || recipe.prompt.trim()) && (
+        <div class="rc-apps" aria-label="Apps this recipe uses">
+          {[...recipe.apps, ...(recipe.prompt.trim() && !recipe.apps.includes(AGENT_APP) ? [AGENT_APP] : [])].map((a) => {
+            const info = appInfo(a);
+            const ok = installed.size === 0 || installed.has(a);
+            return (
+              <div class="rc-app" key={a}>
+                <span class="rc-tile"><Icon name={info.icon} size={13} /></span>
+                <span class="grow">{info.name}</span>
+                {ok ? <Pill kind="ok" dot>Connected</Pill> : <Button size="sm" icon="download" onClick={() => openLibrary(info.name)}>Get {info.name}</Button>}
+              </div>
+            );
+          })}
+          {missing.length > 0 && <div class="rc-sub">Install {missing.map((m) => appInfo(m).name).join(" and ")} to use this recipe.</div>}
+        </div>
+      )}
+
+      <div><div class="lbl">What it does</div><StepsPreview recipe={recipe} /></div>
+
+      <InputsForm recipe={recipe} values={values} onChange={setValues} />
+
+      {preview && (
+        <div>
+          <div class="lbl">Prompt for the agent</div>
+          <div class="rc-prompt" aria-label="Prompt preview">{preview}</div>
+          <div class="rc-sub" style={{ marginTop: 6 }}>{MODE_INFO[recipe.mode].sub}{agentMissing ? " Install the Agent app to run this part." : ""}</div>
+        </div>
+      )}
+      {preview && !agentMissing && (
+        <Checkbox checked={background} onChange={setBackground} label="Run the agent part in the background" sub="Without opening the Agent; the answer shows here when it is done." />
+      )}
+
+      {error && <div class="rc-err" role="alert">{error}</div>}
+      {result && <RunResult run={result} />}
+    </Sheet>
+  );
+}

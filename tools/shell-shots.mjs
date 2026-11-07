@@ -113,7 +113,10 @@ try {
   check(!(await api("GET", "/api/v1/apps")).body.some((a) => a.id === "dev.mini.agent"), "Agent is not installed yet");
   await page.fill('input[placeholder="Search library"]', "Agent");
   await page.waitForTimeout(500);
-  await page.getByRole("button", { name: "Get", exact: true }).click();
+  // Other packages mention agents too: click Get on the card whose title is exactly "Agent".
+  await page.getByText("Agent", { exact: true }).first()
+    .locator("xpath=ancestor::*[.//button[normalize-space()='Get']][1]")
+    .getByRole("button", { name: "Get", exact: true }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByText("Review install").waitFor({ timeout: 8000 });
   const reviewText = await page.locator('[role="dialog"]').innerText().catch(() => "");

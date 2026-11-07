@@ -1,0 +1,50 @@
+// Sidebar panel: routines with their next run, and one-click recipes. Anything that needs inputs opens the main view.
+import { Empty, Icon, IconButton, Skeleton } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { useState } from "preact/hooks";
+import { type Recipe, appInfo, deviceTzOffset, formatWhen } from "../core";
+import { api, explain, handOff } from "./api";
+import { useData } from "./parts";
+
+const openMain = (params: Record<string, unknown>) => mini.ui.openView({ view: "main", params });
+
+export function Sidebar() {
+  const d = useData();
+  const [busy, setBusy] = useState<string | null>(null);
+  const tz = deviceTzOffset();
+
+  const run = async (r: Recipe) => {
+    if (r.inputs.some((i) => i.required && !i.default) || r.apps.some((a) => d.installed.size > 0 && !d.installed.has(a))) { openMain({ recipeId: r.id }); return; }
+    setBusy(r.id);
+    try {
+      const out = await api.run(r.id, {});
+      if (out.handoff) handOff(out);
+      mini.ui.toast(`${r.title}: ${out.summary}`);
+    } catch (e) { mini.ui.toast(explain(e)); } finally { setBusy(null); }
+  };
+
+  return (
+    <div class="rc-side mini-root">
+      <div class="scroll">
+        <div class="sec">Routines</div>
+        {d.routines === null ? <div style={{ padding: 8 }}><Skeleton height={10} /></div> : d.routines.length === 0 ? (
+          <div class="rc-sub" style={{ padding: "2px 8px 6px" }}>None yet. Make one from a recipe.</div>
+        ) : d.routines.map((r) => (
+          <div class="item" key={r.id}>
+            <Icon name="clock" size={12} color="var(--muted)" />
+            <button type="button" class="t" onClick={() => openMain({ tab: "routines", routineId: r.id })}>{r.label}</button>
+            <span class="w" title={r.history[0] ? `Last run: ${r.history[0].summary}` : undefined}>{r.enabled ? (r.host?.nextAt ? formatWhen(r.host.nextAt, tz, Date.now()).replace(/^Today /, "") : "") : "Paused"}</span>
+          </div>
+        ))}
+        <div class="sec">Recipes</div>
+        {d.recipes === null ? <div style={{ padding: 8 }}><Skeleton height={10} /></div> : d.recipes.length === 0 ? <Empty icon="wand" title="No recipes" /> : d.recipes.map((r) => (
+          <div class="item" key={r.id}>
+            <Icon name={r.icon || appInfo(r.apps[0] ?? "").icon} size={12} color="var(--muted)" />
+            <button type="button" class="t" onClick={() => openMain({ recipeId: r.id })} title={r.description}>{r.title}</button>
+            <IconButton icon="play" label={`Run ${r.title}`} onClick={() => void run(r)} disabled={busy === r.id} size={13} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

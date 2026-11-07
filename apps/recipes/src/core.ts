@@ -1,0 +1,570 @@
+// Recipes: pure logic shared by the worker and the views (no I/O here, so it is easy to test).
+//
+// A recipe is a reusable task: typed inputs, optional deterministic steps (app actions with templated input),
+// and an optional prompt for Mini's agent. A routine is a recipe with saved inputs on a schedule; the host's
+// `schedule` capability fires `recipes.routine.fire.v1`, which runs the steps headless and keeps a history.
+
+export type InputType = "text" | "url" | "choice" | "path";
+export type Mode = "ask" | "full" | "read";
+export type Category = "notes" | "browser" | "developer" | "team" | "other";
+export type SideEffect = "none" | "local" | "external" | "destructive";
+
+export interface RecipeInput {
+  name: string;
+  label: string;
+  type: InputType;
+  required?: boolean;
+  default?: string;
+  options?: string[];
+  placeholder?: string;
+}
+
+export interface RecipeStep {
+  action: string;
+  input?: Record<string, unknown>;
+  label?: string;
+}
+
+export interface ScheduleForm {
+  kind: "minutes" | "hours" | "daily" | "weekdays" | "days" | "cron";
+  every?: number;
+  at?: string;
+  days?: number[];
+  cron?: string;
+}
+
+export interface Recipe {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+  category: Category;
+  inputs: RecipeInput[];
+  /** Prompt template for Mini's agent. Empty: the recipe is steps only. */
+  prompt: string;
+  steps: RecipeStep[];
+  /** App ids it uses (shown as tiles; missing ones are offered for install). */
+  apps: string[];
+  /** Action ids or patterns (`notes.*`) it may use. Steps must stay inside this list. */
+  actions: string[];
+  mode: Mode;
+  builtin?: boolean;
+  /** A schedule that suits it, offered when making it a routine. */
+  suggested?: ScheduleForm;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+export interface Routine {
+  id: string;
+  recipeId: string;
+  label: string;
+  inputs: Record<string, string>;
+  schedule: ScheduleForm;
+  tzOffsetMinutes: number;
+  notify: "toast" | "island" | "none";
+  /** Actions it may run without asking (a subset of the recipe's). Empty: all of the recipe's. */
+  allow: string[];
+  enabled: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StepResult {
+  action: string;
+  label?: string;
+  status: "ok" | "error" | "skipped" | "denied";
+  output?: unknown;
+  error?: string;
+  ms: number;
+}
+
+export interface RunRecord {
+  id: string;
+  recipeId: string;
+  routineId?: string;
+  at: number;
+  durationMs: number;
+  via: "schedule" | "manual" | "agent";
+  status: "ok" | "partial" | "error" | "handoff" | "skipped";
+  summary: string;
+  steps: StepResult[];
+  /** The rendered agent prompt (for a hand-off) or the agent's answer (headless). */
+  prompt?: string;
+  text?: string;
+  error?: string;
+}
+
+export const APP_ID = "dev.mini.recipes";
+export const AGENT_APP = "dev.mini.agent";
+export const FIRE_ACTION = "recipes.routine.fire.v1";
+export const MAX_HISTORY = 20;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent" } as const;
+
+export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "notes", label: "Notes" },
+  { value: "browser", label: "Browser" },
+  { value: "developer", label: "Developer" },
+  { value: "team", label: "Team" },
+  { value: "mine", label: "Yours" },
+];
+
+export const APP_INFO: Record<string, { name: string; icon: string }> = {
+  "dev.mini.notes": { name: "Notes", icon: "note" },
+  "dev.mini.browser": { name: "Browser", icon: "globe" },
+  "dev.mini.terminal": { name: "Terminal", icon: "term" },
+  "dev.mini.editor": { name: "Editor", icon: "code" },
+  "dev.mini.agent": { name: "Agent", icon: "agent" },
+  "dev.mini.teamboard": { name: "Team board", icon: "kanban" },
+  "dev.mini.recipes": { name: "Recipes", icon: "wand" },
+};
+export const appInfo = (id: string) => APP_INFO[id] ?? { name: id.split(".").pop() ?? id, icon: "box" };
+
+export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
+  read: { label: "Read", sub: "Only reads; changes nothing." },
+  ask: { label: "Ask", sub: "Changes inside Mini go ahead; sending data out or deleting waits for your OK, and steps skip it." },
+  full: { label: "Full", sub: "Everything the recipe lists, within your rules." },
+};
+
+// ---------------------------------------------------------------- built-in recipes
+
+export const BUILTIN: Recipe[] = [
+  {
+    id: "summarise-page",
+    title: "Summarise this page into a note",
+    description: "Read the page in the Browser, boil it down to five bullets and keep them in Notes.",
+    icon: "reader",
+    category: "browser",
+    inputs: [{ name: "url", label: "Page", type: "url", placeholder: "Current tab if empty" }],
+    prompt:
+      "Read {{url}} with the Browser (if no address is given, read the current tab with browser.read.v1). Summarise it in five short bullets, then save a note with notes.create.v1 whose first line is \"Summary: <page title>\" followed by the bullets and the address.",
+    steps: [],
+    apps: ["dev.mini.browser", "dev.mini.notes"],
+    actions: ["browser.read.v1", "browser.navigate.v1", "notes.create.v1"],
+    mode: "ask",
+    builtin: true,
+  },
+  {
+    id: "daily-standup",
+    title: "Daily standup note",
+    description: "Turn yesterday's activity in Mini into a standup note: what happened, by app.",
+    icon: "note",
+    category: "notes",
+    inputs: [
+      { name: "day", label: "Activity from", type: "choice", options: ["yesterday", "today"], default: "yesterday", required: true },
+      { name: "focus", label: "Today I'll focus on", type: "text", placeholder: "Optional" },
+    ],
+    prompt: "",
+    steps: [
+      { label: "Collect activity", action: "recipes.activity.v1", input: { day: "{{day}}" } },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "Standup {{today}}\n\nDone ({{day}}):\n{{steps.0.output.text}}\n\nToday:\n{{focus}}" } },
+    ],
+    apps: ["dev.mini.notes"],
+    actions: ["recipes.activity.v1", "notes.create.v1"],
+    mode: "ask",
+    builtin: true,
+    suggested: { kind: "weekdays", at: "09:00" },
+  },
+  {
+    id: "explain-terminal-error",
+    title: "Explain the last terminal error",
+    description: "Read the last terminal output, find the error and explain the cause and a fix.",
+    icon: "term",
+    category: "developer",
+    inputs: [{ name: "lines", label: "Lines to read", type: "choice", options: ["80", "200", "500"], default: "200", required: true }],
+    prompt:
+      "Read the last {{lines}} lines of my terminal with terminal.output.v1. Find the most recent error or failing command, explain its cause in plain words, and suggest the smallest fix (the exact command or edit). Do not run anything.",
+    steps: [],
+    apps: ["dev.mini.terminal"],
+    actions: ["terminal.output.v1", "terminal.sessions.v1"],
+    mode: "read",
+    builtin: true,
+  },
+  {
+    id: "review-file",
+    title: "Review a file",
+    description: "Read a file from the workspace and point out bugs, risks and unclear parts.",
+    icon: "code",
+    category: "developer",
+    inputs: [{ name: "path", label: "File", type: "path", required: true, placeholder: "${workspace}/src/main.ts" }],
+    prompt:
+      "Read {{path}} with editor.read.v1 and review it. Start with a two-line summary, then list concrete problems (bugs, edge cases, security, naming) with line references, most important first. Do not change the file.",
+    steps: [],
+    apps: ["dev.mini.editor"],
+    actions: ["editor.read.v1", "editor.open.v1"],
+    mode: "read",
+    builtin: true,
+  },
+  {
+    id: "read-later-digest",
+    title: "Read later digest",
+    description: "Your bookmarks grouped by topic in one note, to read when you have time.",
+    icon: "bookmark",
+    category: "browser",
+    inputs: [],
+    prompt:
+      "List my bookmarks with browser.bookmarks.list.v1, group them by topic, and save one note with notes.create.v1 titled \"Read later — {{today}}\": for each topic a heading and the links with one line on why each is worth reading.",
+    steps: [],
+    apps: ["dev.mini.browser", "dev.mini.notes"],
+    actions: ["browser.bookmarks.list.v1", "notes.create.v1"],
+    mode: "ask",
+    builtin: true,
+    suggested: { kind: "days", days: [5], at: "17:00" },
+  },
+  {
+    id: "team-board-standup",
+    title: "Team board standup",
+    description: "Your open Team board tasks plus yesterday's activity, as a standup note and a progress comment.",
+    icon: "kanban",
+    category: "team",
+    inputs: [{ name: "blockers", label: "Blockers", type: "text", placeholder: "Optional" }],
+    prompt:
+      "Write my standup for {{today}}. Use the activity summary from the steps and my open tasks on the Team board (teamboard.tasks.list.v1). Save it as a note with notes.create.v1 (done, today, blockers: {{blockers}}). Then add one short progress comment with teamboard.task.comment.v1 on the task I worked on most; it is shared with the team, so it asks first.",
+    steps: [{ label: "Collect activity", action: "recipes.activity.v1", input: { day: "yesterday" } }],
+    apps: ["dev.mini.teamboard", "dev.mini.notes"],
+    actions: ["recipes.activity.v1", "teamboard.tasks.list.v1", "teamboard.task.comment.v1", "notes.create.v1"],
+    mode: "ask",
+    builtin: true,
+    suggested: { kind: "weekdays", at: "09:30" },
+  },
+];
+
+// ---------------------------------------------------------------- validation
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const ID_RE = /^[a-z0-9][a-z0-9-]{0,47}$/;
+const INPUT_RE = /^[a-z][a-zA-Z0-9_]{0,31}$/;
+const ACTION_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.(v\d+|\*)$|^[a-z0-9-]+\.\*$/;
+const TYPES: InputType[] = ["text", "url", "choice", "path"];
+const CATS: Category[] = ["notes", "browser", "developer", "team", "other"];
+const MODES: Mode[] = ["ask", "full", "read"];
+
+export function slugify(s: string): string {
+  return s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "recipe";
+}
+
+/** Does `action` match one of the recipe's allowed ids or `prefix.*` patterns? */
+export function allowed(patterns: string[], action: string): boolean {
+  return patterns.some((p) => (p.endsWith(".*") ? action.startsWith(p.slice(0, -1)) : p === action));
+}
+
+/** Throws a plain-words error, or returns a clean copy. */
+export function validateRecipe(raw: unknown): Recipe {
+  if (!isRecord(raw)) throw new Error("A recipe must be an object.");
+  const str = (k: string, max: number, required = false): string => {
+    const v = raw[k];
+    if (v === undefined || v === null) {
+      if (required) throw new Error(`${k} is required.`);
+      return "";
+    }
+    if (typeof v !== "string") throw new Error(`${k} must be text.`);
+    if (v.length > max) throw new Error(`${k} is longer than ${max} characters.`);
+    return v;
+  };
+  const title = str("title", 80, true).trim();
+  if (!title) throw new Error("Give the recipe a title.");
+  const id = str("id", 48) || slugify(title);
+  if (!ID_RE.test(id)) throw new Error("The recipe id may use lower-case letters, digits and dashes.");
+  const category = (CATS.includes(raw.category as Category) ? raw.category : "other") as Category;
+  const mode = (MODES.includes(raw.mode as Mode) ? raw.mode : "ask") as Mode;
+  const inputs: RecipeInput[] = [];
+  for (const i of Array.isArray(raw.inputs) ? raw.inputs : []) {
+    if (!isRecord(i)) throw new Error("Each input needs a name and a type.");
+    const name = String(i.name ?? "");
+    if (!INPUT_RE.test(name)) throw new Error(`Input name "${name}" may use letters, digits and _ and must start with a letter.`);
+    if (inputs.some((x) => x.name === name)) throw new Error(`Two inputs are called "${name}".`);
+    const type = TYPES.includes(i.type as InputType) ? (i.type as InputType) : "text";
+    const options = type === "choice" ? (Array.isArray(i.options) ? i.options.map(String).map((o) => o.trim()).filter(Boolean).slice(0, 20) : []) : undefined;
+    if (type === "choice" && !options!.length) throw new Error(`Input "${name}" is a choice: give it some options.`);
+    inputs.push({
+      name,
+      label: String(i.label ?? name).slice(0, 60) || name,
+      type,
+      required: i.required === true,
+      ...(typeof i.default === "string" && i.default ? { default: i.default.slice(0, 2000) } : {}),
+      ...(options ? { options } : {}),
+      ...(typeof i.placeholder === "string" && i.placeholder ? { placeholder: i.placeholder.slice(0, 120) } : {}),
+    });
+  }
+  if (inputs.length > 8) throw new Error("A recipe can have at most 8 inputs.");
+  const actions = (Array.isArray(raw.actions) ? raw.actions : []).map(String).map((a) => a.trim()).filter(Boolean);
+  for (const a of actions) if (!ACTION_RE.test(a)) throw new Error(`"${a}" is not an action id (like notes.create.v1 or notes.*).`);
+  const steps: RecipeStep[] = [];
+  for (const s of Array.isArray(raw.steps) ? raw.steps : []) {
+    if (!isRecord(s) || typeof s.action !== "string") throw new Error("Each step needs an action.");
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.v\d+$/.test(s.action)) throw new Error(`"${s.action}" is not an action id.`);
+    if (!allowed(actions, s.action)) throw new Error(`Step ${s.action} is not in the recipe's list of actions.`);
+    if (s.input !== undefined && !isRecord(s.input)) throw new Error(`The input of ${s.action} must be an object.`);
+    steps.push({ action: s.action, ...(s.input ? { input: s.input as Record<string, unknown> } : {}), ...(typeof s.label === "string" && s.label ? { label: s.label.slice(0, 60) } : {}) });
+  }
+  if (steps.length > 10) throw new Error("A recipe can have at most 10 steps.");
+  const prompt = str("prompt", 8000);
+  if (!prompt.trim() && !steps.length) throw new Error("A recipe needs a prompt for the agent, steps, or both.");
+  const apps = (Array.isArray(raw.apps) ? raw.apps : []).map(String).filter((a) => /^[a-z0-9.-]{3,100}$/.test(a)).slice(0, 8);
+  const r: Recipe = {
+    id,
+    title,
+    description: str("description", 300).trim(),
+    icon: str("icon", 32) || "wand",
+    category,
+    inputs,
+    prompt,
+    steps,
+    apps,
+    actions: [...new Set(actions)],
+    mode,
+  };
+  if (isRecord(raw.suggested)) r.suggested = raw.suggested as unknown as ScheduleForm;
+  if (raw.builtin === true) r.builtin = true;
+  if (typeof raw.createdAt === "number") r.createdAt = raw.createdAt;
+  if (typeof raw.updatedAt === "number") r.updatedAt = raw.updatedAt;
+  return r;
+}
+
+/** Fill defaults and check required inputs and types. Returns the values to render with. */
+export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {}): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const i of recipe.inputs) {
+    const raw = given[i.name];
+    let v = typeof raw === "string" ? raw.trim() : raw === undefined || raw === null ? "" : String(raw);
+    if (!v && i.default) v = i.default;
+    if (!v && i.required) throw new Error(`${i.label} is required.`);
+    if (v && i.type === "url" && !/^https?:\/\/\S+$/i.test(v)) throw new Error(`${i.label} must be a web address (https://…).`);
+    if (v && i.type === "choice" && i.options && !i.options.includes(v)) throw new Error(`${i.label} must be one of: ${i.options.join(", ")}.`);
+    if (v && i.type === "path" && (v.includes("\0") || v.split("/").includes(".."))) throw new Error(`${i.label} must be a path inside the workspace.`);
+    out[i.name] = v.slice(0, 4000);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- templates
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** Local calendar fields of `ms` at a fixed UTC offset (minutes east of UTC). */
+export function localParts(ms: number, tzOffsetMinutes: number) {
+  const d = new Date(ms + tzOffsetMinutes * 60_000);
+  return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(), h: d.getUTCHours(), min: d.getUTCMinutes(), wd: d.getUTCDay() };
+}
+const ymd = (p: { y: number; m: number; d: number }) => `${p.y}-${pad(p.m)}-${pad(p.d)}`;
+
+export function dateVars(now: number, tz: number): Record<string, string> {
+  const p = localParts(now, tz);
+  return { today: ymd(p), yesterday: ymd(localParts(now - 86_400_000, tz)), now: `${ymd(p)} ${pad(p.h)}:${pad(p.min)}`, weekday: DAYS[p.wd]! };
+}
+
+function lookup(vars: Record<string, unknown>, path: string): unknown {
+  let cur: unknown = vars;
+  for (const part of path.split(".")) {
+    if (cur === null || cur === undefined) return undefined;
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return cur;
+}
+
+function asText(v: unknown): string {
+  if (v === undefined || v === null) return "";
+  if (typeof v === "string") return v;
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (Array.isArray(v) && v.every((x) => typeof x === "string")) return v.join("\n");
+  return JSON.stringify(v);
+}
+
+/** `{{name}}`, `{{inputs.name}}`, `{{steps.0.output.text}}`, `{{today}}` … Unknown names render empty. */
+export function render(template: string, vars: Record<string, unknown>): string {
+  return template.replace(/\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g, (_, path: string) => asText(lookup(vars, path))).slice(0, 20_000);
+}
+
+/** Render every string inside a step's input. */
+export function renderDeep(v: unknown, vars: Record<string, unknown>): unknown {
+  if (typeof v === "string") return render(v, vars);
+  if (Array.isArray(v)) return v.map((x) => renderDeep(x, vars));
+  if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, renderDeep(x, vars)]));
+  return v;
+}
+
+export function mayRun(mode: Mode, side: SideEffect | undefined): boolean {
+  const s = side ?? "external";
+  if (mode === "read") return s === "none";
+  if (mode === "ask") return s === "none" || s === "local";
+  return true;
+}
+
+/** The prompt handed to the agent: the rendered template plus the recipe's limits and step results. */
+export function composePrompt(recipe: Recipe, rendered: string, stepNotes: string[] = []): string {
+  const parts = [rendered.trim()];
+  if (stepNotes.length) parts.push(`Results of the recipe's steps so far:\n${stepNotes.join("\n")}`);
+  const limits = [`Recipe: ${recipe.title}. Mode: ${MODE_INFO[recipe.mode].label} (${MODE_INFO[recipe.mode].sub})`];
+  if (recipe.actions.length) limits.push(`Use only these actions: ${recipe.actions.join(", ")}.`);
+  parts.push(limits.join(" "));
+  return parts.join("\n\n");
+}
+
+// ---------------------------------------------------------------- activity digest (recipes.activity.v1)
+
+export interface ActivityRow { at: number; appId?: string; kind: string; action?: string; summary: string; result: string }
+
+export function dayRange(which: "today" | "yesterday", now: number, tz: number): [number, number] {
+  const local = now + tz * 60_000;
+  const start = Math.floor(local / 86_400_000) * 86_400_000 - tz * 60_000;
+  return which === "today" ? [start, start + 86_400_000] : [start - 86_400_000, start];
+}
+
+export function digestActivity(rows: ActivityRow[], from: number, to: number, tz: number): { text: string; count: number; apps: string[] } {
+  const keep = rows.filter((r) => r.at >= from && r.at < to && !r.kind.startsWith("schedule.") && r.kind !== "capability.call" && r.appId !== APP_ID);
+  if (!keep.length) return { text: "- Nothing recorded in Mini.", count: 0, apps: [] };
+  const by = new Map<string, ActivityRow[]>();
+  for (const r of keep) {
+    const k = r.appId ?? "mini";
+    by.set(k, [...(by.get(k) ?? []), r]);
+  }
+  const lines: string[] = [];
+  for (const [app, list] of [...by.entries()].sort((a, b) => b[1].length - a[1].length)) {
+    const seen = new Set<string>();
+    const items = list
+      .sort((a, b) => a.at - b.at)
+      .filter((r) => (seen.has(r.summary) ? false : (seen.add(r.summary), true)))
+      .slice(0, 6)
+      .map((r) => {
+        const p = localParts(r.at, tz);
+        return `  - ${pad(p.h)}:${pad(p.min)} ${r.summary}${r.result !== "ok" ? ` (${r.result})` : ""}`;
+      });
+    lines.push(`- ${app === "mini" ? "Mini" : appInfo(app).name}: ${list.length} ${list.length === 1 ? "event" : "events"}`, ...items);
+  }
+  return { text: lines.join("\n"), count: keep.length, apps: [...by.keys()] };
+}
+
+// ---------------------------------------------------------------- schedules
+
+const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+export function scheduleDays(f: ScheduleForm): number[] {
+  if (f.kind === "weekdays") return [1, 2, 3, 4, 5];
+  if (f.kind === "days") return [...new Set(f.days ?? [])].filter((d) => d >= 0 && d <= 6).sort();
+  return [];
+}
+
+export function validateSchedule(f: ScheduleForm): string | null {
+  if (f.kind === "minutes" || f.kind === "hours") {
+    const n = Number(f.every);
+    const max = f.kind === "minutes" ? 10080 : 168;
+    if (!Number.isInteger(n) || n < 1 || n > max) return f.kind === "minutes" ? "Every 1 to 10080 minutes." : "Every 1 to 168 hours.";
+    return null;
+  }
+  if (f.kind === "cron") return /^\s*\S+(\s+\S+){4}\s*$/.test(f.cron ?? "") ? null : "Cron needs five fields: minute hour day month weekday.";
+  if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(f.at ?? "")) return "Pick a time like 08:30.";
+  if (f.kind === "days" && !scheduleDays(f).length) return "Pick at least one day.";
+  return null;
+}
+
+/** The host's `schedule/set` arguments for a form. */
+export function scheduleArgs(f: ScheduleForm): Record<string, unknown> {
+  switch (f.kind) {
+    case "minutes": return { every: Number(f.every) };
+    case "hours": return { every: `${Number(f.every)}h` };
+    case "cron": return { cron: (f.cron ?? "").trim() };
+    case "daily": return { daily: f.at };
+    default: return { daily: f.at, days: scheduleDays(f) };
+  }
+}
+
+export function describeSchedule(f: ScheduleForm): string {
+  switch (f.kind) {
+    case "minutes": return Number(f.every) === 1 ? "Every minute" : `Every ${f.every} minutes`;
+    case "hours": return Number(f.every) === 1 ? "Every hour" : `Every ${f.every} hours`;
+    case "daily": return `Daily ${f.at}`;
+    case "weekdays": return `Weekdays ${f.at}`;
+    case "cron": return `Cron ${f.cron}`;
+    default: {
+      const d = scheduleDays(f);
+      if (d.length === 1) return `${DAYS[d[0]!]}s ${f.at}`;
+      return `${d.map((x) => DAY_SHORT[x]).join(", ")} ${f.at}`;
+    }
+  }
+}
+
+/** The next `n` run times (unix ms) for a form, to preview before saving (the host is the source of truth). */
+export function nextRuns(f: ScheduleForm, tz: number, from: number, n = 3): number[] {
+  if (validateSchedule(f) || f.kind === "cron") return [];
+  const out: number[] = [];
+  if (f.kind === "minutes" || f.kind === "hours") {
+    const step = Number(f.every) * (f.kind === "hours" ? 60 : 1) * 60_000;
+    let t = Math.floor(from / 60_000) * 60_000;
+    for (let i = 0; i < n; i++) out.push((t += step));
+    return out;
+  }
+  const [h, m] = f.at!.split(":").map(Number) as [number, number];
+  const days = scheduleDays(f);
+  const [dayStart] = dayRange("today", from, tz);
+  for (let i = 0; out.length < n && i < 400; i++) {
+    const t = dayStart + i * 86_400_000 + (h * 60 + m) * 60_000;
+    if (t <= from) continue;
+    if (days.length && !days.includes(localParts(t, tz).wd)) continue;
+    out.push(t);
+  }
+  return out;
+}
+
+export function formatWhen(ms: number, tz: number, now: number): string {
+  const p = localParts(ms, tz);
+  const today = localParts(now, tz);
+  const hm = `${pad(p.h)}:${pad(p.min)}`;
+  if (p.y === today.y && p.m === today.m && p.d === today.d) return `Today ${hm}`;
+  const tm = localParts(now + 86_400_000, tz);
+  if (p.y === tm.y && p.m === tm.m && p.d === tm.d) return `Tomorrow ${hm}`;
+  return `${DAY_SHORT[p.wd]} ${hm}`;
+}
+
+/** Offset of the device's local time from UTC, in minutes east (India +330). */
+export const deviceTzOffset = (at = Date.now()) => -new Date(at).getTimezoneOffset();
+
+export function newId(prefix: string, now = Date.now()): string {
+  return `${prefix}_${now.toString(36)}${Math.floor(Math.random() * 36 ** 4).toString(36).padStart(4, "0")}`;
+}
+
+// ---------------------------------------------------------------- action map (shared by worker and views)
+
+export interface RunInput {
+  id: string;
+  inputs?: Record<string, string>;
+  /** Also run the agent part headless (agent.ask.v1) instead of returning a hand-off. */
+  headless?: boolean;
+  tzOffsetMinutes?: number;
+}
+export interface RunOutput extends RunRecord {
+  handoff?: { app: string; view: string; params: Record<string, unknown> };
+}
+
+export type RecipesActions = {
+  "recipes.list.v1": { input: { category?: string; q?: string }; output: { recipes: Recipe[] } };
+  "recipes.save.v1": { input: { recipe: Recipe }; output: { recipe: Recipe } };
+  "recipes.delete.v1": { input: { id: string }; output: { deleted: boolean; reset?: boolean } };
+  "recipes.run.v1": { input: RunInput; output: RunOutput };
+  "recipes.routine.fire.v1": { input: { routineId: string }; output: RunRecord };
+  "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
+  "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };
+};
+
+/** Hand-off params for the Agent's panel (apps/agent/src/core/launch.ts). */
+export function handoffFor(prompt: string, recipe: Recipe, steps: StepResult[]): { app: string; view: string; params: Record<string, unknown> } {
+  const attachments = steps
+    .filter((s) => s.status === "ok" && s.output !== undefined)
+    .slice(0, 4)
+    .map((s) => ({ kind: "text", label: (s.label ?? s.action).slice(0, 60), text: asText(s.output).slice(0, 20_000) }));
+  return { app: AGENT_APP, view: "panel", params: { prompt, send: true, source: "recipes", recipe: recipe.id, mode: recipe.mode, attachments } };
+}
+
+export function summarizeRun(status: RunRecord["status"], steps: StepResult[], recipe: Recipe): string {
+  const ok = steps.filter((s) => s.status === "ok").length;
+  const bad = steps.filter((s) => s.status !== "ok");
+  const head = steps.length ? `${ok}/${steps.length} steps done` : "";
+  switch (status) {
+    case "handoff": return [head, "handed to the agent"].filter(Boolean).join(", ");
+    case "skipped": return "Skipped";
+    case "error": return bad[0]?.error ? `Failed: ${bad[0].error}` : `${recipe.title} failed`;
+    case "partial": return `${head}; ${bad.map((b) => `${b.action} ${b.status}`).join(", ")}`;
+    default: return head || "Done";
+  }
+}

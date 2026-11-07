@@ -1,0 +1,119 @@
+import { Button, Icon, Pill } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { useCallback, useEffect, useState } from "preact/hooks";
+import { type Recipe, type RunRecord, type StepResult, AGENT_APP, appInfo, formatWhen, deviceTzOffset } from "../core";
+import { type ActionInfo, type RoutineRow, api, explain } from "./api";
+
+/** Everything the views show, loaded together and refreshed on demand, on focus and when a routine fires. */
+export function useData() {
+  const [recipes, setRecipes] = useState<Recipe[] | null>(null);
+  const [actions, setActions] = useState<ActionInfo[]>([]);
+  const [routines, setRoutines] = useState<RoutineRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [routineError, setRoutineError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    const [r, a, ro] = await Promise.allSettled([api.list(), api.actions(), api.routines()]);
+    if (r.status === "fulfilled") { setRecipes(r.value); setError(null); } else { setRecipes((c) => c ?? []); setError(explain(r.reason)); }
+    if (a.status === "fulfilled") setActions(a.value);
+    if (ro.status === "fulfilled") { setRoutines(ro.value); setRoutineError(null); } else { setRoutines((c) => c ?? []); setRoutineError(explain(ro.reason)); }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const offVis = mini.on("visibility", (v) => { if (v) void refresh(); });
+    const offCtx = mini.on("context", () => void refresh());
+    let offFired = () => {};
+    try { offFired = mini.on("schedule.fired" as never, () => void refresh()); } catch { /* events socket unavailable */ }
+    const onFocus = () => void refresh();
+    window.addEventListener("focus", onFocus);
+    // No polling (every list call is an action, logged in Activity): the host's `schedule.fired` event, focus and
+    // visibility refresh it.
+    return () => { offVis(); offCtx(); offFired(); window.removeEventListener("focus", onFocus); };
+  }, [refresh]);
+
+  const installed = new Set(actions.map((a) => a.appId));
+  return { recipes, actions, routines, error, routineError, refresh, installed };
+}
+
+export function AppTiles({ recipe, installed, size = 24 }: { recipe: Recipe; installed?: Set<string>; size?: number }) {
+  const apps = recipe.apps.filter((a) => a !== AGENT_APP);
+  return (
+    <span class="rc-tiles">
+      {apps.map((a) => {
+        const info = appInfo(a);
+        const missing = installed && installed.size > 0 && !installed.has(a);
+        return <span key={a} class={`rc-tile${missing ? " missing" : ""}`} style={{ width: size, height: size }} title={missing ? `${info.name} (not installed)` : info.name}><Icon name={info.icon} size={13} /></span>;
+      })}
+      {recipe.prompt.trim() && <span class="rc-tile agent" style={{ width: size, height: size }} title="Uses Mini's agent"><Icon name="agent" size={13} /></span>}
+    </span>
+  );
+}
+
+export function StepsPreview({ recipe }: { recipe: Recipe }) {
+  return (
+    <ol class="rc-steps">
+      {recipe.steps.map((s, i) => (
+        <li key={i}><span class="n">{i + 1}</span><span>{s.label ?? s.action} <code>{s.action}</code></span></li>
+      ))}
+      {recipe.prompt.trim() && (
+        <li><span class="n agent"><Icon name="agent" size={10} /></span><span>Mini's agent does the rest{recipe.actions.length ? <>, using only <code>{recipe.actions.join(", ")}</code></> : null}</span></li>
+      )}
+    </ol>
+  );
+}
+
+const STATUS: Record<string, { kind: "ok" | "agent" | "warn" | "danger" | "neutral"; label: string }> = {
+  ok: { kind: "ok", label: "Done" },
+  handoff: { kind: "agent", label: "With the agent" },
+  partial: { kind: "warn", label: "Partly done" },
+  error: { kind: "danger", label: "Failed" },
+  denied: { kind: "danger", label: "Blocked" },
+  pending: { kind: "warn", label: "Waiting for you" },
+  skipped: { kind: "neutral", label: "Skipped" },
+};
+export const StatusPill = ({ status }: { status?: string | null }) => {
+  const s = STATUS[status ?? ""] ?? { kind: "neutral" as const, label: status ?? "Not run yet" };
+  return <Pill kind={s.kind} dot>{s.label}</Pill>;
+};
+
+function stepLine(s: StepResult) {
+  const icon = s.status === "ok" ? "check" : s.status === "skipped" ? "minus" : "warn";
+  return (
+    <div style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
+      <Icon name={icon} size={11} color={s.status === "ok" ? "var(--ok-ink)" : s.status === "skipped" ? "var(--muted)" : "var(--danger-ink)"} />
+      <span style={{ flex: 1, minWidth: 0 }}>{s.label ?? s.action}{s.error ? <span class="rc-sub"> · {s.error}</span> : null}</span>
+      <span class="rc-mono">{s.ms} ms</span>
+    </div>
+  );
+}
+
+export function RunResult({ run }: { run: RunRecord }) {
+  const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" ? "" : "bad";
+  return (
+    <div class={`rc-result ${tone}`} role="status">
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <StatusPill status={run.status} />
+        <span style={{ flex: 1 }}>{run.summary}</span>
+        <span class="rc-sub">{formatWhen(run.at, deviceTzOffset(), Date.now())}</span>
+      </div>
+      {run.steps.map((s, i) => <div key={i}>{stepLine(s)}</div>)}
+      {run.text && <div style={{ whiteSpace: "pre-wrap" }}>{run.text}</div>}
+      {run.status === "handoff" && run.prompt && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <span class="rc-sub" style={{ flex: 1 }}>The prompt went to the Agent panel. If it did not open, copy the prompt into the Agent.</span>
+          <Button size="sm" icon="copy" onClick={() => copyText(run.prompt!)}>Copy prompt</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function copyText(text: string) {
+  const done = () => mini.ui.toast("Prompt copied");
+  if (navigator.clipboard?.writeText) { navigator.clipboard.writeText(text).then(done, () => mini.ui.toast("Could not copy")); return; }
+  const ta = document.createElement("textarea");
+  ta.value = text; document.body.append(ta); ta.select();
+  const ok = document.execCommand("copy"); ta.remove();
+  mini.ui.toast(ok ? "Prompt copied" : "Could not copy");
+}

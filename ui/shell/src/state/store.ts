@@ -2,7 +2,7 @@
 import { batch, computed, effect, signal } from "@preact/signals";
 import type { ApprovalRequest, Context, ContextsTree, InstalledApp, MiniEvent, Slot } from "@mini/types";
 import { api, bootstrap, explain, hostUrl, shellToken, type SessionInfo } from "../api/client";
-import { broadcast } from "../frame/bridge";
+import { broadcast, frameById, post } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
 import {
@@ -10,6 +10,7 @@ import {
   type MoveTarget, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
 import { pageIcon, pageTitle } from "./pages";
+import { viewParamsCommand } from "./viewParams";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -227,13 +228,32 @@ export function openView(req: OpenRequest): string | null {
   } else {
     viewId = viewId ?? "settings";
     slot = slot ?? "pane";
+    // A core view id may carry a sub-route ("settings/models", HOST_API `views/open`): open the page, hand it the sub-route.
+    const cut = viewId.indexOf("/");
+    if (cut > 0) {
+      const sub = viewId.slice(cut + 1);
+      viewId = viewId.slice(0, cut);
+      if (sub) req = { ...req, params: { sub, ...(req.params && typeof req.params === "object" ? (req.params as object) : {}) } };
+    }
   }
   if (slot === "window") { popOut({ appId: req.appId, viewId: viewId!, params: req.params }); return null; }
   const r = lOpen(layout.value, { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance }, { focusedId: focusedId.value, placement: req.placement });
   if (!r.id) return null;
+  // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
+  const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && layout.value.items.some((i) => i.id === r.id);
   commit(r.layout, r.closed, r.id);
   sidebarSheet.value = false;
+  if (reopened) deliverParams(r.id, req.params);
   return r.id;
+}
+
+/**
+ * Post `view.params` to the running iframe of `itemId` (AF1). A frame that has not answered `hello` yet needs nothing:
+ * its `init` carries the item's latest params.
+ */
+export function deliverParams(itemId: string, params: unknown) {
+  const ctx = frameById(itemId);
+  if (ctx?.ready) post(ctx, viewParamsCommand(params));
 }
 
 /** Open or update a core page, optionally with a sub-route ("settings", "accounts"). */
@@ -390,7 +410,7 @@ export async function signOut(accountId: string) {
 }
 
 // ------------------------------------------------------------------ events
-export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: () => void; pushSettings: (appId: string | undefined, settings: unknown) => void } = { uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {} };
+export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: () => void; pushSettings: (appId: string | undefined, settings: unknown) => void; appChanged: (appId: string, change: string) => void } = { uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {} };
 let debounced: Record<string, ReturnType<typeof setTimeout>> = {};
 function later(key: string, fn: () => Promise<unknown>, ms = 120) {
   clearTimeout(debounced[key]);
@@ -400,7 +420,13 @@ const s = (v: unknown) => (typeof v === "string" ? v : undefined);
 
 export function handleEvent(ev: MiniEvent) {
   switch (ev.type) {
-    case "apps.changed": later("apps", async () => { await refreshApps(); hooks.afterApps(); }); break;
+    case "apps.changed": {
+      // Act on stop/disable/remove at once (the microphone is let go), not after the debounce below.
+      const appId = s(ev.appId), change = s(ev.change);
+      if (appId && change) hooks.appChanged(appId, change);
+      later("apps", async () => { await refreshApps(); hooks.afterApps(); });
+      break;
+    }
     case "context.changed": later("context", loadContext); break;
     case "request.created": case "request.decided": later("requests", refreshRequests, 60); break;
     case "island": {

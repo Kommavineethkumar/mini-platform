@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import worker from "../src/worker";
+import { fakeCtx } from "./fake-ctx";
+
+const NOTES = [
+  { id: "notes.create.v1", appId: "dev.mini.notes", sideEffect: "local" },
+  { id: "notes.list.v1", appId: "dev.mini.notes", sideEffect: "none" },
+  { id: "browser.read.v1", appId: "dev.mini.browser", sideEffect: "none" },
+];
+const notesInvoke = (created: string[]) => (action: string, input: any) => {
+  if (action === "notes.create.v1") { created.push(input.text); return { id: `n_${created.length}` }; }
+  throw Object.assign(new Error(`No installed app provides ${action}`), { code: "not_found" });
+};
+
+describe("recipes worker", () => {
+  it("lists built-ins and your own, filtered", async () => {
+    const { ctx } = fakeCtx();
+    const all = (await worker["recipes.list.v1"]({}, ctx)).recipes;
+    expect(all.length).toBeGreaterThanOrEqual(4);
+    expect(all.every((r) => r.builtin)).toBe(true);
+    await worker["recipes.save.v1"]({ recipe: { title: "Quick capture", prompt: "", steps: [{ action: "notes.create.v1", input: { text: "{{text}}" } }], actions: ["notes.create.v1"], inputs: [{ name: "text", label: "Text", type: "text", required: true }] } as any }, ctx);
+    const mine = (await worker["recipes.list.v1"]({ category: "mine" }, ctx)).recipes;
+    expect(mine.map((r) => r.id)).toEqual(["quick-capture"]);
+    expect((await worker["recipes.list.v1"]({ category: "developer" }, ctx)).recipes.map((r) => r.id)).toContain("explain-terminal-error");
+    expect((await worker["recipes.list.v1"]({ q: "terminal" }, ctx)).recipes.length).toBe(1);
+  });
+
+  it("edits a built-in in place, copies it when not marked, and hides it on delete", async () => {
+    const { ctx } = fakeCtx();
+    const [b] = (await worker["recipes.list.v1"]({}, ctx)).recipes;
+    const edited = await worker["recipes.save.v1"]({ recipe: { ...b!, title: "Mine now" } }, ctx);
+    expect(edited.recipe).toMatchObject({ id: b!.id, title: "Mine now", builtin: true });
+    const copy = await worker["recipes.save.v1"]({ recipe: { ...b!, builtin: undefined } as any }, ctx);
+    expect(copy.recipe.id).toBe(`${b!.id}-copy`);
+    expect((await worker["recipes.delete.v1"]({ id: b!.id }, ctx)).deleted).toBe(true);
+    const ids = (await worker["recipes.list.v1"]({}, ctx)).recipes.map((r) => r.id);
+    expect(ids).not.toContain(b!.id);
+    expect(ids).toContain(`${b!.id}-copy`);
+  });
+
+  it("runs the standup recipe's steps: activity digest, then a note through Notes", async () => {
+    const created: string[] = [];
+    const now = Date.now();
+    const { ctx, invoked } = fakeCtx({ actions: NOTES, invoke: notesInvoke(created), activity: [{ at: now - 60_000, appId: "dev.mini.notes", kind: "action.invoke", summary: "Created a note", result: "ok" }] });
+    const out = await worker["recipes.run.v1"]({ id: "daily-standup", inputs: { day: "today", focus: "ship recipes" } }, ctx);
+    expect(out.status).toBe("ok");
+    expect(out.steps.map((s) => s.status)).toEqual(["ok", "ok"]);
+    expect(invoked.map((i) => i.action)).toEqual(["notes.create.v1"]); // its own step runs in-process
+    expect(created[0]).toMatch(/^Standup \d{4}-\d\d-\d\d/);
+    expect(created[0]).toContain("Notes: 1 event");
+    expect(created[0]).toContain("ship recipes");
+    expect(out.handoff).toBeUndefined();
+  });
+
+  it("returns an Agent hand-off for prompt recipes, and refuses bad inputs", async () => {
+    const { ctx, invoked } = fakeCtx({ actions: NOTES });
+    const out = await worker["recipes.run.v1"]({ id: "summarise-page", inputs: { url: "https://example.com/a" } }, ctx);
+    expect(out.status).toBe("handoff");
+    expect(out.handoff).toMatchObject({ app: "dev.mini.agent", view: "panel", params: { send: true, source: "recipes" } });
+    expect(String(out.handoff!.params.prompt)).toContain("https://example.com/a");
+    expect(invoked).toEqual([]);
+    await expect(worker["recipes.run.v1"]({ id: "summarise-page", inputs: { url: "file:///etc/passwd" } }, ctx)).rejects.toThrow(/web address/);
+    await expect(worker["recipes.run.v1"]({ id: "nope" }, ctx)).rejects.toThrow(/no recipe/);
+  });
+
+  it("runs the agent part headless when asked, but never nests an agent run for agent callers", async () => {
+    const { ctx, invoked } = fakeCtx({ actions: NOTES, invoke: (a) => (a === "agent.ask.v1" ? { text: "Summary saved.", status: "done" } : {}) });
+    const out = await worker["recipes.run.v1"]({ id: "summarise-page", inputs: {}, headless: true }, ctx);
+    expect(out.status).toBe("ok");
+    expect(out.text).toBe("Summary saved.");
+    expect(invoked.map((i) => i.action)).toEqual(["agent.ask.v1"]);
+
+    const agent = fakeCtx({ actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" } as any, actions: NOTES, invoke: () => ({ text: "x" }) });
+    const out2 = await worker["recipes.run.v1"]({ id: "summarise-page", inputs: {}, headless: true }, agent.ctx);
+    expect(out2.status).toBe("handoff");
+    expect(out2.via).toBe("agent");
+    expect(agent.invoked).toEqual([]);
+  });
+
+  it("applies the mode before a step runs and stops at a failing step", async () => {
+    const created: string[] = [];
+    const { ctx } = fakeCtx({ actions: NOTES, invoke: notesInvoke(created) });
+    await worker["recipes.save.v1"]({ recipe: { title: "Read only", mode: "read", steps: [{ action: "notes.create.v1", input: { text: "x" } }, { action: "notes.list.v1" }], actions: ["notes.*"] } as any }, ctx);
+    const out = await worker["recipes.run.v1"]({ id: "read-only" }, ctx);
+    expect(out.steps[0]).toMatchObject({ status: "skipped" });
+    expect(out.steps[1]).toMatchObject({ status: "error" }); // notesInvoke does not implement list
+    expect(created).toEqual([]);
+    expect(out.status).toBe("error");
+
+    const denied = fakeCtx({ actions: NOTES, invoke: () => { throw Object.assign(new Error("A rule blocks notes.create.v1."), { code: "denied_by_rule" }); } });
+    const r = await worker["recipes.run.v1"]({ id: "daily-standup" }, denied.ctx);
+    expect(r.steps.map((s) => s.status)).toEqual(["ok", "denied"]);
+    expect(r.status).toBe("partial");
+  });
+
+  it("fires a routine headless with its saved inputs, keeps history and notifies", async () => {
+    const created: string[] = [];
+    const { ctx, store, caps } = fakeCtx({ actions: NOTES, invoke: notesInvoke(created) });
+    store.set("routine:rt_1", { id: "rt_1", recipeId: "daily-standup", label: "Morning", inputs: { day: "yesterday", focus: "" }, schedule: { kind: "minutes", every: 1 }, tzOffsetMinutes: 330, notify: "island", allow: [], enabled: true, createdAt: 1, updatedAt: 1 });
+    const rec = await worker["recipes.routine.fire.v1"]({ routineId: "rt_1" }, ctx);
+    expect(rec).toMatchObject({ status: "ok", via: "schedule", routineId: "rt_1" });
+    expect(created.length).toBe(1);
+    await worker["recipes.routine.fire.v1"]({ routineId: "rt_1" }, ctx);
+    const { routines } = await worker["recipes.routines.list.v1"]({} as never, ctx);
+    expect(routines[0]!.history.length).toBe(2);
+    expect(caps.filter((c) => c.capability === "notify").map((c) => c.op)).toEqual(["toast", "island", "toast", "island"]);
+
+    // Its allow list narrows what it may do without asking.
+    store.set("routine:rt_1", { ...(store.get("routine:rt_1") as object), allow: ["recipes.activity.v1"] });
+    const narrowed = await worker["recipes.routine.fire.v1"]({ routineId: "rt_1" }, ctx);
+    expect(narrowed.steps.map((s) => s.status)).toEqual(["ok", "skipped"]);
+    expect(created.length).toBe(2);
+
+    expect((await worker["recipes.routine.fire.v1"]({ routineId: "gone" }, ctx)).status).toBe("skipped");
+    store.set("routine:rt_2", { ...(store.get("routine:rt_1") as object), id: "rt_2", recipeId: "deleted" });
+    expect((await worker["recipes.routine.fire.v1"]({ routineId: "rt_2" }, ctx)).status).toBe("error");
+  });
+});

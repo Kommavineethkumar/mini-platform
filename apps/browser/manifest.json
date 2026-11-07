@@ -98,6 +98,7 @@
   ],
   "capabilities": [
     { "id": "host.webview", "reason": "Show web pages in tabs" },
+    { "id": "shell.views", "reason": "Ask the Agent about the page you are reading." },
     { "id": "storage.kv", "reason": "Keep tabs, history, bookmarks and settings" },
     { "id": "notify", "reason": "Tell you about downloads and agent activity" },
     { "id": "vault", "reason": "Offer your saved logins in the page's sign-in form (secrets never reach the Browser)" }

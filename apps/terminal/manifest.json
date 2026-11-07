@@ -41,7 +41,8 @@
     }
   ],
   "capabilities": [
-    { "id": "host.pty", "reason": "Run shell sessions" }
+    { "id": "host.pty", "reason": "Run shell sessions" },
+    { "id": "shell.views", "reason": "Send a selection or an error to the Agent." }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

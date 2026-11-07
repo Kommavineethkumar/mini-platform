@@ -1,9 +1,10 @@
-//! `model` — `models` and `complete` (streaming) for Anthropic, OpenAI, Ollama and OpenAI-compatible servers.
+//! `model` — `models`, `complete` (streaming) and `transcribe` (speech to text) for Anthropic, OpenAI, Ollama and OpenAI-compatible servers.
 //!
 //! Providers live in the host's key-value store: namespace `core:models`, key `providers`
 //! (`[{id, kind, baseUrl?, apiKeyItem?, models:[…], default?}]`) and optional `routing`
 //! (`{ "<task>": "<providerId>/<model>" | {provider, model}, "default": … }`). API keys are read from the vault
 //! inside this process and never leave it.
+pub mod transcribe;
 pub mod wire;
 
 use crate::util::*;
@@ -451,10 +452,11 @@ impl Capability for ModelCap {
         "model"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["models", "complete"]
+        &["models", "complete", "transcribe"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
-        if op == "complete" {
+        // `complete` and `transcribe` send the person's text or voice to a model provider.
+        if op == "complete" || op == "transcribe" {
             SideEffect::External
         } else {
             SideEffect::None
@@ -510,6 +512,13 @@ impl Capability for ModelCap {
                         let chunks: Vec<Value> = stream.collect().await;
                         json(collect(chunks)?)
                     }
+                }
+                "transcribe" => {
+                    let req = transcribe::TranscribeRequest::parse(&call.args)?;
+                    let (provider, model) = transcribe::select_transcriber(&providers, routing.as_ref(), &req)?;
+                    let plan = transcribe::plan_for(provider, &model, &req, call.env.as_ref())?;
+                    let text = blocking(move || transcribe::run(plan)).await?;
+                    json(json!({ "text": text }))
                 }
                 other => Err(unknown_op("model", other)),
             }

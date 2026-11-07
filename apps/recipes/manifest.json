@@ -1,0 +1,322 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.recipes",
+  "name": "Recipes",
+  "version": "1.0.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Team board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open.",
+  "icon": "icon.svg",
+  "category": "agent",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Recipes",
+      "slots": [
+        "full-page",
+        "pane"
+      ],
+      "default": "full-page"
+    },
+    {
+      "id": "sidebar",
+      "title": "Recipes",
+      "slots": [
+        "sidebar-panel",
+        "pane"
+      ],
+      "default": "sidebar-panel"
+    }
+  ],
+  "actions": [
+    {
+      "id": "recipes.list.v1",
+      "title": "List recipes",
+      "description": "The recipes in this workspace: built-in ones and your own, with their inputs, steps, prompt, apps and mode.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "all",
+              "notes",
+              "browser",
+              "developer",
+              "team",
+              "other",
+              "mine"
+            ]
+          },
+          "q": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "recipes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "recipes"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.run.v1",
+      "title": "Run a recipe",
+      "description": "Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background).",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Recipe id from recipes.list.v1"
+          },
+          "inputs": {
+            "type": "object",
+            "description": "Input values by name"
+          },
+          "headless": {
+            "type": "boolean",
+            "description": "Run the agent part in the background instead of handing it to the Agent view"
+          },
+          "tzOffsetMinutes": {
+            "type": "integer",
+            "description": "Minutes east of UTC for dates in templates"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "recipes.routine.fire.v1",
+      "title": "Run a routine now",
+      "description": "The scheduled entry point: runs a routine's recipe headless with its saved inputs and keeps the result in its history.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "routineId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "routineId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "recipes.routines.list.v1",
+      "title": "List routines",
+      "description": "Routines in this workspace with their schedule and recent runs.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "routines": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "routines"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.save.v1",
+      "title": "Save a recipe",
+      "description": "Creates or updates a recipe.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "recipe": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "recipe"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "recipe": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "recipe"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.delete.v1",
+      "title": "Delete a recipe",
+      "description": "Deletes one of your recipes, or hides a built-in one.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deleted"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.activity.v1",
+      "title": "Summarise a day of activity",
+      "description": "What happened in Mini today or yesterday, grouped by app, as short plain text.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "enum": [
+              "today",
+              "yesterday"
+            ]
+          },
+          "tzOffsetMinutes": {
+            "type": "integer"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep your recipes, routines and their run history."
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Run a recipe's steps: call the actions of Notes, Browser and your other apps, under your rules."
+    },
+    {
+      "id": "activity.read",
+      "reason": "Summarise yesterday's activity for the standup recipe."
+    },
+    {
+      "id": "notify",
+      "reason": "Tell you when a routine has run."
+    },
+    {
+      "id": "shell.views",
+      "reason": "Hand a recipe to the Agent and open its view."
+    },
+    {
+      "id": "schedule",
+      "reason": "Run your routines on time."
+    }
+  ],
+  "settings": [
+    {
+      "key": "notify",
+      "type": "enum",
+      "title": "When a routine finishes",
+      "options": [
+        "toast",
+        "island",
+        "none"
+      ],
+      "default": "toast"
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0"
+}

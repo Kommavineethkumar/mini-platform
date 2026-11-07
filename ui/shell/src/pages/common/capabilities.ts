@@ -29,7 +29,9 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "actions.invoke": return { id, title: "Other apps", sentence: "Use actions that other apps offer", sensitive: false };
     case "notify": return { id, title: "Notifications", sentence: "Show progress and messages in Mini", sensitive: false };
     case "portal.api": return { id, title: "Portal", sentence: "Talk to your organisation's portal as you", sensitive: true };
-    case "shell.views": return { id, title: "Windows and panes", sentence: "Open and arrange its own views", sensitive: false };
+    case "shell.views": return { id, title: "Other apps", sentence: "Open other apps and hand them what to do", sensitive: false };
+    case "schedule": return { id, title: "Schedule", sentence: "Run its own actions on a schedule while Mini is open", sensitive: false };
+    case "device.microphone": return { id, title: "Microphone", sentence: "Use your microphone while you talk to it", sensitive: true };
     case "activity.read": return { id, title: "Activity log", sentence: "Read the activity log", sensitive: true };
     case "browser.data": return { id, title: "Browser data", sentence: "Read and change browser history, bookmarks and downloads", sensitive: true };
     default: return { id, title: id, sentence: reason || "Use a Mini capability", sensitive: false };

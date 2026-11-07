@@ -52,7 +52,7 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
     let constraints = match dispatch::grant_constraints(state, &app, cap) {
         Ok(c) => c,
         // Opening its own views needs no declaration (shell_views checks the target).
-        Err(e) if e.code == ErrorCode::CapabilityNotDeclared && cap == "shell.views" => json!({}),
+        Err(e) if matches!(e.code, ErrorCode::CapabilityNotDeclared | ErrorCode::CapabilityNotGranted) && cap == "shell.views" => json!({}),
         Err(e) if e.code == ErrorCode::CapabilityNotGranted && cap == "vault" => {
             app.manifest.declares(cap).map(|c| Value::Object(c.constraints.clone())).unwrap_or(json!({}))
         }

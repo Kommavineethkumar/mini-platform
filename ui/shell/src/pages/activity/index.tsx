@@ -1,5 +1,5 @@
 // Activity (A5): summary cards, filterable table, event sheet, JSON export.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { redactSecrets } from "../common/redact";
 import type { ActivityEvent } from "@mini/types";
 import { Button, Empty, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table } from "@mini/kit";
@@ -8,10 +8,10 @@ import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
 import { appNames, useApps } from "../common/data";
 import { clock, dayHeading, fullTime, plural } from "../common/format";
 import { useLoad, useWatch } from "../common/hooks";
-import { pendingRequests } from "../../state";
+import { activityTick } from "../../state";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { applyFilter, busiestWeekday, exportPayload, heatDays, kindLabel, resultView, ruleFromEvent, summarize, type ActorFilter, type RangeKey } from "./logic";
+import { FALLBACK_POLL_MS, applyFilter, busiestWeekday, exportPayload, heatDays, kindLabel, resultView, ruleFromEvent, summarize, type ActorFilter, type RangeKey } from "./logic";
 
 export function ActivityPage(props: PageProps) {
   const events = useLoad(() => api.activity({ limit: 500 }), []);
@@ -23,11 +23,14 @@ export function ActivityPage(props: PageProps) {
   const [range, setRange] = useState<RangeKey>("30d");
   const [sel, setSel] = useState<string | undefined>();
 
-  // Decisions show up in the log; the host has no activity push to the shell, so also refresh every 10 s.
-  useWatch(() => pendingRequests.value, () => { void events.reload(); void stats.reload(); });
+  // New rows arrive with the host's `activity.appended` events (the shell bumps `activityTick`), so reload on the tick, not on a timer.
+  // Several events can land together: reload once. A slow poll stays as the fallback for a dropped socket.
+  const reloadTimer = useRef<ReturnType<typeof setTimeout>>();
+  const refresh = () => { void events.reload(); void stats.reload(); };
+  useWatch(() => activityTick.value, () => { clearTimeout(reloadTimer.current); reloadTimer.current = setTimeout(refresh, 150); });
   useEffect(() => {
-    const t = setInterval(() => { void events.reload(); void stats.reload(); }, 10_000);
-    return () => clearInterval(t);
+    const t = setInterval(refresh, FALLBACK_POLL_MS);
+    return () => { clearInterval(t); clearTimeout(reloadTimer.current); };
   }, []);
   const routeId = typeof props.params?.id === "string" && props.params.id ? (props.params.id as string) : typeof props.params?.sub === "string" && props.params.sub ? (props.params.sub as string) : undefined;
   useEffect(() => { if (routeId) setSel(routeId); }, [routeId]);

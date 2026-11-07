@@ -10,6 +10,7 @@ import type { ViewItem } from "../state/layout";
 import { contexts, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarWidth, layout, titles, toast } from "../state/store";
 import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
+import { micBridge, micFrameOf } from "./micRuntime";
 
 /** App-requested context menu, rendered by <AppContextMenu/> at shell level. */
 export const appMenu = signal<{ ctx: FrameCtx; reqId?: string; items: MenuSpec[]; x: number; y: number } | null>(null);
@@ -79,6 +80,8 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
       const { item: it, app: a, hidden: hid } = live.current;
       switch (msg.type) {
         case "hello": {
+          // A (re)loaded page in the same window is a new document: whatever the old one was recording ends here.
+          micBridge.release(micFrameOf(reg.ctx), "drop");
           try {
             const [token, settings] = await Promise.all([tokenP, api.settings(a.id).catch(() => ({}))]);
             post(reg.ctx, {
@@ -117,6 +120,16 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
           if (r) post(reg.ctx, { type: "rect", x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), ...(msg.id ? { re: msg.id } : {}) });
           break;
         }
+        case "mic.start": case "mic.devices":
+          // Only a frame the person can see may ask for the microphone; the grant check happens in the bridge.
+          if (hid) {
+            post(reg.ctx, { type: "mic.pending", re: msg.id });
+            post(reg.ctx, { type: "mic.error", re: msg.id, name: "NotAllowedError", message: "A hidden view cannot use the microphone." });
+          } else void micBridge.handle(micFrameOf(reg.ctx), msg);
+          break;
+        case "mic.stop": case "mic.cancel":
+          void micBridge.handle(micFrameOf(reg.ctx), msg);
+          break;
         case "contextMenu": {
           const r = ref.current?.getBoundingClientRect();
           appMenu.value = { ctx: reg.ctx, reqId: msg.id, items: msg.items, x: (r?.left ?? 0) + (msg.x ?? 24), y: (r?.top ?? 0) + (msg.y ?? 24) };
@@ -130,12 +143,18 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
     if (ref.current) ro.observe(ref.current);
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
-    const onVis = () => post(reg.ctx, { type: "visibility", visible: !live.current.hidden && document.visibilityState === "visible" });
+    const onVis = () => {
+      const visible = !live.current.hidden && document.visibilityState === "visible";
+      // A window that goes to the background stops listening: the clip so far goes back to the app that asked.
+      if (!visible) micBridge.release(micFrameOf(reg.ctx), "clip");
+      post(reg.ctx, { type: "visibility", visible });
+    };
     document.addEventListener("visibilitychange", onVis);
     // Anything that moves the frame without resizing it (layout swaps, sidebar width) also re-pushes the rect.
     const stop = effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; schedule(); });
     return () => {
       gone = true; clearTimeout(renewTimer);
+      micBridge.release(micFrameOf(reg.ctx), "drop"); // the frame is gone: nobody to give audio to
       stop(); ro.disconnect(); cancelAnimationFrame(raf);
       window.removeEventListener("resize", schedule); window.removeEventListener("scroll", schedule, true);
       document.removeEventListener("visibilitychange", onVis);
@@ -153,7 +172,7 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
       <iframe
         key={`${item.id}:${app.version}:${attempt}`} ref={ref} src={src} data-item={item.id}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
-        sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="clipboard-read; clipboard-write" referrerpolicy="no-referrer"
+        sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
       />
       {phase === "loading" && !hidden && <div class="frame-note" style={{ pointerEvents: "none", background: "transparent" }} aria-hidden="true" />}
       {phase === "error" && (

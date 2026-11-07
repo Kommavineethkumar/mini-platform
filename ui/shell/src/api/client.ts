@@ -77,11 +77,17 @@ export interface InstallReview {
   /** The host's review id: pass it to `confirmInstall`. */
   reviewId: string;
   app: { id: string; name: string; version: string; publisher: string; icon?: string; description?: string; category?: string };
-  capabilities: { id: string; reason?: string; constraints?: unknown; label?: string; autoGranted: boolean }[];
+  /** `perUse`: accepting only lets the app ask; every use raises a request (vault). */
+  capabilities: { id: string; reason?: string; constraints?: unknown; label?: string; autoGranted: boolean; perUse?: boolean }[];
   scope: { kind: string; id?: string };
   source?: string;
   expiresAt?: number;
+  /** Set when installing would take over another app's id: the app it removes, and the host's warning (shown above Install). */
+  replaces?: ExistingApp;
+  warning?: string;
 }
+/** The installed app a package would replace (`replaces` of a review, `detail.existing` of `app_id_taken`). */
+export interface ExistingApp { appId?: string; name: string; publisher: string; source: string; version: string; publisherId?: string; scope?: { kind: string; id?: string } }
 
 /** Host review (HOST_API `POST /apps/install`, CR H1) → `InstallReview`. Also accepts an already-normalised review. */
 export function normalizeReview(raw: any): InstallReview {
@@ -90,10 +96,12 @@ export function normalizeReview(raw: any): InstallReview {
   return {
     reviewId: String(raw?.id ?? raw?.reviewId ?? ""),
     app: { id: appId, name: String(raw?.name ?? appId), version: String(raw?.version ?? ""), publisher: String(raw?.publisher ?? ""), icon: appId ? `${base}/api/v1/apps/${appId}/icon` : undefined, description: raw?.description, category: raw?.category },
-    capabilities: Array.isArray(raw?.capabilities) ? raw.capabilities.map((c: any) => ({ id: String(c.id), reason: c.reason || undefined, constraints: c.constraints, label: c.label, autoGranted: Boolean(c.autoGranted) })) : [],
+    capabilities: Array.isArray(raw?.capabilities) ? raw.capabilities.map((c: any) => ({ id: String(c.id), reason: c.reason || undefined, constraints: c.constraints, label: c.label, autoGranted: Boolean(c.autoGranted), perUse: c.perUse === true ? true : undefined })) : [],
     scope: raw?.scope ?? { kind: "user" },
     source: raw?.source,
     expiresAt: raw?.expiresAt,
+    ...(raw?.replaces && typeof raw.replaces === "object" ? { replaces: raw.replaces as ExistingApp } : {}),
+    ...(typeof raw?.warning === "string" && raw.warning ? { warning: raw.warning } : {}),
   };
 }
 export interface VaultItemMeta { id: string; kind: "login" | "api_key" | "note" | "portal_token"; title: string; site?: string; username?: string; provider?: string; createdAt: number; updatedAt: number }
@@ -121,8 +129,9 @@ export const api = {
   apps: () => req<InstalledApp[]>("GET", "/api/v1/apps?context=current"),
   app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number }>("GET", `/api/v1/apps/${id}`),
   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),
-  install: async (source: unknown, scope: { kind: string; id?: string }): Promise<{ status: "installed"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
-    const r = await req<any>("POST", "/api/v1/apps/install", { source, scope });
+  /** `replace: true` is the person's answer to `app_id_taken`: the review then carries `replaces` and a warning. */
+  install: async (source: unknown, scope: { kind: string; id?: string }, replace = false): Promise<{ status: "installed"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
+    const r = await req<any>("POST", "/api/v1/apps/install", { source, scope, ...(replace ? { replace: true } : {}) });
     return r?.status === "review" ? { status: "review", review: normalizeReview(r.review) } : r;
   },
   confirmInstall: (reviewId: string, grants: string[]) => req<{ status: "installed"; app: InstalledApp }>("POST", "/api/v1/apps/install/confirm", { reviewId, grants }),

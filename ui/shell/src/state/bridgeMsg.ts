@@ -1,6 +1,7 @@
 // Validation of messages that arrive from app iframes (CONTRACT § 5). Pure: callers pass in the expected source.
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
 import type { Slot } from "@mini/types";
+import { parseMicMessage, type MicMessage } from "./mic";
 
 export type AppMessage =
   | { type: "hello"; id?: string }
@@ -11,7 +12,8 @@ export type AppMessage =
   | { type: "focus" }
   | { type: "requestRect"; id?: string }
   | { type: "contextMenu"; id?: string; items: MenuSpec[]; x?: number; y?: number }
-  | { type: "commandResult"; re: string; output?: unknown; error?: { code?: string; message?: string } };
+  | { type: "commandResult"; re: string; output?: unknown; error?: { code?: string; message?: string } }
+  | MicMessage;
 
 export interface MenuSpec { id: string; label: string; icon?: string; danger?: boolean; separator?: boolean; disabled?: boolean }
 
@@ -87,6 +89,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const e = isObj(d.error) ? { code: str(d.error.code, 60), message: str(d.error.message, LIMITS.text) } : undefined;
       return { type: "commandResult", re, output: d.output, error: e };
     }
+    case "mic.start": case "mic.stop": case "mic.cancel": case "mic.devices":
+      return parseMicMessage(d); // needs an id (every answer is addressed to it)
     default:
       return null; // includes messages meant for the app (init, theme …) bounced back at us
   }
