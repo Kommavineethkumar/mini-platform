@@ -17,6 +17,22 @@ for a in "$@"; do
   esac
 done
 
+# Rust and Node are often installed without being on PATH in every shell (rustup without its shell
+# hook, a Homebrew rustup, a bare toolchain, nvm). Look in the usual places before giving up.
+find_tool() {
+  local tool=$1; shift
+  command -v "$tool" >/dev/null 2>&1 && return 0
+  local d
+  for d in "$@"; do
+    if [ -x "$d/$tool" ]; then export PATH="$d:$PATH"; echo "using $tool from $d"; return 0; fi
+  done
+  return 1
+}
+# (macOS ships bash 3.2: no empty-array expansion under `set -u`, so plain word lists here.)
+find_tool cargo "$HOME/.cargo/bin" /opt/homebrew/opt/rustup/bin /usr/local/opt/rustup/bin \
+  $(ls -1d "$HOME"/.rustup/toolchains/stable-*/bin 2>/dev/null) || true
+find_tool node /opt/homebrew/bin /usr/local/bin $(ls -1d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -r) || true
+
 need() { command -v "$1" >/dev/null 2>&1 || { echo "missing $1: $2" >&2; exit 1; }; }
 need cargo "install Rust from https://rustup.rs"
 need node "install Node.js 20 or newer"
