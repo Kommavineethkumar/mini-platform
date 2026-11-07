@@ -1,0 +1,103 @@
+import { Bars, Button, Card, HeatGrid, PageHead, Pill, Section, SegBar, Stat, Who, ago } from "@mini/kit";
+import * as api from "../portal";
+import { Async, EmptyState, Page, RiskPill, useResource } from "../kitx";
+import { isAdminRole } from "../perms";
+import { useSession } from "../session";
+import { bare, plural } from "../util";
+import type { ComponentChildren } from "preact";
+
+function StatCard({ onClick, label, children }: { onClick?: () => void; label: string; children?: ComponentChildren }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} style={{ all: "unset", cursor: onClick ? "pointer" : "default", display: "block", flex: "1 1 170px", minWidth: 170 }}>
+      <Card style={{ padding: 16, height: "100%", boxSizing: "border-box" }}>{children}</Card>
+    </button>
+  );
+}
+
+export function Overview() {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const ov = useResource(() => api.overview(org), [org]);
+  const agent = useResource(() => api.agentRequests(org, "pending"), [org]);
+  const listings = useResource(() => api.pendingListings(org), [org]);
+
+  const week = (ov.data?.activity ?? []).slice(-7).reduce((a, b) => a + b, 0);
+  const waitingTotal = (agent.data?.length ?? 0) + (listings.data?.length ?? 0);
+
+  return (
+    <Page>
+      <PageHead title="Overview" sub={`${s.org.name}${s.portalHost ? ` · ${s.portalHost}` : ""}`}
+        right={isAdminRole(s.role) ? <Button kind="primary" icon="plus" onClick={() => s.go("members", { invite: "1" })}>Invite people</Button> : undefined} />
+
+      <Async res={ov} rows={2}>
+        {(d) => (
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+            <StatCard label="Members" onClick={() => s.go("members")}><Stat n={d.members} label={`members · ${d.invited} invited`} /></StatCard>
+            <StatCard label="Devices" onClick={() => s.go("devices")}>
+              <Stat n={d.devices} label={`devices · ${d.devicesWaiting} waiting`} />
+              <div style={{ marginTop: 10 }}><SegBar parts={[[Math.max(0, d.devices - d.devicesWaiting), "var(--ok)"], [d.devicesWaiting, "var(--agent)"]]} height={5} /></div>
+            </StatCard>
+            <StatCard label="Activity this week"><Stat n={week} label="audit events this week" /></StatCard>
+            <StatCard label="Approvals waiting" onClick={() => s.go("approvals")}><Stat n={waitingTotal} label={`approvals waiting${listings.data?.length ? ` · ${listings.data.length} in catalog` : ""}`} /></StatCard>
+            <StatCard label="Catalog" onClick={() => s.go("catalog")}>
+              <Stat n={d.listings.approved ?? 0} label={`approved listings · ${d.listings.pending ?? 0} pending`} />
+            </StatCard>
+          </div>
+        )}
+      </Async>
+
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.5fr) minmax(0,1fr)", gap: 26 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+          <Section title={`Activity across ${s.org.name}`} sub="audit events per day, last 14 days">
+            <Async res={ov} rows={2}>
+              {(d) => d.activity.some((n) => n > 0)
+                ? <Card style={{ padding: 16, overflow: "auto" }}><HeatGrid days={d.activity} cell={22} gap={5} /></Card>
+                : <Card><EmptyState icon="chart" title="No activity yet" sub="Audit events from members, agents and admins are counted here, one cell per day." /></Card>}
+            </Async>
+          </Section>
+          <Section title="Events per day" sub="today highlighted">
+            <Async res={ov} rows={1}>
+              {(d) => <Card style={{ padding: 16 }}><Bars values={d.activity} width={560} height={72} highlight={d.activity.length - 1} /></Card>}
+            </Async>
+          </Section>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+          <Section title="Waiting for an admin" right={<Button size="sm" kind="ghost" onClick={() => s.go("approvals")}>Approvals</Button>}>
+            <Async res={agent} rows={2} isEmpty={(d) => d.length === 0 && !(listings.data?.length)} empty={<EmptyState icon="check" title="Nothing waiting" sub="Agent requests routed to admins and catalog reviews show up here." />}>
+              {(rows) => (
+                <div style={{ display: "flex", flexDirection: "column" }}>
+                  {rows.slice(0, 3).map((r) => (
+                    <button key={r.id} type="button" onClick={() => s.go("approvals", { id: r.id })} style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: "1px solid var(--hair)" }}>
+                      <Who name={(r.user?.name ?? s.nameOf(r.userId))} size={26} />
+                      <span style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}><span style={{ display: "block", fontWeight: 600, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.summary}</span><span class="muted" style={{ fontSize: 11.5 }}>{(r.user?.name ?? s.nameOf(r.userId))}'s agent · {ago(r.createdAt)}</span></span>
+                      <RiskPill risk={r.risk} />
+                    </button>
+                  ))}
+                  {(listings.data?.length ?? 0) > 0 && (
+                    <button type="button" onClick={() => s.go("catalog", { tab: "review" })} style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: "1px solid var(--hair)" }}>
+                      <span style={{ flex: 1, fontWeight: 600, fontSize: 13 }}>{plural(listings.data!.length, "catalog request")}</span><Pill kind="progress">Catalog</Pill>
+                    </button>
+                  )}
+                </div>
+              )}
+            </Async>
+          </Section>
+
+          <Section title="Catalog by status">
+            <Async res={ov} rows={2}>
+              {(d) => {
+                const entries = Object.entries(d.listings).filter(([, n]) => typeof n === "number");
+                return entries.length ? (
+                  <div style={{ display: "flex", flexDirection: "column" }}>
+                    {entries.map(([k, n]) => <div key={k} style={{ display: "flex", padding: "8px 0", borderTop: "1px solid var(--hair)", fontSize: 13 }}><span style={{ flex: 1, textTransform: "capitalize" }}>{k}</span><span class="num">{n}</span></div>)}
+                  </div>
+                ) : <div class="muted" style={{ fontSize: 12.5 }}>No listings yet.</div>;
+              }}
+            </Async>
+          </Section>
+        </div>
+      </div>
+    </Page>
+  );
+}

@@ -1,0 +1,258 @@
+import type { Context, InvokeResponse, MiniEvent, MiniError } from "@mini/types";
+import { Bridge, BridgeEnv, windowEnv } from "./bridge";
+import { makeActivity, makeFs, makeKv, makeModel, makeNet, makePortal, makeVault, CapCaller } from "./caps";
+import { EventsSocket, WSCtor } from "./events";
+import { MiniApiError, toMiniError } from "./errors";
+import { FetchLike, HostClient, errorFrom, readJson } from "./http";
+import { makePty } from "./pty";
+import { Envelope, InitInfo, Theme, isRecord } from "./protocol";
+import type { ActionMap } from "./worker";
+import { sseEvents } from "./sse";
+import { makeUi, MiniUi } from "./ui";
+import { Bounds, makeWebview } from "./webview";
+
+export interface MiniEventMap {
+  theme: Theme;
+  context: Context;
+  visibility: boolean;
+  rect: Bounds;
+  settings: Record<string, unknown>;
+  command: { name: string; args?: unknown };
+}
+const LOCAL_EVENTS = new Set(["theme", "context", "visibility", "rect", "settings", "command"]);
+
+export interface InvokeOptions { task?: string; waitMs?: number; context?: Context }
+export interface InvokeOrWaitOptions extends InvokeOptions { /** Give up waiting for a person's decision after this long (default 10 minutes). */ timeoutMs?: number; signal?: AbortSignal }
+
+export interface ReadyOptions {
+  /** How long to wait for the shell's `init` (default 4000 ms). */
+  timeoutMs?: number;
+  /** Development outside the shell: skip the handshake and use this init info. */
+  standalone?: Partial<InitInfo> & Pick<InitInfo, "hostUrl" | "token">;
+}
+
+/** Environment seams (replaced in tests; defaults come from `window`). */
+export interface MiniEnv {
+  bridge: BridgeEnv;
+  fetch: FetchLike;
+  WebSocket?: WSCtor;
+  /** Element receiving the `dark` class (default `document.documentElement`). */
+  root?: { classList: { toggle(c: string, on?: boolean): unknown } } | null;
+  document?: Document;
+}
+
+function defaultEnv(): MiniEnv {
+  const g = globalThis as any;
+  return {
+    bridge: windowEnv(g.window),
+    fetch: (u, i) => g.fetch(u, i),
+    WebSocket: g.WebSocket,
+    root: g.document?.documentElement ?? null,
+    document: g.document,
+  };
+}
+
+export function createMini(envOverride?: Partial<MiniEnv>) {
+  let env: MiniEnv | null = envOverride && envOverride.bridge && envOverride.fetch ? (envOverride as MiniEnv) : null;
+  const getEnv = (): MiniEnv => (env ??= { ...defaultEnv(), ...envOverride } as MiniEnv);
+
+  let bridge: Bridge | null = null;
+  let client: HostClient | null = null;
+  let state: InitInfo | null = null;
+  let readyPromise: Promise<InitInfo> | null = null;
+  let events: EventsSocket | null = null;
+  const local = new Map<string, Set<(v: any) => void>>();
+  const handlers = new Map<string, (input: unknown) => unknown | Promise<unknown>>();
+
+  const notReady = () => new MiniApiError("not_ready", "mini is not ready yet: `await mini.ready()` before using it.");
+  const need = (): InitInfo => { if (!state) throw notReady(); return state; };
+  const http = (): HostClient => { if (!client) throw notReady(); return client; };
+  const emit = <K extends keyof MiniEventMap>(k: K, v: MiniEventMap[K]) => local.get(k)?.forEach((cb) => { try { cb(v); } catch (e) { console.error("[mini] listener failed", e); } });
+
+  function applyTheme(t: Theme) {
+    const root = getEnv().root;
+    root?.classList.toggle("dark", t === "dark");
+  }
+
+  function wire(b: Bridge) {
+    b.on("theme", (m) => { if (m.theme === "light" || m.theme === "dark") { need().theme = m.theme; applyTheme(m.theme); emit("theme", m.theme); } });
+    b.on("context", (m) => { if (isRecord(m.context)) { need().context = m.context as unknown as Context; emit("context", need().context); } });
+    b.on("visibility", (m) => emit("visibility", !!m.visible));
+    b.on("rect", (m) => emit("rect", { x: Number(m.x), y: Number(m.y), w: Number(m.w), h: Number(m.h) }));
+    b.on("settings", (m) => { if (isRecord(m.settings)) { need().settings = m.settings; emit("settings", m.settings); } });
+    b.on("command", (m) => void onCommand(b, m));
+  }
+
+  async function onCommand(b: Bridge, m: Envelope) {
+    const name = String(m.name ?? "");
+    emit("command", { name, args: m.args });
+    const h = handlers.get(name);
+    if (!h) return; // not a `handler: "ui"` action of ours: leave it to `mini.on("command")` listeners
+    let output: unknown, error: MiniError | undefined;
+    try { output = (await h(m.args)) ?? null; } catch (e) { error = toMiniError(e); }
+    if (m.id) b.reply(m.id, "commandResult", error ? { error } : { output });
+    const invocation = typeof m.invocation === "string" ? m.invocation : undefined;
+    if (invocation && client) {
+      try { await client.request("POST", "/api/v1/actions/ui-result", { invocation, ...(error ? { error } : { output }) }); } catch (e) { console.error("[mini] could not report ui action result", e); }
+    }
+  }
+
+  function ready(opts: ReadyOptions = {}): Promise<InitInfo> {
+    if (readyPromise) return readyPromise;
+    const e = getEnv();
+    const p = (async () => {
+      bridge = new Bridge(e.bridge);
+      let init: InitInfo;
+      if (opts.standalone) {
+        const s = opts.standalone;
+        init = { hostUrl: s.hostUrl, token: s.token, app: s.app ?? { id: "dev.local", version: "0.0.0" }, view: s.view ?? { id: "main", instance: "dev", slot: "full-page" }, context: s.context ?? { workspace: "local:dev" }, theme: s.theme ?? "light", settings: s.settings ?? {} };
+      } else {
+        init = await bridge.handshake(opts.timeoutMs ?? 4000);
+      }
+      state = init;
+      client = new HostClient(init.hostUrl, init.token, e.fetch);
+      events = new EventsSocket(() => http().wsUrl("/api/v1/events"), e.WebSocket);
+      applyTheme(init.theme);
+      wire(bridge);
+      return init;
+    })();
+    readyPromise = p;
+    p.catch(() => { readyPromise = null; bridge?.dispose(); bridge = null; });
+    return p;
+  }
+
+  // ---------------------------------------------------------------- host calls
+  async function cap<T = any>(capability: string, op: string, args: unknown = {}): Promise<T> {
+    return http().request<T>("POST", `/api/v1/cap/${capability}/${op}`, args ?? {});
+  }
+
+  async function* capStream<T = any>(capability: string, op: string, args: unknown = {}): AsyncGenerator<T> {
+    const r = await http().raw("POST", `/api/v1/cap/${capability}/${op}`, args ?? {}, { headers: { Accept: "text/event-stream" } });
+    if (!r.ok) throw errorFrom(r.status, r.statusText, await r.text().then((t) => { try { return JSON.parse(t); } catch { return t; } }));
+    const ct = r.headers.get("content-type") ?? "";
+    if (!ct.includes("text/event-stream") || !r.body) {
+      // A capability that answered with plain JSON: hand it over as a single chunk.
+      yield (await readJson(r)) as T;
+      return;
+    }
+    for await (const ev of sseEvents(r.body)) {
+      if (ev.data === "[DONE]") return;
+      let v: any;
+      try { v = JSON.parse(ev.data); } catch { v = ev.data; }
+      if (ev.event === "error") throw new MiniApiError(isRecord(v) && isRecord(v.error) ? String((v.error as any).code ?? "upstream_error") as any : "upstream_error", isRecord(v) ? String((isRecord(v.error) ? (v.error as any).message : v.message) ?? "Stream failed") : String(v));
+      if (isRecord(v) && v.type === undefined && ev.event !== "message") v = { type: ev.event, ...v };
+      yield v as T;
+    }
+  }
+
+  async function invoke(action: string, input?: unknown, opts: InvokeOptions = {}): Promise<InvokeResponse> {
+    const body: Record<string, unknown> = { action, input: input ?? {} };
+    if (opts.task) body.task = opts.task;
+    if (opts.waitMs !== undefined) body.waitMs = opts.waitMs;
+    if (opts.context) body.context = opts.context;
+    // 200 ok / 202 pending / 403 denied all carry an InvokeResponse body: only other failures throw.
+    const r = await http().raw("POST", "/api/v1/actions/invoke", body);
+    const text = await r.text();
+    let data: any = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    if (isRecord(data) && (data.status === "ok" || data.status === "pending" || data.status === "denied")) return data as unknown as InvokeResponse;
+    throw errorFrom(r.status, r.statusText, data);
+  }
+
+  async function invokeOrWait(action: string, input?: unknown, opts: InvokeOrWaitOptions = {}): Promise<InvokeResponse> {
+    const deadline = Date.now() + (opts.timeoutMs ?? 10 * 60_000);
+    let res = await invoke(action, input, { task: opts.task, context: opts.context, waitMs: opts.waitMs ?? 0 });
+    while (res.status === "pending") {
+      if (opts.signal?.aborted) throw new MiniApiError("timeout", "Cancelled while waiting for a decision.");
+      const left = deadline - Date.now();
+      if (left <= 0) throw new MiniApiError("timeout", "Timed out waiting for a person to decide on this request.");
+      const req = await http().request<{ status: string }>("GET", `/api/v1/requests/${encodeURIComponent(res.request)}/wait?timeoutMs=${Math.min(left, 25_000)}`);
+      if (req.status === "pending") continue;
+      if (req.status === "denied") return { status: "denied", error: { code: "request_denied", message: "The request was denied." }, invocation: res.invocation };
+      if (req.status === "expired") return { status: "denied", error: { code: "request_expired", message: "The request expired before anyone decided." }, invocation: res.invocation };
+      res = await invoke(action, input, { task: opts.task, context: opts.context, waitMs: 0 }); // allowed: run it now
+    }
+    return res;
+  }
+
+  /** Invoke and return just the output; throws MiniApiError when denied or failed. Waits for approvals. */
+  async function call<O = unknown>(action: string, input?: unknown, opts?: InvokeOrWaitOptions): Promise<O> {
+    const r = await invokeOrWait(action, input, opts);
+    if (r.status === "ok") return r.output as O;
+    if (r.status === "denied") throw new MiniApiError(r.error.code, r.error.message, 403, r.error.detail);
+    throw new MiniApiError("timeout", "The request is still waiting for a decision.");
+  }
+
+  /** Typed view over your own action map: `const notes = mini.typed<NotesActions>(); await notes.call("notes.create.v1", { text })`. */
+  function typed<M extends ActionMap>() {
+    return {
+      invoke: <K extends keyof M & string>(action: K, input: M[K]["input"], opts?: InvokeOptions) => invoke(action, input, opts),
+      call: <K extends keyof M & string>(action: K, input: M[K]["input"], opts?: InvokeOrWaitOptions): Promise<M[K]["output"]> => call<M[K]["output"]>(action, input, opts),
+      handle: <K extends keyof M & string>(action: K, fn: (input: M[K]["input"]) => M[K]["output"] | Promise<M[K]["output"]>) => mini.handle(action, fn),
+    };
+  }
+
+  // ---------------------------------------------------------------- events
+  function on<K extends keyof MiniEventMap>(event: K, cb: (v: MiniEventMap[K]) => void): () => void;
+  function on(event: string, cb: (e: MiniEvent) => void): () => void;
+  function on(event: string, cb: (v: any) => void): () => void {
+    if (LOCAL_EVENTS.has(event)) {
+      let set = local.get(event);
+      if (!set) local.set(event, (set = new Set()));
+      set.add(cb);
+      return () => { set!.delete(cb); };
+    }
+    if (!events) throw notReady();
+    return events.subscribe(event, cb);
+  }
+
+  const callerBase: CapCaller = { cap, capStream, request: (m, p, b) => http().request(m, p, b) };
+  const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, cb); };
+  const ui = () => makeUi(bridge ?? (() => { throw notReady(); })());
+  const uiProxy: MiniUi = new Proxy({} as MiniUi, { get: (_t, k) => (ui() as any)[k] });
+
+  const mini = {
+    ready,
+    /** `true` once `ready()` has resolved. */
+    get isReady() { return !!state; },
+    get context(): Context { return need().context; },
+    get app() { return need().app; },
+    get view() { return need().view; },
+    get theme(): Theme { return need().theme; },
+    get settings(): Record<string, unknown> { return need().settings; },
+    get hostUrl() { return need().hostUrl; },
+
+    cap, capStream, invoke, invokeOrWait, call, typed, on,
+
+    /** Answer a `handler: "ui"` action. Returns an unsubscribe function. */
+    handle<I = any, O = any>(actionId: string, fn: (input: I) => O | Promise<O>): () => void {
+      handlers.set(actionId, fn as any);
+      return () => { if (handlers.get(actionId) === fn) handlers.delete(actionId); };
+    },
+
+    /** Save app settings (validated by the host against manifest `settings`). */
+    async updateSettings(patch: Record<string, unknown>): Promise<Record<string, unknown>> {
+      const next = { ...need().settings, ...patch };
+      const r = await http().request<Record<string, unknown> | null>("PUT", `/api/v1/apps/${encodeURIComponent(need().app.id)}/settings`, next);
+      need().settings = isRecord(r) ? r : next;
+      return need().settings;
+    },
+
+    /** Invocable actions visible to this app (`GET /api/v1/actions`). */
+    actions: { list: () => http().request<any[]>("GET", "/api/v1/actions?context=current") },
+
+    kv: makeKv({ ...callerBase }),
+    fs: makeFs({ ...callerBase }),
+    net: makeNet({ ...callerBase }),
+    model: makeModel({ ...callerBase }),
+    vault: makeVault({ ...callerBase }),
+    portal: makePortal({ ...callerBase }),
+    activity: makeActivity({ ...callerBase }),
+    pty: makePty({ ...callerBase, wsUrl: (p) => http().wsUrl(p), openSocket: (u) => { const W = getEnv().WebSocket; if (!W) throw new MiniApiError("unsupported_role", "WebSocket is not available in this environment."); return new W(u); } }),
+    webview: makeWebview({ ...callerBase, hostEvent, rect: () => uiProxy.rect(), onRect: (cb) => on("rect", cb), getDocument: () => getEnv().document }),
+    ui: uiProxy,
+  };
+  return mini;
+}
+
+export type Mini = ReturnType<typeof createMini>;

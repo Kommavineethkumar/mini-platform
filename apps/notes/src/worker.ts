@@ -1,0 +1,62 @@
+// Headless implementation of the Notes actions. Runs in the host's QuickJS runtime, so the agent, the CLI,
+// external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
+import { defineWorker } from "@mini/sdk/worker";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import { KEY_PREFIX, NotesActions, Note, clampLimit, newId, requireId, requireText, searchNotes, sortNotes, view } from "./core";
+
+const kv = {
+  get: async (ctx: WorkerCtx, id: string): Promise<Note | null> => {
+    const r = await ctx.cap<{ value?: Note | null }>("storage.kv", "get", { key: KEY_PREFIX + id });
+    return r?.value ?? null;
+  },
+  set: (ctx: WorkerCtx, n: Note) => ctx.cap("storage.kv", "set", { key: KEY_PREFIX + n.id, value: n }),
+  all: async (ctx: WorkerCtx): Promise<Note[]> => {
+    const r = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: KEY_PREFIX });
+    const got = await Promise.all((r?.keys ?? []).map((k) => kv.get(ctx, k.slice(KEY_PREFIX.length))));
+    return got.filter((n): n is Note => !!n);
+  },
+};
+
+export default defineWorker<NotesActions>({
+  async "notes.create.v1"(input, ctx) {
+    const text = requireText(input?.text);
+    const now = Date.now();
+    const note: Note = { id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now };
+    await kv.set(ctx, note);
+    ctx.log("created", note.id);
+    return { id: note.id, note: view(note) };
+  },
+
+  async "notes.list.v1"(input, ctx) {
+    const limit = clampLimit(input?.limit, 200, 500);
+    let notes = await kv.all(ctx);
+    if (input?.pinned === true) notes = notes.filter((n) => n.pinned);
+    const by = ctx.settings?.sort === "title" ? "title" : "recent";
+    return { notes: sortNotes(notes, by).slice(0, limit).map(view) };
+  },
+
+  async "notes.search.v1"(input, ctx) {
+    if (typeof input?.query !== "string") throw new Error('"query" must be a string');
+    return { notes: searchNotes(await kv.all(ctx), input.query, clampLimit(input.limit, 50, 200)) };
+  },
+
+  async "notes.update.v1"(input, ctx) {
+    const id = requireId(input?.id);
+    const cur = await kv.get(ctx, id);
+    if (!cur) throw new Error(`No note with id ${id}`);
+    const next: Note = { ...cur };
+    if (input.text !== undefined) next.text = requireText(input.text);
+    if (input.pinned !== undefined) next.pinned = input.pinned === true;
+    if (next.text !== cur.text || next.pinned !== cur.pinned) { next.updatedAt = Date.now(); await kv.set(ctx, next); }
+    return { note: view(next) };
+  },
+
+  async "notes.delete.v1"(input, ctx) {
+    const id = requireId(input?.id);
+    const cur = await kv.get(ctx, id);
+    if (!cur) return { deleted: false };
+    await ctx.cap("storage.kv", "delete", { key: KEY_PREFIX + id });
+    ctx.log("deleted", id);
+    return { deleted: true };
+  },
+});

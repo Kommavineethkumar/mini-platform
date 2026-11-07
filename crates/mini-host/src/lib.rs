@@ -1,2 +1,413 @@
 //! The Mini host. Owner: host-core agent. See docs/HOST_API.md and docs/CONTRACT.md.
+//!
+//! ```ignore
+//! let running = HostBuilder::new(profile_dir).port(7410).capabilities(caps).build()?.serve().await?;
+//! println!("listening on {}", running.addr);
+//! running.wait().await?;
+//! ```
+
 pub use mini_contract;
+pub use mini_store;
+
+mod api;
+pub mod apps;
+mod assets;
+pub mod auth;
+pub mod backends;
+#[cfg(feature = "caps")]
+mod caps_adapters;
+pub mod caps;
+pub mod dispatch;
+pub mod env;
+pub mod error;
+pub mod portal;
+pub mod state;
+mod ws;
+
+pub use backends::{PtyApi, PtyAttachment, PtyInput, VaultApi};
+
+use axum::http::{header, HeaderValue, Method};
+use mini_contract::{ActionGateway, Capability, HostEnv, WorkerExecutor};
+use mini_store::{Store, TokenKind};
+use serde_json::json;
+use state::{HostState, S};
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::atomic::AtomicU16;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::{broadcast, watch};
+use tower_http::cors::{AllowOrigin, CorsLayer};
+
+pub const DEFAULT_PORT: u16 = 7410;
+
+pub struct HostBuilder {
+    pub profile_dir: PathBuf,
+    pub port: u16,
+    pub dev: bool,
+    pub role: String,
+    pub capabilities: Vec<Arc<dyn Capability>>,
+    pub worker: Option<Arc<dyn WorkerExecutor>>,
+    pub vault: Option<Arc<dyn VaultApi>>,
+    pub pty: Option<Arc<dyn PtyApi>>,
+    /// Extra routes merged into the router (e.g. `POST /mcp` from mini-mcp). Must not overlap.
+    pub extra_routes: Option<axum::Router>,
+    /// Serve the shell from this folder instead of the embedded build (`MINI_DEV_UI`).
+    pub ui_dir: Option<PathBuf>,
+    /// Write `<profile>/runtime.json` (default true).
+    pub write_runtime_file: bool,
+}
+
+impl HostBuilder {
+    pub fn new(profile_dir: impl Into<PathBuf>) -> Self {
+        let ui_dir = std::env::var("MINI_DEV_UI").ok().filter(|v| !v.is_empty()).map(|v| {
+            if v == "1" {
+                PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/shell/dist"))
+            } else {
+                PathBuf::from(v)
+            }
+        });
+        Self {
+            profile_dir: profile_dir.into(),
+            port: DEFAULT_PORT,
+            dev: false,
+            role: "server".into(),
+            capabilities: Vec::new(),
+            worker: None,
+            vault: None,
+            pty: None,
+            extra_routes: None,
+            ui_dir,
+            write_runtime_file: true,
+        }
+    }
+    pub fn port(mut self, port: u16) -> Self {
+        self.port = port;
+        self
+    }
+    pub fn dev(mut self, dev: bool) -> Self {
+        self.dev = dev;
+        self
+    }
+    /// `desktop` or `server` (reported by `/status`).
+    pub fn role(mut self, role: &str) -> Self {
+        self.role = role.into();
+        self
+    }
+    pub fn capabilities(mut self, caps: Vec<Arc<dyn Capability>>) -> Self {
+        self.capabilities.extend(caps);
+        self
+    }
+    pub fn capability(mut self, cap: Arc<dyn Capability>) -> Self {
+        self.capabilities.push(cap);
+        self
+    }
+    pub fn worker(mut self, worker: Arc<dyn WorkerExecutor>) -> Self {
+        self.worker = Some(worker);
+        self
+    }
+    pub fn vault(mut self, vault: Arc<dyn VaultApi>) -> Self {
+        self.vault = Some(vault);
+        self
+    }
+    pub fn pty(mut self, pty: Arc<dyn PtyApi>) -> Self {
+        self.pty = Some(pty);
+        self
+    }
+    pub fn extra_routes(mut self, r: axum::Router) -> Self {
+        self.extra_routes = Some(r);
+        self
+    }
+    pub fn ui_dir(mut self, dir: Option<PathBuf>) -> Self {
+        self.ui_dir = dir;
+        self
+    }
+    pub fn write_runtime_file(mut self, yes: bool) -> Self {
+        self.write_runtime_file = yes;
+        self
+    }
+
+    /// Open the profile (database, tokens) without binding a port yet.
+    pub fn build(mut self) -> anyhow::Result<Host> {
+        std::fs::create_dir_all(&self.profile_dir)?;
+        restrict_dir(&self.profile_dir);
+        let store = Arc::new(Store::open(&self.profile_dir.join("mini.db")).map_err(|e| anyhow::anyhow!(e.message))?);
+        #[cfg(feature = "caps")]
+        {
+            if self.vault.is_none() {
+                self.vault = caps_adapters::open_vault(&self.profile_dir);
+            }
+            if self.pty.is_none() {
+                self.pty = Some(caps_adapters::pty());
+            }
+        }
+        // Shell, CLI and app tokens are valid for one host run.
+        for k in [TokenKind::Shell, TokenKind::Cli, TokenKind::App, TokenKind::AgentRun] {
+            store.tokens_delete_kind(k).map_err(|e| anyhow::anyhow!(e.message))?;
+        }
+        store.tokens_delete_expired().map_err(|e| anyhow::anyhow!(e.message))?;
+        let (events, _) = broadcast::channel(1024);
+        let (decided, _) = broadcast::channel(256);
+        let mut caps: HashMap<String, Arc<dyn Capability>> = HashMap::new();
+        for c in self.capabilities.drain(..) {
+            caps.insert(c.id().to_string(), c);
+        }
+        let session_token = |kind: TokenKind, prefix: &str| -> anyhow::Result<String> {
+            let t = state::random_token(prefix);
+            store
+                .token_insert(&mini_store::TokenRow {
+                    hash: state::hash_token(&t),
+                    kind,
+                    app_id: None,
+                    agent_id: None,
+                    meta: json!({}),
+                    created_at: mini_contract::now_ms(),
+                    expires_at: None,
+                })
+                .map_err(|e| anyhow::anyhow!(e.message))?;
+            Ok(t)
+        };
+        let shell_token = session_token(TokenKind::Shell, "msh")?;
+        let cli_token = session_token(TokenKind::Cli, "mcli")?;
+        let state = Arc::new(HostState {
+            store,
+            profile: self.profile_dir.clone(),
+            port: AtomicU16::new(0),
+            dev: self.dev,
+            role: self.role.clone(),
+            started: Instant::now(),
+            events,
+            decided,
+            caps,
+            worker: self.worker.take(),
+            vault: self.vault.take(),
+            pty: self.pty.take(),
+            ui_pending: Mutex::new(HashMap::new()),
+            reviews: Mutex::new(HashMap::new()),
+            ended_tasks: Mutex::new(Default::default()),
+            shell_token,
+            cli_token,
+            ui_dir: self.ui_dir.clone(),
+        });
+        state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
+        Ok(Host { state, port: self.port, extra: self.extra_routes, write_runtime: self.write_runtime_file })
+    }
+}
+
+pub struct Host {
+    state: S,
+    port: u16,
+    extra: Option<axum::Router>,
+    write_runtime: bool,
+}
+
+impl Host {
+    pub fn shell_token(&self) -> &str {
+        &self.state.shell_token
+    }
+    pub fn env(&self) -> Arc<dyn HostEnv> {
+        env::host_env(&self.state)
+    }
+    pub fn gateway(&self) -> Arc<dyn ActionGateway> {
+        Arc::new(env::HostGateway { state: self.state.clone() })
+    }
+
+    pub async fn serve(self) -> anyhow::Result<RunningHost> {
+        let listener = bind(self.port).await?;
+        let addr = listener.local_addr()?;
+        let state = self.state;
+        state.set_port(addr.port());
+
+        let cors = CorsLayer::new()
+            .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, _| {
+                let o = origin.as_bytes();
+                o == b"null" || o.starts_with(b"http://127.0.0.1:") || o.starts_with(b"http://localhost:")
+            }))
+            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE, Method::OPTIONS])
+            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT, header::HeaderName::from_static("x-mini-as-agent")])
+            .max_age(Duration::from_secs(600));
+        let mut app = api::router(state.clone());
+        if let Some(extra) = self.extra {
+            app = app.merge(extra);
+        }
+        let app = app.layer(cors);
+
+        let runtime_file = state.profile.join("runtime.json");
+        if self.write_runtime {
+            write_runtime(&runtime_file, addr.port(), &state.shell_token, &state.cli_token)?;
+        }
+
+        let (stop_tx, mut stop_rx) = watch::channel(false);
+        // Housekeeping: expire requests, refresh portals.
+        {
+            let s = state.clone();
+            let mut stop = stop_rx.clone();
+            tokio::spawn(async move {
+                portal::refresh_all(&s).await;
+                let mut tick = tokio::time::interval(Duration::from_secs(5));
+                let mut n: u64 = 0;
+                loop {
+                    tokio::select! {
+                        _ = tick.tick() => {}
+                        _ = stop.changed() => break,
+                    }
+                    n += 1;
+                    if let Ok(ids) = s.store.requests_expire(mini_contract::now_ms()) {
+                        for id in ids {
+                            if let Ok(r) = s.store.request_get(&id) {
+                                s.emit(mini_contract::Event::new("request.decided", json!({ "request": r })));
+                            }
+                            let _ = s.decided.send(id);
+                        }
+                    }
+                    if n % 120 == 0 {
+                        let _ = s.store.tokens_delete_expired();
+                        portal::refresh_all(&s).await;
+                    }
+                }
+            });
+        }
+        let server = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async move {
+            while !*stop_rx.borrow() {
+                if stop_rx.changed().await.is_err() {
+                    break;
+                }
+            }
+        });
+        let rf = runtime_file.clone();
+        let write_runtime = self.write_runtime;
+        let join = tokio::spawn(async move {
+            let r = server.await;
+            if write_runtime {
+                let _ = std::fs::remove_file(&rf);
+            }
+            r.map_err(anyhow::Error::from)
+        });
+        tracing::info!(%addr, profile = %state.profile.display(), "Mini host listening");
+        Ok(RunningHost {
+            addr,
+            shell_token: state.shell_token.clone(),
+            cli_token: state.cli_token.clone(),
+            shutdown: ShutdownHandle(stop_tx),
+            join,
+            state,
+        })
+    }
+}
+
+#[derive(Clone)]
+pub struct ShutdownHandle(watch::Sender<bool>);
+
+impl ShutdownHandle {
+    pub fn shutdown(&self) {
+        let _ = self.0.send(true);
+    }
+}
+
+pub struct RunningHost {
+    pub addr: SocketAddr,
+    pub shell_token: String,
+    pub cli_token: String,
+    pub shutdown: ShutdownHandle,
+    join: tokio::task::JoinHandle<anyhow::Result<()>>,
+    state: S,
+}
+
+impl RunningHost {
+    pub fn url(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+    pub fn env(&self) -> Arc<dyn HostEnv> {
+        env::host_env(&self.state)
+    }
+    pub fn gateway(&self) -> Arc<dyn ActionGateway> {
+        Arc::new(env::HostGateway { state: self.state.clone() })
+    }
+    /// Wait until the server stops (after `shutdown`).
+    pub async fn wait(self) -> anyhow::Result<()> {
+        self.join.await?
+    }
+    pub async fn stop(self) -> anyhow::Result<()> {
+        self.shutdown.shutdown();
+        self.wait().await
+    }
+}
+
+async fn bind(port: u16) -> anyhow::Result<tokio::net::TcpListener> {
+    if port == 0 {
+        return Ok(tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?);
+    }
+    let mut last = None;
+    for p in port..port.saturating_add(20) {
+        match tokio::net::TcpListener::bind(("127.0.0.1", p)).await {
+            Ok(l) => return Ok(l),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => last = Some(e),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err(anyhow::anyhow!("ports {port}–{} are all in use: {:?}", port.saturating_add(19), last))
+}
+
+fn restrict_dir(p: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o700));
+    }
+    let _ = p;
+}
+
+fn write_runtime(path: &std::path::Path, port: u16, shell: &str, cli: &str) -> anyhow::Result<()> {
+    let body = serde_json::to_vec_pretty(&json!({ "port": port, "pid": std::process::id(), "shellToken": shell, "cliToken": cli }))?;
+    let tmp = path.with_extension("json.tmp");
+    {
+        use std::io::Write;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp)?;
+        f.write_all(&body)?;
+        f.sync_all()?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+    }
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// Contents of `<profile>/runtime.json`, for the CLI and `mini mcp`.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeInfo {
+    pub port: u16,
+    pub pid: u32,
+    pub shell_token: String,
+    pub cli_token: String,
+}
+
+pub fn read_runtime(profile_dir: &std::path::Path) -> anyhow::Result<RuntimeInfo> {
+    let raw = std::fs::read(profile_dir.join("runtime.json"))
+        .map_err(|_| anyhow::anyhow!("Mini is not running (no runtime.json in {}). Start it with `mini serve`.", profile_dir.display()))?;
+    Ok(serde_json::from_slice(&raw)?)
+}
+
+/// Default profile dir: `$MINI_HOME`, else the platform data dir.
+pub fn default_profile_dir() -> PathBuf {
+    if let Some(h) = std::env::var_os("MINI_HOME").filter(|v| !v.is_empty()) {
+        return PathBuf::from(h);
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/Mini")
+    } else {
+        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share")).join("mini")
+    }
+}

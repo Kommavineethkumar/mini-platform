@@ -1,0 +1,98 @@
+// Agent and access (A7): default mode, rules table with add/edit/delete, org rules locked.
+import { useEffect, useState } from "preact/hooks";
+import type { Rule, RuleDecision } from "@mini/types";
+import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Section, Select, Table } from "@mini/kit";
+import { api } from "../../api/client";
+import { useContexts } from "../common/data";
+import { useAction, useLoad } from "../common/hooks";
+import { orgName } from "../common/scopes";
+import { ErrorState, Loading } from "../common/ui";
+import type { PageProps } from "../common/shell";
+import { AGENT_MODES, asMode, useCoreSettings, type AgentMode } from "./core";
+import { ACTOR_KINDS, DECISIONS, draftOf, emptyDraft, isOrgRule, normalise, orderRules, ruleSource, scopeText, validateRule, type RuleDraft } from "./rules";
+import { Choice, RowMenu, SectionHead } from "./SettingsUi";
+
+const PILL: Record<RuleDecision, "ok" | "warn" | "danger"> = { allow: "ok", ask: "warn", deny: "danger" };
+const DLABEL: Record<RuleDecision, string> = { allow: "Allow", ask: "Ask", deny: "Deny" };
+
+export function AgentAccess(props: PageProps) {
+  const cs = useCoreSettings();
+  const rules = useLoad(() => api.rules(), []);
+  const tree = useContexts();
+  const modeAct = useAction();
+  const del = useAction();
+  const [editing, setEditing] = useState<{ id?: string; draft: RuleDraft } | undefined>();
+
+  // "Make a rule..." from Activity opens the dialog with a suggestion.
+  const suggested = props.params?.newRule as Partial<RuleDraft> | undefined;
+  useEffect(() => { if (suggested) setEditing({ draft: { ...emptyDraft(), ...suggested } }); }, [JSON.stringify(suggested)]);
+
+  const mode = asMode(cs.get("agent.mode", "ask"));
+  const list = orderRules(rules.data ?? []);
+
+  return (
+    <>
+      <SectionHead title="Agent and access" sub="How the agent acts, where, and what it needs to ask first" />
+      <Section title="Default mode" sub="The composer can switch per task.">
+        <div role="radiogroup" aria-label="Default agent mode" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 10 }}>
+          {AGENT_MODES.map((m) => (
+            <Choice name={m.value} selected={mode === m.value} title={m.title} sub={m.sub} onClick={() => void modeAct.run(() => cs.save("agent.mode", m.value as AgentMode))} />
+          ))}
+        </div>
+        <ErrorNote error={modeAct.error ?? cs.error} />
+      </Section>
+
+      <Section title="Rules" sub="Checked before every action. Org rules win and are locked."
+        right={<Button size="sm" icon="plus" onClick={() => setEditing({ draft: emptyDraft() })}>Add rule</Button>}>
+        {rules.error && !rules.data ? <ErrorState error={rules.error} onRetry={rules.reload} title="Mini cannot load the rules" />
+          : rules.loading && !rules.data ? <Loading rows={3} />
+          : (
+            <Table<Rule> rows={list}
+              empty={<Empty icon="shield" title="No rules yet" sub="Without rules the agent follows its default mode. Add a rule to always allow, ask or deny a kind of action." action={<Button onClick={() => setEditing({ draft: emptyDraft() })}>Add rule</Button>} />}
+              columns={[
+                { key: "a", title: "Action", render: (r) => <span class="mono" style={{ fontSize: 12 }}>{r.actionPattern}</span> },
+                { key: "who", title: "Who", render: (r) => ACTOR_KINDS.find((a) => a.value === r.actorKind)?.label.replace("The built-in agent", "Agent") ?? r.actorKind },
+                { key: "w", title: "Where", render: (r) => (r.where === "*" ? "Anywhere" : r.where) },
+                { key: "d", title: "Decision", render: (r) => <Pill kind={PILL[r.decision]}>{DLABEL[r.decision]}</Pill> },
+                { key: "s", title: "Scope", render: (r) => isOrgRule(r) ? <Locked text={ruleSource(r, (id) => orgName(tree.data, id))} /> : scopeText(r) },
+                { key: "m", title: "", width: 44, align: "right", render: (r) => isOrgRule(r) ? <span title="Set by your organisation" style={{ color: "var(--muted)" }}><Icon name="lock" size={13} /></span>
+                  : <RowMenu label={`Rule ${r.actionPattern}`} items={[
+                      { text: "Edit", icon: "edit", run: () => setEditing({ id: r.id, draft: draftOf(r) }) },
+                      { text: "Delete", icon: "trash", danger: true, run: async () => { const ok = await del.run(() => api.deleteRule(r.id)); if (ok !== undefined) { props.toast("Rule deleted"); void rules.reload(); } } },
+                    ]} /> },
+              ]} />
+          )}
+        <ErrorNote error={del.error} />
+        <div class="muted" style={{ fontSize: 12 }}>The first matching rule wins. Use * as a wildcard, like <span class="mono">terminal.*</span>.</div>
+      </Section>
+
+      {editing && <RuleDialog key={editing.id ?? "new"} id={editing.id} initial={editing.draft} others={rules.data ?? []} onClose={() => setEditing(undefined)}
+        onSaved={() => { setEditing(undefined); props.toast(editing.id ? "Rule updated" : "Rule added"); void rules.reload(); }} />}
+    </>
+  );
+}
+
+function RuleDialog({ id, initial, others, onClose, onSaved }: { id?: string; initial: RuleDraft; others: Rule[]; onClose: () => void; onSaved: () => void }) {
+  const [d, setD] = useState<RuleDraft>(initial);
+  const [errs, setErrs] = useState<ReturnType<typeof validateRule>>({});
+  const act = useAction();
+  const save = async () => {
+    const e = validateRule(d, others, id);
+    setErrs(e);
+    if (Object.keys(e).length) return;
+    const n = normalise(d);
+    const ok = await act.run(() => (id ? api.updateRule(id, n) : api.createRule(n)));
+    if (ok !== undefined) onSaved();
+  };
+  return (
+    <Dialog title={id ? "Edit rule" : "Add rule"} sub="Rules are checked before every action." width={500} onClose={onClose}
+      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving..." : "Save rule"}</Button></>}>
+      <Field label="Action" value={d.actionPattern} onInput={(v) => setD({ ...d, actionPattern: v })} placeholder="terminal.* or cap:vault.fill" mono error={errs.actionPattern} autoFocus
+        hint="An action id with * as a wildcard. Capabilities start with cap:." />
+      <Select label="Applies to" value={d.actorKind} onChange={(v) => setD({ ...d, actorKind: v })} options={ACTOR_KINDS} />
+      <Field label="Where" value={d.where} onInput={(v) => setD({ ...d, where: v })} placeholder="github.com, ~/projects or *" error={errs.where} hint="A site, a folder, or * for anywhere." />
+      <Select label="Then" value={d.decision} onChange={(v) => setD({ ...d, decision: v })} options={DECISIONS} />
+      <ErrorNote error={act.error} />
+    </Dialog>
+  );
+}

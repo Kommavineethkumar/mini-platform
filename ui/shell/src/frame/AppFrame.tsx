@@ -1,0 +1,141 @@
+// AppFrame: the sandboxed iframe host for one app view + its side of the bridge (CONTRACT § 5).
+import { effect, signal } from "@preact/signals";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { InstalledApp, Slot } from "@mini/types";
+import { Button, Icon } from "@mini/kit";
+import { api, explain, hostUrl } from "../api/client";
+import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
+import { applyIsland } from "../state/island";
+import type { ViewItem } from "../state/layout";
+import { contexts, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarWidth, layout, titles, toast } from "../state/store";
+import { markReady, post, registerFrame, type FrameCtx } from "./bridge";
+
+/** App-requested context menu, rendered by <AppContextMenu/> at shell level. */
+export const appMenu = signal<{ ctx: FrameCtx; reqId?: string; items: MenuSpec[]; x: number; y: number } | null>(null);
+
+const SAFE_PATH = /^[A-Za-z0-9._\-/]+$/;
+const enc = encodeURIComponent;
+
+export function frameSrc(app: InstalledApp, viewId: string, instance: string): string | null {
+  const entry = app.manifest.entry?.ui;
+  if (!entry || !SAFE_PATH.test(entry) || entry.includes("..") || entry.startsWith("/")) return null;
+  return `${hostUrl()}/apps/${enc(app.id)}/${enc(app.version)}/${entry}?view=${enc(viewId)}&instance=${enc(instance)}`;
+}
+
+export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; app: InstalledApp; hidden?: boolean; slotOverride?: Slot }) {
+  const ref = useRef<HTMLIFrameElement>(null);
+  const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [err, setErr] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const view = app.manifest.views.find((v) => v.id === item.viewId) ?? app.manifest.views[0];
+  const src = view ? frameSrc(app, view.id, item.id) : null;
+  // Latest props for handlers registered once per frame.
+  const live = useRef({ item, app, hidden });
+  live.current = { item, app, hidden };
+
+  useEffect(() => {
+    const win = ref.current?.contentWindow;
+    if (!win || !view || !src) return;
+    setPhase("loading");
+    let rectOn = false;
+    let raf = 0;
+    const tokenP = api.appToken(app.id, { id: view.id, instance: item.id }).then((r) => r.token);
+    tokenP.catch((e) => { setErr(explain(e)); setPhase("error"); });
+
+    const pushRect = () => {
+      raf = 0;
+      const el = ref.current;
+      if (!el || !rectOn) return;
+      const r = el.getBoundingClientRect();
+      post(reg.ctx, { type: "rect", x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) });
+    };
+    const schedule = () => { if (rectOn && !raf) raf = requestAnimationFrame(pushRect); };
+
+    const handler = async (msg: AppMessage) => {
+      const { item: it, app: a, hidden: hid } = live.current;
+      switch (msg.type) {
+        case "hello": {
+          try {
+            const [token, settings] = await Promise.all([tokenP, api.settings(a.id).catch(() => ({}))]);
+            post(reg.ctx, {
+              type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version },
+              view: { id: view.id, instance: it.id, slot: slotOverride ?? (it.slot === "pane" ? "pane" : it.slot), params: it.params },
+              context: contexts.value?.active ?? { workspace: "" }, theme: resolvedTheme.value, settings, ...(msg.id ? { re: msg.id } : {}),
+            });
+            markReady(reg.ctx);
+            setPhase("ready");
+            post(reg.ctx, { type: "visibility", visible: !hid && document.visibilityState === "visible" });
+          } catch (e) { setErr(explain(e)); setPhase("error"); }
+          break;
+        }
+        case "setTitle":
+          if (!hid) titles.value = { ...titles.value, [it.id]: { title: msg.title, subtitle: msg.subtitle } };
+          break;
+        case "island":
+          islands.value = applyIsland(islands.value, { appId: a.id, state: msg.state, text: msg.text, progress: msg.progress });
+          break;
+        case "openView": {
+          if (!msg.app || msg.app === a.id) openView({ appId: a.id, viewId: msg.view, slot: msg.slot, params: msg.params });
+          else tokenP.then((t) => api.openViewAs(t, { appId: msg.app!, viewId: msg.view, slot: msg.slot, params: msg.params })).catch((e) => toast(explain(e), { icon: "warn" }));
+          break;
+        }
+        case "toast":
+          toast(msg.text, { action: msg.action, onAction: msg.action ? () => post(reg.ctx, { type: "command", name: "toast.action", args: { action: msg.action } }) : undefined });
+          break;
+        case "focus":
+          if (!hid) focusView(it.id);
+          break;
+        case "requestRect": {
+          rectOn = true;
+          const r = ref.current?.getBoundingClientRect();
+          if (r) post(reg.ctx, { type: "rect", x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), ...(msg.id ? { re: msg.id } : {}) });
+          break;
+        }
+        case "contextMenu": {
+          const r = ref.current?.getBoundingClientRect();
+          appMenu.value = { ctx: reg.ctx, reqId: msg.id, items: msg.items, x: (r?.left ?? 0) + (msg.x ?? 24), y: (r?.top ?? 0) + (msg.y ?? 24) };
+          break;
+        }
+      }
+    };
+
+    const reg = registerFrame({ itemId: item.id, appId: app.id, win, hostOrigin: new URL(hostUrl()).origin, handler });
+    const ro = new ResizeObserver(schedule);
+    if (ref.current) ro.observe(ref.current);
+    window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, true);
+    const onVis = () => post(reg.ctx, { type: "visibility", visible: !live.current.hidden && document.visibilityState === "visible" });
+    document.addEventListener("visibilitychange", onVis);
+    // Anything that moves the frame without resizing it (layout swaps, sidebar width) also re-pushes the rect.
+    const stop = effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; schedule(); });
+    return () => {
+      stop(); ro.disconnect(); cancelAnimationFrame(raf);
+      window.removeEventListener("resize", schedule); window.removeEventListener("scroll", schedule, true);
+      document.removeEventListener("visibilitychange", onVis);
+      reg.unregister();
+    };
+    // A new instance id / app version / retry remounts the iframe (key on the element below).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item.id, app.id, app.version, view?.id, attempt]);
+
+  if (!view || !src) {
+    return <div class="frame-note"><Icon name="warn" size={20} /><div>{app.manifest.name} has no view called "{item.viewId}".</div></div>;
+  }
+  return (
+    <>
+      <iframe
+        key={`${item.id}:${app.version}:${attempt}`} ref={ref} src={src} data-item={item.id}
+        title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
+        sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" referrerpolicy="no-referrer"
+      />
+      {phase === "loading" && !hidden && <div class="frame-note" style={{ pointerEvents: "none", background: "transparent" }} aria-hidden="true" />}
+      {phase === "error" && (
+        <div class="frame-note" role="alert">
+          <Icon name="warn" size={20} />
+          <div style={{ maxWidth: 320 }}>{app.manifest.name} could not start. {err}</div>
+          <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+        </div>
+      )}
+    </>
+  );
+}

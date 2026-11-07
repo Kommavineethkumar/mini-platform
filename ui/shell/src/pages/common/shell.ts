@@ -1,0 +1,62 @@
+// The one place pages touch the shell frame (state store). Everything here has a fallback so a page
+// still works when the frame passes only the spec'd props (tests, previews).
+import type { ComponentType } from "preact";
+import { h } from "preact";
+import * as store from "../../state";
+import { layout as layoutSignal } from "../../state/store";
+
+export interface PageProps {
+  params?: Record<string, unknown>;
+  navigate: (page: string, params?: Record<string, unknown>) => void;
+  openApp: (appId: string, viewId?: string, params?: unknown) => void;
+  toast: (text: string, action?: { label: string; run: () => void }) => void;
+}
+
+/** What the frame passes today: { route, sub, params, navigate(route) }. */
+export type FrameProps = Partial<PageProps> & { route?: string; sub?: string };
+
+/** Sub-route for a page given its params, so `navigate("settings", {section})` becomes "settings/<section>". */
+export function subFor(page: string, params?: Record<string, unknown>): string {
+  const s = (k: string) => (typeof params?.[k] === "string" ? (params![k] as string) : "");
+  switch (page) {
+    case "settings": return s("section");
+    case "library": return s("appId") ? `app/${s("appId")}` : s("tab");
+    case "requests": case "activity": return s("id");
+    default: return "";
+  }
+}
+
+export const shellNavigate = (page: string, params: Record<string, unknown> = {}) => { store.openCore(page, subFor(page, params), params); };
+export const shellOpenApp = (appId: string, viewId?: string, params?: unknown) => { store.openView({ appId, viewId, params }); };
+export const shellToast = (text: string, action?: { label: string; run: () => void }) => {
+  store.toast(text, action ? { action: action.label, onAction: action.run } : {});
+};
+
+/** Resolve page params: explicit params win, then the frame's `sub` route is exposed as `sub`. */
+export function resolveParams(p: FrameProps): Record<string, unknown> {
+  const params = { ...(p.params ?? {}) } as Record<string, unknown>;
+  const sub = p.sub ?? (typeof params.sub === "string" ? (params.sub as string) : "");
+  return { ...params, sub };
+}
+
+/** Wrap a page so it receives the spec'd props whichever props the frame (or a test) provides. */
+export function adapt(Page: ComponentType<PageProps>): ComponentType<PageProps> {
+  function ShellPage(p: FrameProps) {
+    return h(Page, {
+      params: resolveParams(p),
+      navigate: (page: string, params?: Record<string, unknown>) => shellNavigate(page, params),
+      openApp: p.openApp ?? shellOpenApp,
+      toast: p.toast ?? shellToast,
+    });
+  }
+  return ShellPage as unknown as ComponentType<PageProps>;
+}
+
+/** Finish onboarding: remember it, open the first app and close the welcome view. */
+export function leaveOnboarding() {
+  store.finishOnboarding();
+  const welcome = layoutSignal.value.items.find((i) => i.appId === "core" && i.viewId === "onboarding");
+  const first = store.launchable.value[0];
+  if (first) store.openView({ appId: first.id, placement: "replace" });
+  if (welcome) store.closeView(welcome.id);
+}

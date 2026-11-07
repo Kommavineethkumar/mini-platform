@@ -1,0 +1,296 @@
+// The layout engine: 1/2/3 columns + optional bottom dock on a CSS grid, resizable grips, drag-to-move with
+// lift / tilt / settle motion (M6). Panes render in a stable order (by id) and are only *placed* by grid styles,
+// so moving a view never reparents its iframe.
+import { signal } from "@preact/signals";
+import { useRef, useState } from "preact/hooks";
+import { AppIcon, Button, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { api } from "../api/client";
+import {
+  CORE, DEFAULT_DOCK, MIN_PANE, applyWidths, clampDock, columns, dockOf, resetWidths, resizePair, setDockHeight, weights, type ItemSlot, type ViewItem,
+} from "../state/layout";
+import {
+  appById, closeApp, closeView, dragging, focusView, focused, itemTitle, launchable, layout, maxPanes, moveDialogFor, moveItem, openBeside, openCore, openView, popOut, setLayout,
+  slotsOf, titles, winH, islands,
+} from "../state/store";
+import { AppFrame } from "./AppFrame";
+import { CorePage } from "./CorePage";
+
+const dropHover = signal<string | null>(null);
+const resizing = signal(false);
+export const isInteracting = () => dragging.value !== null || resizing.value;
+const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+// ---------------------------------------------------------------- body
+export function ViewBody({ item, hidden }: { item: ViewItem; hidden?: boolean }) {
+  if (item.appId === CORE) return <CorePage pageId={item.viewId} params={item.params} />;
+  const app = appById.value.get(item.appId);
+  if (!app) return <div class="frame-note"><Icon name="warn" size={20} /><div>This app is no longer installed.</div></div>;
+  return <AppFrame item={item} app={app} hidden={hidden} />;
+}
+
+// ---------------------------------------------------------------- pane header + menu
+function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y: number; onClose: () => void }) {
+  const slots = slotsOf(item);
+  const run = (f: () => void) => () => { onClose(); f(); };
+  const isApp = item.appId !== CORE;
+  return (
+    <Popover x={x} y={y} width={252} onClose={onClose} label="View options">
+      {slots.includes("full-page") && <MenuItem icon="window" onClick={run(() => openView({ appId: item.appId, viewId: item.viewId, slot: "full-page", params: item.params }))}>Open as full page</MenuItem>}
+      <MenuItem icon="beside" onClick={run(() => openBeside(item.id))}>Open beside</MenuItem>
+      {item.slot !== "pane" && slots.includes("pane") && <MenuItem icon="columns" onClick={run(() => moveItem(item.id, { slot: "pane", index: columns(layout.value).length }))}>Move to a pane</MenuItem>}
+      {item.slot !== "dock" && slots.includes("dock") && <MenuItem icon="dock" onClick={run(() => moveItem(item.id, { slot: "dock" }))}>Dock at the bottom</MenuItem>}
+      {item.slot !== "sidebar-panel" && slots.includes("sidebar-panel") && <MenuItem icon="sidepanel" onClick={run(() => moveItem(item.id, { slot: "sidebar-panel" }))}>Show in sidebar panel</MenuItem>}
+      <MenuItem icon="popout" onClick={run(() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params }))}>Open in new window</MenuItem>
+      <MenuSep />
+      <MenuItem icon="move" onClick={run(() => { moveDialogFor.value = item.id; })}>Move to workspace…</MenuItem>
+      <MenuSep />
+      <MenuItem icon="x" shortcut="⌘W" onClick={run(() => closeView(item.id))}>Close view</MenuItem>
+      {isApp && <MenuItem icon="trash" danger onClick={run(() => closeApp(item.appId))}>Close and stop the app</MenuItem>}
+    </Popover>
+  );
+}
+
+
+export function PaneHeader({ item, onPointerDown, compact }: { item: ViewItem; onPointerDown?: (e: PointerEvent) => void; compact?: boolean }) {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const t = itemTitle(item);
+  const state = islands.value[item.appId];
+  return (
+    <div class="phead" onPointerDown={onPointerDown as any}>
+      <span class="ico" aria-hidden="true">
+        {item.appId === CORE ? <Icon name={t.icon} size={14} /> : <AppIcon src={api.iconUrl(item.appId)} size={14} fallback={t.icon} />}
+      </span>
+      <span class="app">{t.app}</span>
+      {t.title && <><span class="sep" aria-hidden="true">/</span><span class="ttl">{t.title}</span></>}
+      {state && state.kind !== "rest" && !compact && <span style={{ fontSize: 11.5, color: state.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{state.kind === "working" ? "Working" : state.kind === "needs" ? "Needs you" : state.kind === "listening" ? "Listening" : ""}</span>}
+      <span style={{ flex: 1 }} />
+      <IconButton icon="popout" label="Pop out" onClick={() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params })} />
+      <IconButton icon="more" label="View options" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 252, y: r.bottom + 4 }); }} />
+      {menu && <PaneMenu item={item} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- settle (FLIP) after a drop
+let settleInfo: { id: string; x: number; y: number } | null = null;
+function runSettle(el: HTMLElement, id: string) {
+  const s = settleInfo;
+  if (!s || s.id !== id) return;
+  settleInfo = null;
+  if (reducedMotion()) return;
+  const r = el.getBoundingClientRect();
+  const dx = s.x - r.left, dy = s.y - r.top;
+  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+  el.style.transition = "none";
+  el.style.transform = `translate(${dx}px,${dy}px) rotate(-2deg) scale(1.02)`;
+  el.style.zIndex = "50";
+  void el.offsetWidth;
+  el.style.transition = "transform var(--t-settle) var(--e-settle)";
+  el.style.transform = "";
+  const done = () => { el.style.transition = ""; el.style.zIndex = ""; el.removeEventListener("transitionend", done); };
+  el.addEventListener("transitionend", done);
+  setTimeout(done, 400);
+}
+
+function parseDrop(key: string): { slot: "pane"; index: number } | { slot: "dock" } | { slot: "sidebar-panel" } | null {
+  if (key.startsWith("pane:")) return { slot: "pane", index: Number(key.slice(5)) };
+  if (key === "dock") return { slot: "dock" };
+  if (key === "side") return { slot: "sidebar-panel" };
+  return null;
+}
+
+export function Pane({ item, style, focusedPane, multi }: { item: ViewItem; style: Record<string, string | number>; focusedPane: boolean; multi: boolean }) {
+  const ref = useRef<HTMLElement>(null);
+
+  const onDown = (e: PointerEvent) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button,a,input,select")) return;
+    focusView(item.id);
+    const head = e.currentTarget as HTMLElement;
+    const el = ref.current;
+    if (!el) return;
+    const sx = e.clientX, sy = e.clientY;
+    let active = false;
+    try { head.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
+    const tilt = reducedMotion() ? "" : " rotate(-2deg) scale(1.02)";
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (!active) {
+        if (Math.hypot(dx, dy) < 5) return;
+        active = true;
+        dragging.value = item.id;
+        el.classList.add("lifting");
+      }
+      el.style.transform = `translate(${dx}px,${dy}px)${tilt}`;
+      const hit = document.elementsFromPoint(ev.clientX, ev.clientY).find((n) => (n as HTMLElement).dataset?.drop) as HTMLElement | undefined;
+      dropHover.value = hit?.dataset.drop ?? null;
+    };
+    const finish = (ev: PointerEvent | null, cancel: boolean) => {
+      head.removeEventListener("pointermove", move);
+      head.removeEventListener("pointerup", up);
+      head.removeEventListener("pointercancel", cancelled);
+      window.removeEventListener("keydown", key, true);
+      try { head.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+      if (!active) return;
+      const target = cancel ? null : dropHover.value;
+      const outside = !cancel && ev && (ev.clientX <= 0 || ev.clientY <= 0 || ev.clientX >= window.innerWidth - 1 || ev.clientY >= window.innerHeight - 1);
+      const vis = el.getBoundingClientRect();
+      settleInfo = { id: item.id, x: vis.left, y: vis.top };
+      el.classList.remove("lifting");
+      el.style.transform = "";
+      dragging.value = null;
+      dropHover.value = null;
+      const drop = target ? parseDrop(target) : null;
+      if (drop) moveItem(item.id, drop);
+      else if (outside) popOut({ appId: item.appId, viewId: item.viewId, params: item.params });
+      requestAnimationFrame(() => requestAnimationFrame(() => runSettle(el, item.id)));
+    };
+    const up = (ev: PointerEvent) => finish(ev, false);
+    const cancelled = () => finish(null, true);
+    const key = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.stopPropagation(); finish(null, true); } };
+    head.addEventListener("pointermove", move);
+    head.addEventListener("pointerup", up);
+    head.addEventListener("pointercancel", cancelled);
+    window.addEventListener("keydown", key, true);
+  };
+
+  return (
+    <section ref={ref} class="pane" data-pane={item.id} data-focus={focusedPane && multi ? "1" : undefined} style={style}
+      aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id]!.title}` : ""}`}
+      onPointerDownCapture={() => focusView(item.id)}>
+      <PaneHeader item={item} onPointerDown={onDown} />
+      <div class="pbody"><ViewBody item={item} /></div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- empty slot
+function EmptySlot({ index, style }: { index: number; style: Record<string, string | number> }) {
+  const apps = launchable.value.slice(0, 8);
+  return (
+    <div class="slot-empty" style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
+      <Icon name="lay1" size={20} />
+      <div>Open something here</div>
+      <div class="apps">
+        {apps.map((a) => (
+          <Button key={a.id} size="sm" onClick={() => openView({ appId: a.id, placement: "replace" })}>
+            <AppIcon src={api.iconUrl(a.id)} size={13} fallback="box" />{a.manifest.name}
+          </Button>
+        ))}
+        <Button size="sm" kind="ghost" onClick={() => openCore("library")}><Icon name="grid" size={13} />Library</Button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- the grid
+const NAMES: Record<number, string[]> = { 1: ["Main"], 2: ["Left pane", "Right pane"], 3: ["Left pane", "Middle pane", "Right pane"] };
+
+export function Panes() {
+  const l = layout.value;
+  const allCols = columns(l);
+  const n = Math.min(l.mode, maxPanes.value) as 1 | 2 | 3;
+  const cols = allCols.slice(0, n);
+  const dock = dockOf(l);
+  const focusId = focused.value?.id ?? null;
+  const ws = weights(allCols);
+  const avg = ws.length ? ws.reduce((a, b) => a + b, 0) / ws.length : 1;
+  const colW = Array.from({ length: n }, (_, i) => ws[i] ?? avg);
+  const dockH = dock ? Math.max(120, dock.size ?? DEFAULT_DOCK) : 0;
+
+  const templateCols = colW.map((w) => `minmax(${MIN_PANE}px, ${w}fr)`).join(" 8px ");
+  const templateRows = dock ? `minmax(0, 1fr) 8px ${dockH}px` : "minmax(0, 1fr)";
+  const place = (i: number) => ({ gridColumn: 2 * i + 1, gridRow: dock && i === 0 ? "1" : "1 / -1" });
+  const dockStyle = { gridColumn: 1, gridRow: 3 };
+
+  const dragId = dragging.value;
+  const dragItem = dragId ? l.items.find((i) => i.id === dragId) : undefined;
+  const allowed = new Set<ItemSlot | "full-page">((dragItem ? slotsOf(dragItem) : []).filter((s): s is ItemSlot => s === "pane" || s === "dock" || s === "sidebar-panel"));
+
+  // ---- column grip
+  const startColResize = (e: PointerEvent, i: number) => {
+    e.preventDefault();
+    const grip = e.currentTarget as HTMLElement;
+    const measure = () => cols.map((c) => (document.querySelector(`[data-pane="${c.id}"]`) as HTMLElement | null)?.getBoundingClientRect().width ?? MIN_PANE);
+    const widths = measure();
+    const sx = e.clientX;
+    resizing.value = true;
+    grip.classList.add("on");
+    try { grip.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    const apply = (w: number[]) => setLayout(applyWidths(layout.value, allCols.map((_, k) => (k < w.length ? w[k]! : ws[k]!))));
+    const move = (ev: PointerEvent) => apply(resizePair(widths, i, ev.clientX - sx));
+    const up = () => {
+      grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up);
+      grip.classList.remove("on"); resizing.value = false;
+    };
+    grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up);
+  };
+  const keyColResize = (e: KeyboardEvent, i: number) => {
+    const d = e.key === "ArrowLeft" ? -24 : e.key === "ArrowRight" ? 24 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const widths = cols.map((c) => (document.querySelector(`[data-pane="${c.id}"]`) as HTMLElement | null)?.getBoundingClientRect().width ?? MIN_PANE);
+    const w = resizePair(widths, i, d);
+    setLayout(applyWidths(layout.value, allCols.map((_, k) => (k < w.length ? w[k]! : ws[k]!))));
+  };
+
+  // ---- dock grip
+  const startDockResize = (e: PointerEvent) => {
+    e.preventDefault();
+    const grip = e.currentTarget as HTMLElement;
+    const host = grip.parentElement!;
+    const total = host.getBoundingClientRect().height;
+    const sy = e.clientY, h0 = dockH;
+    resizing.value = true; grip.classList.add("on");
+    try { grip.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    const move = (ev: PointerEvent) => setLayout(setDockHeight(layout.value, clampDock(h0 - (ev.clientY - sy), total)));
+    const up = () => { grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up); grip.classList.remove("on"); resizing.value = false; };
+    grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up);
+  };
+  const keyDockResize = (e: KeyboardEvent) => {
+    const d = e.key === "ArrowUp" ? 24 : e.key === "ArrowDown" ? -24 : 0;
+    if (!d) return;
+    e.preventDefault();
+    setLayout(setDockHeight(layout.value, clampDock(dockH + d, winH.value - 58)));
+  };
+
+  // Stable DOM order: sorted by id; placement is purely style.
+  const rendered = [...cols, ...(dock ? [dock] : [])].sort((a, b) => (a.id < b.id ? -1 : 1));
+  const slotIndex = new Map(cols.map((c, i) => [c.id, i]));
+  const names = NAMES[n]!;
+
+  return (
+    <div class="panes" role="group" aria-label="Workspace" style={{ gridTemplateColumns: templateCols, gridTemplateRows: templateRows }}>
+      {rendered.map((it) => (
+        <Pane key={it.id} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1}
+          style={it.slot === "dock" ? dockStyle : place(slotIndex.get(it.id)!)} />
+      ))}
+      {Array.from({ length: n }, (_, i) => i).filter((i) => i >= cols.length).map((i) => <EmptySlot key={`e${i}`} index={i} style={place(i)} />)}
+
+      {Array.from({ length: n - 1 }, (_, i) => (
+        <div key={`g${i}`} class="grip v" role="separator" aria-orientation="vertical" aria-label={`Resize ${names[i]} and ${names[i + 1]}`} tabIndex={0}
+          style={{ gridColumn: 2 * i + 2, gridRow: "1 / -1" }}
+          onPointerDown={(e) => startColResize(e as PointerEvent, i)} onKeyDown={(e) => keyColResize(e as KeyboardEvent, i)}
+          onDblClick={() => setLayout(resetWidths(layout.value))} />
+      ))}
+      {dock && (
+        <div class="grip h" role="separator" aria-orientation="horizontal" aria-label="Resize the dock" tabIndex={0} style={{ gridColumn: 1, gridRow: 2 }}
+          onPointerDown={(e) => startDockResize(e as PointerEvent)} onKeyDown={(e) => keyDockResize(e as KeyboardEvent)}
+          onDblClick={() => setLayout(setDockHeight(layout.value, DEFAULT_DOCK))} />
+      )}
+
+      {dragItem && (
+        <>
+          {Array.from({ length: n }, (_, i) => i).filter((i) => allowed.has("pane") && !(dragItem.slot === "pane" && slotIndex.get(dragItem.id) === i)).map((i) => (
+            <div key={`z${i}`} class={`zone${dropHover.value === `pane:${i}` ? " hot" : ""}`} data-drop={`pane:${i}`} style={place(i)} aria-hidden="true">{names[i]}</div>
+          ))}
+          {allowed.has("dock") && dragItem.slot !== "dock" && (
+            <div class={`zone${dropHover.value === "dock" ? " hot" : ""}`} data-drop="dock" aria-hidden="true"
+              style={dock ? dockStyle : { gridColumn: 1, gridRow: 1, alignSelf: "end", height: "34%", margin: 0 }}>Bottom dock</div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export const dropHoverSignal = dropHover;

@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { ORG_ROLES, PERMISSIONS, SECTIONS, can, canOpenSection, cellFor, mayTry, permissionGroups, sectionsFor } from "./perms";
+
+const ids = (role: string, op = false) => sectionsFor(role, op).map((s) => s.id);
+
+describe("sections by role", () => {
+  it("members and guests only see the org group", () => {
+    for (const r of ["member", "developer", "guest"]) expect(ids(r)).toEqual(["home", "people", "workspaces", "requests"]);
+  });
+  it("owner and admin see every admin section but not Server", () => {
+    for (const r of ["owner", "admin"]) {
+      expect(ids(r)).toEqual(SECTIONS.filter((s) => s.group !== "operator").map((s) => s.id));
+      expect(ids(r)).not.toContain("server");
+    }
+  });
+  it("approvers see only what they can act on", () => {
+    expect(ids("approver")).toEqual(["home", "people", "workspaces", "requests", "overview", "catalog", "approvals", "audit"]);
+  });
+  it("Server is for the operator, whatever the org role", () => {
+    expect(ids("member", true)).toContain("server");
+    expect(ids("owner", true).at(-1)).toBe("server");
+    expect(ids("owner")).not.toContain("server");
+  });
+  it("unknown role gets the member view", () => {
+    expect(ids("")).toEqual(["home", "people", "workspaces", "requests"]);
+    expect(canOpenSection("members", undefined)).toBe(false);
+    expect(canOpenSection("members", "admin")).toBe(true);
+  });
+  it("section ids are unique", () => {
+    expect(new Set(SECTIONS.map((s) => s.id)).size).toBe(SECTIONS.length);
+  });
+});
+
+describe("permission matrix", () => {
+  it("has a cell for every role in every row", () => {
+    for (const p of PERMISSIONS) for (const r of ORG_ROLES) expect(["yes", "no", "scoped", "policy"]).toContain(p.who[r]);
+  });
+  it("follows PORTAL_API.md", () => {
+    expect(can("owner", "members.manage")).toBe(true);
+    expect(can("admin", "members.manage")).toBe(true);
+    expect(can("approver", "members.manage")).toBe(false);
+    expect(can("admin", "workspaces.create")).toBe(true);
+    expect(can("member", "workspaces.create")).toBe(false);
+    expect(cellFor("member", "projects.create")).toBe("scoped");
+    expect(cellFor("approver", "listing.org")).toBe("policy");
+    expect(can("approver", "audit.read")).toBe(true);
+    expect(can("developer", "audit.read")).toBe(false);
+    expect(can("owner", "policies.edit")).toBe(true);
+    expect(can("approver", "policies.edit")).toBe(false);
+    expect(cellFor("guest", "publish")).toBe("no");
+    expect(cellFor("developer", "publish")).toBe("yes");
+    expect(cellFor("member", "publish")).toBe("policy");
+    for (const r of ORG_ROLES) expect(cellFor(r, "listing.public")).toBe("no");
+  });
+  it("mayTry is true for scoped and policy cells", () => {
+    expect(mayTry("member", "projects.create")).toBe(true);
+    expect(mayTry("guest", "projects.create")).toBe(false);
+    expect(mayTry("nobody", "publish")).toBe(false);
+  });
+  it("unknown permission or role denies", () => {
+    expect(cellFor("owner", "nope")).toBe("no");
+    expect(cellFor("root", "audit.read")).toBe("no");
+  });
+  it("groups keep order", () => {
+    const g = permissionGroups();
+    expect(g.map((x) => x.group)).toEqual(["People", "Workspaces", "Catalog", "Agent and policy", "Audit"]);
+    expect(g.reduce((n, x) => n + x.items.length, 0)).toBe(PERMISSIONS.length);
+  });
+});

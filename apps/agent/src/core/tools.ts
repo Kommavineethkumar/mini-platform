@@ -1,0 +1,89 @@
+// Turning Mini actions into model tools: sanitized names (with a map back), schemas passed through,
+// read-mode filtering, and the agent's own actions excluded.
+import { AGENT_APP_ID, type ActionInfo, type Mode, type ToolSpec } from "./types";
+
+const MAX_NAME = 64;
+
+/** `notes.create.v1` → `notes__create__v1`. Anything outside [A-Za-z0-9_-] becomes `_`. */
+export function sanitizeToolName(actionId: string): string {
+  let s = actionId.replace(/\./g, "__").replace(/[^A-Za-z0-9_-]/g, "_");
+  if (!s) s = "tool";
+  if (s.length > MAX_NAME) s = s.slice(0, MAX_NAME - 9) + "_" + hash8(actionId);
+  return s;
+}
+
+/** Best-effort inverse for names that were not produced through a ToolMap. */
+export function unsanitizeToolName(name: string): string {
+  return name.replace(/__/g, ".");
+}
+
+function hash8(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+export interface ToolMap {
+  specs: ToolSpec[];
+  byName: Map<string, ActionInfo>;
+  nameOf: Map<string, string>;
+}
+
+export interface ToolFilter {
+  mode: Mode;
+  /** Never offer these app ids (defaults to the agent app itself). */
+  excludeApps?: string[];
+}
+
+/** Which actions the model may see. Read mode offers only `sideEffect: "none"`. */
+export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[] {
+  const exclude = new Set(f.excludeApps ?? [AGENT_APP_ID]);
+  return actions.filter((a) => {
+    if (!a || typeof a.id !== "string") return false;
+    if (exclude.has(a.appId)) return false;
+    if (f.mode === "read" && a.sideEffect !== "none") return false;
+    return true;
+  });
+}
+
+const EFFECT_NOTE: Record<string, string> = {
+  none: "Reads only.",
+  local: "Changes data inside Mini.",
+  external: "Acts outside Mini; the person may be asked first.",
+  destructive: "Deletes, overwrites, spends or pushes; the person will usually be asked first.",
+};
+
+export function toObjectSchema(schema: unknown): unknown {
+  if (schema && typeof schema === "object" && !Array.isArray(schema)) {
+    const s = schema as Record<string, unknown>;
+    if (s.type === "object" || s.properties || s.oneOf || s.anyOf || s.allOf) return s.type ? s : { type: "object", ...s };
+    return { type: "object", properties: { value: s }, required: ["value"] };
+  }
+  return { type: "object", properties: {} };
+}
+
+export function buildTools(actions: ActionInfo[], f: ToolFilter): ToolMap {
+  const byName = new Map<string, ActionInfo>();
+  const nameOf = new Map<string, string>();
+  const specs: ToolSpec[] = [];
+  const sorted = [...filterActions(actions, f)].sort((a, b) => a.id.localeCompare(b.id));
+  for (const a of sorted) {
+    if (nameOf.has(a.id)) continue;
+    let name = sanitizeToolName(a.id);
+    for (let n = 2; byName.has(name); n++) name = sanitizeToolName(a.id).slice(0, MAX_NAME - 4) + "_" + n;
+    byName.set(name, a);
+    nameOf.set(a.id, name);
+    const app = a.appName ? `${a.appName}: ` : "";
+    const desc = [`${app}${a.title}.`, a.description ?? "", `[${a.id}] ${EFFECT_NOTE[a.sideEffect] ?? ""}`].filter(Boolean).join(" ");
+    specs.push({ name, description: desc.slice(0, 1024), inputSchema: toObjectSchema(a.input) });
+  }
+  return { specs, byName, nameOf };
+}
+
+/** Resolve a tool name the model used back to an action id. */
+export function resolveTool(map: ToolMap, name: string): ActionInfo | undefined {
+  return map.byName.get(name);
+}

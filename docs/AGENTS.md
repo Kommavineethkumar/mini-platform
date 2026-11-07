@@ -12,7 +12,8 @@ Repo: `/home/claude/mini` (one shared checkout; several agents work in it at the
 | portal-server | `crates/mini-portal/` |
 | runtime-mcp | `crates/mini-runtime/`, `crates/mini-mcp/` |
 | desktop | `crates/mini-desktop/` |
-| shell | `ui/kit/`, `ui/shell/` |
+| shell-frame | `ui/kit/`, `ui/shell/` except `ui/shell/src/pages/` |
+| shell-pages | `ui/shell/src/pages/` |
 | sdk-apps | `sdk/js/`, `tools/`, `apps/notes/`, `apps/terminal/`, `apps/editor/` |
 | portal-app | `apps/portal/` |
 | browser-app | `apps/browser/` |

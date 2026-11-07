@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import { emptyTabs, sections, splitPrivate, tabsReducer as r, tabsToSleep } from "./tabs";
+import type { TabAction } from "./tabs";
+import type { TabsState } from "./types";
+
+const open = (s: TabsState, id: string, url = `https://${id}.example/`, extra: Partial<Extract<TabAction, { type: "open" }>> = {}, now = 1000) =>
+  r(s, { type: "open", id, url, now, ...extra });
+
+describe("open / activate / close", () => {
+  it("opening activates the new tab, except agent tabs", () => {
+    let s = open(emptyTabs(), "a");
+    expect(s.activeId).toBe("a");
+    s = open(s, "b");
+    expect(s.activeId).toBe("b");
+    s = open(s, "ag", "https://x.example/", { agent: true });
+    expect(s.activeId).toBe("b");
+    expect(s.tabs.find((t) => t.id === "ag")).toMatchObject({ agent: true, control: "agent" });
+  });
+
+  it("ignores a duplicate id", () => {
+    const s = open(open(emptyTabs(), "a"), "a");
+    expect(s.tabs).toHaveLength(1);
+  });
+
+  it("opens next to a given tab and inherits its group", () => {
+    let s = open(emptyTabs(), "a");
+    s = r(s, { type: "createGroup", id: "g1", name: "Research", tabId: "a" });
+    s = open(s, "b");
+    s = open(s, "c", undefined, { after: "a" });
+    expect(s.tabs.map((t) => t.id)).toEqual(["a", "c", "b"]);
+    expect(s.tabs[1]!.group).toBe("g1");
+  });
+
+  it("closing the active tab activates the most recently used neighbour of the same mode", () => {
+    let s = open(emptyTabs(), "a", undefined, {}, 1000);
+    s = open(s, "p", undefined, { private: true }, 1500);
+    s = open(s, "b", undefined, {}, 2000);
+    s = open(s, "c", undefined, {}, 3000);
+    s = r(s, { type: "activate", id: "a", now: 4000 });
+    s = r(s, { type: "activate", id: "c", now: 5000 });
+    s = r(s, { type: "close", id: "c" });
+    expect(s.activeId).toBe("a");
+    s = r(s, { type: "close", id: "a" });
+    expect(s.activeId).toBe("b");
+  });
+
+  it("closing the last tab leaves no active tab", () => {
+    const s = r(open(emptyTabs(), "a"), { type: "close", id: "a" });
+    expect(s).toMatchObject({ tabs: [], activeId: null });
+  });
+
+  it("activating wakes a sleeping tab and bumps lastActive", () => {
+    let s = open(open(emptyTabs(), "a"), "b");
+    s = r(s, { type: "sleep", id: "a" });
+    expect(s.tabs[0]!.sleeping).toBe(true);
+    s = r(s, { type: "activate", id: "a", now: 9999 });
+    expect(s.tabs[0]).toMatchObject({ sleeping: false, lastActive: 9999 });
+  });
+
+  it("never sleeps the active tab", () => {
+    const s = r(open(emptyTabs(), "a"), { type: "sleep", id: "a" });
+    expect(s.tabs[0]!.sleeping).toBeFalsy();
+  });
+});
+
+describe("pin, groups, move", () => {
+  it("pinned tabs lead the list and leave their group", () => {
+    let s = open(open(open(emptyTabs(), "a"), "b"), "c");
+    s = r(s, { type: "createGroup", id: "g", name: "G", tabId: "c" });
+    s = r(s, { type: "pin", id: "c", pinned: true });
+    expect(s.tabs.map((t) => t.id)).toEqual(["c", "a", "b"]);
+    expect(s.tabs[0]).toMatchObject({ pinned: true, group: null });
+  });
+
+  it("groups: create, collapse, rename, remove (tabs become loose)", () => {
+    let s = open(open(emptyTabs(), "a"), "b");
+    s = r(s, { type: "createGroup", id: "g", name: "  Research ", tabId: "a" });
+    s = r(s, { type: "toggleGroup", id: "g" });
+    expect(s.groups[0]).toMatchObject({ name: "Research", collapsed: true });
+    s = r(s, { type: "renameGroup", id: "g", name: "Read" });
+    expect(s.groups[0]!.name).toBe("Read");
+    s = r(s, { type: "removeGroup", id: "g" });
+    expect(s.groups).toEqual([]);
+    expect(s.tabs.every((t) => !t.group)).toBe(true);
+  });
+
+  it("refuses to put a tab in an unknown group", () => {
+    const s = open(emptyTabs(), "a");
+    expect(r(s, { type: "setGroup", id: "a", group: "nope" })).toBe(s);
+  });
+
+  it("move reorders and adopts the target's group", () => {
+    let s = open(open(open(emptyTabs(), "a"), "b"), "c");
+    s = r(s, { type: "createGroup", id: "g", name: "G", tabId: "a" });
+    s = r(s, { type: "move", id: "c", beforeId: "a" });
+    expect(s.tabs.map((t) => t.id)).toEqual(["c", "a", "b"]);
+    expect(s.tabs[0]!.group).toBe("g");
+    s = r(s, { type: "move", id: "c", beforeId: null });
+    expect(s.tabs.map((t) => t.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("sections puts pinned, groups, loose and private apart", () => {
+    let s = open(emptyTabs(), "a");
+    s = open(s, "b"); s = open(s, "c"); s = open(s, "p", undefined, { private: true }); s = open(s, "g", undefined, { agent: true });
+    s = r(s, { type: "pin", id: "a", pinned: true });
+    s = r(s, { type: "createGroup", id: "grp", name: "G", tabId: "b" });
+    const sec = sections(s);
+    expect(sec.pinned.map((t) => t.id)).toEqual(["a"]);
+    expect(sec.grouped[0]!.tabs.map((t) => t.id)).toEqual(["b"]);
+    expect(sec.loose.map((t) => t.id)).toEqual(["c", "g"]);
+    expect(sec.priv.map((t) => t.id)).toEqual(["p"]);
+  });
+});
+
+describe("sleep, agent control, private", () => {
+  it("picks idle tabs to sleep: not active, not agent, not already asleep", () => {
+    let s = open(emptyTabs(), "idle", undefined, {}, 0);
+    s = open(s, "agent", undefined, { agent: true }, 0);
+    s = open(s, "fresh", undefined, {}, 29 * 60_000);
+    s = open(s, "cur", undefined, {}, 0); // active (last opened)
+    expect(tabsToSleep(s, 31 * 60_000, 30)).toEqual(["idle"]);
+    expect(tabsToSleep(s, 31 * 60_000, 0)).toEqual([]);
+    s = r(s, { type: "sleep", id: "idle" });
+    expect(tabsToSleep(s, 31 * 60_000, 30)).toEqual([]);
+  });
+
+  it("take over / resume only applies to agent tabs", () => {
+    let s = open(open(emptyTabs(), "a"), "ag", undefined, { agent: true });
+    s = r(s, { type: "control", id: "ag", control: "person" });
+    expect(s.tabs.find((t) => t.id === "ag")!.control).toBe("person");
+    s = r(s, { type: "control", id: "a", control: "person" });
+    expect(s.tabs.find((t) => t.id === "a")!.control).toBeUndefined();
+  });
+
+  it("release turns an agent tab into a personal tab", () => {
+    let s = open(emptyTabs(), "ag", undefined, { agent: true });
+    s = r(s, { type: "release", id: "ag" });
+    expect(s.tabs[0]).toMatchObject({ agent: false });
+    expect(s.tabs[0]!.control).toBeUndefined();
+  });
+
+  it("closePrivate removes private tabs and moves the active tab", () => {
+    let s = open(emptyTabs(), "a", undefined, {}, 1);
+    s = open(s, "p", undefined, { private: true }, 2);
+    expect(s.activeId).toBe("p");
+    s = r(s, { type: "closePrivate" });
+    expect(s.tabs.map((t) => t.id)).toEqual(["a"]);
+    expect(s.activeId).toBe("a");
+  });
+
+  it("splitPrivate keeps private tabs out of the persisted state", () => {
+    let s = open(emptyTabs(), "a");
+    s = open(s, "p", "https://secret.example/", { private: true });
+    const { shared, priv } = splitPrivate(s);
+    expect(JSON.stringify(shared)).not.toContain("secret.example");
+    expect(shared.activeId).toBeNull();
+    expect(priv.map((t) => t.id)).toEqual(["p"]);
+  });
+
+  it("every change bumps rev", () => {
+    const s = open(emptyTabs(), "a");
+    expect(r(s, { type: "update", id: "a", patch: { title: "T" } }).rev).toBe(s.rev + 1);
+  });
+});

@@ -1,0 +1,202 @@
+// Shared UI plumbing on top of @mini/kit: async data, toasts, confirm dialogs, small widgets.
+import { ComponentChildren } from "preact";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { Button, Dialog, Empty, ErrorNote, Icon, Pill, Skeleton, Toast } from "@mini/kit";
+import { PortalError, toPortalError } from "./host";
+
+// ---------------------------------------------------------------- toasts
+
+interface ToastItem { id: number; text: string; icon: string }
+let toasts: ToastItem[] = [];
+let toastSeq = 0;
+const toastSubs = new Set<() => void>();
+const emitToasts = () => toastSubs.forEach((f) => f());
+
+export function toast(text: string, kind: "ok" | "error" = "ok") {
+  const id = ++toastSeq;
+  toasts = [...toasts.slice(-3), { id, text, icon: kind === "ok" ? "check" : "warn" }];
+  emitToasts();
+  setTimeout(() => { toasts = toasts.filter((t) => t.id !== id); emitToasts(); }, kind === "ok" ? 4000 : 7000);
+}
+
+export function ToastHost() {
+  const [, tick] = useState(0);
+  useEffect(() => { const f = () => tick((n) => n + 1); toastSubs.add(f); return () => { toastSubs.delete(f); }; }, []);
+  return (
+    <div aria-live="polite" style={{ position: "fixed", left: 0, right: 0, bottom: 18, display: "flex", flexDirection: "column", alignItems: "center", gap: 8, zIndex: 60, pointerEvents: "none" }}>
+      {toasts.map((t) => <div key={t.id} style={{ pointerEvents: "auto" }}><Toast text={t.text} icon={t.icon} action="Dismiss" onAction={() => { toasts = toasts.filter((x) => x.id !== t.id); emitToasts(); }} /></div>)}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- confirm
+
+interface ConfirmReq { title: string; body?: ComponentChildren; confirmLabel: string; danger?: boolean; resolve: (ok: boolean) => void }
+let confirmReq: ConfirmReq | null = null;
+const confirmSubs = new Set<() => void>();
+
+/** Ask before a destructive action. Resolves true when the person confirms. */
+export function confirmDialog(o: { title: string; body?: ComponentChildren; confirmLabel?: string; danger?: boolean }): Promise<boolean> {
+  return new Promise((resolve) => {
+    confirmReq?.resolve(false);
+    confirmReq = { title: o.title, body: o.body, confirmLabel: o.confirmLabel ?? "Confirm", danger: o.danger ?? true, resolve };
+    confirmSubs.forEach((f) => f());
+  });
+}
+
+export function ConfirmHost() {
+  const [, tick] = useState(0);
+  useEffect(() => { const f = () => tick((n) => n + 1); confirmSubs.add(f); return () => { confirmSubs.delete(f); }; }, []);
+  const r = confirmReq;
+  if (!r) return null;
+  const done = (ok: boolean) => { confirmReq = null; r.resolve(ok); tick((n) => n + 1); };
+  return (
+    <Dialog title={r.title} width={440} onClose={() => done(false)}
+      footer={<><Button onClick={() => done(false)}>Cancel</Button><Button kind={r.danger ? "danger" : "primary"} onClick={() => done(true)}>{r.confirmLabel}</Button></>}>
+      <div class="muted" style={{ fontSize: 13 }}>{r.body}</div>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- data
+
+export interface Resource<T> { data: T | undefined; error: PortalError | null; loading: boolean; reload: () => Promise<void>; set: (v: T) => void }
+
+/** Load data when `deps` change; keeps the previous value while reloading. `skip` pauses loading. */
+export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = false): Resource<T> {
+  const [state, setState] = useState<{ data?: T; error: PortalError | null; loading: boolean }>({ error: null, loading: !skip });
+  const seq = useRef(0);
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
+  const load = useCallback(async () => {
+    const mine = ++seq.current;
+    setState((s) => ({ ...s, loading: true, error: null }));
+    try {
+      const data = await fnRef.current();
+      if (mine === seq.current) setState({ data, error: null, loading: false });
+    } catch (e) {
+      if (mine === seq.current) setState((s) => ({ data: s.data, error: toPortalError(e), loading: false }));
+    }
+  }, []);
+  useEffect(() => { if (!skip) void load(); else setState((s) => ({ ...s, loading: false })); return () => { seq.current++; }; }, [...deps, skip]);
+  return { data: state.data, error: state.error, loading: state.loading, reload: load, set: (v: T) => setState({ data: v, error: null, loading: false }) };
+}
+
+/** Standard loading, error and empty handling around a resource. */
+export function Async<T>({ res, children, isEmpty, empty, rows = 4 }: { res: Resource<T>; children: (data: T) => ComponentChildren; isEmpty?: (d: T) => boolean; empty?: ComponentChildren; rows?: number }) {
+  if (res.error && res.data === undefined) return <ErrorState error={res.error} onRetry={res.reload} />;
+  if (res.data === undefined) return <LoadingRows rows={rows} />;
+  return (
+    <>
+      {res.error && <div style={{ marginBottom: 10 }}><ErrorState error={res.error} onRetry={res.reload} /></div>}
+      {isEmpty?.(res.data) && empty ? empty : children(res.data)}
+    </>
+  );
+}
+
+export function LoadingRows({ rows = 4 }: { rows?: number }) {
+  return (
+    <div role="status" aria-label="Loading" style={{ display: "flex", flexDirection: "column", gap: 14, padding: "6px 2px" }}>
+      {Array.from({ length: rows }, (_, i) => <div key={i} style={{ display: "flex", flexDirection: "column", gap: 7 }}><Skeleton width={`${62 - (i % 3) * 14}%`} height={11} /><Skeleton width={`${38 + (i % 2) * 12}%`} height={9} /></div>)}
+    </div>
+  );
+}
+
+export function ErrorState({ error, onRetry }: { error: PortalError | string; onRetry?: () => void }) {
+  const e = typeof error === "string" ? { message: error, code: "" } : error;
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <div style={{ flex: 1 }}><ErrorNote error={e.message} /></div>
+      {onRetry && <Button size="sm" onClick={() => onRetry()}>Try again</Button>}
+    </div>
+  );
+}
+
+export const EmptyState = Empty;
+
+/** Run a mutation: shows the result as a toast and refreshes. Returns true on success. */
+export async function run<T>(what: { doing?: string; done: string | ((r: T) => string) }, fn: () => Promise<T>, after?: () => unknown): Promise<boolean> {
+  try {
+    const r = await fn();
+    toast(typeof what.done === "function" ? what.done(r) : what.done, "ok");
+    try { await after?.(); } catch { /* the refresh failing is shown by its own resource */ }
+    return true;
+  } catch (e) {
+    toast(toPortalError(e).message, "error");
+    return false;
+  }
+}
+
+/** Re-render on an interval (countdowns). */
+export function useNow(ms = 30_000): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
+  return now;
+}
+
+/** Disable a button while a handler runs. */
+export function useBusy(): [boolean, <T>(fn: () => Promise<T>) => Promise<T | undefined>] {
+  const [busy, setBusy] = useState(false);
+  const wrap = useCallback(async <T,>(fn: () => Promise<T>) => { setBusy(true); try { return await fn(); } finally { setBusy(false); } }, []);
+  return [busy, wrap];
+}
+
+// ---------------------------------------------------------------- small widgets
+
+export async function copyText(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* sandboxed frames may refuse; fall back below */ }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch { return false; }
+}
+
+export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
+  const onClick = async () => {
+    const ok = await copyText(text);
+    toast(ok ? "Copied" : "Could not copy. Select the text and copy it by hand.", ok ? "ok" : "error");
+  };
+  return <Button size="sm" icon="copy" onClick={onClick}>{label}</Button>;
+}
+
+export function StatusPill({ status }: { status: string }) {
+  const map: Record<string, ["ok" | "warn" | "danger" | "progress" | "neutral", string]> = {
+    active: ["ok", "Active"], approved: ["ok", "Approved"], allowed: ["ok", "Allowed"], pending: ["warn", "Pending"], offboarding: ["warn", "Offboarding"],
+    rejected: ["danger", "Rejected"], blocked: ["danger", "Blocked"], denied: ["danger", "Denied"], revoked: ["danger", "Revoked"], removed: ["neutral", "Removed"],
+    withdrawn: ["neutral", "Withdrawn"], expired: ["neutral", "Expired"], accepted: ["ok", "Accepted"], required: ["progress", "Required"], available: ["neutral", "Available"],
+  };
+  const [kind, label] = map[status] ?? ["neutral", status.charAt(0).toUpperCase() + status.slice(1)];
+  return <Pill kind={kind} dot>{label}</Pill>;
+}
+
+export function RiskPill({ risk }: { risk: string }) {
+  return <Pill kind={risk === "high" ? "danger" : risk === "medium" ? "warn" : "neutral"}>{risk.charAt(0).toUpperCase() + risk.slice(1)}</Pill>;
+}
+
+export function Note({ children, icon = "info" }: { children?: ComponentChildren; icon?: string }) {
+  return <div style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "9px 12px", borderRadius: 10, background: "var(--wash)", color: "var(--muted)", fontSize: 12.5 }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
+}
+
+export function Page({ children }: { children?: ComponentChildren }) {
+  return <div style={{ padding: "22px 26px 40px", display: "flex", flexDirection: "column", gap: 18, maxWidth: 1180 }}>{children}</div>;
+}
+
+/** Search box styled like the kit's inputs. */
+export function SearchBox({ value, onInput, placeholder = "Search" }: { value: string; onInput: (v: string) => void; placeholder?: string }) {
+  return (
+    <div style={{ position: "relative", flex: 1, minWidth: 160, maxWidth: 320 }}>
+      <span style={{ position: "absolute", left: 9, top: 7, color: "var(--muted)" }}><Icon name="search" size={15} /></span>
+      <input class="inp" type="search" aria-label={placeholder} placeholder={placeholder} value={value} onInput={(e) => onInput((e.target as HTMLInputElement).value)} style={{ paddingLeft: 30 }} />
+    </div>
+  );
+}
+
+export function useDebounced<T>(v: T, ms = 250): T {
+  const [d, setD] = useState(v);
+  useEffect(() => { const t = setTimeout(() => setD(v), ms); return () => clearTimeout(t); }, [v, ms]);
+  return d;
+}

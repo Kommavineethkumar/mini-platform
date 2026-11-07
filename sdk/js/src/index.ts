@@ -1,1 +1,21 @@
+import { createMini } from "./mini";
+
 export * from "@mini/types";
+export { createMini } from "./mini";
+export type { ActionMap, WorkerActions } from "./worker";
+export type { Mini, MiniEnv, MiniEventMap, InvokeOptions, InvokeOrWaitOptions, ReadyOptions } from "./mini";
+export { MiniApiError, isMiniError, toMiniError } from "./errors";
+export { SSEParser, sseEvents } from "./sse";
+export type { SSEEvent } from "./sse";
+export { Bridge, windowEnv } from "./bridge";
+export type { BridgeEnv } from "./bridge";
+export { PROTOCOL, isEnvelope, parseInit } from "./protocol";
+export type { Envelope, InitInfo, Theme } from "./protocol";
+export type { Kv, Fs, FsEntry, FsStat, NetInit, NetResponse, ModelChunk, ModelRequest, ModelMessage, VaultItemMeta, ActivityQuery } from "./caps";
+export type { PtyApi, PtyConnection, PtySession, PtySpawnOptions } from "./pty";
+export { connectPty } from "./pty";
+export type { Webview, WebviewCreateOptions, WebviewEvent, Bounds } from "./webview";
+export type { MiniUi, ContextMenuItem, OpenViewOptions } from "./ui";
+
+/** The singleton for the current page. `await mini.ready()` first. */
+export const mini = createMini();

@@ -1,0 +1,135 @@
+// Omnibox parsing: URL vs search vs internal page.
+import type { SearchEngine } from "./types";
+
+export const INTERNAL_SCHEME = "mini://";
+export type InternalPage = "newtab" | "history" | "bookmarks";
+const INTERNAL_PAGES: InternalPage[] = ["newtab", "history", "bookmarks"];
+
+export const SEARCH_URLS: Record<SearchEngine, string> = {
+  duckduckgo: "https://duckduckgo.com/?q=",
+  google: "https://www.google.com/search?q=",
+  bing: "https://www.bing.com/search?q=",
+};
+
+export type Parsed =
+  | { kind: "empty" }
+  | { kind: "url"; url: string }
+  | { kind: "search"; url: string; query: string }
+  | { kind: "internal"; url: string; page: InternalPage };
+
+const BLOCKED_SCHEMES = new Set(["javascript", "data", "vbscript", "blob", "file", "view-source", "chrome", "about"]);
+/** Known non-web schemes: these win over the "host:port" reading ("javascript:1" is not a host). */
+const OTHER_SCHEMES = new Set(["mailto", "tel", "sms", "ftp", "ws", "wss", "magnet", "ssh", "git", "intent"]);
+const SCHEME_RE = /^([a-z][a-z0-9+.-]*):/i;
+const HOST_PORT_RE = /^[^\s/?#:]+:\d{1,5}(?:[/?#]|$)/;
+const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+const DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/i;
+const LOCAL_SUFFIX_RE = /\.(?:local|localhost|test|internal|lan|home)$/i;
+
+export function searchUrl(query: string, engine: SearchEngine = "duckduckgo"): string {
+  return SEARCH_URLS[engine] + encodeURIComponent(query).replace(/%20/g, "+");
+}
+
+/** Split "host[:port]" out of an authority-like string (no scheme). Returns the bare host. */
+function bareHost(authority: string): string {
+  const a = authority.replace(/^[^@]*@/, "");
+  if (a.startsWith("[")) return a.slice(0, a.indexOf("]") + 1);
+  return a.replace(/:\d+$/, "");
+}
+
+export function isLocalHost(host: string): boolean {
+  const h = host.toLowerCase();
+  return h === "localhost" || h === "[::1]" || IPV4_RE.test(h) || LOCAL_SUFFIX_RE.test(h) || !h.includes(".");
+}
+
+function looksLikeHost(authority: string): boolean {
+  const h = bareHost(authority);
+  if (!h) return false;
+  // "devbox:8080": a single label is a host only when the person gave a port
+  if (!h.includes(".") && /^[a-z0-9-]+$/i.test(h) && /:\d{1,5}$/.test(authority.replace(/^[^@]*@/, ""))) return true;
+  if (h.toLowerCase() === "localhost" || LOCAL_SUFFIX_RE.test(h)) return true;
+  if (h.startsWith("[") && h.endsWith("]")) return /^\[[0-9a-f:.]+\]$/i.test(h);
+  if (IPV4_RE.test(h)) return h.split(".").every((n) => Number(n) <= 255);
+  return DOMAIN_RE.test(h);
+}
+
+export function internalPage(url: string): InternalPage | null {
+  if (!url.startsWith(INTERNAL_SCHEME)) return null;
+  const p = url.slice(INTERNAL_SCHEME.length).replace(/[/?#].*$/, "") as InternalPage;
+  return INTERNAL_PAGES.includes(p) ? p : null;
+}
+export const isInternal = (url: string) => internalPage(url) !== null;
+
+/**
+ * Decide what the person meant by what they typed.
+ * - "localhost:3000", "192.168.0.1:8080/x", "example.com", "https://x.dev" -> url
+ * - "mini://history" -> internal
+ * - anything with spaces, or no host shape -> search
+ * - javascript:, data:, file: ... -> search (never navigated to)
+ */
+export function parseInput(raw: string, engine: SearchEngine = "duckduckgo"): Parsed {
+  const text = raw.trim();
+  if (!text) return { kind: "empty" };
+  const search = (): Parsed => ({ kind: "search", url: searchUrl(text, engine), query: text });
+
+  if (/\s/.test(text)) {
+    // "https://example.com/a b" -> still a URL if it has an http(s) scheme and no other prose
+    return search();
+  }
+
+  const internal = internalPage(text.toLowerCase());
+  if (internal) return { kind: "internal", url: INTERNAL_SCHEME + internal, page: internal };
+
+  const scheme = SCHEME_RE.exec(text);
+  const known = scheme ? BLOCKED_SCHEMES.has(scheme[1]!.toLowerCase()) || OTHER_SCHEMES.has(scheme[1]!.toLowerCase()) : false;
+  const hostPort = !known && HOST_PORT_RE.test(text);
+  if (scheme && !hostPort) {
+    const s = scheme[1]!.toLowerCase();
+    if (BLOCKED_SCHEMES.has(s)) return search();
+    if (s === "http" || s === "https") {
+      const rest = text.slice(scheme[0].length).replace(/^\/\//, "");
+      const authority = rest.replace(/[/?#].*$/, "");
+      if (!looksLikeHost(authority)) return search();
+      try { return { kind: "url", url: new URL(text).toString() }; } catch { return search(); }
+    }
+    // mailto:, tel:, ftp: ... are not browsable here
+    return search();
+  }
+
+  const authority = text.replace(/^\/\//, "").replace(/[/?#].*$/, "");
+  if (!looksLikeHost(authority)) return search();
+  const proto = isLocalHost(bareHost(authority)) ? "http://" : "https://";
+  try { return { kind: "url", url: new URL(proto + text.replace(/^\/\//, "")).toString() }; } catch { return search(); }
+}
+
+export function hostOf(url: string): string {
+  try { return new URL(url).host.replace(/^www\./, ""); } catch { return ""; }
+}
+
+/** "github.com/mini/pull/18" – host and path, no scheme, no trailing slash. */
+export function displayUrl(url: string): string {
+  if (isInternal(url)) return url;
+  try {
+    const u = new URL(url);
+    const path = (u.pathname + u.search).replace(/\/$/, "");
+    return u.host.replace(/^www\./, "") + path;
+  } catch { return url; }
+}
+
+/** Key used to compare URLs for de-duplication: no scheme, www, fragment or trailing slash. */
+export function urlKey(url: string): string {
+  try {
+    const u = new URL(url);
+    return (u.host.replace(/^www\./, "") + u.pathname.replace(/\/$/, "") + u.search).toLowerCase();
+  } catch { return url.toLowerCase(); }
+}
+
+export function isWebUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url);
+}
+
+/** Normalise a URL given by an agent or API caller: must be http(s) (a bare host is accepted). */
+export function normalizeWebUrl(raw: string): string | null {
+  const p = parseInput(raw);
+  return p.kind === "url" ? p.url : null;
+}

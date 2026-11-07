@@ -1,0 +1,568 @@
+//! Templates, policies, audit, devices, agent requests, org overview and operator views.
+
+use super::*;
+use crate::store::CountTable;
+use mini_contract::ScopeKind;
+use std::collections::BTreeMap;
+
+// ---------------------------------------------------------------- templates
+
+fn check_items(tx: &mut dyn Tx, items: &[TemplateItem]) -> MiniResult<()> {
+    let mut seen = std::collections::HashSet::new();
+    if items.len() > 200 {
+        return Err(MiniError::invalid("A template can list at most 200 apps."));
+    }
+    for i in items {
+        if !seen.insert(i.package_id.clone()) {
+            return Err(MiniError::invalid(format!("{} is listed twice.", i.package_id)));
+        }
+        if tx.package_by_id(&i.package_id)?.is_none() {
+            return Err(MiniError::invalid(format!("Unknown package {}.", i.package_id)));
+        }
+        if let Some(v) = &i.version {
+            if tx.version(&i.package_id, v)?.is_none() {
+                return Err(MiniError::invalid(format!("{} has no version {v}.", i.package_id)));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn create_template(
+    tx: &mut dyn Tx,
+    user: &User,
+    org_key: &str,
+    scope_kind: ScopeKind,
+    scope_id: Option<&str>,
+    name: &str,
+    items: Vec<TemplateItem>,
+) -> MiniResult<Template> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::EditTemplates, &Target::Org(org.id.clone()))?;
+    let scope_id = match scope_kind {
+        ScopeKind::Org => org.id.clone(),
+        ScopeKind::Workspace => {
+            let w = orgs::find_ws(tx, scope_id.ok_or_else(|| MiniError::invalid("scopeId is required for workspace templates."))?)?;
+            if w.org_id != org.id {
+                return Err(MiniError::invalid("That workspace is not in this organization."));
+            }
+            w.id
+        }
+        _ => return Err(MiniError::invalid("Templates are for an org or a workspace.")),
+    };
+    check_items(tx, &items)?;
+    let t = Template {
+        id: new_id("tpl"),
+        org_id: org.id.clone(),
+        scope_kind,
+        scope_id,
+        name: clean_name(name, "Template name")?,
+        items,
+        updated_by: user.id.clone(),
+        updated_at: now_ms(),
+    };
+    tx.insert_template(&t)?;
+    audit(tx, Some(&org.id), Some(user), "template.create", "template", &t.id, json!({"name": t.name, "items": t.items.len()}))?;
+    Ok(t)
+}
+
+pub fn list_templates(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    Ok(json!({"templates": tx.templates_for_org(&org.id)?}))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TemplatePatch {
+    pub name: Option<String>,
+    pub items: Option<Vec<TemplateItem>>,
+}
+
+pub fn update_template(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePatch) -> MiniResult<Template> {
+    let mut t = tx.template_by_id(id)?.ok_or_else(|| MiniError::not_found("Template not found."))?;
+    perm::require(tx, user, Perm::EditTemplates, &Target::Org(t.org_id.clone()))?;
+    if let Some(n) = p.name {
+        t.name = clean_name(&n, "Template name")?;
+    }
+    if let Some(items) = p.items {
+        check_items(tx, &items)?;
+        t.items = items;
+    }
+    t.updated_by = user.id.clone();
+    t.updated_at = now_ms();
+    tx.update_template(&t)?;
+    audit(tx, Some(&t.org_id), Some(user), "template.update", "template", &t.id, json!({"name": t.name, "items": t.items.len()}))?;
+    Ok(t)
+}
+
+pub fn delete_template(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+    let t = tx.template_by_id(id)?.ok_or_else(|| MiniError::not_found("Template not found."))?;
+    perm::require(tx, user, Perm::EditTemplates, &Target::Org(t.org_id.clone()))?;
+    tx.delete_template(&t.id)?;
+    audit(tx, Some(&t.org_id), Some(user), "template.delete", "template", &t.id, json!({"name": t.name}))?;
+    Ok(json!({"ok": true}))
+}
+
+/// Apps a member should have for an org (and optionally a workspace): org templates, then workspace
+/// templates overriding per package, plus listings marked `required` in those scopes. Nothing is
+/// installed server-side; hosts install what this returns.
+pub fn effective_template(tx: &mut dyn Tx, user: &User, org_key: &str, ws: Option<&str>) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let ws = match ws.filter(|w| !w.is_empty()) {
+        Some(w) => {
+            let w = orgs::find_ws(tx, w)?;
+            if w.org_id != org.id {
+                return Err(MiniError::invalid("That workspace is not in this organization."));
+            }
+            perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.id.clone()))?;
+            Some(w)
+        }
+        None => None,
+    };
+    let templates = tx.templates_for_org(&org.id)?;
+    // packageId → (item, source, templateId)
+    let mut merged: BTreeMap<String, (TemplateItem, &'static str, String)> = BTreeMap::new();
+    for t in templates.iter().filter(|t| t.scope_kind == ScopeKind::Org) {
+        for i in &t.items {
+            merged.insert(i.package_id.clone(), (i.clone(), "org", t.id.clone()));
+        }
+    }
+    if let Some(w) = &ws {
+        for t in templates.iter().filter(|t| t.scope_kind == ScopeKind::Workspace && t.scope_id == w.id) {
+            for i in &t.items {
+                merged.insert(i.package_id.clone(), (i.clone(), "workspace", t.id.clone()));
+            }
+        }
+    }
+    let catalog = packages::catalog_items(tx, user, Some(&org.id), ws.as_ref().map(|w| w.id.as_str()), None, None)?;
+    let by_pkg: BTreeMap<String, Value> =
+        catalog.into_iter().map(|c| (c["packageId"].as_str().unwrap_or_default().to_string(), c)).collect();
+    // required listings count as required template items
+    for (pid, c) in &by_pkg {
+        let required = c["availability"] == "required";
+        let scope_kind = c["scopeKind"].as_str().unwrap_or_default();
+        if required && (scope_kind == "org" || scope_kind == "workspace") {
+            let entry = merged.entry(pid.clone()).or_insert_with(|| {
+                (TemplateItem { package_id: pid.clone(), version: None, required: true }, "listing", String::new())
+            });
+            entry.0.required = true;
+        }
+    }
+    let mut items = Vec::new();
+    for (pid, (item, source, tid)) in merged {
+        let c = by_pkg.get(&pid);
+        let version = item.version.clone().or_else(|| c.and_then(|c| c["version"].as_str().map(String::from)));
+        items.push(json!({
+            "packageId": pid, "version": version, "required": item.required, "source": source,
+            "templateId": if tid.is_empty() { Value::Null } else { Value::String(tid) },
+            "available": c.is_some(),
+            "name": c.map(|c| c["name"].clone()), "icon": c.map(|c| c["icon"].clone()),
+            "sha256": c.filter(|c| c["version"].as_str() == version.as_deref()).map(|c| c["sha256"].clone()),
+        }));
+    }
+    Ok(json!({"orgId": org.id, "workspaceId": ws.map(|w| w.id), "items": items}))
+}
+
+// ---------------------------------------------------------------- policies
+
+pub fn list_policies(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let mut out = Vec::new();
+    for area in PolicyArea::ALL {
+        let published = tx.policy_published(&org.id, *area)?;
+        let draft = tx.policy_draft(&org.id, *area)?;
+        out.push(json!({"area": area, "published": published, "draft": draft}));
+    }
+    Ok(json!({"policies": out}))
+}
+
+pub fn put_policy_draft(tx: &mut dyn Tx, user: &User, org_key: &str, area: &str, body: Value) -> MiniResult<Policy> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
+    let area = PolicyArea::parse(area)?;
+    let json = match body {
+        Value::Object(mut m) if m.len() == 1 && m.contains_key("json") => m.remove("json").unwrap_or(Value::Null),
+        other => other,
+    };
+    if !json.is_object() {
+        return Err(MiniError::invalid("A policy must be a JSON object."));
+    }
+    if serde_json::to_vec(&json).map(|v| v.len()).unwrap_or(0) > 256 * 1024 {
+        return Err(MiniError::invalid("A policy must be under 256 KB."));
+    }
+    let next = tx.policy_published(&org.id, area)?.map(|p| p.version + 1).unwrap_or(1);
+    let now = now_ms();
+    let p = match tx.policy_draft(&org.id, area)? {
+        Some(mut d) => {
+            d.json = json;
+            d.version = next;
+            d.published_by = user.id.clone();
+            d.published_at = now;
+            tx.update_policy(&d)?;
+            d
+        }
+        None => {
+            let d = Policy {
+                id: new_id("pol"),
+                org_id: org.id.clone(),
+                area,
+                version: next,
+                json,
+                published_by: user.id.clone(),
+                published_at: now,
+                is_draft: true,
+            };
+            tx.insert_policy(&d)?;
+            d
+        }
+    };
+    audit(tx, Some(&org.id), Some(user), "policy.draft", "policy", &p.id, json!({"area": area, "version": p.version}))?;
+    Ok(p)
+}
+
+pub fn publish_policy(tx: &mut dyn Tx, user: &User, org_key: &str, area: &str) -> MiniResult<Policy> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
+    let area = PolicyArea::parse(area)?;
+    let mut d = tx.policy_draft(&org.id, area)?.ok_or_else(|| MiniError::not_found("There is no draft to publish."))?;
+    d.version = tx.policy_published(&org.id, area)?.map(|p| p.version + 1).unwrap_or(1);
+    d.is_draft = false;
+    d.published_by = user.id.clone();
+    d.published_at = now_ms();
+    tx.update_policy(&d)?;
+    audit(tx, Some(&org.id), Some(user), "policy.publish", "policy", &d.id, json!({"area": area, "version": d.version}))?;
+    Ok(d)
+}
+
+// ---------------------------------------------------------------- audit
+
+pub fn query_audit(
+    tx: &mut dyn Tx,
+    user: &User,
+    org_key: &str,
+    actor: Option<String>,
+    action: Option<String>,
+    since: Option<i64>,
+    limit: Option<i64>,
+) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadAudit, &Target::Org(org.id.clone()))?;
+    let rows = tx.audit(&AuditQuery {
+        org_id: Some(org.id.clone()),
+        actor: actor.filter(|s| !s.is_empty()),
+        action: action.filter(|s| !s.is_empty()),
+        since,
+        limit: limit.unwrap_or(100).clamp(1, 1000),
+    })?;
+    let mut names: BTreeMap<String, Value> = BTreeMap::new();
+    let mut out = Vec::new();
+    for r in rows {
+        let actor = match &r.actor_user_id {
+            Some(a) => {
+                if !names.contains_key(a) {
+                    let b = user_brief(tx, a)?;
+                    names.insert(a.clone(), b);
+                }
+                names[a].clone()
+            }
+            None => Value::Null,
+        };
+        let mut v = serde_json::to_value(&r).unwrap_or(Value::Null);
+        v["actor"] = actor;
+        out.push(v);
+    }
+    Ok(json!({"audit": out}))
+}
+
+// ---------------------------------------------------------------- devices
+
+pub fn org_devices(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ManageDevices, &Target::Org(org.id.clone()))?;
+    let mut out = Vec::new();
+    for d in tx.devices_for_org(&org.id)? {
+        let mut v = serde_json::to_value(&d).unwrap_or(Value::Null);
+        v["user"] = user_brief(tx, &d.user_id)?;
+        out.push(v);
+    }
+    Ok(json!({"devices": out}))
+}
+
+pub fn set_device_status(tx: &mut dyn Tx, user: &User, org_key: &str, device_id: &str, approve: bool) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ManageDevices, &Target::Org(org.id.clone()))?;
+    let mut d = tx.device_by_id(device_id)?.ok_or_else(|| MiniError::not_found("Device not found."))?;
+    if tx.org_member(&org.id, &d.user_id)?.is_none() {
+        return Err(MiniError::not_found("Device not found."));
+    }
+    if approve && d.status == DeviceStatus::Revoked {
+        return Err(conflict("A revoked device must sign in again as a new device."));
+    }
+    d.status = if approve { DeviceStatus::Approved } else { DeviceStatus::Revoked };
+    tx.update_device(&d)?;
+    let revoked_tokens = if approve { 0 } else { tx.delete_device_tokens(&d.id)? };
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        if approve { "device.approve" } else { "device.revoke" },
+        "device",
+        &d.id,
+        json!({"userId": d.user_id, "tokensRevoked": revoked_tokens}),
+    )?;
+    Ok(json!({"device": d}))
+}
+
+// ---------------------------------------------------------------- agent requests
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRequestIn {
+    pub summary: String,
+    #[serde(default)]
+    pub detail: Value,
+    #[serde(default)]
+    pub risk: Option<String>,
+    #[serde(default)]
+    pub routed_to_role: Option<String>,
+    #[serde(default)]
+    pub expires_in_ms: Option<i64>,
+}
+
+pub fn create_agent_request(tx: &mut dyn Tx, user: &User, org_key: &str, input: AgentRequestIn) -> MiniResult<AgentRequest> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let summary = input.summary.trim();
+    if summary.is_empty() || summary.chars().count() > 500 {
+        return Err(MiniError::invalid("summary must be 1–500 characters."));
+    }
+    let role = input.routed_to_role.unwrap_or_else(|| "admin".into());
+    if role != "admin" && role != "approver" {
+        return Err(MiniError::invalid("routedToRole must be admin or approver."));
+    }
+    if serde_json::to_vec(&input.detail).map(|v| v.len()).unwrap_or(0) > 64 * 1024 {
+        return Err(MiniError::invalid("detail must be under 64 KB."));
+    }
+    let now = now_ms();
+    let ttl = input.expires_in_ms.unwrap_or(3600 * 1000).clamp(60 * 1000, 7 * 24 * 3600 * 1000);
+    let r = AgentRequest {
+        id: new_id("areq"),
+        org_id: org.id.clone(),
+        user_id: user.id.clone(),
+        summary: summary.to_string(),
+        detail: input.detail,
+        risk: Risk::parse(input.risk.as_deref().unwrap_or("medium"))?,
+        status: AgentRequestStatus::Pending,
+        routed_to_role: role,
+        decided_by: None,
+        decided_at: None,
+        note: None,
+        created_at: now,
+        expires_at: now + ttl,
+    };
+    tx.insert_agent_request(&r)?;
+    audit(tx, Some(&org.id), Some(user), "agent_request.create", "agent_request", &r.id, json!({"summary": r.summary, "risk": r.risk}))?;
+    Ok(r)
+}
+
+fn expire(tx: &mut dyn Tx, mut r: AgentRequest) -> MiniResult<AgentRequest> {
+    if r.status == AgentRequestStatus::Pending && r.expires_at <= now_ms() {
+        r.status = AgentRequestStatus::Expired;
+        tx.update_agent_request(&r)?;
+    }
+    Ok(r)
+}
+
+fn decider_perm(r: &AgentRequest) -> Perm {
+    if r.routed_to_role == "approver" {
+        Perm::DecideAgentApprover
+    } else {
+        Perm::DecideAgentAdmin
+    }
+}
+
+pub fn list_agent_requests(tx: &mut dyn Tx, user: &User, org_key: &str, status: Option<&str>) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let status = status.filter(|s| !s.is_empty()).map(AgentRequestStatus::parse).transpose()?;
+    let t = Target::Org(org.id.clone());
+    let admin = perm::can(tx, user, Perm::DecideAgentAdmin, &t)?;
+    let approver = perm::can(tx, user, Perm::DecideAgentApprover, &t)?;
+    let mut out = Vec::new();
+    for r in tx.agent_requests_for_org(&org.id, None)? {
+        let r = expire(tx, r)?;
+        if status.map(|s| s != r.status).unwrap_or(false) {
+            continue;
+        }
+        let visible = r.user_id == user.id || admin || (approver && r.routed_to_role == "approver");
+        if visible {
+            let mut v = serde_json::to_value(&r).unwrap_or(Value::Null);
+            v["user"] = user_brief(tx, &r.user_id)?;
+            out.push(v);
+        }
+    }
+    Ok(json!({"requests": out}))
+}
+
+pub fn get_agent_request(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+    let r = tx.agent_request_by_id(id)?.ok_or_else(|| MiniError::not_found("Request not found."))?;
+    let r = expire(tx, r)?;
+    if r.user_id != user.id && !perm::can(tx, user, decider_perm(&r), &Target::Org(r.org_id.clone()))? {
+        return Err(MiniError::not_found("Request not found."));
+    }
+    Ok(json!({"request": r}))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AgentDecideIn {
+    pub decision: String,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+pub fn decide_agent_request(tx: &mut dyn Tx, user: &User, id: &str, input: AgentDecideIn) -> MiniResult<AgentRequest> {
+    let r = tx.agent_request_by_id(id)?.ok_or_else(|| MiniError::not_found("Request not found."))?;
+    perm::require(tx, user, decider_perm(&r), &Target::Org(r.org_id.clone()))?;
+    let mut r = expire(tx, r)?;
+    match r.status {
+        AgentRequestStatus::Pending => {}
+        AgentRequestStatus::Expired => {
+            return Err(MiniError::new(mini_contract::ErrorCode::RequestExpired, "This request expired."))
+        }
+        s => return Err(conflict(format!("This request is already {s}."))),
+    }
+    r.status = match input.decision.as_str() {
+        "allow" | "allow_once" | "allow_task" | "allow_always" | "approve" => AgentRequestStatus::Allowed,
+        "deny" | "reject" => AgentRequestStatus::Denied,
+        other => return Err(MiniError::invalid(format!("decision must be allow or deny (got '{other}')"))),
+    };
+    r.decided_by = Some(user.id.clone());
+    r.decided_at = Some(now_ms());
+    r.note = input.note.map(|n| n.trim().chars().take(2000).collect::<String>()).filter(|n| !n.is_empty());
+    tx.update_agent_request(&r)?;
+    audit(
+        tx,
+        Some(&r.org_id),
+        Some(user),
+        "agent_request.decide",
+        "agent_request",
+        &r.id,
+        json!({"decision": input.decision, "status": r.status}),
+    )?;
+    Ok(r)
+}
+
+// ---------------------------------------------------------------- overview and operator
+
+pub const DAY_MS: i64 = 24 * 3600 * 1000;
+
+pub fn day_string(ms: i64) -> String {
+    // civil-from-days (Howard Hinnant), UTC
+    let z = ms.div_euclid(DAY_MS) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+pub fn overview(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadAudit, &Target::Org(org.id.clone()))?;
+    let now = now_ms();
+    let members = tx.org_members(&org.id)?;
+    let mut by_role: BTreeMap<&str, i64> = BTreeMap::new();
+    let (mut active, mut offboarding) = (0, 0);
+    for (m, _) in &members {
+        match m.status {
+            MemberStatus::Active => {
+                active += 1;
+                *by_role.entry(m.role.as_str()).or_default() += 1;
+            }
+            MemberStatus::Offboarding => offboarding += 1,
+            MemberStatus::Removed => {}
+        }
+    }
+    let invited = tx.invites_for_org(&org.id)?.iter().filter(|i| i.state(now) == "pending").count();
+    let devices = tx.devices_for_org(&org.id)?;
+    let mut dev_counts: BTreeMap<&str, i64> = BTreeMap::new();
+    for d in &devices {
+        *dev_counts.entry(d.status.as_str()).or_default() += 1;
+    }
+    let mut listing_counts: BTreeMap<&str, i64> = ListingStatus::ALL.iter().map(|s| (s.as_str(), 0)).collect();
+    for l in tx.listings(None, Some(&org.id))? {
+        *listing_counts.entry(l.status.as_str()).or_default() += 1;
+    }
+    let pending_agent = tx.agent_requests_for_org(&org.id, Some(AgentRequestStatus::Pending))?
+        .iter()
+        .filter(|r| r.expires_at > now)
+        .count();
+    let days = 14;
+    let since = (now.div_euclid(DAY_MS) - (days - 1)) * DAY_MS;
+    let rows = tx.audit(&AuditQuery { org_id: Some(org.id.clone()), since: Some(since), limit: 100_000, ..Default::default() })?;
+    let mut per_day: BTreeMap<String, i64> = (0..days).map(|i| (day_string(since + i * DAY_MS), 0)).collect();
+    for r in rows {
+        *per_day.entry(day_string(r.at)).or_default() += 1;
+    }
+    Ok(json!({
+        "orgId": org.id,
+        "members": {"total": active + offboarding, "active": active, "offboarding": offboarding, "byRole": by_role},
+        "invited": invited,
+        "devices": {"total": devices.len(), "byStatus": dev_counts},
+        "pendingApprovals": {"listings": listing_counts["pending"], "agentRequests": pending_agent,
+                             "total": listing_counts["pending"] + pending_agent as i64},
+        "listings": listing_counts,
+        "activity": per_day.into_iter().map(|(day, count)| json!({"day": day, "count": count})).collect::<Vec<_>>(),
+    }))
+}
+
+pub fn admin_orgs(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
+    perm::require(tx, user, Perm::Operate, &Target::Portal)?;
+    let mut out = Vec::new();
+    for o in tx.all_orgs()? {
+        let members = tx.org_members(&o.id)?.iter().filter(|(m, _)| m.status == MemberStatus::Active).count();
+        let workspaces = tx.workspaces_for_org(&o.id)?.len();
+        let mut v = orgs::org_json(&o, None);
+        v["members"] = json!(members);
+        v["workspaces"] = json!(workspaces);
+        out.push(v);
+    }
+    Ok(json!({"orgs": out}))
+}
+
+pub fn admin_stats(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
+    perm::require(tx, user, Perm::Operate, &Target::Portal)?;
+    let (versions, bytes) = tx.version_count()?;
+    let mut listing_counts: BTreeMap<&str, i64> = ListingStatus::ALL.iter().map(|s| (s.as_str(), 0)).collect();
+    for l in tx.listings(None, None)? {
+        *listing_counts.entry(l.status.as_str()).or_default() += 1;
+    }
+    Ok(json!({
+        "users": tx.table_count(CountTable::Users)?,
+        "orgs": tx.table_count(CountTable::Orgs)?,
+        "devices": tx.table_count(CountTable::Devices)?,
+        "invites": tx.table_count(CountTable::Invites)?,
+        "auditRows": tx.table_count(CountTable::AuditRows)?,
+        "packages": tx.package_count()?,
+        "versions": versions,
+        "packageBytes": bytes,
+        "listings": listing_counts,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn day_strings() {
+        assert_eq!(super::day_string(0), "1970-01-01");
+        assert_eq!(super::day_string(1_730_000_000_000), "2024-10-27");
+        assert_eq!(super::day_string(951_782_400_000), "2000-02-29");
+    }
+}

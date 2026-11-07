@@ -1,0 +1,832 @@
+//! HTTP routes (`/portal/v1`, docs/PORTAL_API.md). Handlers parse input, then call the service
+//! layer inside one store transaction; permission checks live in `perm::can`.
+
+use crate::model::*;
+use crate::scan;
+use crate::service::{self, admin, orgs, packages, Caller, DeviceIn};
+use crate::store::Store;
+use axum::body::Body;
+use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Multipart, Path, Query, Request};
+use axum::http::{header, request::Parts, HeaderValue, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use mini_contract::{ErrorCode, MiniError, MiniResult};
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tower_http::cors::{AllowOrigin, CorsLayer};
+
+/// Shared server state.
+#[derive(Clone)]
+pub struct PortalState {
+    pub store: Store,
+    pub blobs: PathBuf,
+    pub public_url: Option<String>,
+    /// Anyone may register and create orgs. Off when `MINI_PORTAL_CLOSED=1`.
+    pub self_serve: bool,
+    pub(crate) inner: Arc<Inner>,
+}
+
+#[derive(Default)]
+pub(crate) struct Inner {
+    /// PHC hash used to keep login timing uniform for unknown emails.
+    pub dummy_hash: std::sync::OnceLock<String>,
+}
+
+impl PortalState {
+    pub fn new(store: Store, blobs: PathBuf, public_url: Option<String>, self_serve: bool) -> Self {
+        Self { store, blobs, public_url, self_serve, inner: Arc::new(Inner::default()) }
+    }
+}
+
+// ---------------------------------------------------------------- errors and extractors
+
+pub struct ApiError(pub MiniError);
+
+impl From<MiniError> for ApiError {
+    fn from(e: MiniError) -> Self {
+        ApiError(e)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let status = StatusCode::from_u16(self.0.code.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        if status.is_server_error() {
+            tracing::error!(code = ?self.0.code, message = %self.0.message, "portal request failed");
+        }
+        (status, Json(self.0.to_body())).into_response()
+    }
+}
+
+type ApiResult<T = Json<Value>> = Result<T, ApiError>;
+
+/// JSON body with contract-style errors.
+pub struct JsonIn<T>(pub T);
+
+impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for JsonIn<T> {
+    type Rejection = ApiError;
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        match Json::<T>::from_request(req, state).await {
+            Ok(Json(v)) => Ok(JsonIn(v)),
+            Err(e) => Err(ApiError(MiniError::invalid(e.body_text()))),
+        }
+    }
+}
+
+/// Query string with contract-style errors.
+pub struct Q<T>(pub T);
+
+impl<S: Send + Sync, T: DeserializeOwned> FromRequestParts<S> for Q<T> {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        match Query::<T>::from_request_parts(parts, state).await {
+            Ok(Query(v)) => Ok(Q(v)),
+            Err(e) => Err(ApiError(MiniError::invalid(e.body_text()))),
+        }
+    }
+}
+
+/// The authenticated caller (`Authorization: Bearer <token>`).
+pub struct Auth(pub Caller);
+
+impl FromRequestParts<PortalState> for Auth {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, state: &PortalState) -> Result<Self, Self::Rejection> {
+        let raw = parts
+            .headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
+            .map(|s| s.trim().to_string())
+            .ok_or_else(|| MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue."))?;
+        let (caller, stale) = state.store.read(move |tx| service::authenticate(tx, &raw)).await?;
+        if stale {
+            let c = caller.clone();
+            state.store.write(move |tx| service::touch(tx, &c)).await?;
+        }
+        Ok(Auth(caller))
+    }
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> MiniResult<T> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| MiniError::internal(format!("worker failed: {e}")))
+}
+
+pub(crate) async fn hash_password(password: String) -> MiniResult<String> {
+    if password.chars().count() < 8 || password.len() > 256 {
+        return Err(MiniError::invalid("Password must be at least 8 characters."));
+    }
+    blocking(move || {
+        use argon2::PasswordHasher;
+        argon2::Argon2::default()
+            .hash_password(password.as_bytes())
+            .map(|h| h.to_string())
+            .map_err(|e| MiniError::internal(format!("password hashing failed: {e}")))
+    })
+    .await?
+}
+
+async fn verify_password(password: String, hash: String) -> MiniResult<bool> {
+    blocking(move || {
+        use argon2::PasswordVerifier;
+        argon2::Argon2::default().verify_password(password.as_bytes(), hash.as_str()).is_ok()
+    })
+    .await
+}
+
+// ---------------------------------------------------------------- router
+
+pub fn router(state: PortalState) -> Router {
+    let public_origin = state
+        .public_url
+        .as_deref()
+        .and_then(|u| u.split('/').take(3).collect::<Vec<_>>().join("/").parse::<HeaderValue>().ok());
+    let cors = CorsLayer::new()
+        .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, _| {
+            let o = origin.as_bytes();
+            let local = [&b"http://127.0.0.1"[..], b"http://localhost", b"https://127.0.0.1", b"https://localhost"]
+                .iter()
+                .any(|p| o == *p || (o.starts_with(p) && o.get(p.len()) == Some(&b':')));
+            local || public_origin.as_ref().map(|p| p == origin).unwrap_or(false)
+        }))
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE, Method::OPTIONS])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
+
+    let api = Router::new()
+        .route("/health", get(health))
+        .route("/auth/register", post(register))
+        .route("/auth/login", post(login))
+        .route("/auth/logout", post(logout))
+        .route("/me", get(me))
+        .route("/me/devices", get(me_devices))
+        .route("/orgs", get(list_orgs).post(create_org))
+        .route("/orgs/{org}", get(get_org).patch(patch_org))
+        .route("/orgs/{org}/members", get(list_members))
+        .route("/orgs/{org}/members/{user}", axum::routing::patch(patch_member).delete(delete_member))
+        .route("/orgs/{org}/members/{user}/offboard", post(offboard_member))
+        .route("/orgs/{org}/invites", get(list_invites).post(create_invite))
+        .route("/orgs/{org}/invites/{id}", axum::routing::delete(revoke_invite))
+        .route("/invites/accept", post(accept_invite))
+        .route("/invites/{token}/preview", get(preview_invite))
+        .route("/orgs/{org}/workspaces", get(list_workspaces).post(create_workspace))
+        .route("/workspaces/{ws}", get(get_workspace).patch(patch_workspace).delete(delete_workspace))
+        .route("/workspaces/{ws}/members", get(ws_members).put(put_ws_members))
+        .route("/workspaces/{ws}/projects", get(list_projects).post(create_project))
+        .route("/projects/{p}", get(get_project).patch(patch_project).delete(delete_project))
+        .route("/projects/{p}/members", get(project_members).put(put_project_members))
+        .route(
+            "/packages",
+            post(upload_package).layer(DefaultBodyLimit::max(scan::MAX_PACKAGE_BYTES + 1024 * 1024)),
+        )
+        .route("/packages/{id}", get(get_package))
+        .route("/packages/{id}/versions", get(list_versions))
+        .route("/packages/{id}/versions/{v}/download", get(download))
+        .route("/packages/{id}/versions/{v}/listings", post(request_listing))
+        .route("/catalog", get(catalog))
+        .route("/listings/pending", get(pending_listings))
+        .route("/listings/{id}/decide", post(decide_listing))
+        .route("/listings/{id}/withdraw", post(withdraw_listing))
+        .route("/orgs/{org}/listings", get(org_listings))
+        .route("/orgs/{org}/templates", get(list_templates).post(create_template))
+        .route("/orgs/{org}/templates/effective", get(effective_template))
+        .route("/templates/{id}", put(update_template).delete(delete_template))
+        .route("/orgs/{org}/policies", get(list_policies))
+        .route("/orgs/{org}/policies/{area}", put(put_policy))
+        .route("/orgs/{org}/policies/{area}/publish", post(publish_policy))
+        .route("/orgs/{org}/audit", get(audit))
+        .route("/orgs/{org}/devices", get(org_devices))
+        .route("/orgs/{org}/devices/{id}/approve", post(approve_device))
+        .route("/orgs/{org}/devices/{id}/revoke", post(revoke_device))
+        .route("/orgs/{org}/agent-requests", get(list_agent_requests).post(create_agent_request))
+        .route("/agent-requests/{id}", get(get_agent_request))
+        .route("/agent-requests/{id}/decide", post(decide_agent_request))
+        .route("/orgs/{org}/overview", get(overview))
+        .route("/admin/orgs", get(admin_orgs))
+        .route("/admin/stats", get(admin_stats))
+        .fallback(not_found);
+
+    Router::new().nest("/portal/v1", api).fallback(not_found).layer(cors).with_state(state)
+}
+
+async fn not_found() -> ApiError {
+    ApiError(MiniError::not_found("No such endpoint."))
+}
+
+async fn health() -> Json<Value> {
+    Json(json!({"ok": true, "service": "mini-portal", "version": env!("CARGO_PKG_VERSION"), "api": "v1"}))
+}
+
+/// Runs `f(tx, user)` in a write transaction.
+macro_rules! write {
+    ($state:expr, $caller:expr, |$tx:ident, $u:ident| $body:expr) => {{
+        let user = $caller.user.clone();
+        let v = $state.store.write(move |$tx| { let $u = &user; $body }).await?;
+        Ok(Json(serde_json::to_value(v).map_err(|e| MiniError::internal(e.to_string()))?))
+    }};
+}
+macro_rules! read {
+    ($state:expr, $caller:expr, |$tx:ident, $u:ident| $body:expr) => {{
+        let user = $caller.user.clone();
+        let v = $state.store.read(move |$tx| { let $u = &user; $body }).await?;
+        Ok(Json(serde_json::to_value(v).map_err(|e| MiniError::internal(e.to_string()))?))
+    }};
+}
+
+use axum::extract::State;
+
+// ---------------------------------------------------------------- auth and me
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RegisterIn {
+    email: String,
+    name: String,
+    password: String,
+    #[serde(default)]
+    invite_token: Option<String>,
+}
+
+async fn register(State(s): State<PortalState>, JsonIn(b): JsonIn<RegisterIn>) -> ApiResult {
+    let hash = hash_password(b.password).await?;
+    let closed = !s.self_serve;
+    let (user, token, accepted) = s
+        .store
+        .write(move |tx| service::register(tx, &b.email, &b.name, &hash, b.invite_token.as_deref(), closed))
+        .await?;
+    Ok(Json(json!({"token": token, "user": user, "invite": accepted})))
+}
+
+#[derive(Deserialize)]
+struct LoginIn {
+    email: String,
+    password: String,
+    #[serde(default)]
+    device: Option<DeviceIn>,
+}
+
+async fn login(State(s): State<PortalState>, JsonIn(b): JsonIn<LoginIn>) -> ApiResult {
+    let email = b.email.trim().to_ascii_lowercase();
+    let found = s.store.read(move |tx| tx.user_by_email(&email)).await?;
+    let bad = || ApiError(MiniError::new(ErrorCode::Unauthenticated, "Email or password is incorrect."));
+    let Some((user, hash)) = found else {
+        let dummy = s.inner.dummy_hash.get().cloned();
+        let dummy = match dummy {
+            Some(d) => d,
+            None => {
+                let d = hash_password("not-a-real-password".into()).await?;
+                let _ = s.inner.dummy_hash.set(d.clone());
+                d
+            }
+        };
+        let _ = verify_password(b.password, dummy).await;
+        return Err(bad());
+    };
+    if !verify_password(b.password, hash).await? {
+        return Err(bad());
+    }
+    let device = b.device;
+    let (user, token, device) = s
+        .store
+        .write(move |tx| {
+            let (token, device) = service::create_session(tx, &user, device)?;
+            service::audit(
+                tx,
+                None,
+                Some(&user),
+                "auth.login",
+                "user",
+                &user.id,
+                json!({"deviceId": device.as_ref().map(|d| d.id.clone())}),
+            )?;
+            Ok((user, token, device))
+        })
+        .await?;
+    Ok(Json(json!({"token": token, "user": user, "device": device})))
+}
+
+async fn logout(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    let v = s.store.write(move |tx| service::logout(tx, &c)).await?;
+    Ok(Json(v))
+}
+
+async fn me(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read!(s, c, |tx, u| service::me(tx, u))
+}
+
+async fn me_devices(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read!(s, c, |tx, u| service::my_devices(tx, u))
+}
+
+// ---------------------------------------------------------------- orgs and members
+
+#[derive(Deserialize)]
+struct CreateOrgIn {
+    name: String,
+    #[serde(default)]
+    slug: Option<String>,
+}
+
+async fn list_orgs(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read!(s, c, |tx, u| orgs::list_my_orgs(tx, u))
+}
+
+async fn create_org(State(s): State<PortalState>, Auth(c): Auth, JsonIn(b): JsonIn<CreateOrgIn>) -> ApiResult {
+    let self_serve = s.self_serve;
+    write!(s, c, |tx, u| {
+        let o = orgs::create_org(tx, u, &b.name, b.slug.as_deref(), self_serve)?;
+        orgs::get_org(tx, u, &o.id)
+    })
+}
+
+async fn get_org(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| orgs::get_org(tx, u, &org))
+}
+
+async fn patch_org(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    JsonIn(b): JsonIn<orgs::OrgPatch>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::patch_org(tx, u, &org, b))
+}
+
+#[derive(Deserialize, Default)]
+struct MembersQ {
+    q: Option<String>,
+    role: Option<String>,
+    status: Option<String>,
+}
+
+async fn list_members(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<MembersQ>) -> ApiResult {
+    read!(s, c, |tx, u| orgs::list_members(tx, u, &org, q.q.as_deref(), q.role.as_deref(), q.status.as_deref()))
+}
+
+#[derive(Deserialize)]
+struct RoleIn {
+    role: String,
+}
+
+async fn patch_member(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, user)): Path<(String, String)>,
+    JsonIn(b): JsonIn<RoleIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::set_member_role(tx, u, &org, &user, &b.role))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OffboardIn {
+    #[serde(default)]
+    transfer_to: Option<String>,
+    #[serde(default)]
+    at: Option<i64>,
+}
+
+async fn offboard_member(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, user)): Path<(String, String)>,
+    JsonIn(b): JsonIn<OffboardIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::offboard(tx, u, &org, &user, b.transfer_to.as_deref().filter(|t| !t.is_empty()), b.at))
+}
+
+async fn delete_member(State(s): State<PortalState>, Auth(c): Auth, Path((org, user)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| orgs::remove_member(tx, u, &org, &user))
+}
+
+async fn list_invites(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| orgs::list_invites(tx, u, &org))
+}
+
+async fn create_invite(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    JsonIn(b): JsonIn<orgs::InviteIn>,
+) -> ApiResult {
+    let url = s.public_url.clone();
+    write!(s, c, |tx, u| orgs::create_invite(tx, u, &org, b, url.as_deref()))
+}
+
+async fn revoke_invite(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| orgs::revoke_invite(tx, u, &org, &id))
+}
+
+#[derive(Deserialize)]
+struct TokenIn {
+    token: String,
+}
+
+async fn accept_invite(State(s): State<PortalState>, Auth(c): Auth, JsonIn(b): JsonIn<TokenIn>) -> ApiResult {
+    write!(s, c, |tx, u| orgs::accept_invite(tx, u, &b.token))
+}
+
+async fn preview_invite(State(s): State<PortalState>, Path(token): Path<String>) -> ApiResult {
+    Ok(Json(s.store.read(move |tx| orgs::preview_invite(tx, &token)).await?))
+}
+
+// ---------------------------------------------------------------- workspaces and projects
+
+#[derive(Deserialize)]
+struct NameIn {
+    name: String,
+    #[serde(default)]
+    slug: Option<String>,
+}
+
+async fn list_workspaces(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| orgs::list_workspaces(tx, u, &org))
+}
+
+async fn create_workspace(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<NameIn>) -> ApiResult {
+    write!(s, c, |tx, u| {
+        let w = orgs::create_workspace(tx, u, &org, &b.name, b.slug.as_deref())?;
+        orgs::get_workspace(tx, u, &w.id)
+    })
+}
+
+async fn get_workspace(State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| orgs::get_workspace(tx, u, &ws))
+}
+
+async fn patch_workspace(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(ws): Path<String>,
+    JsonIn(b): JsonIn<orgs::NamePatch>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::patch_workspace(tx, u, &ws, b))
+}
+
+async fn delete_workspace(State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>) -> ApiResult {
+    write!(s, c, |tx, u| orgs::delete_workspace(tx, u, &ws))
+}
+
+async fn ws_members(State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| orgs::scope_members(tx, u, MemberScope::Workspace, &ws))
+}
+
+async fn put_ws_members(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(ws): Path<String>,
+    JsonIn(b): JsonIn<orgs::MembersIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::put_scope_members(tx, u, MemberScope::Workspace, &ws, b))
+}
+
+async fn list_projects(State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| orgs::list_projects(tx, u, &ws))
+}
+
+async fn create_project(State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>, JsonIn(b): JsonIn<NameIn>) -> ApiResult {
+    write!(s, c, |tx, u| {
+        let p = orgs::create_project(tx, u, &ws, &b.name, b.slug.as_deref())?;
+        orgs::get_project(tx, u, &p.id)
+    })
+}
+
+async fn get_project(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| orgs::get_project(tx, u, &p))
+}
+
+async fn patch_project(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    JsonIn(b): JsonIn<orgs::NamePatch>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::patch_project(tx, u, &p, b))
+}
+
+async fn delete_project(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>) -> ApiResult {
+    write!(s, c, |tx, u| orgs::delete_project(tx, u, &p))
+}
+
+async fn project_members(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| orgs::scope_members(tx, u, MemberScope::Project, &p))
+}
+
+async fn put_project_members(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    JsonIn(b): JsonIn<orgs::MembersIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::put_scope_members(tx, u, MemberScope::Project, &p, b))
+}
+
+// ---------------------------------------------------------------- packages
+
+/// Scans, stores the blob (content-addressed) and records the version + listing.
+pub(crate) async fn publish_bytes(
+    s: &PortalState,
+    user: &User,
+    bytes: Vec<u8>,
+    input: packages::PublishIn,
+) -> MiniResult<Value> {
+    if bytes.len() > scan::MAX_PACKAGE_BYTES {
+        return Err(MiniError::invalid("Packages are limited to 50 MB."));
+    }
+    let (result, bytes) = blocking(move || (scan::scan(&bytes), bytes)).await?;
+    if !result.ok() {
+        let msg = result
+            .findings
+            .iter()
+            .find(|f| f.level == scan::Level::Block)
+            .map(|f| f.message.clone())
+            .unwrap_or_else(|| "The package did not pass the scan.".into());
+        return Err(MiniError::invalid(msg).with_detail(json!({"scan": result.to_json()})));
+    }
+    let result = Arc::new(result);
+    {
+        let (r, u, i) = (result.clone(), user.clone(), input.clone());
+        s.store.read(move |tx| packages::check_publish(tx, &u, &r, &i)).await?;
+    }
+    let path = s.blobs.join(&result.sha256);
+    if tokio::fs::metadata(&path).await.is_err() {
+        let tmp = s.blobs.join(format!(".{}.{}.tmp", result.sha256, mini_contract::new_id("up")));
+        tokio::fs::write(&tmp, &bytes).await.map_err(|e| MiniError::internal(format!("cannot store package: {e}")))?;
+        tokio::fs::rename(&tmp, &path).await.map_err(|e| MiniError::internal(format!("cannot store package: {e}")))?;
+    }
+    let u = user.clone();
+    s.store.write(move |tx| packages::publish(tx, &u, &result, input)).await
+}
+
+fn publish_in(scope_kind: Option<&str>, scope_id: Option<String>, availability: Option<&str>) -> MiniResult<packages::PublishIn> {
+    let scope_kind = parse_scope(scope_kind.unwrap_or("user"))?;
+    let availability = Availability::parse(availability.filter(|a| !a.is_empty()).unwrap_or("available"))?;
+    let scope_id = scope_id.filter(|s| !s.is_empty());
+    Ok(packages::PublishIn { scope_kind, scope_id, availability })
+}
+
+async fn upload_package(State(s): State<PortalState>, Auth(c): Auth, mut mp: Multipart) -> ApiResult {
+    let (mut file, mut scope_kind, mut scope_id, mut availability) = (None, None, None, None);
+    while let Some(field) = mp.next_field().await.map_err(|e| MiniError::invalid(format!("bad upload: {e}")))? {
+        let name = field.name().unwrap_or_default().to_string();
+        match name.as_str() {
+            "file" => {
+                let b = field.bytes().await.map_err(|e| MiniError::invalid(format!("bad upload: {e}")))?;
+                file = Some(b.to_vec());
+            }
+            "scopeKind" | "scopeId" | "availability" => {
+                let t = field.text().await.map_err(|e| MiniError::invalid(format!("bad upload: {e}")))?;
+                let t = t.trim().to_string();
+                match name.as_str() {
+                    "scopeKind" => scope_kind = Some(t),
+                    "scopeId" => scope_id = Some(t),
+                    _ => availability = Some(t),
+                }
+            }
+            _ => {}
+        }
+    }
+    let bytes = file.ok_or_else(|| MiniError::invalid("Attach the .minipkg as the 'file' field."))?;
+    let input = publish_in(scope_kind.as_deref(), scope_id, availability.as_deref())?;
+    Ok(Json(publish_bytes(&s, &c.user, bytes, input).await?))
+}
+
+async fn get_package(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| packages::get_package(tx, u, &id))
+}
+
+async fn list_versions(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| packages::list_versions(tx, u, &id))
+}
+
+async fn download(State(s): State<PortalState>, Auth(c): Auth, Path((id, v)): Path<(String, String)>) -> Result<Response, ApiError> {
+    let user = c.user.clone();
+    let (pid, ver) = (id.clone(), v.clone());
+    let row = s.store.write(move |tx| packages::authorize_download(tx, &user, &pid, &ver)).await?;
+    if !row.blob_key.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return Err(MiniError::internal("corrupt blob key").into());
+    }
+    let bytes = tokio::fs::read(s.blobs.join(&row.blob_key))
+        .await
+        .map_err(|e| MiniError::internal(format!("package file missing: {e}")))?;
+    let safe = |x: &str| x.chars().filter(|c| c.is_ascii_alphanumeric() || ".-_".contains(*c)).collect::<String>();
+    let disposition = format!("attachment; filename=\"{}-{}.minipkg\"", safe(&id), safe(&v));
+    Ok(Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/zip")
+        .header(header::CONTENT_DISPOSITION, disposition)
+        .header("x-mini-sha256", row.sha256)
+        .body(Body::from(bytes))
+        .map_err(|e| MiniError::internal(e.to_string()))?)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListingIn {
+    scope_kind: String,
+    #[serde(default)]
+    scope_id: Option<String>,
+    #[serde(default)]
+    availability: Option<String>,
+}
+
+async fn request_listing(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, v)): Path<(String, String)>,
+    JsonIn(b): JsonIn<ListingIn>,
+) -> ApiResult {
+    let input = publish_in(Some(&b.scope_kind), b.scope_id, b.availability.as_deref())?;
+    write!(s, c, |tx, u| packages::request_listing(tx, u, &id, &v, input))
+}
+
+#[derive(Deserialize, Default)]
+struct CatalogQ {
+    org: Option<String>,
+    workspace: Option<String>,
+    project: Option<String>,
+    q: Option<String>,
+}
+
+async fn catalog(State(s): State<PortalState>, Auth(c): Auth, Q(q): Q<CatalogQ>) -> ApiResult {
+    let q = packages::CatalogQuery { org: q.org, workspace: q.workspace, project: q.project, q: q.q };
+    read!(s, c, |tx, u| packages::catalog(tx, u, &q))
+}
+
+#[derive(Deserialize, Default)]
+struct PendingQ {
+    org: Option<String>,
+    scope: Option<String>,
+}
+
+async fn pending_listings(State(s): State<PortalState>, Auth(c): Auth, Q(q): Q<PendingQ>) -> ApiResult {
+    read!(s, c, |tx, u| packages::pending(tx, u, q.org.as_deref(), q.scope.as_deref()))
+}
+
+async fn decide_listing(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<packages::DecideIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| packages::decide(tx, u, &id, b))
+}
+
+async fn withdraw_listing(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    write!(s, c, |tx, u| packages::withdraw(tx, u, &id))
+}
+
+#[derive(Deserialize, Default)]
+struct StatusQ {
+    status: Option<String>,
+}
+
+async fn org_listings(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<StatusQ>) -> ApiResult {
+    read!(s, c, |tx, u| packages::org_listings(tx, u, &org, q.status.as_deref()))
+}
+
+// ---------------------------------------------------------------- templates, policies, audit
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TemplateIn {
+    #[serde(default)]
+    scope_kind: Option<String>,
+    #[serde(default)]
+    scope_id: Option<String>,
+    name: String,
+    #[serde(default)]
+    items: Vec<TemplateItem>,
+}
+
+async fn list_templates(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| admin::list_templates(tx, u, &org))
+}
+
+async fn create_template(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    JsonIn(b): JsonIn<TemplateIn>,
+) -> ApiResult {
+    let kind = parse_scope(b.scope_kind.as_deref().unwrap_or("org"))?;
+    write!(s, c, |tx, u| admin::create_template(tx, u, &org, kind, b.scope_id.as_deref(), &b.name, b.items)
+        .map(|t| json!({"template": t})))
+}
+
+async fn update_template(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<admin::TemplatePatch>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::update_template(tx, u, &id, b).map(|t| json!({"template": t})))
+}
+
+async fn delete_template(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    write!(s, c, |tx, u| admin::delete_template(tx, u, &id))
+}
+
+#[derive(Deserialize, Default)]
+struct EffectiveQ {
+    workspace: Option<String>,
+}
+
+async fn effective_template(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    Q(q): Q<EffectiveQ>,
+) -> ApiResult {
+    read!(s, c, |tx, u| admin::effective_template(tx, u, &org, q.workspace.as_deref()))
+}
+
+async fn list_policies(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| admin::list_policies(tx, u, &org))
+}
+
+async fn put_policy(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, area)): Path<(String, String)>,
+    JsonIn(b): JsonIn<Value>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::put_policy_draft(tx, u, &org, &area, b).map(|p| json!({"policy": p})))
+}
+
+async fn publish_policy(State(s): State<PortalState>, Auth(c): Auth, Path((org, area)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| admin::publish_policy(tx, u, &org, &area).map(|p| json!({"policy": p})))
+}
+
+#[derive(Deserialize, Default)]
+struct AuditQ {
+    actor: Option<String>,
+    action: Option<String>,
+    since: Option<i64>,
+    limit: Option<i64>,
+}
+
+async fn audit(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<AuditQ>) -> ApiResult {
+    read!(s, c, |tx, u| admin::query_audit(tx, u, &org, q.actor, q.action, q.since, q.limit))
+}
+
+// ---------------------------------------------------------------- devices, agent requests, overview
+
+async fn org_devices(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| admin::org_devices(tx, u, &org))
+}
+
+async fn approve_device(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| admin::set_device_status(tx, u, &org, &id, true))
+}
+
+async fn revoke_device(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| admin::set_device_status(tx, u, &org, &id, false))
+}
+
+async fn create_agent_request(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    JsonIn(b): JsonIn<admin::AgentRequestIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::create_agent_request(tx, u, &org, b).map(|r| json!({"request": r})))
+}
+
+async fn list_agent_requests(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    Q(q): Q<StatusQ>,
+) -> ApiResult {
+    // write: expired requests are marked as such while listing
+    write!(s, c, |tx, u| admin::list_agent_requests(tx, u, &org, q.status.as_deref()))
+}
+
+async fn get_agent_request(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    write!(s, c, |tx, u| admin::get_agent_request(tx, u, &id))
+}
+
+async fn decide_agent_request(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<admin::AgentDecideIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::decide_agent_request(tx, u, &id, b).map(|r| json!({"request": r})))
+}
+
+async fn overview(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| admin::overview(tx, u, &org))
+}
+
+async fn admin_orgs(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read!(s, c, |tx, u| admin::admin_orgs(tx, u))
+}
+
+async fn admin_stats(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read!(s, c, |tx, u| admin::admin_stats(tx, u))
+}

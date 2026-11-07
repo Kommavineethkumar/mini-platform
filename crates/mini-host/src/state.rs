@@ -1,0 +1,209 @@
+//! Shared host state: store, event bus, tokens, registries.
+
+use crate::backends::{PtyApi, VaultApi};
+use mini_contract::{
+    new_id, now_ms, ActivityEvent, Actor, Capability, Context, Event, MiniError, MiniResult, WorkerExecutor,
+};
+use mini_store::{LocalWorkspace, Store, TokenKind, TokenRow};
+use rand::RngCore;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+use tokio::sync::{broadcast, oneshot};
+
+pub type S = Arc<HostState>;
+
+pub struct PendingUi {
+    pub app_id: String,
+    pub tx: oneshot::Sender<MiniResult<Value>>,
+}
+
+pub struct PendingReview {
+    pub id: String,
+    pub bytes: Vec<u8>,
+    pub manifest: mini_contract::Manifest,
+    pub sha256: String,
+    pub scope: mini_contract::Scope,
+    pub source: String,
+    pub required: bool,
+    pub created_at: i64,
+}
+
+pub struct HostState {
+    pub store: Arc<Store>,
+    pub profile: PathBuf,
+    pub port: AtomicU16,
+    pub dev: bool,
+    pub role: String,
+    pub started: Instant,
+    pub events: broadcast::Sender<Event>,
+    /// Ids of requests that changed status (decided or expired).
+    pub decided: broadcast::Sender<String>,
+    pub caps: HashMap<String, Arc<dyn Capability>>,
+    pub worker: Option<Arc<dyn WorkerExecutor>>,
+    pub vault: Option<Arc<dyn VaultApi>>,
+    pub pty: Option<Arc<dyn PtyApi>>,
+    pub ui_pending: Mutex<HashMap<String, PendingUi>>,
+    pub reviews: Mutex<HashMap<String, PendingReview>>,
+    pub ended_tasks: Mutex<HashSet<String>>,
+    pub shell_token: String,
+    pub cli_token: String,
+    pub ui_dir: Option<PathBuf>,
+}
+
+pub fn random_token(prefix: &str) -> String {
+    let mut b = [0u8; 32];
+    rand::rng().fill_bytes(&mut b);
+    format!("{prefix}_{}", hex::encode(b))
+}
+
+pub fn hash_token(token: &str) -> String {
+    hex::encode(Sha256::digest(token.as_bytes()))
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
+
+impl HostState {
+    pub fn port(&self) -> u16 {
+        self.port.load(Ordering::Relaxed)
+    }
+
+    pub fn set_port(&self, p: u16) {
+        self.port.store(p, Ordering::Relaxed)
+    }
+
+    pub fn emit(&self, event: Event) {
+        let _ = self.events.send(event);
+    }
+
+    /// Mint a token, store only its hash.
+    pub fn mint_token(
+        &self,
+        kind: TokenKind,
+        app_id: Option<&str>,
+        agent_id: Option<&str>,
+        meta: Value,
+        ttl_ms: Option<i64>,
+    ) -> MiniResult<(String, Option<i64>)> {
+        let prefix = match kind {
+            TokenKind::Shell => "msh",
+            TokenKind::App => "mapp",
+            TokenKind::AgentRun => "mrun",
+            TokenKind::External => "mext",
+            TokenKind::Cli => "mcli",
+        };
+        let token = random_token(prefix);
+        let expires_at = ttl_ms.map(|t| now_ms() + t);
+        self.store.token_insert(&TokenRow {
+            hash: hash_token(&token),
+            kind,
+            app_id: app_id.map(Into::into),
+            agent_id: agent_id.map(Into::into),
+            meta,
+            created_at: now_ms(),
+            expires_at,
+        })?;
+        Ok((token, expires_at))
+    }
+
+    pub fn activity(&self, ev: ActivityEvent) {
+        if let Err(e) = self.store.activity_insert(&ev) {
+            tracing::warn!(error = %e, "could not write activity");
+            return;
+        }
+        let mut event = Event::new("activity.appended", json!({ "activity": ev }));
+        if let Actor::App { app_id } = &ev.actor {
+            // app-originated rows are still visible to the shell; tag for filtering.
+            event.payload.insert("appId".into(), Value::String(app_id.clone()));
+        }
+        self.emit(event);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn log(
+        &self,
+        actor: &Actor,
+        app_id: Option<&str>,
+        kind: &str,
+        action: Option<&str>,
+        summary: impl Into<String>,
+        result: &str,
+        detail: Value,
+        task: Option<&str>,
+        context: Option<&Context>,
+    ) {
+        self.activity(ActivityEvent {
+            id: new_id("act"),
+            at: now_ms(),
+            actor: actor.clone(),
+            app_id: app_id.map(Into::into),
+            kind: kind.into(),
+            action: action.map(Into::into),
+            summary: summary.into(),
+            result: result.into(),
+            detail,
+            task: task.map(Into::into),
+            context: context.cloned(),
+        });
+    }
+
+    /// The active context; creates the first local workspace ("Personal") on a fresh profile.
+    pub fn current_context(&self) -> MiniResult<Context> {
+        if let Some(c) = self.store.active_get()? {
+            return Ok(c);
+        }
+        let list = self.store.workspace_list()?;
+        let ws = match list.into_iter().next() {
+            Some(w) => w,
+            None => self.create_local_workspace("Personal", None)?,
+        };
+        let ctx = Context { workspace: ws.id, ..Default::default() };
+        self.store.active_set(&ctx)?;
+        Ok(ctx)
+    }
+
+    pub fn create_local_workspace(&self, name: &str, folder: Option<String>) -> MiniResult<LocalWorkspace> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 80 {
+            return Err(MiniError::invalid("Workspace name must be 1–80 characters."));
+        }
+        if let Some(f) = &folder {
+            validate_folder(f)?;
+        }
+        let ws = LocalWorkspace { id: format!("local:{}", new_id("ws")), name: name.into(), folder, created_at: now_ms() };
+        self.store.workspace_insert(&ws)?;
+        Ok(ws)
+    }
+
+    pub fn agent_mode(&self) -> String {
+        match self.store.setting_get("agent.mode") {
+            Ok(Some(Value::String(s))) if matches!(s.as_str(), "ask" | "full" | "read") => s,
+            _ => "ask".into(),
+        }
+    }
+
+    pub fn packages_dir(&self) -> PathBuf {
+        self.profile.join("packages")
+    }
+
+    pub fn vault(&self) -> MiniResult<&Arc<dyn VaultApi>> {
+        self.vault.as_ref().ok_or_else(crate::backends::vault_unavailable)
+    }
+}
+
+pub fn validate_folder(f: &str) -> MiniResult<()> {
+    let p = std::path::Path::new(f);
+    if !p.is_absolute() {
+        return Err(MiniError::invalid("Folder must be an absolute path."));
+    }
+    if !p.is_dir() {
+        return Err(MiniError::invalid("Folder does not exist."));
+    }
+    Ok(())
+}

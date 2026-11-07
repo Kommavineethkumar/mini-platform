@@ -4,6 +4,12 @@ version.workspace = true
 edition.workspace = true
 publish = false
 description = "The Mini host service: HTTP API, events, package manager, catalog, dispatch, grants, requests, activity."
+build = "build.rs"
+
+[features]
+default = []
+# Wire mini_caps::vault::Vault and mini_caps::pty::PtyManager in automatically.
+caps = []
 
 [dependencies]
 mini-contract = { workspace = true }
@@ -31,3 +37,5 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# Already in the tree through axum's ws feature; used by tests as a WebSocket client.
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect"] }

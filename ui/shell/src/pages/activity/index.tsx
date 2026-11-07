@@ -1,0 +1,120 @@
+// Activity (A5): summary cards, filterable table, event sheet, JSON export.
+import { useEffect, useMemo, useState } from "preact/hooks";
+import type { ActivityEvent } from "@mini/types";
+import { Button, Empty, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table } from "@mini/kit";
+import { api } from "../../api/client";
+import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
+import { appNames, useApps } from "../common/data";
+import { clock, dayHeading, fullTime, plural } from "../common/format";
+import { useLoad, useWatch } from "../common/hooks";
+import { pendingRequests } from "../../state";
+import { Body, ErrorState, Loading, Page } from "../common/ui";
+import type { PageProps } from "../common/shell";
+import { applyFilter, busiestWeekday, exportPayload, heatDays, kindLabel, resultView, ruleFromEvent, summarize, type ActorFilter, type RangeKey } from "./logic";
+
+export function ActivityPage(props: PageProps) {
+  const events = useLoad(() => api.activity({ limit: 500 }), []);
+  const stats = useLoad(() => api.activityStats(20), []);
+  const apps = useApps();
+  const [actor, setActor] = useState<ActorFilter>("all");
+  const [app, setApp] = useState(typeof props.params?.app === "string" ? (props.params.app as string) : "");
+  const [q, setQ] = useState("");
+  const [range, setRange] = useState<RangeKey>("30d");
+  const [sel, setSel] = useState<string | undefined>();
+
+  // Decisions show up in the log; the host has no activity push to the shell, so also refresh every 10 s.
+  useWatch(() => pendingRequests.value, () => { void events.reload(); void stats.reload(); });
+  useEffect(() => {
+    const t = setInterval(() => { void events.reload(); void stats.reload(); }, 10_000);
+    return () => clearInterval(t);
+  }, []);
+  const routeId = typeof props.params?.id === "string" && props.params.id ? (props.params.id as string) : typeof props.params?.sub === "string" && props.params.sub ? (props.params.sub as string) : undefined;
+  useEffect(() => { if (routeId) setSel(routeId); }, [routeId]);
+
+  const names = appNames(apps.data);
+  const all = events.data ?? [];
+  const rows = useMemo(() => applyFilter(all, { actor, app, q, range }), [all, actor, app, q, range]);
+  const sum = summarize(stats.data, all);
+  const grid = heatDays(stats.data?.days ?? []);
+  const busy = busiestWeekday(stats.data?.days ?? []);
+  const selected = all.find((e) => e.id === sel);
+  const total = sum.allowed + sum.denied;
+
+  const appOptions = [{ value: "", label: "Any app" }, ...[...new Set(all.map((e) => e.appId).filter(Boolean) as string[])].map((id) => ({ value: id, label: names[id] ?? id }))];
+
+  const doExport = () => {
+    const { name, body } = exportPayload(rows, names);
+    const url = URL.createObjectURL(new Blob([body], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    props.toast(`Exported ${plural(rows.length, "event")}`);
+  };
+
+  return (
+    <Page>
+      <Body max={1180}>
+        <PageHead icon="chart" title="Activity" sub="Everything people, agents and apps did" right={<Pill>Kept 90 days</Pill>} />
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 1.3fr) minmax(260px, 1fr) minmax(200px, .7fr)", gap: 12 }}>
+          <div class="card" style={{ padding: 16 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, fontWeight: 600 }}><span>Actions</span><span class="muted" style={{ fontWeight: 400, fontSize: 12 }}>Last 20 weeks</span></div>
+            <div style={{ marginTop: 8 }}><Stat n={sum.actions.toLocaleString()} unit="actions" label={busy ? `Busiest weekday: ${busy}` : "No activity yet"} /></div>
+            <div style={{ marginTop: 12, overflow: "hidden" }}>{grid.length ? <HeatGrid days={grid} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: 12 }}>Nothing to show yet.</span>}</div>
+          </div>
+          <div class="card" style={{ padding: 16 }}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>Grants decided</div>
+            <div style={{ marginTop: 8 }}><Stat n={total} label={`${sum.allowed} allowed · ${sum.denied} denied`} /></div>
+            <div style={{ marginTop: 14 }}>{total ? <SegBar parts={[[sum.allowed, "var(--ink)"], [sum.denied, "var(--hair2)"]]} /> : <SegBar parts={[[1, "var(--hair2)"]]} />}</div>
+          </div>
+          <div class="card" style={{ padding: 16 }}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>Runs</div>
+            <div style={{ marginTop: 8 }}><Stat n={sum.runs} label="agent runs in this list" /></div>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <Field width={240} icon="search" value={q} onInput={setQ} placeholder="Search activity" />
+          <Segmented<ActorFilter> label="Who" value={actor} onChange={setActor} items={[{ value: "all", label: "All" }, { value: "agent", label: "Agent" }, { value: "you", label: "You" }, { value: "app", label: "Apps" }, { value: "system", label: "Mini" }]} />
+          <Select width={160} value={app} onChange={setApp} options={appOptions} />
+          <Select width={150} value={range} onChange={setRange} options={[{ value: "today", label: "Today" }, { value: "7d", label: "Last 7 days" }, { value: "30d", label: "Last 30 days" }, { value: "90d", label: "Last 90 days" }]} />
+          <span style={{ flex: 1 }} />
+          <Button icon="download" disabled={!rows.length} onClick={doExport}>Export JSON</Button>
+        </div>
+
+        {events.error && !events.data ? <ErrorState error={events.error} onRetry={events.reload} title="Mini cannot load activity" />
+          : events.loading && !events.data ? <Loading rows={6} />
+          : <Table<ActivityEvent> rows={rows} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)}
+              empty={<Empty icon="chart" title={all.length ? "No events match" : "No activity yet"} sub={all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
+              columns={[
+                { key: "t", title: "Time", width: 110, render: (e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span> },
+                { key: "who", title: "Who", width: 170, render: (e) => <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><span style={{ color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}><Icon name={actorIcon(e.actor)} size={14} /></span>{actorLabel(e.actor, names)}</span> },
+                { key: "what", title: "What", render: (e) => <span title={e.summary}>{e.summary}</span> },
+                { key: "dec", title: "Result", width: 160, render: (e) => { const r = resultView(e); return <Pill kind={r.kind}>{r.text}</Pill>; } },
+              ]} />}
+        {events.error && events.data && <ErrorNote error={events.error} />}
+      </Body>
+
+      {selected && (
+        <Sheet title={selected.summary} sub={`${kindLabel(selected.kind)} · ${clock(selected.at)}`} width={440} onClose={() => setSel(undefined)}
+          footer={<>
+            <Button onClick={() => props.navigate("settings", { section: "agent", newRule: ruleFromEvent(selected) })}>Make a rule...</Button>
+            {selected.task && <Button kind="primary" onClick={() => props.openApp("dev.mini.agent", "main", { run: selected.task })}>Open run</Button>}
+          </>}>
+          <KV keyWidth={110} rows={[
+            ["When", fullTime(selected.at)],
+            ["Who", `${actorLabel(selected.actor, names)}${actorSub(selected.actor, names) ? ` · ${actorSub(selected.actor, names)}` : ""}`],
+            ...(selected.action ? [["Action", <span class="mono">{selected.action}</span>] as [string, any]] : []),
+            ...(selected.appId ? [["App", names[selected.appId] ?? selected.appId] as [string, any]] : []),
+            ["Result", resultView(selected).text],
+            ...(selected.task ? [["Run", <span class="mono">{selected.task}</span>] as [string, any]] : []),
+            ...(selected.context?.workspace ? [["Workspace", selected.context.workspace] as [string, any]] : []),
+          ]} />
+          <div>
+            <div class="cap" style={{ marginBottom: 6 }}>Detail</div>
+            <pre class="mono" style={{ margin: 0, fontSize: 11.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: 8, boxShadow: "var(--pill-shadow)", padding: 10 }}>{JSON.stringify(selected.detail ?? {}, null, 2)}</pre>
+          </div>
+        </Sheet>
+      )}
+    </Page>
+  );
+}

@@ -1,0 +1,828 @@
+//! Integration tests: start the host on port 0 with a temp profile and drive it over real HTTP/WS.
+
+use futures_util::{SinkExt, StreamExt};
+use mini_contract::{
+    Actor, BoxFuture, CapCall, CapOutput, Capability, Context, HostEnv, InstalledApp, MiniError, MiniResult, SideEffect,
+    WorkerExecutor,
+};
+use mini_host::{HostBuilder, RunningHost};
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+// ---------------------------------------------------------------- stubs
+
+/// Minimal storage.kv provider (the real one lives in mini-caps).
+struct StubKv;
+
+impl Capability for StubKv {
+    fn id(&self) -> &'static str {
+        "storage.kv"
+    }
+    fn ops(&self) -> &'static [&'static str] {
+        &["get", "set", "delete", "list"]
+    }
+    fn op_side_effect(&self, op: &str) -> SideEffect {
+        if op == "get" || op == "list" {
+            SideEffect::None
+        } else {
+            SideEffect::Local
+        }
+    }
+    fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
+        Box::pin(async move {
+            let ns = format!("app:{}:user", call.app_id.clone().unwrap_or_default());
+            let key = call.args["key"].as_str().unwrap_or_default().to_string();
+            let env = call.env.clone();
+            Ok(CapOutput::Json(match call.op.as_str() {
+                "get" => json!({ "value": env.kv_get(&ns, &key)? }),
+                "set" => {
+                    env.kv_set(&ns, &key, &call.args["value"])?;
+                    json!({})
+                }
+                "delete" => {
+                    env.kv_delete(&ns, &key)?;
+                    json!({})
+                }
+                _ => json!({ "keys": env.kv_list(&ns, call.args["prefix"].as_str().unwrap_or(""))? }),
+            }))
+        })
+    }
+}
+
+/// Worker stub: `*.create.v1` appends to kv through `env.cap` (the checked path); others echo.
+struct StubWorker;
+
+impl WorkerExecutor for StubWorker {
+    fn run(&self, app: InstalledApp, action: String, input: Value, actor: Actor, context: Context, _task: Option<String>, env: Arc<dyn HostEnv>) -> BoxFuture<'static, MiniResult<Value>> {
+        Box::pin(async move {
+            if action.ends_with(".create.v1") {
+                let got = env.cap(actor.clone(), app.id.clone(), context.clone(), "storage.kv".into(), "get".into(), json!({ "key": "notes" })).await?;
+                let mut list = match got {
+                    CapOutput::Json(v) => v["value"].as_array().cloned().unwrap_or_default(),
+                    _ => vec![],
+                };
+                list.push(input["text"].clone());
+                env.cap(actor.clone(), app.id.clone(), context, "storage.kv".into(), "set".into(), json!({ "key": "notes", "value": list })).await?;
+                return Ok(json!({ "count": list.len() }));
+            }
+            if action.ends_with(".fail.v1") {
+                return Err(MiniError::new(mini_contract::ErrorCode::WorkerError, "boom"));
+            }
+            Ok(json!({ "action": action, "input": input, "actor": actor }))
+        })
+    }
+}
+
+// ---------------------------------------------------------------- harness
+
+struct T {
+    _dir: tempfile::TempDir,
+    host: RunningHost,
+    base: String,
+    shell: String,
+    pkgs: PathBuf,
+}
+
+async fn start(worker: bool) -> T {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = HostBuilder::new(dir.path().join("profile")).port(0).capability(Arc::new(StubKv)).ui_dir(None);
+    if worker {
+        b = b.worker(Arc::new(StubWorker));
+    }
+    let host = b.build().unwrap().serve().await.unwrap();
+    let base = host.url();
+    let shell = host.shell_token.clone();
+    let pkgs = dir.path().join("pkgs");
+    std::fs::create_dir_all(&pkgs).unwrap();
+    T { _dir: dir, host, base, shell, pkgs }
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(30))).build().into()
+}
+
+async fn call(method: &str, url: String, token: Option<String>, body: Option<Value>) -> (u16, Value) {
+    let method = method.to_string();
+    tokio::task::spawn_blocking(move || {
+        let a = agent();
+        let auth = token.map(|t| format!("Bearer {t}"));
+        let mut resp = match method.as_str() {
+            "GET" | "DELETE" => {
+                let mut r = if method == "GET" { a.get(&url) } else { a.delete(&url) };
+                if let Some(h) = &auth {
+                    r = r.header("Authorization", h);
+                }
+                r.call().unwrap()
+            }
+            _ => {
+                let mut r = match method.as_str() {
+                    "POST" => a.post(&url),
+                    "PUT" => a.put(&url),
+                    _ => a.patch(&url),
+                };
+                if let Some(h) = &auth {
+                    r = r.header("Authorization", h);
+                }
+                r.header("Content-Type", "application/json").send(serde_json::to_vec(&body.unwrap_or(json!({}))).unwrap()).unwrap()
+            }
+        };
+        let status = resp.status().as_u16();
+        let text = resp.body_mut().read_to_string().unwrap_or_default();
+        (status, serde_json::from_str(&text).unwrap_or(Value::String(text)))
+    })
+    .await
+    .unwrap()
+}
+
+impl T {
+    fn url(&self, p: &str) -> String {
+        format!("{}{p}", self.base)
+    }
+    async fn get(&self, p: &str, tok: &str) -> (u16, Value) {
+        call("GET", self.url(p), Some(tok.into()), None).await
+    }
+    async fn post(&self, p: &str, tok: &str, body: Value) -> (u16, Value) {
+        call("POST", self.url(p), Some(tok.into()), Some(body)).await
+    }
+    async fn put(&self, p: &str, tok: &str, body: Value) -> (u16, Value) {
+        call("PUT", self.url(p), Some(tok.into()), Some(body)).await
+    }
+    async fn delete(&self, p: &str, tok: &str) -> (u16, Value) {
+        call("DELETE", self.url(p), Some(tok.into()), None).await
+    }
+
+    /// Install a package file, confirming the review with `accept`.
+    async fn install(&self, pkg: &Path, scope: Value, accept: &[&str]) -> Value {
+        let (st, r) = self.post("/api/v1/apps/install", &self.shell, json!({ "source": { "kind": "file", "path": pkg }, "scope": scope })).await;
+        assert_eq!(st, 200, "{r}");
+        if r["status"] == "review" {
+            let (st, r) = self.post("/api/v1/apps/install/confirm", &self.shell, json!({ "reviewId": r["review"]["id"], "grants": accept })).await;
+            assert_eq!(st, 200, "{r}");
+            r["app"].clone()
+        } else {
+            r["app"].clone()
+        }
+    }
+
+    async fn app_token(&self, id: &str) -> String {
+        let (st, r) = self.post(&format!("/api/v1/apps/{id}/token"), &self.shell, json!({ "instance": "i1" })).await;
+        assert_eq!(st, 200, "{r}");
+        r["token"].as_str().unwrap().to_string()
+    }
+
+    async fn external_token(&self, name: &str) -> String {
+        let (st, r) = self.post("/api/v1/agents", &self.shell, json!({ "name": name, "kind": "mcp" })).await;
+        assert_eq!(st, 200, "{r}");
+        r["token"].as_str().unwrap().to_string()
+    }
+
+    async fn ws(&self, token: &str) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+        let url = format!("ws://{}/api/v1/events?token={token}", self.host.addr);
+        let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        let hello = next_event(&mut ws, |_| true).await;
+        assert_eq!(hello["type"], "hello");
+        ws
+    }
+}
+
+async fn next_event<S>(ws: &mut S, pred: impl Fn(&Value) -> bool) -> Value
+where
+    S: futures_util::Stream<Item = Result<tokio_tungstenite::tungstenite::Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+{
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let msg = tokio::time::timeout_at(deadline, ws.next()).await.expect("timed out waiting for event").unwrap().unwrap();
+        if let tokio_tungstenite::tungstenite::Message::Text(t) = msg {
+            let v: Value = serde_json::from_str(t.as_str()).unwrap();
+            if pred(&v) {
+                return v;
+            }
+        }
+    }
+}
+
+/// Zip a folder (written from `files`) into `<dir>/<name>.minipkg`.
+fn build_pkg(dir: &Path, name: &str, files: &[(&str, String)]) -> PathBuf {
+    let src = dir.join(format!("{name}-src"));
+    for (p, c) in files {
+        let f = src.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(&f, c).unwrap();
+    }
+    let out = dir.join(format!("{name}.minipkg"));
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&out).unwrap());
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (p, _) in files {
+        zip.start_file(*p, opts).unwrap();
+        zip.write_all(&std::fs::read(src.join(p)).unwrap()).unwrap();
+    }
+    zip.finish().unwrap();
+    out
+}
+
+fn notes_pkg(dir: &Path) -> PathBuf {
+    let manifest = json!({
+        "schema": "mini.app/v1", "id": "dev.test.notes", "name": "Notes", "version": "1.0.0",
+        "publisher": {"id": "test", "name": "Test"}, "description": "Test notes", "icon": "icon.svg",
+        "category": "productivity",
+        "entry": {"ui": "ui/index.html", "worker": "worker.js"},
+        "views": [{"id": "main", "title": "Notes", "slots": ["pane", "full-page"], "default": "pane"}],
+        "actions": [
+            {"id": "notes.create.v1", "title": "Create a note", "input": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}, "sideEffect": "local", "handler": "worker"},
+            {"id": "notes.list.v1", "title": "List notes", "sideEffect": "none", "handler": "worker"},
+            {"id": "notes.purge.v1", "title": "Delete all notes", "sideEffect": "destructive", "handler": "worker"},
+            {"id": "notes.share.v1", "title": "Share a note", "sideEffect": "external", "handler": "worker"},
+            {"id": "notes.focus.v1", "title": "Focus a note", "sideEffect": "none", "handler": "ui"}
+        ],
+        "capabilities": [
+            {"id": "storage.kv", "reason": "Keep notes"},
+            {"id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Export"},
+            {"id": "net.fetch", "hosts": ["api.example.com"], "reason": "Sync"}
+        ],
+        "settings": [{"key": "sort", "type": "enum", "title": "Sort by", "options": ["recent", "title"], "default": "recent"}]
+    });
+    build_pkg(
+        dir,
+        "notes",
+        &[
+            ("manifest.json", manifest.to_string()),
+            ("ui/index.html", "<!doctype html><title>Notes</title>".into()),
+            ("worker.js", "export default {}".into()),
+            ("icon.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".into()),
+        ],
+    )
+}
+
+fn simple_pkg(dir: &Path, id: &str, extra_caps: Value) -> PathBuf {
+    let mut caps = vec![json!({"id": "storage.kv"})];
+    caps.extend(extra_caps.as_array().cloned().unwrap_or_default());
+    let manifest = json!({
+        "schema": "mini.app/v1", "id": id, "name": id, "version": "0.1.0",
+        "publisher": {"id": "test", "name": "Test"},
+        "entry": {"ui": "ui/index.html"},
+        "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+        "capabilities": caps,
+        "settings": [{"key": "secretish", "type": "string", "title": "S", "default": "x"}]
+    });
+    build_pkg(dir, id, &[("manifest.json", manifest.to_string()), ("ui/index.html", "<p>hi</p>".into())])
+}
+
+// ---------------------------------------------------------------- tests
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn install_review_contexts_settings_kv_uninstall() {
+    let t = start(false).await;
+
+    // auth
+    let (st, _) = call("GET", t.url("/api/v1/status"), None, None).await;
+    assert_eq!(st, 401);
+    let (st, body) = t.get("/api/v1/status", &t.shell).await;
+    assert_eq!(st, 200);
+    assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
+    let (st, body) = t.get("/api/v1/status", "nope").await;
+    assert_eq!(st, 401);
+    assert_eq!(body["error"]["code"], "unauthenticated");
+
+    // runtime.json, 0600
+    let rt = mini_host::read_runtime(&t._dir.path().join("profile")).unwrap();
+    assert_eq!(rt.port, t.host.addr.port());
+    assert_eq!(rt.shell_token, t.shell);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(t._dir.path().join("profile/runtime.json")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    // CLI token works as the person
+    let (st, _) = t.get("/api/v1/contexts", &rt.cli_token).await;
+    assert_eq!(st, 200);
+
+    // fresh profile has a Personal workspace
+    let (_, ctx) = t.get("/api/v1/contexts", &t.shell).await;
+    let ws1 = ctx["local"][0]["id"].as_str().unwrap().to_string();
+    assert!(ws1.starts_with("local:ws_"));
+    assert_eq!(ctx["active"]["workspace"], ws1);
+
+    // bad packages
+    let bad = build_pkg(&t.pkgs, "bad", &[("manifest.json", "{}".into())]);
+    let (st, r) = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "file", "path": bad } })).await;
+    assert_eq!(st, 400, "{r}");
+    assert_eq!(r["error"]["code"], "invalid_input");
+    let evil = build_pkg(&t.pkgs, "evil", &[("../evil.txt", "x".into()), ("manifest.json", "{}".into())]);
+    let (st, _) = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "file", "path": evil } })).await;
+    assert_eq!(st, 400);
+
+    // review → confirm (host.fs accepted, net.fetch rejected)
+    let pkg = notes_pkg(&t.pkgs);
+    let (st, r) = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "file", "path": pkg }, "scope": { "kind": "user" } })).await;
+    assert_eq!(st, 200);
+    assert_eq!(r["status"], "review");
+    let caps = r["review"]["capabilities"].as_array().unwrap();
+    assert_eq!(caps.len(), 3);
+    assert_eq!(caps.iter().find(|c| c["id"] == "storage.kv").unwrap()["autoGranted"], true);
+    assert_eq!(caps.iter().find(|c| c["id"] == "host.fs").unwrap()["autoGranted"], false);
+    // apps can't confirm installs; nothing installed yet
+    let (_, apps) = t.get("/api/v1/apps", &t.shell).await;
+    assert!(apps.as_array().unwrap().is_empty());
+    let (st, r) = t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r["review"]["id"], "grants": ["host.fs"] })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["app"]["id"], "dev.test.notes");
+    let (_, grants) = t.get("/api/v1/grants?app=dev.test.notes", &t.shell).await;
+    let g = grants.as_array().unwrap();
+    assert_eq!(g.iter().find(|g| g["capability"] == "host.fs").unwrap()["decision"], "allow");
+    assert_eq!(g.iter().find(|g| g["capability"] == "net.fetch").unwrap()["decision"], "deny");
+
+    // apps per context: another local workspace with a workspace-scoped app
+    let (st, ws2) = t.post("/api/v1/local/workspaces", &t.shell, json!({ "name": "Side project" })).await;
+    assert_eq!(st, 200);
+    let ws2 = ws2["id"].as_str().unwrap().to_string();
+    let other = simple_pkg(&t.pkgs, "dev.test.other", json!([]));
+    let app = t.install(&other, json!({ "kind": "workspace", "id": ws2 }), &[]).await;
+    assert_eq!(app["scope"]["kind"], "workspace");
+    let (_, in1) = t.get(&format!("/api/v1/apps?workspace={ws1}"), &t.shell).await;
+    let (_, in2) = t.get(&format!("/api/v1/apps?workspace={ws2}"), &t.shell).await;
+    assert_eq!(in1.as_array().unwrap().len(), 1);
+    assert_eq!(in2.as_array().unwrap().len(), 2);
+    // switch
+    let (st, _) = t.put("/api/v1/contexts/active", &t.shell, json!({ "workspace": ws2 })).await;
+    assert_eq!(st, 200);
+    let (_, cur) = t.get("/api/v1/apps?context=current", &t.shell).await;
+    assert_eq!(cur.as_array().unwrap().len(), 2);
+    let (st, _) = t.put("/api/v1/contexts/active", &t.shell, json!({ "workspace": "local:ws_nope" })).await;
+    assert_eq!(st, 404);
+    let (st, r) = t.patch_ws(&ws2, json!({ "name": "Renamed" })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["name"], "Renamed");
+
+    // assets with CSP; traversal blocked
+    let url = t.url("/apps/dev.test.notes/1.0.0/ui/index.html");
+    let (csp, body) = tokio::task::spawn_blocking(move || {
+        let mut r = agent().get(&url).call().unwrap();
+        let csp = r.headers().get("content-security-policy").unwrap().to_str().unwrap().to_string();
+        (csp, r.body_mut().read_to_string().unwrap())
+    })
+    .await
+    .unwrap();
+    assert!(body.contains("<title>Notes</title>"));
+    assert!(csp.contains("connect-src http://127.0.0.1:"));
+    assert!(csp.contains("https://api.example.com"));
+    let (st, _) = call("GET", t.url("/apps/dev.test.notes/1.0.0/ui/..%2F..%2Fmanifest.json"), None, None).await;
+    assert_eq!(st, 404);
+    let (st, _) = call("GET", t.url("/apps/dev.test.notes/1.0.0/.sha256"), None, None).await;
+    assert_eq!(st, 404);
+    // shell
+    let (st, body) = call("GET", t.url("/"), None, None).await;
+    assert_eq!(st, 200);
+    assert!(body.as_str().unwrap().contains("Mini"));
+
+    // app tokens and settings isolation
+    let notes = t.app_token("dev.test.notes").await;
+    let other_tok = t.app_token("dev.test.other").await;
+    let (st, s) = t.get("/api/v1/apps/dev.test.notes/settings", &notes).await;
+    assert_eq!(st, 200);
+    assert_eq!(s["sort"], "recent");
+    let (st, r) = t.get("/api/v1/apps/dev.test.notes/settings", &other_tok).await;
+    assert_eq!(st, 403, "{r}");
+    let (st, _) = t.put("/api/v1/apps/dev.test.notes/settings", &other_tok, json!({ "sort": "title" })).await;
+    assert_eq!(st, 403);
+    let (st, _) = t.put("/api/v1/apps/dev.test.notes/settings", &notes, json!({ "sort": "nope" })).await;
+    assert_eq!(st, 400);
+    let (st, s) = t.put("/api/v1/apps/dev.test.notes/settings", &notes, json!({ "sort": "title" })).await;
+    assert_eq!(st, 200);
+    assert_eq!(s["sort"], "title");
+    // app tokens can't manage
+    let (st, _) = t.get("/api/v1/contexts", &notes).await;
+    assert_eq!(st, 403);
+    let (st, _) = t.post("/api/v1/apps/dev.test.notes/token", &notes, json!({})).await;
+    assert_eq!(st, 403);
+
+    // kv through the capability route (stub provider)
+    let (st, r) = t.post("/api/v1/cap/storage.kv/set", &notes, json!({ "key": "k", "value": [1, 2] })).await;
+    assert_eq!(st, 200, "{r}");
+    let (_, r) = t.post("/api/v1/cap/storage.kv/get", &notes, json!({ "key": "k" })).await;
+    assert_eq!(r["value"], json!([1, 2]));
+    let (_, r) = t.post("/api/v1/cap/storage.kv/get", &other_tok, json!({ "key": "k" })).await;
+    assert_eq!(r["value"], Value::Null, "kv is namespaced per app");
+    let (st, r) = t.post("/api/v1/cap/host.pty/spawn", &notes, json!({})).await;
+    assert_eq!(st, 403);
+    assert_eq!(r["error"]["code"], "capability_not_declared");
+    let (st, r) = t.post("/api/v1/cap/net.fetch/request", &notes, json!({ "url": "https://api.example.com" })).await;
+    assert_eq!(st, 403);
+    assert_eq!(r["error"]["code"], "capability_not_granted");
+    let (st, r) = t.post("/api/v1/cap/host.fs/read", &notes, json!({ "path": "x" })).await;
+    assert_eq!(st, 422, "granted but no provider registered: {r}");
+    assert_eq!(r["error"]["code"], "unsupported_role");
+    let (st, _) = t.post("/api/v1/cap/storage.kv/get", &t.shell, json!({ "key": "k" })).await;
+    assert_eq!(st, 403);
+    // shell.views auto-granted for own views
+    let mut ws = t.ws(&t.shell).await;
+    let (st, r) = t.post("/api/v1/cap/shell.views/open", &notes, json!({ "viewId": "main", "slot": "full-page" })).await;
+    assert_eq!(st, 200, "{r}");
+    let ev = next_event(&mut ws, |e| e["type"] == "view.open").await;
+    assert_eq!(ev["slot"], "full-page");
+    let (st, _) = t.post("/api/v1/cap/shell.views/open", &notes, json!({ "viewId": "main", "slot": "dock" })).await;
+    assert_eq!(st, 400);
+
+    // worker action without a worker runtime
+    let (st, r) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": "notes.list.v1", "input": {} })).await;
+    assert_eq!(st, 422, "{r}");
+    assert_eq!(r["error"]["code"], "unsupported_role");
+
+    // disable revokes app tokens; enable
+    let (st, _) = t.post("/api/v1/apps/dev.test.other/disable", &t.shell, json!({})).await;
+    assert_eq!(st, 200);
+    let (st, _) = t.get("/api/v1/apps/dev.test.other/settings", &other_tok).await;
+    assert_eq!(st, 401);
+    let (st, _) = t.post("/api/v1/apps/dev.test.other/enable", &t.shell, json!({})).await;
+    assert_eq!(st, 200);
+
+    // uninstall keeps data unless purge; token revoked
+    let (st, r) = t.delete("/api/v1/apps/dev.test.notes?scope=user", &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    let (st, _) = t.get("/api/v1/apps/dev.test.notes/settings", &notes).await;
+    assert_eq!(st, 401);
+    let (_, cur) = t.get("/api/v1/apps", &t.shell).await;
+    assert_eq!(cur.as_array().unwrap().len(), 1);
+    assert!(!t._dir.path().join("profile/packages/dev.test.notes/1.0.0").exists());
+    let (st, _) = t.delete("/api/v1/apps/dev.test.notes?scope=user", &t.shell).await;
+    assert_eq!(st, 404);
+
+    // activity has install rows
+    let (_, act) = t.get("/api/v1/activity?q=Installed", &t.shell).await;
+    assert!(act.as_array().unwrap().len() >= 2);
+    let (st, stats) = t.get("/api/v1/activity/stats?weeks=1", &t.shell).await;
+    assert_eq!(st, 200);
+    assert_eq!(stats["days"].as_array().unwrap().len(), 7);
+    assert!(stats["totals"]["all"].as_i64().unwrap() > 0);
+
+    t.host.stop().await.unwrap();
+}
+
+impl T {
+    async fn patch_ws(&self, id: &str, body: Value) -> (u16, Value) {
+        call("PATCH", self.url(&format!("/api/v1/local/workspaces/{id}")), Some(self.shell.clone()), Some(body)).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn agents_rules_modes_requests() {
+    let t = start(true).await;
+    t.install(&notes_pkg(&t.pkgs), json!({ "kind": "user" }), &["host.fs", "net.fetch"]).await;
+    let ext = t.external_token("Claude Code").await;
+    let mut events = t.ws(&t.shell).await;
+
+    // person: allowed, worker path uses the checked kv capability
+    let (st, r) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": "notes.create.v1", "input": { "text": "hi" } })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["output"]["count"], 1);
+    let (st, r) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": "notes.create.v1", "input": {} })).await;
+    assert_eq!(st, 400, "{r}");
+    let (st, _) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": "nope.x.v1" })).await;
+    assert_eq!(st, 404);
+
+    // external agents can list actions and apps
+    let (st, acts) = t.get("/api/v1/actions", &ext).await;
+    assert_eq!(st, 200);
+    assert!(acts.as_array().unwrap().iter().any(|a| a["id"] == "notes.create.v1" && a["appId"] == "dev.test.notes"));
+    let (st, _) = t.get("/api/v1/apps", &ext).await;
+    assert_eq!(st, 200);
+    let (st, _) = t.get("/api/v1/requests", &ext).await;
+    assert_eq!(st, 403);
+
+    // Ask mode (default): none → allowed; local → request
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.list.v1", "task": "t1" })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["output"]["actor"]["kind"], "external");
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.create.v1", "input": { "text": "a" }, "task": "t1" })).await;
+    assert_eq!(st, 202, "{r}");
+    assert_eq!(r["status"], "pending");
+    let req = r["request"].as_str().unwrap().to_string();
+    let ev = next_event(&mut events, |e| e["type"] == "request.created").await;
+    assert_eq!(ev["request"]["id"], req);
+    assert_eq!(ev["request"]["actor"]["kind"], "external");
+    let (_, inbox) = t.get("/api/v1/requests?status=pending", &t.shell).await;
+    assert_eq!(inbox.as_array().unwrap().len(), 1);
+    // requester can read its own request
+    let (st, one) = t.get(&format!("/api/v1/requests/{req}"), &ext).await;
+    assert_eq!(st, 200);
+    assert_eq!(one["status"], "pending");
+    // only the shell decides
+    let (st, _) = t.post(&format!("/api/v1/requests/{req}/decide"), &ext, json!({ "decision": "allow_task" })).await;
+    assert_eq!(st, 403);
+    let (st, r) = t.post(&format!("/api/v1/requests/{req}/decide"), &t.shell, json!({ "decision": "allow_task" })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["status"], "allowed");
+    let ev = next_event(&mut events, |e| e["type"] == "request.decided").await;
+    assert_eq!(ev["request"]["decision"], "allow_task");
+    let (st, _) = t.post(&format!("/api/v1/requests/{req}/decide"), &t.shell, json!({ "decision": "deny" })).await;
+    assert_eq!(st, 409);
+    let (_, w) = t.get(&format!("/api/v1/requests/{req}/wait?timeoutMs=100"), &ext).await;
+    assert_eq!(w["status"], "allowed");
+
+    // same task: passes twice with no new request
+    for _ in 0..2 {
+        let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.create.v1", "input": { "text": "b" }, "task": "t1" })).await;
+        assert_eq!(st, 200, "{r}");
+    }
+    let (_, all) = t.get("/api/v1/requests?status=all", &t.shell).await;
+    assert_eq!(all.as_array().unwrap().len(), 1);
+    // another task asks again
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.create.v1", "input": { "text": "c" }, "task": "t2" })).await;
+    assert_eq!(st, 202);
+    let req2 = r["request"].as_str().unwrap().to_string();
+
+    // deny path
+    let (st, _) = t.post(&format!("/api/v1/requests/{req2}/decide"), &t.shell, json!({ "decision": "deny" })).await;
+    assert_eq!(st, 200);
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.create.v1", "input": { "text": "c" }, "task": "t2" })).await;
+    assert_eq!(st, 202, "a denied request does not grant anything: {r}");
+    let req3 = r["request"].as_str().unwrap().to_string();
+
+    // waitMs: invocation resumes when decided (allow_once)
+    let base = t.url("/api/v1/actions/invoke");
+    let ext2 = ext.clone();
+    let waiting = tokio::spawn(call("POST", base, Some(ext2), Some(json!({ "action": "notes.share.v1", "input": {"url": "https://x.example.org/a"}, "waitMs": 8000 }))));
+    let created = next_event(&mut events, |e| e["type"] == "request.created" && e["request"]["action"] == "notes.share.v1").await;
+    assert_eq!(created["request"]["risk"], "medium");
+    let rid = created["request"]["id"].as_str().unwrap().to_string();
+    let (st, _) = t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_once" })).await;
+    assert_eq!(st, 200);
+    let (st, r) = waiting.await.unwrap();
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["status"], "ok");
+    // allow_once was consumed by the waiting call
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.share.v1", "input": {} })).await;
+    assert_eq!(st, 202);
+
+    // waitMs with deny
+    let base = t.url("/api/v1/actions/invoke");
+    let ext2 = ext.clone();
+    let waiting = tokio::spawn(call("POST", base, Some(ext2), Some(json!({ "action": "notes.purge.v1", "waitMs": 8000 }))));
+    let created = next_event(&mut events, |e| e["type"] == "request.created" && e["request"]["action"] == "notes.purge.v1").await;
+    assert_eq!(created["request"]["risk"], "high");
+    let rid = created["request"]["id"].as_str().unwrap().to_string();
+    t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "deny" })).await;
+    let (st, r) = waiting.await.unwrap();
+    assert_eq!(st, 403, "{r}");
+    assert_eq!(r["error"]["code"], "request_denied");
+
+    // Full mode: local runs, external still asks
+    let (st, _) = t.put("/api/v1/settings", &t.shell, json!({ "agent.mode": "full" })).await;
+    assert_eq!(st, 200);
+    let (st, _) = t.put("/api/v1/settings", &t.shell, json!({ "agent.mode": "yolo" })).await;
+    assert_eq!(st, 400);
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.create.v1", "input": { "text": "d" } })).await;
+    assert_eq!(st, 200);
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.share.v1", "input": {} })).await;
+    assert_eq!(st, 202);
+
+    // Read mode: local denied
+    t.put("/api/v1/settings", &t.shell, json!({ "agent.mode": "read" })).await;
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.create.v1", "input": { "text": "e" } })).await;
+    assert_eq!(st, 403, "{r}");
+    assert_eq!(r["status"], "denied");
+    assert_eq!(r["error"]["code"], "denied_by_rule");
+
+    // Rules beat mode: allow notes.create for external; deny purge for everyone agentic
+    let (st, rule) = t.post("/api/v1/rules", &t.shell, json!({ "actorKind": "external", "actionPattern": "notes.create.*", "decision": "allow" })).await;
+    assert_eq!(st, 200, "{rule}");
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.create.v1", "input": { "text": "f" } })).await;
+    assert_eq!(st, 200);
+    t.put("/api/v1/settings", &t.shell, json!({ "agent.mode": "full" })).await;
+    let (st, _) = t.post("/api/v1/rules", &t.shell, json!({ "actorKind": "any", "actionPattern": "notes.share.v1", "where": "evil.example.com", "decision": "deny" })).await;
+    assert_eq!(st, 200);
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.share.v1", "input": { "url": "https://evil.example.com/x" } })).await;
+    assert_eq!(st, 403, "{r}");
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.share.v1", "input": { "url": "https://good.example.com/x" } })).await;
+    assert_eq!(st, 202);
+    // user deny rule blocks the person too
+    let (st, _) = t.post("/api/v1/rules", &t.shell, json!({ "actorKind": "user", "actionPattern": "notes.purge.v1", "decision": "deny" })).await;
+    assert_eq!(st, 200);
+    let (st, _) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": "notes.purge.v1" })).await;
+    assert_eq!(st, 403);
+    // allow_always creates a rule
+    let (_, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.share.v1", "input": {} })).await;
+    let rid = r["request"].as_str().unwrap().to_string();
+    t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_always" })).await;
+    let (_, rules) = t.get("/api/v1/rules", &t.shell).await;
+    assert!(rules.as_array().unwrap().iter().any(|r| r["actionPattern"] == "notes.share.v1" && r["decision"] == "allow" && r["actorKind"] == "external"));
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.share.v1", "input": {} })).await;
+    assert_eq!(st, 200);
+    // rule editing
+    let rule_id = rule["id"].as_str().unwrap();
+    let (st, r) = call("PATCH", t.url(&format!("/api/v1/rules/{rule_id}")), Some(t.shell.clone()), Some(json!({ "decision": "deny" }))).await;
+    assert_eq!(st, 200, "{r}");
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.create.v1", "input": { "text": "g" } })).await;
+    assert_eq!(st, 403);
+    let (st, _) = t.delete(&format!("/api/v1/rules/{rule_id}"), &t.shell).await;
+    assert_eq!(st, 200);
+
+    // Agent app: actions.invoke as agent + task → Actor::Agent
+    let agent_pkg = simple_pkg(&t.pkgs, "dev.test.agent", json!([{ "id": "actions.invoke", "as": "agent", "reason": "Run tasks" }]));
+    let (_, r) = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "file", "path": agent_pkg } })).await;
+    assert_eq!(r["review"]["capabilities"].as_array().unwrap().iter().find(|c| c["id"] == "actions.invoke").unwrap()["label"], "Can act as your agent");
+    t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r["review"]["id"], "grants": ["actions.invoke"] })).await;
+    let agent_tok = t.app_token("dev.test.agent").await;
+    let (st, acts) = t.get("/api/v1/actions", &agent_tok).await;
+    assert_eq!(st, 200);
+    assert!(!acts.as_array().unwrap().is_empty());
+    t.put("/api/v1/settings", &t.shell, json!({ "agent.mode": "ask" })).await;
+    let (st, r) = t.post("/api/v1/actions/invoke", &agent_tok, json!({ "action": "notes.create.v1", "input": { "text": "h" }, "task": "run_9" })).await;
+    assert_eq!(st, 202, "agent actor is subject to Ask mode: {r}");
+    let rid = r["request"].as_str().unwrap().to_string();
+    let (st, one) = t.get(&format!("/api/v1/requests/{rid}"), &agent_tok).await;
+    assert_eq!(st, 200);
+    assert_eq!(one["actor"]["kind"], "agent");
+    assert_eq!(one["actor"]["runId"], "run_9");
+    let (_, w) = t.get(&format!("/api/v1/requests/{rid}/wait?timeoutMs=50"), &agent_tok).await;
+    assert_eq!(w["status"], "pending");
+    t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_task" })).await;
+    // through the capability route with the same task
+    let (st, r) = t.post("/api/v1/cap/actions.invoke/invoke", &agent_tok, json!({ "action": "notes.create.v1", "input": { "text": "i" }, "task": "run_9" })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["status"], "ok");
+    // without a task: plain app actor (not agentic, no ask)
+    let (st, r) = t.post("/api/v1/actions/invoke", &agent_tok, json!({ "action": "notes.create.v1", "input": { "text": "j" } })).await;
+    assert_eq!(st, 200, "{r}");
+    // an app without actions.invoke cannot call other apps' actions
+    let plain = simple_pkg(&t.pkgs, "dev.test.plain", json!([]));
+    t.install(&plain, json!({ "kind": "user" }), &[]).await;
+    let plain_tok = t.app_token("dev.test.plain").await;
+    let (st, r) = t.post("/api/v1/actions/invoke", &plain_tok, json!({ "action": "notes.list.v1", "task": "x" })).await;
+    assert_eq!(st, 403, "{r}");
+    assert_eq!(r["error"]["code"], "capability_not_declared");
+
+    // activity rows for agents and decisions
+    let (_, act) = t.get("/api/v1/activity?actor=external&limit=200", &t.shell).await;
+    let act = act.as_array().unwrap();
+    assert!(act.iter().any(|a| a["kind"] == "action.invoke" && a["result"] == "ok"));
+    assert!(act.iter().any(|a| a["kind"] == "action.denied"));
+    assert!(act.iter().any(|a| a["kind"] == "request.created"));
+    let (_, act) = t.get("/api/v1/activity?actor=agent", &t.shell).await;
+    assert!(act.as_array().unwrap().iter().any(|a| a["task"] == "run_9"));
+    let (_, act) = t.get("/api/v1/activity?q=decided", &t.shell).await;
+    let _ = act;
+    let (_, act) = t.get("/api/v1/activity?actor=user", &t.shell).await;
+    assert!(act.as_array().unwrap().iter().any(|a| a["kind"] == "request.decided"));
+    // apps need activity.read
+    let (st, _) = t.get("/api/v1/activity", &plain_tok).await;
+    assert_eq!(st, 403);
+
+    // revoke external agent
+    let (_, agents) = t.get("/api/v1/agents", &t.shell).await;
+    let ag = agents[0]["id"].as_str().unwrap().to_string();
+    t.delete(&format!("/api/v1/agents/{ag}"), &t.shell).await;
+    let (st, _) = t.get("/api/v1/actions", &ext).await;
+    assert_eq!(st, 401);
+    let _ = req3;
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ui_actions_connect_flow_and_misc() {
+    let t = start(true).await;
+    t.install(&notes_pkg(&t.pkgs), json!({ "kind": "user" }), &[]).await;
+    let notes = t.app_token("dev.test.notes").await;
+    let other = simple_pkg(&t.pkgs, "dev.test.other", json!([]));
+    t.install(&other, json!({ "kind": "user" }), &[]).await;
+    let other_tok = t.app_token("dev.test.other").await;
+
+    // handler "ui": the app view receives action.ui_invoke on its events socket and answers
+    let mut app_ws = t.ws(&notes).await;
+    let mut other_ws = t.ws(&other_tok).await;
+    let base = t.url("/api/v1/actions/invoke");
+    let shell = t.shell.clone();
+    let pending = tokio::spawn(call("POST", base, Some(shell), Some(json!({ "action": "notes.focus.v1", "input": { "id": "n1" } }))));
+    let ev = next_event(&mut app_ws, |e| e["type"] == "action.ui_invoke").await;
+    assert_eq!(ev["input"]["id"], "n1");
+    let inv = ev["invocation"].as_str().unwrap().to_string();
+    // another app cannot answer
+    let (st, _) = t.post("/api/v1/actions/ui-result", &other_tok, json!({ "invocation": inv, "output": {} })).await;
+    assert_eq!(st, 403);
+    let (st, r) = t.post("/api/v1/actions/ui-result", &notes, json!({ "invocation": inv, "output": { "focused": true } })).await;
+    assert_eq!(st, 200, "{r}");
+    let (st, r) = pending.await.unwrap();
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["output"]["focused"], true);
+    // the other app never saw it (its socket only sees its own and context events)
+    t.put("/api/v1/contexts/active", &t.shell, json!({ "workspace": t.get("/api/v1/contexts", &t.shell).await.1["active"]["workspace"] })).await;
+    let first = next_event(&mut other_ws, |_| true).await;
+    assert_eq!(first["type"], "context.changed");
+    let _ = app_ws.close(None).await;
+
+    // ui error path
+    let base = t.url("/api/v1/actions/invoke");
+    let shell = t.shell.clone();
+    let mut app_ws = t.ws(&notes).await;
+    let pending = tokio::spawn(call("POST", base, Some(shell), Some(json!({ "action": "notes.focus.v1", "input": {} }))));
+    let ev = next_event(&mut app_ws, |e| e["type"] == "action.ui_invoke").await;
+    t.post("/api/v1/actions/ui-result", &notes, json!({ "invocation": ev["invocation"], "error": { "message": "no such note" } })).await;
+    let (st, r) = pending.await.unwrap();
+    assert_eq!(st, 500, "{r}");
+    assert_eq!(r["error"]["message"], "no such note");
+
+    // external agent connect flow (no auth, loopback)
+    let (st, r) = call("POST", t.url("/api/v1/agents/connect"), None, Some(json!({ "name": "Cursor", "kind": "mcp" }))).await;
+    assert_eq!(st, 202, "{r}");
+    let rid = r["requestId"].as_str().unwrap().to_string();
+    let (st, r) = call("GET", t.url(&format!("/api/v1/agents/connect/{rid}")), None, None).await;
+    assert_eq!(st, 202);
+    assert_eq!(r["status"], "pending");
+    let (_, inbox) = t.get("/api/v1/requests?status=pending", &t.shell).await;
+    assert!(inbox.as_array().unwrap().iter().any(|r| r["kind"] == "agent_connect"));
+    t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_once" })).await;
+    let (st, r) = call("GET", t.url(&format!("/api/v1/agents/connect/{rid}")), None, None).await;
+    assert_eq!(st, 200, "{r}");
+    let tok = r["token"].as_str().unwrap().to_string();
+    let (st, _) = call("GET", t.url(&format!("/api/v1/agents/connect/{rid}")), None, None).await;
+    assert_eq!(st, 409, "token is handed out once");
+    let (st, r) = t.post("/api/v1/actions/invoke", &tok, json!({ "action": "notes.list.v1" })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["output"]["actor"]["name"], "Cursor");
+    // external token sees its own request events only
+    let mut ext_ws = t.ws(&tok).await;
+    let (st, _) = t.post("/api/v1/actions/invoke", &tok, json!({ "action": "notes.purge.v1" })).await;
+    assert_eq!(st, 202);
+    let ev = next_event(&mut ext_ws, |e| e["type"] == "request.created").await;
+    assert_eq!(ev["request"]["actor"]["name"], "Cursor");
+    // denied connection
+    let (_, r) = call("POST", t.url("/api/v1/agents/connect"), None, Some(json!({ "name": "Other" }))).await;
+    let rid = r["requestId"].as_str().unwrap().to_string();
+    t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "deny" })).await;
+    let (st, _) = call("GET", t.url(&format!("/api/v1/agents/connect/{rid}")), None, None).await;
+    assert_eq!(st, 403);
+    // DNS-rebinding guard
+    let url = t.url("/api/v1/agents/connect");
+    let st = tokio::task::spawn_blocking(move || {
+        agent().post(&url).header("Host", "evil.example.com").header("Content-Type", "application/json").send(r#"{"name":"x"}"#).unwrap().status().as_u16()
+    })
+    .await
+    .unwrap();
+    assert_eq!(st, 403);
+
+    // views/open, layout, settings, worker errors
+    let mut ws = t.ws(&t.shell).await;
+    let (st, r) = t.post("/api/v1/views/open", &tok, json!({ "appId": "dev.test.notes", "viewId": "main" })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(next_event(&mut ws, |e| e["type"] == "view.open").await["slot"], "pane");
+    let (st, _) = t.post("/api/v1/views/open", &other_tok, json!({ "appId": "dev.test.notes" })).await;
+    assert_eq!(st, 403, "apps open only their own views");
+    let (st, l) = t.get("/api/v1/layout", &t.shell).await;
+    assert_eq!(st, 200);
+    assert_eq!(l["mode"], "1");
+    let (st, _) = t.put("/api/v1/layout", &t.shell, json!({ "panes": [{ "id": "p1", "appId": "dev.test.notes", "viewId": "main", "slot": "pane", "size": 1 }], "mode": "2" })).await;
+    assert_eq!(st, 200);
+    assert_eq!(t.get("/api/v1/layout", &t.shell).await.1["mode"], "2");
+    let (st, _) = t.put("/api/v1/layout", &t.shell, json!({ "mode": "9" })).await;
+    assert_eq!(st, 400);
+    let (_, s) = t.get("/api/v1/settings", &t.shell).await;
+    assert_eq!(s["agent.mode"], "ask");
+
+    // catalog (empty local catalog is fine) and app detail
+    let (st, c) = t.get("/api/v1/catalog?context=current", &t.shell).await;
+    assert_eq!(st, 200);
+    assert!(c.is_array());
+    let (st, d) = t.get("/api/v1/apps/dev.test.notes", &t.shell).await;
+    assert_eq!(st, 200);
+    assert!(d["grants"].is_array());
+    assert!(d["storage"]["keys"].is_number());
+    let (st, icon) = call("GET", t.url("/api/v1/apps/dev.test.notes/icon"), None, None).await;
+    assert_eq!(st, 200);
+    assert!(icon.as_str().unwrap().contains("<svg"));
+
+    // vault and pty not configured in this host
+    let (_, v) = t.get("/api/v1/vault/status", &t.shell).await;
+    assert_eq!(v["available"], false);
+    let (st, _) = t.post("/api/v1/models/providers", &t.shell, json!({ "kind": "ollama", "baseUrl": "http://127.0.0.1:11434", "models": ["llama3"] })).await;
+    assert_eq!(st, 200);
+    let (_, p) = t.get("/api/v1/models/providers", &t.shell).await;
+    assert_eq!(p[0]["default"], true);
+    assert_eq!(p[0]["hasKey"], false);
+    let (st, _) = t.post("/api/v1/models/providers", &t.shell, json!({ "kind": "anthropic", "apiKey": "sk-test" })).await;
+    assert_eq!(st, 422, "api keys need the vault");
+    let (st, _) = t.put("/api/v1/models/routing", &t.shell, json!({ "chat": { "provider": p[0]["id"], "model": "llama3" } })).await;
+    assert_eq!(st, 200);
+
+    // dev endpoints are off without --dev
+    let (st, _) = call("GET", t.url("/api/v1/dev/shell-token"), None, None).await;
+    assert_eq!(st, 404);
+
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dev_mode_shell_token_and_port_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = HostBuilder::new(dir.path().join("a")).port(0).dev(true).write_runtime_file(false).build().unwrap().serve().await.unwrap();
+    let (st, r) = call("GET", format!("{}/api/v1/dev/shell-token", a.url()), None, None).await;
+    assert_eq!(st, 200);
+    assert_eq!(r["token"], a.shell_token);
+    // port fallback: ask for a's port, get the next free one
+    let b = HostBuilder::new(dir.path().join("b")).port(a.addr.port()).write_runtime_file(false).build().unwrap().serve().await.unwrap();
+    assert_ne!(a.addr.port(), b.addr.port());
+    a.stop().await.unwrap();
+    b.stop().await.unwrap();
+}

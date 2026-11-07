@@ -1,0 +1,1032 @@
+//! SQLite implementation of [`Tx`]: WAL, foreign keys on, migrations by `user_version`, a small
+//! connection pool. SQL is kept portable: TEXT ids, INTEGER unix-ms timestamps and booleans, TEXT JSON.
+
+use super::{Backend, CountTable, Tx};
+use crate::model::*;
+use mini_contract::{ErrorCode, MiniError, MiniResult, ScopeKind};
+use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
+use serde_json::Value;
+use std::path::Path;
+use std::sync::{Condvar, Mutex};
+use std::time::Duration;
+
+const MIGRATIONS: &[&str] = &[r#"
+CREATE TABLE users(
+  id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, password_hash TEXT NOT NULL,
+  is_operator INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE TABLE devices(
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL,
+  os TEXT NOT NULL, mini_version TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL);
+CREATE INDEX devices_user ON devices(user_id);
+CREATE TABLE tokens(
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE, device_id TEXT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL);
+CREATE INDEX tokens_user ON tokens(user_id);
+CREATE INDEX tokens_device ON tokens(device_id);
+CREATE TABLE orgs(
+  id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, logo_svg TEXT NULL, color TEXT NULL,
+  created_at INTEGER NOT NULL, created_by TEXT NOT NULL REFERENCES users(id));
+CREATE TABLE org_members(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL, status TEXT NOT NULL, joined_at INTEGER NOT NULL, offboard_at INTEGER NULL, transfer_to TEXT NULL,
+  PRIMARY KEY(org_id, user_id));
+CREATE INDEX org_members_user ON org_members(user_id);
+CREATE INDEX org_members_status ON org_members(status, offboard_at);
+CREATE TABLE workspaces(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, slug TEXT NOT NULL,
+  name TEXT NOT NULL, created_at INTEGER NOT NULL, created_by TEXT NOT NULL, UNIQUE(org_id, slug));
+CREATE TABLE workspace_members(
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, role TEXT NOT NULL,
+  PRIMARY KEY(workspace_id, user_id));
+CREATE INDEX workspace_members_user ON workspace_members(user_id);
+CREATE TABLE projects(
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, slug TEXT NOT NULL,
+  name TEXT NOT NULL, created_at INTEGER NOT NULL, created_by TEXT NOT NULL, UNIQUE(workspace_id, slug));
+CREATE TABLE project_members(
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, role TEXT NOT NULL,
+  PRIMARY KEY(project_id, user_id));
+CREATE INDEX project_members_user ON project_members(user_id);
+CREATE TABLE invites(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, email TEXT NOT NULL,
+  role TEXT NOT NULL, workspace_ids_json TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, message TEXT NULL,
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+  accepted_at INTEGER NULL, accepted_by TEXT NULL, revoked_at INTEGER NULL);
+CREATE INDEX invites_org ON invites(org_id);
+CREATE TABLE packages(
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL, icon_svg TEXT NULL,
+  publisher_user_id TEXT NOT NULL REFERENCES users(id), publisher_org_id TEXT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE package_versions(
+  package_id TEXT NOT NULL REFERENCES packages(id) ON DELETE CASCADE, version TEXT NOT NULL,
+  manifest_json TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, blob_key TEXT NOT NULL,
+  scan_json TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(package_id, version));
+CREATE TABLE listings(
+  id TEXT PRIMARY KEY, package_id TEXT NOT NULL, version TEXT NOT NULL, scope_kind TEXT NOT NULL,
+  scope_id TEXT NULL, org_id TEXT NULL, availability TEXT NOT NULL, status TEXT NOT NULL,
+  requested_by TEXT NOT NULL, requested_at INTEGER NOT NULL, decided_by TEXT NULL, decided_at INTEGER NULL,
+  note TEXT NULL,
+  FOREIGN KEY(package_id, version) REFERENCES package_versions(package_id, version) ON DELETE CASCADE);
+CREATE INDEX listings_status ON listings(status);
+CREATE INDEX listings_scope ON listings(scope_kind, scope_id);
+CREATE INDEX listings_package ON listings(package_id);
+CREATE INDEX listings_org ON listings(org_id, status);
+CREATE TABLE templates(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, scope_kind TEXT NOT NULL,
+  scope_id TEXT NOT NULL, name TEXT NOT NULL, items_json TEXT NOT NULL, updated_by TEXT NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX templates_org ON templates(org_id);
+CREATE TABLE policies(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, area TEXT NOT NULL,
+  version INTEGER NOT NULL, json TEXT NOT NULL, published_by TEXT NOT NULL, published_at INTEGER NOT NULL,
+  is_draft INTEGER NOT NULL);
+CREATE INDEX policies_org_area ON policies(org_id, area, is_draft, version);
+CREATE TABLE agent_requests(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, user_id TEXT NOT NULL,
+  summary TEXT NOT NULL, detail_json TEXT NOT NULL, risk TEXT NOT NULL, status TEXT NOT NULL,
+  routed_to_role TEXT NOT NULL, decided_by TEXT NULL, decided_at INTEGER NULL, note TEXT NULL,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+CREATE INDEX agent_requests_org ON agent_requests(org_id, status);
+CREATE TABLE audit(
+  id TEXT PRIMARY KEY, org_id TEXT NULL, actor_user_id TEXT NULL, actor_kind TEXT NOT NULL, action TEXT NOT NULL,
+  target_kind TEXT NOT NULL, target_id TEXT NOT NULL, detail_json TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX audit_org_at ON audit(org_id, at);
+CREATE INDEX audit_actor ON audit(actor_user_id);
+"#];
+
+pub struct SqliteBackend {
+    pool: Mutex<Vec<Connection>>,
+    available: Condvar,
+}
+
+impl SqliteBackend {
+    /// Opens (and migrates) `path`, keeping `size` connections.
+    pub fn open(path: &Path, size: usize) -> MiniResult<Self> {
+        let first = open_conn(path)?;
+        migrate(&first)?;
+        let mut conns = vec![first];
+        for _ in 1..size.max(1) {
+            conns.push(open_conn(path)?);
+        }
+        Ok(Self { pool: Mutex::new(conns), available: Condvar::new() })
+    }
+
+    fn checkout(&self) -> MiniResult<Connection> {
+        let mut pool = self.pool.lock().map_err(|_| MiniError::internal("pool poisoned"))?;
+        loop {
+            if let Some(c) = pool.pop() {
+                return Ok(c);
+            }
+            pool = self.available.wait(pool).map_err(|_| MiniError::internal("pool poisoned"))?;
+        }
+    }
+
+    fn checkin(&self, c: Connection) {
+        if let Ok(mut pool) = self.pool.lock() {
+            pool.push(c);
+            self.available.notify_one();
+        }
+    }
+}
+
+fn open_conn(path: &Path) -> MiniResult<Connection> {
+    let c = Connection::open(path).map_err(db_err)?;
+    c.busy_timeout(Duration::from_secs(10)).map_err(db_err)?;
+    c.pragma_update(None, "journal_mode", "WAL").map_err(db_err)?;
+    c.pragma_update(None, "foreign_keys", "ON").map_err(db_err)?;
+    c.pragma_update(None, "synchronous", "NORMAL").map_err(db_err)?;
+    Ok(c)
+}
+
+fn migrate(c: &Connection) -> MiniResult<()> {
+    let current: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(db_err)?;
+    for (i, sql) in MIGRATIONS.iter().enumerate() {
+        let v = i as i64 + 1;
+        if v <= current {
+            continue;
+        }
+        c.execute_batch(&format!("BEGIN; {sql}\nPRAGMA user_version = {v}; COMMIT;")).map_err(db_err)?;
+    }
+    Ok(())
+}
+
+impl Backend for SqliteBackend {
+    fn run(&self, write: bool, f: &mut dyn FnMut(&mut dyn Tx) -> MiniResult<()>) -> MiniResult<()> {
+        let mut conn = self.checkout()?;
+        let result = (|| {
+            let behavior = if write { TransactionBehavior::Immediate } else { TransactionBehavior::Deferred };
+            let tx = conn.transaction_with_behavior(behavior).map_err(db_err)?;
+            let mut stx = SqliteTx { tx: &tx };
+            f(&mut stx)?;
+            tx.commit().map_err(db_err)
+        })();
+        self.checkin(conn);
+        result
+    }
+}
+
+pub fn db_err(e: rusqlite::Error) -> MiniError {
+    if let rusqlite::Error::SqliteFailure(ref f, _) = e {
+        if f.code == rusqlite::ErrorCode::ConstraintViolation {
+            return MiniError::new(ErrorCode::Conflict, "already exists or still referenced");
+        }
+    }
+    MiniError::internal(format!("database error: {e}"))
+}
+
+struct SqliteTx<'a> {
+    tx: &'a Transaction<'a>,
+}
+
+// ---------------------------------------------------------------- row mapping
+
+fn parse_col<T>(r: &Row, idx: usize, f: fn(&str) -> MiniResult<T>) -> rusqlite::Result<T> {
+    let s: String = r.get(idx)?;
+    f(&s).map_err(|e| rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e)))
+}
+fn json_col(r: &Row, idx: usize) -> rusqlite::Result<Value> {
+    let s: String = r.get(idx)?;
+    serde_json::from_str(&s)
+        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e)))
+}
+fn js(v: &impl serde::Serialize) -> String {
+    serde_json::to_string(v).unwrap_or_else(|_| "null".into())
+}
+
+const USER_COLS: &str = "id, email, name, is_operator, created_at";
+fn user_row(r: &Row) -> rusqlite::Result<User> {
+    Ok(User {
+        id: r.get(0)?,
+        email: r.get(1)?,
+        name: r.get(2)?,
+        is_operator: r.get::<_, i64>(3)? != 0,
+        created_at: r.get(4)?,
+    })
+}
+const TOKEN_COLS: &str = "id, user_id, device_id, kind, created_at, expires_at, last_used_at";
+fn token_row(r: &Row) -> rusqlite::Result<TokenRow> {
+    Ok(TokenRow {
+        id: r.get(0)?,
+        user_id: r.get(1)?,
+        device_id: r.get(2)?,
+        kind: parse_col(r, 3, TokenKind::parse)?,
+        created_at: r.get(4)?,
+        expires_at: r.get(5)?,
+        last_used_at: r.get(6)?,
+    })
+}
+const DEVICE_COLS: &str = "d.id, d.user_id, d.name, d.os, d.mini_version, d.status, d.created_at, d.last_seen_at";
+fn device_row(r: &Row) -> rusqlite::Result<Device> {
+    Ok(Device {
+        id: r.get(0)?,
+        user_id: r.get(1)?,
+        name: r.get(2)?,
+        os: r.get(3)?,
+        mini_version: r.get(4)?,
+        status: parse_col(r, 5, DeviceStatus::parse)?,
+        created_at: r.get(6)?,
+        last_seen_at: r.get(7)?,
+    })
+}
+const ORG_COLS: &str = "o.id, o.slug, o.name, o.logo_svg, o.color, o.created_at, o.created_by";
+fn org_row(r: &Row) -> rusqlite::Result<Org> {
+    Ok(Org {
+        id: r.get(0)?,
+        slug: r.get(1)?,
+        name: r.get(2)?,
+        logo_svg: r.get(3)?,
+        color: r.get(4)?,
+        created_at: r.get(5)?,
+        created_by: r.get(6)?,
+    })
+}
+const MEMBER_COLS: &str = "m.org_id, m.user_id, m.role, m.status, m.joined_at, m.offboard_at, m.transfer_to";
+fn member_row_at(r: &Row, o: usize) -> rusqlite::Result<OrgMember> {
+    Ok(OrgMember {
+        org_id: r.get(o)?,
+        user_id: r.get(o + 1)?,
+        role: parse_col(r, o + 2, OrgRole::parse)?,
+        status: parse_col(r, o + 3, MemberStatus::parse)?,
+        joined_at: r.get(o + 4)?,
+        offboard_at: r.get(o + 5)?,
+        transfer_to: r.get(o + 6)?,
+    })
+}
+const WS_COLS: &str = "id, org_id, slug, name, created_at, created_by";
+fn ws_row(r: &Row) -> rusqlite::Result<Workspace> {
+    Ok(Workspace {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        slug: r.get(2)?,
+        name: r.get(3)?,
+        created_at: r.get(4)?,
+        created_by: r.get(5)?,
+    })
+}
+const PROJECT_SELECT: &str = "SELECT p.id, p.workspace_id, w.org_id, p.slug, p.name, p.created_at, p.created_by \
+    FROM projects p JOIN workspaces w ON w.id = p.workspace_id";
+fn project_row(r: &Row) -> rusqlite::Result<Project> {
+    Ok(Project {
+        id: r.get(0)?,
+        workspace_id: r.get(1)?,
+        org_id: r.get(2)?,
+        slug: r.get(3)?,
+        name: r.get(4)?,
+        created_at: r.get(5)?,
+        created_by: r.get(6)?,
+    })
+}
+const INVITE_COLS: &str = "id, org_id, email, role, workspace_ids_json, message, created_by, created_at, expires_at, \
+    accepted_at, accepted_by, revoked_at";
+fn invite_row(r: &Row) -> rusqlite::Result<Invite> {
+    let ws: Value = json_col(r, 4)?;
+    Ok(Invite {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        email: r.get(2)?,
+        role: parse_col(r, 3, OrgRole::parse)?,
+        workspace_ids: serde_json::from_value(ws).unwrap_or_default(),
+        message: r.get(5)?,
+        created_by: r.get(6)?,
+        created_at: r.get(7)?,
+        expires_at: r.get(8)?,
+        accepted_at: r.get(9)?,
+        accepted_by: r.get(10)?,
+        revoked_at: r.get(11)?,
+    })
+}
+const PACKAGE_COLS: &str =
+    "id, name, description, category, icon_svg, publisher_user_id, publisher_org_id, created_at, updated_at";
+fn package_row(r: &Row) -> rusqlite::Result<Package> {
+    Ok(Package {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        description: r.get(2)?,
+        category: r.get(3)?,
+        icon_svg: r.get(4)?,
+        publisher_user_id: r.get(5)?,
+        publisher_org_id: r.get(6)?,
+        created_at: r.get(7)?,
+        updated_at: r.get(8)?,
+    })
+}
+const VERSION_COLS: &str =
+    "package_id, version, manifest_json, sha256, size, blob_key, scan_json, created_by, created_at";
+fn version_row(r: &Row) -> rusqlite::Result<PackageVersion> {
+    Ok(PackageVersion {
+        package_id: r.get(0)?,
+        version: r.get(1)?,
+        manifest: json_col(r, 2)?,
+        sha256: r.get(3)?,
+        size: r.get(4)?,
+        blob_key: r.get(5)?,
+        scan: json_col(r, 6)?,
+        created_by: r.get(7)?,
+        created_at: r.get(8)?,
+    })
+}
+const LISTING_COLS: &str = "id, package_id, version, scope_kind, scope_id, org_id, availability, status, \
+    requested_by, requested_at, decided_by, decided_at, note";
+fn listing_row(r: &Row) -> rusqlite::Result<Listing> {
+    Ok(Listing {
+        id: r.get(0)?,
+        package_id: r.get(1)?,
+        version: r.get(2)?,
+        scope_kind: parse_col(r, 3, parse_scope)?,
+        scope_id: r.get(4)?,
+        org_id: r.get(5)?,
+        availability: parse_col(r, 6, Availability::parse)?,
+        status: parse_col(r, 7, ListingStatus::parse)?,
+        requested_by: r.get(8)?,
+        requested_at: r.get(9)?,
+        decided_by: r.get(10)?,
+        decided_at: r.get(11)?,
+        note: r.get(12)?,
+    })
+}
+const TEMPLATE_COLS: &str = "id, org_id, scope_kind, scope_id, name, items_json, updated_by, updated_at";
+fn template_row(r: &Row) -> rusqlite::Result<Template> {
+    let items: Value = json_col(r, 5)?;
+    Ok(Template {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        scope_kind: parse_col(r, 2, parse_scope)?,
+        scope_id: r.get(3)?,
+        name: r.get(4)?,
+        items: serde_json::from_value(items).unwrap_or_default(),
+        updated_by: r.get(6)?,
+        updated_at: r.get(7)?,
+    })
+}
+const POLICY_COLS: &str = "id, org_id, area, version, json, published_by, published_at, is_draft";
+fn policy_row(r: &Row) -> rusqlite::Result<Policy> {
+    Ok(Policy {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        area: parse_col(r, 2, PolicyArea::parse)?,
+        version: r.get(3)?,
+        json: json_col(r, 4)?,
+        published_by: r.get(5)?,
+        published_at: r.get(6)?,
+        is_draft: r.get::<_, i64>(7)? != 0,
+    })
+}
+const AREQ_COLS: &str = "id, org_id, user_id, summary, detail_json, risk, status, routed_to_role, decided_by, \
+    decided_at, note, created_at, expires_at";
+fn areq_row(r: &Row) -> rusqlite::Result<AgentRequest> {
+    Ok(AgentRequest {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        user_id: r.get(2)?,
+        summary: r.get(3)?,
+        detail: json_col(r, 4)?,
+        risk: parse_col(r, 5, Risk::parse)?,
+        status: parse_col(r, 6, AgentRequestStatus::parse)?,
+        routed_to_role: r.get(7)?,
+        decided_by: r.get(8)?,
+        decided_at: r.get(9)?,
+        note: r.get(10)?,
+        created_at: r.get(11)?,
+        expires_at: r.get(12)?,
+    })
+}
+const AUDIT_COLS: &str = "id, org_id, actor_user_id, actor_kind, action, target_kind, target_id, detail_json, at";
+fn audit_row(r: &Row) -> rusqlite::Result<AuditRow> {
+    Ok(AuditRow {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        actor_user_id: r.get(2)?,
+        actor_kind: r.get(3)?,
+        action: r.get(4)?,
+        target_kind: r.get(5)?,
+        target_id: r.get(6)?,
+        detail: json_col(r, 7)?,
+        at: r.get(8)?,
+    })
+}
+
+fn member_table(s: MemberScope) -> (&'static str, &'static str) {
+    match s {
+        MemberScope::Workspace => ("workspace_members", "workspace_id"),
+        MemberScope::Project => ("project_members", "project_id"),
+    }
+}
+
+impl SqliteTx<'_> {
+    fn one<T>(
+        &self,
+        sql: &str,
+        p: impl rusqlite::Params,
+        f: impl FnOnce(&Row) -> rusqlite::Result<T>,
+    ) -> MiniResult<Option<T>> {
+        let mut st = self.tx.prepare_cached(sql).map_err(db_err)?;
+        st.query_row(p, f).optional().map_err(db_err)
+    }
+    fn many<T>(&self, sql: &str, p: impl rusqlite::Params, f: impl FnMut(&Row) -> rusqlite::Result<T>) -> MiniResult<Vec<T>> {
+        let mut st = self.tx.prepare_cached(sql).map_err(db_err)?;
+        let rows = st.query_map(p, f).map_err(db_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+    }
+    fn exec(&self, sql: &str, p: impl rusqlite::Params) -> MiniResult<u64> {
+        let mut st = self.tx.prepare_cached(sql).map_err(db_err)?;
+        st.execute(p).map(|n| n as u64).map_err(db_err)
+    }
+    fn count(&self, sql: &str) -> MiniResult<i64> {
+        self.tx.query_row(sql, [], |r| r.get(0)).map_err(db_err)
+    }
+}
+
+impl Tx for SqliteTx<'_> {
+    fn user_count(&mut self) -> MiniResult<i64> {
+        self.count("SELECT COUNT(*) FROM users")
+    }
+    fn insert_user(&mut self, u: &User, password_hash: &str) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO users(id, email, name, password_hash, is_operator, created_at) VALUES (?1,?2,?3,?4,?5,?6)",
+            params![u.id, u.email, u.name, password_hash, u.is_operator as i64, u.created_at],
+        )?;
+        Ok(())
+    }
+    fn user_by_id(&mut self, id: &str) -> MiniResult<Option<User>> {
+        self.one(&format!("SELECT {USER_COLS} FROM users WHERE id = ?1"), [id], user_row)
+    }
+    fn user_by_email(&mut self, email: &str) -> MiniResult<Option<(User, String)>> {
+        self.one(&format!("SELECT {USER_COLS}, password_hash FROM users WHERE email = ?1"), [email], |r| {
+            Ok((user_row(r)?, r.get(5)?))
+        })
+    }
+    fn set_operator(&mut self, user_id: &str, value: bool) -> MiniResult<()> {
+        self.exec("UPDATE users SET is_operator = ?2 WHERE id = ?1", params![user_id, value as i64])?;
+        Ok(())
+    }
+
+    fn insert_token(&mut self, t: &TokenRow, token_hash: &str) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO tokens(id, user_id, token_hash, device_id, kind, created_at, expires_at, last_used_at) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![t.id, t.user_id, token_hash, t.device_id, t.kind.as_str(), t.created_at, t.expires_at, t.last_used_at],
+        )?;
+        Ok(())
+    }
+    fn token_by_hash(&mut self, token_hash: &str) -> MiniResult<Option<TokenRow>> {
+        self.one(&format!("SELECT {TOKEN_COLS} FROM tokens WHERE token_hash = ?1"), [token_hash], token_row)
+    }
+    fn touch_token(&mut self, id: &str, now: i64, expires_at: i64) -> MiniResult<()> {
+        self.exec("UPDATE tokens SET last_used_at = ?2, expires_at = ?3 WHERE id = ?1", params![id, now, expires_at])?;
+        Ok(())
+    }
+    fn delete_token(&mut self, id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM tokens WHERE id = ?1", [id])?;
+        Ok(())
+    }
+    fn delete_user_tokens(&mut self, user_id: &str) -> MiniResult<u64> {
+        self.exec("DELETE FROM tokens WHERE user_id = ?1", [user_id])
+    }
+    fn delete_device_tokens(&mut self, device_id: &str) -> MiniResult<u64> {
+        self.exec("DELETE FROM tokens WHERE device_id = ?1", [device_id])
+    }
+    fn delete_expired_tokens(&mut self, now: i64) -> MiniResult<u64> {
+        self.exec("DELETE FROM tokens WHERE expires_at <= ?1", [now])
+    }
+
+    fn insert_device(&mut self, d: &Device) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO devices(id, user_id, name, os, mini_version, status, created_at, last_seen_at) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![d.id, d.user_id, d.name, d.os, d.mini_version, d.status.as_str(), d.created_at, d.last_seen_at],
+        )?;
+        Ok(())
+    }
+    fn device_by_id(&mut self, id: &str) -> MiniResult<Option<Device>> {
+        self.one(&format!("SELECT {DEVICE_COLS} FROM devices d WHERE d.id = ?1"), [id], device_row)
+    }
+    fn update_device(&mut self, d: &Device) -> MiniResult<()> {
+        self.exec(
+            "UPDATE devices SET name = ?2, os = ?3, mini_version = ?4, status = ?5, last_seen_at = ?6 WHERE id = ?1",
+            params![d.id, d.name, d.os, d.mini_version, d.status.as_str(), d.last_seen_at],
+        )?;
+        Ok(())
+    }
+    fn devices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<Device>> {
+        self.many(
+            &format!("SELECT {DEVICE_COLS} FROM devices d WHERE d.user_id = ?1 ORDER BY d.created_at"),
+            [user_id],
+            device_row,
+        )
+    }
+    fn devices_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Device>> {
+        self.many(
+            &format!(
+                "SELECT {DEVICE_COLS} FROM devices d JOIN org_members m ON m.user_id = d.user_id \
+                 WHERE m.org_id = ?1 ORDER BY d.created_at"
+            ),
+            [org_id],
+            device_row,
+        )
+    }
+
+    fn insert_org(&mut self, o: &Org) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO orgs(id, slug, name, logo_svg, color, created_at, created_by) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![o.id, o.slug, o.name, o.logo_svg, o.color, o.created_at, o.created_by],
+        )?;
+        Ok(())
+    }
+    fn org_by_id(&mut self, id: &str) -> MiniResult<Option<Org>> {
+        self.one(&format!("SELECT {ORG_COLS} FROM orgs o WHERE o.id = ?1"), [id], org_row)
+    }
+    fn org_by_slug(&mut self, slug: &str) -> MiniResult<Option<Org>> {
+        self.one(&format!("SELECT {ORG_COLS} FROM orgs o WHERE o.slug = ?1"), [slug], org_row)
+    }
+    fn update_org(&mut self, o: &Org) -> MiniResult<()> {
+        self.exec(
+            "UPDATE orgs SET slug = ?2, name = ?3, logo_svg = ?4, color = ?5 WHERE id = ?1",
+            params![o.id, o.slug, o.name, o.logo_svg, o.color],
+        )?;
+        Ok(())
+    }
+    fn all_orgs(&mut self) -> MiniResult<Vec<Org>> {
+        self.many(&format!("SELECT {ORG_COLS} FROM orgs o ORDER BY o.created_at"), [], org_row)
+    }
+    fn orgs_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(Org, OrgMember)>> {
+        self.many(
+            &format!(
+                "SELECT {ORG_COLS}, {MEMBER_COLS} FROM orgs o JOIN org_members m ON m.org_id = o.id \
+                 WHERE m.user_id = ?1 AND m.status <> 'removed' ORDER BY o.name"
+            ),
+            [user_id],
+            |r| Ok((org_row(r)?, member_row_at(r, 7)?)),
+        )
+    }
+    fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO org_members(org_id, user_id, role, status, joined_at, offboard_at, transfer_to) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(org_id, user_id) DO UPDATE SET role = excluded.role, \
+             status = excluded.status, joined_at = excluded.joined_at, offboard_at = excluded.offboard_at, \
+             transfer_to = excluded.transfer_to",
+            params![m.org_id, m.user_id, m.role.as_str(), m.status.as_str(), m.joined_at, m.offboard_at, m.transfer_to],
+        )?;
+        Ok(())
+    }
+    fn org_member(&mut self, org_id: &str, user_id: &str) -> MiniResult<Option<OrgMember>> {
+        self.one(
+            &format!("SELECT {MEMBER_COLS} FROM org_members m WHERE m.org_id = ?1 AND m.user_id = ?2"),
+            [org_id, user_id],
+            |r| member_row_at(r, 0),
+        )
+    }
+    fn org_members(&mut self, org_id: &str) -> MiniResult<Vec<(OrgMember, User)>> {
+        self.many(
+            &format!(
+                "SELECT {MEMBER_COLS}, u.id, u.email, u.name, u.is_operator, u.created_at FROM org_members m \
+                 JOIN users u ON u.id = m.user_id WHERE m.org_id = ?1 ORDER BY u.name"
+            ),
+            [org_id],
+            |r| {
+                Ok((
+                    member_row_at(r, 0)?,
+                    User {
+                        id: r.get(7)?,
+                        email: r.get(8)?,
+                        name: r.get(9)?,
+                        is_operator: r.get::<_, i64>(10)? != 0,
+                        created_at: r.get(11)?,
+                    },
+                ))
+            },
+        )
+    }
+    fn offboarding_due(&mut self, now: i64) -> MiniResult<Vec<OrgMember>> {
+        self.many(
+            &format!(
+                "SELECT {MEMBER_COLS} FROM org_members m WHERE m.status = 'offboarding' AND m.offboard_at <= ?1"
+            ),
+            [now],
+            |r| member_row_at(r, 0),
+        )
+    }
+
+    fn insert_workspace(&mut self, w: &Workspace) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO workspaces(id, org_id, slug, name, created_at, created_by) VALUES (?1,?2,?3,?4,?5,?6)",
+            params![w.id, w.org_id, w.slug, w.name, w.created_at, w.created_by],
+        )?;
+        Ok(())
+    }
+    fn workspace_by_id(&mut self, id: &str) -> MiniResult<Option<Workspace>> {
+        self.one(&format!("SELECT {WS_COLS} FROM workspaces WHERE id = ?1"), [id], ws_row)
+    }
+    fn workspaces_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Workspace>> {
+        self.many(&format!("SELECT {WS_COLS} FROM workspaces WHERE org_id = ?1 ORDER BY name"), [org_id], ws_row)
+    }
+    fn update_workspace(&mut self, w: &Workspace) -> MiniResult<()> {
+        self.exec("UPDATE workspaces SET slug = ?2, name = ?3 WHERE id = ?1", params![w.id, w.slug, w.name])?;
+        Ok(())
+    }
+    fn delete_workspace(&mut self, id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM workspaces WHERE id = ?1", [id])?;
+        Ok(())
+    }
+    fn insert_project(&mut self, p: &Project) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO projects(id, workspace_id, slug, name, created_at, created_by) VALUES (?1,?2,?3,?4,?5,?6)",
+            params![p.id, p.workspace_id, p.slug, p.name, p.created_at, p.created_by],
+        )?;
+        Ok(())
+    }
+    fn project_by_id(&mut self, id: &str) -> MiniResult<Option<Project>> {
+        self.one(&format!("{PROJECT_SELECT} WHERE p.id = ?1"), [id], project_row)
+    }
+    fn projects_for_workspace(&mut self, ws_id: &str) -> MiniResult<Vec<Project>> {
+        self.many(&format!("{PROJECT_SELECT} WHERE p.workspace_id = ?1 ORDER BY p.name"), [ws_id], project_row)
+    }
+    fn update_project(&mut self, p: &Project) -> MiniResult<()> {
+        self.exec("UPDATE projects SET slug = ?2, name = ?3 WHERE id = ?1", params![p.id, p.slug, p.name])?;
+        Ok(())
+    }
+    fn delete_project(&mut self, id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM projects WHERE id = ?1", [id])?;
+        Ok(())
+    }
+    fn scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<Vec<ScopeMember>> {
+        let (table, col) = member_table(scope);
+        self.many(
+            &format!(
+                "SELECT u.id, u.email, u.name, s.role FROM {table} s JOIN users u ON u.id = s.user_id \
+                 WHERE s.{col} = ?1 ORDER BY u.name"
+            ),
+            [id],
+            |r| Ok(ScopeMember { user_id: r.get(0)?, email: r.get(1)?, name: r.get(2)?, role: r.get(3)? }),
+        )
+    }
+    fn scope_member_role(&mut self, scope: MemberScope, id: &str, user_id: &str) -> MiniResult<Option<String>> {
+        let (table, col) = member_table(scope);
+        self.one(&format!("SELECT role FROM {table} WHERE {col} = ?1 AND user_id = ?2"), [id, user_id], |r| r.get(0))
+    }
+    fn set_scope_member(&mut self, scope: MemberScope, id: &str, user_id: &str, role: &str) -> MiniResult<()> {
+        let (table, col) = member_table(scope);
+        self.exec(
+            &format!(
+                "INSERT INTO {table}({col}, user_id, role) VALUES (?1,?2,?3) \
+                 ON CONFLICT({col}, user_id) DO UPDATE SET role = excluded.role"
+            ),
+            [id, user_id, role],
+        )?;
+        Ok(())
+    }
+    fn clear_scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<()> {
+        let (table, col) = member_table(scope);
+        self.exec(&format!("DELETE FROM {table} WHERE {col} = ?1"), [id])?;
+        Ok(())
+    }
+    fn remove_user_from_org_scopes(&mut self, org_id: &str, user_id: &str) -> MiniResult<()> {
+        self.exec(
+            "DELETE FROM project_members WHERE user_id = ?2 AND project_id IN \
+             (SELECT p.id FROM projects p JOIN workspaces w ON w.id = p.workspace_id WHERE w.org_id = ?1)",
+            [org_id, user_id],
+        )?;
+        self.exec(
+            "DELETE FROM workspace_members WHERE user_id = ?2 AND workspace_id IN \
+             (SELECT id FROM workspaces WHERE org_id = ?1)",
+            [org_id, user_id],
+        )?;
+        Ok(())
+    }
+
+    fn insert_invite(&mut self, i: &Invite, token_hash: &str) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO invites(id, org_id, email, role, workspace_ids_json, token_hash, message, created_by, \
+             created_at, expires_at, accepted_at, accepted_by, revoked_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            params![
+                i.id,
+                i.org_id,
+                i.email,
+                i.role.as_str(),
+                js(&i.workspace_ids),
+                token_hash,
+                i.message,
+                i.created_by,
+                i.created_at,
+                i.expires_at,
+                i.accepted_at,
+                i.accepted_by,
+                i.revoked_at
+            ],
+        )?;
+        Ok(())
+    }
+    fn invite_by_id(&mut self, id: &str) -> MiniResult<Option<Invite>> {
+        self.one(&format!("SELECT {INVITE_COLS} FROM invites WHERE id = ?1"), [id], invite_row)
+    }
+    fn invite_by_token_hash(&mut self, token_hash: &str) -> MiniResult<Option<Invite>> {
+        self.one(&format!("SELECT {INVITE_COLS} FROM invites WHERE token_hash = ?1"), [token_hash], invite_row)
+    }
+    fn invites_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Invite>> {
+        self.many(
+            &format!("SELECT {INVITE_COLS} FROM invites WHERE org_id = ?1 ORDER BY created_at DESC"),
+            [org_id],
+            invite_row,
+        )
+    }
+    fn update_invite(&mut self, i: &Invite) -> MiniResult<()> {
+        self.exec(
+            "UPDATE invites SET accepted_at = ?2, accepted_by = ?3, revoked_at = ?4 WHERE id = ?1",
+            params![i.id, i.accepted_at, i.accepted_by, i.revoked_at],
+        )?;
+        Ok(())
+    }
+
+    fn package_by_id(&mut self, id: &str) -> MiniResult<Option<Package>> {
+        self.one(&format!("SELECT {PACKAGE_COLS} FROM packages WHERE id = ?1"), [id], package_row)
+    }
+    fn insert_package(&mut self, p: &Package) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO packages(id, name, description, category, icon_svg, publisher_user_id, publisher_org_id, \
+             created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![
+                p.id,
+                p.name,
+                p.description,
+                p.category,
+                p.icon_svg,
+                p.publisher_user_id,
+                p.publisher_org_id,
+                p.created_at,
+                p.updated_at
+            ],
+        )?;
+        Ok(())
+    }
+    fn update_package(&mut self, p: &Package) -> MiniResult<()> {
+        self.exec(
+            "UPDATE packages SET name = ?2, description = ?3, category = ?4, icon_svg = ?5, publisher_user_id = ?6, \
+             publisher_org_id = ?7, updated_at = ?8 WHERE id = ?1",
+            params![p.id, p.name, p.description, p.category, p.icon_svg, p.publisher_user_id, p.publisher_org_id, p.updated_at],
+        )?;
+        Ok(())
+    }
+    fn package_count(&mut self) -> MiniResult<i64> {
+        self.count("SELECT COUNT(*) FROM packages")
+    }
+    fn insert_version(&mut self, v: &PackageVersion) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO package_versions(package_id, version, manifest_json, sha256, size, blob_key, scan_json, \
+             created_by, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![v.package_id, v.version, js(&v.manifest), v.sha256, v.size, v.blob_key, js(&v.scan), v.created_by, v.created_at],
+        )?;
+        Ok(())
+    }
+    fn version(&mut self, package_id: &str, version: &str) -> MiniResult<Option<PackageVersion>> {
+        self.one(
+            &format!("SELECT {VERSION_COLS} FROM package_versions WHERE package_id = ?1 AND version = ?2"),
+            [package_id, version],
+            version_row,
+        )
+    }
+    fn versions(&mut self, package_id: &str) -> MiniResult<Vec<PackageVersion>> {
+        self.many(
+            &format!("SELECT {VERSION_COLS} FROM package_versions WHERE package_id = ?1 ORDER BY created_at"),
+            [package_id],
+            version_row,
+        )
+    }
+    fn version_count(&mut self) -> MiniResult<(i64, i64)> {
+        self.tx
+            .query_row("SELECT COUNT(*), COALESCE(SUM(size), 0) FROM package_versions", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(db_err)
+    }
+    fn insert_listing(&mut self, l: &Listing) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO listings(id, package_id, version, scope_kind, scope_id, org_id, availability, status, \
+             requested_by, requested_at, decided_by, decided_at, note) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            params![
+                l.id,
+                l.package_id,
+                l.version,
+                scope_str(l.scope_kind),
+                l.scope_id,
+                l.org_id,
+                l.availability.as_str(),
+                l.status.as_str(),
+                l.requested_by,
+                l.requested_at,
+                l.decided_by,
+                l.decided_at,
+                l.note
+            ],
+        )?;
+        Ok(())
+    }
+    fn listing_by_id(&mut self, id: &str) -> MiniResult<Option<Listing>> {
+        self.one(&format!("SELECT {LISTING_COLS} FROM listings WHERE id = ?1"), [id], listing_row)
+    }
+    fn update_listing(&mut self, l: &Listing) -> MiniResult<()> {
+        self.exec(
+            "UPDATE listings SET availability = ?2, status = ?3, decided_by = ?4, decided_at = ?5, note = ?6 WHERE id = ?1",
+            params![l.id, l.availability.as_str(), l.status.as_str(), l.decided_by, l.decided_at, l.note],
+        )?;
+        Ok(())
+    }
+    fn listings(&mut self, status: Option<ListingStatus>, org_id: Option<&str>) -> MiniResult<Vec<Listing>> {
+        self.many(
+            &format!(
+                "SELECT {LISTING_COLS} FROM listings WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR org_id = ?2) \
+                 ORDER BY requested_at DESC"
+            ),
+            params![status.map(|s| s.as_str()), org_id],
+            listing_row,
+        )
+    }
+    fn listings_for_package(&mut self, package_id: &str) -> MiniResult<Vec<Listing>> {
+        self.many(
+            &format!("SELECT {LISTING_COLS} FROM listings WHERE package_id = ?1 ORDER BY requested_at"),
+            [package_id],
+            listing_row,
+        )
+    }
+    fn approved_listings_in(&mut self, scopes: &[(ScopeKind, Option<String>)]) -> MiniResult<Vec<Listing>> {
+        if scopes.is_empty() {
+            return Ok(vec![]);
+        }
+        let mut clauses = Vec::new();
+        let mut args: Vec<String> = Vec::new();
+        for (kind, id) in scopes {
+            args.push(scope_str(*kind).to_string());
+            let k = args.len();
+            match id {
+                Some(id) => {
+                    args.push(id.clone());
+                    clauses.push(format!("(scope_kind = ?{k} AND scope_id = ?{})", k + 1));
+                }
+                None => clauses.push(format!("(scope_kind = ?{k})")),
+            }
+        }
+        let sql = format!(
+            "SELECT {LISTING_COLS} FROM listings WHERE status = 'approved' AND ({}) ORDER BY requested_at",
+            clauses.join(" OR ")
+        );
+        let mut st = self.tx.prepare(&sql).map_err(db_err)?;
+        let rows = st.query_map(rusqlite::params_from_iter(args.iter()), listing_row).map_err(db_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+    }
+    fn listings_for_scope(&mut self, kind: ScopeKind, scope_id: &str) -> MiniResult<Vec<Listing>> {
+        self.many(
+            &format!("SELECT {LISTING_COLS} FROM listings WHERE scope_kind = ?1 AND scope_id = ?2"),
+            [scope_str(kind), scope_id],
+            listing_row,
+        )
+    }
+
+    fn insert_template(&mut self, t: &Template) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO templates(id, org_id, scope_kind, scope_id, name, items_json, updated_by, updated_at) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![t.id, t.org_id, scope_str(t.scope_kind), t.scope_id, t.name, js(&t.items), t.updated_by, t.updated_at],
+        )?;
+        Ok(())
+    }
+    fn template_by_id(&mut self, id: &str) -> MiniResult<Option<Template>> {
+        self.one(&format!("SELECT {TEMPLATE_COLS} FROM templates WHERE id = ?1"), [id], template_row)
+    }
+    fn update_template(&mut self, t: &Template) -> MiniResult<()> {
+        self.exec(
+            "UPDATE templates SET scope_kind = ?2, scope_id = ?3, name = ?4, items_json = ?5, updated_by = ?6, \
+             updated_at = ?7 WHERE id = ?1",
+            params![t.id, scope_str(t.scope_kind), t.scope_id, t.name, js(&t.items), t.updated_by, t.updated_at],
+        )?;
+        Ok(())
+    }
+    fn delete_template(&mut self, id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM templates WHERE id = ?1", [id])?;
+        Ok(())
+    }
+    fn templates_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Template>> {
+        self.many(
+            &format!("SELECT {TEMPLATE_COLS} FROM templates WHERE org_id = ?1 ORDER BY updated_at"),
+            [org_id],
+            template_row,
+        )
+    }
+    fn delete_templates_for_scope(&mut self, kind: ScopeKind, scope_id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM templates WHERE scope_kind = ?1 AND scope_id = ?2", [scope_str(kind), scope_id])?;
+        Ok(())
+    }
+
+    fn policies_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Policy>> {
+        self.many(
+            &format!("SELECT {POLICY_COLS} FROM policies WHERE org_id = ?1 ORDER BY area, version"),
+            [org_id],
+            policy_row,
+        )
+    }
+    fn policy_draft(&mut self, org_id: &str, area: PolicyArea) -> MiniResult<Option<Policy>> {
+        self.one(
+            &format!("SELECT {POLICY_COLS} FROM policies WHERE org_id = ?1 AND area = ?2 AND is_draft = 1"),
+            [org_id, area.as_str()],
+            policy_row,
+        )
+    }
+    fn policy_published(&mut self, org_id: &str, area: PolicyArea) -> MiniResult<Option<Policy>> {
+        self.one(
+            &format!(
+                "SELECT {POLICY_COLS} FROM policies WHERE org_id = ?1 AND area = ?2 AND is_draft = 0 \
+                 ORDER BY version DESC LIMIT 1"
+            ),
+            [org_id, area.as_str()],
+            policy_row,
+        )
+    }
+    fn insert_policy(&mut self, p: &Policy) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO policies(id, org_id, area, version, json, published_by, published_at, is_draft) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![p.id, p.org_id, p.area.as_str(), p.version, js(&p.json), p.published_by, p.published_at, p.is_draft as i64],
+        )?;
+        Ok(())
+    }
+    fn update_policy(&mut self, p: &Policy) -> MiniResult<()> {
+        self.exec(
+            "UPDATE policies SET version = ?2, json = ?3, published_by = ?4, published_at = ?5, is_draft = ?6 WHERE id = ?1",
+            params![p.id, p.version, js(&p.json), p.published_by, p.published_at, p.is_draft as i64],
+        )?;
+        Ok(())
+    }
+
+    fn insert_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO agent_requests(id, org_id, user_id, summary, detail_json, risk, status, routed_to_role, \
+             decided_by, decided_at, note, created_at, expires_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            params![
+                r.id,
+                r.org_id,
+                r.user_id,
+                r.summary,
+                js(&r.detail),
+                r.risk.as_str(),
+                r.status.as_str(),
+                r.routed_to_role,
+                r.decided_by,
+                r.decided_at,
+                r.note,
+                r.created_at,
+                r.expires_at
+            ],
+        )?;
+        Ok(())
+    }
+    fn agent_request_by_id(&mut self, id: &str) -> MiniResult<Option<AgentRequest>> {
+        self.one(&format!("SELECT {AREQ_COLS} FROM agent_requests WHERE id = ?1"), [id], areq_row)
+    }
+    fn update_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()> {
+        self.exec(
+            "UPDATE agent_requests SET status = ?2, decided_by = ?3, decided_at = ?4, note = ?5 WHERE id = ?1",
+            params![r.id, r.status.as_str(), r.decided_by, r.decided_at, r.note],
+        )?;
+        Ok(())
+    }
+    fn agent_requests_for_org(&mut self, org_id: &str, status: Option<AgentRequestStatus>) -> MiniResult<Vec<AgentRequest>> {
+        self.many(
+            &format!(
+                "SELECT {AREQ_COLS} FROM agent_requests WHERE org_id = ?1 AND (?2 IS NULL OR status = ?2) \
+                 ORDER BY created_at DESC"
+            ),
+            params![org_id, status.map(|s| s.as_str())],
+            areq_row,
+        )
+    }
+
+    fn insert_audit(&mut self, a: &AuditRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO audit(id, org_id, actor_user_id, actor_kind, action, target_kind, target_id, detail_json, at) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![a.id, a.org_id, a.actor_user_id, a.actor_kind, a.action, a.target_kind, a.target_id, js(&a.detail), a.at],
+        )?;
+        Ok(())
+    }
+    fn audit(&mut self, q: &AuditQuery) -> MiniResult<Vec<AuditRow>> {
+        self.many(
+            &format!(
+                "SELECT {AUDIT_COLS} FROM audit WHERE (?1 IS NULL OR org_id = ?1) AND (?2 IS NULL OR actor_user_id = ?2) \
+                 AND (?3 IS NULL OR action = ?3 OR action LIKE ?3 || '.%') AND (?4 IS NULL OR at >= ?4) \
+                 ORDER BY at DESC, id DESC LIMIT ?5"
+            ),
+            params![q.org_id, q.actor, q.action, q.since, q.limit],
+            audit_row,
+        )
+    }
+
+    fn table_count(&mut self, table: CountTable) -> MiniResult<i64> {
+        self.count(match table {
+            CountTable::Users => "SELECT COUNT(*) FROM users",
+            CountTable::Orgs => "SELECT COUNT(*) FROM orgs",
+            CountTable::Devices => "SELECT COUNT(*) FROM devices",
+            CountTable::Listings => "SELECT COUNT(*) FROM listings",
+            CountTable::Invites => "SELECT COUNT(*) FROM invites",
+            CountTable::AuditRows => "SELECT COUNT(*) FROM audit",
+        })
+    }
+}

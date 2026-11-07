@@ -1,0 +1,125 @@
+import { useEffect, useState } from "preact/hooks";
+import { Button, Card, IconButton, PageHead, Pill, Section, Sheet, Tile } from "@mini/kit";
+import * as api from "../portal";
+import { Async, EmptyState, Page, confirmDialog, run, useResource } from "../kitx";
+import { can } from "../perms";
+import { useSession } from "../session";
+import { bare, plural } from "../util";
+import { NameDialog } from "./dialogs";
+import { MembershipEditor } from "./Memberships";
+import type { Project, Workspace } from "../types";
+
+type Dlg = { kind: "newWs" } | { kind: "renameWs"; ws: Workspace } | { kind: "newProject"; ws: Workspace } | { kind: "renameProject"; ws: Workspace; p: Project } | null;
+
+/** Workspaces list with projects and members. `manage` adds the admin controls (rename, delete, edit members). */
+export function Workspaces({ manage }: { manage: boolean }) {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const list = useResource(() => api.workspaces(org), [org]);
+  const [sel, setSel] = useState<string>(s.nav.params.workspace ?? "");
+  const [dlg, setDlg] = useState<Dlg>(null);
+  const [projectSheet, setProjectSheet] = useState<{ ws: Workspace; p: Project } | null>(null);
+
+  useEffect(() => {
+    const first = list.data?.[0];
+    if (list.data && (!sel || !list.data.some((w) => bare(w.id) === sel)) && first) setSel(bare(first.id));
+  }, [list.data]);
+
+  const ws = list.data?.find((w) => bare(w.id) === sel);
+  const myRole = (id: string) => s.org.workspaces.find((w) => bare(w.id) === bare(id))?.role;
+  const canCreateWs = can(s.role, "workspaces.create");
+  const wsAdmin = !!ws && (s.isAdmin || myRole(ws.id) === "admin");
+  const editable = manage && wsAdmin;
+  const refresh = async () => { await list.reload(); await s.reloadMe(); };
+
+  return (
+    <Page>
+      <PageHead title={manage ? "Workspaces & projects" : "Workspaces"} sub={manage ? "Create, rename and remove workspaces and projects, and choose who is in them." : "Where your organisation works together."}
+        right={canCreateWs ? <Button kind="primary" icon="plus" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />
+      <Async res={list} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No workspaces yet" sub={canCreateWs ? "Create the first workspace for your team." : "An admin has not created a workspace you can see."} action={canCreateWs ? <Button kind="primary" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />}>
+        {(items) => (
+          <div style={{ display: "grid", gridTemplateColumns: "250px minmax(0,1fr)", gap: 24, alignItems: "start" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }} role="list" aria-label="Workspaces">
+              {items.map((w) => (
+                <Card key={w.id} selected={bare(w.id) === sel} onClick={() => setSel(bare(w.id))} style={{ cursor: "pointer", padding: 10 }}>
+                  <button type="button" role="listitem" aria-current={bare(w.id) === sel ? "true" : undefined} onClick={() => setSel(bare(w.id))} style={{ all: "unset", display: "flex", alignItems: "center", gap: 10, width: "100%", cursor: "pointer" }}>
+                    <Tile icon="layers" size={28} />
+                    <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontWeight: 600, fontSize: 13 }}>{w.name}</span><span class="muted mono" style={{ fontSize: 11 }}>{w.slug}</span></span>
+                  </button>
+                </Card>
+              ))}
+            </div>
+
+            {ws && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 22, minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontSize: 17, fontWeight: 650 }}>{ws.name}</div>
+                    <div class="muted" style={{ fontSize: 12 }}>{myRole(ws.id) ? <>You are {myRole(ws.id) === "admin" ? "a workspace admin" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
+                  </div>
+                  {editable && <>
+                    <Button icon="edit" onClick={() => setDlg({ kind: "renameWs", ws })}>Rename</Button>
+                    {s.isAdmin && <Button kind="danger" icon="trash" onClick={async () => {
+                      if (!(await confirmDialog({ title: `Delete ${ws.name}?`, body: "This removes the workspace, its projects and their memberships. Apps installed only for it stop being available there. This cannot be undone.", confirmLabel: "Delete workspace" }))) return;
+                      if (await run({ done: `${ws.name} deleted` }, () => api.deleteWorkspace(bare(ws.id)), refresh)) setSel("");
+                    }}>Delete</Button>}
+                  </>}
+                </div>
+
+                <Section title="Projects" right={(s.isAdmin || wsAdmin) && manage ? <Button size="sm" icon="plus" onClick={() => setDlg({ kind: "newProject", ws })}>New project</Button> : undefined}>
+                  <ProjectsList ws={ws} manage={manage} editable={editable} onOpen={(p) => setProjectSheet({ ws, p })} onRename={(p) => setDlg({ kind: "renameProject", ws, p })} onChanged={refresh} />
+                </Section>
+
+                <Section title="Members" sub={editable ? "Workspace admins can manage this workspace." : undefined}>
+                  <MembershipEditor kind="workspace" id={bare(ws.id)} editable={editable} />
+                </Section>
+              </div>
+            )}
+          </div>
+        )}
+      </Async>
+
+      {dlg?.kind === "newWs" && <NameDialog title="New workspace" sub="A place for a team to work, with its own projects and members." confirmLabel="Create workspace" onClose={() => setDlg(null)}
+        onSubmit={async (v) => { const ok = await run<any>({ done: `${v.name} created` }, () => api.createWorkspace(org, v), refresh); return ok; }} />}
+      {dlg?.kind === "renameWs" && <NameDialog title="Rename workspace" initialName={dlg.ws.name} initialSlug={dlg.ws.slug} confirmLabel="Save" onClose={() => setDlg(null)}
+        onSubmit={(v) => run({ done: `Renamed to ${v.name}` }, () => api.patchWorkspace(bare(dlg.ws.id), v), refresh)} />}
+      {dlg?.kind === "newProject" && <NameDialog title={`New project in ${dlg.ws.name}`} confirmLabel="Create project" onClose={() => setDlg(null)}
+        onSubmit={(v) => run({ done: `${v.name} created` }, () => api.createProject(bare(dlg.ws.id), v), refresh)} />}
+      {dlg?.kind === "renameProject" && <NameDialog title="Rename project" initialName={dlg.p.name} initialSlug={dlg.p.slug} confirmLabel="Save" onClose={() => setDlg(null)}
+        onSubmit={(v) => run({ done: `Renamed to ${v.name}` }, () => api.patchProject(bare(dlg.p.id), v), refresh)} />}
+
+      {projectSheet && (
+        <Sheet title={projectSheet.p.name} sub={`Project in ${projectSheet.ws.name}`} onClose={() => setProjectSheet(null)}>
+          <MembershipEditor kind="project" id={bare(projectSheet.p.id)} editable={manage && (s.isAdmin || myRole(projectSheet.ws.id) === "admin")} />
+        </Sheet>
+      )}
+    </Page>
+  );
+}
+
+function ProjectsList({ ws, manage, editable, onOpen, onRename, onChanged }: { ws: Workspace; manage: boolean; editable: boolean; onOpen: (p: Project) => void; onRename: (p: Project) => void; onChanged: () => Promise<void> | void }) {
+  const res = useResource(() => api.projects(bare(ws.id)), [ws.id]);
+  return (
+    <Async res={res} rows={2} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: 12.5 }}>No projects in this workspace yet.</div>}>
+      {(items) => (
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          {items.map((p) => (
+            <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 0", borderTop: "1px solid var(--hair)" }}>
+              <Tile icon="folder" size={26} />
+              <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, fontWeight: 600 }}>{p.name}</div><div class="muted mono" style={{ fontSize: 11 }}>{p.slug}</div></div>
+              <Button size="sm" onClick={() => onOpen(p)}>Members</Button>
+              {editable && <>
+                <IconButton icon="edit" label={`Rename ${p.name}`} onClick={() => onRename(p)} />
+                <IconButton icon="trash" label={`Delete ${p.name}`} onClick={async () => {
+                  if (!(await confirmDialog({ title: `Delete ${p.name}?`, body: "Its memberships and project-only apps go with it. This cannot be undone.", confirmLabel: "Delete project" }))) return;
+                  await run({ done: `${p.name} deleted` }, () => api.deleteProject(bare(p.id)), async () => { await res.reload(); await onChanged(); });
+                }} />
+              </>}
+            </div>
+          ))}
+          {!manage && <div class="hint">{plural(items.length, "project")}</div>}
+        </div>
+      )}
+    </Async>
+  );
+}

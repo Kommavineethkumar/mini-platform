@@ -27,3 +27,5 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# HTTP client for the integration tests only (already a workspace dependency).
+ureq = { workspace = true }

@@ -1,0 +1,182 @@
+// Stream handling: SSE text → JSON chunks, and chunks → one assistant turn (text + tool calls + usage).
+import type { ModelChunk, Usage } from "./types";
+
+/** Incremental SSE parser. Feed text as it arrives; get back the JSON payloads of complete events. */
+export class SseParser {
+  private buf = "";
+  push(text: string): unknown[] {
+    this.buf += text.replace(/\r\n/g, "\n");
+    const out: unknown[] = [];
+    let i: number;
+    while ((i = this.buf.indexOf("\n\n")) >= 0) {
+      const raw = this.buf.slice(0, i);
+      this.buf = this.buf.slice(i + 2);
+      const ev = parseEvent(raw);
+      if (ev !== undefined) out.push(ev);
+    }
+    return out;
+  }
+  /** Flush a trailing event without the final blank line. */
+  end(): unknown[] {
+    const rest = this.buf.trim();
+    this.buf = "";
+    if (!rest) return [];
+    const ev = parseEvent(rest);
+    return ev === undefined ? [] : [ev];
+  }
+}
+
+function parseEvent(raw: string): unknown {
+  let event = "";
+  const data: string[] = [];
+  for (const line of raw.split("\n")) {
+    if (!line || line.startsWith(":")) continue;
+    const c = line.indexOf(":");
+    const field = c < 0 ? line : line.slice(0, c);
+    let value = c < 0 ? "" : line.slice(c + 1);
+    if (value.startsWith(" ")) value = value.slice(1);
+    if (field === "data") data.push(value);
+    else if (field === "event") event = value;
+  }
+  if (!data.length) return undefined;
+  const text = data.join("\n");
+  if (text === "[DONE]") return { type: "done" };
+  try {
+    const v = JSON.parse(text);
+    if (v && typeof v === "object" && !("type" in v) && event) return { type: event, ...v };
+    return v;
+  } catch {
+    return event ? { type: event, text } : { type: "text", text };
+  }
+}
+
+export interface ToolUse {
+  id: string;
+  name: string;
+  input: unknown;
+}
+
+export interface Turn {
+  text: string;
+  toolUses: ToolUse[];
+  stopReason?: string;
+  usage: Usage;
+}
+
+export class ModelStreamError extends Error {
+  code: string;
+  constructor(message: string, code = "upstream_error") {
+    super(message);
+    this.code = code;
+  }
+}
+
+interface Pending {
+  key: string;
+  index?: number;
+  id: string;
+  name: string;
+  input?: unknown;
+  json: string;
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/** Collects chunks of one model turn. Tool input may arrive whole (`input`) or as JSON fragments. */
+export class TurnAssembler {
+  text = "";
+  private tools: Pending[] = [];
+  private lastKey: string | undefined;
+  stopReason: string | undefined;
+  usage: Usage = { inputTokens: 0, outputTokens: 0 };
+  done = false;
+
+  /** Returns the text delta in this chunk, if any. Throws on `error` chunks. */
+  push(chunk: ModelChunk | Record<string, unknown>): string {
+    const c = chunk as Record<string, unknown>;
+    switch (c.type) {
+      case "text":
+      case "text_delta": {
+        const t = str(c.text) ?? str(c.delta) ?? "";
+        this.text += t;
+        return t;
+      }
+      case "tool_use":
+      case "tool_use_start":
+      case "tool_use_delta":
+      case "input_json_delta": {
+        this.tool(c);
+        return "";
+      }
+      case "usage": {
+        this.addUsage(c);
+        return "";
+      }
+      case "done":
+      case "message_stop": {
+        this.done = true;
+        this.stopReason = str(c.stopReason) ?? str(c.stop_reason) ?? this.stopReason;
+        if (c.usage && typeof c.usage === "object") this.addUsage(c.usage as Record<string, unknown>);
+        return "";
+      }
+      case "error": {
+        const e = c.error as { message?: string; code?: string } | string | undefined;
+        const msg = typeof e === "string" ? e : e?.message ?? str(c.message) ?? "The model returned an error.";
+        throw new ModelStreamError(msg, (typeof e === "object" && e?.code) || "upstream_error");
+      }
+      default:
+        return "";
+    }
+  }
+
+  private addUsage(u: Record<string, unknown>) {
+    const i = num(u.inputTokens) || num(u.input_tokens) || num(u.promptTokens) || num(u.prompt_tokens);
+    const o = num(u.outputTokens) || num(u.output_tokens) || num(u.completionTokens) || num(u.completion_tokens);
+    // Providers report cumulative usage in the final chunk; keep the max so repeated reports do not double count.
+    this.usage = { inputTokens: Math.max(this.usage.inputTokens, i), outputTokens: Math.max(this.usage.outputTokens, o) };
+  }
+
+  private tool(c: Record<string, unknown>) {
+    const id = str(c.id) ?? str(c.toolUseId) ?? str(c.tool_use_id);
+    const index = typeof c.index === "number" ? c.index : undefined;
+    const key = id ?? (index !== undefined ? `#${index}` : this.lastKey ?? `#${this.tools.length}`);
+    let t = id ? this.tools.find((p) => p.id === id) : undefined;
+    if (!t && index !== undefined) t = this.tools.find((p) => p.index === index);
+    if (!t && !id && index === undefined) t = this.tools.find((p) => p.key === key);
+    if (!t) {
+      t = { key, index, id: id ?? "", name: "", json: "" };
+      this.tools.push(t);
+    }
+    if (index !== undefined && t.index === undefined) t.index = index;
+    this.lastKey = t.key;
+    if (id && !t.id) t.id = id;
+    const name = str(c.name);
+    if (name) t.name = name;
+    if (typeof c.input === "string") t.json += c.input;
+    else if (c.input && typeof c.input === "object") {
+      // An empty object is the usual placeholder before JSON fragments; keep it only as a fallback.
+      if (Object.keys(c.input as object).length > 0 || t.input === undefined) t.input = c.input;
+    }
+    const frag = str(c.partialJson) ?? str(c.partial_json) ?? str(c.inputJson) ?? str(c.input_json);
+    if (frag) t.json += frag;
+  }
+
+  finish(): Turn {
+    const toolUses: ToolUse[] = this.tools
+      .filter((t) => t.name)
+      .map((t, i) => {
+        let input: unknown = t.input;
+        if (t.json.trim()) {
+          try {
+            input = JSON.parse(t.json);
+          } catch {
+            input = { _unparsed: t.json };
+          }
+        }
+        if (input === undefined || input === null) input = {};
+        return { id: t.id || `toolu_${i}_${Math.random().toString(36).slice(2, 8)}`, name: t.name, input };
+      });
+    return { text: this.text, toolUses, stopReason: this.stopReason, usage: this.usage };
+  }
+}

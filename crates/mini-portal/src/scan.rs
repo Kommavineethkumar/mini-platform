@@ -1,0 +1,329 @@
+//! Upload scan (docs/PORTAL_API.md § Scan): zip structure, manifest schema, path safety, size limits,
+//! sha256, and risk flags. `block` findings refuse the upload.
+
+use mini_contract::Manifest;
+use serde::Serialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::io::{Cursor, Read};
+
+pub const MAX_PACKAGE_BYTES: usize = 50 * 1024 * 1024;
+/// Zip-bomb guard: total uncompressed bytes and entry count.
+pub const MAX_UNPACKED_BYTES: u64 = 200 * 1024 * 1024;
+pub const MAX_ENTRIES: usize = 10_000;
+const MAX_ICON_BYTES: u64 = 64 * 1024;
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    Info,
+    Warn,
+    Block,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Finding {
+    pub level: Level,
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ScanResult {
+    pub sha256: String,
+    pub size: usize,
+    pub manifest: Option<Manifest>,
+    pub icon_svg: Option<String>,
+    pub findings: Vec<Finding>,
+}
+
+impl ScanResult {
+    pub fn ok(&self) -> bool {
+        self.manifest.is_some() && !self.findings.iter().any(|f| f.level == Level::Block)
+    }
+    pub fn to_json(&self) -> Value {
+        json!({ "ok": self.ok(), "findings": self.findings })
+    }
+    fn add(&mut self, level: Level, code: &str, message: impl Into<String>) {
+        self.findings.push(Finding { level, code: code.into(), message: message.into() });
+    }
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
+
+/// True when `name` is a safe relative archive path.
+pub fn safe_path(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('/')
+        && !name.contains('\\')
+        && !name.contains('\0')
+        && !name.contains(':')
+        && name.split('/').all(|seg| seg != ".." && seg != ".")
+}
+
+const NATIVE_EXT: &[&str] = &[".so", ".dylib", ".dll", ".exe", ".node", ".wasm", ".bin", ".a", ".o"];
+
+fn is_native_magic(head: &[u8]) -> bool {
+    head.starts_with(b"\x7fELF")
+        || head.starts_with(b"MZ")
+        || head.starts_with(&[0xcf, 0xfa, 0xed, 0xfe])
+        || head.starts_with(&[0xce, 0xfa, 0xed, 0xfe])
+        || head.starts_with(&[0xca, 0xfe, 0xba, 0xbe])
+        || head.starts_with(b"\0asm")
+}
+
+pub fn scan(bytes: &[u8]) -> ScanResult {
+    let mut r = ScanResult {
+        sha256: sha256_hex(bytes),
+        size: bytes.len(),
+        manifest: None,
+        icon_svg: None,
+        findings: Vec::new(),
+    };
+    if bytes.len() > MAX_PACKAGE_BYTES {
+        r.add(Level::Block, "too_large", format!("Package is {} bytes; the limit is 50 MB.", bytes.len()));
+        return r;
+    }
+    let mut zip = match zip::ZipArchive::new(Cursor::new(bytes)) {
+        Ok(z) => z,
+        Err(e) => {
+            r.add(Level::Block, "not_a_zip", format!("The file is not a valid .minipkg archive ({e})."));
+            return r;
+        }
+    };
+    if zip.len() > MAX_ENTRIES {
+        r.add(Level::Block, "too_many_files", format!("{} files; the limit is {MAX_ENTRIES}.", zip.len()));
+        return r;
+    }
+    let mut names = Vec::new();
+    let mut total: u64 = 0;
+    let mut native = Vec::new();
+    for i in 0..zip.len() {
+        let mut f = match zip.by_index(i) {
+            Ok(f) => f,
+            Err(e) => {
+                r.add(Level::Block, "bad_entry", format!("Entry {i} cannot be read ({e})."));
+                return r;
+            }
+        };
+        let name = String::from_utf8_lossy(f.name_raw()).to_string();
+        if !safe_path(&name) || f.enclosed_name().is_none() {
+            r.add(Level::Block, "unsafe_path", format!("Unsafe path in archive: {name}"));
+            continue;
+        }
+        if f.is_symlink() {
+            r.add(Level::Block, "symlink", format!("Symlinks are not allowed: {name}"));
+            continue;
+        }
+        if f.encrypted() {
+            r.add(Level::Block, "encrypted", format!("Encrypted entries are not allowed: {name}"));
+            continue;
+        }
+        total = total.saturating_add(f.size());
+        if total > MAX_UNPACKED_BYTES {
+            r.add(Level::Block, "too_large_unpacked", "Unpacked contents exceed 200 MB.");
+            return r;
+        }
+        if f.is_dir() {
+            continue;
+        }
+        let lower = name.to_ascii_lowercase();
+        let mut head = [0u8; 4];
+        let n = read_up_to(&mut f, &mut head);
+        if NATIVE_EXT.iter().any(|e| lower.ends_with(e)) || is_native_magic(&head[..n]) {
+            native.push(name.clone());
+        }
+        names.push(name);
+    }
+    if !native.is_empty() {
+        r.add(Level::Warn, "native_code", format!("Contains native or binary code: {}", native.join(", ")));
+    }
+    if r.findings.iter().any(|f| f.level == Level::Block) {
+        return r;
+    }
+
+    // manifest
+    let manifest_bytes = match read_entry(&mut zip, "manifest.json", 1024 * 1024) {
+        Some(b) => b,
+        None => {
+            r.add(Level::Block, "missing_manifest", "manifest.json is missing at the archive root.");
+            return r;
+        }
+    };
+    let manifest: Manifest = match serde_json::from_slice(&manifest_bytes) {
+        Ok(m) => m,
+        Err(e) => {
+            r.add(Level::Block, "invalid_manifest", format!("manifest.json is not valid: {e}"));
+            return r;
+        }
+    };
+    if let Err(e) = manifest.validate() {
+        r.add(Level::Block, "invalid_manifest", e.message);
+        return r;
+    }
+    for (label, path) in [("entry.ui", &manifest.entry.ui), ("entry.worker", &manifest.entry.worker)] {
+        if let Some(p) = path {
+            let p = p.trim_start_matches("./");
+            if !safe_path(p) || !names.iter().any(|n| n == p) {
+                r.add(Level::Block, "missing_entry", format!("{label} points to {p}, which is not in the archive."));
+            }
+        }
+    }
+    match &manifest.icon {
+        Some(icon) => {
+            let icon = icon.trim_start_matches("./").to_string();
+            match read_entry(&mut zip, &icon, MAX_ICON_BYTES) {
+                Some(b) => match String::from_utf8(b) {
+                    Ok(s) if s.contains("<svg") => r.icon_svg = Some(s),
+                    _ => r.add(Level::Warn, "icon_not_svg", "The icon is not an SVG; it will not be shown."),
+                },
+                None => r.add(Level::Warn, "icon_missing", format!("Icon {icon} is missing or larger than 64 KB.")),
+            }
+        }
+        None => r.add(Level::Info, "no_icon", "No icon declared."),
+    }
+
+    // capability risk flags
+    for c in &manifest.capabilities {
+        match c.id.as_str() {
+            "net.fetch" => {
+                let hosts: Vec<String> = c
+                    .constraints
+                    .get("hosts")
+                    .and_then(|h| h.as_array())
+                    .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                    .unwrap_or_default();
+                if hosts.is_empty() || hosts.iter().any(|h| h == "*" || h == "*.*" || h.starts_with("*:")) {
+                    r.add(Level::Warn, "net_fetch_wide", "net.fetch may reach any host.");
+                } else {
+                    r.add(Level::Info, "net_fetch", format!("net.fetch hosts: {}", hosts.join(", ")));
+                }
+            }
+            "host.fs" => {
+                let rw = c.constraints.get("mode").and_then(|m| m.as_str()) == Some("rw");
+                if rw {
+                    r.add(Level::Warn, "sensitive_capability", "host.fs with read-write access.");
+                } else {
+                    r.add(Level::Info, "capability", "host.fs (read-only).");
+                }
+            }
+            "host.process" | "vault" | "portal.api" => {
+                r.add(Level::Warn, "sensitive_capability", format!("Sensitive capability {}.", c.id));
+            }
+            other => r.add(Level::Info, "capability", format!("Uses {other}.")),
+        }
+    }
+    r.add(Level::Info, "files", format!("{} files, {} bytes unpacked, sha256 {}", names.len(), total, r.sha256));
+    r.manifest = Some(manifest);
+    r
+}
+
+fn read_up_to(f: &mut impl Read, buf: &mut [u8]) -> usize {
+    let mut n = 0;
+    while n < buf.len() {
+        match f.read(&mut buf[n..]) {
+            Ok(0) | Err(_) => break,
+            Ok(k) => n += k,
+        }
+    }
+    n
+}
+
+fn read_entry(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str, max: u64) -> Option<Vec<u8>> {
+    let f = zip.by_name(name).ok()?;
+    if f.size() > max {
+        return None;
+    }
+    let mut out = Vec::with_capacity(f.size() as usize);
+    f.take(max + 1).read_to_end(&mut out).ok()?;
+    if out.len() as u64 > max {
+        return None;
+    }
+    Some(out)
+}
+
+/// Builds a `.minipkg` in memory from `(path, bytes)` pairs. Used by the demo seed and tests.
+pub fn build_package(files: &[(&str, &[u8])]) -> std::io::Result<Vec<u8>> {
+    use std::io::Write;
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (name, data) in files {
+        w.start_file(*name, opts).map_err(std::io::Error::other)?;
+        w.write_all(data)?;
+    }
+    Ok(w.finish().map_err(std::io::Error::other)?.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest(extra: Value) -> Vec<u8> {
+        let mut m = json!({
+            "schema": "mini.app/v1", "id": "dev.test.app", "name": "Test", "version": "1.0.0",
+            "publisher": {"id": "t", "name": "T"}, "entry": {"ui": "ui/index.html"},
+            "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+        });
+        if let (Some(o), Some(e)) = (m.as_object_mut(), extra.as_object()) {
+            for (k, v) in e {
+                o.insert(k.clone(), v.clone());
+            }
+        }
+        serde_json::to_vec(&m).unwrap()
+    }
+
+    #[test]
+    fn clean_package_passes() {
+        let m = manifest(json!({}));
+        let pkg = build_package(&[("manifest.json", &m), ("ui/index.html", b"<html></html>")]).unwrap();
+        let r = scan(&pkg);
+        assert!(r.ok(), "{:?}", r.findings);
+        assert_eq!(r.sha256.len(), 64);
+    }
+
+    #[test]
+    fn blocks_traversal_and_missing_manifest() {
+        let m = manifest(json!({}));
+        let pkg =
+            build_package(&[("manifest.json", &m), ("ui/index.html", b"x"), ("../evil.sh", b"rm -rf")]).unwrap();
+        let r = scan(&pkg);
+        assert!(!r.ok());
+        assert!(r.findings.iter().any(|f| f.code == "unsafe_path"));
+        let r = scan(&build_package(&[("ui/index.html", b"x")]).unwrap());
+        assert!(r.findings.iter().any(|f| f.code == "missing_manifest"));
+        assert!(scan(b"not a zip").findings.iter().any(|f| f.code == "not_a_zip"));
+    }
+
+    #[test]
+    fn flags_sensitive_capabilities() {
+        let m = manifest(json!({"capabilities": [
+            {"id": "net.fetch", "hosts": ["*"]}, {"id": "host.fs", "mode": "rw"}, {"id": "vault"}
+        ]}));
+        let pkg = build_package(&[("manifest.json", &m), ("ui/index.html", b"x"), ("lib/x.so", b"\x7fELF")]).unwrap();
+        let r = scan(&pkg);
+        assert!(r.ok());
+        let warns: Vec<_> = r.findings.iter().filter(|f| f.level == Level::Warn).map(|f| f.code.as_str()).collect();
+        assert!(warns.contains(&"net_fetch_wide") && warns.contains(&"native_code"));
+        assert_eq!(warns.iter().filter(|c| **c == "sensitive_capability").count(), 2);
+    }
+
+    #[test]
+    fn invalid_manifest_blocks() {
+        let m = manifest(json!({"version": "one"}));
+        let r = scan(&build_package(&[("manifest.json", &m), ("ui/index.html", b"x")]).unwrap());
+        assert!(r.findings.iter().any(|f| f.code == "invalid_manifest"));
+        let m = manifest(json!({"entry": {"ui": "ui/missing.html"}}));
+        let r = scan(&build_package(&[("manifest.json", &m)]).unwrap());
+        assert!(r.findings.iter().any(|f| f.code == "missing_entry"));
+    }
+
+    #[test]
+    fn path_rules() {
+        assert!(safe_path("ui/index.html"));
+        for bad in ["/etc/passwd", "../x", "a/../b", "a\\b", "C:/x", "./x", ""] {
+            assert!(!safe_path(bad), "{bad}");
+        }
+    }
+}

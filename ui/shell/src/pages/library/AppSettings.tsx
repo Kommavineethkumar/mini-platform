@@ -1,0 +1,156 @@
+// App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
+import { useEffect, useState } from "preact/hooks";
+import type { ContextsTree, SettingDef } from "@mini/types";
+import { Button, ErrorNote, Field, Locked, Pill, Radio, Section, SettingRow, Select, Table, Toggle } from "@mini/kit";
+import { api } from "../../api/client";
+import { capabilityInfo } from "../common/capabilities";
+import { bytes } from "../common/format";
+import { useAction, useLoad } from "../common/hooks";
+import { apps as appsSignal } from "../../state";
+import { scopeLabel, scopeParam } from "../common/scopes";
+import { AppIcon, BackLink, Body, Chips, ConfirmDialog, ErrorState, Loading, Page } from "../common/ui";
+import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf } from "./logic";
+
+export function AppSettings(props: {
+  appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string) => void; toast: (t: string) => void; onGone: () => void;
+}) {
+  const app = useLoad(() => api.app(props.appId), [props.appId, appsSignal.value]);
+  const [values, setValues] = useState<Record<string, string | boolean>>({});
+  const [saved, setSaved] = useState<Record<string, string | boolean>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [confirm, setConfirm] = useState(false);
+  const [purge, setPurge] = useState(false);
+  const save = useAction();
+  const toggle = useAction();
+  const revoke = useAction();
+  const uninstall = useAction();
+
+  const a = app.data;
+  const defs: SettingDef[] = a?.manifest.settings ?? [];
+  useEffect(() => {
+    if (!a) return;
+    const v = initialValues(defs, a.settings);
+    setValues(v); setSaved(v); setErrors({});
+  }, [a?.id, a?.version, JSON.stringify(a?.settings)]);
+
+  if (app.error && !a) return <Page><Body><BackLink label="Library" onClick={props.onBack} /><ErrorState error={app.error} onRetry={app.reload} /></Body></Page>;
+  if (!a) return <Page><Body><BackLink label="Library" onClick={props.onBack} /><Loading /></Body></Page>;
+
+  const m = a.manifest;
+  const defaultView = m.views.find((v) => v.default) ?? m.views[0];
+  const slots = slotsOf(a);
+
+  const doSave = async () => {
+    const { payload, errors: errs } = buildSettings(defs, values);
+    setErrors(errs);
+    if (Object.keys(errs).length) return;
+    const ok = await save.run(() => api.saveSettings(a.id, payload));
+    if (ok !== undefined) { setSaved(values); props.toast("Settings saved"); void app.reload(); }
+  };
+
+  const doUninstall = async () => {
+    const ok = await uninstall.run(() => api.uninstall(a.id, scopeParam(a.scope), purge));
+    if (ok !== undefined) { props.toast(purge ? `${m.name} and its data were removed` : `${m.name} uninstalled. Its data is kept for 30 days.`); props.onGone(); }
+  };
+
+  return (
+    <Page>
+      <Body max={900}>
+        <BackLink label="Library" onClick={props.onBack} />
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <AppIcon appId={a.id} name={m.name} category={m.category} size={48} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650 }}>{m.name}</h1>
+            <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{m.publisher.name} · {a.version}{slots.length ? ` · ${slots.join(", ")}` : ""}</div>
+          </div>
+          {a.source === "dev" && <Pill kind="warn">Dev build</Pill>}
+          {!a.enabled && <Pill>Disabled</Pill>}
+          <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
+          {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" onClick={() => { setPurge(false); uninstall.setError(undefined); setConfirm(true); }}>Uninstall</Button>}
+        </div>
+        {m.description && <div class="muted" style={{ fontSize: 13, marginTop: -6 }}>{m.description}</div>}
+
+        <Section title="Granted" sub="Revoking takes effect immediately.">
+          <ErrorNote error={revoke.error} />
+          <Table
+            empty={<div class="muted" style={{ padding: "10px 2px", fontSize: 12.5 }}>Nothing has been granted yet. It asks when it needs something.</div>}
+            rows={a.grants}
+            columns={[
+              { key: "cap", title: "Capability", render: (g) => <span class="mono" style={{ fontSize: 12 }}>{g.capability}</span> },
+              { key: "for", title: "For", render: (g) => <span title={capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).sentence}>{capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).sentence}</span> },
+              { key: "dec", title: "Decision", render: (g) => <Pill kind={g.decision === "allow" ? "ok" : g.decision === "deny" ? "danger" : "warn"}>{g.decision === "allow" ? "Allowed" : g.decision === "deny" ? "Denied" : "Asks"}</Pill> },
+              { key: "until", title: "Until", render: (g) => grantUntil(g.expiresAt) },
+              { key: "rev", title: "", align: "right", width: 80, render: (g) => <Button size="sm" kind="ghost" disabled={revoke.busy} onClick={async () => { const ok = await revoke.run(() => api.revokeGrant(g.id)); if (ok !== undefined) { props.toast("Permission revoked"); void app.reload(); } }}>Revoke</Button> },
+            ]} />
+        </Section>
+
+        {defs.length > 0 && (
+          <Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving..." : "Save"}</Button>}>
+            <div class="card" style={{ padding: "4px 16px 14px" }}>
+              {defs.map((d, i) => <SettingField def={d} first={i === 0} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues({ ...values, [d.key]: v })} />)}
+            </div>
+            <ErrorNote error={save.error} />
+          </Section>
+        )}
+
+        <Section title="Actions it exports" sub="What people, agents and the CLI can call.">
+          {m.actions.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>It exports no actions.</div> : (
+            <div>
+              {m.actions.map((act, i) => {
+                const acc = agentAccess(act.sideEffect);
+                return (
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 2px", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div class="mono" style={{ fontSize: 12.5 }}>{act.id}</div>
+                      <div class="muted" style={{ fontSize: 12 }}>{act.title}{act.description ? ` · ${act.description}` : ""}</div>
+                    </div>
+                    <span class="muted" style={{ fontSize: 12 }}>{sideEffectText(act.sideEffect)}</span>
+                    <Pill kind={acc.kind}>{acc.text}</Pill>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Section>
+
+        <Section title="Data">
+          <div class="card" style={{ padding: "2px 16px" }}>
+            <SettingRow first title="Stored on this Mac" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
+            <SettingRow title="Installed for" sub={`${scopeLabel(a.scope, props.tree)} · ${a.source === "local" ? "built in" : a.source === "dev" ? "linked dev folder" : a.source === "file" ? "from a file" : "from a portal"}`} />
+            <SettingRow title="Enabled" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
+              control={a.required ? <Locked text="Managed" /> : <Toggle label={`Enable ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
+          </div>
+          <ErrorNote error={toggle.error} />
+        </Section>
+        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: 6 }}>Declared in its manifest</div><Chips items={m.capabilities.map((c) => c.id)} /></div>}
+      </Body>
+
+      {confirm && (
+        <ConfirmDialog title={`Uninstall ${m.name}?`} sub={`This removes it from ${scopeLabel(a.scope, props.tree)}.`} confirm="Uninstall" danger busy={uninstall.busy} error={uninstall.error}
+          onConfirm={doUninstall} onClose={() => setConfirm(false)}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <Radio name="purge" checked={!purge} onChange={() => setPurge(false)} label={<b style={{ fontWeight: 600 }}>Keep my data</b>} sub="It stays on this Mac for 30 days, so reinstalling brings it back." />
+            <Radio name="purge" checked={purge} onChange={() => setPurge(true)} label={<b style={{ fontWeight: 600 }}>Delete my data now</b>} sub="Notes, settings and storage are erased. This cannot be undone." />
+          </div>
+        </ConfirmDialog>
+      )}
+    </Page>
+  );
+}
+
+/** One generated settings field (L3). */
+export function SettingField({ def, value, error, first, onChange }: { def: SettingDef; value: string | boolean; error?: string; first?: boolean; onChange: (v: string | boolean) => void }) {
+  if (def.type === "boolean") {
+    return <SettingRow first={first} title={def.title} sub={def.description} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;
+  }
+  const control = def.type === "enum"
+    ? <Select width={220} value={String(value)} onChange={onChange} options={(def.options ?? []).map((o) => ({ value: o, label: o }))} />
+    : <Field width={220} type={def.type === "secret" ? "password" : def.type === "number" ? "text" : "text"} value={String(value)} onInput={onChange} error={error}
+        placeholder={def.type === "secret" ? "Stored in the vault" : undefined} />;
+  return (
+    <div>
+      <SettingRow first={first} title={def.title} sub={def.description ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
+      {error && def.type === "enum" && <div class="hint" style={{ color: "var(--danger-ink)", marginTop: -8, paddingBottom: 8 }}>{error}</div>}
+    </div>
+  );
+}

@@ -1,0 +1,197 @@
+//! Folder confinement shared by `host.fs`, `host.pty` and `host.process`.
+//!
+//! Roots come from the grant's `constraints.roots`: `${workspace}` (the workspace folder),
+//! `${home}` / `~`, or absolute paths. Every path an app names is canonicalized (so symlinks and `..`
+//! are resolved by the operating system) and must land inside a canonical root.
+use crate::util::{home_dir, io_err};
+use mini_contract::{Context, HostEnv, MiniError, MiniResult};
+use serde_json::Value;
+use std::path::{Component, Path, PathBuf};
+
+pub(crate) struct Roots {
+    roots: Vec<PathBuf>,
+    pub write: bool,
+}
+
+fn outside() -> MiniError {
+    MiniError::forbidden("that path is outside the folders this app may use")
+}
+
+/// Expand `${workspace}`, `${home}` and `~` at the start of a path. `None` when the workspace has no folder.
+pub(crate) fn expand(s: &str, env: &dyn HostEnv, ctx: &Context) -> Option<PathBuf> {
+    fn join(base: PathBuf, rest: &str) -> PathBuf {
+        let rest = rest.trim_start_matches('/');
+        if rest.is_empty() {
+            base
+        } else {
+            base.join(rest)
+        }
+    }
+    if let Some(rest) = s.strip_prefix("${workspace}") {
+        return env.workspace_folder(ctx).map(|b| join(b, rest));
+    }
+    if let Some(rest) = s.strip_prefix("${home}") {
+        return home_dir().map(|b| join(b, rest));
+    }
+    if s == "~" || s.starts_with("~/") {
+        return home_dir().map(|b| join(b, &s[1..]));
+    }
+    Some(PathBuf::from(s))
+}
+
+impl Roots {
+    /// Read `roots` / `mode` from grant constraints. `Ok(None)` when no roots are given and
+    /// `default_workspace` is false (callers that do not need confinement).
+    pub fn from_constraints(
+        constraints: &Value,
+        env: &dyn HostEnv,
+        ctx: &Context,
+        default_workspace: bool,
+    ) -> MiniResult<Option<Roots>> {
+        let list: Vec<String> = match constraints.get("roots") {
+            Some(Value::Array(a)) => a
+                .iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect(),
+            Some(Value::String(s)) => vec![s.clone()],
+            Some(Value::Null) | None => {
+                if default_workspace {
+                    vec!["${workspace}".to_string()]
+                } else {
+                    return Ok(None);
+                }
+            }
+            Some(_) => {
+                return Err(MiniError::invalid(
+                    "constraint `roots` must be a list of folders",
+                ))
+            }
+        };
+        let mut roots = Vec::new();
+        for r in list {
+            let Some(p) = expand(&r, env, ctx) else {
+                continue;
+            };
+            if !p.is_absolute() {
+                continue;
+            }
+            if let Ok(c) = p.canonicalize() {
+                if c.is_dir() && !roots.contains(&c) {
+                    roots.push(c);
+                }
+            }
+        }
+        if roots.is_empty() {
+            return Err(MiniError::forbidden(
+                "no folder is available for this app (the workspace has no folder, or the granted folders do not exist)",
+            ));
+        }
+        let write = constraints.get("mode").and_then(Value::as_str) == Some("rw");
+        Ok(Some(Roots { roots, write }))
+    }
+
+    pub fn first(&self) -> &Path {
+        &self.roots[0]
+    }
+
+    pub fn is_root(&self, p: &Path) -> bool {
+        self.roots.iter().any(|r| r == p)
+    }
+
+    pub fn contains(&self, p: &Path) -> bool {
+        self.roots.iter().any(|r| p.starts_with(r))
+    }
+
+    pub fn require_write(&self) -> MiniResult<()> {
+        if self.write {
+            Ok(())
+        } else {
+            Err(MiniError::forbidden(
+                "this app only has read access to its folders",
+            ))
+        }
+    }
+
+    /// Turn what an app typed into an absolute path (relative paths are relative to the first root).
+    pub fn user_path(&self, raw: &str, env: &dyn HostEnv, ctx: &Context) -> MiniResult<PathBuf> {
+        if raw.is_empty() || raw.contains('\0') {
+            return Err(MiniError::invalid("`path` must be a non-empty path"));
+        }
+        let p = expand(raw, env, ctx)
+            .ok_or_else(|| MiniError::invalid("this workspace has no folder"))?;
+        Ok(if p.is_absolute() {
+            p
+        } else {
+            self.first().join(p)
+        })
+    }
+
+    /// Resolve a path that may or may not exist, following symlinks. Returns the canonical path
+    /// (or canonical-ancestor + remaining names) and whether it exists. Refuses anything outside the roots,
+    /// and refuses `..` in the part that does not exist yet.
+    pub fn resolve(&self, p: &Path) -> MiniResult<(PathBuf, bool)> {
+        match p.canonicalize() {
+            Ok(c) => {
+                if !self.contains(&c) {
+                    return Err(outside());
+                }
+                Ok((c, true))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // Walk up to the deepest entry that exists.
+                let mut rest: Vec<std::ffi::OsString> = Vec::new();
+                let mut cur = p.to_path_buf();
+                loop {
+                    match std::fs::symlink_metadata(&cur) {
+                        Ok(md) => {
+                            if md.file_type().is_symlink() && cur.canonicalize().is_err() {
+                                return Err(MiniError::invalid(
+                                    "that path goes through a broken symlink",
+                                ));
+                            }
+                            break;
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                            match cur.components().next_back() {
+                                Some(Component::Normal(n)) => rest.push(n.to_os_string()),
+                                _ => return Err(outside()),
+                            }
+                            if !cur.pop() {
+                                return Err(outside());
+                            }
+                        }
+                        Err(e) => return Err(io_err(e, "path")),
+                    }
+                }
+                let mut base = cur.canonicalize().map_err(|e| io_err(e, "path"))?;
+                for n in rest.into_iter().rev() {
+                    base.push(n);
+                }
+                if !self.contains(&base) {
+                    return Err(outside());
+                }
+                Ok((base, false))
+            }
+            Err(e) => Err(io_err(e, "path")),
+        }
+    }
+
+    /// Like `resolve` but does not follow a symlink in the last component (for `stat` and `remove`).
+    pub fn resolve_nofollow(&self, p: &Path) -> MiniResult<(PathBuf, bool)> {
+        let name = match p.components().next_back() {
+            Some(Component::Normal(n)) => n.to_os_string(),
+            _ => {
+                // `..`, `.`, or a bare root: resolve normally (a root is checked by the caller).
+                return self.resolve(p);
+            }
+        };
+        let parent = p.parent().ok_or_else(outside)?;
+        let (pc, _) = self.resolve(parent)?;
+        let full = pc.join(name);
+        let exists = std::fs::symlink_metadata(&full).is_ok();
+        if !self.contains(&full) {
+            return Err(outside());
+        }
+        Ok((full, exists))
+    }
+}

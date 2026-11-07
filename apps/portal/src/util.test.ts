@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { activityDays, bare, firstName, hostOf, hourlyBuckets, isLocalContext, parseEmails, slugify } from "./util";
+
+describe("ids and context", () => {
+  it("strips the account prefix", () => {
+    expect(bare("acct_1/ws_2")).toBe("ws_2");
+    expect(bare("ws_2")).toBe("ws_2");
+    expect(bare(undefined)).toBe("");
+  });
+  it("detects the local workspace", () => {
+    expect(isLocalContext({ workspace: "local:ws_1" })).toBe(true);
+    expect(isLocalContext({ account: "acct_1", workspace: "local:ws_1" })).toBe(true);
+    expect(isLocalContext({ account: "acct_1", workspace: "acct_1/ws_1" })).toBe(false);
+    expect(isLocalContext(undefined)).toBe(true);
+  });
+});
+
+describe("parseEmails", () => {
+  it("splits pasted lists, lowercases, dedupes and reports rejects", () => {
+    const r = parseEmails("Ana@acme.com, joe@acme.com;\n li@acme.com  ana@acme.com not-an-email <bo@acme.com>");
+    expect(r.emails).toEqual(["ana@acme.com", "joe@acme.com", "li@acme.com", "bo@acme.com"]);
+    expect(r.invalid).toEqual(["not-an-email"]);
+  });
+  it("skips ones already added", () => {
+    expect(parseEmails("a@x.com b@x.com", ["A@x.com"]).emails).toEqual(["b@x.com"]);
+  });
+});
+
+describe("misc", () => {
+  it("slugify", () => expect(slugify("  Mini 1.4 — Parity! ")).toBe("mini-1-4-parity"));
+  it("firstName", () => {
+    expect(firstName("Vinny Kumar")).toBe("Vinny");
+    expect(firstName("", "ana@acme.com")).toBe("ana");
+  });
+  it("hostOf", () => {
+    expect(hostOf("http://127.0.0.1:7420")).toBe("127.0.0.1:7420");
+    expect(hostOf("acme.mini.host/x")).toBe("acme.mini.host");
+  });
+});
+
+describe("activityDays", () => {
+  const day = 86_400_000;
+  const now = Date.UTC(2026, 10, 7, 12);
+  it("places dated counts on the last day of a 140-day window", () => {
+    const d = activityDays([{ day: "2026-11-07", count: 4 }, { day: "2026-11-06", count: 2 }, { date: now - 500 * day, count: 9 }], 20, now);
+    expect(d).toHaveLength(140);
+    expect(d[139]).toBe(4);
+    expect(d[138]).toBe(2);
+    expect(d.reduce((a, b) => a + b, 0)).toBe(6);
+  });
+  it("right-aligns a plain array and accepts maps", () => {
+    const d = activityDays([1, 2, 3], 20, now);
+    expect(d.slice(-3)).toEqual([1, 2, 3]);
+    expect(activityDays({ "2026-11-07": 5 }, 20, now)[139]).toBe(5);
+    expect(activityDays(undefined, 2, now)).toEqual(new Array(14).fill(0));
+  });
+});
+
+describe("hourlyBuckets", () => {
+  it("counts the last 24 hours", () => {
+    const now = Date.UTC(2026, 10, 7, 12, 30);
+    const h = 3_600_000;
+    const b = hourlyBuckets([now, now - 1000, now - h, now - 30 * h], now);
+    expect(b).toHaveLength(24);
+    expect(b[23]).toBe(2);
+    expect(b[22]).toBe(1);
+    expect(b.reduce((a, c) => a + c, 0)).toBe(3);
+  });
+});
+
+import { whenOptions } from "./util";
+describe("whenOptions", () => {
+  it("offers now, 1 h, tomorrow and Friday at 18:00 local", () => {
+    const now = new Date(2026, 10, 4, 10, 15).getTime(); // a Wednesday
+    const o = whenOptions(now);
+    expect(o.map((x) => x.value)).toEqual(["now", "1h", "tomorrow", "friday", "custom"]);
+    expect(o[0]!.at).toBe(now);
+    expect(o[1]!.at).toBe(now + 3_600_000);
+    const t = new Date(o[2]!.at!);
+    expect([t.getDay(), t.getHours(), t.getMinutes()]).toEqual([4, 18, 0]);
+    const f = new Date(o[3]!.at!);
+    expect([f.getDay(), f.getHours(), f.getDate()]).toEqual([5, 18, 6]);
+    expect(o[4]!.at).toBeUndefined();
+  });
+  it("skips a duplicate Friday when tomorrow is Friday, and rolls to next week after 18:00 on Friday", () => {
+    const thu = new Date(2026, 10, 5, 9, 0).getTime();
+    expect(whenOptions(thu).map((x) => x.value)).toEqual(["now", "1h", "tomorrow", "custom"]);
+    const fri = new Date(2026, 10, 6, 19, 0).getTime();
+    const f = new Date(whenOptions(fri).find((x) => x.value === "friday")!.at!);
+    expect([f.getDay(), f.getDate()]).toEqual([5, 13]);
+  });
+});
+
+import { logoProblem } from "./util";
+describe("logoProblem", () => {
+  it("accepts empty and plain svg", () => {
+    expect(logoProblem("")).toBe("");
+    expect(logoProblem('<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>')).toBe("");
+  });
+  it("rejects scripts, handlers, non-svg and huge input", () => {
+    expect(logoProblem("<svg><script>alert(1)</script></svg>")).toMatch(/scripts/);
+    expect(logoProblem('<svg onload="x()"></svg>')).toMatch(/scripts/);
+    expect(logoProblem("hello")).toMatch(/full SVG/);
+    expect(logoProblem("<svg>" + "a".repeat(30_000) + "</svg>")).toMatch(/too large/);
+  });
+});

@@ -1,0 +1,206 @@
+//! Test doubles: a fake `HostEnv` with in-memory kv and captured events.
+use mini_contract::*;
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub type CapRecord = (Actor, String, Context, String, String, Value);
+
+pub struct FakeEnv {
+    pub profile: PathBuf,
+    pub workspace: Mutex<Option<PathBuf>>,
+    pub events: Mutex<Vec<Event>>,
+    pub kv: Mutex<HashMap<String, BTreeMap<String, Value>>>,
+    pub secrets: Mutex<HashMap<(String, String), String>>,
+    pub cap_calls: Mutex<Vec<CapRecord>>,
+    _tmp: Option<tempfile::TempDir>,
+}
+
+impl FakeEnv {
+    pub fn new(profile: PathBuf, workspace: Option<PathBuf>) -> Arc<FakeEnv> {
+        Arc::new(FakeEnv {
+            profile,
+            workspace: Mutex::new(workspace),
+            events: Mutex::default(),
+            kv: Mutex::default(),
+            secrets: Mutex::default(),
+            cap_calls: Mutex::default(),
+            _tmp: None,
+        })
+    }
+
+    /// Env with its own temp profile dir (kept alive by the env).
+    pub fn temp() -> Arc<FakeEnv> {
+        let tmp = tempfile::tempdir().unwrap();
+        Arc::new(FakeEnv {
+            profile: tmp.path().to_path_buf(),
+            workspace: Mutex::new(None),
+            events: Mutex::default(),
+            kv: Mutex::default(),
+            secrets: Mutex::default(),
+            cap_calls: Mutex::default(),
+            _tmp: Some(tmp),
+        })
+    }
+
+    pub fn events_of(&self, kind: &str) -> Vec<Event> {
+        self.events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e.kind == kind)
+            .cloned()
+            .collect()
+    }
+
+    pub fn wait_event(&self, kind: &str, timeout: Duration) -> Option<Event> {
+        let t = Instant::now();
+        while t.elapsed() < timeout {
+            if let Some(e) = self.events_of(kind).into_iter().next() {
+                return Some(e);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        None
+    }
+}
+
+pub fn ctx(ws: &str) -> Context {
+    Context {
+        account: None,
+        org: None,
+        workspace: ws.into(),
+        project: None,
+    }
+}
+
+impl HostEnv for FakeEnv {
+    fn profile_dir(&self) -> PathBuf {
+        self.profile.clone()
+    }
+    fn workspace_folder(&self, _context: &Context) -> Option<PathBuf> {
+        self.workspace.lock().unwrap().clone()
+    }
+    fn emit(&self, event: Event) {
+        self.events.lock().unwrap().push(event);
+    }
+    fn log_activity(&self, _event: ActivityEvent) {}
+    fn kv_get(&self, ns: &str, key: &str) -> MiniResult<Option<Value>> {
+        Ok(self
+            .kv
+            .lock()
+            .unwrap()
+            .get(ns)
+            .and_then(|m| m.get(key))
+            .cloned())
+    }
+    fn kv_set(&self, ns: &str, key: &str, value: &Value) -> MiniResult<()> {
+        self.kv
+            .lock()
+            .unwrap()
+            .entry(ns.into())
+            .or_default()
+            .insert(key.into(), value.clone());
+        Ok(())
+    }
+    fn kv_delete(&self, ns: &str, key: &str) -> MiniResult<()> {
+        if let Some(m) = self.kv.lock().unwrap().get_mut(ns) {
+            m.remove(key);
+        }
+        Ok(())
+    }
+    fn kv_list(&self, ns: &str, prefix: &str) -> MiniResult<Vec<String>> {
+        Ok(self
+            .kv
+            .lock()
+            .unwrap()
+            .get(ns)
+            .map(|m| {
+                m.keys()
+                    .filter(|k| k.starts_with(prefix))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+    fn vault_secret(&self, item_id: &str, field: &str) -> MiniResult<String> {
+        self.secrets
+            .lock()
+            .unwrap()
+            .get(&(item_id.to_string(), field.to_string()))
+            .cloned()
+            .ok_or_else(|| MiniError::not_found("no such secret"))
+    }
+    fn invoke(
+        &self,
+        _actor: Actor,
+        _request: InvokeRequest,
+    ) -> BoxFuture<'static, MiniResult<InvokeResponse>> {
+        Box::pin(async { Err(MiniError::internal("not available in tests")) })
+    }
+    fn cap(
+        &self,
+        actor: Actor,
+        app_id: String,
+        context: Context,
+        capability: String,
+        op: String,
+        args: Value,
+    ) -> BoxFuture<'static, MiniResult<CapOutput>> {
+        self.cap_calls
+            .lock()
+            .unwrap()
+            .push((actor, app_id, context, capability, op, args));
+        Box::pin(async { Ok(CapOutput::Json(serde_json::json!({ "ok": true }))) })
+    }
+    fn ask(
+        &self,
+        _request: ApprovalRequest,
+        _wait_ms: u64,
+    ) -> BoxFuture<'static, MiniResult<ApprovalRequest>> {
+        Box::pin(async { Err(MiniError::internal("not available in tests")) })
+    }
+}
+
+/// Call a capability and unwrap its JSON output.
+pub async fn call_cap(
+    env: &Arc<FakeEnv>,
+    cap: &dyn Capability,
+    app: Option<&str>,
+    ws: &str,
+    op: &str,
+    args: Value,
+    constraints: Value,
+) -> MiniResult<Value> {
+    match call_raw(env, cap, app, ws, op, args, constraints).await? {
+        CapOutput::Json(v) => Ok(v),
+        CapOutput::Stream(_) => panic!("unexpected stream"),
+    }
+}
+
+pub async fn call_raw(
+    env: &Arc<FakeEnv>,
+    cap: &dyn Capability,
+    app: Option<&str>,
+    ws: &str,
+    op: &str,
+    args: Value,
+    constraints: Value,
+) -> MiniResult<CapOutput> {
+    let env_dyn: Arc<dyn HostEnv> = env.clone();
+    cap.call(CapCall {
+        actor: match app {
+            Some(a) => Actor::App { app_id: a.into() },
+            None => Actor::User,
+        },
+        app_id: app.map(String::from),
+        context: ctx(ws),
+        op: op.into(),
+        args,
+        constraints,
+        env: env_dyn,
+    })
+    .await
+}

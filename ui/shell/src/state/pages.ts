@@ -1,0 +1,62 @@
+// Core pages (settings, library, onboarding …) are owned by the shell-pages agent in `src/pages/index.ts`.
+// That file may not exist yet: the glob below resolves to nothing then, and the shell shows a placeholder.
+//
+// Expected export (all of these shapes are accepted):
+//   export const PAGES: Record<string, ComponentType<PageProps> | PageSpec>
+//   export const PAGES: (PageSpec & { id: string })[]
+// where PageSpec = { title?, icon?, keywords?, group?, palette?, component | Component | render }.
+import type { ComponentType } from "preact";
+import { humanize } from "./schema";
+
+export interface PageProps {
+  /** Full route, e.g. "settings/accounts". */
+  route: string;
+  /** Everything after the page id ("accounts"), or "". */
+  sub: string;
+  /** Extra params given when the page was opened. */
+  params: Record<string, unknown>;
+  /** Navigate to another core route, e.g. navigate("settings/accounts"). */
+  navigate: (route: string) => void;
+}
+export interface PageSpec { title?: string; icon?: string; keywords?: string[]; group?: string; palette?: boolean; component?: ComponentType<PageProps>; Component?: ComponentType<PageProps>; render?: ComponentType<PageProps>; page?: ComponentType<PageProps> }
+export interface PageDef { id: string; title: string; icon: string; keywords: string[]; group: string; palette: boolean; component: ComponentType<PageProps> | null }
+
+const mods = import.meta.glob("../pages/index.ts", { eager: true }) as Record<string, { PAGES?: unknown }>;
+
+const DEFAULT_ICON: Record<string, string> = { settings: "gear", library: "grid", onboarding: "star", requests: "bell", activity: "history", vault: "key", models: "cpu" };
+const BUILTIN_TITLES: Record<string, string> = { settings: "Settings", library: "Library", onboarding: "Welcome to Mini", requests: "Requests", activity: "Activity" };
+
+function normalise(id: string, v: unknown): PageDef | null {
+  const spec: PageSpec = typeof v === "function" ? { component: v as ComponentType<PageProps> } : v && typeof v === "object" ? (v as PageSpec) : {};
+  const component = spec.component ?? spec.Component ?? spec.render ?? spec.page ?? null;
+  if (!component) return null;
+  return { id, title: spec.title ?? BUILTIN_TITLES[id.split("/")[0]!] ?? humanize(id), icon: spec.icon ?? DEFAULT_ICON[id.split("/")[0]!] ?? "doc", keywords: spec.keywords ?? [], group: spec.group ?? (id.startsWith("settings") ? "settings" : "core"), palette: spec.palette !== false, component };
+}
+
+let cache: PageDef[] | null = null;
+export function getPages(): PageDef[] {
+  if (cache) return cache;
+  const out: PageDef[] = [];
+  for (const m of Object.values(mods)) {
+    const raw = m?.PAGES;
+    if (Array.isArray(raw)) {
+      for (const p of raw) if (p && typeof p === "object" && typeof (p as any).id === "string") { const d = normalise((p as any).id, p); if (d) out.push(d); }
+    } else if (raw && typeof raw === "object") {
+      for (const [id, v] of Object.entries(raw)) { const d = normalise(id, v); if (d) out.push(d); }
+    }
+  }
+  return (cache = out);
+}
+
+/** The page for a route's first segment, plus the sub-route. */
+export function resolvePage(route: string): { def: PageDef | null; sub: string; id: string } {
+  const [id = "", ...rest] = route.split("/");
+  return { def: getPages().find((p) => p.id === id) ?? null, sub: rest.join("/"), id };
+}
+
+export function pageTitle(id: string): string {
+  return getPages().find((p) => p.id === id)?.title ?? BUILTIN_TITLES[id] ?? humanize(id);
+}
+export function pageIcon(id: string): string {
+  return getPages().find((p) => p.id === id)?.icon ?? DEFAULT_ICON[id] ?? "doc";
+}

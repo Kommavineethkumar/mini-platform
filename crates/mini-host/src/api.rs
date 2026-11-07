@@ -1,0 +1,1263 @@
+//! HTTP routes (HOST_API.md).
+
+use crate::auth::{Caller, Loopback};
+use crate::error::{err, forbidden, ApiError, ApiResult};
+use crate::state::S;
+use crate::{apps, assets, caps, dispatch, env, portal, ws};
+use axum::body::{Body, Bytes};
+use axum::extract::{FromRequest, Path, Query, Request, State};
+use axum::http::{HeaderMap, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, delete, get, patch, post, put};
+use axum::{Json, Router};
+use futures_util::StreamExt;
+use mini_contract::{
+    new_id, now_ms, Actor, CapOutput, Context, Decision, ErrorCode, Event, InvokeRequest, InvokeResponse, MiniError,
+    RequestKind, RequestStatus, Risk, Rule, RuleDecision, Scope, ScopeKind,
+};
+use mini_store::{ExternalAgent, TokenKind};
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+type Q = Query<HashMap<String, String>>;
+
+/// JSON body with contract errors (instead of axum's plain-text rejection).
+pub struct JsonBody<T>(pub T);
+
+impl<T: DeserializeOwned> FromRequest<S> for JsonBody<T> {
+    type Rejection = ApiError;
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let bytes = Bytes::from_request(req, state)
+            .await
+            .map_err(|e| err(ErrorCode::InvalidInput, format!("Could not read the request body: {e}")))?;
+        let slice: &[u8] = if bytes.iter().all(|b| b.is_ascii_whitespace()) { b"{}" } else { &bytes };
+        serde_json::from_slice(slice)
+            .map(JsonBody)
+            .map_err(|e| err(ErrorCode::InvalidInput, format!("Request body is not valid: {e}")))
+    }
+}
+
+fn ok(v: Value) -> ApiResult<Json<Value>> {
+    Ok(Json(v))
+}
+
+fn to_value<T: serde::Serialize>(v: &T) -> Value {
+    serde_json::to_value(v).unwrap_or(Value::Null)
+}
+
+pub fn router(state: S) -> Router {
+    let api = Router::new()
+        .route("/status", get(status))
+        .route("/contexts", get(contexts))
+        .route("/contexts/active", put(set_active))
+        .route("/local/workspaces", post(create_workspace))
+        .route("/local/workspaces/{id}", patch(update_workspace).delete(delete_workspace))
+        .route("/accounts", get(list_accounts).post(connect_account))
+        .route("/accounts/{id}", delete(delete_account))
+        .route("/accounts/{id}/refresh", post(refresh_account))
+        .route("/portal/{account}/{*path}", any(portal_proxy))
+        .route("/apps", get(list_apps))
+        .route("/apps/install", post(install))
+        .route("/apps/install/confirm", post(install_confirm))
+        .route("/apps/{id}", get(get_app).delete(uninstall))
+        .route("/apps/{id}/enable", post(enable_app))
+        .route("/apps/{id}/disable", post(disable_app))
+        .route("/apps/{id}/settings", get(get_settings).put(put_settings))
+        .route("/apps/{id}/icon", get(app_icon))
+        .route("/apps/{id}/token", post(app_token))
+        .route("/catalog", get(catalog))
+        .route("/packages/publish", post(publish))
+        .route("/dev/link", post(dev_link))
+        .route("/dev/shell-token", get(dev_shell_token))
+        .route("/layout", get(get_layout).put(put_layout))
+        .route("/views/open", post(views_open))
+        .route("/actions", get(list_actions))
+        .route("/actions/invoke", post(invoke))
+        .route("/actions/ui-result", post(ui_result))
+        .route("/grants", get(list_grants))
+        .route("/grants/{id}", delete(delete_grant))
+        .route("/rules", get(list_rules).post(create_rule))
+        .route("/rules/{id}", patch(update_rule).delete(delete_rule))
+        .route("/requests", get(list_requests))
+        .route("/requests/{id}", get(get_request))
+        .route("/requests/{id}/wait", get(wait_request))
+        .route("/requests/{id}/decide", post(decide_request))
+        .route("/activity", get(activity))
+        .route("/activity/stats", get(activity_stats))
+        .route("/cap/{capability}/{op}", post(cap_call))
+        .route("/settings", get(get_core_settings).put(put_core_settings))
+        .route("/models/providers", get(list_providers).post(upsert_provider))
+        .route("/models/providers/{id}", get(get_provider).delete(delete_provider))
+        .route("/models/routing", get(get_routing).put(put_routing))
+        .route("/vault/status", get(vault_status))
+        .route("/vault/unlock", post(vault_unlock))
+        .route("/vault/lock", post(vault_lock))
+        .route("/vault/items", get(vault_list).post(vault_create))
+        .route("/vault/items/{id}", get(vault_get).patch(vault_update).delete(vault_delete))
+        .route("/agents", get(list_agents).post(preauthorize_agent))
+        .route("/agents/connect", post(agent_connect))
+        .route("/agents/connect/{request_id}", get(agent_connect_poll))
+        .route("/agents/{id}", delete(revoke_agent))
+        .route("/events", get(ws::events))
+        .route("/ws/pty/{id}", get(ws::pty))
+        .fallback(api_not_found);
+
+    Router::new()
+        .nest("/api/v1", api)
+        .route("/mcp", any(mcp_missing))
+        .route("/apps/{id}/{version}/{*path}", get(assets::app_asset))
+        .fallback(assets::shell)
+        .with_state(state)
+}
+
+async fn api_not_found() -> ApiError {
+    err(ErrorCode::NotFound, "No such endpoint.")
+}
+
+async fn mcp_missing() -> ApiError {
+    err(ErrorCode::UnsupportedRole, "The MCP endpoint is not enabled in this host.")
+}
+
+/// `?workspace=&account=&org=&project=` override, else the active context.
+fn ctx_from_query(state: &S, q: &HashMap<String, String>) -> Result<Context, ApiError> {
+    match q.get("workspace").filter(|w| !w.is_empty()) {
+        Some(ws) => Ok(Context {
+            account: q.get("account").cloned().filter(|s| !s.is_empty()),
+            org: q.get("org").cloned().filter(|s| !s.is_empty()),
+            workspace: ws.clone(),
+            project: q.get("project").cloned().filter(|s| !s.is_empty()),
+        }),
+        None => Ok(state.current_context()?),
+    }
+}
+
+// ---------------------------------------------------------------- status and context
+
+async fn status(State(s): State<S>, _c: Caller) -> ApiResult<Json<Value>> {
+    let portals: Vec<Value> = s
+        .store
+        .account_list()?
+        .iter()
+        .map(|a| json!({ "id": a.id, "url": a.portal_url, "status": a.status }))
+        .collect();
+    ok(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "api": mini_contract::HOST_API_VERSION,
+        "role": s.role,
+        "profile": s.profile,
+        "uptimeMs": s.started.elapsed().as_millis() as u64,
+        "port": s.port(),
+        "dev": s.dev,
+        "worker": s.worker.is_some(),
+        "capabilities": s.caps.keys().collect::<Vec<_>>(),
+        "portals": portals,
+    }))
+}
+
+fn contexts_json(s: &S) -> Result<Value, ApiError> {
+    let active = s.current_context()?;
+    let local: Vec<Value> = s.store.workspace_list()?.iter().map(|w| to_value(w)).collect();
+    let accounts: Vec<Value> = s.store.account_list()?.iter().map(portal::account_tree).collect();
+    Ok(json!({ "local": local, "accounts": accounts, "active": active }))
+}
+
+async fn contexts(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    ok(contexts_json(&s)?)
+}
+
+async fn set_active(State(s): State<S>, c: Caller, JsonBody(ctx): JsonBody<Context>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    match &ctx.account {
+        None => {
+            if s.store.workspace_get(&ctx.workspace)?.is_none() {
+                return Err(err(ErrorCode::NotFound, "That workspace does not exist."));
+            }
+            if ctx.org.is_some() || ctx.project.is_some() {
+                return Err(err(ErrorCode::InvalidInput, "Local workspaces have no organization or projects."));
+            }
+        }
+        Some(acct) => {
+            let a = portal::account(&s, acct)?;
+            if !portal::context_known(&a, &ctx) {
+                return Err(err(ErrorCode::NotFound, "That workspace is not in this account."));
+            }
+        }
+    }
+    s.store.active_set(&ctx)?;
+    s.emit(Event::new("context.changed", json!({ "context": ctx })));
+    if ctx.account.is_some() {
+        let s2 = s.clone();
+        let c2 = ctx.clone();
+        tokio::spawn(async move {
+            if let Err(e) = portal::apply_templates(&s2, &c2).await {
+                tracing::info!(error = %e.message, "could not apply templates");
+            }
+        });
+    }
+    ok(json!({ "active": ctx }))
+}
+
+#[derive(Deserialize)]
+struct NewWorkspace {
+    name: String,
+    folder: Option<String>,
+}
+
+async fn create_workspace(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<NewWorkspace>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let ws = s.create_local_workspace(&b.name, b.folder.filter(|f| !f.is_empty()))?;
+    s.emit(Event::new("contexts.changed", json!({ "workspace": ws.id })));
+    ok(to_value(&ws))
+}
+
+async fn update_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let name = match b.get("name") {
+        Some(Value::String(n)) => {
+            let n = n.trim();
+            if n.is_empty() || n.chars().count() > 80 {
+                return Err(err(ErrorCode::InvalidInput, "Workspace name must be 1–80 characters."));
+            }
+            Some(n.to_string())
+        }
+        Some(_) => return Err(err(ErrorCode::InvalidInput, "name must be a string")),
+        None => None,
+    };
+    let folder: Option<Option<String>> = match b.get("folder") {
+        Some(Value::Null) => Some(None),
+        Some(Value::String(f)) if f.is_empty() => Some(None),
+        Some(Value::String(f)) => {
+            crate::state::validate_folder(f)?;
+            Some(Some(f.clone()))
+        }
+        Some(_) => return Err(err(ErrorCode::InvalidInput, "folder must be a string")),
+        None => None,
+    };
+    if !s.store.workspace_update(&id, name.as_deref(), folder.as_ref().map(|f| f.as_deref()))? {
+        return Err(err(ErrorCode::NotFound, "That workspace does not exist."));
+    }
+    s.emit(Event::new("contexts.changed", json!({ "workspace": id })));
+    ok(to_value(&s.store.workspace_get(&id)?))
+}
+
+async fn delete_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let list = s.store.workspace_list()?;
+    if !list.iter().any(|w| w.id == id) {
+        return Err(err(ErrorCode::NotFound, "That workspace does not exist."));
+    }
+    if list.len() <= 1 && s.store.account_list()?.is_empty() {
+        return Err(err(ErrorCode::Conflict, "You need at least one workspace."));
+    }
+    // Workspace-scoped installs go with it (package data is kept).
+    for app in s.store.app_list()? {
+        if app.scope.kind == ScopeKind::Workspace && app.scope.id.as_deref() == Some(id.as_str()) {
+            apps::uninstall(&s, &app.id, &app.scope, false)?;
+        }
+    }
+    s.store.workspace_delete(&id)?;
+    s.store.layout_delete(&id)?;
+    let active = s.current_context()?;
+    if active.workspace == id {
+        let next = match s.store.workspace_list()?.into_iter().next() {
+            Some(w) => w,
+            None => s.create_local_workspace("Personal", None)?,
+        };
+        let ctx = Context { workspace: next.id, ..Default::default() };
+        s.store.active_set(&ctx)?;
+        s.emit(Event::new("context.changed", json!({ "context": ctx })));
+    }
+    s.emit(Event::new("contexts.changed", json!({ "workspace": id, "deleted": true })));
+    ok(json!({}))
+}
+
+// ---------------------------------------------------------------- accounts
+
+async fn list_accounts(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(Value::Array(s.store.account_list()?.iter().map(portal::account_json).collect()))
+}
+
+async fn connect_account(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(portal::connect(&s, &b).await?)
+}
+
+async fn refresh_account(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    portal::refresh_me(&s, &id).await?;
+    ok(portal::account_tree(&portal::account(&s, &id)?))
+}
+
+async fn delete_account(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    portal::disconnect(&s, &id).await?;
+    ok(json!({}))
+}
+
+async fn portal_proxy(
+    State(s): State<S>,
+    c: Caller,
+    method: Method,
+    Path((account, path)): Path<(String, String)>,
+    headers: HeaderMap,
+    req: Request,
+) -> ApiResult<Response> {
+    if !c.is_shell() {
+        let app_id = c.app_id.clone().ok_or_else(|| forbidden("Only the shell and apps with portal.api can use the portal."))?;
+        let app = apps::find_app(&s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
+        dispatch::grant_constraints(&s, &app, "portal.api")?;
+    }
+    let query = req.uri().query().map(String::from);
+    let body = axum::body::to_bytes(req.into_body(), 60 * 1024 * 1024)
+        .await
+        .map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
+    let ct = headers.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/json").to_string();
+    let body = if body.is_empty() { None } else { Some((body.to_vec(), ct)) };
+    let r = portal::proxy(&s, &account, method.as_str(), &path, query.as_deref(), body).await?;
+    Ok(Response::builder()
+        .status(StatusCode::from_u16(r.status).unwrap_or(StatusCode::BAD_GATEWAY))
+        .header("content-type", r.content_type)
+        .body(Body::from(r.body))
+        .unwrap())
+}
+
+// ---------------------------------------------------------------- apps
+
+async fn list_apps(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_scx()?;
+    let ctx = ctx_from_query(&s, &q)?;
+    ok(env::list_apps_json(&s, &ctx)?)
+}
+
+async fn get_app(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let app = apps::find_app(&s, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
+    let installs: Vec<Value> = s.store.apps_by_id(&id)?.iter().map(|a| json!({ "scope": a.scope, "version": a.version, "enabled": a.enabled, "required": a.required })).collect();
+    let (keys, bytes) = s.store.kv_usage(&format!("app:{id}:"))?;
+    let mut v = apps::app_json(&app);
+    v["grants"] = to_value(&s.store.grant_list(Some(&id))?);
+    v["settings"] = apps::app_settings(&s, &app)?;
+    v["storage"] = json!({ "keys": keys, "bytes": bytes });
+    v["installs"] = Value::Array(installs);
+    ok(v)
+}
+
+#[derive(Deserialize)]
+struct InstallBody {
+    source: Value,
+    scope: Option<ScopeBody>,
+}
+
+#[derive(Deserialize)]
+struct ScopeBody {
+    kind: String,
+    id: Option<String>,
+}
+
+fn scope_of(s: &S, b: Option<ScopeBody>) -> Result<Scope, ApiError> {
+    match b {
+        None => Ok(Scope { kind: ScopeKind::User, id: None }),
+        Some(b) => Ok(apps::resolve_scope(s, mini_store::parse_scope_kind(&b.kind)?, b.id.filter(|i| !i.is_empty()))?),
+    }
+}
+
+async fn install(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<InstallBody>) -> ApiResult<Response> {
+    c.need_sc()?;
+    let scope = scope_of(&s, b.scope)?;
+    let src = &b.source;
+    let (bytes, source, expect_sha) = match src["kind"].as_str() {
+        Some("file") => {
+            let path = src["path"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "source.path is required"))?;
+            let p = std::path::Path::new(path);
+            if !p.is_absolute() {
+                return Err(err(ErrorCode::InvalidInput, "source.path must be absolute"));
+            }
+            let meta = std::fs::metadata(p).map_err(|_| err(ErrorCode::NotFound, "Package file not found."))?;
+            if meta.len() as usize > apps::MAX_PACKAGE_BYTES {
+                return Err(err(ErrorCode::InvalidInput, "Package is larger than 50 MB."));
+            }
+            (std::fs::read(p).map_err(|e| err(ErrorCode::InvalidInput, format!("Cannot read package: {e}")))?, "file".to_string(), None)
+        }
+        Some("bytes") => {
+            use base64::Engine;
+            let b64 = src["base64"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "source.base64 is required"))?;
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(b64)
+                .map_err(|_| err(ErrorCode::InvalidInput, "source.base64 is not valid base64"))?;
+            (bytes, "file".to_string(), None)
+        }
+        Some("catalog") => {
+            let pid = src["packageId"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "source.packageId is required"))?;
+            let from = src["from"].as_str().unwrap_or("local");
+            if from == "local" {
+                let listing = apps::local_catalog().into_iter().find(|l| l.package_id == pid);
+                if let (Some(v), Some(l)) = (src["version"].as_str(), &listing) {
+                    if v != l.version {
+                        return Err(err(ErrorCode::NotFound, format!("The local catalog has {pid} {} only.", l.version)));
+                    }
+                }
+                (apps::local_package_bytes(pid)?, "local".to_string(), listing.and_then(|l| l.sha256))
+            } else {
+                let bytes = portal::download(&s, from, pid, src["version"].as_str()).await?;
+                (bytes, format!("portal:{from}"), src["sha256"].as_str().map(String::from))
+            }
+        }
+        _ => return Err(err(ErrorCode::InvalidInput, "source.kind must be catalog, file or bytes")),
+    };
+    if let Some(expected) = expect_sha {
+        let got = crate::state::sha256_hex(&bytes);
+        if !got.eq_ignore_ascii_case(&expected) {
+            return Err(err(ErrorCode::Conflict, "The package does not match its catalog checksum."));
+        }
+    }
+    let s2 = s.clone();
+    let outcome = tokio::task::spawn_blocking(move || apps::begin_install(&s2, bytes, scope, &source, false, false))
+        .await
+        .map_err(|e| err(ErrorCode::Internal, e.to_string()))??;
+    Ok(match outcome {
+        apps::InstallOutcome::Installed(app) => Json(json!({ "status": "installed", "app": apps::app_json(&app) })).into_response(),
+        apps::InstallOutcome::Review(review) => Json(json!({ "status": "review", "review": review })).into_response(),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ConfirmBody {
+    review_id: String,
+    #[serde(default)]
+    grants: Vec<String>,
+}
+
+async fn install_confirm(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<ConfirmBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let s2 = s.clone();
+    let app = tokio::task::spawn_blocking(move || apps::confirm_install(&s2, &b.review_id, &b.grants))
+        .await
+        .map_err(|e| err(ErrorCode::Internal, e.to_string()))??;
+    ok(json!({ "status": "installed", "app": apps::app_json(&app) }))
+}
+
+fn install_scope_param(s: &S, id: &str, q: &HashMap<String, String>) -> Result<Option<Scope>, ApiError> {
+    match q.get("scope").filter(|v| !v.is_empty()) {
+        Some(v) => Ok(Some(apps::parse_scope_param(s, Some(v))?)),
+        None => Ok(apps::find_app(s, id)?.map(|a| a.scope)),
+    }
+}
+
+async fn uninstall(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let scope = install_scope_param(&s, &id, &q)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
+    let purge = matches!(q.get("purge").map(String::as_str), Some("1" | "true"));
+    apps::uninstall(&s, &id, &scope, purge)?;
+    ok(json!({ "removed": id, "scope": scope, "purged": purge }))
+}
+
+async fn enable_app(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let scope = install_scope_param(&s, &id, &q)?;
+    apps::set_enabled(&s, &id, scope.as_ref(), true)?;
+    ok(json!({ "id": id, "enabled": true }))
+}
+
+async fn disable_app(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let scope = install_scope_param(&s, &id, &q)?;
+    apps::set_enabled(&s, &id, scope.as_ref(), false)?;
+    ok(json!({ "id": id, "enabled": false }))
+}
+
+fn settings_target(s: &S, c: &Caller, id: &str) -> Result<mini_contract::InstalledApp, ApiError> {
+    if !c.is_shell() && c.app_id.as_deref() != Some(id) {
+        return Err(forbidden("Apps can only read their own settings."));
+    }
+    apps::find_app(s, id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))
+}
+
+async fn get_settings(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let app = settings_target(&s, &c, &id)?;
+    ok(apps::app_settings(&s, &app)?)
+}
+
+async fn put_settings(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    let app = settings_target(&s, &c, &id)?;
+    ok(apps::put_app_settings(&s, &app, &b)?)
+}
+
+const DEFAULT_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/></svg>"#;
+
+async fn app_icon(State(s): State<S>, Path(id): Path<String>) -> Response {
+    let svg = (|| {
+        let app = apps::find_app(&s, &id).ok()??;
+        let name = app.manifest.icon.clone().unwrap_or_else(|| "icon.svg".into());
+        if name.contains("..") || name.starts_with('/') {
+            return None;
+        }
+        std::fs::read_to_string(app.dir.join(name)).ok()
+    })()
+    .or_else(|| apps::local_icon(&id))
+    .unwrap_or_else(|| DEFAULT_ICON.to_string());
+    (
+        [
+            ("content-type", "image/svg+xml"),
+            ("cache-control", "max-age=300"),
+            ("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'"),
+        ],
+        svg,
+    )
+        .into_response()
+}
+
+async fn app_token(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let app = apps::find_app(&s, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
+    if !app.enabled {
+        return Err(forbidden(format!("{} is turned off.", app.manifest.name)));
+    }
+    let instance = b.get("instance").and_then(|v| v.as_str()).map(|s| s.chars().take(100).collect::<String>());
+    let (token, expires_at) = s.mint_token(TokenKind::App, Some(&id), None, json!({ "instance": instance }), Some(24 * 3600 * 1000))?;
+    ok(json!({ "token": token, "expiresAt": expires_at }))
+}
+
+async fn catalog(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let ctx = ctx_from_query(&s, &q)?;
+    let text = q.get("q").map(|t| t.to_lowercase()).filter(|t| !t.is_empty());
+    let visible = apps::visible_apps(&s, &ctx)?;
+    let suggestions = s.store.kv_get("core:suggestions", &ctx.workspace)?.unwrap_or(json!([]));
+    let suggested = |pid: &str| suggestions.as_array().map(|a| a.iter().any(|x| x["packageId"] == pid)).unwrap_or(false);
+    let decorate = |mut v: Value| {
+        let pid = v["packageId"].as_str().unwrap_or_default().to_string();
+        let installed = visible.iter().find(|a| a.id == pid);
+        v["installed"] = json!(installed.is_some());
+        v["installedVersion"] = json!(installed.map(|a| a.version.clone()));
+        v["updateAvailable"] = json!(installed.map(|a| apps::semver_gt(v["version"].as_str().unwrap_or(""), &a.version)).unwrap_or(false));
+        v["suggested"] = json!(suggested(&pid));
+        v
+    };
+    let mut out: Vec<Value> = apps::local_catalog()
+        .into_iter()
+        .map(|l| {
+            json!({
+                "packageId": l.package_id,
+                "version": l.version,
+                "name": l.manifest.name,
+                "publisher": l.manifest.publisher,
+                "description": l.manifest.description,
+                "icon": format!("/api/v1/apps/{}/icon", l.package_id),
+                "category": l.manifest.category,
+                "scopeKind": "public",
+                "scopeId": null,
+                "availability": "available",
+                "sha256": l.sha256,
+                "manifest": l.manifest,
+                "source": "local",
+            })
+        })
+        .map(decorate)
+        .collect();
+    for v in portal::catalog(&s, &ctx, q.get("q").map(String::as_str)).await {
+        out.push(decorate(v));
+    }
+    if let Some(t) = text {
+        out.retain(|v| {
+            ["packageId", "name", "description", "category"]
+                .iter()
+                .any(|k| v[*k].as_str().map(|x| x.to_lowercase().contains(&t)).unwrap_or(false))
+        });
+    }
+    ok(Value::Array(out))
+}
+
+async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    use base64::Engine;
+    let bytes = if let Some(p) = b["path"].as_str() {
+        if !std::path::Path::new(p).is_absolute() {
+            return Err(err(ErrorCode::InvalidInput, "path must be absolute"));
+        }
+        std::fs::read(p).map_err(|_| err(ErrorCode::NotFound, "Package file not found."))?
+    } else if let Some(b64) = b["pkg"].as_str().or(b["base64"].as_str()) {
+        base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| err(ErrorCode::InvalidInput, "pkg is not valid base64"))?
+    } else {
+        return Err(err(ErrorCode::InvalidInput, "path or pkg is required"));
+    };
+    let account = b["account"]
+        .as_str()
+        .map(String::from)
+        .or_else(|| s.current_context().ok().and_then(|c| c.account))
+        .ok_or_else(|| err(ErrorCode::InvalidInput, "account is required"))?;
+    let kind = b["scope"]["kind"].as_str().unwrap_or("user");
+    let id = b["scope"]["id"].as_str();
+    ok(portal::publish(&s, &account, bytes, kind, id, b["availability"].as_str()).await?)
+}
+
+async fn dev_link(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    if !s.dev {
+        return Err(forbidden("Start the host with --dev to link app folders."));
+    }
+    let path = b["path"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "path is required"))?;
+    let p = std::path::Path::new(path);
+    if !p.is_absolute() || !p.is_dir() {
+        return Err(err(ErrorCode::InvalidInput, "path must be an existing absolute folder"));
+    }
+    let app = apps::dev_link(&s, p)?;
+    ok(json!({ "status": "installed", "app": apps::app_json(&app) }))
+}
+
+async fn dev_shell_token(State(s): State<S>, _l: Loopback) -> ApiResult<Json<Value>> {
+    if !s.dev {
+        return Err(err(ErrorCode::NotFound, "No such endpoint."));
+    }
+    ok(json!({ "token": s.shell_token, "hostUrl": format!("http://127.0.0.1:{}", s.port()) }))
+}
+
+// ---------------------------------------------------------------- layout and views
+
+async fn get_layout(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let ws = match q.get("workspace") {
+        Some(w) if !w.is_empty() => w.clone(),
+        _ => s.current_context()?.workspace,
+    };
+    ok(s.store.layout_get(&ws)?.unwrap_or_else(|| json!({ "panes": [], "mode": "1" })))
+}
+
+async fn put_layout(State(s): State<S>, c: Caller, Query(q): Q, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let ws = match q.get("workspace") {
+        Some(w) if !w.is_empty() => w.clone(),
+        _ => s.current_context()?.workspace,
+    };
+    if !b.is_object() || !b.get("panes").map(|p| p.is_array()).unwrap_or(true) {
+        return Err(err(ErrorCode::InvalidInput, "Layout must be an object with a panes array."));
+    }
+    if let Some(m) = b.get("mode").and_then(|m| m.as_str()) {
+        if !matches!(m, "1" | "2" | "3") {
+            return Err(err(ErrorCode::InvalidInput, "mode must be 1, 2 or 3."));
+        }
+    }
+    if serde_json::to_vec(&b).map(|v| v.len()).unwrap_or(0) > 256 * 1024 {
+        return Err(err(ErrorCode::InvalidInput, "Layout is too large."));
+    }
+    s.store.layout_set(&ws, &b)?;
+    ok(b)
+}
+
+async fn views_open(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    let ctx = s.current_context()?;
+    let app_id = b["appId"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "appId is required"))?.to_string();
+    if let Some(own) = &c.app_id {
+        if own != &app_id {
+            let app = apps::find_app(&s, own)?.ok_or_else(|| forbidden("App not installed."))?;
+            let out = caps::call(&s, c.actor.clone(), app.id, Some(ctx), "shell.views", "open", b).await?;
+            return match out {
+                CapOutput::Json(v) => ok(v),
+                CapOutput::Stream(_) => Err(err(ErrorCode::Internal, "unexpected stream")),
+            };
+        }
+    }
+    ok(caps::open_view(&s, &ctx, &app_id, &b, &c.actor)?)
+}
+
+// ---------------------------------------------------------------- actions
+
+async fn list_actions(State(s): State<S>, _c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    let ctx = ctx_from_query(&s, &q)?;
+    ok(to_value(&env::list_actions(&s, &ctx)?))
+}
+
+async fn invoke(State(s): State<S>, c: Caller, JsonBody(req): JsonBody<InvokeRequest>) -> ApiResult<Response> {
+    let resp = dispatch::invoke(&s, c.actor.clone(), req).await?;
+    let code = match &resp {
+        InvokeResponse::Ok { .. } => StatusCode::OK,
+        InvokeResponse::Pending { .. } => StatusCode::ACCEPTED,
+        InvokeResponse::Denied { .. } => StatusCode::FORBIDDEN,
+    };
+    Ok((code, Json(to_value(&resp))).into_response())
+}
+
+async fn ui_result(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    let app_id = if c.is_shell() {
+        None
+    } else {
+        Some(c.app_id.clone().ok_or_else(|| forbidden("Only the app's view can answer."))?)
+    };
+    let inv = b["invocation"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "invocation is required"))?;
+    let result = if !b["error"].is_null() {
+        let message = b["error"]["message"].as_str().or(b["error"].as_str()).unwrap_or("The app reported an error.").to_string();
+        let code = serde_json::from_value(b["error"]["code"].clone()).unwrap_or(ErrorCode::WorkerError);
+        Err(MiniError::new(code, message))
+    } else {
+        Ok(b.get("output").cloned().unwrap_or(Value::Null))
+    };
+    dispatch::ui_result(&s, app_id.as_deref(), inv, result)?;
+    ok(json!({}))
+}
+
+// ---------------------------------------------------------------- grants and rules
+
+async fn list_grants(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(to_value(&s.store.grant_list(q.get("app").map(String::as_str))?))
+}
+
+async fn delete_grant(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let g = s.store.grant_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such grant."))?;
+    s.store.grant_delete(&id)?;
+    s.log(&Actor::User, Some(&g.app_id), "grant.revoked", None, format!("Revoked {} for {}", g.capability, g.app_id), "ok", json!({ "grant": id }), None, None);
+    ok(json!({}))
+}
+
+async fn list_rules(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let rules: Vec<Value> = s
+        .store
+        .rule_list()?
+        .iter()
+        .map(|r| {
+            let mut v = to_value(r);
+            v["locked"] = json!(r.source.starts_with("org:"));
+            v
+        })
+        .collect();
+    ok(Value::Array(rules))
+}
+
+fn parse_rule_decision(v: &Value) -> Result<RuleDecision, ApiError> {
+    serde_json::from_value(v.clone()).map_err(|_| err(ErrorCode::InvalidInput, "decision must be allow, ask or deny"))
+}
+
+fn check_rule_fields(actor_kind: &str, pattern: &str) -> Result<(), ApiError> {
+    if !matches!(actor_kind, "user" | "agent" | "external" | "any") {
+        return Err(err(ErrorCode::InvalidInput, "actorKind must be user, agent, external or any"));
+    }
+    if pattern.is_empty() || pattern.len() > 200 {
+        return Err(err(ErrorCode::InvalidInput, "actionPattern is required"));
+    }
+    Ok(())
+}
+
+async fn create_rule(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let actor_kind = b["actorKind"].as_str().unwrap_or("agent").to_string();
+    let pattern = b["actionPattern"].as_str().unwrap_or_default().to_string();
+    check_rule_fields(&actor_kind, &pattern)?;
+    let rule = Rule {
+        id: new_id("rule"),
+        actor_kind,
+        action_pattern: pattern,
+        r#where: b["where"].as_str().unwrap_or("*").to_string(),
+        decision: parse_rule_decision(&b["decision"])?,
+        scope: serde_json::from_value(b["scope"].clone()).ok(),
+        source: "local".into(),
+        created_at: now_ms(),
+    };
+    s.store.rule_insert(&rule)?;
+    s.log(&Actor::User, None, "rule.created", Some(&rule.action_pattern), format!("Rule: {} {} → {:?}", rule.actor_kind, rule.action_pattern, rule.decision).to_lowercase(), "ok", to_value(&rule), None, None);
+    s.emit(Event::new("rules.changed", json!({ "rule": rule.id })));
+    ok(to_value(&rule))
+}
+
+async fn update_rule(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let mut rule = s.store.rule_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such rule."))?;
+    if rule.source != "local" {
+        return Err(forbidden("This rule comes from your organization and cannot be changed here."));
+    }
+    if let Some(v) = b["actorKind"].as_str() {
+        rule.actor_kind = v.into();
+    }
+    if let Some(v) = b["actionPattern"].as_str() {
+        rule.action_pattern = v.into();
+    }
+    if let Some(v) = b["where"].as_str() {
+        rule.r#where = v.into();
+    }
+    if !b["decision"].is_null() {
+        rule.decision = parse_rule_decision(&b["decision"])?;
+    }
+    if b.get("scope").is_some() {
+        rule.scope = serde_json::from_value(b["scope"].clone()).ok();
+    }
+    check_rule_fields(&rule.actor_kind, &rule.action_pattern)?;
+    s.store.rule_update(&rule)?;
+    s.emit(Event::new("rules.changed", json!({ "rule": rule.id })));
+    ok(to_value(&rule))
+}
+
+async fn delete_rule(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let rule = s.store.rule_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such rule."))?;
+    if rule.source != "local" {
+        return Err(forbidden("This rule comes from your organization and cannot be removed here."));
+    }
+    s.store.rule_delete(&id)?;
+    s.emit(Event::new("rules.changed", json!({ "rule": id })));
+    ok(json!({}))
+}
+
+// ---------------------------------------------------------------- requests
+
+fn may_see_request(c: &Caller, r: &mini_contract::ApprovalRequest) -> bool {
+    if c.is_user() {
+        return true;
+    }
+    if r.actor == c.actor {
+        return true;
+    }
+    // An app sees requests raised by its own agent runs.
+    match (&r.actor, &c.app_id) {
+        (Actor::Agent { app_id, .. }, Some(mine)) | (Actor::App { app_id }, Some(mine)) => app_id == mine,
+        _ => false,
+    }
+}
+
+async fn list_requests(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    s.store.requests_expire(now_ms())?;
+    let status = match q.get("status").map(String::as_str) {
+        None | Some("") | Some("all") => None,
+        Some(v) => Some(
+            serde_json::from_value::<RequestStatus>(json!(v)).map_err(|_| err(ErrorCode::InvalidInput, "Unknown status."))?,
+        ),
+    };
+    let limit = q.get("limit").and_then(|l| l.parse().ok()).unwrap_or(200);
+    ok(to_value(&s.store.request_list(status, limit)?))
+}
+
+async fn get_request(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let r = dispatch::get_request(&s, &id)?;
+    if !may_see_request(&c, &r) {
+        return Err(err(ErrorCode::NotFound, "No such request."));
+    }
+    ok(to_value(&r))
+}
+
+async fn wait_request(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
+    let r = dispatch::get_request(&s, &id)?;
+    if !may_see_request(&c, &r) {
+        return Err(err(ErrorCode::NotFound, "No such request."));
+    }
+    let timeout = q.get("timeoutMs").and_then(|t| t.parse().ok()).unwrap_or(30_000u64);
+    ok(to_value(&dispatch::wait_request(&s, &id, timeout).await?))
+}
+
+#[derive(Deserialize)]
+struct DecideBody {
+    decision: Decision,
+    limits: Option<Value>,
+    note: Option<String>,
+}
+
+async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<DecideBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(to_value(&dispatch::decide(&s, &id, b.decision, b.limits, b.note)?))
+}
+
+// ---------------------------------------------------------------- activity
+
+async fn activity(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    if !c.is_user() {
+        let app_id = c.app_id.clone().ok_or_else(|| forbidden("Reading activity needs activity.read."))?;
+        let app = apps::find_app(&s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
+        dispatch::grant_constraints(&s, &app, "activity.read")?;
+    }
+    let query = mini_store::ActivityQuery {
+        actor_kind: q.get("actor").cloned().filter(|v| !v.is_empty()),
+        app_id: q.get("app").cloned().filter(|v| !v.is_empty()),
+        q: q.get("q").cloned(),
+        since: q.get("since").and_then(|v| v.parse().ok()),
+        before: q.get("before").and_then(|v| v.parse().ok()),
+        limit: q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(100),
+    };
+    ok(to_value(&s.store.activity_query(&query)?))
+}
+
+/// Days since 1970-01-01 → (y, m, d) (Howard Hinnant's civil_from_days).
+fn civil(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+async fn activity_stats(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let weeks: i64 = q.get("weeks").and_then(|w| w.parse().ok()).unwrap_or(20).clamp(1, 104);
+    let day_ms = 86_400_000i64;
+    let today = now_ms().div_euclid(day_ms);
+    let first = today - weeks * 7 + 1;
+    let rows = s.store.activity_day_counts(first * day_ms)?;
+    let mut days: Vec<Value> = Vec::new();
+    let mut totals: serde_json::Map<String, Value> = serde_json::Map::new();
+    let mut all = 0i64;
+    for d in first..=today {
+        let (y, m, dd) = civil(d);
+        let mut by = serde_json::Map::new();
+        let mut count = 0;
+        for (day, kind, n) in rows.iter().filter(|r| r.0 / day_ms == d) {
+            let _ = day;
+            by.insert(kind.clone(), json!(n));
+            count += n;
+            let t = totals.get(kind).and_then(|v| v.as_i64()).unwrap_or(0);
+            totals.insert(kind.clone(), json!(t + n));
+        }
+        all += count;
+        days.push(json!({ "day": d * day_ms, "date": format!("{y:04}-{m:02}-{dd:02}"), "count": count, "byActor": by }));
+    }
+    totals.insert("all".into(), json!(all));
+    ok(json!({ "weeks": weeks, "days": days, "totals": totals }))
+}
+
+// ---------------------------------------------------------------- capabilities
+
+async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(String, String)>, JsonBody(args): JsonBody<Value>) -> ApiResult<Response> {
+    let app_id = c.app_id.clone().ok_or_else(|| forbidden("Capabilities are called with an app token."))?;
+    let out = caps::call(&s, c.actor.clone(), app_id, None, &capability, &op, args).await?;
+    Ok(match out {
+        CapOutput::Json(v) => Json(v).into_response(),
+        CapOutput::Stream(stream) => {
+            let body = stream.map(|v| Ok::<_, std::convert::Infallible>(Bytes::from(format!("data: {}\n\n", v))));
+            Response::builder()
+                .header("content-type", "text/event-stream")
+                .header("cache-control", "no-cache")
+                .header("x-accel-buffering", "no")
+                .body(Body::from_stream(body))
+                .unwrap()
+        }
+    })
+}
+
+// ---------------------------------------------------------------- core settings
+
+async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let mut all = s.store.settings_all()?;
+    all.entry("agent.mode").or_insert(json!("ask"));
+    all.entry("appearance.theme").or_insert(json!("system"));
+    ok(Value::Object(all))
+}
+
+async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let obj = b.as_object().ok_or_else(|| err(ErrorCode::InvalidInput, "Settings must be an object."))?;
+    for (k, v) in obj {
+        if k.is_empty() || k.len() > 100 || !k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
+            return Err(err(ErrorCode::InvalidInput, format!("Invalid setting key {k}.")));
+        }
+        if k == "agent.mode" && !matches!(v.as_str(), Some("ask" | "full" | "read")) {
+            return Err(err(ErrorCode::InvalidInput, "agent.mode must be ask, full or read."));
+        }
+    }
+    for (k, v) in obj {
+        if v.is_null() {
+            s.store.setting_delete(k)?;
+        } else {
+            s.store.setting_set(k, v)?;
+        }
+    }
+    s.emit(Event::new("settings.changed", json!({ "keys": obj.keys().collect::<Vec<_>>() })));
+    get_core_settings(State(s), c).await
+}
+
+// ---------------------------------------------------------------- models
+
+const MODEL_NS: &str = "core:models";
+
+fn providers(s: &S) -> Result<Vec<Value>, ApiError> {
+    Ok(s.store.kv_get(MODEL_NS, "providers")?.and_then(|v| v.as_array().cloned()).unwrap_or_default())
+}
+
+fn provider_public(p: &Value) -> Value {
+    let mut v = p.clone();
+    v["hasKey"] = json!(p.get("apiKeyItem").map(|k| !k.is_null()).unwrap_or(false));
+    v
+}
+
+async fn list_providers(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(Value::Array(providers(&s)?.iter().map(provider_public).collect()))
+}
+
+async fn get_provider(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let p = providers(&s)?.into_iter().find(|p| p["id"] == id).ok_or_else(|| err(ErrorCode::NotFound, "No such provider."))?;
+    ok(provider_public(&p))
+}
+
+async fn upsert_provider(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let kind = b["kind"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "kind is required"))?;
+    if !matches!(kind, "anthropic" | "openai" | "ollama" | "openai_compatible") {
+        return Err(err(ErrorCode::InvalidInput, "kind must be anthropic, openai, ollama or openai_compatible"));
+    }
+    if let Some(u) = b["baseUrl"].as_str() {
+        if !(u.starts_with("http://") || u.starts_with("https://")) {
+            return Err(err(ErrorCode::InvalidInput, "baseUrl must be an http(s) URL"));
+        }
+    }
+    if kind == "openai_compatible" && b["baseUrl"].as_str().is_none() {
+        return Err(err(ErrorCode::InvalidInput, "baseUrl is required for openai_compatible"));
+    }
+    let models: Vec<String> = match &b["models"] {
+        Value::Null => vec![],
+        Value::Array(a) => a.iter().filter_map(|m| m.as_str().map(String::from)).collect(),
+        _ => return Err(err(ErrorCode::InvalidInput, "models must be an array of names")),
+    };
+    let id = b["id"].as_str().map(String::from).unwrap_or_else(|| new_id("prov"));
+    if id.is_empty() || id.len() > 64 {
+        return Err(err(ErrorCode::InvalidInput, "id is not valid"));
+    }
+    let mut list = providers(&s)?;
+    let existing = list.iter().position(|p| p["id"] == id);
+    let mut key_item = existing.and_then(|i| list[i].get("apiKeyItem").cloned()).unwrap_or(Value::Null);
+    if let Some(key) = b["apiKey"].as_str().filter(|k| !k.is_empty()) {
+        let vault = s.vault()?.clone();
+        if let Some(old) = key_item.as_str() {
+            let _ = vault.delete(old);
+        }
+        let title = format!("{kind} API key ({id})");
+        let item = vault.create(crate::backends::secret_item("api_key", &title, b["baseUrl"].as_str(), "apiKey", key))?;
+        key_item = item["id"].clone();
+    }
+    let default = b["default"].as_bool().unwrap_or(list.is_empty());
+    if default {
+        for p in list.iter_mut() {
+            p["default"] = json!(false);
+        }
+    }
+    let entry = json!({
+        "id": id,
+        "kind": kind,
+        "baseUrl": b["baseUrl"],
+        "apiKeyItem": key_item,
+        "models": models,
+        "default": default,
+        "name": b["name"].as_str().unwrap_or(kind),
+    });
+    match existing {
+        Some(i) => list[i] = entry.clone(),
+        None => list.push(entry.clone()),
+    }
+    s.store.kv_set(MODEL_NS, "providers", &Value::Array(list))?;
+    s.emit(Event::new("models.changed", json!({ "provider": id })));
+    ok(provider_public(&entry))
+}
+
+async fn delete_provider(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let mut list = providers(&s)?;
+    let i = list.iter().position(|p| p["id"] == id).ok_or_else(|| err(ErrorCode::NotFound, "No such provider."))?;
+    let removed = list.remove(i);
+    if let (Some(item), Some(v)) = (removed["apiKeyItem"].as_str(), s.vault.as_ref()) {
+        let _ = v.delete(item);
+    }
+    s.store.kv_set(MODEL_NS, "providers", &Value::Array(list))?;
+    s.emit(Event::new("models.changed", json!({ "provider": id, "deleted": true })));
+    ok(json!({}))
+}
+
+async fn get_routing(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(s.store.kv_get(MODEL_NS, "routing")?.unwrap_or_else(|| json!({})))
+}
+
+async fn put_routing(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    if !b.is_object() {
+        return Err(err(ErrorCode::InvalidInput, "Routing must be an object of task type → {provider, model}."));
+    }
+    s.store.kv_set(MODEL_NS, "routing", &b)?;
+    ok(b)
+}
+
+// ---------------------------------------------------------------- vault
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> mini_contract::MiniResult<T> + Send + 'static) -> ApiResult<T> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| err(ErrorCode::Internal, e.to_string()))?.map_err(ApiError)
+}
+
+async fn vault_status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    match &s.vault {
+        None => ok(json!({ "available": false })),
+        Some(v) => {
+            let v = v.clone();
+            ok(blocking(move || v.status()).await?)
+        }
+    }
+}
+
+async fn vault_unlock(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let v = s.vault()?.clone();
+    let pass = b["passphrase"].as_str().or(b["password"].as_str()).map(String::from);
+    let r = blocking(move || v.unlock(pass.as_deref())).await?;
+    s.emit(Event::new("vault.status", json!({ "locked": false })));
+    ok(r)
+}
+
+async fn vault_lock(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    s.vault()?.lock()?;
+    s.emit(Event::new("vault.status", json!({ "locked": true })));
+    ok(json!({}))
+}
+
+async fn vault_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let v = s.vault()?.clone();
+    let filter = q.get("q").or(q.get("site")).cloned();
+    ok(Value::Array(blocking(move || v.list(filter.as_deref())).await?))
+}
+
+async fn vault_create(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let v = s.vault()?.clone();
+    let meta = blocking(move || v.create(b)).await?;
+    s.log(&Actor::User, None, "vault.item_created", None, format!("Saved {}", meta["title"].as_str().unwrap_or("an item")), "ok", json!({ "item": meta["id"] }), None, None);
+    ok(meta)
+}
+
+async fn vault_get(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let v = s.vault()?.clone();
+    if matches!(q.get("reveal").map(String::as_str), Some("1" | "true")) {
+        let id2 = id.clone();
+        let item = blocking(move || v.reveal(&id2)).await?;
+        s.log(&Actor::User, None, "vault.revealed", None, format!("Revealed {}", item["title"].as_str().unwrap_or("an item")), "ok", json!({ "item": id }), None, None);
+        return ok(item);
+    }
+    let list = blocking(move || v.list(None)).await?;
+    ok(list.into_iter().find(|i| i["id"] == id).ok_or_else(|| err(ErrorCode::NotFound, "No such vault item."))?)
+}
+
+async fn vault_update(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let v = s.vault()?.clone();
+    ok(blocking(move || v.update(&id, b)).await?)
+}
+
+async fn vault_delete(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let v = s.vault()?.clone();
+    blocking(move || v.delete(&id)).await?;
+    ok(json!({}))
+}
+
+// ---------------------------------------------------------------- external agents
+
+async fn list_agents(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(to_value(&s.store.agent_list()?))
+}
+
+fn agent_fields(b: &Value) -> Result<(String, String), ApiError> {
+    let name = b["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).ok_or_else(|| err(ErrorCode::InvalidInput, "name is required"))?;
+    if name.chars().count() > 60 {
+        return Err(err(ErrorCode::InvalidInput, "name is too long"));
+    }
+    let kind = b["kind"].as_str().unwrap_or("mcp");
+    if kind.len() > 30 {
+        return Err(err(ErrorCode::InvalidInput, "kind is too long"));
+    }
+    Ok((name.to_string(), kind.to_string()))
+}
+
+async fn preauthorize_agent(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let (name, kind) = agent_fields(&b)?;
+    let agent = ExternalAgent { id: new_id("ag"), name, kind, status: "active".into(), created_at: now_ms(), last_seen_at: None };
+    s.store.agent_insert(&agent)?;
+    let (token, _) = s.mint_token(TokenKind::External, None, Some(&agent.id), json!({}), None)?;
+    s.log(&Actor::User, None, "agent.authorized", None, format!("Connected {}", agent.name), "ok", json!({ "agentId": agent.id }), None, None);
+    ok(json!({ "agent": agent, "token": token }))
+}
+
+async fn agent_connect(State(s): State<S>, _l: Loopback, JsonBody(b): JsonBody<Value>) -> ApiResult<Response> {
+    let (name, kind) = agent_fields(&b)?;
+    // Bound the number of pending connection requests.
+    let pending = s.store.agent_list()?.iter().filter(|a| a.status == "pending").count();
+    if pending >= 20 {
+        return Err(err(ErrorCode::Conflict, "Too many agents are waiting for approval."));
+    }
+    let agent = ExternalAgent { id: new_id("ag"), name: name.clone(), kind: kind.clone(), status: "pending".into(), created_at: now_ms(), last_seen_at: None };
+    s.store.agent_insert(&agent)?;
+    let actor = Actor::External { agent_id: agent.id.clone(), name: name.clone() };
+    let req = dispatch::create_request(
+        &s,
+        dispatch::new_request(
+            RequestKind::AgentConnect,
+            &actor,
+            None,
+            None,
+            None,
+            format!("{name} wants to connect to Mini"),
+            json!({ "agentId": agent.id, "name": name, "kind": kind, "tokenIssued": false }),
+            Risk::Medium,
+            None,
+        ),
+    )?;
+    Ok((StatusCode::ACCEPTED, Json(json!({ "requestId": req.id, "agentId": agent.id, "expiresAt": req.expires_at }))).into_response())
+}
+
+async fn agent_connect_poll(State(s): State<S>, _l: Loopback, Path(request_id): Path<String>, Query(q): Q) -> ApiResult<Response> {
+    let mut r = dispatch::get_request(&s, &request_id)?;
+    if r.kind != RequestKind::AgentConnect {
+        return Err(err(ErrorCode::NotFound, "No such request."));
+    }
+    if r.status == RequestStatus::Pending {
+        if let Some(t) = q.get("waitMs").and_then(|v| v.parse::<u64>().ok()) {
+            r = dispatch::wait_request(&s, &request_id, t.min(60_000)).await?;
+        }
+    }
+    match r.status {
+        RequestStatus::Pending => Ok((StatusCode::ACCEPTED, Json(json!({ "status": "pending", "expiresAt": r.expires_at }))).into_response()),
+        RequestStatus::Denied => Err(err(ErrorCode::RequestDenied, "The connection was denied.")),
+        RequestStatus::Expired => Err(err(ErrorCode::RequestExpired, "Nobody approved the connection in time.")),
+        RequestStatus::Allowed => {
+            if r.detail["tokenIssued"].as_bool().unwrap_or(false) {
+                return Err(err(ErrorCode::Conflict, "The token for this connection was already handed out."));
+            }
+            let agent_id = r.detail["agentId"].as_str().unwrap_or_default().to_string();
+            let agent = s.store.agent_get(&agent_id)?.ok_or_else(|| err(ErrorCode::NotFound, "Agent was removed."))?;
+            if agent.status != "active" {
+                return Err(err(ErrorCode::Forbidden, "This agent was revoked."));
+            }
+            r.detail["tokenIssued"] = json!(true);
+            s.store.request_update(&r)?;
+            let (token, _) = s.mint_token(TokenKind::External, None, Some(&agent_id), json!({}), None)?;
+            Ok(Json(json!({ "status": "allowed", "token": token, "agentId": agent_id, "name": agent.name })).into_response())
+        }
+    }
+}
+
+async fn revoke_agent(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let agent = s.store.agent_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such agent."))?;
+    s.store.tokens_delete_for_agent(&id)?;
+    s.store.agent_set_status(&id, "revoked")?;
+    s.log(&Actor::User, None, "agent.revoked", None, format!("Disconnected {}", agent.name), "ok", json!({ "agentId": id }), None, None);
+    ok(json!({}))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn civil_dates() {
+        assert_eq!(super::civil(0), (1970, 1, 1));
+        assert_eq!(super::civil(20_399), (2025, 11, 7));
+    }
+}

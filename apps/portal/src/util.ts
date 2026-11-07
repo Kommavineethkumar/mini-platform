@@ -1,0 +1,145 @@
+// Small pure helpers (unit-tested).
+
+/** Strip the account prefix a host adds to ids ("acct_1/ws_2" -> "ws_2"). */
+export function bare(id: string | undefined | null): string {
+  if (!id) return "";
+  const i = id.lastIndexOf("/");
+  return i >= 0 ? id.slice(i + 1) : id;
+}
+
+export function isLocalContext(ctx: { account?: string; workspace?: string } | undefined | null): boolean {
+  if (!ctx) return true;
+  if (!ctx.account) return true;
+  return !!ctx.workspace && ctx.workspace.startsWith("local:");
+}
+
+const EMAIL = /^[^\s@,;<>()]+@[^\s@,;<>()]+\.[^\s@,;<>()]{2,}$/;
+export const isEmail = (s: string) => EMAIL.test(s.trim());
+
+/** Split pasted text ("a@x.com, b@x.com\nc@x.com") into unique, lower-cased valid emails and the rejects. */
+export function parseEmails(text: string, existing: string[] = []): { emails: string[]; invalid: string[] } {
+  const seen = new Set(existing.map((e) => e.toLowerCase()));
+  const emails: string[] = [];
+  const invalid: string[] = [];
+  for (const raw of text.split(/[\s,;]+/)) {
+    // "Ana <ana@x.com>" pastes leave angle brackets behind.
+    const t = raw.replace(/^[<"']+|[>"']+$/g, "").trim();
+    if (!t) continue;
+    if (!isEmail(t)) { invalid.push(t); continue; }
+    const k = t.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    emails.push(k);
+  }
+  return { emails, invalid };
+}
+
+export function slugify(s: string): string {
+  return s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+}
+
+export function plural(n: number, one: string, many = one + "s"): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+export function greeting(now = new Date()): string {
+  const h = now.getHours();
+  return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+
+export function firstName(name: string | undefined, email?: string): string {
+  const n = (name ?? "").trim();
+  if (n) return n.split(/\s+/)[0]!;
+  return (email ?? "").split("@")[0] ?? "";
+}
+
+export function hostOf(url: string | undefined): string {
+  if (!url) return "";
+  try { return new URL(url).host; } catch { return url.replace(/^https?:\/\//, "").replace(/\/.*$/, ""); }
+}
+
+/** Counts per day for the last `weeks` weeks (oldest first, `weeks*7` entries, today last). Accepts number[], {day|date,count}[] or a date->count map. */
+export function activityDays(raw: unknown, weeks = 20, now = Date.now()): number[] {
+  const total = weeks * 7;
+  const out = new Array<number>(total).fill(0);
+  const dayMs = 86_400_000;
+  const today = Math.floor(now / dayMs);
+  const put = (dayIndex: number, n: number) => {
+    const i = total - 1 - (today - dayIndex);
+    if (i >= 0 && i < total) out[i]! += n;
+  };
+  if (Array.isArray(raw)) {
+    if (raw.every((x) => typeof x === "number")) {
+      const nums = raw as number[];
+      const off = total - nums.length;
+      nums.forEach((n, i) => { const j = off + i; if (j >= 0 && j < total) out[j] = n; });
+      return out;
+    }
+    for (const e of raw as any[]) {
+      const d = e?.day ?? e?.date ?? e?.at;
+      const n = Number(e?.count ?? e?.n ?? e?.total ?? 0);
+      const t = typeof d === "number" ? (d > 1e11 ? d : d * dayMs) : Date.parse(String(d));
+      if (Number.isFinite(t)) put(Math.floor(t / dayMs), n);
+    }
+  } else if (raw && typeof raw === "object") {
+    for (const [d, n] of Object.entries(raw as Record<string, unknown>)) {
+      const t = /^\d+$/.test(d) ? Number(d) : Date.parse(d);
+      if (Number.isFinite(t)) put(Math.floor((t > 1e11 ? t : t * dayMs) / dayMs), Number(n) || 0);
+    }
+  }
+  return out;
+}
+
+/** Events per hour for the last 24 hours (oldest first). */
+export function hourlyBuckets(times: number[], now = Date.now()): number[] {
+  const out = new Array<number>(24).fill(0);
+  const hour = 3_600_000;
+  const end = Math.floor(now / hour);
+  for (const t of times) {
+    const i = 23 - (end - Math.floor(t / hour));
+    if (i >= 0 && i < 24) out[i]!++;
+  }
+  return out;
+}
+
+export function fmtTime(ms: number | undefined | null): string {
+  if (!ms) return "";
+  return new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+export function fmtDate(ms: number | undefined | null): string {
+  if (!ms) return "";
+  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+export interface WhenOption { value: string; label: string; at?: number }
+/** When an offboarding can run: now, in an hour, tomorrow at 18:00, next Friday at 18:00 (local time). `at` is unix ms; "custom" has none. */
+export function whenOptions(now: number = Date.now()): WhenOption[] {
+  const d = new Date(now);
+  const at18 = (base: Date, addDays: number) => { const x = new Date(base); x.setDate(x.getDate() + addDays); x.setHours(18, 0, 0, 0); return x.getTime(); };
+  const tomorrow = at18(d, 1);
+  let toFri = (5 - d.getDay() + 7) % 7;
+  let friday = at18(d, toFri);
+  if (friday <= now + 3_600_000) friday = at18(d, toFri + 7);
+  const fmt = (t: number) => new Date(t).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const out: WhenOption[] = [
+    { value: "now", label: "Now", at: now },
+    { value: "1h", label: "In 1 hour", at: now + 3_600_000 },
+    { value: "tomorrow", label: `Tomorrow ${fmt(tomorrow).split(" ").slice(-1)[0]}`, at: tomorrow },
+  ];
+  if (Math.abs(friday - tomorrow) > 3_600_000) out.push({ value: "friday", label: `Friday ${fmt(friday).split(" ").slice(-1)[0]}`, at: friday });
+  out.push({ value: "custom", label: "Pick a date and time" });
+  return out;
+}
+
+const MAX_LOGO = 20_000;
+
+/** Returns a message when the SVG is unusable or unsafe to show, otherwise "". Empty input is fine (no logo). */
+export function logoProblem(svg: string): string {
+  const t = svg.trim();
+  if (!t) return "";
+  if (t.length > MAX_LOGO) return "The logo is too large. Keep it under 20 KB.";
+  if (!/^<svg[\s>]/i.test(t) || !/<\/svg>\s*$/i.test(t)) return "Paste the full SVG markup, starting with <svg and ending with </svg>.";
+  if (/<script|<foreignObject|\son[a-z]+\s*=|javascript:/i.test(t)) return "The logo cannot contain scripts or event handlers.";
+  return "";
+}
+

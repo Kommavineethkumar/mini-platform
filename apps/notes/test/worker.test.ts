@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+import { fakeCtx } from "./fake-ctx";
+
+describe("manifest and worker agree", () => {
+  it("implements every worker action and nothing undeclared", () => {
+    const declared = manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort();
+    expect(Object.keys(worker).sort()).toEqual(declared);
+  });
+  it("declares only storage.kv and the right side effects", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv"]);
+    const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
+    expect(se).toEqual({ "notes.create.v1": "local", "notes.list.v1": "none", "notes.search.v1": "none", "notes.update.v1": "local", "notes.delete.v1": "destructive" });
+  });
+});
+
+describe("notes worker actions", () => {
+  it("create → list → search → update → delete", async () => {
+    const { ctx, store } = fakeCtx();
+    const a = await worker["notes.create.v1"]({ text: "Groceries\nmilk and eggs" }, ctx);
+    const b = await worker["notes.create.v1"]({ text: "Trip plan\nflights", pinned: true }, ctx);
+    expect(a.id).toMatch(/^n_/);
+    expect(a.note).toMatchObject({ title: "Groceries", pinned: false });
+    expect([...store.keys()].sort()).toEqual([`note:${a.id}`, `note:${b.id}`].sort());
+
+    const list = await worker["notes.list.v1"](undefined, ctx);
+    expect(list.notes.map((n) => n.id)).toEqual([b.id, a.id]); // pinned first
+    expect((await worker["notes.list.v1"]({ pinned: true }, ctx)).notes.map((n) => n.id)).toEqual([b.id]);
+    expect((await worker["notes.list.v1"]({ limit: 1 }, ctx)).notes).toHaveLength(1);
+
+    const found = await worker["notes.search.v1"]({ query: "milk" }, ctx);
+    expect(found.notes).toHaveLength(1);
+    expect(found.notes[0]).toMatchObject({ id: a.id, title: "Groceries" });
+    expect(found.notes[0]!.snippet).toContain("milk");
+
+    const upd = await worker["notes.update.v1"]({ id: a.id, text: "Groceries\nmilk, eggs, tea", pinned: true }, ctx);
+    expect(upd.note).toMatchObject({ pinned: true });
+    expect(upd.note.text).toContain("tea");
+    expect(upd.note.updatedAt).toBeGreaterThanOrEqual(a.note.updatedAt);
+
+    expect(await worker["notes.delete.v1"]({ id: a.id }, ctx)).toEqual({ deleted: true });
+    expect(await worker["notes.delete.v1"]({ id: a.id }, ctx)).toEqual({ deleted: false });
+    expect((await worker["notes.list.v1"](undefined, ctx)).notes.map((n) => n.id)).toEqual([b.id]);
+  });
+
+  it("rejects bad input with readable errors and never touches storage", async () => {
+    const { ctx, calls } = fakeCtx();
+    await expect(worker["notes.create.v1"]({ text: 5 as any }, ctx)).rejects.toThrow('"text" must be a string');
+    await expect(worker["notes.create.v1"]({ text: "x".repeat(200_001) }, ctx)).rejects.toThrow(/too long/);
+    await expect(worker["notes.update.v1"]({ id: "bad id" }, ctx)).rejects.toThrow(/"id"/);
+    await expect(worker["notes.update.v1"]({ id: "n_missing" }, ctx)).rejects.toThrow(/No note with id n_missing/);
+    await expect(worker["notes.search.v1"]({ query: 1 as any }, ctx)).rejects.toThrow(/"query"/);
+    expect(calls.filter((c) => c.op === "set")).toHaveLength(0);
+  });
+
+  it("an update that changes nothing does not rewrite the note or bump updatedAt", async () => {
+    const { ctx, calls } = fakeCtx();
+    const { id, note } = await worker["notes.create.v1"]({ text: "same" }, ctx);
+    const sets = calls.filter((c) => c.op === "set").length;
+    const r = await worker["notes.update.v1"]({ id, text: "same" }, ctx);
+    expect(r.note.updatedAt).toBe(note.updatedAt);
+    expect(calls.filter((c) => c.op === "set")).toHaveLength(sets);
+  });
+
+  it("honours the sort setting", async () => {
+    const { ctx } = fakeCtx({ sort: "title" });
+    await worker["notes.create.v1"]({ text: "Zed" }, ctx);
+    await worker["notes.create.v1"]({ text: "Alpha" }, ctx);
+    expect((await worker["notes.list.v1"](undefined, ctx)).notes.map((n) => n.title)).toEqual(["Alpha", "Zed"]);
+  });
+});

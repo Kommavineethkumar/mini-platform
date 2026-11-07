@@ -1,0 +1,25 @@
+{
+  "name": "@mini-app/browser",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build && vite build -c vite.worker.config.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "preact": "10.29.8",
+    "@preact/signals": "^2.5.0",
+    "@mini/kit": "workspace:*",
+    "@mini/sdk": "workspace:*",
+    "@mini/types": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "7.3.7",
+    "@preact/preset-vite": "2.10.6",
+    "vitest": "3.2.7",
+    "happy-dom": "^21.0.0"
+  }
+}

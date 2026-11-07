@@ -1,0 +1,125 @@
+// Thin layer over @mini/sdk: boot, direct host calls (status, publish) and error wording.
+import { mini, MiniApiError } from "@mini/sdk";
+import type { InitInfo } from "@mini/sdk";
+
+export { mini };
+let init: InitInfo | null = null;
+
+/** Handshake with the shell. Outside the shell (opened in a tab) it falls back to ?host=&token=&account=&org=&workspace= for development. */
+export async function boot(): Promise<InitInfo> {
+  const q = new URLSearchParams(location.search);
+  const host = q.get("host");
+  const token = q.get("token");
+  if (window.parent === window && host && token) {
+    const context = { account: q.get("account") ?? undefined, org: q.get("org") ?? undefined, workspace: q.get("workspace") ?? "acct/ws", project: q.get("project") ?? undefined };
+    init = await mini.ready({ standalone: { hostUrl: host, token, context, view: { id: q.get("view") ?? "main", instance: "dev", slot: "full-page" }, theme: q.get("theme") === "dark" ? "dark" : "light" } });
+    document.documentElement.classList.toggle("dark", init.theme === "dark");
+  } else {
+    init = await mini.ready();
+  }
+  return init;
+}
+
+/** A failure from the portal or the host, with wording for people. */
+export class PortalError extends Error {
+  code: string;
+  status: number;
+  constructor(code: string, message: string, status = 0) {
+    super(message);
+    this.name = "PortalError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export function toPortalError(e: unknown): PortalError {
+  if (e instanceof PortalError) return e;
+  const code = (e as any)?.code ?? "internal";
+  const status = (e as any)?.status ?? 0;
+  const raw = String((e as any)?.message ?? e ?? "");
+  return new PortalError(String(code), explain(String(code), raw), status);
+}
+
+/** Plain-words reason for an error code. Server messages are kept when they say something useful. */
+export function explain(code: string, message: string): string {
+  const m = message.trim();
+  const generic = !m || /^(forbidden|unauthenticated|not found|bad request|internal server error|http \d+)$/i.test(m);
+  switch (code) {
+    case "forbidden":
+      return generic ? "You do not have permission to do that. Ask an organisation admin." : m.startsWith("You") ? m : `Not allowed: ${m.charAt(0).toLowerCase()}${m.slice(1)}`;
+    case "unauthenticated":
+      return "Your sign-in to this portal has expired. Sign in again under Settings › Accounts.";
+    case "capability_not_granted":
+    case "capability_not_declared":
+      return "This app is not allowed to call the portal. Reinstall Portal or grant it access to the portal API.";
+    case "network_error":
+    case "upstream_error":
+      return generic ? "The portal could not be reached. Check your connection and try again." : m;
+    case "not_found":
+      return generic ? "That item no longer exists. It may have been deleted." : m;
+    case "conflict":
+      return generic ? "That conflicts with something that already exists." : m;
+    case "timeout":
+      return "The portal took too long to answer. Try again.";
+    default:
+      return m || "Something went wrong. Try again.";
+  }
+}
+
+export const isForbidden = (e: unknown) => toPortalError(e).code === "forbidden";
+
+// ---------------------------------------------------------------- direct host calls
+
+async function hostRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (!init) throw new PortalError("not_ready", "Portal is still starting.");
+  let r: Response;
+  try {
+    r = await fetch(`${init.hostUrl}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${init.token}`, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new PortalError("network_error", "Could not reach Mini on this computer.");
+  }
+  const text = await r.text();
+  let data: any = null;
+  if (text) { try { data = JSON.parse(text); } catch { data = text; } }
+  if (!r.ok) {
+    const err = data && typeof data === "object" ? data.error : null;
+    throw toPortalError(new MiniApiError(err?.code ?? (r.status === 403 ? "forbidden" : r.status === 404 ? "not_found" : "internal"), String(err?.message ?? r.statusText), r.status));
+  }
+  return data as T;
+}
+
+export interface HostStatus { version?: string; role?: string; portals?: { id: string; url: string; status?: string }[] }
+export const hostStatus = () => hostRequest<HostStatus>("GET", "/api/v1/status");
+
+export interface PublishResult { status?: string; listing?: any; package?: any; [k: string]: unknown }
+/** Publish a .minipkg that lives on this computer through the host (docs/HOST_API.md POST /api/v1/packages/publish). */
+export const publishPackage = (body: { path: string; account: string; scope: { kind: string; id?: string }; availability?: string }) =>
+  hostRequest<PublishResult>("POST", "/api/v1/packages/publish", body);
+
+/** Upload a .minipkg picked in the browser through the host's portal proxy (portal `POST /packages`, multipart). */
+export async function uploadPackage(account: string, file: File, o: { scopeKind: string; scopeId?: string; availability?: string }): Promise<PublishResult> {
+  if (!init) throw new PortalError("not_ready", "Portal is still starting.");
+  const form = new FormData();
+  form.append("scopeKind", o.scopeKind);
+  if (o.scopeId) form.append("scopeId", o.scopeId);
+  if (o.availability) form.append("availability", o.availability);
+  form.append("file", file, file.name);
+  let r: Response;
+  try {
+    r = await fetch(`${init.hostUrl}/api/v1/portal/${encodeURIComponent(account)}/packages`, { method: "POST", headers: { Authorization: `Bearer ${init.token}` }, body: form });
+  } catch {
+    throw new PortalError("network_error", "Could not reach Mini on this computer.");
+  }
+  const text = await r.text();
+  let data: any = null;
+  if (text) { try { data = JSON.parse(text); } catch { data = text; } }
+  if (!r.ok) {
+    const err = data && typeof data === "object" ? data.error : null;
+    throw toPortalError(new MiniApiError(err?.code ?? (r.status === 403 ? "forbidden" : r.status === 413 ? "invalid_input" : "internal"), String(err?.message ?? r.statusText), r.status));
+  }
+  return data as PublishResult;
+}

@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { completion, matchScore, suggest } from "./suggest";
+import type { Bookmark, HistoryEntry, Tab } from "./types";
+
+const NOW = Date.parse("2026-11-07T12:00:00Z");
+const day = 86_400_000;
+const tab = (id: string, url: string, title: string, extra: Partial<Tab> = {}): Tab => ({ id, url, title, pinned: false, private: false, agent: false, lastActive: NOW, ...extra });
+const hist = (url: string, title: string, ago = 0, by: "you" | "agent" = "you"): HistoryEntry => ({ url, title, visitedAt: NOW - ago, by });
+const bm = (id: string, url: string, title: string): Bookmark => ({ id, url, title, folder: null, addedAt: NOW });
+
+const base = {
+  tabs: [tab("t1", "https://v2.tauri.app/start", "Tauri v2 guides"), tab("t2", "https://electronjs.org/docs/process-model", "Electron process model")],
+  history: [
+    hist("https://blog.example.dev/tauri-vs-electron", "Tauri vs Electron memory benchmarks", day),
+    hist("https://v2.tauri.app/start", "Tauri v2 guides", 3600_000),
+    hist("https://github.com/tauri-apps/wry", "Rust WRY release notes", 30 * day),
+  ],
+  bookmarks: [bm("b1", "https://tauri.app/plugins", "Tauri plugin index")],
+  engine: "duckduckgo" as const,
+  now: NOW,
+};
+
+describe("matchScore", () => {
+  it("requires every token", () => {
+    expect(matchScore("tauri electron", "Tauri vs Electron", "https://x.dev")).toBeGreaterThan(0);
+    expect(matchScore("tauri svelte", "Tauri vs Electron", "https://x.dev")).toBe(-1);
+  });
+  it("prefers host prefix and title prefix", () => {
+    const a = matchScore("tauri", "Tauri guides", "https://tauri.app/x");
+    const b = matchScore("tauri", "About the framework tauri", "https://example.com/y");
+    expect(a).toBeGreaterThan(b);
+  });
+});
+
+describe("suggest", () => {
+  it("returns nothing for an empty query", () => expect(suggest("  ", base)).toEqual([]));
+
+  it("ranks an open tab for the same page above its history row and de-duplicates", () => {
+    const rows = suggest("tauri v2", base);
+    const urls = rows.filter((r) => r.url === "https://v2.tauri.app/start");
+    expect(urls).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "tab", top: true, tabId: "t1" });
+  });
+
+  it("orders tabs > bookmarks > history for equally good matches", () => {
+    const rows = suggest("quarterly report", {
+      ...base,
+      tabs: [tab("q1", "https://a.example/q", "Quarterly report")],
+      bookmarks: [bm("q2", "https://b.example/q", "Quarterly report")],
+      history: [hist("https://c.example/q", "Quarterly report", 1000)],
+    }).filter((r) => r.kind !== "search");
+    expect(rows.map((r) => r.kind)).toEqual(["tab", "bookmark", "history"]);
+  });
+
+  it("a host-prefix match can outrank a looser title match", () => {
+    const rows = suggest("tauri", base);
+    expect(rows[0]!.url).toBe("https://tauri.app/plugins");
+  });
+
+  it("prefers recent and frequent history", () => {
+    const history = [
+      hist("https://old.example/doc", "Doc notes", 200 * day),
+      hist("https://new.example/doc", "Doc notes", 3600_000),
+      hist("https://freq.example/doc", "Doc notes", 20 * day), hist("https://freq.example/doc", "Doc notes", 19 * day), hist("https://freq.example/doc", "Doc notes", 18 * day), hist("https://freq.example/doc", "Doc notes", 17 * day),
+    ];
+    const rows = suggest("doc notes", { ...base, tabs: [], bookmarks: [], history });
+    expect(rows[0]!.url).toBe("https://new.example/doc");
+    expect(rows.findIndex((r) => r.url.startsWith("https://freq"))).toBeLessThan(rows.findIndex((r) => r.url.startsWith("https://old")));
+  });
+
+  it("always ends with a web search row", () => {
+    const rows = suggest("tauri webview memory", base);
+    expect(rows[rows.length - 1]).toMatchObject({ kind: "search", label: "Search the web" });
+    expect(rows[rows.length - 1]!.url).toContain("duckduckgo.com/?q=tauri+webview+memory");
+  });
+
+  it("offers Go for a typed URL that is not known, and keeps localhost:3000 as a URL", () => {
+    const rows = suggest("localhost:3000", { ...base, tabs: [], history: [], bookmarks: [] });
+    expect(rows[0]).toMatchObject({ kind: "url", url: "http://localhost:3000/", top: true });
+  });
+
+  it("does not offer Go for prose", () => {
+    expect(suggest("how do tabs sleep", base).some((r) => r.kind === "url")).toBe(false);
+  });
+
+  it("limits rows", () => {
+    const history = Array.from({ length: 30 }, (_, i) => hist(`https://s${i}.example/page`, `Sample page ${i}`, i * 1000));
+    const rows = suggest("sample", { ...base, tabs: [], bookmarks: [], history, limit: 5 });
+    expect(rows.filter((r) => r.kind === "history")).toHaveLength(5);
+  });
+});
+
+describe("completion (⇥)", () => {
+  it("completes a prefix of the top hit's address", () => {
+    const rows = suggest("v2.tauri", base);
+    expect(completion("v2.tauri", rows[0])).toBe("v2.tauri.app/start");
+  });
+  it("does not complete words or search rows", () => {
+    expect(completion("tauri guides", suggest("tauri guides", base)[0])).toBeNull();
+    expect(completion("x", { kind: "search", title: "x", url: "u", label: "", score: 0 })).toBeNull();
+  });
+});

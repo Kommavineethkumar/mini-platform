@@ -1,0 +1,30 @@
+// The UI talks to the same actions an agent would: one code path (src/worker.ts) for both.
+import { mini } from "@mini/sdk";
+import type { NotesActions } from "./core";
+
+const notes = mini.typed<NotesActions>();
+
+export const api = {
+  list: () => notes.call("notes.list.v1", {}).then((r) => r.notes),
+  search: (query: string) => notes.call("notes.search.v1", { query, limit: 100 }).then((r) => r.notes),
+  create: (text: string, pinned = false) => notes.call("notes.create.v1", { text, pinned }),
+  update: (id: string, patch: { text?: string; pinned?: boolean }) => notes.call("notes.update.v1", { id, ...patch }).then((r) => r.note),
+  remove: (id: string) => notes.call("notes.delete.v1", { id }).then((r) => r.deleted),
+};
+
+/** Say what went wrong in plain words. */
+export function explain(e: unknown): string {
+  const code = (e as { code?: string })?.code;
+  const msg = (e as { message?: string })?.message ?? String(e);
+  switch (code) {
+    case "not_in_mini": return msg;
+    case "capability_not_granted":
+    case "capability_not_declared": return "Notes is not allowed to store data. Reinstall it, or allow storage in the app's settings.";
+    case "request_denied": return "That change was not allowed.";
+    case "request_expired": return "Nobody answered the approval request in time.";
+    case "network_error": return "Can't reach Mini right now. Is it still running?";
+    case "timeout": return "That took too long. Try again.";
+    case "worker_error": return `Notes could not do that: ${msg}`;
+    default: return msg;
+  }
+}

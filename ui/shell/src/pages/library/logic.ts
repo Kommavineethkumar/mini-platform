@@ -1,0 +1,192 @@
+// Library logic that does not need the DOM (unit tested).
+import type { CapabilityRequest, CatalogEntry, ContextsTree, InstalledApp, SettingDef, Slot } from "@mini/types";
+import type { InstallReview } from "../../api/client";
+import { orgIndex, orgName } from "../common/scopes";
+
+export type LibTab = "apps" | "installed" | "updates";
+
+/** Catalog entries may carry extra manifest facts; they are optional until the host provides them (see CHANGE_REQUESTS). */
+export type RichEntry = CatalogEntry & { slots?: Slot[]; sha256?: string; size?: number };
+
+export const catalogKey = (e: Pick<CatalogEntry, "packageId" | "source">) => `${e.source}:${e.packageId}`;
+
+/** `source` of a catalog entry -> the `from` of an install request: "local" or the account id. */
+export function sourceFrom(source: string): string {
+  return source.startsWith("portal:") ? source.slice("portal:".length) : source;
+}
+
+export function installSource(e: Pick<CatalogEntry, "packageId" | "version" | "source">) {
+  return { kind: "catalog" as const, from: sourceFrom(e.source), packageId: e.packageId, version: e.version };
+}
+
+// ---------------------------------------------------------------- scope filter
+
+export interface FilterOption { value: string; label: string }
+
+/** "Everywhere", "Global" and one entry per organisation the person belongs to. */
+export function scopeFilterOptions(tree: ContextsTree | undefined): FilterOption[] {
+  const out: FilterOption[] = [{ value: "all", label: "Scope: Everywhere" }, { value: "global", label: "Scope: Global" }];
+  const seen = new Set<string>();
+  for (const a of tree?.accounts ?? []) for (const o of a.orgs) {
+    if (seen.has(o.id)) continue;
+    seen.add(o.id);
+    out.push({ value: `org:${o.id}`, label: `Scope: ${o.name}` });
+  }
+  return out;
+}
+
+export function matchesScope(e: CatalogEntry, filter: string, tree: ContextsTree | undefined): boolean {
+  if (filter === "all") return true;
+  if (filter === "global") return e.scopeKind === "public" || e.scopeKind === "user" || e.source === "local";
+  if (filter.startsWith("org:")) {
+    const org = filter.slice(4);
+    if (e.scopeKind === "public" || !e.scopeId) return false;
+    return orgIndex(tree)[e.scopeId] === org;
+  }
+  return true;
+}
+
+export function matchesQuery(e: { name: string; description?: string; publisher?: string; packageId?: string; id?: string }, q: string): boolean {
+  const s = q.trim().toLowerCase();
+  if (!s) return true;
+  return [e.name, e.description, e.publisher, e.packageId, e.id].some((x) => x?.toLowerCase().includes(s));
+}
+
+export function filterCatalog(entries: CatalogEntry[], o: { tab: LibTab; scope: string; query: string; tree?: ContextsTree }): CatalogEntry[] {
+  return entries.filter((e) => (o.tab !== "updates" || e.updateAvailable) && matchesScope(e, o.scope, o.tree) && matchesQuery(e, o.query));
+}
+
+// ---------------------------------------------------------------- card text
+
+export interface Status { kind: "ok" | "progress" | "warn" | "neutral"; text: string }
+
+export function entryStatus(e: CatalogEntry, tree: ContextsTree | undefined): Status | undefined {
+  if (e.updateAvailable) return { kind: "progress", text: "Update available" };
+  if (e.availability === "required") {
+    const o = e.scopeKind === "org" ? orgName(tree, e.scopeId) : undefined;
+    return { kind: "progress", text: o ? `Required by ${o}` : "Required by your org" };
+  }
+  if (e.installed) return { kind: "ok", text: "Installed" };
+  return undefined;
+}
+
+export function entryByline(e: CatalogEntry, tree: ContextsTree | undefined): string {
+  const first = e.source === "local" && e.publisher.toLowerCase() === "mini";
+  const where = first ? "first party"
+    : e.scopeKind === "org" ? "org"
+    : e.scopeKind === "workspace" ? "workspace"
+    : e.scopeKind === "project" ? "project"
+    : e.scopeKind === "user" ? "private"
+    : e.source === "local" ? "local" : "portal";
+  const pub = e.scopeKind === "org" && orgName(tree, e.scopeId) ? orgName(tree, e.scopeId)! : e.publisher;
+  return `${pub} · ${where}`;
+}
+
+export function installedStatus(a: InstalledApp): Status {
+  if (a.source === "dev") return { kind: "warn", text: "Dev build" };
+  if (!a.enabled) return { kind: "neutral", text: "Disabled" };
+  if (a.required) return { kind: "progress", text: "Required" };
+  return { kind: "ok", text: "On" };
+}
+
+export const slotsOf = (a: InstalledApp): Slot[] => [...new Set(a.manifest.views.flatMap((v) => v.slots))];
+
+// ---------------------------------------------------------------- install review
+
+export interface ReviewLine { id: string; reason?: string; constraints?: unknown; autoGranted: boolean; isNew: boolean; accepted: boolean }
+
+/** Lines for the review dialog. `previous` is the installed manifest when this is an update, so new permissions are marked. */
+export function reviewLines(review: InstallReview, previous?: { capabilities: CapabilityRequest[] }): ReviewLine[] {
+  const had = new Set<string>(previous?.capabilities.map((c) => c.id));
+  return review.capabilities.map((c) => ({ ...c, isNew: previous ? !had.has(c.id) : false, accepted: true }));
+}
+
+/** Capability ids to confirm: automatic ones always, the rest only when the person left them on. */
+export function acceptedIds(lines: ReviewLine[]): string[] {
+  return lines.filter((l) => l.autoGranted || l.accepted).map((l) => l.id);
+}
+
+// ---------------------------------------------------------------- settings form (L3)
+
+export interface FieldState { value: string | boolean; error?: string }
+
+export function settingDefault(d: SettingDef): unknown {
+  if (d.default !== undefined) return d.default;
+  switch (d.type) {
+    case "boolean": return false;
+    case "number": return "";
+    case "enum": return d.options?.[0] ?? "";
+    default: return "";
+  }
+}
+
+/** Values to show in the form: saved value, else the manifest default. Secrets are never prefilled. */
+export function initialValues(defs: SettingDef[], saved: Record<string, unknown> | undefined): Record<string, string | boolean> {
+  const out: Record<string, string | boolean> = {};
+  for (const d of defs) {
+    if (d.type === "secret") { out[d.key] = ""; continue; }
+    const v = saved && saved[d.key] !== undefined ? saved[d.key] : settingDefault(d);
+    out[d.key] = d.type === "boolean" ? Boolean(v) : v === undefined || v === null ? "" : String(v);
+  }
+  return out;
+}
+
+/** Validate form values and produce the object to PUT. Secrets are only sent when typed. */
+export function buildSettings(defs: SettingDef[], values: Record<string, string | boolean>): { payload: Record<string, unknown>; errors: Record<string, string> } {
+  const payload: Record<string, unknown> = {};
+  const errors: Record<string, string> = {};
+  for (const d of defs) {
+    const raw = values[d.key];
+    switch (d.type) {
+      case "boolean": payload[d.key] = Boolean(raw); break;
+      case "number": {
+        const s = String(raw ?? "").trim();
+        if (s === "") { if (d.default !== undefined) payload[d.key] = d.default; break; }
+        const n = Number(s);
+        if (!Number.isFinite(n)) errors[d.key] = "Enter a number.";
+        else payload[d.key] = n;
+        break;
+      }
+      case "enum": {
+        const s = String(raw ?? "");
+        if (d.options?.length && !d.options.includes(s)) errors[d.key] = "Pick one of the options.";
+        else payload[d.key] = s;
+        break;
+      }
+      case "secret": { const s = String(raw ?? ""); if (s) payload[d.key] = s; break; }
+      default: payload[d.key] = String(raw ?? "");
+    }
+  }
+  return { payload, errors };
+}
+
+export function settingsChanged(defs: SettingDef[], a: Record<string, string | boolean>, b: Record<string, string | boolean>): boolean {
+  return defs.some((d) => a[d.key] !== b[d.key]);
+}
+
+// ---------------------------------------------------------------- exported actions (L3)
+
+export function agentAccess(sideEffect: string): { text: string; kind: "ok" | "warn" | "danger" } {
+  switch (sideEffect) {
+    case "none": return { text: "Allowed", kind: "ok" };
+    case "local": return { text: "Asks in Ask mode", kind: "warn" };
+    case "external": return { text: "Asks", kind: "warn" };
+    default: return { text: "Asks, may go to admins", kind: "danger" };
+  }
+}
+
+export function sideEffectText(sideEffect: string): string {
+  switch (sideEffect) {
+    case "none": return "Reads or computes";
+    case "local": return "Changes data in Mini";
+    case "external": return "Sends data out";
+    default: return "Deletes or overwrites";
+  }
+}
+
+/** "Until 11:00", "Always". */
+export function grantUntil(expiresAt: number | undefined, now = Date.now()): string {
+  if (!expiresAt) return "Always";
+  if (expiresAt <= now) return "Expired";
+  return `Until ${new Date(expiresAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+}

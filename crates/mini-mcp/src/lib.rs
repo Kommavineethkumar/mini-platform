@@ -1,2 +1,707 @@
-//! MCP server for external agents. Owner: runtime/MCP agent. Uses `mini_contract::ActionGateway`.
+//! Model Context Protocol server for Mini (protocol revision 2025-06-18, JSON-RPC 2.0).
+//!
+//! Every action an actor may invoke (from [`ActionGateway::list_actions`]) becomes an MCP tool named
+//! after the action id with `.` replaced by `__` (`notes.create.v1` → `notes__create__v1`), plus the
+//! core tools `mini_list_apps`, `mini_list_actions`, `mini_recent_activity` and `mini_wait_request`.
+//! Calls go through [`ActionGateway::invoke`], so grants, rules and approval requests apply exactly
+//! as for any other caller.
+//!
+//! Transports: [`http_router`] (streamable HTTP at `/mcp`, JSON responses) and [`run_stdio`]
+//! (newline-delimited JSON-RPC on stdin/stdout). [`HttpGateway`] implements the gateway over a
+//! running host's HTTP API, and [`run_mcp_command`] is the `mini mcp` entry point.
+
+mod client;
+mod http;
+mod stdio;
+
+pub use client::{connect_external, connect_external_with, run_mcp_command, slug, HttpGateway};
+pub use http::{http_router, http_router_with};
 pub use mini_contract;
+pub use stdio::{run_stdio, serve_io};
+
+use mini_contract::{
+    ActionGateway, ActionInfo, Actor, BoxFuture, ErrorCode, InvokeRequest, InvokeResponse, MiniError, MiniResult,
+    SideEffect,
+};
+use serde_json::{json, Map, Value};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// The protocol revision this server implements.
+pub const PROTOCOL_VERSION: &str = "2025-06-18";
+/// Revisions we accept from clients (we answer with theirs when we know it).
+pub const SUPPORTED_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+/// Default time `tools/call` waits for a person to decide on a request (ms).
+pub const DEFAULT_WAIT_MS: u64 = 120_000;
+const MAX_WAIT_MS: u64 = 600_000;
+const MAX_TOOL_NAME: usize = 64;
+
+// JSON-RPC error codes.
+pub const PARSE_ERROR: i64 = -32700;
+pub const INVALID_REQUEST: i64 = -32600;
+pub const METHOD_NOT_FOUND: i64 = -32601;
+pub const INVALID_PARAMS: i64 = -32602;
+pub const INTERNAL_ERROR: i64 = -32603;
+
+const ACTIVITY_URI: &str = "mini://activity/recent";
+
+/// What waiting on an approval request produced.
+pub enum WaitOutcome {
+    /// The host finished (or is still holding) the original invocation.
+    Finished(InvokeResponse),
+    /// The person allowed the request but the host did not run the call; the server re-invokes it.
+    Allowed,
+}
+
+/// Long-poll an approval request. Implemented by [`HttpGateway`]; an in-process host can implement it
+/// too. Without a waiter, `mini_wait_request` tells the agent to call the original tool again.
+pub trait RequestWaiter: Send + Sync {
+    fn wait_request(&self, actor: Actor, request_id: String, timeout_ms: u64) -> BoxFuture<'static, MiniResult<WaitOutcome>>;
+}
+
+#[derive(Clone)]
+struct ToolTarget {
+    action: String,
+    /// The action's input schema is not an object: the tool takes `{ "input": <value> }`.
+    wrapped: bool,
+}
+
+#[derive(Clone)]
+struct PendingCall {
+    actor: Actor,
+    request: InvokeRequest,
+}
+
+/// The transport-independent MCP server.
+pub struct McpServer {
+    gateway: Arc<dyn ActionGateway>,
+    waiter: Option<Arc<dyn RequestWaiter>>,
+    wait_ms: u64,
+    tools: Mutex<HashMap<String, ToolTarget>>,
+    pending: Mutex<HashMap<String, PendingCall>>,
+    initialized: AtomicBool,
+    changed: tokio::sync::Notify,
+}
+
+/// A JSON-RPC error.
+#[derive(Debug, Clone)]
+pub struct RpcError {
+    pub code: i64,
+    pub message: String,
+    pub data: Option<Value>,
+}
+
+impl RpcError {
+    fn new(code: i64, message: impl Into<String>) -> Self {
+        Self { code, message: message.into(), data: None }
+    }
+    fn to_value(&self) -> Value {
+        let mut e = json!({ "code": self.code, "message": self.message });
+        if let Some(d) = &self.data {
+            e["data"] = d.clone();
+        }
+        e
+    }
+}
+
+fn rpc_error(id: Value, e: RpcError) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": e.to_value() })
+}
+
+fn rpc_result(id: Value, result: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
+}
+
+/// `notes.create.v1` → `notes__create__v1`. Other characters outside `[A-Za-z0-9_-]` become `_`;
+/// names longer than 64 characters are shortened with a stable hash suffix.
+pub fn tool_name(action_id: &str) -> String {
+    let mut s = String::with_capacity(action_id.len() + 8);
+    for c in action_id.chars() {
+        match c {
+            '.' => s.push_str("__"),
+            c if c.is_ascii_alphanumeric() || c == '_' || c == '-' => s.push(c),
+            _ => s.push('_'),
+        }
+    }
+    if s.len() > MAX_TOOL_NAME {
+        // FNV-1a, stable across runs.
+        let mut h: u32 = 0x811c9dc5;
+        for b in action_id.bytes() {
+            h ^= b as u32;
+            h = h.wrapping_mul(0x01000193);
+        }
+        s.truncate(MAX_TOOL_NAME - 9);
+        s.push_str(&format!("_{h:08x}"));
+    }
+    s
+}
+
+fn side_effect_str(s: SideEffect) -> &'static str {
+    match s {
+        SideEffect::None => "none",
+        SideEffect::Local => "local",
+        SideEffect::External => "external",
+        SideEffect::Destructive => "destructive",
+    }
+}
+
+/// Tool description: what it does, which app, its side-effect class and whether the person may be asked.
+pub fn describe(info: &ActionInfo) -> String {
+    let def = &info.def;
+    let mut d = def.title.trim().to_string();
+    let desc = def.description.trim();
+    if !desc.is_empty() && desc != d {
+        if !d.is_empty() {
+            d.push_str(". ");
+        }
+        d.push_str(desc);
+    }
+    let (meaning, ask) = match def.side_effect {
+        SideEffect::None => ("reads or computes only", "Runs without asking."),
+        SideEffect::Local => (
+            "changes data inside Mini on this device",
+            "May ask the person in Mini first, depending on their agent mode.",
+        ),
+        SideEffect::External => (
+            "sends data out or acts on a site or service",
+            "Asks the person in Mini before it runs unless they already allowed it.",
+        ),
+        SideEffect::Destructive => (
+            "deletes, overwrites, spends or pushes",
+            "Asks the person in Mini before it runs (an organization may route it to an admin).",
+        ),
+    };
+    format!(
+        "{d}\n\nApp: {} ({}). Action: {}. Side effect: {} ({meaning}). {ask}",
+        info.app_name,
+        info.app_id,
+        info.id,
+        side_effect_str(def.side_effect)
+    )
+}
+
+fn may_ask(s: SideEffect) -> bool {
+    s != SideEffect::None
+}
+
+/// MCP needs an object schema; returns (schema, wrapped).
+fn input_schema(schema: &Value) -> (Value, bool) {
+    match schema {
+        Value::Object(m) => match m.get("type") {
+            Some(Value::String(t)) if t == "object" => (schema.clone(), false),
+            None if !m.contains_key("anyOf") && !m.contains_key("oneOf") && !m.contains_key("$ref") => {
+                let mut m = m.clone();
+                m.insert("type".into(), json!("object"));
+                (Value::Object(m), false)
+            }
+            _ => (json!({ "type": "object", "properties": { "input": schema }, "required": ["input"] }), true),
+        },
+        _ => (json!({ "type": "object" }), false),
+    }
+}
+
+fn text_content(text: impl Into<String>) -> Value {
+    json!([{ "type": "text", "text": text.into() }])
+}
+
+fn pretty(v: &Value) -> String {
+    serde_json::to_string_pretty(v).unwrap_or_else(|_| v.to_string())
+}
+
+fn tool_ok(v: Value) -> Value {
+    let mut r = json!({ "content": text_content(pretty(&v)), "isError": false });
+    if v.is_object() {
+        r["structuredContent"] = v;
+    }
+    r
+}
+
+fn code_str(c: ErrorCode) -> String {
+    serde_json::to_value(c).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| "internal".into())
+}
+
+fn tool_error(e: &MiniError) -> Value {
+    let text = match e.code {
+        ErrorCode::Unauthenticated => format!(
+            "Mini did not accept this agent's token ({}). The person may have revoked it in Settings › Connected agents; reconnect to ask again.",
+            e.message
+        ),
+        _ => format!("{} ({})", e.message, code_str(e.code)),
+    };
+    json!({
+        "content": text_content(text),
+        "structuredContent": { "status": "error", "error": e },
+        "isError": true,
+    })
+}
+
+fn core_tools() -> Vec<Value> {
+    let ro = json!({ "readOnlyHint": true, "openWorldHint": false });
+    vec![
+        json!({
+            "name": "mini_list_apps",
+            "title": "List Mini apps",
+            "description": "Lists the apps installed in Mini for the current context, with their actions.",
+            "inputSchema": { "type": "object", "properties": {} },
+            "annotations": ro,
+        }),
+        json!({
+            "name": "mini_list_actions",
+            "title": "List Mini actions",
+            "description": "Lists every action you can call in Mini, with its tool name, app, side effect and whether the person may be asked first. Optionally filter by app id.",
+            "inputSchema": { "type": "object", "properties": { "app": { "type": "string", "description": "App id, e.g. dev.mini.notes" } } },
+            "annotations": ro,
+        }),
+        json!({
+            "name": "mini_recent_activity",
+            "title": "Recent Mini activity",
+            "description": "Shows recent activity in Mini that you are allowed to see (actions, approvals).",
+            "inputSchema": { "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 20 } } },
+            "annotations": ro,
+        }),
+        json!({
+            "name": "mini_wait_request",
+            "title": "Wait for the person's decision",
+            "description": "When a tool result says the person has not decided yet, call this with the request id to keep waiting. Returns the action's result once they allow it, or an error if they deny it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "requestId": { "type": "string" },
+                    "timeoutMs": { "type": "integer", "minimum": 0, "maximum": MAX_WAIT_MS, "default": DEFAULT_WAIT_MS }
+                },
+                "required": ["requestId"]
+            },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false },
+        }),
+    ]
+}
+
+impl McpServer {
+    pub fn new(gateway: Arc<dyn ActionGateway>) -> Self {
+        Self {
+            gateway,
+            waiter: None,
+            wait_ms: DEFAULT_WAIT_MS,
+            tools: Mutex::new(HashMap::new()),
+            pending: Mutex::new(HashMap::new()),
+            initialized: AtomicBool::new(false),
+            changed: tokio::sync::Notify::new(),
+        }
+    }
+
+    /// Tell connected stdio clients that the tool list changed (`notifications/tools/list_changed`).
+    pub fn notify_tools_changed(&self) {
+        self.changed.notify_waiters();
+    }
+
+    pub(crate) async fn tools_changed(&self) {
+        self.changed.notified().await
+    }
+
+    /// Lets `mini_wait_request` long-poll approval requests.
+    pub fn with_waiter(mut self, waiter: Arc<dyn RequestWaiter>) -> Self {
+        self.waiter = Some(waiter);
+        self
+    }
+
+    /// How long `tools/call` waits for a person to decide before answering "pending" (ms).
+    pub fn with_wait_ms(mut self, ms: u64) -> Self {
+        self.wait_ms = ms;
+        self
+    }
+
+    /// Whether a client has sent `notifications/initialized`.
+    pub fn is_initialized(&self) -> bool {
+        self.initialized.load(Ordering::Relaxed)
+    }
+
+    /// Handle one JSON-RPC message (or batch) as text. Returns the response text, or `None` when
+    /// nothing must be sent back (notifications, client responses). `session` is used as the
+    /// invocation `task`, so "allow for this task" covers the session.
+    pub async fn handle_text(&self, actor: &Actor, session: Option<&str>, text: &str) -> Option<String> {
+        let v = match serde_json::from_str::<Value>(text) {
+            Ok(v) => v,
+            Err(e) => return Some(rpc_error(Value::Null, RpcError::new(PARSE_ERROR, format!("Parse error: {e}"))).to_string()),
+        };
+        self.handle_value(actor, session, v).await.map(|v| v.to_string())
+    }
+
+    /// Handle one parsed JSON-RPC message or batch.
+    pub async fn handle_value(&self, actor: &Actor, session: Option<&str>, v: Value) -> Option<Value> {
+        match v {
+            Value::Array(items) => {
+                if items.is_empty() {
+                    return Some(rpc_error(Value::Null, RpcError::new(INVALID_REQUEST, "Empty batch")));
+                }
+                let mut out = Vec::new();
+                for item in items {
+                    if let Some(r) = self.handle_message(actor, session, item).await {
+                        out.push(r);
+                    }
+                }
+                if out.is_empty() {
+                    None
+                } else {
+                    Some(Value::Array(out))
+                }
+            }
+            other => self.handle_message(actor, session, other).await,
+        }
+    }
+
+    /// Handle a single JSON-RPC message.
+    pub async fn handle_message(&self, actor: &Actor, session: Option<&str>, msg: Value) -> Option<Value> {
+        let Value::Object(obj) = msg else {
+            return Some(rpc_error(Value::Null, RpcError::new(INVALID_REQUEST, "Invalid request: expected an object")));
+        };
+        let id = obj.get("id").cloned();
+        if let Some(i) = &id {
+            if !(i.is_string() || i.is_number()) {
+                return Some(rpc_error(Value::Null, RpcError::new(INVALID_REQUEST, "Invalid request: id must be a string or number")));
+            }
+        }
+        if obj.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+            return Some(rpc_error(id.unwrap_or(Value::Null), RpcError::new(INVALID_REQUEST, "Invalid request: jsonrpc must be \"2.0\"")));
+        }
+        let Some(method) = obj.get("method").and_then(Value::as_str) else {
+            if obj.contains_key("result") || obj.contains_key("error") {
+                // A response to a server request; we never send any.
+                return None;
+            }
+            return Some(rpc_error(id.unwrap_or(Value::Null), RpcError::new(INVALID_REQUEST, "Invalid request: missing method")));
+        };
+        let params = obj.get("params").cloned().unwrap_or(Value::Null);
+        let Some(id) = id else {
+            self.notification(method, &params);
+            return None;
+        };
+        Some(match self.request(actor, session, method, params).await {
+            Ok(result) => rpc_result(id, result),
+            Err(e) => rpc_error(id, e),
+        })
+    }
+
+    fn notification(&self, method: &str, _params: &Value) {
+        match method {
+            "notifications/initialized" => self.initialized.store(true, Ordering::Relaxed),
+            "notifications/cancelled" | "notifications/roots/list_changed" => {}
+            other => tracing::debug!("ignoring MCP notification {other}"),
+        }
+    }
+
+    async fn request(&self, actor: &Actor, session: Option<&str>, method: &str, params: Value) -> Result<Value, RpcError> {
+        match method {
+            "initialize" => Ok(self.initialize(&params)),
+            "ping" => Ok(json!({})),
+            "tools/list" => self.tools_list(actor).await,
+            "tools/call" => self.tools_call(actor, session, params).await,
+            "resources/list" => Ok(json!({ "resources": [{
+                "uri": ACTIVITY_URI,
+                "name": "recent-activity",
+                "title": "Recent Mini activity",
+                "description": "The latest activity in Mini you are allowed to see, as JSON.",
+                "mimeType": "application/json"
+            }] })),
+            "resources/templates/list" => Ok(json!({ "resourceTemplates": [] })),
+            "resources/read" => {
+                let uri = params.get("uri").and_then(Value::as_str).unwrap_or_default();
+                if uri != ACTIVITY_URI {
+                    let mut e = RpcError::new(-32002, "Resource not found");
+                    e.data = Some(json!({ "uri": uri }));
+                    return Err(e);
+                }
+                let events = self.gateway.activity(actor.clone(), 50).await.map_err(|e| RpcError::new(INTERNAL_ERROR, e.message))?;
+                Ok(json!({ "contents": [{ "uri": ACTIVITY_URI, "mimeType": "application/json", "text": pretty(&json!(events)) }] }))
+            }
+            other => Err(RpcError::new(METHOD_NOT_FOUND, format!("Method not found: {other}"))),
+        }
+    }
+
+    fn initialize(&self, params: &Value) -> Value {
+        let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or(PROTOCOL_VERSION);
+        let version = if SUPPORTED_VERSIONS.contains(&asked) { asked } else { PROTOCOL_VERSION };
+        json!({
+            "protocolVersion": version,
+            "capabilities": { "tools": { "listChanged": true }, "resources": {} },
+            "serverInfo": { "name": "mini", "title": "Mini", "version": env!("CARGO_PKG_VERSION") },
+            "instructions": "Tools are the actions of the apps installed in Mini. Mini applies the person's rules: some calls ask them first in Mini (Requests). If a result says they have not decided yet, call mini_wait_request with the request id. Use mini_list_apps and mini_list_actions to discover what is available.",
+        })
+    }
+
+    async fn actions(&self, actor: &Actor) -> Result<Vec<ActionInfo>, RpcError> {
+        let actions = self.gateway.list_actions(actor.clone()).await.map_err(|e| {
+            let mut r = RpcError::new(INTERNAL_ERROR, format!("Could not list Mini actions: {}", e.message));
+            r.data = Some(json!({ "code": e.code }));
+            r
+        })?;
+        let mut map = HashMap::new();
+        for a in &actions {
+            let (_, wrapped) = input_schema(&a.def.input);
+            map.insert(tool_name(&a.id), ToolTarget { action: a.id.clone(), wrapped });
+        }
+        if let Ok(mut t) = self.tools.lock() {
+            *t = map;
+        }
+        Ok(actions)
+    }
+
+    /// Sorted tool names an actor sees (used to detect list changes).
+    pub async fn tool_names(&self, actor: &Actor) -> MiniResult<Vec<String>> {
+        let actions = self.gateway.list_actions(actor.clone()).await?;
+        let mut names: Vec<String> = actions.iter().map(|a| tool_name(&a.id)).collect();
+        names.sort();
+        Ok(names)
+    }
+
+    async fn tools_list(&self, actor: &Actor) -> Result<Value, RpcError> {
+        let actions = self.actions(actor).await?;
+        let mut tools = core_tools();
+        for a in &actions {
+            let (schema, _) = input_schema(&a.def.input);
+            tools.push(json!({
+                "name": tool_name(&a.id),
+                "title": format!("{}: {}", a.app_name, a.def.title),
+                "description": describe(a),
+                "inputSchema": schema,
+                "annotations": {
+                    "title": a.def.title,
+                    "readOnlyHint": a.def.side_effect == SideEffect::None,
+                    "destructiveHint": a.def.side_effect == SideEffect::Destructive,
+                    "idempotentHint": a.def.side_effect == SideEffect::None,
+                    "openWorldHint": a.def.side_effect == SideEffect::External,
+                },
+            }));
+        }
+        Ok(json!({ "tools": tools }))
+    }
+
+    fn lookup(&self, name: &str) -> Option<ToolTarget> {
+        self.tools.lock().ok()?.get(name).cloned()
+    }
+
+    async fn tools_call(&self, actor: &Actor, session: Option<&str>, params: Value) -> Result<Value, RpcError> {
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| RpcError::new(INVALID_PARAMS, "tools/call needs a tool name"))?
+            .to_string();
+        let args = match params.get("arguments") {
+            None | Some(Value::Null) => Value::Object(Map::new()),
+            Some(Value::Object(m)) => Value::Object(m.clone()),
+            Some(_) => return Err(RpcError::new(INVALID_PARAMS, "tool arguments must be an object")),
+        };
+        match name.as_str() {
+            "mini_list_apps" => return Ok(self.list_apps(actor).await),
+            "mini_list_actions" => return Ok(self.list_actions(actor, &args).await),
+            "mini_recent_activity" => return Ok(self.recent_activity(actor, &args).await),
+            "mini_wait_request" => return self.wait_request(actor, &args).await,
+            _ => {}
+        }
+        let target = match self.lookup(&name) {
+            Some(t) => t,
+            None => {
+                // The list may have changed since the client last asked.
+                self.actions(actor).await?;
+                self.lookup(&name).ok_or_else(|| {
+                    let mut e = RpcError::new(INVALID_PARAMS, format!("Unknown tool: {name}"));
+                    e.data = Some(json!({ "name": name }));
+                    e
+                })?
+            }
+        };
+        let input = if target.wrapped { args.get("input").cloned().unwrap_or(Value::Null) } else { args };
+        let request = InvokeRequest {
+            action: target.action,
+            input,
+            context: None,
+            task: session.map(String::from),
+            wait_ms: self.wait_ms,
+        };
+        Ok(self.invoke(actor, request).await)
+    }
+
+    async fn invoke(&self, actor: &Actor, request: InvokeRequest) -> Value {
+        match self.gateway.invoke(actor.clone(), request.clone()).await {
+            Ok(resp) => self.map_response(actor, Some(request), resp),
+            Err(e) => tool_error(&e),
+        }
+    }
+
+    fn map_response(&self, actor: &Actor, request: Option<InvokeRequest>, resp: InvokeResponse) -> Value {
+        match resp {
+            InvokeResponse::Ok { output, .. } => tool_ok(output),
+            InvokeResponse::Pending { request: request_id, expires_at, .. } => {
+                if let (Some(r), Ok(mut p)) = (request, self.pending.lock()) {
+                    p.insert(request_id.clone(), PendingCall { actor: actor.clone(), request: r });
+                }
+                json!({
+                    "content": text_content(format!(
+                        "Mini is asking the person to approve this (request {request_id}). They have not decided yet. \
+                         Call mini_wait_request with {{\"requestId\": \"{request_id}\"}} to keep waiting. \
+                         The request expires at {expires_at} (unix ms)."
+                    )),
+                    "structuredContent": { "status": "pending", "requestId": request_id, "expiresAt": expires_at },
+                    "isError": false,
+                })
+            }
+            InvokeResponse::Denied { error, .. } => json!({
+                "content": text_content(format!("Mini denied this: {} ({})", error.message, code_str(error.code))),
+                "structuredContent": { "status": "denied", "error": error },
+                "isError": true,
+            }),
+        }
+    }
+
+    async fn wait_request(&self, actor: &Actor, args: &Value) -> Result<Value, RpcError> {
+        let id = args
+            .get("requestId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty() && s.len() <= 200)
+            .ok_or_else(|| RpcError::new(INVALID_PARAMS, "mini_wait_request needs requestId"))?
+            .to_string();
+        let timeout = args.get("timeoutMs").and_then(Value::as_u64).unwrap_or(self.wait_ms).min(MAX_WAIT_MS);
+        let stored = self.pending.lock().ok().and_then(|p| p.get(&id).cloned());
+        if let Some(s) = &stored {
+            if &s.actor != actor {
+                return Ok(tool_error(&MiniError::not_found("No such request for this agent")));
+            }
+        }
+        let Some(waiter) = &self.waiter else {
+            return Ok(json!({
+                "content": text_content(format!(
+                    "This connection cannot wait on Mini requests. After the person decides on request {id} in Mini, call the original tool again."
+                )),
+                "isError": false,
+            }));
+        };
+        let outcome = match waiter.wait_request(actor.clone(), id.clone(), timeout).await {
+            Ok(o) => o,
+            Err(e) => return Ok(tool_error(&e)),
+        };
+        let finished = |p: &Self| {
+            if let Ok(mut m) = p.pending.lock() {
+                m.remove(&id);
+            }
+        };
+        match outcome {
+            WaitOutcome::Finished(InvokeResponse::Pending { request, expires_at, invocation }) => {
+                Ok(self.map_response(actor, None, InvokeResponse::Pending { request, expires_at, invocation }))
+            }
+            WaitOutcome::Finished(resp) => {
+                finished(self);
+                Ok(self.map_response(actor, None, resp))
+            }
+            WaitOutcome::Allowed => {
+                finished(self);
+                match stored {
+                    Some(s) => Ok(self.invoke(actor, s.request).await),
+                    None => Ok(json!({
+                        "content": text_content("The person allowed it. Call the original tool again to run it."),
+                        "structuredContent": { "status": "allowed", "requestId": id },
+                        "isError": false,
+                    })),
+                }
+            }
+        }
+    }
+
+    async fn list_apps(&self, actor: &Actor) -> Value {
+        let apps = match self.gateway.list_apps(actor.clone()).await {
+            Ok(v) => v,
+            Err(e) => return tool_error(&e),
+        };
+        let items = match &apps {
+            Value::Array(a) => a.clone(),
+            Value::Object(m) => m.get("apps").and_then(Value::as_array).cloned().unwrap_or_default(),
+            _ => vec![],
+        };
+        let summary: Vec<Value> = items
+            .iter()
+            .map(|a| {
+                let m = a.get("manifest").unwrap_or(a);
+                let actions: Vec<Value> = m
+                    .get("actions")
+                    .and_then(Value::as_array)
+                    .map(|xs| xs.iter().filter_map(|x| x.get("id").cloned()).collect())
+                    .unwrap_or_default();
+                json!({
+                    "id": a.get("id").or_else(|| m.get("id")).cloned().unwrap_or(Value::Null),
+                    "name": a.get("name").or_else(|| m.get("name")).cloned().unwrap_or(Value::Null),
+                    "version": a.get("version").or_else(|| m.get("version")).cloned().unwrap_or(Value::Null),
+                    "description": m.get("description").cloned().unwrap_or(json!("")),
+                    "enabled": a.get("enabled").cloned().unwrap_or(json!(true)),
+                    "actions": actions,
+                })
+            })
+            .collect();
+        tool_ok(json!({ "apps": summary }))
+    }
+
+    async fn list_actions(&self, actor: &Actor, args: &Value) -> Value {
+        let actions = match self.actions(actor).await {
+            Ok(a) => a,
+            Err(e) => return tool_error(&MiniError::new(ErrorCode::UpstreamError, e.message)),
+        };
+        let filter = args.get("app").and_then(Value::as_str);
+        let list: Vec<Value> = actions
+            .iter()
+            .filter(|a| filter.map(|f| a.app_id == f).unwrap_or(true))
+            .map(|a| {
+                json!({
+                    "tool": tool_name(&a.id),
+                    "action": a.id,
+                    "app": a.app_id,
+                    "appName": a.app_name,
+                    "title": a.def.title,
+                    "sideEffect": side_effect_str(a.def.side_effect),
+                    "mayAsk": may_ask(a.def.side_effect),
+                })
+            })
+            .collect();
+        tool_ok(json!({ "actions": list }))
+    }
+
+    async fn recent_activity(&self, actor: &Actor, args: &Value) -> Value {
+        let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20).clamp(1, 200) as usize;
+        match self.gateway.activity(actor.clone(), limit).await {
+            Ok(events) => {
+                let lines: Vec<String> = events
+                    .iter()
+                    .map(|e| format!("{} · {} · {} ({})", e.at, e.actor.label(), e.summary, e.result))
+                    .collect();
+                let text = if lines.is_empty() { "No activity yet.".to_string() } else { lines.join("\n") };
+                json!({
+                    "content": text_content(text),
+                    "structuredContent": { "events": events },
+                    "isError": false,
+                })
+            }
+            Err(e) => tool_error(&e),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names() {
+        assert_eq!(tool_name("notes.create.v1"), "notes__create__v1");
+        assert_eq!(tool_name("dev-x.do it.v2"), "dev-x__do_it__v2");
+        let long = format!("{}.run.v1", "a".repeat(80));
+        let n = tool_name(&long);
+        assert_eq!(n.len(), 64);
+        assert_eq!(n, tool_name(&long));
+    }
+
+    #[test]
+    fn schemas() {
+        assert_eq!(input_schema(&json!({"type": "object", "properties": {}})).1, false);
+        assert_eq!(input_schema(&json!({"properties": {"a": {}}})).0["type"], "object");
+        let (s, w) = input_schema(&json!({"type": "string"}));
+        assert!(w);
+        assert_eq!(s["properties"]["input"]["type"], "string");
+    }
+}

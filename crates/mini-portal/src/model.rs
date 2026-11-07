@@ -1,0 +1,336 @@
+//! Portal records and enums. JSON is camelCase (docs/PORTAL_API.md).
+
+use mini_contract::{MiniError, MiniResult, ScopeKind};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+macro_rules! str_enum {
+    ($(#[$m:meta])* $name:ident { $($var:ident => $s:literal),* $(,)? }) => {
+        $(#[$m])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        pub enum $name { $( #[serde(rename = $s)] $var ),* }
+        impl $name {
+            pub const ALL: &'static [$name] = &[$($name::$var),*];
+            pub fn as_str(self) -> &'static str { match self { $(Self::$var => $s),* } }
+            pub fn parse(s: &str) -> MiniResult<Self> {
+                match s {
+                    $($s => Ok(Self::$var),)*
+                    _ => Err(MiniError::invalid(format!(concat!("unknown ", stringify!($name), " '{}'"), s))),
+                }
+            }
+        }
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(self.as_str()) }
+        }
+    };
+}
+
+str_enum!(
+    /// Org role (PA4 matrix). Ordered from most to least privileged.
+    OrgRole { Owner => "owner", Admin => "admin", Approver => "approver", Developer => "developer", Member => "member", Guest => "guest" }
+);
+impl OrgRole {
+    /// Higher is more privileged.
+    pub fn rank(self) -> u8 {
+        match self {
+            OrgRole::Owner => 5,
+            OrgRole::Admin => 4,
+            OrgRole::Approver => 3,
+            OrgRole::Developer => 2,
+            OrgRole::Member => 1,
+            OrgRole::Guest => 0,
+        }
+    }
+    pub fn is_admin(self) -> bool {
+        matches!(self, OrgRole::Owner | OrgRole::Admin)
+    }
+}
+str_enum!(MemberStatus { Active => "active", Offboarding => "offboarding", Removed => "removed" });
+str_enum!(WsRole { Admin => "admin", Member => "member" });
+str_enum!(ProjectRole { Manager => "manager", Member => "member" });
+str_enum!(ListingStatus { Pending => "pending", Approved => "approved", Rejected => "rejected", Blocked => "blocked", Withdrawn => "withdrawn" });
+str_enum!(Availability { Available => "available", Required => "required" });
+str_enum!(DeviceStatus { Pending => "pending", Approved => "approved", Revoked => "revoked" });
+str_enum!(TokenKind { Session => "session", Device => "device" });
+str_enum!(
+    /// Policy areas. `publishing` is a portal extension (approver may approve org listings, publish role floor).
+    PolicyArea { Agent => "agent", Browser => "browser", Data => "data", Models => "models", Devices => "devices", Publishing => "publishing" }
+);
+str_enum!(AgentRequestStatus { Pending => "pending", Allowed => "allowed", Denied => "denied", Expired => "expired" });
+str_enum!(Risk { Low => "low", Medium => "medium", High => "high" });
+
+pub fn scope_str(k: ScopeKind) -> &'static str {
+    match k {
+        ScopeKind::User => "user",
+        ScopeKind::Project => "project",
+        ScopeKind::Workspace => "workspace",
+        ScopeKind::Org => "org",
+        ScopeKind::Public => "public",
+    }
+}
+pub fn parse_scope(s: &str) -> MiniResult<ScopeKind> {
+    Ok(match s {
+        "user" => ScopeKind::User,
+        "project" => ScopeKind::Project,
+        "workspace" => ScopeKind::Workspace,
+        "org" => ScopeKind::Org,
+        "public" => ScopeKind::Public,
+        _ => return Err(MiniError::invalid(format!("unknown scope kind '{s}'"))),
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct User {
+    pub id: String,
+    pub email: String,
+    pub name: String,
+    pub is_operator: bool,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct TokenRow {
+    pub id: String,
+    pub user_id: String,
+    pub device_id: Option<String>,
+    pub kind: TokenKind,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub last_used_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Device {
+    pub id: String,
+    pub user_id: String,
+    pub name: String,
+    pub os: String,
+    pub mini_version: String,
+    pub status: DeviceStatus,
+    pub created_at: i64,
+    pub last_seen_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Org {
+    pub id: String,
+    pub slug: String,
+    pub name: String,
+    pub logo_svg: Option<String>,
+    pub color: Option<String>,
+    pub created_at: i64,
+    pub created_by: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrgMember {
+    pub org_id: String,
+    pub user_id: String,
+    pub role: OrgRole,
+    pub status: MemberStatus,
+    pub joined_at: i64,
+    pub offboard_at: Option<i64>,
+    pub transfer_to: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Workspace {
+    pub id: String,
+    pub org_id: String,
+    pub slug: String,
+    pub name: String,
+    pub created_at: i64,
+    pub created_by: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub id: String,
+    pub workspace_id: String,
+    /// Derived from the workspace (not stored on the row).
+    pub org_id: String,
+    pub slug: String,
+    pub name: String,
+    pub created_at: i64,
+    pub created_by: String,
+}
+
+/// Which membership table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemberScope {
+    Workspace,
+    Project,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScopeMember {
+    pub user_id: String,
+    pub email: String,
+    pub name: String,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Invite {
+    pub id: String,
+    pub org_id: String,
+    pub email: String,
+    pub role: OrgRole,
+    pub workspace_ids: Vec<String>,
+    pub message: Option<String>,
+    pub created_by: String,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub accepted_at: Option<i64>,
+    pub accepted_by: Option<String>,
+    pub revoked_at: Option<i64>,
+}
+impl Invite {
+    pub fn state(&self, now: i64) -> &'static str {
+        if self.revoked_at.is_some() {
+            "revoked"
+        } else if self.accepted_at.is_some() {
+            "accepted"
+        } else if self.expires_at <= now {
+            "expired"
+        } else {
+            "pending"
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Package {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub category: String,
+    pub icon_svg: Option<String>,
+    pub publisher_user_id: String,
+    pub publisher_org_id: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageVersion {
+    pub package_id: String,
+    pub version: String,
+    pub manifest: Value,
+    pub sha256: String,
+    pub size: i64,
+    #[serde(skip)]
+    pub blob_key: String,
+    pub scan: Value,
+    pub created_by: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Listing {
+    pub id: String,
+    pub package_id: String,
+    pub version: String,
+    pub scope_kind: ScopeKind,
+    pub scope_id: Option<String>,
+    /// Org the scope belongs to (denormalized for queues and counts). `None` for user/public.
+    pub org_id: Option<String>,
+    pub availability: Availability,
+    pub status: ListingStatus,
+    pub requested_by: String,
+    pub requested_at: i64,
+    pub decided_by: Option<String>,
+    pub decided_at: Option<i64>,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateItem {
+    pub package_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub required: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Template {
+    pub id: String,
+    pub org_id: String,
+    /// `org` or `workspace`.
+    pub scope_kind: ScopeKind,
+    pub scope_id: String,
+    pub name: String,
+    pub items: Vec<TemplateItem>,
+    pub updated_by: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Policy {
+    pub id: String,
+    pub org_id: String,
+    pub area: PolicyArea,
+    pub version: i64,
+    pub json: Value,
+    pub published_by: String,
+    pub published_at: i64,
+    pub is_draft: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRequest {
+    pub id: String,
+    pub org_id: String,
+    pub user_id: String,
+    pub summary: String,
+    pub detail: Value,
+    pub risk: Risk,
+    pub status: AgentRequestStatus,
+    /// `admin` (owner/admin) or `approver` (owner/admin/approver).
+    pub routed_to_role: String,
+    pub decided_by: Option<String>,
+    pub decided_at: Option<i64>,
+    pub note: Option<String>,
+    pub created_at: i64,
+    pub expires_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditRow {
+    pub id: String,
+    pub org_id: Option<String>,
+    pub actor_user_id: Option<String>,
+    /// user | agent | system
+    pub actor_kind: String,
+    pub action: String,
+    pub target_kind: String,
+    pub target_id: String,
+    pub detail: Value,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AuditQuery {
+    pub org_id: Option<String>,
+    pub actor: Option<String>,
+    pub action: Option<String>,
+    pub since: Option<i64>,
+    pub limit: i64,
+}

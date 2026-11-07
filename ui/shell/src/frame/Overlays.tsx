@@ -1,0 +1,164 @@
+// Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
+import { useState } from "preact/hooks";
+import { Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, Toast } from "@mini/kit";
+import type { ApprovalRequest, Actor, Decision } from "@mini/types";
+import { api, explain } from "../api/client";
+import { post } from "./bridge";
+import { appMenu } from "./AppFrame";
+import { getPages } from "../state/pages";
+import {
+  appById, confirmDlg, contexts, createWorkspace, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, refreshRequests, reviewRequestId, shortcutsOpen, toasts, toast,
+} from "../state/store";
+import { findItem } from "../state/layout";
+
+// ---------------------------------------------------------------- toasts
+export function Toasts() {
+  return (
+    <div class="toasts" aria-live="polite" aria-atomic="false">
+      {toasts.value.map((t) => <Toast key={t.id} text={t.text} icon={t.icon} action={t.action} onAction={() => { t.onAction?.(); dismissToast(t.id); }} />)}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- shortcuts sheet (⌘/)
+const SHORTCUTS: [string, [string, string][]][] = [
+  ["General", [["Command palette", "⌘K"], ["Settings", "⌘,"], ["Keyboard shortcuts", "⌘/"], ["Close dialog or menu", "esc"]]],
+  ["Layout", [["Toggle sidebar", "⌘\\"], ["One pane", "⌘1"], ["Two panes", "⌘2"], ["Three panes", "⌘3"], ["Close view", "⌘W"]]],
+  ["Palette", [["Move through results", "↑ ↓"], ["Run", "↵"], ["Edit fields", "⇥"], ["Ask the agent instead", "⌘↵"]]],
+  ["Arrange", [["Move a view", "drag its header"], ["Cancel a move", "esc"], ["Resize panes", "drag a grip, or ← → on it"], ["Reset sizes", "double-click a grip"]]],
+];
+export function ShortcutsSheet() {
+  return (
+    <Dialog title="Keyboard shortcuts" width={520} onClose={() => { shortcutsOpen.value = false; }}>
+      <div class="sc-grid">
+        {SHORTCUTS.flatMap(([g, rows]) => [
+          <h4 key={g}>{g}</h4>,
+          ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{k.split(" ").map((p) => <Kbd>{p}</Kbd>)}</span>]),
+        ])}
+      </div>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- request review
+const actorName = (a: Actor): string => {
+  switch (a.kind) {
+    case "user": return "You";
+    case "app": return appById.value.get(a.appId)?.manifest.name ?? a.appId;
+    case "agent": return `Agent (${appById.value.get(a.appId)?.manifest.name ?? a.appId})`;
+    case "external": return a.name;
+    default: return "Mini";
+  }
+};
+const KIND_LABEL: Record<string, string> = { action: "Action", capability: "Permission", credential: "Credential", agent_connect: "Connect an agent", install: "Install", update: "Update" };
+
+export function RequestReview({ id }: { id: string }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const r: ApprovalRequest | undefined = pendingRequests.value.find((x) => x.id === id);
+  const close = () => { reviewRequestId.value = null; };
+  if (!r) {
+    return <Dialog title="Request" width={440} onClose={close} footer={<Button onClick={close}>Close</Button>}><div class="muted">This request has already been answered or has expired.</div></Dialog>;
+  }
+  const decide = async (d: Decision) => {
+    setBusy(true); setErr("");
+    try { await api.decide(r.id, d); await refreshRequests(); toast(d === "deny" ? "Declined." : "Allowed.", { icon: d === "deny" ? "x" : "check" }); close(); }
+    catch (e) { setErr(explain(e)); setBusy(false); }
+  };
+  const org = r.routedTo.startsWith("org:");
+  const detail = r.detail && (typeof r.detail === "string" ? r.detail : JSON.stringify(r.detail, null, 2));
+  const hasPage = getPages().some((p) => p.id === "requests");
+  return (
+    <Dialog title={r.summary} sub={`${KIND_LABEL[r.kind] ?? r.kind} request`} width={520} onClose={close}
+      footer={<>
+        {hasPage && <Button kind="ghost" size="sm" onClick={() => { close(); navigate("requests"); }}>All requests</Button>}
+        <span style={{ flex: 1 }} />
+        <Button kind="danger" disabled={busy} onClick={() => decide("deny")}>Deny</Button>
+        <Button disabled={busy} onClick={() => decide("allow_once")}>Allow once</Button>
+        {r.task && <Button disabled={busy} onClick={() => decide("allow_task")}>Allow for this task</Button>}
+        {r.kind !== "install" && r.kind !== "agent_connect" && <Button kind="primary" disabled={busy} onClick={() => decide("allow_always")}>Always allow</Button>}
+      </>}>
+      <div style={{ display: "flex", gap: 6 }}><Pill kind={r.risk === "high" ? "danger" : r.risk === "medium" ? "warn" : "ok"}>{r.risk} risk</Pill>{org && <Pill kind="private" icon="org">Routed to your organisation</Pill>}</div>
+      <KV keyWidth={110} rows={[
+        ["Asked by", actorName(r.actor)],
+        ...(r.action ? [["Action", <span class="mono">{r.action}</span>] as [string, any]] : []),
+        ...(r.capability ? [["Permission", <span class="mono">{r.capability}</span>] as [string, any]] : []),
+        ["Expires", new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })],
+      ]} />
+      {detail && <div class="mono-box" tabIndex={0} aria-label="Request details">{detail}</div>}
+      {org && <div class="muted" style={{ fontSize: 12.5 }}>Your organisation's rules send this to its admins. You can still answer for your own device if your role allows it.</div>}
+      <ErrorNote error={err} />
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- move to workspace (M6)
+export function MoveDialog({ id }: { id: string }) {
+  const t = contexts.value;
+  const item = findItem(layout.value, id);
+  const close = () => { moveDialogFor.value = null; };
+  const targets: { id: string; name: string; sub: string }[] = [];
+  for (const w of t?.local ?? []) targets.push({ id: w.id, name: w.name, sub: "Local" });
+  for (const a of t?.accounts ?? []) for (const o of a.orgs) for (const w of o.workspaces) targets.push({ id: w.id, name: w.name, sub: o.name });
+  const here = t?.active?.workspace;
+  return (
+    <Dialog title="Move to workspace" sub={item ? `${appById.value.get(item.appId)?.manifest.name ?? "This view"} moves to the workspace you choose. It leaves this one.` : undefined} width={420} onClose={close}>
+      <div role="menu" aria-label="Workspaces" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        {targets.filter((x) => x.id !== here).map((x) => <MenuItem key={x.id} icon="layers" sub={x.sub} onClick={() => { close(); void moveToWorkspace(id, x.id, x.name); }}>{x.name}</MenuItem>)}
+        {!targets.some((x) => x.id !== here) && <div class="muted" style={{ padding: 8 }}>There is no other workspace yet. Create one from the sidebar.</div>}
+      </div>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- new workspace
+export function NewWorkspaceDialog() {
+  const [name, setName] = useState("");
+  const [folder, setFolder] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const close = () => { newWorkspaceOpen.value = false; };
+  const go = async () => {
+    if (!name.trim()) { setErr("Give the workspace a name."); return; }
+    setBusy(true); setErr("");
+    try { await createWorkspace(name.trim(), folder.trim() || undefined); close(); }
+    catch (e) { setErr(explain(e)); setBusy(false); }
+  };
+  return (
+    <Dialog title="New local workspace" sub="Local workspaces stay on this Mac." width={440} onClose={close}
+      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={go}>Create</Button></>}>
+      <Field label="Name" value={name} onInput={setName} placeholder="Mini planning" autoFocus onEnter={go} />
+      <Field label="Folder (optional)" value={folder} onInput={setFolder} placeholder="~/projects/mini" mono hint="Apps that work with files start here." onEnter={go} />
+      <ErrorNote error={err} />
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- confirm
+export function ConfirmDialog() {
+  const c = confirmDlg.value;
+  const [busy, setBusy] = useState(false);
+  if (!c) return null;
+  const close = () => { confirmDlg.value = null; };
+  return (
+    <Dialog title={c.title} width={420} onClose={close}
+      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind={c.danger ? "danger" : "primary"} disabled={busy} onClick={async () => { setBusy(true); try { await c.run(); } finally { close(); } }}>{c.confirm}</Button></>}>
+      <div style={{ fontSize: 13 }}>{c.body}</div>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- app-requested context menu
+export function AppContextMenu() {
+  const m = appMenu.value;
+  if (!m) return null;
+  const finish = (sel: string | null) => {
+    appMenu.value = null;
+    if (m.reqId) post(m.ctx, { type: "commandResult", re: m.reqId, output: { selected: sel } });
+  };
+  return (
+    <Popover x={m.x} y={m.y} width={220} onClose={() => finish(null)} label="Context menu">
+      {m.items.map((it) => it.separator ? <MenuSep key={it.id} /> : <MenuItem key={it.id} icon={it.icon} danger={it.danger} disabled={it.disabled} onClick={() => finish(it.id)}>{it.label}</MenuItem>)}
+    </Popover>
+  );
+}

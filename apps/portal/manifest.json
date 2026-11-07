@@ -1,0 +1,32 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.portal",
+  "name": "Portal",
+  "version": "0.1.0",
+  "publisher": { "id": "mini", "name": "Mini" },
+  "description": "Your organisations on a Mini portal: people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit.",
+  "icon": "icon.svg",
+  "category": "admin",
+  "entry": { "ui": "ui/index.html" },
+  "views": [
+    { "id": "main", "title": "Portal", "slots": ["full-page", "pane"], "default": "full-page" },
+    { "id": "island", "title": "Portal status", "slots": ["topbar-island"], "default": "topbar-island" }
+  ],
+  "actions": [
+    {
+      "id": "portal.open.v1",
+      "title": "Open a Portal section",
+      "description": "Shows a section of the Portal app, for example home, members, catalog or approvals.",
+      "input": { "type": "object", "properties": { "section": { "type": "string" } } },
+      "output": { "type": "object", "properties": { "ok": { "type": "boolean" } } },
+      "sideEffect": "none",
+      "handler": "ui"
+    }
+  ],
+  "capabilities": [
+    { "id": "portal.api", "reason": "Manage your organisations" },
+    { "id": "notify", "reason": "Show pending approvals in the island" }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}

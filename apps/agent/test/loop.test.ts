@@ -1,0 +1,337 @@
+import { describe, expect, it } from "vitest";
+import { AgentSession, runTurn } from "../src/core/loop";
+import { AgentStore } from "../src/core/store";
+import { SseParser, TurnAssembler } from "../src/core/stream";
+import { buildTools, sanitizeToolName, unsanitizeToolName } from "../src/core/tools";
+import type { ContentBlock, ModelMessage } from "../src/core/types";
+import { FakePlatform, action, done, opts, text, tool } from "./fake";
+
+const blocks = (m: ModelMessage): ContentBlock[] => (typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content);
+
+describe("runTurn", () => {
+  it("answers with text only", async () => {
+    const p = new FakePlatform({ script: [[text("Hello"), text(" there."), done("end_turn", 12, 3)]] });
+    const r = await runTurn(p, { text: "Say hi", options: opts() });
+    expect(r.text).toBe("Hello there.");
+    expect(r.run.status).toBe("done");
+    expect(r.run.reason).toBe("end_turn");
+    expect(r.run.tokens).toEqual({ inputTokens: 12, outputTokens: 3 });
+    expect(r.conversation.title).toBe("Say hi");
+    expect(r.conversation.history).toHaveLength(2);
+    // streamed as deltas
+    expect(p.events.filter((e) => e.type === "text").map((e) => (e as { delta: string }).delta)).toEqual(["Hello", " there."]);
+    // persisted for reloads
+    const store = new AgentStore(p.store);
+    expect((await store.getRun(r.run.id))?.status).toBe("done");
+    expect((await store.listConversations())[0].id).toBe(r.conversation.id);
+    expect((await store.listRuns())[0].id).toBe(r.run.id);
+    // island ends in done
+    const isl = p.events.filter((e) => e.type === "island");
+    expect(isl[isl.length - 1]).toMatchObject({ state: "done" });
+  });
+
+  it("calls a tool, feeds the result back, and answers", async () => {
+    const p = new FakePlatform({
+      actions: [action("notes.create.v1", "local"), action("agent.ask.v1", "local", "agent")],
+      script: [
+        [text("Creating it."), tool("tu1", "notes__create__v1", { text: "buy milk" }), done("tool_use")],
+        (req) => {
+          const last = req.messages[req.messages.length - 1];
+          const res = blocks(last)[0] as Extract<ContentBlock, { type: "tool_result" }>;
+          expect(res.toolUseId).toBe("tu1");
+          expect(JSON.parse(res.content)).toEqual({ id: "n_1" });
+          return [text("Done: note n_1."), done()];
+        },
+      ],
+      invoke: () => ({ status: "ok", output: { id: "n_1" }, invocation: "inv_1" }),
+    });
+    const r = await runTurn(p, { text: "Note: buy milk", options: opts() });
+    expect(p.invocations).toEqual([{ action: "notes.create.v1", input: { text: "buy milk" }, task: r.run.id }]);
+    // the agent's own actions are never offered
+    expect(p.requests[0].tools!.map((t) => t.name)).toEqual(["notes__create__v1"]);
+    const tools = r.run.steps.filter((s) => s.kind === "tool");
+    expect(tools).toHaveLength(1);
+    expect(tools[0]).toMatchObject({ action: "notes.create.v1", status: "ok", summary: "id n_1" });
+    expect(r.run.segments.map((s) => s.type)).toEqual(["text", "step", "text"]);
+    expect(r.text).toBe("Creating it.\n\nDone: note n_1.");
+    expect(r.run.status).toBe("done");
+  });
+
+  it("waits on a pending request, then continues when allowed", async () => {
+    const p = new FakePlatform({
+      actions: [action("mail.send.v1", "external")],
+      script: [[tool("tu1", "mail__send__v1", { text: "hi" }), done("tool_use")], [text("Sent."), done()]],
+      invoke: (_a, _i, n) => (n === 1 ? { status: "pending", request: "req_1", expiresAt: 9e12, invocation: "inv_1" } : { status: "ok", output: "unused", invocation: "x" }),
+    });
+    let waited = 0;
+    p.waitImpl = () => (++waited === 1 ? { status: "pending" } : { status: "allowed", decision: "allow_task", result: { status: "ok", output: { sent: true }, invocation: "inv_1" } });
+    const r = await runTurn(p, { text: "Send it", options: opts({ mode: "ask" }) });
+    expect(p.waits).toEqual(["req_1", "req_1"]);
+    expect(p.invocations).toHaveLength(1); // result came with the decision; no re-invoke
+    expect(r.run.status).toBe("done");
+    expect(r.run.grantsUsed).toEqual(["mail.send.v1"]);
+    const st = r.run.steps.find((s) => s.kind === "tool")!;
+    expect(st).toMatchObject({ status: "ok", request: "req_1" });
+    // a waiting snapshot was emitted with the island in "needs"
+    expect(p.events.some((e) => e.type === "run" && e.run.status === "waiting")).toBe(true);
+    expect(p.events.some((e) => e.type === "island" && e.state === "needs")).toBe(true);
+  });
+
+  it("re-invokes after an allow when the host does not return the result", async () => {
+    const p = new FakePlatform({
+      actions: [action("mail.send.v1", "external")],
+      script: [[tool("tu1", "mail__send__v1", {}), done("tool_use")], [text("ok"), done()]],
+      invoke: (_a, _i, n) => (n === 1 ? { status: "pending", request: "req_1", expiresAt: 9e12, invocation: "inv_1" } : { status: "ok", output: { sent: true }, invocation: "inv_2" }),
+    });
+    const r = await runTurn(p, { text: "Send", options: opts() });
+    expect(p.invocations).toHaveLength(2);
+    expect(r.run.steps.find((s) => s.kind === "tool")!.status).toBe("ok");
+  });
+
+  it("feeds a denial back to the model as an error and continues", async () => {
+    const p = new FakePlatform({
+      actions: [action("files.remove.v1", "destructive")],
+      script: [
+        [tool("tu1", "files__remove__v1", { text: "/x" }), done("tool_use")],
+        (req) => {
+          const res = blocks(req.messages[req.messages.length - 1])[0] as Extract<ContentBlock, { type: "tool_result" }>;
+          expect(res.isError).toBe(true);
+          expect(res.content).toMatch(/denied_by_rule/);
+          return [text("I could not delete it."), done()];
+        },
+      ],
+      invoke: () => ({ status: "denied", error: { code: "denied_by_rule", message: "Agents may not delete files." }, invocation: "inv" }),
+    });
+    const r = await runTurn(p, { text: "Delete /x", options: opts() });
+    expect(r.run.status).toBe("done");
+    expect(r.run.steps.find((s) => s.kind === "tool")).toMatchObject({ status: "denied", error: "Agents may not delete files." });
+    expect(r.text).toBe("I could not delete it.");
+  });
+
+  it("treats a denied request as a denial", async () => {
+    const p = new FakePlatform({
+      actions: [action("mail.send.v1", "external")],
+      script: [[tool("tu1", "mail__send__v1", {}), done("tool_use")], [text("ok"), done()]],
+      invoke: () => ({ status: "pending", request: "req_9", expiresAt: 9e12, invocation: "inv" }),
+    });
+    p.waitImpl = () => ({ status: "denied" });
+    const r = await runTurn(p, { text: "Send", options: opts() });
+    const res = blocks(p.requests[1].messages[p.requests[1].messages.length - 1])[0] as Extract<ContentBlock, { type: "tool_result" }>;
+    expect(res).toMatchObject({ isError: true });
+    expect(res.content).toMatch(/request_denied/);
+    expect(r.run.grantsUsed).toEqual([]);
+  });
+
+  it("read mode offers only side-effect-free tools", async () => {
+    const p = new FakePlatform({
+      actions: [action("notes.list.v1", "none"), action("notes.create.v1", "local"), action("mail.send.v1", "external"), action("files.remove.v1", "destructive")],
+      script: [[text("ok"), done()]],
+    });
+    await runTurn(p, { text: "What notes do I have?", options: opts({ mode: "read" }) });
+    expect(p.requests[0].tools!.map((t) => t.name)).toEqual(["notes__list__v1"]);
+    expect(p.requests[0].system).toMatch(/Read mode/);
+  });
+
+  it("stops after max steps", async () => {
+    const loop = () => [tool(`tu${Math.random()}`, "notes__list__v1", {}), done("tool_use")];
+    const p = new FakePlatform({ actions: [action("notes.list.v1")], script: Array.from({ length: 10 }, () => loop) });
+    const r = await runTurn(p, { text: "loop forever", options: opts({ maxSteps: 3 }) });
+    expect(p.invocations).toHaveLength(3);
+    expect(r.run.status).toBe("stopped");
+    expect(r.run.reason).toBe("max_steps");
+    expect(p.requests).toHaveLength(3);
+    // history still valid: every tool_use has a result
+    const last = r.conversation.history[r.conversation.history.length - 1];
+    expect(last.role).toBe("user");
+  });
+
+  it("refuses extra tool calls in one turn beyond the limit", async () => {
+    const p = new FakePlatform({
+      actions: [action("notes.list.v1")],
+      script: [[tool("a", "notes__list__v1", {}), tool("b", "notes__list__v1", {}), tool("c", "notes__list__v1", {}), done("tool_use")]],
+    });
+    const r = await runTurn(p, { text: "x", options: opts({ maxSteps: 2 }) });
+    expect(p.invocations).toHaveLength(2);
+    expect(r.run.reason).toBe("max_steps");
+    const res = blocks(r.conversation.history[2]) as Extract<ContentBlock, { type: "tool_result" }>[];
+    expect(res.map((b) => b.toolUseId)).toEqual(["a", "b", "c"]);
+    expect(res[2].isError).toBe(true);
+  });
+
+  it("research mode raises the step limit and adds a hint", async () => {
+    const p = new FakePlatform({ script: [[text("ok"), done()]] });
+    const r = await runTurn(p, { text: "x", options: opts({ research: true, maxSteps: 10 }) });
+    expect(r.run.maxSteps).toBe(50);
+    expect(p.requests[0].system).toMatch(/Research mode is on/);
+  });
+
+  it("reports unknown tools to the model", async () => {
+    const p = new FakePlatform({
+      script: [[tool("t", "nope__x__v1", {}), done("tool_use")], (req) => {
+        const res = blocks(req.messages[req.messages.length - 1])[0] as Extract<ContentBlock, { type: "tool_result" }>;
+        expect(res.content).toMatch(/Unknown tool/);
+        return [text("sorry"), done()];
+      }],
+    });
+    const r = await runTurn(p, { text: "x", options: opts() });
+    expect(r.run.status).toBe("done");
+  });
+
+  it("marks model errors on the run", async () => {
+    const p = new FakePlatform({ script: [[text("par"), { type: "error", error: { code: "upstream_error", message: "Rate limited" } }]] });
+    const r = await runTurn(p, { text: "x", options: opts() });
+    expect(r.run.status).toBe("error");
+    expect(r.run.error).toBe("Rate limited");
+  });
+
+  it("collects sources from page reads", async () => {
+    const p = new FakePlatform({
+      actions: [action("browser.read.v1")],
+      script: [[tool("t", "browser__read__v1", {}), done("tool_use")], [text("Per the page…"), done()]],
+      invoke: () => ({ status: "ok", output: { url: "https://example.com/a", title: "Example A", text: "..." }, invocation: "i" }),
+    });
+    const r = await runTurn(p, { text: "Summarize this page", options: opts() });
+    expect(r.run.sources).toEqual([{ url: "https://example.com/a", title: "Example A" }]);
+  });
+
+  it("continues a conversation with prior history", async () => {
+    const p = new FakePlatform({ script: [[text("A"), done()], [text("B"), done()]] });
+    const r1 = await runTurn(p, { text: "first", options: opts() });
+    const r2 = await runTurn(p, { text: "second", conversationId: r1.conversation.id, options: opts() });
+    expect(r2.conversation.history.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
+    expect(r2.conversation.items.filter((i) => i.kind === "run")).toHaveLength(2);
+    expect(r2.conversation.title).toBe("first");
+  });
+});
+
+describe("tool names", () => {
+  it("sanitizes and maps back", () => {
+    const ids = ["notes.create.v1", "browser.read.v1", "weird app/x.y z.v2", "a".repeat(80) + ".v1"];
+    const map = buildTools(ids.map((id) => action(id)), { mode: "full", excludeApps: [] });
+    for (const id of ids) {
+      const name = map.nameOf.get(id)!;
+      expect(name).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+      expect(map.byName.get(name)!.id).toBe(id);
+    }
+    expect(sanitizeToolName("notes.create.v1")).toBe("notes__create__v1");
+    expect(unsanitizeToolName("notes__create__v1")).toBe("notes.create.v1");
+  });
+
+  it("keeps names unique on collisions", () => {
+    const map = buildTools([action("a.b.v1"), action("a__b.v1")], { mode: "full", excludeApps: [] });
+    expect(new Set(map.specs.map((s) => s.name)).size).toBe(2);
+    expect(map.byName.size).toBe(2);
+  });
+
+  it("passes JSON schemas through", () => {
+    const a = action("notes.create.v1");
+    const map = buildTools([a], { mode: "full", excludeApps: [] });
+    expect(map.specs[0].inputSchema).toEqual(a.input);
+    const none = buildTools([{ ...a, input: undefined }], { mode: "full", excludeApps: [] });
+    expect(none.specs[0].inputSchema).toEqual({ type: "object", properties: {} });
+  });
+});
+
+describe("follow-up queue", () => {
+  it("sends messages queued while running in order, after the current turn", async () => {
+    let release!: () => void;
+    let gateOpen = false;
+    const opened = new Promise<void>((r) => (release = r));
+    const p = new FakePlatform({ script: [[text("1"), done()], [text("2"), done()], [text("3"), done()]] });
+    p.gate = async () => {
+      if (!gateOpen) await opened;
+    };
+    const states: boolean[] = [];
+    const s = new AgentSession(p, () => opts(), undefined, (st) => states.push(st.running));
+    s.send("first");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.snapshot.running).toBe(true);
+    s.send("second");
+    const q3 = s.send("third");
+    expect(s.snapshot.queue.map((q) => q.text)).toEqual(["second", "third"]);
+    s.remove(q3.id);
+    s.send("third again");
+    gateOpen = true;
+    release();
+    await s.idle();
+    const conv = await new AgentStore(p.store).getConversation(s.snapshot.conversationId!);
+    expect(conv!.items.filter((i) => i.kind === "user").map((i) => (i as { text: string }).text)).toEqual(["first", "second", "third again"]);
+    expect(conv!.history.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant", "user", "assistant"]);
+    expect(s.snapshot.running).toBe(false);
+  });
+
+  it("stop ends the run and holds the queue", async () => {
+    let release!: () => void;
+    const opened = new Promise<void>((r) => (release = r));
+    const p = new FakePlatform({ script: [[text("1"), done()], [text("2"), done()]] });
+    let first = true;
+    p.gate = async () => {
+      if (first) {
+        first = false;
+        await opened;
+      }
+    };
+    const s = new AgentSession(p, () => opts());
+    s.send("first");
+    await new Promise((r) => setTimeout(r, 0));
+    s.send("queued");
+    s.stop();
+    release();
+    await s.idle();
+    expect(s.snapshot.queue.map((q) => q.text)).toEqual(["queued"]);
+    const runs = await new AgentStore(p.store).listRuns();
+    expect(runs[0].status).toBe("stopped");
+    s.resume();
+    await s.idle();
+    expect(s.snapshot.queue).toHaveLength(0);
+    expect((await new AgentStore(p.store).listRuns()).map((r) => r.status).sort()).toEqual(["done", "stopped"]);
+  });
+});
+
+describe("stream assembly", () => {
+  it("parses SSE events across chunk boundaries", () => {
+    const sse = new SseParser();
+    const a = sse.push('data: {"type":"text","te');
+    const b = sse.push('xt":"Hi"}\n\n: keepalive\n\nevent: done\ndata: {"stopReason":"end_turn"}\n\ndata: [DO');
+    const c = sse.push("NE]\n\n");
+    expect(a).toEqual([]);
+    expect(b).toEqual([{ type: "text", text: "Hi" }, { type: "done", stopReason: "end_turn" }]);
+    expect(c).toEqual([{ type: "done" }]);
+  });
+
+  it("assembles tool_use input from JSON fragments", () => {
+    const asm = new TurnAssembler();
+    const chunks = [
+      { type: "text", text: "Let me " },
+      { type: "text", text: "check." },
+      { type: "tool_use", id: "tu_1", index: 1, name: "notes__create__v1", input: {} },
+      { type: "tool_use_delta", index: 1, partialJson: '{"text": "bu' },
+      { type: "tool_use_delta", index: 1, partialJson: 'y milk"}' },
+      { type: "tool_use", id: "tu_2", index: 2, name: "notes__list__v1", input: { limit: 3 } },
+      { type: "done", stop_reason: "tool_use", usage: { input_tokens: 100, output_tokens: 20 } },
+    ];
+    let streamed = "";
+    for (const c of chunks) streamed += asm.push(c);
+    const t = asm.finish();
+    expect(streamed).toBe("Let me check.");
+    expect(t.toolUses).toEqual([
+      { id: "tu_1", name: "notes__create__v1", input: { text: "buy milk" } },
+      { id: "tu_2", name: "notes__list__v1", input: { limit: 3 } },
+    ]);
+    expect(t.stopReason).toBe("tool_use");
+    expect(t.usage).toEqual({ inputTokens: 100, outputTokens: 20 });
+  });
+
+  it("accepts fragments keyed by id and the inputJson spelling", () => {
+    const asm = new TurnAssembler();
+    asm.push({ type: "tool_use", id: "a", name: "x__y__v1" });
+    asm.push({ type: "tool_use", id: "a", inputJson: '{"q":' });
+    asm.push({ type: "tool_use", id: "a", inputJson: '"z"}' });
+    expect(asm.finish().toolUses).toEqual([{ id: "a", name: "x__y__v1", input: { q: "z" } }]);
+  });
+
+  it("throws on error chunks", () => {
+    const asm = new TurnAssembler();
+    expect(() => asm.push({ type: "error", error: { code: "upstream_error", message: "boom" } })).toThrow("boom");
+  });
+});

@@ -1,0 +1,86 @@
+import { useEffect, useState } from "preact/hooks";
+import { Icon, PageHead, Section, Segmented, Select } from "@mini/kit";
+import * as api from "../portal";
+import { Async, Note, Page, useResource } from "../kitx";
+import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, permissionGroups, type Cell } from "../perms";
+import { useSession } from "../session";
+import { bare } from "../util";
+import { MembershipEditor } from "./Memberships";
+
+function CellView({ cell, role, perm }: { cell: Cell; role: string; perm: string }) {
+  const label = `${ROLE_LABEL[role as keyof typeof ROLE_LABEL]}: ${cell === "yes" ? "allowed" : cell === "no" ? "not allowed" : cell === "scoped" ? "allowed in the scope they manage" : "allowed if the organisation policy says so"} for ${perm}`;
+  if (cell === "yes") return <span role="img" aria-label={label} style={{ color: "var(--ok)", display: "inline-flex" }}><Icon name="check" size={14} /></span>;
+  if (cell === "no") return <span role="img" aria-label={label} style={{ color: "var(--faint)" }}>—</span>;
+  return <span role="img" aria-label={label} class="chip" style={{ height: 18, fontSize: 10.5, padding: "0 6px" }}>{cell === "scoped" ? "In scope" : "If policy"}</span>;
+}
+
+export function Groups() {
+  const s = useSession();
+  return (
+    <Page>
+      <PageHead title="Groups and roles" sub="Roles decide what people can do; workspace and project memberships decide where." />
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.5fr) minmax(300px,1fr)", gap: 28, alignItems: "start" }}>
+        <Section title="Role permissions" sub="Built-in roles">
+          <div style={{ overflow: "auto" }}>
+            <table class="tbl" aria-label="Role permission matrix">
+              <thead>
+                <tr>
+                  <th scope="col">Permission</th>
+                  {ORG_ROLES.map((r) => <th scope="col" key={r} title={ROLE_BLURB[r]} style={{ textAlign: "center", color: r === s.role ? "var(--ink)" : undefined }}>{ROLE_LABEL[r]}{r === s.role ? " (you)" : ""}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {permissionGroups().flatMap((g) => [
+                  <tr key={g.group}><td colSpan={ORG_ROLES.length + 1} class="cap" style={{ background: "var(--wash)", height: 28 }}>{g.group}</td></tr>,
+                  ...g.items.map((p) => (
+                    <tr key={p.id}>
+                      <th scope="row" style={{ fontWeight: 400, textTransform: "none", letterSpacing: 0, fontSize: 12.5, color: "var(--ink)", whiteSpace: "normal", padding: "6px 10px", height: 40 }}>
+                        {p.label}{p.note && <span class="muted" style={{ display: "block", fontSize: 11.5 }}>{p.note}</span>}
+                      </th>
+                      {ORG_ROLES.map((r) => <td key={r} style={{ textAlign: "center" }}><CellView cell={p.who[r]} role={r} perm={p.label} /></td>)}
+                    </tr>
+                  )),
+                ])}
+              </tbody>
+            </table>
+          </div>
+          <Note>Roles are built in; they cannot be edited or copied yet. Approving a public listing is only for the portal operator, so no organisation role has it.</Note>
+        </Section>
+
+        <Section title="Workspace and project memberships" sub="Where people work">
+          <MembershipPanel editable={can(s.role, "members.manage")} />
+        </Section>
+      </div>
+    </Page>
+  );
+}
+
+function MembershipPanel({ editable }: { editable: boolean }) {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const wsRes = useResource(() => api.workspaces(org), [org]);
+  const [ws, setWs] = useState("");
+  const [level, setLevel] = useState<"workspace" | "project">("workspace");
+  const [project, setProject] = useState("");
+  useEffect(() => { if (wsRes.data && !wsRes.data.some((w) => bare(w.id) === ws)) setWs(bare(wsRes.data[0]?.id)); }, [wsRes.data]);
+  const projects = useResource(() => api.projects(ws), [ws], !ws);
+  useEffect(() => { if (projects.data && !projects.data.some((p) => bare(p.id) === project)) setProject(bare(projects.data[0]?.id)); }, [projects.data]);
+
+  return (
+    <Async res={wsRes} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: 12.5 }}>There are no workspaces yet. Create one under Workspaces &amp; projects.</div>}>
+      {(list) => (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <Select label="Workspace" value={ws} options={list.map((w) => ({ value: bare(w.id), label: w.name }))} onChange={(v) => { setWs(v); setProject(""); }} />
+          <Segmented label="Level" value={level} onChange={setLevel} items={[{ value: "workspace", label: "Workspace members" }, { value: "project", label: "Project members" }]} />
+          {level === "project" && (
+            <Async res={projects} rows={1} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: 12.5 }}>This workspace has no projects.</div>}>
+              {(ps) => <Select label="Project" value={project} options={ps.map((p) => ({ value: bare(p.id), label: p.name }))} onChange={setProject} />}
+            </Async>
+          )}
+          {level === "workspace" && ws && <MembershipEditor kind="workspace" id={ws} editable={editable} />}
+          {level === "project" && project && <MembershipEditor kind="project" id={project} editable={editable} />}
+        </div>
+      )}
+    </Async>
+  );
+}

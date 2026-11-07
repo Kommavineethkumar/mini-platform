@@ -1,0 +1,628 @@
+//! Package manager: parse/verify `.minipkg`, install review, unpack, scopes, settings, local catalog.
+
+use crate::state::{sha256_hex, HostState, PendingReview};
+use include_dir::{include_dir, Dir};
+use mini_contract::{
+    new_id, now_ms, Actor, Context, ErrorCode, Event, Grant, InstalledApp, Manifest, MiniError, MiniResult, RuleDecision,
+    Scope, ScopeKind, AUTO_GRANTED,
+};
+use serde_json::{json, Value};
+use std::io::{Cursor, Read};
+use std::path::{Path, PathBuf};
+
+pub const MAX_PACKAGE_BYTES: usize = 50 * 1024 * 1024;
+const MAX_UNPACKED_BYTES: u64 = 200 * 1024 * 1024;
+const MAX_ENTRIES: usize = 10_000;
+const REVIEW_TTL_MS: i64 = 60 * 60 * 1000;
+
+pub static LOCAL_PACKAGES: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../../packages");
+
+pub struct ParsedPackage {
+    pub manifest: Manifest,
+    pub sha256: String,
+    pub bytes: Vec<u8>,
+}
+
+fn bad(msg: impl Into<String>) -> MiniError {
+    MiniError::invalid(msg)
+}
+
+/// Verify archive structure and the manifest. Does not touch disk.
+pub fn parse_package(bytes: Vec<u8>) -> MiniResult<ParsedPackage> {
+    if bytes.len() > MAX_PACKAGE_BYTES {
+        return Err(bad("Package is larger than 50 MB."));
+    }
+    let mut zip = zip::ZipArchive::new(Cursor::new(&bytes)).map_err(|e| bad(format!("Not a valid .minipkg archive: {e}")))?;
+    if zip.len() > MAX_ENTRIES {
+        return Err(bad("Package has too many files."));
+    }
+    let mut total: u64 = 0;
+    let mut manifest_raw: Option<Vec<u8>> = None;
+    for i in 0..zip.len() {
+        let mut f = zip.by_index(i).map_err(|e| bad(format!("Corrupt archive entry: {e}")))?;
+        let name = f.name().map_err(|e| bad(format!("Invalid file name in package: {e}")))?.to_string();
+        check_entry_name(&name)?;
+        if f.enclosed_name().is_none() {
+            return Err(bad(format!("Unsafe path in package: {name}")));
+        }
+        if f.is_symlink() {
+            return Err(bad(format!("Symlinks are not allowed in packages: {name}")));
+        }
+        total = total.saturating_add(f.size());
+        if total > MAX_UNPACKED_BYTES {
+            return Err(bad("Package unpacks to more than 200 MB."));
+        }
+        if name == "manifest.json" {
+            if f.size() > 1024 * 1024 {
+                return Err(bad("manifest.json is too large."));
+            }
+            let mut buf = Vec::new();
+            f.read_to_end(&mut buf).map_err(|e| bad(format!("Cannot read manifest.json: {e}")))?;
+            manifest_raw = Some(buf);
+        }
+    }
+    let raw = manifest_raw.ok_or_else(|| bad("Package has no manifest.json at its root."))?;
+    let manifest: Manifest =
+        serde_json::from_slice(&raw).map_err(|e| bad(format!("manifest.json is not valid: {e}")))?;
+    manifest.validate()?;
+    if let Some(ui) = &manifest.entry.ui {
+        check_entry_name(ui)?;
+        if zip.by_name(ui).is_err() {
+            return Err(bad(format!("entry.ui {ui} is missing from the package")));
+        }
+    }
+    if let Some(w) = &manifest.entry.worker {
+        check_entry_name(w)?;
+        if zip.by_name(w).is_err() {
+            return Err(bad(format!("entry.worker {w} is missing from the package")));
+        }
+    }
+    if let Some(min) = &manifest.min_host {
+        if let (Ok(min), Ok(me)) = (semver::Version::parse(min), semver::Version::parse(env!("CARGO_PKG_VERSION"))) {
+            if min > me {
+                return Err(bad(format!("This app needs Mini {min} or newer.")));
+            }
+        }
+    }
+    let sha256 = sha256_hex(&bytes);
+    Ok(ParsedPackage { manifest, sha256, bytes })
+}
+
+fn check_entry_name(name: &str) -> MiniResult<()> {
+    let ok = !name.is_empty()
+        && !name.starts_with('/')
+        && !name.starts_with('\\')
+        && !name.contains('\\')
+        && !name.contains('\0')
+        && !name.contains(':')
+        && !name.split('/').any(|seg| seg == "..");
+    if ok {
+        Ok(())
+    } else {
+        Err(bad(format!("Unsafe path in package: {name}")))
+    }
+}
+
+/// Unpack to `<profile>/packages/<id>/<version>/` (atomic rename). Reuses an identical existing unpack.
+pub fn unpack(state: &HostState, pkg: &ParsedPackage) -> MiniResult<PathBuf> {
+    let base = state.packages_dir().join(&pkg.manifest.id);
+    let dest = base.join(&pkg.manifest.version);
+    let marker = dest.join(".sha256");
+    if dest.is_dir() {
+        if std::fs::read_to_string(&marker).map(|s| s.trim() == pkg.sha256).unwrap_or(false) {
+            return Ok(dest);
+        }
+    }
+    let io = |e: std::io::Error| MiniError::internal(format!("Could not unpack the package: {e}"));
+    std::fs::create_dir_all(&base).map_err(io)?;
+    let tmp = base.join(format!(".tmp-{}", new_id("u")));
+    std::fs::create_dir_all(&tmp).map_err(io)?;
+    let result = (|| -> MiniResult<()> {
+        let mut zip = zip::ZipArchive::new(Cursor::new(&pkg.bytes)).map_err(|e| bad(e.to_string()))?;
+        for i in 0..zip.len() {
+            let mut f = zip.by_index(i).map_err(|e| bad(e.to_string()))?;
+            let rel = f.enclosed_name().ok_or_else(|| bad("Unsafe path in package"))?;
+            let out = tmp.join(&rel);
+            if !out.starts_with(&tmp) {
+                return Err(bad("Unsafe path in package"));
+            }
+            if f.is_dir() {
+                std::fs::create_dir_all(&out).map_err(io)?;
+                continue;
+            }
+            if let Some(p) = out.parent() {
+                std::fs::create_dir_all(p).map_err(io)?;
+            }
+            let mut w = std::fs::File::create(&out).map_err(io)?;
+            std::io::copy(&mut (&mut f).take(MAX_UNPACKED_BYTES), &mut w).map_err(io)?;
+        }
+        std::fs::write(tmp.join(".sha256"), &pkg.sha256).map_err(io)?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(e);
+    }
+    if dest.exists() {
+        let _ = std::fs::remove_dir_all(&dest);
+    }
+    std::fs::rename(&tmp, &dest).map_err(io)?;
+    Ok(dest)
+}
+
+pub fn scope_label(s: &Scope) -> String {
+    match &s.id {
+        Some(id) => format!("{}:{id}", mini_store::scope_kind_str(s.kind)),
+        None => mini_store::scope_kind_str(s.kind).to_string(),
+    }
+}
+
+/// `user` | `workspace` | `workspace:<id>` | `project:<id>` (missing ids come from the active context).
+pub fn parse_scope_param(state: &HostState, s: Option<&str>) -> MiniResult<Scope> {
+    let s = s.unwrap_or("user");
+    let (kind, id) = match s.split_once(':') {
+        Some((k, rest)) => (k, Some(rest.to_string())),
+        None => (s, None),
+    };
+    resolve_scope(state, mini_store::parse_scope_kind(kind)?, id)
+}
+
+pub fn resolve_scope(state: &HostState, kind: ScopeKind, id: Option<String>) -> MiniResult<Scope> {
+    let ctx = state.current_context()?;
+    let id = match kind {
+        ScopeKind::User => None,
+        ScopeKind::Workspace => Some(id.unwrap_or(ctx.workspace)),
+        ScopeKind::Project => Some(id.or(ctx.project).ok_or_else(|| bad("No active project for a project install."))?),
+        ScopeKind::Org => Some(id.or(ctx.org).ok_or_else(|| bad("No active organization."))?),
+        ScopeKind::Public => return Err(bad("Apps cannot be installed with public scope.")),
+    };
+    Ok(Scope { kind, id })
+}
+
+fn scope_rank(s: &Scope) -> u8 {
+    match s.kind {
+        ScopeKind::Project => 4,
+        ScopeKind::Workspace => 3,
+        ScopeKind::Org => 2,
+        ScopeKind::User => 1,
+        ScopeKind::Public => 0,
+    }
+}
+
+pub fn in_context(app: &InstalledApp, ctx: &Context) -> bool {
+    match app.scope.kind {
+        ScopeKind::User => true,
+        ScopeKind::Workspace => app.scope.id.as_deref() == Some(ctx.workspace.as_str()),
+        ScopeKind::Project => ctx.project.is_some() && app.scope.id == ctx.project,
+        ScopeKind::Org => ctx.org.is_some() && app.scope.id == ctx.org,
+        ScopeKind::Public => false,
+    }
+}
+
+/// Apps visible in a context = user ∪ workspace ∪ project ∪ org(required). One entry per app id,
+/// the most specific scope wins. Includes disabled apps (callers filter).
+pub fn visible_apps(state: &HostState, ctx: &Context) -> MiniResult<Vec<InstalledApp>> {
+    let mut out: Vec<InstalledApp> = Vec::new();
+    for app in state.store.app_list()? {
+        if !in_context(&app, ctx) {
+            continue;
+        }
+        if let Some(existing) = out.iter_mut().find(|a| a.id == app.id) {
+            if scope_rank(&app.scope) > scope_rank(&existing.scope) {
+                *existing = app;
+            }
+        } else {
+            out.push(app);
+        }
+    }
+    Ok(out)
+}
+
+pub fn visible_app(state: &HostState, ctx: &Context, id: &str) -> MiniResult<Option<InstalledApp>> {
+    Ok(visible_apps(state, ctx)?.into_iter().find(|a| a.id == id))
+}
+
+/// The install of `id` most relevant now: visible in the current context, else any install.
+pub fn find_app(state: &HostState, id: &str) -> MiniResult<Option<InstalledApp>> {
+    let ctx = state.current_context()?;
+    if let Some(a) = visible_app(state, &ctx, id)? {
+        return Ok(Some(a));
+    }
+    Ok(state.store.apps_by_id(id)?.into_iter().next())
+}
+
+pub fn app_json(app: &InstalledApp) -> Value {
+    json!({
+        "id": app.id,
+        "version": app.version,
+        "name": app.manifest.name,
+        "icon": format!("/api/v1/apps/{}/icon", app.id),
+        "manifest": app.manifest,
+        "scope": app.scope,
+        "enabled": app.enabled,
+        "required": app.required,
+        "source": app.source,
+        "sha256": app.sha256,
+        "installedAt": app.installed_at,
+    })
+}
+
+fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
+    let as_agent = c.constraints.get("as").and_then(|v| v.as_str()) == Some("agent");
+    match c.id.as_str() {
+        "actions.invoke" if as_agent => "Can act as your agent".into(),
+        "actions.invoke" => "Can use actions of other apps".into(),
+        "storage.kv" => "Keep its own data".into(),
+        "host.fs" => {
+            let mode = c.constraints.get("mode").and_then(|v| v.as_str()).unwrap_or("r");
+            let roots = c.constraints.get("roots").map(|v| v.to_string()).unwrap_or_else(|| "[]".into());
+            format!("{} files in {roots}", if mode == "rw" { "Read and change" } else { "Read" })
+        }
+        "host.pty" => "Open terminals on this Mac".into(),
+        "host.process" => "Run programs on this Mac".into(),
+        "net.fetch" => format!(
+            "Connect to {}",
+            c.constraints.get("hosts").map(|v| v.to_string()).unwrap_or_else(|| "the internet".into())
+        ),
+        "host.webview" => "Show web pages".into(),
+        "vault" => "Use saved passwords and keys (asks each time)".into(),
+        "model" => "Use your AI models".into(),
+        "notify" => "Show notifications".into(),
+        "portal.api" => "Act on your organization's portal".into(),
+        "shell.views" => "Open its views".into(),
+        "activity.read" => "Read the activity log".into(),
+        "browser.data" => "Read browser history and bookmarks".into(),
+        other => other.into(),
+    }
+}
+
+pub fn review_json(r: &PendingReview) -> Value {
+    let m = &r.manifest;
+    let caps: Vec<Value> = m
+        .capabilities
+        .iter()
+        .map(|c| {
+            json!({
+                "id": c.id,
+                "reason": c.reason,
+                "constraints": c.constraints,
+                "label": capability_label(c),
+                "autoGranted": AUTO_GRANTED.contains(&c.id.as_str()),
+            })
+        })
+        .collect();
+    json!({
+        "id": r.id,
+        "appId": m.id,
+        "name": m.name,
+        "version": m.version,
+        "publisher": m.publisher,
+        "description": m.description,
+        "category": m.category,
+        "sha256": r.sha256,
+        "scope": r.scope,
+        "source": r.source,
+        "capabilities": caps,
+        "expiresAt": r.created_at + REVIEW_TTL_MS,
+    })
+}
+
+pub enum InstallOutcome {
+    Installed(InstalledApp),
+    Review(Value),
+}
+
+/// Start an install: installs directly if no capability needs confirmation, else stores a review.
+pub fn begin_install(
+    state: &HostState,
+    bytes: Vec<u8>,
+    scope: Scope,
+    source: &str,
+    required: bool,
+    auto_accept: bool,
+) -> MiniResult<InstallOutcome> {
+    let pkg = parse_package(bytes)?;
+    let needs_review = pkg.manifest.capabilities.iter().any(|c| !AUTO_GRANTED.contains(&c.id.as_str()));
+    if !needs_review || auto_accept {
+        let accepted: Vec<String> = pkg.manifest.capabilities.iter().map(|c| c.id.clone()).collect();
+        return Ok(InstallOutcome::Installed(finish_install(state, pkg, scope, source, required, &accepted)?));
+    }
+    let review = PendingReview {
+        id: new_id("rev"),
+        bytes: pkg.bytes,
+        manifest: pkg.manifest,
+        sha256: pkg.sha256,
+        scope,
+        source: source.into(),
+        required,
+        created_at: now_ms(),
+    };
+    let json = review_json(&review);
+    let mut reviews = state.reviews.lock().unwrap();
+    let now = now_ms();
+    reviews.retain(|_, r| now - r.created_at < REVIEW_TTL_MS);
+    reviews.insert(review.id.clone(), review);
+    Ok(InstallOutcome::Review(json))
+}
+
+pub fn confirm_install(state: &HostState, review_id: &str, accepted: &[String]) -> MiniResult<InstalledApp> {
+    let review = state
+        .reviews
+        .lock()
+        .unwrap()
+        .remove(review_id)
+        .ok_or_else(|| MiniError::not_found("This install review expired. Start the install again."))?;
+    if now_ms() - review.created_at > REVIEW_TTL_MS {
+        return Err(MiniError::new(ErrorCode::RequestExpired, "This install review expired. Start the install again."));
+    }
+    let pkg = ParsedPackage { manifest: review.manifest, sha256: review.sha256, bytes: review.bytes };
+    finish_install(state, pkg, review.scope, &review.source, review.required, accepted)
+}
+
+fn finish_install(
+    state: &HostState,
+    pkg: ParsedPackage,
+    scope: Scope,
+    source: &str,
+    required: bool,
+    accepted: &[String],
+) -> MiniResult<InstalledApp> {
+    let dir = unpack(state, &pkg)?;
+    let previous = state.store.app_get(&pkg.manifest.id, &scope)?;
+    let app = InstalledApp {
+        id: pkg.manifest.id.clone(),
+        version: pkg.manifest.version.clone(),
+        manifest: pkg.manifest,
+        scope: scope.clone(),
+        enabled: previous.as_ref().map(|p| p.enabled).unwrap_or(true),
+        required: required || previous.as_ref().map(|p| p.required).unwrap_or(false),
+        source: source.into(),
+        sha256: pkg.sha256,
+        installed_at: now_ms(),
+        dir,
+    };
+    // Grants for this scope are replaced by this install's decisions.
+    state.store.grants_delete_for_app(&app.id, Some(&scope))?;
+    for c in &app.manifest.capabilities {
+        if AUTO_GRANTED.contains(&c.id.as_str()) {
+            continue;
+        }
+        let allow = accepted.iter().any(|a| a == &c.id);
+        state.store.grant_insert(&Grant {
+            id: new_id("gr"),
+            app_id: app.id.clone(),
+            capability: c.id.clone(),
+            constraints: Value::Object(c.constraints.clone()),
+            scope: scope.clone(),
+            decision: if allow { RuleDecision::Allow } else { RuleDecision::Deny },
+            granted_by: "user".into(),
+            created_at: now_ms(),
+            expires_at: None,
+        })?;
+    }
+    state.store.app_upsert(&app)?;
+    if let Some(prev) = previous {
+        if prev.dir != app.dir {
+            remove_dir_if_unused(state, &prev.dir);
+        }
+    }
+    state.log(
+        &Actor::User,
+        Some(&app.id),
+        "app.installed",
+        None,
+        format!("Installed {} {} ({})", app.manifest.name, app.version, scope_label(&scope)),
+        "ok",
+        json!({ "scope": scope, "source": app.source, "sha256": app.sha256 }),
+        None,
+        None,
+    );
+    state.emit(Event::new("apps.changed", json!({ "appId": app.id, "change": "installed" })));
+    Ok(app)
+}
+
+fn remove_dir_if_unused(state: &HostState, dir: &Path) {
+    let in_use = state.store.app_list().map(|l| l.iter().any(|a| a.dir == dir)).unwrap_or(true);
+    if !in_use && dir.starts_with(state.packages_dir()) {
+        let _ = std::fs::remove_dir_all(dir);
+        if let Some(parent) = dir.parent() {
+            let _ = std::fs::remove_dir(parent); // only if empty
+        }
+    }
+}
+
+pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> MiniResult<()> {
+    let app = state.store.app_get(id, scope)?.ok_or_else(|| MiniError::not_found("That app is not installed there."))?;
+    state.store.app_delete(id, scope)?;
+    state.store.grants_delete_for_app(id, Some(scope))?;
+    let remaining = state.store.apps_by_id(id)?;
+    if remaining.is_empty() {
+        state.store.tokens_delete_for_app(id)?;
+        state.store.grants_delete_for_app(id, None)?;
+    }
+    if purge {
+        state.store.kv_delete_namespace_prefix(&format!("app:{id}:"))?;
+        state.store.kv_delete("core:app-settings", id)?;
+    }
+    if app.source != "dev" {
+        remove_dir_if_unused(state, &app.dir);
+    }
+    state.log(
+        &Actor::User,
+        Some(id),
+        "app.uninstalled",
+        None,
+        format!("Removed {} ({})", app.manifest.name, scope_label(scope)),
+        "ok",
+        json!({ "purge": purge }),
+        None,
+        None,
+    );
+    state.emit(Event::new("apps.changed", json!({ "appId": id, "change": "uninstalled" })));
+    Ok(())
+}
+
+pub fn set_enabled(state: &HostState, id: &str, scope: Option<&Scope>, enabled: bool) -> MiniResult<()> {
+    let targets: Vec<InstalledApp> = match scope {
+        Some(s) => state.store.app_get(id, s)?.into_iter().collect(),
+        None => find_app(state, id)?.into_iter().collect(),
+    };
+    let app = targets.into_iter().next().ok_or_else(|| MiniError::not_found("That app is not installed."))?;
+    state.store.app_set_enabled(id, &app.scope, enabled)?;
+    if !enabled {
+        state.store.tokens_delete_for_app(id)?;
+    }
+    state.emit(Event::new("apps.changed", json!({ "appId": id, "change": if enabled { "enabled" } else { "disabled" } })));
+    Ok(())
+}
+
+/// Dev mode: link an unpacked app folder (served from disk, hot reload).
+pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
+    let raw = std::fs::read(folder.join("manifest.json")).map_err(|_| bad("The folder has no manifest.json."))?;
+    let manifest: Manifest = serde_json::from_slice(&raw).map_err(|e| bad(format!("manifest.json is not valid: {e}")))?;
+    manifest.validate()?;
+    let scope = Scope { kind: ScopeKind::User, id: None };
+    state.store.grants_delete_for_app(&manifest.id, Some(&scope))?;
+    for c in &manifest.capabilities {
+        if AUTO_GRANTED.contains(&c.id.as_str()) {
+            continue;
+        }
+        state.store.grant_insert(&Grant {
+            id: new_id("gr"),
+            app_id: manifest.id.clone(),
+            capability: c.id.clone(),
+            constraints: Value::Object(c.constraints.clone()),
+            scope: scope.clone(),
+            decision: RuleDecision::Allow,
+            granted_by: "dev".into(),
+            created_at: now_ms(),
+            expires_at: None,
+        })?;
+    }
+    let app = InstalledApp {
+        id: manifest.id.clone(),
+        version: manifest.version.clone(),
+        manifest,
+        scope,
+        enabled: true,
+        required: false,
+        source: "dev".into(),
+        sha256: sha256_hex(&raw),
+        installed_at: now_ms(),
+        dir: folder.canonicalize().map_err(|e| bad(e.to_string()))?,
+    };
+    state.store.app_upsert(&app)?;
+    state.emit(Event::new("apps.changed", json!({ "appId": app.id, "change": "installed" })));
+    Ok(app)
+}
+
+// ---------------------------------------------------------------- settings
+
+pub fn app_settings(state: &HostState, app: &InstalledApp) -> MiniResult<Value> {
+    let stored = state.store.kv_get("core:app-settings", &app.id)?.unwrap_or_else(|| json!({}));
+    let mut out = serde_json::Map::new();
+    for def in &app.manifest.settings {
+        let v = stored.get(&def.key).cloned().or_else(|| def.default.clone()).unwrap_or(Value::Null);
+        // Secret settings are never echoed back; only whether they are set.
+        if def.kind == "secret" {
+            out.insert(def.key.clone(), json!({ "set": !v.is_null() }));
+        } else {
+            out.insert(def.key.clone(), v);
+        }
+    }
+    Ok(Value::Object(out))
+}
+
+pub fn put_app_settings(state: &HostState, app: &InstalledApp, patch: &Value) -> MiniResult<Value> {
+    let obj = patch.as_object().ok_or_else(|| bad("Settings must be an object."))?;
+    let mut stored = state.store.kv_get("core:app-settings", &app.id)?.unwrap_or_else(|| json!({}));
+    for (k, v) in obj {
+        let def = app
+            .manifest
+            .settings
+            .iter()
+            .find(|d| &d.key == k)
+            .ok_or_else(|| bad(format!("Unknown setting {k}.")))?;
+        let ok = v.is_null()
+            || match def.kind.as_str() {
+                "string" | "secret" => v.is_string(),
+                "number" => v.is_number(),
+                "boolean" => v.is_boolean(),
+                "enum" => v.as_str().map(|s| def.options.iter().any(|o| o == s)).unwrap_or(false),
+                _ => true,
+            };
+        if !ok {
+            return Err(bad(format!("{} has the wrong type (expected {}).", def.title, def.kind)));
+        }
+        if v.is_null() {
+            stored.as_object_mut().map(|m| m.remove(k));
+        } else {
+            stored[k] = v.clone();
+        }
+    }
+    state.store.kv_set("core:app-settings", &app.id, &stored)?;
+    let current = app_settings(state, app)?;
+    state.emit(Event::new("app.settings", json!({ "appId": app.id, "settings": current })).for_app(&app.id));
+    Ok(current)
+}
+
+// ---------------------------------------------------------------- local catalog
+
+#[derive(Debug, Clone)]
+pub struct LocalListing {
+    pub package_id: String,
+    pub version: String,
+    pub sha256: Option<String>,
+    pub manifest: Manifest,
+}
+
+pub fn local_catalog() -> Vec<LocalListing> {
+    let Some(file) = LOCAL_PACKAGES.get_file("catalog.json") else { return Vec::new() };
+    let Ok(items) = serde_json::from_slice::<Vec<Value>>(file.contents()) else {
+        tracing::warn!("packages/catalog.json is not valid; local catalog is empty");
+        return Vec::new();
+    };
+    items
+        .into_iter()
+        .filter_map(|it| {
+            let manifest: Manifest = serde_json::from_value(it.get("manifest")?.clone()).ok()?;
+            Some(LocalListing {
+                package_id: it.get("packageId").and_then(|v| v.as_str()).unwrap_or(&manifest.id).to_string(),
+                version: it.get("version").and_then(|v| v.as_str()).unwrap_or(&manifest.version).to_string(),
+                sha256: it.get("sha256").and_then(|v| v.as_str()).map(Into::into),
+                manifest,
+            })
+        })
+        .collect()
+}
+
+pub fn local_package_bytes(package_id: &str) -> MiniResult<Vec<u8>> {
+    if !package_id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-') {
+        return Err(bad("Invalid package id."));
+    }
+    let f = LOCAL_PACKAGES
+        .get_file(format!("{package_id}.minipkg"))
+        .ok_or_else(|| MiniError::not_found(format!("{package_id} is not in the local catalog.")))?;
+    Ok(f.contents().to_vec())
+}
+
+pub fn local_icon(package_id: &str) -> Option<String> {
+    let bytes = local_package_bytes(package_id).ok()?;
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
+    let name = {
+        let m = zip.by_name("manifest.json").ok()?;
+        let manifest: Manifest = serde_json::from_reader(m).ok()?;
+        manifest.icon.unwrap_or_else(|| "icon.svg".into())
+    };
+    let mut f = zip.by_name(&name).ok()?;
+    let mut s = String::new();
+    f.read_to_string(&mut s).ok()?;
+    Some(s)
+}
+
+pub fn semver_gt(a: &str, b: &str) -> bool {
+    match (semver::Version::parse(a), semver::Version::parse(b)) {
+        (Ok(a), Ok(b)) => a > b,
+        _ => false,
+    }
+}

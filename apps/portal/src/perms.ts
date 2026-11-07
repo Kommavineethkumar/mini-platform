@@ -1,0 +1,129 @@
+// Who sees what. Pure data and helpers, no UI imports (unit-tested).
+
+export type OrgRole = "owner" | "admin" | "approver" | "developer" | "member" | "guest";
+export const ORG_ROLES: OrgRole[] = ["owner", "admin", "approver", "developer", "member", "guest"];
+
+export const ROLE_LABEL: Record<OrgRole, string> = {
+  owner: "Owner", admin: "Admin", approver: "Approver", developer: "Developer", member: "Member", guest: "Guest",
+};
+export const ROLE_BLURB: Record<OrgRole, string> = {
+  owner: "Full control, including roles and the organisation itself.",
+  admin: "Manages members, workspaces, policies and the catalog.",
+  approver: "Decides high-risk agent requests and reviews catalog items.",
+  developer: "Can use org apps and publish apps and recipes.",
+  member: "Can use org apps and request new ones.",
+  guest: "Limited access to the workspaces they are added to.",
+};
+
+export function isOrgRole(r: unknown): r is OrgRole {
+  return typeof r === "string" && (ORG_ROLES as string[]).includes(r);
+}
+export const isAdminRole = (r?: string) => r === "owner" || r === "admin";
+/** Owner, admin and approver see the Admin group. */
+export const seesAdminGroup = (r?: string) => r === "owner" || r === "admin" || r === "approver";
+
+// ---------------------------------------------------------------- sections
+
+export type SectionId =
+  | "home" | "people" | "workspaces" | "requests"
+  | "overview" | "members" | "offboarding" | "groups" | "adminws" | "policies" | "catalog" | "approvals" | "devices" | "audit" | "organisation"
+  | "server";
+
+export interface SectionDef { id: SectionId; label: string; icon: string; group: "org" | "admin" | "operator" }
+
+export const SECTIONS: SectionDef[] = [
+  { id: "home", label: "Home", icon: "org", group: "org" },
+  { id: "people", label: "People", icon: "users", group: "org" },
+  { id: "workspaces", label: "Workspaces", icon: "layers", group: "org" },
+  { id: "requests", label: "My requests", icon: "flag", group: "org" },
+  { id: "overview", label: "Overview", icon: "grid", group: "admin" },
+  { id: "members", label: "Members", icon: "user", group: "admin" },
+  { id: "offboarding", label: "Offboarding", icon: "logout", group: "admin" },
+  { id: "groups", label: "Groups and roles", icon: "layers", group: "admin" },
+  { id: "adminws", label: "Workspaces & projects", icon: "folder", group: "admin" },
+  { id: "policies", label: "Policies", icon: "shield", group: "admin" },
+  { id: "catalog", label: "Catalog", icon: "box", group: "admin" },
+  { id: "approvals", label: "Approvals", icon: "hand", group: "admin" },
+  { id: "devices", label: "Devices", icon: "laptop", group: "admin" },
+  { id: "audit", label: "Audit log", icon: "history", group: "admin" },
+  { id: "organisation", label: "Organisation", icon: "gear", group: "admin" },
+  { id: "server", label: "Server", icon: "server", group: "operator" },
+];
+
+/** Admin sections an approver may open: they decide requests and read the audit log, nothing else. */
+const APPROVER_SECTIONS: SectionId[] = ["overview", "catalog", "approvals", "audit"];
+
+/** The sections a person sees, in nav order. */
+export function sectionsFor(role: string | undefined, isOperator = false): SectionDef[] {
+  return SECTIONS.filter((s) => {
+    if (s.group === "org") return true;
+    if (s.group === "operator") return isOperator;
+    if (!seesAdminGroup(role)) return false;
+    if (role === "approver") return APPROVER_SECTIONS.includes(s.id);
+    return true;
+  });
+}
+
+export function canOpenSection(id: SectionId, role: string | undefined, isOperator = false): boolean {
+  return sectionsFor(role, isOperator).some((s) => s.id === id);
+}
+
+export function isSectionId(x: unknown): x is SectionId {
+  return typeof x === "string" && SECTIONS.some((s) => s.id === x);
+}
+
+// ---------------------------------------------------------------- permission matrix (PORTAL_API.md "Effective permissions")
+
+/** yes: allowed; no: not allowed; scoped: allowed inside a scope they manage (workspace admin, project manager); policy: only if the org policy allows. */
+export type Cell = "yes" | "no" | "scoped" | "policy";
+
+export interface Permission {
+  id: string;
+  group: string;
+  label: string;
+  who: Record<OrgRole, Cell>;
+  /** Plain-language note about the rule, shown under the label. */
+  note?: string;
+}
+
+const row = (owner: Cell, admin: Cell, approver: Cell, developer: Cell, member: Cell, guest: Cell): Record<OrgRole, Cell> => ({ owner, admin, approver, developer, member, guest });
+
+export const PERMISSIONS: Permission[] = [
+  { id: "members.manage", group: "People", label: "Manage members, invites and roles", who: row("yes", "yes", "no", "no", "no", "no") },
+  { id: "workspaces.create", group: "Workspaces", label: "Create workspaces", who: row("yes", "yes", "no", "no", "no", "no") },
+  { id: "projects.create", group: "Workspaces", label: "Create projects", who: row("yes", "yes", "no", "no", "scoped", "no"), note: "Workspace admins can create projects in their workspace." },
+  { id: "listing.project", group: "Catalog", label: "Approve a listing for a project", who: row("yes", "yes", "no", "scoped", "scoped", "no"), note: "Project managers and workspace admins for their own scope." },
+  { id: "listing.workspace", group: "Catalog", label: "Approve a listing for a workspace", who: row("yes", "yes", "no", "scoped", "scoped", "no"), note: "Workspace admins for their own workspace." },
+  { id: "listing.org", group: "Catalog", label: "Approve a listing for the organisation", who: row("yes", "yes", "policy", "no", "no", "no"), note: "Approvers may if the publishing policy allows." },
+  { id: "listing.public", group: "Catalog", label: "Approve a public listing", who: row("no", "no", "no", "no", "no", "no"), note: "Only the portal operator." },
+  { id: "publish", group: "Catalog", label: "Publish (submit) an app", who: row("yes", "yes", "yes", "yes", "policy", "no"), note: "Everyone except guests; policy can restrict it to developers and above." },
+  { id: "templates.edit", group: "Catalog", label: "Edit templates", who: row("yes", "yes", "no", "no", "no", "no") },
+  { id: "policies.edit", group: "Agent and policy", label: "Edit and publish policies", who: row("yes", "yes", "no", "no", "no", "no") },
+  { id: "agent.decide", group: "Agent and policy", label: "Decide high-risk agent requests", who: row("yes", "yes", "yes", "no", "no", "no"), note: "Requests routed to approvers; admin-routed ones need an admin." },
+  { id: "audit.read", group: "Audit", label: "Read the audit log", who: row("yes", "yes", "yes", "no", "no", "no") },
+];
+
+export function cellFor(role: string | undefined, permissionId: string): Cell {
+  const p = PERMISSIONS.find((x) => x.id === permissionId);
+  if (!p || !isOrgRole(role)) return "no";
+  return p.who[role];
+}
+/** True only for an unconditional yes. */
+export const can = (role: string | undefined, permissionId: string) => cellFor(role, permissionId) === "yes";
+/** True when the role may do it at least in some scope or under some policy (the server decides the rest). */
+export const mayTry = (role: string | undefined, permissionId: string) => cellFor(role, permissionId) !== "no";
+
+export function permissionGroups(): { group: string; items: Permission[] }[] {
+  const out: { group: string; items: Permission[] }[] = [];
+  for (const p of PERMISSIONS) {
+    let g = out.find((x) => x.group === p.group);
+    if (!g) out.push((g = { group: p.group, items: [] }));
+    g.items.push(p);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- scoped roles
+
+export const WS_ROLES = ["admin", "member"] as const;
+export const PROJECT_ROLES = ["manager", "member"] as const;

@@ -1,0 +1,303 @@
+//! Capability calls: declared + granted check, agent rules, routing to providers, built-ins
+//! (`actions.invoke`, `shell.views`, `activity.read`, `portal.api`, `browser.data`).
+
+use crate::dispatch::{self, Verdict};
+use crate::state::S;
+use crate::{apps, portal};
+use mini_contract::{
+    Actor, CapCall, CapOutput, Context, ErrorCode, Event, InvokeRequest, MiniError, MiniResult, RequestKind,
+    RequestStatus, SideEffect,
+};
+use serde_json::{json, Value};
+
+const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data"];
+const CAP_WAIT_MS: u64 = 120_000;
+
+fn builtin_side_effect(cap: &str, op: &str) -> SideEffect {
+    match (cap, op) {
+        ("activity.read", _) => SideEffect::None,
+        ("shell.views", _) => SideEffect::None,
+        ("portal.api", _) => SideEffect::External,
+        // the target action's own class is applied by the dispatcher
+        ("actions.invoke", _) => SideEffect::None,
+        _ => SideEffect::None,
+    }
+}
+
+pub fn side_effect_of(state: &S, cap: &str, op: &str) -> SideEffect {
+    if BUILTIN.contains(&cap) {
+        return builtin_side_effect(cap, op);
+    }
+    state.caps.get(cap).map(|c| c.op_side_effect(op)).unwrap_or(SideEffect::External)
+}
+
+/// The checked capability path, shared by the HTTP route and `HostEnv::cap` (workers).
+pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>, cap: &str, op: &str, args: Value) -> MiniResult<CapOutput> {
+    let ctx = match ctx {
+        Some(c) => c,
+        None => state.current_context()?,
+    };
+    if !mini_contract::CAPABILITIES.contains(&cap) {
+        return Err(MiniError::not_found(format!("Unknown capability {cap}.")));
+    }
+    let app = match apps::visible_app(state, &ctx, &app_id)? {
+        Some(a) => a,
+        None => apps::find_app(state, &app_id)?.ok_or_else(|| MiniError::forbidden("This app is not installed."))?,
+    };
+    if !app.enabled {
+        return Err(MiniError::forbidden(format!("{} is turned off.", app.manifest.name)));
+    }
+    let constraints = match dispatch::grant_constraints(state, &app, cap) {
+        Ok(c) => c,
+        // Opening its own views needs no declaration (shell_views checks the target).
+        Err(e) if e.code == ErrorCode::CapabilityNotDeclared && cap == "shell.views" => json!({}),
+        Err(e) if e.code == ErrorCode::CapabilityNotGranted && cap == "vault" => {
+            // Vault use is asked per use unless a rule/grant exists (CONTRACT § 3).
+            ask_for_capability(state, &actor, &app, cap, op, &args, RequestKind::Credential).await?;
+            app.manifest.declares(cap).map(|c| Value::Object(c.constraints.clone())).unwrap_or(json!({}))
+        }
+        Err(e) => return Err(e),
+    };
+
+    // Agents (and external agents acting through an app) are subject to rules and mode.
+    let rule_id = format!("cap:{cap}.{op}");
+    let side = side_effect_of(state, cap, op);
+    if actor.is_agentic() {
+        let target = dispatch::where_target(&args);
+        match dispatch::evaluate(state, &actor, &rule_id, side, target.as_deref(), &ctx)? {
+            Verdict::Allow => {}
+            Verdict::Deny(e) => {
+                state.log(&actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Blocked {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
+                return Err(e);
+            }
+            Verdict::Ask => {
+                if !dispatch::has_allowance(state, &actor, &rule_id, task_of(&actor))? {
+                    ask_for_capability(state, &actor, &app, cap, op, &args, RequestKind::Capability).await?;
+                }
+            }
+        }
+    }
+
+    let call = CapCall {
+        actor: actor.clone(),
+        app_id: Some(app.id.clone()),
+        context: ctx.clone(),
+        op: op.to_string(),
+        args,
+        constraints,
+        env: crate::env::host_env(state),
+    };
+    let result = match cap {
+        "actions.invoke" => actions_invoke(state, call).await,
+        "shell.views" => shell_views(state, &app, call),
+        "activity.read" => activity_read(state, call),
+        "portal.api" => portal::cap_request(state, call).await,
+        "browser.data" => Err(MiniError::new(
+            ErrorCode::UnsupportedRole,
+            "browser.data is reserved for the first-party Browser app and is not available yet.",
+        )),
+        other => match state.caps.get(other) {
+            Some(provider) => {
+                if !provider.ops().contains(&op) {
+                    return Err(MiniError::not_found(format!("{other} has no operation {op}.")));
+                }
+                provider.call(call).await
+            }
+            None => Err(MiniError::new(
+                ErrorCode::UnsupportedRole,
+                format!("The {other} capability is not available in this host."),
+            )),
+        },
+    };
+    if actor.is_agentic() {
+        let ok = result.is_ok();
+        state.log(
+            &actor,
+            Some(&app.id),
+            "capability.call",
+            Some(&rule_id),
+            format!("{} used {cap}.{op}", actor.label()),
+            if ok { "ok" } else { "error" },
+            match &result {
+                Err(e) => json!({ "error": e }),
+                Ok(_) => json!({}),
+            },
+            task_of(&actor),
+            Some(&ctx),
+        );
+    }
+    result
+}
+
+fn task_of(actor: &Actor) -> Option<&str> {
+    match actor {
+        Actor::Agent { run_id, .. } => Some(run_id.as_str()),
+        _ => None,
+    }
+}
+
+async fn ask_for_capability(
+    state: &S,
+    actor: &Actor,
+    app: &mini_contract::InstalledApp,
+    cap: &str,
+    op: &str,
+    args: &Value,
+    kind: RequestKind,
+) -> MiniResult<()> {
+    let side = side_effect_of(state, cap, op);
+    let summary = format!("{} wants to use {cap} ({op})", if actor.is_agentic() { actor.label() } else { app.manifest.name.clone() });
+    // Never put secret-looking args into the request detail.
+    let shown_args = match args {
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .filter(|(k, _)| !matches!(k.as_str(), "password" | "secret" | "token" | "apiKey" | "body" | "content"))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+        ),
+        _ => Value::Null,
+    };
+    let mut req = dispatch::new_request(
+        kind,
+        actor,
+        Some(&app.id),
+        Some(&format!("cap:{cap}.{op}")),
+        Some(cap),
+        summary,
+        json!({ "op": op, "args": shown_args, "appName": app.manifest.name }),
+        dispatch::risk_for(side),
+        task_of(actor),
+    );
+    req.capability = Some(cap.to_string());
+    let req = dispatch::create_request(state, req)?;
+    let decided = dispatch::wait_request(state, &req.id, CAP_WAIT_MS).await?;
+    match decided.status {
+        RequestStatus::Allowed => {
+            state.store.request_consume(&decided.id)?;
+            Ok(())
+        }
+        RequestStatus::Denied => Err(MiniError::new(ErrorCode::RequestDenied, "The request was denied.")
+            .with_detail(json!({ "request": decided.id }))),
+        _ => Err(MiniError::new(ErrorCode::RequestExpired, "Nobody answered the request in time.")
+            .with_detail(json!({ "request": decided.id }))),
+    }
+}
+
+async fn actions_invoke(state: &S, call: CapCall) -> MiniResult<CapOutput> {
+    match call.op.as_str() {
+        "invoke" => {
+            let action = call.args.get("action").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("action is required"))?;
+            let task = call.args.get("task").and_then(|v| v.as_str()).map(String::from).or_else(|| match &call.actor {
+                Actor::Agent { run_id, .. } => Some(run_id.clone()),
+                _ => None,
+            });
+            let req = InvokeRequest {
+                action: action.into(),
+                input: call.args.get("input").cloned().unwrap_or(json!({})),
+                context: Some(call.context.clone()),
+                task: task.clone(),
+                wait_ms: call.args.get("waitMs").and_then(|v| v.as_u64()).unwrap_or(0),
+            };
+            // External agents acting through the app keep their identity; otherwise the calling app.
+            let actor = match &call.actor {
+                Actor::External { .. } | Actor::Agent { .. } => call.actor.clone(),
+                _ => Actor::App { app_id: call.app_id.clone().unwrap_or_default() },
+            };
+            let resp = Box::pin(dispatch::invoke(state, actor, req)).await?;
+            Ok(CapOutput::Json(serde_json::to_value(resp).map_err(|e| MiniError::internal(e.to_string()))?))
+        }
+        "list" => {
+            let actions = crate::env::list_actions(state, &call.context)?;
+            Ok(CapOutput::Json(json!({ "actions": actions })))
+        }
+        "endTask" => {
+            let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;
+            state.ended_tasks.lock().unwrap().insert(task.to_string());
+            Ok(CapOutput::Json(json!({})))
+        }
+        other => Err(MiniError::not_found(format!("actions.invoke has no operation {other}."))),
+    }
+}
+
+fn shell_views(state: &S, app: &mini_contract::InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
+    let target = call.args.get("appId").and_then(|v| v.as_str()).unwrap_or(&app.id).to_string();
+    if target != app.id {
+        // Other apps' views need an explicit (non-automatic) grant.
+        let explicit = state.store.grants_for(&app.id, "shell.views")?.iter().any(|g| g.decision == mini_contract::RuleDecision::Allow);
+        if !explicit {
+            return Err(MiniError::new(ErrorCode::CapabilityNotGranted, "Apps can only open their own views."));
+        }
+    }
+    match call.op.as_str() {
+        "open" => {
+            let view = open_view(state, &call.context, &target, &call.args, &call.actor)?;
+            Ok(CapOutput::Json(view))
+        }
+        "move" | "close" => {
+            let instance = call.args.get("instance").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("instance is required"))?;
+            state.emit(Event::new(
+                &format!("view.{}", call.op),
+                json!({ "appId": target, "instance": instance, "slot": call.args.get("slot") }),
+            ));
+            Ok(CapOutput::Json(json!({})))
+        }
+        other => Err(MiniError::not_found(format!("shell.views has no operation {other}."))),
+    }
+}
+
+/// Validate and emit `view.open`.
+pub fn open_view(state: &S, ctx: &Context, app_id: &str, args: &Value, by: &Actor) -> MiniResult<Value> {
+    let app = apps::visible_app(state, ctx, app_id)?.ok_or_else(|| MiniError::not_found("That app is not installed here."))?;
+    if !app.enabled {
+        return Err(MiniError::forbidden(format!("{} is turned off.", app.manifest.name)));
+    }
+    let view_id = args
+        .get("viewId")
+        .or_else(|| args.get("view"))
+        .and_then(|v| v.as_str())
+        .map(String::from)
+        .or_else(|| app.manifest.views.first().map(|v| v.id.clone()))
+        .ok_or_else(|| MiniError::invalid("This app has no views."))?;
+    let view = app
+        .manifest
+        .views
+        .iter()
+        .find(|v| v.id == view_id)
+        .ok_or_else(|| MiniError::not_found(format!("{} has no view {view_id}.", app.manifest.name)))?;
+    let slot = match args.get("slot").and_then(|v| v.as_str()) {
+        Some(s) => {
+            if s != "window" && !view.slots.iter().any(|x| x == s) {
+                return Err(MiniError::invalid(format!("View {view_id} cannot be shown in {s}.")));
+            }
+            s.to_string()
+        }
+        None => view.default.clone().or_else(|| view.slots.first().cloned()).unwrap_or_else(|| "pane".into()),
+    };
+    let payload = json!({
+        "appId": app.id,
+        "version": app.version,
+        "viewId": view_id,
+        "slot": slot,
+        "params": args.get("params").cloned().unwrap_or(Value::Null),
+        "by": by,
+    });
+    state.emit(Event::new("view.open", payload.clone()));
+    Ok(payload)
+}
+
+fn activity_read(state: &S, call: CapCall) -> MiniResult<CapOutput> {
+    if call.op != "list" {
+        return Err(MiniError::not_found(format!("activity.read has no operation {}.", call.op)));
+    }
+    let a = &call.args;
+    let q = mini_store::ActivityQuery {
+        actor_kind: a.get("actor").and_then(|v| v.as_str()).map(Into::into),
+        app_id: a.get("app").and_then(|v| v.as_str()).map(Into::into),
+        q: a.get("q").and_then(|v| v.as_str()).map(Into::into),
+        since: a.get("since").and_then(|v| v.as_i64()),
+        before: a.get("before").and_then(|v| v.as_i64()),
+        limit: a.get("limit").and_then(|v| v.as_u64()).unwrap_or(100) as usize,
+    };
+    let items = state.store.activity_query(&q)?;
+    Ok(CapOutput::Json(json!({ "items": items })))
+}

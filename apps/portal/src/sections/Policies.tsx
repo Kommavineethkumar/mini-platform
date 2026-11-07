@@ -1,0 +1,180 @@
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { Button, Checkbox, Dialog, IconButton, PageHead, Pill, Select, SettingRow, Tabs, TextArea, Toggle } from "@mini/kit";
+import * as api from "../portal";
+import { Async, ErrorState, Note, Page, run, toast, useBusy, useResource } from "../kitx";
+import { AREAS, DEFAULT_RULE, FIELDS, RULE_DECISIONS, defaultValues, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type Values } from "../policy";
+import { can } from "../perms";
+import { useSession } from "../session";
+import { bare, fmtTime, plural } from "../util";
+
+export function Policies() {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const [area, setArea] = useState<PolicyArea>((AREAS.find((a) => a.id === s.nav.params.area)?.id) ?? "agent");
+  const res = useResource(() => api.policies(org), [org]);
+  const editable = can(s.role, "policies.edit");
+  const a = AREAS.find((x) => x.id === area)!;
+
+  return (
+    <Page>
+      <PageHead title="Policies" sub="Apply to organisation workspaces on members' devices. A change stays a draft until you publish it." />
+      <Tabs value={area} onChange={setArea} items={AREAS.map((x) => ({ value: x.id, label: x.label }))} />
+      <div class="muted" style={{ fontSize: 12.5, marginTop: -8 }}>{a.blurb}</div>
+      {!editable && <Note icon="lock">Only owners and admins can edit policies. You are seeing what is in force.</Note>}
+      <Async res={res} rows={5}>
+        {(rows) => {
+          const mine = rows.filter((r) => r.area === area).map<PolicyRow & { id?: string }>((r) => ({ version: r.version, isDraft: r.isDraft, json: r.json, publishedAt: r.publishedAt, publishedBy: r.publishedBy }));
+          return <PolicyEditor key={area + ":" + mine.map((r) => `${r.version}${r.isDraft ? "d" : "p"}`).join(",")} area={area} rows={mine} editable={editable} onChanged={async () => { await res.reload(); }} />;
+        }}
+      </Async>
+    </Page>
+  );
+}
+
+function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; rows: PolicyRow[]; editable: boolean; onChanged: () => Promise<void> }) {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const { published, draft } = splitPolicyRows(rows);
+  const startJson = draft?.json ?? published?.json;
+  const initial = useMemo(() => jsonToForm(area, startJson), [area, startJson]);
+  const [values, setValues] = useState<Values>(initial.values);
+  const [showErrors, setShowErrors] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [busy, wrap] = useBusy();
+  useEffect(() => setValues(initial.values), [initial]);
+
+  const errors = validate(area, values);
+  const current = formToJson(area, values, initial.extra);
+  const baseline = formToJson(area, initial.values, initial.extra);
+  const dirty = JSON.stringify(current) !== JSON.stringify(baseline);
+  const changes = diffPolicy(area, published?.json, current);
+  const set = (key: string, v: Values[string]) => setValues((x) => ({ ...x, [key]: v }));
+  const nextVersion = (published?.version ?? 0) + 1;
+
+  const saveDraft = async (): Promise<boolean> => {
+    setShowErrors(true);
+    if (Object.keys(errors).length) { toast("Fix the highlighted fields first.", "error"); return false; }
+    return run({ done: "Draft saved" }, () => api.saveDraftPolicy(org, area, current), onChanged);
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        {published ? <Pill kind="ok" dot>Published v{published.version}{published.publishedAt ? ` · ${fmtTime(published.publishedAt)}` : ""}</Pill> : <Pill kind="neutral">Not published · defaults apply</Pill>}
+        {(dirty || draft) && changes.length > 0 && <Pill kind="warn">Draft · {plural(changes.length, "change")}</Pill>}
+        {dirty && <Pill kind="agent">Unsaved</Pill>}
+        <span style={{ flex: 1 }} />
+        {editable && <>
+          <Button disabled={busy || (!dirty && !draft)} onClick={() => { setValues(published ? jsonToForm(area, published.json).values : defaultValues(area)); setShowErrors(false); }}>Discard changes</Button>
+          <Button disabled={busy || !dirty} onClick={() => wrap(saveDraft)}>Save draft</Button>
+          <Button kind="primary" disabled={busy || (!!published && changes.length === 0)} onClick={() => { setShowErrors(true); if (Object.keys(errors).length) { toast("Fix the highlighted fields first.", "error"); return; } setPublishing(true); }}>Publish…</Button>
+        </>}
+      </div>
+      {initial.warnings.length > 0 && <Note icon="warn">{initial.warnings.join(" ")} Saving writes clean values.</Note>}
+
+      <div style={{ display: "flex", flexDirection: "column" }}>
+        {FIELDS[area].map((f, i) => <FieldRow key={f.key} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable} />)}
+      </div>
+
+      {publishing && (
+        <PublishDialog area={area} version={nextVersion} changes={changes} first={!published} members={s.badges.members || s.people.length} onClose={() => setPublishing(false)}
+          onPublish={async (note) => {
+            const ok = await run({ done: `${AREAS.find((a) => a.id === area)!.label} policy v${nextVersion} published` }, async () => { if (dirty || !draft) await api.saveDraftPolicy(org, area, current); return api.publishPolicy(org, area, note); }, onChanged);
+            if (ok) setPublishing(false);
+          }} />
+      )}
+    </div>
+  );
+}
+
+function PublishDialog({ area, version, changes, first, members, onClose, onPublish }: { area: PolicyArea; version: number; changes: string[]; first: boolean; members: number; onClose: () => void; onPublish: (note: string) => Promise<void> }) {
+  const [note, setNote] = useState("");
+  const [busy, wrap] = useBusy();
+  const label = AREAS.find((a) => a.id === area)!.label;
+  return (
+    <Dialog title={`Publish ${label} policy v${version}`} sub={first ? "This is the first published version." : "Replaces the version now in force."} width={540} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => wrap(() => onPublish(note.trim()))}>Publish v{version}</Button></>}>
+      <div>
+        <div class="cap" style={{ marginBottom: 6 }}>Impact</div>
+        <div style={{ fontSize: 13 }}>Applies to {members > 0 ? plural(members, "member") : "all members"} on their next sync. Members see the change in the island and under Settings › Organisation. Agent work already running keeps the rules it started with.</div>
+      </div>
+      <div>
+        <div class="cap" style={{ marginBottom: 6 }}>{changes.length ? plural(changes.length, "change") : "Changes"}</div>
+        {changes.length ? <div class="mono" style={{ fontSize: 12, display: "flex", flexDirection: "column", gap: 3, background: "var(--wash)", borderRadius: 8, padding: "9px 12px" }}>{changes.map((c) => <div key={c}>{c}</div>)}</div> : <div class="muted" style={{ fontSize: 12.5 }}>No differences from the defaults.</div>}
+      </div>
+      <TextArea label="Note for the audit log (optional)" rows={2} value={note} onInput={setNote} placeholder="Why this changes" />
+    </Dialog>
+  );
+}
+
+function FieldRow({ f, first, value, onChange, error, disabled }: { f: FieldSpec; first: boolean; value: Values[string] | undefined; onChange: (v: Values[string]) => void; error?: string; disabled: boolean }) {
+  const sub = <>{f.sub}{error && <div role="alert" style={{ color: "var(--danger-ink)", marginTop: 3 }}>{error}</div>}</>;
+  if (f.kind === "rules") return <RulesEditor f={f} rules={(value as RiskRule[]) ?? []} onChange={onChange} error={error} disabled={disabled} />;
+  if (f.kind === "tags") return <TagsEditor f={f} tags={(value as string[]) ?? []} onChange={onChange} error={error} disabled={disabled} first={first} />;
+  let control: any = null;
+  if (f.kind === "toggle") control = <Toggle on={!!value} label={f.title} onChange={onChange} disabled={disabled} />;
+  else if (f.kind === "select") control = <Select label="" width={230} value={String(value)} options={f.options} onChange={onChange} disabled={disabled} />;
+  else if (f.kind === "number") control = (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+      <input class="inp num" type="number" aria-label={f.title} min={f.min} max={f.max} disabled={disabled} value={typeof value === "number" && Number.isFinite(value) ? value : ""} style={{ width: 110, boxShadow: error ? "0 0 0 1.5px var(--danger)" : undefined }}
+        onInput={(e) => { const v = (e.target as HTMLInputElement).value; onChange(v === "" ? NaN : Number(v)); }} />
+      {f.unit && <span class="muted" style={{ fontSize: 12 }}>{f.unit}</span>}
+    </span>
+  );
+  else if (f.kind === "text") control = <input class="inp" aria-label={f.title} disabled={disabled} value={String(value ?? "")} placeholder={f.placeholder} style={{ width: 230, boxShadow: error ? "0 0 0 1.5px var(--danger)" : undefined }} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
+  else if (f.kind === "multi") control = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 200 }}>
+      {f.options.map((o) => <Checkbox key={o.value} checked={((value as string[]) ?? []).includes(o.value)} label={o.label} disabled={disabled} onChange={(on) => { const cur = (value as string[]) ?? []; onChange(on ? [...cur, o.value] : cur.filter((x) => x !== o.value)); }} />)}
+    </div>
+  );
+  return <SettingRow first={first} title={f.title} sub={sub} control={control} />;
+}
+
+function TagsEditor({ f, tags, onChange, error, disabled, first }: { f: Extract<FieldSpec, { kind: "tags" }>; tags: string[]; onChange: (v: string[]) => void; error?: string; disabled: boolean; first: boolean }) {
+  const [draft, setDraft] = useState("");
+  const add = () => { const v = draft.trim().toLowerCase(); if (v && !tags.includes(v)) onChange([...tags, v]); setDraft(""); };
+  return (
+    <div style={{ padding: "12px 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
+      <div style={{ fontSize: 13, fontWeight: 500 }}>{f.title}</div>
+      {f.sub && <div class="muted" style={{ fontSize: 12, marginTop: 2 }}>{f.sub}</div>}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8, alignItems: "center" }}>
+        {tags.map((t) => <span key={t} class="chip mono">{t}{!disabled && <button type="button" aria-label={`Remove ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))} style={{ all: "unset", cursor: "pointer", color: "var(--muted)", marginLeft: 2 }}>×</button>}</span>)}
+        {!disabled && <input class="inp mono" aria-label={`Add to ${f.title}`} placeholder={f.placeholder ?? "Add"} value={draft} style={{ width: 190, height: 26, fontSize: 12 }} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }} onBlur={add} />}
+        {tags.length === 0 && disabled && <span class="muted" style={{ fontSize: 12 }}>None</span>}
+      </div>
+      {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+    </div>
+  );
+}
+
+function RulesEditor({ f, rules, onChange, error, disabled }: { f: Extract<FieldSpec, { kind: "rules" }>; rules: RiskRule[]; onChange: (v: RiskRule[]) => void; error?: string; disabled: boolean }) {
+  const upd = (i: number, patch: Partial<RiskRule>) => onChange(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <div style={{ padding: "12px 0", borderTop: "1px solid var(--hair)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ flex: 1 }}><div style={{ fontSize: 13, fontWeight: 500 }}>{f.title}</div><div class="muted" style={{ fontSize: 12, marginTop: 2 }}>{f.sub}</div></div>
+        {!disabled && <Button size="sm" icon="plus" onClick={() => onChange([...rules, { ...DEFAULT_RULE }])}>Add rule</Button>}
+      </div>
+      {rules.length === 0 ? <div class="muted" style={{ fontSize: 12.5, marginTop: 8 }}>No rules. Agents follow each person's own settings.</div> : (
+        <div style={{ overflow: "auto", marginTop: 8 }}>
+          <table class="tbl" aria-label="High-risk action rules">
+            <thead><tr><th>Action</th><th>Applies to</th><th>Decision</th><th>Goes to</th><th>SLA (min)</th><th /></tr></thead>
+            <tbody>
+              {rules.map((r, i) => (
+                <tr key={i}>
+                  <td><input class="inp mono" aria-label="Action" disabled={disabled} value={r.action} placeholder="terminal.run git push" style={{ width: 210, height: 26, fontSize: 12 }} onInput={(e) => upd(i, { action: (e.target as HTMLInputElement).value })} /></td>
+                  <td><input class="inp" aria-label="Applies to" disabled={disabled} value={r.appliesTo} style={{ width: 120, height: 26, fontSize: 12 }} onInput={(e) => upd(i, { appliesTo: (e.target as HTMLInputElement).value })} /></td>
+                  <td><Select label="" width={150} disabled={disabled} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd(i, { decision: v as RiskRule["decision"] })} /></td>
+                  <td>{r.decision === "admin" ? <Select label="" width={120} disabled={disabled} value={r.routeTo} options={[{ value: "approvers", label: "Approvers" }, { value: "admins", label: "Admins" }]} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
+                  <td>{r.decision === "admin" ? <input class="inp num" type="number" aria-label="SLA in minutes" disabled={disabled} min={1} value={r.slaMinutes} style={{ width: 80, height: 26, fontSize: 12 }} onInput={(e) => upd(i, { slaMinutes: Number((e.target as HTMLInputElement).value) })} /> : <span class="muted">—</span>}</td>
+                  <td>{!disabled && <IconButton icon="trash" label={`Remove rule ${r.action || i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} />}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+    </div>
+  );
+}

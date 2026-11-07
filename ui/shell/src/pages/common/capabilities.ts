@@ -1,0 +1,43 @@
+// Plain-sentence descriptions of SDK capabilities (L2 "permissions listed by capability with a plain sentence").
+import type { CapabilityRequest } from "@mini/types";
+
+export interface CapInfo { id: string; title: string; sentence: string; sensitive: boolean }
+
+const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
+const join = (xs: string[], max = 3) => (xs.length <= max ? xs.join(", ") : `${xs.slice(0, max).join(", ")} and ${xs.length - max} more`);
+
+export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { constraints?: unknown } = {}): CapInfo {
+  const k: Record<string, unknown> = { ...((c.constraints as object) ?? {}), ...c };
+  const reason = typeof c.reason === "string" && c.reason ? c.reason : "";
+  const hosts = list(k.hosts);
+  const roots = list(k.roots);
+  const cmds = list(k.commands);
+  const rw = k.mode === "rw";
+  switch (id) {
+    case "storage.kv": return { id, title: "Its own storage", sentence: "Keep its own data on this Mac", sensitive: false };
+    case "host.fs":
+      return { id, title: rw ? "Files (read and change)" : "Files (read)", sentence: `${rw ? "Read and change" : "Read"} files in ${roots.length ? join(roots) : "folders you pick"}`, sensitive: rw };
+    case "host.pty": return { id, title: "Terminal", sentence: "Open terminal sessions on this Mac", sensitive: true };
+    case "host.process": return { id, title: "Run programs", sentence: cmds.length ? `Run programs on this Mac: ${join(cmds)}` : "Run programs on this Mac", sensitive: true };
+    case "net.fetch": {
+      const wide = hosts.some((h) => h === "*" || h === "*.*");
+      return { id, title: "Network", sentence: hosts.length ? `Send and receive data with ${wide ? "any website" : join(hosts)}` : "Send and receive data over the internet", sensitive: wide || !hosts.length };
+    }
+    case "host.webview": return { id, title: "Web pages", sentence: "Show web pages inside Mini", sensitive: false };
+    case "vault": return { id, title: "Vault", sentence: "Use saved logins and keys when you or a rule allows it. Secrets are never shown to the app", sensitive: true };
+    case "model": return { id, title: "AI models", sentence: "Ask your connected AI models, using your keys", sensitive: false };
+    case "actions.invoke": return { id, title: "Other apps", sentence: "Use actions that other apps offer", sensitive: false };
+    case "notify": return { id, title: "Notifications", sentence: "Show progress and messages in Mini", sensitive: false };
+    case "portal.api": return { id, title: "Portal", sentence: "Talk to your organisation's portal as you", sensitive: true };
+    case "shell.views": return { id, title: "Windows and panes", sentence: "Open and arrange its own views", sensitive: false };
+    case "activity.read": return { id, title: "Activity log", sentence: "Read the activity log", sensitive: true };
+    case "browser.data": return { id, title: "Browser data", sentence: "Read and change browser history, bookmarks and downloads", sensitive: true };
+    default: return { id, title: id, sentence: reason || "Use a Mini capability", sensitive: false };
+  }
+}
+
+/** Strip a capability request down to its constraint fields (everything except id and reason). */
+export function constraintsOf(c: CapabilityRequest): Record<string, unknown> {
+  const { id: _i, reason: _r, ...rest } = c;
+  return rest;
+}

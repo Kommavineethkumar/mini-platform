@@ -37,6 +37,7 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 | DELETE | `/api/v1/apps/{id}?scope=` | S C | Uninstall (keeps data for 30 days unless `purge=1`) |
 | POST | `/api/v1/apps/{id}/enable` · `/disable` | S | Toggle |
 | GET/PUT | `/api/v1/apps/{id}/settings` | S, A (own) | Settings object validated against manifest settings |
+| POST | `/api/v1/apps/{id}/token` | S | Mint an app token for an iframe instance: body `{instance?}` → `{token, expiresAt}` (valid while the shell runs; revoked on uninstall/disable) |
 | GET | `/api/v1/apps/{id}/icon` | any | SVG |
 | GET | `/apps/{id}/{version}/{*path}` | any | Serves unpacked package files (ui/…), CSP: `default-src 'self' 'unsafe-inline' data: blob:; connect-src http://127.0.0.1:{port} ws://127.0.0.1:{port}` + manifest `net.fetch` hosts |
 | POST | `/api/v1/packages/publish` | S C | `{path or base64 pkg, account, scope:{kind, id}}` → forwards to portal publish (L4, UF8) |
@@ -56,6 +57,7 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 | --- | --- | --- | --- |
 | GET | `/api/v1/actions?context=current` | S C X A | Invocable actions: `[{id, appId, title, description, input, output, sideEffect, handler}]` |
 | POST | `/api/v1/actions/invoke` | S C X A | See CONTRACT.md § 4 |
+| POST | `/api/v1/actions/ui-result` | S, A (own) | `{invocation, output? , error?}` completes a `handler: "ui"` invocation |
 | GET | `/api/v1/grants?app=` | S | Grants |
 | DELETE | `/api/v1/grants/{id}` | S | Revoke |
 | GET/POST | `/api/v1/rules` | S | List/create rules |

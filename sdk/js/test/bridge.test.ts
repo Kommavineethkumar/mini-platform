@@ -1,0 +1,163 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { Bridge } from "../src/bridge";
+import { createMini } from "../src/mini";
+import { INIT, fakeRoot, makeFetch, makeShell, tick } from "./harness";
+
+const shells: ReturnType<typeof makeShell>[] = [];
+afterEach(() => { shells.splice(0).forEach((s) => s.close()); });
+const shellOf = (o?: Parameters<typeof makeShell>[0]) => { const s = makeShell(o); shells.push(s); return s; };
+
+describe("bridge handshake", () => {
+  it("posts hello, resolves with the validated init", async () => {
+    const s = shellOf();
+    const init = await new Bridge(s.bridge).handshake(500);
+    expect(s.fromApp[0]).toEqual({ mini: 1, type: "hello" });
+    expect(init.app).toEqual(INIT.app);
+    expect(init.view.params).toEqual({ a: 1 });
+  });
+
+  it("ignores init from anything that is not the parent window, and non-bridge noise", async () => {
+    const s = shellOf({ autoInit: false });
+    const p = new Bridge(s.bridge).handshake(300);
+    s.stranger({ mini: 1, type: "init", ...INIT });
+    s.send({ hello: "world" } as any);
+    s.send({ type: "init", ...INIT, mini: 7 });
+    await expect(p).rejects.toMatchObject({ code: "not_in_mini", message: expect.stringContaining("did not answer") });
+  });
+
+  it("times out with a helpful message when the shell never answers", async () => {
+    const s = shellOf({ autoInit: false });
+    await expect(new Bridge(s.bridge).handshake(30)).rejects.toThrow(/Is this page loaded by the Mini shell/);
+  });
+
+  it("fails fast when the page is not framed", async () => {
+    await expect(new Bridge({ parent: null, isTop: true, listen: () => () => {} }).handshake(5000)).rejects.toMatchObject({ code: "not_in_mini" });
+  });
+
+  it("rejects an invalid init", async () => {
+    const s = shellOf({ init: { theme: "neon" } });
+    await expect(new Bridge(s.bridge).handshake(500)).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining("init.theme") });
+  });
+
+  it("correlates request/reply by id and times out", async () => {
+    const s = shellOf();
+    const b = new Bridge(s.bridge);
+    await b.handshake(500);
+    const p = b.request("requestRect", {}, 500);
+    await tick();
+    const req = s.fromApp.find((m) => m.type === "requestRect");
+    expect(req.id).toMatch(/^a\d+$/);
+    s.send({ type: "rect", x: 1, y: 2, w: 3, h: 4, re: req.id });
+    expect(await p).toMatchObject({ x: 1, y: 2, w: 3, h: 4 });
+    await expect(b.request("requestRect", {}, 20)).rejects.toMatchObject({ code: "timeout" });
+  });
+});
+
+describe("mini.ready and the shell messages", () => {
+  async function ready() {
+    const s = shellOf();
+    const root = fakeRoot();
+    const f = makeFetch(() => ({ json: {} }));
+    const mini = createMini({ bridge: s.bridge, fetch: f.fetch, root });
+    return { s, root, mini, ...f };
+  }
+
+  it("exposes init info and applies the dark class", async () => {
+    const { mini, root } = await ready();
+    expect(() => mini.context).toThrow(/await mini.ready/);
+    const init = await mini.ready();
+    expect(init.theme).toBe("dark");
+    expect(mini.app).toEqual({ id: "dev.test.app", version: "1.2.3" });
+    expect(mini.view.id).toBe("main");
+    expect(mini.context.workspace).toBe("local:ws_1");
+    expect(mini.settings).toEqual({ sort: "recent" });
+    expect(root.classes.has("dark")).toBe(true);
+  });
+
+  it("ready() is idempotent", async () => {
+    const { mini, s } = await ready();
+    const [a, b] = await Promise.all([mini.ready(), mini.ready()]);
+    expect(a).toBe(b);
+    expect(s.fromApp.filter((m) => m.type === "hello")).toHaveLength(1);
+  });
+
+  it("dispatches theme, context, visibility, rect, settings events and keeps state in sync", async () => {
+    const { mini, s, root } = await ready();
+    await mini.ready();
+    const seen: Record<string, unknown[]> = { theme: [], context: [], visibility: [], rect: [], settings: [] };
+    for (const k of Object.keys(seen)) mini.on(k as any, (v: unknown) => seen[k]!.push(v));
+    s.send({ type: "theme", theme: "light" });
+    s.send({ type: "context", context: { workspace: "local:ws_2", project: "p" } });
+    s.send({ type: "visibility", visible: false });
+    s.send({ type: "rect", x: 10, y: 20, w: 300, h: 400 });
+    s.send({ type: "settings", settings: { sort: "title" } });
+    await tick();
+    expect(seen.theme).toEqual(["light"]);
+    expect(root.classes.has("dark")).toBe(false);
+    expect(mini.theme).toBe("light");
+    expect(mini.context.workspace).toBe("local:ws_2");
+    expect(seen.visibility).toEqual([false]);
+    expect(seen.rect).toEqual([{ x: 10, y: 20, w: 300, h: 400 }]);
+    expect(mini.settings).toEqual({ sort: "title" });
+  });
+
+  it("ui helpers post the documented messages", async () => {
+    const { mini, s } = await ready();
+    await mini.ready();
+    mini.ui.setTitle("Notes", "3 notes");
+    mini.ui.island("working", "Syncing", 0.5);
+    mini.ui.toast("Saved", "Undo");
+    mini.ui.openView({ app: "dev.mini.agent", view: "main", params: { text: "x" } });
+    mini.ui.focus();
+    await tick();
+    const types = s.fromApp.map((m) => m.type);
+    expect(types).toEqual(["hello", "setTitle", "island", "toast", "openView", "focus"]);
+    expect(s.fromApp[1]).toMatchObject({ mini: 1, title: "Notes", subtitle: "3 notes" });
+    expect(s.fromApp[2]).toMatchObject({ state: "working", text: "Syncing", progress: 0.5 });
+    expect(s.fromApp[4]).toMatchObject({ app: "dev.mini.agent", view: "main", params: { text: "x" } });
+  });
+
+  it("ui.rect() and ui.contextMenu() round-trip", async () => {
+    const { mini, s } = await ready();
+    await mini.ready();
+    const rectP = mini.ui.rect();
+    await tick();
+    const rq = s.fromApp.find((m) => m.type === "requestRect");
+    s.send({ type: "rect", x: 5, y: 6, w: 7, h: 8, re: rq.id });
+    expect(await rectP).toEqual({ x: 5, y: 6, w: 7, h: 8 });
+    const menuP = mini.ui.contextMenu([{ id: "copy", label: "Copy" }], { x: 1, y: 2 });
+    await tick();
+    const mq = s.fromApp.find((m) => m.type === "contextMenu");
+    expect(mq.items).toEqual([{ id: "copy", label: "Copy" }]);
+    s.send({ type: "contextMenuResult", item: "copy", re: mq.id });
+    expect(await menuP).toBe("copy");
+  });
+
+  it("mini.handle answers `command` messages (and reports errors)", async () => {
+    const { mini, s, calls } = await ready();
+    await mini.ready();
+    mini.handle("terminal.start.v1", async (input: { cwd: string }) => ({ ok: true, cwd: input.cwd }));
+    mini.handle("boom.v1", () => { throw new Error("nope"); });
+    const seenCmd: string[] = [];
+    mini.on("command", (c) => seenCmd.push(c.name));
+    s.send({ type: "command", name: "terminal.start.v1", args: { cwd: "/tmp" }, id: "c1" });
+    s.send({ type: "command", name: "boom.v1", id: "c2", invocation: "inv_9" });
+    s.send({ type: "command", name: "unknown.v1", id: "c3" });
+    await tick(20);
+    const results = s.fromApp.filter((m) => m.type === "commandResult");
+    expect(results).toHaveLength(2);
+    expect(results.find((r) => r.re === "c1")).toMatchObject({ output: { ok: true, cwd: "/tmp" } });
+    expect(results.find((r) => r.re === "c2").error).toMatchObject({ code: "internal", message: "nope" });
+    expect(seenCmd).toEqual(["terminal.start.v1", "boom.v1", "unknown.v1"]);
+    expect(calls.find((c) => c.url.endsWith("/actions/ui-result"))?.body).toMatchObject({ invocation: "inv_9", error: { message: "nope" } });
+  });
+
+  it("standalone mode skips the handshake", async () => {
+    const f = makeFetch(() => ({ json: { value: 5 } }));
+    const mini = createMini({ bridge: { parent: null, isTop: true, listen: () => () => {} }, fetch: f.fetch, root: fakeRoot() });
+    await mini.ready({ standalone: { hostUrl: "http://127.0.0.1:1/", token: "tok_standalone_1" } });
+    expect(await mini.kv.get("x")).toBe(5);
+    expect(f.calls[0]!.url).toBe("http://127.0.0.1:1/api/v1/cap/storage.kv/get");
+    expect(f.calls[0]!.headers.Authorization).toBe("Bearer tok_standalone_1");
+  });
+});

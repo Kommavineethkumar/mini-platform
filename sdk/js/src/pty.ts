@@ -1,0 +1,105 @@
+import type { CapCaller } from "./caps";
+
+export interface PtySpawnOptions { cwd?: string; shell?: string; cols?: number; rows?: number; env?: Record<string, string> }
+export interface PtySession {
+  id: string; pid?: number; cwd?: string; shell?: string; title?: string; cols?: number; rows?: number;
+  status?: "running" | "exited" | string; exitCode?: number | null; createdAt?: number; [k: string]: unknown;
+}
+
+export interface PtyConnection {
+  /** Send keyboard input (text is UTF-8 encoded into a binary frame). */
+  send(data: string | Uint8Array): void;
+  /** Output (binary frames). Data that arrived before the first listener is replayed to it — this is how scrollback shows up on reattach. */
+  onData(cb: (data: Uint8Array) => void): () => void;
+  onExit(cb: (code: number | null) => void): () => void;
+  onClose(cb: () => void): () => void;
+  resize(cols: number, rows: number): void;
+  close(): void;
+  /** Resolves when the socket is open, rejects if it could not be opened. */
+  ready: Promise<void>;
+}
+
+export interface PtyApi {
+  spawn(opts?: PtySpawnOptions): Promise<PtySession>;
+  list(): Promise<PtySession[]>;
+  kill(id: string): Promise<void>;
+  resize(id: string, cols: number, rows: number): Promise<void>;
+  write(id: string, data: string): Promise<void>;
+  connect(id: string): PtyConnection;
+}
+
+export interface PtyDeps extends CapCaller {
+  wsUrl(path: string): string;
+  openSocket(url: string): WebSocket;
+}
+
+export function makePty(d: PtyDeps): PtyApi {
+  return {
+    async spawn(opts = {}) {
+      const r = await d.cap<any>("host.pty", "spawn", { cols: 80, rows: 24, ...opts });
+      return { ...r, id: String(r.id) };
+    },
+    async list() {
+      const r = await d.cap<PtySession[] | { sessions: PtySession[] }>("host.pty", "list", {});
+      return Array.isArray(r) ? r : r?.sessions ?? [];
+    },
+    async kill(id) { await d.cap("host.pty", "kill", { id }); },
+    async resize(id, cols, rows) { await d.cap("host.pty", "resize", { id, cols, rows }); },
+    async write(id, data) { await d.cap("host.pty", "write", { id, data }); },
+    connect(id) { return connectPty(d.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`), (u) => d.openSocket(u)); },
+  };
+}
+
+/** Exposed for tests: open the PTY socket at an explicit URL. */
+export function connectPty(url: string, open: (url: string) => WebSocket): PtyConnection {
+  const ws = open(url);
+  ws.binaryType = "arraybuffer";
+  const dataCbs = new Set<(d: Uint8Array) => void>();
+  const exitCbs = new Set<(c: number | null) => void>();
+  const closeCbs = new Set<() => void>();
+  let backlog: Uint8Array[] = [];
+  let exited: { code: number | null } | null = null;
+  const enc = new TextEncoder();
+
+  const emitData = (u: Uint8Array) => {
+    if (!dataCbs.size) { backlog.push(u); return; }
+    dataCbs.forEach((cb) => cb(u));
+  };
+
+  let opened!: () => void, failed!: (e: Error) => void;
+  const ready = new Promise<void>((res, rej) => { opened = res; failed = rej; });
+  ready.catch(() => {});
+  ws.onopen = () => opened();
+  ws.onerror = () => failed(new Error("Could not open the terminal connection."));
+  ws.onclose = () => { failed(new Error("The terminal connection closed.")); closeCbs.forEach((cb) => cb()); };
+  ws.onmessage = (m) => {
+    const d = m.data as unknown;
+    if (typeof d === "string") {
+      // JSON control frames: {type:"exit", code}. Anything else is treated as text output.
+      if (d.startsWith("{")) {
+        try {
+          const j = JSON.parse(d);
+          if (j && j.type === "exit") { exited = { code: typeof j.code === "number" ? j.code : null }; exitCbs.forEach((cb) => cb(exited!.code)); return; }
+          if (j && typeof j.type === "string") return; // unknown control frame
+        } catch { /* plain text that starts with "{" */ }
+      }
+      emitData(enc.encode(d));
+    } else if (d instanceof ArrayBuffer) emitData(new Uint8Array(d));
+    else if (ArrayBuffer.isView(d)) emitData(new Uint8Array(d.buffer, d.byteOffset, d.byteLength));
+  };
+
+  const sendRaw = (x: string | ArrayBufferLike | ArrayBufferView) => { if (ws.readyState === 1) ws.send(x as any); };
+  return {
+    ready,
+    send: (data) => sendRaw(typeof data === "string" ? enc.encode(data) : data),
+    onData(cb) {
+      dataCbs.add(cb);
+      if (backlog.length) { const b = backlog; backlog = []; b.forEach((u) => cb(u)); }
+      return () => { dataCbs.delete(cb); };
+    },
+    onExit(cb) { exitCbs.add(cb); if (exited) cb(exited.code); return () => { exitCbs.delete(cb); }; },
+    onClose(cb) { closeCbs.add(cb); return () => { closeCbs.delete(cb); }; },
+    resize: (cols, rows) => sendRaw(JSON.stringify({ type: "resize", cols, rows })),
+    close() { ws.onclose = () => closeCbs.forEach((cb) => cb()); try { ws.close(); } catch { /* ignore */ } },
+  };
+}

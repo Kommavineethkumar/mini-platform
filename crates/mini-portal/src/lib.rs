@@ -1,2 +1,148 @@
-//! Portal server. Owner: portal agent. See docs/PORTAL_API.md.
+//! Mini Portal server (`mini portal`): users, orgs, workspaces, projects, roles, invites, packages,
+//! listings, approvals, templates, policies, devices and audit. See docs/PORTAL_API.md.
+//!
+//! ```no_run
+//! # async fn run() -> anyhow::Result<()> {
+//! let portal = mini_portal::serve(mini_portal::PortalConfig {
+//!     data_dir: "/tmp/portal".into(),
+//!     listen: "127.0.0.1:7420".parse()?,
+//!     public_url: None,
+//!     seed_demo: true,
+//!     seed_packages: vec![],
+//! }).await?;
+//! println!("portal on {}", portal.url());
+//! portal.wait().await;
+//! # Ok(()) }
+//! ```
+
+pub mod http;
+pub mod model;
+pub mod perm;
+pub mod scan;
+pub mod seed;
+pub mod service;
+pub mod store;
+
+pub use http::{router, PortalState};
 pub use mini_contract;
+pub use seed::{DemoAccount, DemoCredentials};
+
+use anyhow::Context;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+use store::{sqlite::SqliteBackend, Store};
+use tokio::sync::watch;
+
+#[derive(Debug, Clone)]
+pub struct PortalConfig {
+    pub data_dir: PathBuf,
+    pub listen: SocketAddr,
+    pub public_url: Option<String>,
+    pub seed_demo: bool,
+    /// `.minipkg` bytes published to the public catalog when seeding.
+    pub seed_packages: Vec<Vec<u8>>,
+}
+
+/// A running portal. Dropping it stops the server; prefer [`RunningPortal::shutdown`] for a graceful stop.
+pub struct RunningPortal {
+    addr: SocketAddr,
+    url: String,
+    demo: Option<DemoCredentials>,
+    state: PortalState,
+    stop: watch::Sender<bool>,
+    server: tokio::task::JoinHandle<()>,
+}
+
+impl RunningPortal {
+    pub fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+    /// Base URL including `/portal/v1`, e.g. `http://127.0.0.1:7420/portal/v1`.
+    pub fn api_url(&self) -> String {
+        format!("{}/portal/v1", self.url)
+    }
+    /// Server root URL (the `public_url` when configured).
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+    /// Demo credentials when started with `seed_demo`.
+    pub fn demo(&self) -> Option<&DemoCredentials> {
+        self.demo.as_ref()
+    }
+    pub fn state(&self) -> &PortalState {
+        &self.state
+    }
+    /// Graceful shutdown: stop accepting, finish in-flight requests.
+    pub async fn shutdown(self) {
+        let _ = self.stop.send(true);
+        let _ = self.server.await;
+    }
+    /// Runs until the server stops (Ctrl-C handling is up to the caller).
+    pub async fn wait(self) {
+        let _ = self.server.await;
+    }
+}
+
+/// Opens the store and blob dir under `data_dir`.
+pub fn open_state(data_dir: &std::path::Path, public_url: Option<String>) -> anyhow::Result<PortalState> {
+    std::fs::create_dir_all(data_dir).with_context(|| format!("cannot create {}", data_dir.display()))?;
+    let blobs = data_dir.join("blobs");
+    std::fs::create_dir_all(&blobs).with_context(|| format!("cannot create {}", blobs.display()))?;
+    let backend = SqliteBackend::open(&data_dir.join("portal.db"), 4).map_err(|e| anyhow::anyhow!(e.message))?;
+    let closed = matches!(std::env::var("MINI_PORTAL_CLOSED").as_deref(), Ok("1") | Ok("true"));
+    let public_url = public_url.map(|u| u.trim_end_matches('/').to_string()).filter(|u| !u.is_empty());
+    Ok(PortalState::new(Store::new(Arc::new(backend)), blobs, public_url, !closed))
+}
+
+pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
+    let data_dir = cfg.data_dir.clone();
+    let public_url = cfg.public_url.clone();
+    let state = tokio::task::spawn_blocking(move || open_state(&data_dir, public_url)).await??;
+
+    let demo = if cfg.seed_demo {
+        let creds = seed::seed(&state, &cfg.seed_packages).await.map_err(|e| anyhow::anyhow!("seed failed: {}", e.message))?;
+        println!("{creds}");
+        Some(creds)
+    } else {
+        None
+    };
+
+    let listener = tokio::net::TcpListener::bind(cfg.listen).await.with_context(|| format!("cannot listen on {}", cfg.listen))?;
+    let addr = listener.local_addr()?;
+    let url = state.public_url.clone().unwrap_or_else(|| format!("http://{addr}"));
+    let (stop, mut stop_rx) = watch::channel(false);
+
+    // offboarding sweeper
+    let sweep_state = state.clone();
+    let mut sweep_stop = stop.subscribe();
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(30)) => {}
+                _ = sweep_stop.changed() => break,
+            }
+            let now = mini_contract::now_ms();
+            if let Err(e) = sweep_state.store.write(move |tx| service::orgs::process_due_offboarding(tx, now)).await {
+                tracing::warn!(error = %e.message, "offboarding sweep failed");
+            }
+        }
+    });
+
+    let app = router(state.clone());
+    let server = tokio::spawn(async move {
+        let shutdown = async move {
+            while !*stop_rx.borrow() {
+                if stop_rx.changed().await.is_err() {
+                    break;
+                }
+            }
+        };
+        if let Err(e) = axum::serve(listener, app).with_graceful_shutdown(shutdown).await {
+            tracing::error!(error = %e, "portal server stopped");
+        }
+    });
+    tracing::info!(%addr, "portal listening");
+    Ok(RunningPortal { addr, url, demo, state, stop, server })
+}

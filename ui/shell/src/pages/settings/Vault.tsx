@@ -1,0 +1,170 @@
+// Vault (V1): status, items list, create / edit / delete, explicit reveal. Secrets stay hidden until Show.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, KV, Pill, Segmented, Select, TextArea } from "@mini/kit";
+import { api, type VaultItemMeta } from "../../api/client";
+import { useAction, useLoad } from "../common/hooks";
+import { ago } from "@mini/kit";
+import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
+import type { PageProps } from "../common/shell";
+import { SectionHead } from "./SettingsUi";
+import { KINDS, emptyItem, filterItems, itemBody, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vault";
+
+export function Vault(props: PageProps) {
+  const status = useLoad(() => api.vaultStatus(), []);
+  const st = status.data;
+  return (
+    <>
+      <SectionHead title="Vault" sub="Logins, keys and notes. Mini fills them in; the agent never sees them." />
+      {status.error && !st ? <ErrorState error={status.error} onRetry={status.reload} title="Mini cannot reach the vault" />
+        : !st ? <Loading rows={3} />
+        : !st.initialized || st.locked ? <Unlock initialized={st.initialized} onDone={() => { void status.reload(); }} />
+        : <Items {...props} count={st.itemCount} onChanged={() => void status.reload()} />}
+    </>
+  );
+}
+
+function Unlock({ initialized, onDone }: { initialized: boolean; onDone: () => void }) {
+  const [pass, setPass] = useState("");
+  const act = useAction();
+  const go = async () => { const ok = await act.run(() => api.vaultUnlock(pass || undefined)); setPass(""); if (ok !== undefined) onDone(); };
+  return (
+    <div class="card" style={{ padding: 22, display: "flex", flexDirection: "column", gap: 12, maxWidth: 440 }}>
+      <Empty icon="lock" title={initialized ? "The vault is locked" : "Set up your vault"} sub={initialized ? "Enter your passphrase to see and use your items." : "Choose a passphrase, or leave it empty to use this Mac's own key."} />
+      <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={go} placeholder={initialized ? "Passphrase" : "Optional"} autoFocus />
+      <ErrorNote error={act.error} />
+      <Button kind="primary" onClick={go} disabled={act.busy}>{act.busy ? "Working..." : initialized ? "Unlock" : "Create vault"}</Button>
+    </div>
+  );
+}
+
+function Items(props: PageProps & { count: number; onChanged: () => void }) {
+  const items = useLoad(() => api.vaultItems(), []);
+  const [kind, setKind] = useState<VaultKind>("login");
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState<string | undefined>();
+  const [form, setForm] = useState<{ id?: string; init: ItemForm } | undefined>();
+  const [del, setDel] = useState<VaultItemMeta | undefined>();
+  const delAct = useAction();
+  const all = items.data ?? [];
+  const shown = filterItems(all, kind, q);
+  const current = all.find((i) => i.id === sel) ?? shown[0];
+  const changed = () => { void items.reload(); props.onChanged(); };
+
+  return (
+    <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
+      <div style={{ width: 300, flex: "none", display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ display: "flex", gap: 8 }}>
+          <Field value={q} onInput={setQ} icon="search" placeholder="Search vault" width="100%" />
+          <Button icon="plus" label="New item" onClick={() => setForm({ init: emptyItem(kind) })} />
+        </div>
+        <Segmented<VaultKind> label="Item kind" value={kind} onChange={(k) => { setKind(k); setSel(undefined); }} items={KINDS.map((k) => ({ value: k.value, label: k.plural }))} />
+        {items.error && !items.data ? <ErrorState error={items.error} onRetry={items.reload} />
+          : items.loading && !items.data ? <Loading rows={3} />
+          : shown.length === 0 ? <Empty icon="key" title={q ? "No match" : `No ${KINDS.find((k) => k.value === kind)!.plural.toLowerCase()} yet`} sub={q ? "Try another search." : "Add one and Mini keeps it encrypted on this Mac."} action={!q && <Button onClick={() => setForm({ init: emptyItem(kind) })}>New item</Button>} />
+          : shown.map((i) => (
+            <button type="button" class="row" onClick={() => setSel(i.id)} aria-current={current?.id === i.id ? "true" : undefined}
+              style={{ height: "auto", padding: "8px 10px", border: 0, textAlign: "left", background: current?.id === i.id ? "var(--sel)" : "transparent", borderRadius: 10, gap: 10 }}>
+              <Avatar name={i.title} size={30} />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: "block", fontWeight: 600, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i.title}</span>
+                <span class="muted" style={{ display: "block", fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i.username ?? i.site ?? i.provider ?? ""}</span>
+              </span>
+            </button>
+          ))}
+      </div>
+      <div style={{ flex: 1, minWidth: 320 }}>
+        {current ? <Detail key={current.id} item={current} onEdit={() => setForm({ id: current.id, init: { kind: current.kind === "portal_token" ? "api_key" : current.kind, title: current.title, site: current.site ?? "", username: current.username ?? "", provider: current.provider ?? "", secret: "" } })} onDelete={() => { delAct.setError(undefined); setDel(current); }} />
+          : <div class="card" style={{ padding: 28 }}><Empty icon="key" title="Nothing selected" sub="Pick an item to see its details." /></div>}
+      </div>
+      {form && <ItemDialog id={form.id} init={form.init} onClose={() => setForm(undefined)} onSaved={(m) => { setForm(undefined); setSel(m?.id); props.toast(form.id ? "Item saved" : "Item added"); changed(); }} />}
+      {del && (
+        <ConfirmDialog title={`Delete ${del.title}?`} sub="This removes it from the vault on this Mac." confirm="Delete" danger busy={delAct.busy} error={delAct.error} onClose={() => setDel(undefined)}
+          onConfirm={async () => { const ok = await delAct.run(() => api.vaultDelete(del.id)); if (ok !== undefined) { setDel(undefined); setSel(undefined); props.toast("Item deleted"); changed(); } }}>
+          <div style={{ fontSize: 13 }}>Anything that uses it, like a model provider, stops working until you add a new key.</div>
+        </ConfirmDialog>
+      )}
+    </div>
+  );
+}
+
+function Detail({ item, onEdit, onDelete }: { item: VaultItemMeta; onEdit: () => void; onDelete: () => void }) {
+  const [secrets, setSecrets] = useState<[string, string][] | undefined>();
+  const act = useAction();
+  const hideTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(hideTimer.current), []);
+  const reveal = async () => {
+    const r = await act.run(() => api.vaultReveal(item.id));
+    if (!r) return;
+    setSecrets(revealedFields(r));
+    clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setSecrets(undefined), 30_000); // hide again after 30 s
+  };
+  const copy = async (v: string) => {
+    try { await navigator.clipboard.writeText(v); setTimeout(() => navigator.clipboard.writeText("").catch(() => {}), 60_000); } catch { /* blocked */ }
+  };
+  const kind = KINDS.find((k) => k.value === (item.kind === "portal_token" ? "api_key" : item.kind));
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <Avatar name={item.title} size={40} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 17, fontWeight: 650 }}>{item.title}</div>
+          <div class="muted" style={{ fontSize: 12.5 }}>{kind?.label ?? item.kind} · updated {ago(item.updatedAt)}</div>
+        </div>
+        {item.kind === "portal_token" ? <Pill>Managed by Mini</Pill> : <><Button icon="edit" onClick={onEdit}>Edit</Button><Button kind="danger" onClick={onDelete}>Delete</Button></>}
+      </div>
+      <div class="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
+        <KV keyWidth={120} rows={[
+          ...(item.site ? [["Site", item.site] as [string, string]] : []),
+          ...(item.username ? [["Username", <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>{item.username}<IconButton icon="copy" label="Copy username" size={14} onClick={() => void copy(item.username!)} /></span>] as [string, any]] : []),
+          ...(item.provider ? [["Provider", item.provider] as [string, string]] : []),
+          ["Secret", secrets ? (
+            <span style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {secrets.length === 0 && <span class="muted">Nothing stored.</span>}
+              {secrets.map(([k, v]) => <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><span class="muted" style={{ minWidth: 60 }}>{k}</span><span class="mono" style={{ fontSize: 12, overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{v}</span><IconButton icon="copy" label={`Copy ${k}`} size={14} onClick={() => void copy(v)} /></span>)}
+            </span>
+          ) : <span class="mono" aria-label="Hidden">{mask()}</span>],
+        ]} />
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          {secrets ? <Button icon="eyeoff" size="sm" onClick={() => setSecrets(undefined)}>Hide</Button> : <Button icon="eye" size="sm" onClick={reveal} disabled={act.busy}>{act.busy ? "Checking..." : "Show"}</Button>}
+          <span class="muted" style={{ fontSize: 12 }}>{secrets ? "Hides itself after 30 seconds. Copied values are cleared from the clipboard after 60 seconds." : "Hidden until you ask."}</span>
+        </div>
+        <ErrorNote error={act.error} />
+      </div>
+      <div class="muted" style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><Icon name="shield" size={13} />Mini fills this in for the agent only when you or a rule allows it. The model never sees it.</div>
+    </div>
+  );
+}
+
+function ItemDialog({ id, init, onClose, onSaved }: { id?: string; init: ItemForm; onClose: () => void; onSaved: (m?: VaultItemMeta) => void }) {
+  const [f, setF] = useState<ItemForm>(init);
+  const [errs, setErrs] = useState<ReturnType<typeof validateItem>>({});
+  const act = useAction();
+  const editing = Boolean(id);
+  const save = async () => {
+    const e = validateItem(f, editing);
+    setErrs(e);
+    if (Object.keys(e).length) return;
+    const body = itemBody(f, editing);
+    const r = await act.run(() => (id ? api.vaultUpdate(id, body) : api.vaultCreate(body)));
+    setF((x) => ({ ...x, secret: "" }));
+    if (r) onSaved(r);
+  };
+  return (
+    <Dialog title={editing ? "Edit item" : "New item"} width={500} onClose={onClose}
+      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving..." : "Save"}</Button></>}>
+      {!editing && <Select label="Kind" value={f.kind} onChange={(v) => setF({ ...emptyItem(v), title: f.title })} options={KINDS.map((k) => ({ value: k.value, label: k.label }))} />}
+      <Field label="Name" value={f.title} onInput={(v) => setF({ ...f, title: v })} error={errs.title} autoFocus placeholder={f.kind === "login" ? "github.com" : f.kind === "api_key" ? "Anthropic key" : "Recovery codes"} />
+      {f.kind === "login" && <>
+        <Field label="Site" value={f.site} onInput={(v) => setF({ ...f, site: v })} placeholder="github.com" error={errs.site} hint="Mini only fills this login on this site." />
+        <Field label="Username" value={f.username} onInput={(v) => setF({ ...f, username: v })} />
+      </>}
+      {f.kind === "api_key" && <Field label="Provider" value={f.provider} onInput={(v) => setF({ ...f, provider: v })} placeholder="anthropic" />}
+      {f.kind === "note"
+        ? <TextArea label="Note" value={f.secret} onInput={(v) => setF({ ...f, secret: v })} rows={5} />
+        : <Field label={f.kind === "login" ? "Password" : "Key"} type="password" value={f.secret} onInput={(v) => setF({ ...f, secret: v })} mono error={errs.secret}
+            hint={editing ? "Leave empty to keep the current value." : undefined} />}
+      <ErrorNote error={act.error} />
+    </Dialog>
+  );
+}

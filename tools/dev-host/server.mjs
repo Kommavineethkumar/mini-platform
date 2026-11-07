@@ -1,0 +1,210 @@
+#!/usr/bin/env node
+// Stand-in Mini host for developing and testing apps without the Rust host.
+//   node tools/dev-host/server.mjs [--port 7411] [--packages packages] [--workspace /tmp/mini-ws]
+// Implements the slice of docs/HOST_API.md that apps use: static serving of unpacked .minipkg files with the real CSP,
+// app tokens, capability checks against the manifest, storage.kv, host.fs (confined to ${workspace}), host.pty (real
+// PTYs through python3), actions/invoke (worker.js executed in Node with a ctx), ui actions via the shell page, events
+// WS, and a tiny shell page (/shell) that performs the bridge handshake with an app iframe. NOT the product.
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+const require = createRequire(join(root, "sdk/js/package.json"));
+const { WebSocketServer } = require("ws");
+const { unzipSync } = require("fflate");
+
+const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
+export async function startDevHost({ port = Number(arg("port", 7411)), packages = resolve(root, arg("packages", "packages")), workspace = arg("workspace", mkdtempSync(join(tmpdir(), "mini-ws-"))), profile = mkdtempSync(join(tmpdir(), "mini-profile-")) } = {}) {
+  mkdirSync(workspace, { recursive: true });
+  const shellToken = randomBytes(16).toString("hex");
+  const apps = new Map(); // id -> {manifest, dir, token}
+  const tokens = new Map(); // token -> appId
+  const kv = new Map(); // appId -> Map
+  const sockets = new Set();
+  const uiWaiters = new Map();
+  const ptys = new Map();
+  let ptySeq = 0;
+
+  // ---- install every package in packages/ (unzip into the profile, like the real package manager)
+  for (const f of readdirSync(packages).filter((f) => f.endsWith(".minipkg"))) {
+    const files = unzipSync(new Uint8Array(readFileSync(join(packages, f))));
+    const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"]));
+    const dir = join(profile, "packages", manifest.id, manifest.version);
+    for (const [p, data] of Object.entries(files)) { if (p.endsWith("/")) continue; mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), data); }
+    const token = "app_" + randomBytes(24).toString("hex");
+    apps.set(manifest.id, { manifest, dir, token });
+    tokens.set(token, manifest.id);
+    kv.set(manifest.id, new Map());
+  }
+
+  const err = (res, status, code, message, detail) => json(res, status, { error: { code, message, ...(detail ? { detail } : {}) } });
+  const json = (res, status, body) => { res.writeHead(status, { "content-type": "application/json", ...cors }); res.end(JSON.stringify(body)); };
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS" };
+  const readBody = (req) => new Promise((ok) => { const c = []; req.on("data", (d) => c.push(d)); req.on("end", () => { const t = Buffer.concat(c).toString(); try { ok(t ? JSON.parse(t) : {}); } catch { ok(null); } }); });
+  const broadcast = (e) => { const m = JSON.stringify({ at: Date.now(), ...e }); sockets.forEach((s) => s.readyState === 1 && s.send(m)); };
+
+  // ---- capabilities
+  class CapError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
+  const confine = (app, p, write) => {
+    const decl = app.manifest.capabilities.find((c) => c.id === "host.fs");
+    const roots = (decl.roots ?? ["${workspace}"]).map((r) => resolve(r.replace("${workspace}", workspace)));
+    if (write && decl.mode !== "rw") throw new CapError(403, "forbidden", "host.fs is granted read-only for this app");
+    const abs = resolve(String(p));
+    if (!roots.some((r) => abs === r || abs.startsWith(r + sep))) throw new CapError(403, "forbidden", `Path ${abs} is outside the allowed folders`);
+    return abs;
+  };
+  const kindOf = (st) => (st.isDirectory() ? "dir" : st.isFile() ? "file" : st.isSymbolicLink() ? "symlink" : "other");
+  const ptyInfo = (s) => ({ id: s.id, pid: s.proc.pid, cwd: s.cwd, shell: s.shell, title: `${s.shell.split("/").pop()} · ${s.cwd.split("/").pop() || "/"}`, cols: s.cols, rows: s.rows, status: s.exit === null ? "running" : "exited", exitCode: s.exit, createdAt: s.createdAt });
+
+  async function cap(app, capability, op, a) {
+    const decl = app.manifest.capabilities.find((c) => c.id === capability);
+    if (!decl) throw new CapError(403, "capability_not_declared", `${app.manifest.id} did not declare ${capability}`);
+    switch (`${capability}/${op}`) {
+      case "storage.kv/get": { const m = kv.get(app.manifest.id); return { value: m.has(a.key) ? m.get(a.key) : null }; }
+      case "storage.kv/set": kv.get(app.manifest.id).set(a.key, JSON.parse(JSON.stringify(a.value))); return {};
+      case "storage.kv/delete": kv.get(app.manifest.id).delete(a.key); return {};
+      case "storage.kv/list": return { keys: [...kv.get(app.manifest.id).keys()].filter((k) => k.startsWith(a.prefix ?? "")).sort() };
+      case "host.fs/read": return { content: readFileSync(confine(app, a.path), a.encoding === "base64" ? "base64" : "utf8") };
+      case "host.fs/write": { const p = confine(app, a.path, true); if (a.createDirs) mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, a.content, a.encoding === "base64" ? "base64" : "utf8"); return {}; }
+      case "host.fs/list": { const p = confine(app, a.path); return { entries: readdirSync(p, { withFileTypes: true }).map((d) => { const st = statSync(join(p, d.name)); return { name: d.name, kind: kindOf(st), size: st.size, mtime: Math.round(st.mtimeMs) }; }) }; }
+      case "host.fs/stat": { const st = statSync(confine(app, a.path)); return { kind: kindOf(st), size: st.size, mtime: Math.round(st.mtimeMs) }; }
+      case "host.fs/mkdir": mkdirSync(confine(app, a.path, true), { recursive: true }); return {};
+      case "host.fs/remove": rmSync(confine(app, a.path, true), { recursive: !!a.recursive, force: false }); return {};
+      case "host.pty/spawn": {
+        const id = `pty_${++ptySeq}`;
+        const cwd = a.cwd && existsSync(a.cwd) ? a.cwd : workspace;
+        const shell = a.shell ?? process.env.SHELL ?? "/bin/bash";
+        const proc = spawn("python3", [join(here, "pty-helper.py"), String(a.cols ?? 80), String(a.rows ?? 24), cwd, shell, "-i"], { stdio: ["pipe", "pipe", "inherit", "pipe"], env: { ...process.env, ...(a.env ?? {}), PS1: "\\w $ ", TERM: "xterm-256color" } });
+        const s = { id, proc, cwd, shell, cols: a.cols ?? 80, rows: a.rows ?? 24, exit: null, scroll: [], scrollBytes: 0, clients: new Set(), createdAt: Date.now() };
+        proc.stdout.on("data", (d) => { s.scroll.push(d); s.scrollBytes += d.length; while (s.scrollBytes > 256 * 1024 && s.scroll.length > 1) s.scrollBytes -= s.scroll.shift().length; s.clients.forEach((c) => c.readyState === 1 && c.send(d)); });
+        proc.on("exit", (code) => { s.exit = code ?? 0; s.clients.forEach((c) => c.readyState === 1 && c.send(JSON.stringify({ type: "exit", code: s.exit }))); broadcast({ type: "pty.exit", id, code: s.exit }); });
+        ptys.set(id, s);
+        return ptyInfo(s);
+      }
+      case "host.pty/list": return { sessions: [...ptys.values()].map(ptyInfo) };
+      case "host.pty/write": ptys.get(a.id)?.proc.stdin.write(a.data); return {};
+      case "host.pty/resize": { const s = ptys.get(a.id); if (s) { s.cols = a.cols; s.rows = a.rows; s.proc.stdio[3].write(`${a.cols} ${a.rows}\n`); } return {}; }
+      case "host.pty/kill": { const s = ptys.get(a.id); if (s && s.exit === null) s.proc.kill("SIGKILL"); return {}; }
+      case "notify/toast": case "notify/island": broadcast({ type: op, appId: app.manifest.id, ...a }); return {};
+      case "shell.views/open": broadcast({ type: "view.open", appId: app.manifest.id, ...a }); return {};
+    }
+    throw new CapError(404, "not_found", `Unknown capability op ${capability}/${op} (the dev host implements storage.kv, host.fs, host.pty only)`);
+  }
+
+  const workerCache = new Map();
+  async function invoke(actor, body) {
+    const [appId, def] = [...apps.entries()].map(([id, a]) => [id, a.manifest.actions.find((x) => x.id === body.action)]).find(([, d]) => d) ?? [];
+    if (!def) return [404, { error: { code: "not_found", message: `No action ${body.action}` } }];
+    const app = apps.get(appId);
+    const invocation = "inv_" + randomBytes(6).toString("hex");
+    try {
+      if (def.handler === "ui") {
+        const out = await new Promise((ok, no) => {
+          const t = setTimeout(() => { uiWaiters.delete(invocation); no(new CapError(504, "timeout", `No open view of ${appId} answered ${body.action}. Open the app in the shell page first.`)); }, 8000);
+          uiWaiters.set(invocation, { ok: (v) => { clearTimeout(t); ok(v); }, no });
+          broadcast({ type: "__command", appId, name: body.action, args: body.input ?? {}, invocation });
+        });
+        return [200, { status: "ok", output: out, invocation }];
+      }
+      const file = join(app.dir, "worker.js");
+      let mod = workerCache.get(file);
+      if (!mod) workerCache.set(file, (mod = await import(pathToFileURL(file).href)));
+      const ctx = { actor, context: { workspace: "local:dev" }, task: body.task, settings: {}, cap: (c, o, a) => cap(app, c, o, a ?? {}), invoke: async () => { throw new Error("not supported in dev host"); }, log: (...a) => console.log(`[${appId}]`, ...a) };
+      return [200, { status: "ok", output: await mod.default[body.action](body.input ?? {}, ctx), invocation }];
+    } catch (e) {
+      const c = e instanceof CapError ? e : new CapError(500, "worker_error", e?.message ?? String(e));
+      return [c.status, { error: { code: c.code, message: c.message } }];
+    }
+  }
+
+  const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2", ".wasm": "application/wasm", ".map": "application/json" };
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, "http://x");
+    const p = url.pathname;
+    if (req.method === "OPTIONS") { res.writeHead(204, cors); return res.end(); }
+    try {
+      if (p === "/favicon.ico") { res.writeHead(204, cors); return res.end(); }
+      if (p === "/shell") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); return res.end(readFileSync(join(here, "shell.html"))); }
+      let m;
+      if ((m = p.match(/^\/apps\/([^/]+)\/([^/]+)\/(.+)$/))) {
+        const app = apps.get(m[1]);
+        const file = app && resolve(app.dir, decodeURIComponent(m[3]));
+        if (!app || app.manifest.version !== m[2] || !file.startsWith(app.dir + sep) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404, cors); return res.end("not found"); }
+        const ext = file.slice(file.lastIndexOf("."));
+        const hosts = (app.manifest.capabilities.find((c) => c.id === "net.fetch")?.hosts ?? []).map((h) => `https://${h}`).join(" ");
+        res.writeHead(200, { "content-type": MIME[ext] ?? "application/octet-stream", "content-security-policy": `default-src 'self' 'unsafe-inline' data: blob:; connect-src http://127.0.0.1:${server.address().port} ws://127.0.0.1:${server.address().port} ${hosts}`, ...cors });
+        return res.end(readFileSync(file));
+      }
+      if (p === "/api/v1/dev/shell-token") return json(res, 200, { token: shellToken });
+      if (p === "/api/v1/status") return json(res, 200, { version: "dev", role: "dev-host", profile, uptimeMs: 0, portals: [] });
+      const auth = (req.headers.authorization ?? "").replace(/^Bearer /, "");
+      const isShell = auth === shellToken;
+      const appId = tokens.get(auth);
+      if (!isShell && !appId) return err(res, 401, "unauthenticated", "Missing or unknown token");
+      if (p === "/api/v1/apps" && req.method === "GET") return json(res, 200, [...apps.values()].map((a) => ({ id: a.manifest.id, version: a.manifest.version, name: a.manifest.name, manifest: a.manifest, enabled: true })));
+      if ((m = p.match(/^\/api\/v1\/apps\/([^/]+)\/token$/)) && req.method === "POST") { const a = apps.get(m[1]); return a ? json(res, 200, { token: a.token, expiresAt: Date.now() + 86400000 }) : err(res, 404, "not_found", "no such app"); }
+      if (p === "/api/v1/contexts") return json(res, 200, { local: [{ id: "local:dev", name: "Dev", folder: workspace }], accounts: [], active: { workspace: "local:dev" } });
+      if ((m = p.match(/^\/api\/v1\/cap\/([^/]+)\/([^/]+)$/)) && req.method === "POST") {
+        const app = appId ? apps.get(appId) : null;
+        if (!app) return err(res, 403, "forbidden", "capabilities need an app token");
+        const body = await readBody(req);
+        if (body === null) return err(res, 400, "invalid_input", "body is not JSON");
+        try { return json(res, 200, await cap(app, m[1], m[2], body)); } catch (e) {
+          if (e instanceof CapError) return err(res, e.status, e.code, e.message);
+          if (e?.code === "ENOENT") return err(res, 404, "not_found", `No such file or folder: ${e.path}`);
+          if (e?.code === "EEXIST" || e?.code === "ENOTEMPTY") return err(res, 409, "conflict", e.message);
+          return err(res, 500, "internal", e?.message ?? String(e));
+        }
+      }
+      if (p === "/api/v1/actions/invoke" && req.method === "POST") { const body = await readBody(req); const [s, out] = await invoke(appId ? { kind: "app", appId } : { kind: "user" }, body ?? {}); return json(res, s, s === 200 ? out : out); }
+      if (p === "/api/v1/actions/ui-result" && req.method === "POST") { const b = await readBody(req); const w = uiWaiters.get(b.invocation); if (w) { uiWaiters.delete(b.invocation); b.error ? w.no(new CapError(500, b.error.code ?? "worker_error", b.error.message)) : w.ok(b.output); } return json(res, 200, {}); }
+      if (p === "/api/v1/actions") return json(res, 200, [...apps.values()].flatMap((a) => a.manifest.actions.map((x) => ({ ...x, appId: a.manifest.id, appName: a.manifest.name }))));
+      if (p === "/api/v1/views/open" && req.method === "POST") { broadcast({ type: "view.open", ...(await readBody(req)) }); return json(res, 200, {}); }
+      if ((m = p.match(/^\/api\/v1\/apps\/([^/]+)\/settings$/))) return json(res, 200, req.method === "PUT" ? await readBody(req) : {});
+      err(res, 404, "not_found", `${req.method} ${p} is not implemented by the dev host`);
+    } catch (e) { err(res, 500, "internal", e?.message ?? String(e)); }
+  });
+
+  const wss = new WebSocketServer({ noServer: true });
+  server.on("upgrade", (req, socket, head) => {
+    const url = new URL(req.url, "http://x");
+    const t = url.searchParams.get("token") ?? "";
+    if (t !== shellToken && !tokens.has(t)) { socket.destroy(); return; }
+    let m;
+    if (url.pathname === "/api/v1/events") wss.handleUpgrade(req, socket, head, (ws) => { sockets.add(ws); ws.on("close", () => sockets.delete(ws)); });
+    else if ((m = url.pathname.match(/^\/api\/v1\/ws\/pty\/([^/]+)$/))) {
+      const s = ptys.get(m[1]);
+      if (!s) { socket.destroy(); return; }
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        for (const chunk of s.scroll) ws.send(chunk); // scrollback replay
+        if (s.exit !== null) ws.send(JSON.stringify({ type: "exit", code: s.exit }));
+        s.clients.add(ws);
+        ws.on("message", (data, isBinary) => {
+          if (!isBinary) { try { const j = JSON.parse(data.toString()); if (j.type === "resize") { s.cols = j.cols; s.rows = j.rows; s.proc.stdio[3].write(`${j.cols} ${j.rows}\n`); } } catch { /* ignore */ } return; }
+          if (s.exit === null) s.proc.stdin.write(data);
+        });
+        ws.on("close", () => s.clients.delete(ws));
+      });
+    } else socket.destroy();
+  });
+
+  await new Promise((ok) => server.listen(port, "127.0.0.1", ok));
+  const actual = server.address().port;
+  return {
+    port: actual, url: `http://127.0.0.1:${actual}`, workspace, profile, apps, shellToken,
+    close: async () => { for (const s of ptys.values()) if (s.exit === null) s.proc.kill("SIGKILL"); wss.close(); sockets.forEach((s) => s.terminate()); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); rmSync(profile, { recursive: true, force: true }); },
+  };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const h = await startDevHost();
+  console.log(`dev host on ${h.url}  (workspace ${h.workspace})\nopen ${h.url}/shell?app=dev.mini.notes to see an app inside a fake shell`);
+}

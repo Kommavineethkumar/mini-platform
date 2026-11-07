@@ -1,0 +1,119 @@
+// Map (S3, first version): every workspace as a frame with its open views; click to switch context.
+import { useMemo } from "preact/hooks";
+import type { Layout } from "@mini/types";
+import { Button, Empty, Icon, PageHead, Pill, Stat } from "@mini/kit";
+import { api } from "../../api/client";
+import { switchContext } from "../../state";
+import { useApps, useContexts } from "../common/data";
+import { plural } from "../common/format";
+import { useLoad } from "../common/hooks";
+import { Body, ErrorState, Loading, Page } from "../common/ui";
+import type { PageProps } from "../common/shell";
+import { useState } from "preact/hooks";
+import { framesOf, layoutSummary, tilesOf, type Frame } from "./logic";
+
+export function MapPage(props: PageProps) {
+  const tree = useContexts();
+  const apps = useApps();
+  const frames = useMemo(() => (tree.data ? framesOf(tree.data) : []), [tree.data]);
+  const [sel, setSel] = useState<string | undefined>();
+  const ids = frames.map((f) => f.id).join("|");
+  const layouts = useLoad(async () => {
+    const res = await Promise.allSettled(frames.map((f) => api.layout(f.id)));
+    const out: Record<string, Layout | undefined> = {};
+    frames.forEach((f, i) => { const r = res[i]!; out[f.id] = r.status === "fulfilled" ? r.value : undefined; });
+    return out;
+  }, [ids, tree.data?.active.workspace]);
+
+  const names = useMemo(() => Object.fromEntries((apps.data ?? []).map((a) => [a.id, { name: a.manifest.name, views: Object.fromEntries(a.manifest.views.map((v) => [v.id, v.title])) }])), [apps.data]);
+  const current = frames.find((f) => f.id === sel) ?? frames.find((f) => f.active);
+  const open = async (f: Frame, project?: string) => {
+    setSel(f.id);
+    if (f.active && !project) return;
+    await switchContext(project ? f.projects.find((p) => p.id === project)!.context : f.context);
+    props.toast(`Switched to ${f.name}`);
+  };
+
+  if (tree.loading || !tree.data) return <Page><Body><Loading /></Body></Page>;
+  if (tree.error) return <Page><Body><ErrorState error={tree.error} onRetry={tree.reload} /></Body></Page>;
+  const groups = [...new Set(frames.map((f) => f.group))];
+  const curTiles = current ? tilesOf(layouts.data?.[current.id], names) : [];
+
+  return (
+    <Page>
+      <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
+        <div style={{ flex: 1, minWidth: 0, overflow: "auto" }} class="dotbg">
+          <div style={{ padding: "22px 24px 32px", display: "flex", flexDirection: "column", gap: 22 }}>
+            <PageHead icon="map" title="Map" sub="Every workspace at once. Click one to open it." />
+            {frames.length === 0 ? <Empty icon="layers" title="No workspaces" sub="Create a workspace in Settings, Workspaces." /> : groups.map((g) => (
+              <div>
+                <div class="cap" style={{ marginBottom: 8 }}>{g}</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
+                  {frames.filter((f) => f.group === g).map((f) => {
+                    const tiles = tilesOf(layouts.data?.[f.id], names);
+                    return <WorkspaceFrame frame={f} tiles={tiles} loading={layouts.loading && !layouts.data} selected={current?.id === f.id} onOpen={(p) => void open(f, p)} />;
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+        {current && (
+          <aside aria-label="Selected workspace" style={{ width: 290, flex: "none", borderLeft: "1px solid var(--hair)", padding: "20px 18px", display: "flex", flexDirection: "column", gap: 16, overflow: "auto", background: "var(--ground)" }}>
+            <div>
+              <div class="cap">Selected workspace</div>
+              <div style={{ fontSize: 20, fontWeight: 650, marginTop: 4 }}>{current.name}</div>
+              <div class="muted" style={{ fontSize: 12.5 }}>{current.group}</div>
+            </div>
+            <div style={{ display: "flex", gap: 22 }}>
+              <Stat size={26} n={curTiles.length} label={curTiles.length === 1 ? "view" : "views"} />
+              <Stat size={26} n={curTiles.filter((t) => t.slot === "pane").length} label="panes" />
+              <Stat size={26} n={current.projects.length} label={current.projects.length === 1 ? "project" : "projects"} />
+            </div>
+            <div>
+              <div class="cap" style={{ marginBottom: 6 }}>Layout</div>
+              <div style={{ fontSize: 12.5 }}>{layouts.loading && !layouts.data ? "Loading..." : layoutSummary(layouts.data?.[current.id], curTiles)}</div>
+            </div>
+            {current.projects.length > 0 && (
+              <div>
+                <div class="cap" style={{ marginBottom: 6 }}>Projects</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{current.projects.map((p) => <button type="button" class="chip" style={{ border: 0 }} onClick={() => void open(current, p.id)}>{p.name}</button>)}</div>
+              </div>
+            )}
+            <div style={{ flex: 1 }} />
+            <Button kind="primary" disabled={current.active} onClick={() => void open(current)}>{current.active ? "Open now" : "Open workspace"}</Button>
+          </aside>
+        )}
+      </div>
+    </Page>
+  );
+}
+
+function WorkspaceFrame({ frame, tiles, selected, loading, onOpen }: { frame: Frame; tiles: ReturnType<typeof tilesOf>; selected: boolean; loading: boolean; onOpen: (project?: string) => void }) {
+  return (
+    <div role="button" tabIndex={0} aria-label={`Open ${frame.name}`} aria-current={frame.active ? "true" : undefined}
+      onClick={() => onOpen()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
+      style={{ width: 360, maxWidth: "100%", borderRadius: 14, background: "var(--ground)", padding: 12, display: "flex", flexDirection: "column", gap: 10, boxShadow: frame.active ? "0 0 0 2px var(--ink)" : selected ? "0 0 0 1.5px var(--hair2)" : "var(--canvas-shadow)" }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+        <b style={{ fontWeight: 650, fontSize: 13.5 }}>{frame.name}</b>
+        <span class="muted" style={{ fontSize: 12 }}>{plural(tiles.length, "view")}</span>
+        <span style={{ flex: 1 }} />
+        {frame.active && <Pill kind="ok" dot>Open</Pill>}
+      </div>
+      {loading ? <div class="muted" style={{ fontSize: 12 }}>Loading...</div>
+        : tiles.length === 0 ? <div class="muted" style={{ fontSize: 12, padding: "14px 4px" }}>Empty workspace</div>
+        : (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            {tiles.map((t) => (
+              <div style={{ borderRadius: 9, background: "var(--raised)", boxShadow: "var(--pill-shadow)", padding: "8px 10px", minHeight: 52, minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--muted)" }}><Icon name={t.appId.endsWith("agent") ? "agent" : t.appId.endsWith("terminal") ? "term" : t.appId.endsWith("browser") ? "globe" : "box"} size={12} /><span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.app}</span></div>
+                <div style={{ fontSize: 12, fontWeight: 600, marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.title || t.slot}</div>
+                {t.title && <div class="muted" style={{ fontSize: 11 }}>{t.slot}</div>}
+              </div>
+            ))}
+          </div>
+        )}
+      {frame.projects.length > 0 && <div class="muted" style={{ fontSize: 11.5 }}>{frame.projects.map((p) => p.name).join(" · ")}</div>}
+    </div>
+  );
+}

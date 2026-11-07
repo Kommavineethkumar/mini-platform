@@ -1,0 +1,206 @@
+import { describe, expect, it } from "vitest";
+import { MiniApiError } from "../src";
+import { FakeWS, readyMini, tick } from "./harness";
+
+const sse = (...events: string[]) => new Response(new ReadableStream({ start(c) { events.forEach((e) => c.enqueue(new TextEncoder().encode(e))); c.close(); } }), { headers: { "content-type": "text/event-stream" } });
+
+describe("capabilities: request shapes", () => {
+  it("kv.get/set/delete/list call storage.kv with the app token", async () => {
+    const { mini, calls } = await readyMini((c) => {
+      if (c.url.endsWith("/storage.kv/get")) return { json: c.body.key === "missing" ? { value: null } : { value: { n: 1 } } };
+      if (c.url.endsWith("/storage.kv/list")) return { json: { keys: ["a", "b"] } };
+      return { json: {} };
+    });
+    expect(await mini.kv.get("k")).toEqual({ n: 1 });
+    expect(await mini.kv.get("missing")).toBeUndefined();
+    await mini.kv.set("k", [1, 2]);
+    await mini.kv.delete("k");
+    expect(await mini.kv.list("note:")).toEqual(["a", "b"]);
+    expect(await mini.kv.list()).toEqual(["a", "b"]);
+    expect(calls.map((c) => [c.method, c.url.replace("http://127.0.0.1:7410", ""), c.body])).toEqual([
+      ["POST", "/api/v1/cap/storage.kv/get", { key: "k" }],
+      ["POST", "/api/v1/cap/storage.kv/get", { key: "missing" }],
+      ["POST", "/api/v1/cap/storage.kv/set", { key: "k", value: [1, 2] }],
+      ["POST", "/api/v1/cap/storage.kv/delete", { key: "k" }],
+      ["POST", "/api/v1/cap/storage.kv/list", { prefix: "note:" }],
+      ["POST", "/api/v1/cap/storage.kv/list", { prefix: "" }],
+    ]);
+    expect(calls.every((c) => c.headers.Authorization === "Bearer tok_0123456789abcdef" && c.headers["Content-Type"] === "application/json")).toBe(true);
+  });
+
+  it("fs helpers use host.fs ops and normalise entries", async () => {
+    const { mini, calls } = await readyMini((c) => {
+      if (c.url.endsWith("/read")) return { json: { content: "hello" } };
+      if (c.url.endsWith("/list")) return { json: { entries: [{ name: "src", kind: "directory", size: 0, mtime: 5 }, { name: "a.txt", kind: "file", size: 3, mtime: 6 }] } };
+      if (c.url.endsWith("/stat")) return { json: { kind: "file", size: 9, mtime: 1 } };
+      return { json: {} };
+    });
+    expect(await mini.fs.read("/w/a.txt")).toBe("hello");
+    await mini.fs.write("/w/a.txt", "x");
+    expect((await mini.fs.list("/w")).map((e) => e.kind)).toEqual(["dir", "file"]);
+    expect(await mini.fs.stat("/w/a.txt")).toMatchObject({ kind: "file", size: 9 });
+    await mini.fs.mkdir("/w/d");
+    await mini.fs.remove("/w/d", { recursive: true });
+    expect(calls.map((c) => c.url.split("/cap/")[1])).toEqual(["host.fs/read", "host.fs/write", "host.fs/list", "host.fs/stat", "host.fs/mkdir", "host.fs/remove"]);
+    expect(calls[5]!.body).toEqual({ path: "/w/d", recursive: true });
+  });
+
+  it("maps host errors to MiniApiError with the contract code", async () => {
+    const { mini } = await readyMini(() => ({ status: 403, json: { error: { code: "capability_not_granted", message: "host.fs is not granted", detail: { capability: "host.fs" } } } }));
+    const e = await mini.cap("host.fs", "read", { path: "/x" }).catch((x) => x);
+    expect(e).toBeInstanceOf(MiniApiError);
+    expect(e).toMatchObject({ code: "capability_not_granted", status: 403, message: "host.fs is not granted", detail: { capability: "host.fs" } });
+  });
+
+  it("network failures become network_error", async () => {
+    const { mini } = await readyMini(() => { throw new TypeError("fetch failed"); });
+    await expect(mini.kv.get("x")).rejects.toMatchObject({ code: "network_error" });
+  });
+
+  it("portal.request proxies through /api/v1/portal/{account}/{path}", async () => {
+    const { mini, calls } = await readyMini(() => ({ json: { ok: 1 } }));
+    expect(await mini.portal.request("acct_1", "POST", "/orgs", { name: "x" })).toEqual({ ok: 1 });
+    expect(calls[0]).toMatchObject({ method: "POST", url: "http://127.0.0.1:7410/api/v1/portal/acct_1/orgs", body: { name: "x" } });
+  });
+});
+
+describe("invoke", () => {
+  it("returns ok / pending / denied bodies without throwing", async () => {
+    const replies = [
+      { status: 200, json: { status: "ok", output: { id: "n1" }, invocation: "inv_1" } },
+      { status: 202, json: { status: "pending", request: "req_1", expiresAt: 5, invocation: "inv_2" } },
+      { status: 403, json: { status: "denied", error: { code: "denied_by_rule", message: "no" }, invocation: "inv_3" } },
+    ];
+    const { mini, calls } = await readyMini(() => replies.shift()!);
+    expect(await mini.invoke("notes.create.v1", { text: "hi" }, { task: "run_1", waitMs: 500 })).toMatchObject({ status: "ok", output: { id: "n1" } });
+    expect(calls[0]!.body).toEqual({ action: "notes.create.v1", input: { text: "hi" }, task: "run_1", waitMs: 500 });
+    expect((await mini.invoke("x.y.v1")).status).toBe("pending");
+    expect((await mini.invoke("x.y.v1")).status).toBe("denied");
+  });
+
+  it("throws for real failures (unknown action)", async () => {
+    const { mini } = await readyMini(() => ({ status: 404, json: { error: { code: "not_found", message: "no such action" } } }));
+    await expect(mini.invoke("nope.v1")).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("invokeOrWait long-polls the request, then re-invokes once allowed", async () => {
+    let invokes = 0, waits = 0;
+    const { mini, calls } = await readyMini((c) => {
+      if (c.url.endsWith("/actions/invoke")) return ++invokes === 1 ? { status: 202, json: { status: "pending", request: "req_7", expiresAt: 9, invocation: "inv_a" } } : { json: { status: "ok", output: { done: true }, invocation: "inv_b" } };
+      if (c.url.includes("/requests/req_7/wait")) return { json: { status: ++waits === 1 ? "pending" : "allowed" } };
+      return { status: 500, json: {} };
+    });
+    const r = await mini.invokeOrWait("notes.delete.v1", { id: "n1" });
+    expect(r).toMatchObject({ status: "ok", output: { done: true } });
+    expect(waits).toBe(2);
+    expect(calls.filter((c) => c.url.endsWith("/actions/invoke"))).toHaveLength(2);
+    expect(calls.some((c) => c.method === "GET" && c.url.includes("/api/v1/requests/req_7/wait?timeoutMs="))).toBe(true);
+  });
+
+  it("invokeOrWait reports denied/expired requests, and call() throws on them", async () => {
+    const { mini } = await readyMini((c) => c.url.endsWith("/actions/invoke") ? { status: 202, json: { status: "pending", request: "req_8", expiresAt: 9, invocation: "i" } } : { json: { status: "denied" } });
+    expect(await mini.invokeOrWait("a.b.v1")).toMatchObject({ status: "denied", error: { code: "request_denied" } });
+    await expect(mini.call("a.b.v1")).rejects.toMatchObject({ code: "request_denied" });
+  });
+
+  it("call() unwraps the output", async () => {
+    const { mini } = await readyMini(() => ({ json: { status: "ok", output: [1, 2], invocation: "i" } }));
+    expect(await mini.call("notes.list.v1")).toEqual([1, 2]);
+  });
+});
+
+describe("capStream", () => {
+  it("yields parsed SSE chunks, merges event names, stops at [DONE]", async () => {
+    const { mini, calls } = await readyMini(() => sse('data: {"type":"text","text":"Hel"}\n\n', 'data: {"type":"text","te', 'xt":"lo"}\n\nevent: done\ndata: {"usage":1}\n\ndata: [DONE]\n\ndata: {"type":"text","text":"never"}\n\n'));
+    const got: any[] = [];
+    for await (const c of mini.model.complete({ messages: [{ role: "user", content: "hi" }] })) got.push(c);
+    expect(got).toEqual([{ type: "text", text: "Hel" }, { type: "text", text: "lo" }, { type: "done", usage: 1 }]);
+    expect(calls[0]!.url).toContain("/api/v1/cap/model/complete");
+    expect(calls[0]!.headers.Accept).toBe("text/event-stream");
+    expect(calls[0]!.body).toMatchObject({ stream: true, messages: [{ role: "user", content: "hi" }] });
+  });
+
+  it("completeText collects text and surfaces stream errors", async () => {
+    const ok = await readyMini(() => sse('data: {"type":"text","text":"a"}\n\n', 'data: {"type":"text","text":"b"}\n\n'));
+    expect(await ok.mini.model.completeText({ messages: [] })).toBe("ab");
+    const bad = await readyMini(() => sse('data: {"type":"error","error":{"message":"rate limited"}}\n\n'));
+    await expect(bad.mini.model.completeText({ messages: [] })).rejects.toMatchObject({ code: "upstream_error", message: "rate limited" });
+  });
+
+  it("throws the host error when the stream could not start", async () => {
+    const { mini } = await readyMini(() => ({ status: 403, json: { error: { code: "capability_not_declared", message: "model not declared" } } }));
+    await expect((async () => { for await (const _ of mini.capStream("model", "complete", {})) { /* */ } })()).rejects.toMatchObject({ code: "capability_not_declared" });
+  });
+
+  it("an `event: error` frame throws", async () => {
+    const { mini } = await readyMini(() => sse('event: error\ndata: {"error":{"code":"upstream_error","message":"boom"}}\n\n'));
+    await expect((async () => { for await (const _ of mini.capStream("model", "complete", {})) { /* */ } })()).rejects.toMatchObject({ code: "upstream_error", message: "boom" });
+  });
+
+  it("a JSON answer becomes a single chunk", async () => {
+    const { mini } = await readyMini(() => ({ json: { hello: 1 } }));
+    const got: unknown[] = [];
+    for await (const c of mini.capStream("x", "y")) got.push(c);
+    expect(got).toEqual([{ hello: 1 }]);
+  });
+});
+
+describe("pty", () => {
+  it("spawn/list/kill/resize call host.pty and connect opens the token websocket", async () => {
+    FakeWS.instances.length = 0;
+    const { mini, calls } = await readyMini((c) => c.url.endsWith("/spawn") ? { json: { id: "pty_1", pid: 42 } } : c.url.endsWith("/list") ? { json: { sessions: [{ id: "pty_1" }] } } : { json: {} }, { WebSocket: FakeWS as any });
+    expect(await mini.pty.spawn({ cwd: "/w", cols: 100, rows: 30 })).toMatchObject({ id: "pty_1", pid: 42 });
+    expect(calls[0]!.body).toEqual({ cols: 100, rows: 30, cwd: "/w" });
+    expect(await mini.pty.list()).toEqual([{ id: "pty_1" }]);
+    await mini.pty.resize("pty_1", 90, 20);
+    await mini.pty.kill("pty_1");
+    expect(calls.slice(2).map((c) => [c.url.split("/cap/")[1], c.body])).toEqual([["host.pty/resize", { id: "pty_1", cols: 90, rows: 20 }], ["host.pty/kill", { id: "pty_1" }]]);
+
+    const conn = mini.pty.connect("pty_1");
+    const ws = FakeWS.instances[0]!;
+    expect(ws.url).toBe("ws://127.0.0.1:7410/api/v1/ws/pty/pty_1?token=tok_0123456789abcdef");
+    expect(ws.binaryType).toBe("arraybuffer");
+    // scrollback arriving before anyone listens is replayed
+    ws.serverSend(new TextEncoder().encode("old output\r\n").buffer);
+    await conn.ready;
+    const got: string[] = [];
+    conn.onData((d) => got.push(new TextDecoder().decode(d)));
+    ws.serverSend(new TextEncoder().encode("new").buffer);
+    expect(got).toEqual(["old output\r\n", "new"]);
+    // input is a binary frame, resize is a JSON text frame
+    conn.send("ls\r");
+    conn.resize(120, 40);
+    expect(ws.sent[0]).toBeInstanceOf(Uint8Array);
+    expect(new TextDecoder().decode(ws.sent[0] as Uint8Array)).toBe("ls\r");
+    expect(JSON.parse(ws.sent[1] as string)).toEqual({ type: "resize", cols: 120, rows: 40 });
+    // exit control frame
+    const exits: (number | null)[] = [];
+    conn.onExit((c) => exits.push(c));
+    ws.serverSend(JSON.stringify({ type: "exit", code: 3 }));
+    expect(exits).toEqual([3]);
+    conn.onExit((c) => exits.push(c)); // late subscribers still hear about it
+    expect(exits).toEqual([3, 3]);
+  });
+});
+
+describe("host events", () => {
+  it("opens the events socket lazily, filters by type, and closes after the last unsubscribe", async () => {
+    FakeWS.instances.length = 0;
+    const { mini } = await readyMini(() => ({ json: {} }), { WebSocket: FakeWS as any });
+    expect(FakeWS.instances).toHaveLength(0);
+    mini.on("theme", () => {}); // local events never open a socket
+    expect(FakeWS.instances).toHaveLength(0);
+    const seen: unknown[] = [];
+    const off = mini.on("pty.exit", (e) => seen.push(e));
+    expect(FakeWS.instances).toHaveLength(1);
+    const ws = FakeWS.instances[0]!;
+    expect(ws.url).toBe("ws://127.0.0.1:7410/api/v1/events?token=tok_0123456789abcdef");
+    await tick();
+    ws.serverSend(JSON.stringify({ type: "pty.exit", at: 1, id: "p" }));
+    ws.serverSend(JSON.stringify({ type: "toast", at: 1 }));
+    ws.serverSend("not json");
+    expect(seen).toEqual([{ type: "pty.exit", at: 1, id: "p" }]);
+    off();
+    expect(ws.readyState).toBe(3);
+  });
+});

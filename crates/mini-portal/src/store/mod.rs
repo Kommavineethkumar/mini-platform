@@ -1,0 +1,199 @@
+//! Repository layer. Business logic talks to [`Tx`] only, so a Postgres backend can implement the
+//! same trait later. SQL in the SQLite backend is kept portable (TEXT ids, INTEGER unix-ms, TEXT JSON).
+
+pub mod sqlite;
+
+use crate::model::*;
+use mini_contract::{MiniError, MiniResult, ScopeKind};
+use std::sync::Arc;
+
+/// One unit of work inside a database transaction. All methods are synchronous; [`Store`] runs them
+/// on the blocking thread pool so the async runtime is never blocked.
+pub trait Tx {
+    // users
+    fn user_count(&mut self) -> MiniResult<i64>;
+    fn insert_user(&mut self, u: &User, password_hash: &str) -> MiniResult<()>;
+    fn user_by_id(&mut self, id: &str) -> MiniResult<Option<User>>;
+    /// Returns the user and the password hash (PHC string).
+    fn user_by_email(&mut self, email: &str) -> MiniResult<Option<(User, String)>>;
+    fn set_operator(&mut self, user_id: &str, value: bool) -> MiniResult<()>;
+
+    // tokens
+    fn insert_token(&mut self, t: &TokenRow, token_hash: &str) -> MiniResult<()>;
+    fn token_by_hash(&mut self, token_hash: &str) -> MiniResult<Option<TokenRow>>;
+    fn touch_token(&mut self, id: &str, now: i64, expires_at: i64) -> MiniResult<()>;
+    fn delete_token(&mut self, id: &str) -> MiniResult<()>;
+    fn delete_user_tokens(&mut self, user_id: &str) -> MiniResult<u64>;
+    fn delete_device_tokens(&mut self, device_id: &str) -> MiniResult<u64>;
+    fn delete_expired_tokens(&mut self, now: i64) -> MiniResult<u64>;
+
+    // devices
+    fn insert_device(&mut self, d: &Device) -> MiniResult<()>;
+    fn device_by_id(&mut self, id: &str) -> MiniResult<Option<Device>>;
+    fn update_device(&mut self, d: &Device) -> MiniResult<()>;
+    fn devices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<Device>>;
+    /// Devices of every member (any status) of the org.
+    fn devices_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Device>>;
+
+    // orgs and members
+    fn insert_org(&mut self, o: &Org) -> MiniResult<()>;
+    fn org_by_id(&mut self, id: &str) -> MiniResult<Option<Org>>;
+    fn org_by_slug(&mut self, slug: &str) -> MiniResult<Option<Org>>;
+    fn update_org(&mut self, o: &Org) -> MiniResult<()>;
+    fn all_orgs(&mut self) -> MiniResult<Vec<Org>>;
+    fn orgs_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(Org, OrgMember)>>;
+    fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()>;
+    fn org_member(&mut self, org_id: &str, user_id: &str) -> MiniResult<Option<OrgMember>>;
+    fn org_members(&mut self, org_id: &str) -> MiniResult<Vec<(OrgMember, User)>>;
+    fn offboarding_due(&mut self, now: i64) -> MiniResult<Vec<OrgMember>>;
+
+    // workspaces and projects
+    fn insert_workspace(&mut self, w: &Workspace) -> MiniResult<()>;
+    fn workspace_by_id(&mut self, id: &str) -> MiniResult<Option<Workspace>>;
+    fn workspaces_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Workspace>>;
+    fn update_workspace(&mut self, w: &Workspace) -> MiniResult<()>;
+    fn delete_workspace(&mut self, id: &str) -> MiniResult<()>;
+    fn insert_project(&mut self, p: &Project) -> MiniResult<()>;
+    fn project_by_id(&mut self, id: &str) -> MiniResult<Option<Project>>;
+    fn projects_for_workspace(&mut self, ws_id: &str) -> MiniResult<Vec<Project>>;
+    fn update_project(&mut self, p: &Project) -> MiniResult<()>;
+    fn delete_project(&mut self, id: &str) -> MiniResult<()>;
+    fn scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<Vec<ScopeMember>>;
+    fn scope_member_role(&mut self, scope: MemberScope, id: &str, user_id: &str) -> MiniResult<Option<String>>;
+    fn set_scope_member(&mut self, scope: MemberScope, id: &str, user_id: &str, role: &str) -> MiniResult<()>;
+    fn clear_scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<()>;
+    /// Drops the user's workspace and project memberships inside the org.
+    fn remove_user_from_org_scopes(&mut self, org_id: &str, user_id: &str) -> MiniResult<()>;
+
+    // invites
+    fn insert_invite(&mut self, i: &Invite, token_hash: &str) -> MiniResult<()>;
+    fn invite_by_id(&mut self, id: &str) -> MiniResult<Option<Invite>>;
+    fn invite_by_token_hash(&mut self, token_hash: &str) -> MiniResult<Option<Invite>>;
+    fn invites_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Invite>>;
+    fn update_invite(&mut self, i: &Invite) -> MiniResult<()>;
+
+    // packages, versions, listings
+    fn package_by_id(&mut self, id: &str) -> MiniResult<Option<Package>>;
+    fn insert_package(&mut self, p: &Package) -> MiniResult<()>;
+    fn update_package(&mut self, p: &Package) -> MiniResult<()>;
+    fn package_count(&mut self) -> MiniResult<i64>;
+    fn insert_version(&mut self, v: &PackageVersion) -> MiniResult<()>;
+    fn version(&mut self, package_id: &str, version: &str) -> MiniResult<Option<PackageVersion>>;
+    fn versions(&mut self, package_id: &str) -> MiniResult<Vec<PackageVersion>>;
+    fn version_count(&mut self) -> MiniResult<(i64, i64)>;
+    fn insert_listing(&mut self, l: &Listing) -> MiniResult<()>;
+    fn listing_by_id(&mut self, id: &str) -> MiniResult<Option<Listing>>;
+    fn update_listing(&mut self, l: &Listing) -> MiniResult<()>;
+    /// Filter by status and/or org (`org_id` column).
+    fn listings(&mut self, status: Option<ListingStatus>, org_id: Option<&str>) -> MiniResult<Vec<Listing>>;
+    fn listings_for_package(&mut self, package_id: &str) -> MiniResult<Vec<Listing>>;
+    /// Approved listings in any of the given scopes. `(User, Some(uid))` matches user listings of uid.
+    fn approved_listings_in(&mut self, scopes: &[(ScopeKind, Option<String>)]) -> MiniResult<Vec<Listing>>;
+    fn listings_for_scope(&mut self, kind: ScopeKind, scope_id: &str) -> MiniResult<Vec<Listing>>;
+
+    // templates
+    fn insert_template(&mut self, t: &Template) -> MiniResult<()>;
+    fn template_by_id(&mut self, id: &str) -> MiniResult<Option<Template>>;
+    fn update_template(&mut self, t: &Template) -> MiniResult<()>;
+    fn delete_template(&mut self, id: &str) -> MiniResult<()>;
+    fn templates_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Template>>;
+    fn delete_templates_for_scope(&mut self, kind: ScopeKind, scope_id: &str) -> MiniResult<()>;
+
+    // policies
+    fn policies_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Policy>>;
+    fn policy_draft(&mut self, org_id: &str, area: PolicyArea) -> MiniResult<Option<Policy>>;
+    fn policy_published(&mut self, org_id: &str, area: PolicyArea) -> MiniResult<Option<Policy>>;
+    fn insert_policy(&mut self, p: &Policy) -> MiniResult<()>;
+    fn update_policy(&mut self, p: &Policy) -> MiniResult<()>;
+
+    // agent requests
+    fn insert_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()>;
+    fn agent_request_by_id(&mut self, id: &str) -> MiniResult<Option<AgentRequest>>;
+    fn update_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()>;
+    fn agent_requests_for_org(&mut self, org_id: &str, status: Option<AgentRequestStatus>) -> MiniResult<Vec<AgentRequest>>;
+
+    // audit
+    fn insert_audit(&mut self, a: &AuditRow) -> MiniResult<()>;
+    fn audit(&mut self, q: &AuditQuery) -> MiniResult<Vec<AuditRow>>;
+
+    // stats
+    fn table_count(&mut self, table: CountTable) -> MiniResult<i64>;
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum CountTable {
+    Users,
+    Orgs,
+    Devices,
+    Listings,
+    Invites,
+    AuditRows,
+}
+
+/// A database backend: runs a closure inside one transaction.
+pub trait Backend: Send + Sync + 'static {
+    fn run(&self, write: bool, f: &mut dyn FnMut(&mut dyn Tx) -> MiniResult<()>) -> MiniResult<()>;
+}
+
+/// Async front of a [`Backend`]: closures run on tokio's blocking pool.
+#[derive(Clone)]
+pub struct Store {
+    backend: Arc<dyn Backend>,
+}
+
+impl Store {
+    pub fn new(backend: Arc<dyn Backend>) -> Self {
+        Self { backend }
+    }
+
+    /// Read-only (deferred) transaction.
+    pub async fn read<T, F>(&self, f: F) -> MiniResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + 'static,
+    {
+        self.run(false, f).await
+    }
+
+    /// Write (immediate) transaction; everything inside commits or rolls back together.
+    pub async fn write<T, F>(&self, f: F) -> MiniResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + 'static,
+    {
+        self.run(true, f).await
+    }
+
+    async fn run<T, F>(&self, write: bool, f: F) -> MiniResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + 'static,
+    {
+        let backend = self.backend.clone();
+        tokio::task::spawn_blocking(move || backend_run(&*backend, write, f))
+            .await
+            .map_err(|e| MiniError::internal(format!("database task failed: {e}")))?
+    }
+
+    /// Synchronous variant for use inside blocking code.
+    pub fn write_blocking<T, F>(&self, f: F) -> MiniResult<T>
+    where
+        F: FnOnce(&mut dyn Tx) -> MiniResult<T>,
+    {
+        backend_run(&*self.backend, true, f)
+    }
+}
+
+fn backend_run<T, F>(backend: &dyn Backend, write: bool, f: F) -> MiniResult<T>
+where
+    F: FnOnce(&mut dyn Tx) -> MiniResult<T>,
+{
+    let mut f = Some(f);
+    let mut out = None;
+    backend.run(write, &mut |tx| {
+        let f = f.take().ok_or_else(|| MiniError::internal("transaction closure ran twice"))?;
+        out = Some(f(tx)?);
+        Ok(())
+    })?;
+    out.ok_or_else(|| MiniError::internal("transaction produced no result"))
+}

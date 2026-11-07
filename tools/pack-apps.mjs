@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+// Zip every built app (apps/*/dist) into packages/<appId>.minipkg and write packages/catalog.json.
+//
+//   node tools/pack-apps.mjs [--apps notes,terminal] [--out packages] [--quiet]
+//
+// Deterministic: entries sorted, fixed timestamps and attributes, level-9 deflate, so the same dist/ always gives the same
+// bytes (and sha256). The catalog is rebuilt from the .minipkg files present in the output folder, so running this for a subset
+// of apps (or other agents packing theirs) never drops entries.
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// fflate is a devDependency of @mini/sdk (so no root change is needed): resolve it from there.
+const { zipSync, unzipSync } = createRequire(join(root, "sdk/js/package.json"))("fflate");
+
+const MAX_PACKAGE = 50 * 1024 * 1024;
+// DOS timestamps carry no timezone; local-time constructor => identical bytes on every machine.
+const FIXED_TIME = new Date(2020, 0, 1, 0, 0, 0);
+
+const flag = (n) => process.argv.includes(`--${n}`);
+const opt = (n) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : undefined; };
+
+/** All regular files below `dir` as sorted posix-relative paths. Symlinks are an error (CONTRACT.md § 1). */
+export function listFiles(dir) {
+  const out = [];
+  const walk = (d) => {
+    for (const name of readdirSync(d).sort()) {
+      if (name === ".DS_Store") continue;
+      const p = join(d, name);
+      const st = lstatSync(p);
+      if (st.isSymbolicLink()) throw new Error(`${relative(dir, p)} is a symlink; packages must not contain symlinks`);
+      if (st.isDirectory()) walk(p);
+      else if (st.isFile()) out.push(relative(dir, p).split(sep).join("/"));
+    }
+  };
+  walk(dir);
+  return out.sort();
+}
+
+/** Throws with a readable message when the folder is not a valid package root. */
+export function validateDist(dist, files, manifest) {
+  if (!files.includes("manifest.json")) throw new Error("no manifest.json");
+  for (const f of files) if (f.startsWith("/") || f.split("/").includes("..") || f.includes("\\")) throw new Error(`bad path ${f}`);
+  if (manifest.schema !== "mini.app/v1") throw new Error('manifest.schema must be "mini.app/v1"');
+  if (!/^[a-z0-9.-]{3,100}$/.test(manifest.id ?? "")) throw new Error(`bad app id ${manifest.id}`);
+  if (!/^\d+\.\d+\.\d+/.test(manifest.version ?? "")) throw new Error(`bad version ${manifest.version}`);
+  if (manifest.entry?.ui && !files.includes(manifest.entry.ui)) throw new Error(`entry.ui ${manifest.entry.ui} is missing from dist`);
+  if (manifest.entry?.worker && !files.includes(manifest.entry.worker)) throw new Error(`entry.worker ${manifest.entry.worker} is missing from dist`);
+  if (manifest.icon && !files.includes(manifest.icon)) throw new Error(`icon ${manifest.icon} is missing from dist`);
+}
+
+/** Deterministic zip of a dist folder. Returns the bytes. */
+export function packDir(dist) {
+  const files = listFiles(dist);
+  const manifest = JSON.parse(readFileSync(join(dist, "manifest.json"), "utf8"));
+  validateDist(dist, files, manifest);
+  const entries = {};
+  for (const f of files) entries[f] = [new Uint8Array(readFileSync(join(dist, f))), { level: 9, mtime: FIXED_TIME }];
+  const bytes = zipSync(entries, { level: 9, mtime: FIXED_TIME });
+  if (bytes.length > MAX_PACKAGE) throw new Error(`package is ${bytes.length} bytes (max ${MAX_PACKAGE})`);
+  return { bytes, manifest };
+}
+
+const sha256 = (b) => createHash("sha256").update(b).digest("hex");
+
+function writeAtomic(file, data) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, data);
+  renameSync(tmp, file);
+}
+
+/** Rebuild catalog.json from the .minipkg files in `outDir`. */
+export function buildCatalog(outDir) {
+  const entries = [];
+  for (const f of readdirSync(outDir).filter((f) => f.endsWith(".minipkg")).sort()) {
+    const bytes = readFileSync(join(outDir, f));
+    const files = unzipSync(new Uint8Array(bytes), { filter: (x) => x.name === "manifest.json" });
+    if (!files["manifest.json"]) { console.warn(`! ${f}: no manifest.json inside, skipped`); continue; }
+    const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"]));
+    entries.push({ packageId: manifest.id, version: manifest.version, sha256: sha256(bytes), size: bytes.length, manifest });
+  }
+  entries.sort((a, b) => a.packageId.localeCompare(b.packageId));
+  writeAtomic(join(outDir, "catalog.json"), JSON.stringify(entries, null, 2) + "\n");
+  return entries;
+}
+
+export function packAll({ appsDir = join(root, "apps"), outDir = join(root, "packages"), only, quiet = false } = {}) {
+  mkdirSync(outDir, { recursive: true });
+  const log = (...a) => { if (!quiet) console.log(...a); };
+  const names = readdirSync(appsDir).filter((n) => !n.startsWith(".") && !n.startsWith("_") && lstatSync(join(appsDir, n)).isDirectory()).filter((n) => !only || only.includes(n));
+  const packed = [];
+  const problems = [];
+  for (const name of names) {
+    const dist = join(appsDir, name, "dist");
+    if (!existsSync(join(dist, "manifest.json"))) { log(`- ${name}: no dist/ (run its build first), skipped`); continue; }
+    try {
+      const { bytes, manifest } = packDir(dist);
+      writeAtomic(join(outDir, `${manifest.id}.minipkg`), bytes);
+      packed.push({ name, id: manifest.id, version: manifest.version, size: bytes.length, sha256: sha256(bytes) });
+      log(`+ ${manifest.id}@${manifest.version}  ${(bytes.length / 1024).toFixed(1)} KB  ${sha256(bytes).slice(0, 12)}`);
+    } catch (e) { problems.push(`${name}: ${e.message}`); console.error(`x ${name}: ${e.message}`); }
+  }
+  if (only) for (const o of only) if (!names.includes(o)) { problems.push(`${o}: no such app folder`); console.error(`x ${o}: no such app folder`); }
+  const catalog = buildCatalog(outDir);
+  log(`catalog.json: ${catalog.length} package${catalog.length === 1 ? "" : "s"}`);
+  return { packed, catalog, problems };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const only = opt("apps")?.split(",").filter(Boolean);
+  const { problems } = packAll({ only, outDir: opt("out") ? resolve(opt("out")) : undefined, quiet: flag("quiet") });
+  if (problems.length) process.exit(1);
+}

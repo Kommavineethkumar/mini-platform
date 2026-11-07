@@ -1,0 +1,96 @@
+//! Small helpers shared by the capability providers.
+use mini_contract::{CapCall, CapOutput, MiniError, MiniResult};
+use serde_json::Value;
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+
+pub(crate) fn arg_str<'a>(args: &'a Value, key: &str) -> MiniResult<&'a str> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| MiniError::invalid(format!("`{key}` is required and must be a string")))
+}
+
+pub(crate) fn opt_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key).and_then(Value::as_str)
+}
+
+pub(crate) fn opt_bool(args: &Value, key: &str) -> Option<bool> {
+    args.get(key).and_then(Value::as_bool)
+}
+
+pub(crate) fn opt_u64(args: &Value, key: &str) -> MiniResult<Option<u64>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_u64()
+            .map(Some)
+            .ok_or_else(|| MiniError::invalid(format!("`{key}` must be a non-negative integer"))),
+    }
+}
+
+pub(crate) fn unknown_op(cap: &str, op: &str) -> MiniError {
+    MiniError::invalid(format!("{cap} has no operation `{op}`"))
+}
+
+pub(crate) fn json(v: Value) -> MiniResult<CapOutput> {
+    Ok(CapOutput::Json(v))
+}
+
+/// The app the call is made for (events and namespaces). Falls back to the acting app, then `mini`.
+pub(crate) fn app_id_of(call: &CapCall) -> String {
+    if let Some(a) = &call.app_id {
+        return a.clone();
+    }
+    match &call.actor {
+        mini_contract::Actor::App { app_id } | mini_contract::Actor::Agent { app_id, .. } => {
+            app_id.clone()
+        }
+        _ => "mini".to_string(),
+    }
+}
+
+#[allow(clippy::manual_async_fn)]
+/// Run blocking work off the async threads and flatten the join error.
+pub(crate) fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> MiniResult<T> + Send + 'static,
+) -> impl Future<Output = MiniResult<T>> + Send + 'static {
+    async move {
+        tokio::task::spawn_blocking(f)
+            .await
+            .map_err(|e| MiniError::internal(format!("background task failed: {e}")))?
+    }
+}
+
+/// Lock a mutex, ignoring poisoning (a panicking thread must not wedge the host).
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
+/// Map an I/O error to a typed error in plain words.
+pub(crate) fn io_err(e: std::io::Error, what: &str) -> MiniError {
+    use std::io::ErrorKind::*;
+    match e.kind() {
+        NotFound => MiniError::not_found(format!("{what}: not found")),
+        PermissionDenied => {
+            MiniError::forbidden(format!("{what}: permission denied by the operating system"))
+        }
+        AlreadyExists => MiniError::new(
+            mini_contract::ErrorCode::Conflict,
+            format!("{what}: already exists"),
+        ),
+        _ => MiniError::internal(format!("{what}: {e}")),
+    }
+}
+
+pub(crate) fn ms(t: std::io::Result<std::time::SystemTime>) -> Option<i64> {
+    t.ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+}

@@ -93,6 +93,28 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 
 Grants: `{ id, app_id, capability, constraints, scope, decision: "allow"|"deny", granted_by, created_at, expires_at? }`.
 
+### 3.1 `host.webview` ops (desktop; implemented by `mini-desktop`)
+
+| op | args | result |
+| --- | --- | --- |
+| `create` | `{url, bounds:{x,y,w,h}, private?, agent?, viewInstance}` (bounds in window CSS px, from the app's `rect`) | `{id}` |
+| `navigate` | `{id, url}` | `{}` |
+| `setBounds` | `{id, bounds}` | `{}` |
+| `show` / `hide` | `{id}` | `{}` |
+| `back` / `forward` / `reload` / `stop` | `{id}` | `{}` |
+| `close` | `{id}` | `{}` |
+| `eval` | `{id, script}` (expression; result must be JSON-serializable) | `{result}` |
+| `find` | `{id, text, backwards?}` | `{found}` |
+| `fillCredentials` | `{id, username, password}` (only callable by the host/vault, actor `system`) | `{filled}` |
+| `zoom` | `{id, factor}` | `{}` |
+| `list` | `{}` | `{webviews:[{id, url, title, loading}]}` |
+
+Events on the events socket: `{type:"webview.event", appId, id, event:"navigated"|"title"|"loading"|"loaded"|"newWindow"|"download"|"closed", url?, title?}`. Webviews are owned by the creating app instance and closed with it. Private webviews use a non-persistent data store; agent webviews use a separate persistent store from personal ones.
+
+### 3.2 Agent actor for the agent app
+
+An app that declares `{ "id": "actions.invoke", "as": "agent" }` (only allowed for apps whose grant was approved by the person at install, with the review text "can act as your agent") may pass `task` (the run id) on `actions.invoke/invoke` and on `POST /api/v1/actions/invoke`; the host then uses `Actor::Agent { runId: task, appId }`, so rules, Ask/Full/Read mode and requests apply as for an agent. Without `as: "agent"`, calls are `Actor::App`.
+
 ## 4. Actors, invocation and requests
 
 ```jsonc

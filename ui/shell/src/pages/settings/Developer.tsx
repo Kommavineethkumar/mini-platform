@@ -1,0 +1,97 @@
+// Developer: install from file, link a dev app folder, host status and versions.
+import { useState } from "preact/hooks";
+import { Button, ErrorNote, Field, KV, Pill, Section, Table } from "@mini/kit";
+import type { InstalledApp } from "@mini/types";
+import { api } from "../../api/client";
+import { apps as appsSignal, status as statusSignal } from "../../state";
+import { InstallFlow, type InstallTarget } from "../library/InstallFlow";
+import { validateFolderPath, validatePackagePath } from "../library/paths";
+import { PublishDialog } from "../library/PublishDialog";
+import { useContexts } from "../common/data";
+import { useAction, useLoad } from "../common/hooks";
+import { Code, Loading } from "../common/ui";
+import type { PageProps } from "../common/shell";
+import { SectionHead } from "./SettingsUi";
+
+const uptime = (ms: number) => { const m = Math.floor(ms / 60000); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d`; };
+
+export function Developer(props: PageProps) {
+  const tree = useContexts();
+  const status = useLoad(() => api.status(), []);
+  const [file, setFile] = useState("");
+  const [fileErr, setFileErr] = useState<string | undefined>();
+  const [dir, setDir] = useState("");
+  const [dirErr, setDirErr] = useState<string | undefined>();
+  const [linked, setLinked] = useState<string | undefined>();
+  const [flow, setFlow] = useState<InstallTarget | undefined>();
+  const [publish, setPublish] = useState(false);
+  const link = useAction();
+  const st = status.data ?? statusSignal.value ?? undefined;
+  const apps = appsSignal.value;
+
+  const doLink = async () => {
+    const e = validateFolderPath(dir);
+    setDirErr(e);
+    if (e) return;
+    const r = await link.run(() => api.devLink(dir.trim()));
+    if (r !== undefined) { setLinked(String((r as any)?.app?.id ?? (r as any)?.id ?? dir.trim())); props.toast("Dev app linked. It reloads when its files change."); }
+  };
+  const doFile = () => {
+    const e = validatePackagePath(file);
+    setFileErr(e);
+    if (e) return;
+    setFlow({ source: { kind: "file", path: file.trim() }, name: file.trim().split(/[\\/]/).pop()!.replace(/\.minipkg$/i, "") });
+  };
+
+  return (
+    <>
+      <SectionHead title="Developer" sub="Build, link and publish your own apps" />
+      <Section title="Install from file" sub="A .minipkg you built. Mini shows its permissions before it installs.">
+        <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+          <div style={{ flex: 1 }}><Field value={file} onInput={(v) => { setFile(v); setFileErr(undefined); }} placeholder="/Users/you/builds/notes-1.0.0.minipkg" mono error={fileErr} onEnter={doFile} /></div>
+          <Button icon="upload" onClick={doFile}>Install</Button>
+          <Button icon="send" onClick={() => setPublish(true)}>Publish...</Button>
+        </div>
+      </Section>
+      <Section title="Link a dev app" sub="Point Mini at an app folder. It hot-reloads and shows a Dev build pill.">
+        <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+          <div style={{ flex: 1 }}><Field value={dir} onInput={(v) => { setDir(v); setDirErr(undefined); }} placeholder="~/projects/my-app" mono error={dirErr} onEnter={doLink} /></div>
+          <Button kind="primary" icon="link" onClick={doLink} disabled={link.busy}>{link.busy ? "Linking..." : "Link folder"}</Button>
+        </div>
+        {linked && <div style={{ fontSize: 12.5 }}><Pill kind="warn">Dev build</Pill> <span class="muted">Linked {linked}.</span></div>}
+        <ErrorNote error={link.error} />
+        <div class="muted" style={{ fontSize: 12.5 }}>From a terminal: <span class="mono">mini app new my-app</span>, then <span class="mono">mini app dev</span> inside the folder.</div>
+      </Section>
+      <Section title="Host" sub="The Mini process on this Mac">
+        {!st ? <Loading rows={2} /> : (
+          <div class="card" style={{ padding: 16 }}>
+            <KV keyWidth={130} rows={[
+              ["Version", <span class="num">{st.version}</span>],
+              ["Role", st.role],
+              ["Profile", <span class="mono" style={{ fontSize: 12 }}>{st.profile}</span>],
+              ["Running for", uptime(st.uptimeMs)],
+              ["Portals", st.portals.length ? st.portals.map((p) => `${p.url.replace(/^https?:\/\//, "")} (${p.status})`).join(", ") : "None connected"],
+            ]} />
+          </div>
+        )}
+      </Section>
+      <Section title="Installed versions" sub="What is installed in this context">
+        <Table<InstalledApp> rows={apps} compact
+          empty={<div class="muted" style={{ fontSize: 12.5 }}>No apps installed.</div>}
+          onRowClick={(a) => props.navigate("library", { appId: a.id })}
+          columns={[
+            { key: "n", title: "App", render: (a) => <b style={{ fontWeight: 600 }}>{a.manifest.name}</b> },
+            { key: "i", title: "Id", render: (a) => <span class="mono" style={{ fontSize: 12 }}>{a.id}</span> },
+            { key: "v", title: "Version", render: (a) => <span class="num">{a.version}</span> },
+            { key: "s", title: "Source", render: (a) => (a.source === "dev" ? <Pill kind="warn">Dev build</Pill> : a.source) },
+            { key: "h", title: "sha256", render: (a) => <span class="mono muted" style={{ fontSize: 11.5 }}>{a.sha256.slice(0, 10)}</span> },
+          ]} />
+      </Section>
+      <Section title="Call an action from a terminal" sub="Every action has a CLI form. The same API serves people, agents and the CLI.">
+        <Code copy>{"mini call notes.create.v1 '{\"text\": \"hello\"}'"}</Code>
+      </Section>
+      {flow && <InstallFlow target={flow} tree={tree.data} toast={props.toast} onClose={() => setFlow(undefined)} onDone={() => { setFlow(undefined); setFile(""); }} />}
+      {publish && <PublishDialog tree={tree.data} initialPath={file} onClose={() => setPublish(false)} goAccounts={() => props.navigate("settings", { section: "accounts" })} />}
+    </>
+  );
+}

@@ -1,0 +1,118 @@
+// Typed helpers over `mini.cap(...)`: storage.kv, host.fs, host.pty, net.fetch, model, vault, activity, portal.
+import type { ActivityEvent } from "@mini/types";
+import { MiniApiError } from "./errors";
+
+export interface CapCaller {
+  cap<T = any>(capability: string, op: string, args?: unknown): Promise<T>;
+  capStream<T = any>(capability: string, op: string, args?: unknown): AsyncIterable<T>;
+  request<T = any>(method: string, path: string, body?: unknown): Promise<T>;
+}
+
+// ------------------------------------------------------------------ storage.kv
+export interface Kv {
+  /** Value stored under `key`, or `undefined` when missing. */
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  set(key: string, value: unknown): Promise<void>;
+  delete(key: string): Promise<void>;
+  /** Keys starting with `prefix` (all keys when omitted). */
+  list(prefix?: string): Promise<string[]>;
+}
+export const makeKv = (c: CapCaller): Kv => ({
+  async get(key) { const r = await c.cap<{ value?: unknown }>("storage.kv", "get", { key }); return (r?.value ?? undefined) as any; },
+  async set(key, value) { await c.cap("storage.kv", "set", { key, value }); },
+  async delete(key) { await c.cap("storage.kv", "delete", { key }); },
+  async list(prefix = "") { const r = await c.cap<{ keys?: string[] }>("storage.kv", "list", { prefix }); return r?.keys ?? []; },
+});
+
+// ------------------------------------------------------------------ host.fs
+export interface FsEntry { name: string; kind: "file" | "dir" | "symlink" | "other"; size: number; mtime: number }
+export interface FsStat { kind: FsEntry["kind"]; size: number; mtime: number; [k: string]: unknown }
+export interface Fs {
+  read(path: string, opts?: { encoding?: "utf8" | "base64" }): Promise<string>;
+  write(path: string, content: string, opts?: { encoding?: "utf8" | "base64"; createDirs?: boolean }): Promise<void>;
+  list(path: string): Promise<FsEntry[]>;
+  stat(path: string): Promise<FsStat>;
+  mkdir(path: string, opts?: { recursive?: boolean }): Promise<void>;
+  remove(path: string, opts?: { recursive?: boolean }): Promise<void>;
+}
+const normKind = (k: unknown): FsEntry["kind"] => (k === "dir" || k === "directory" ? "dir" : k === "file" ? "file" : k === "symlink" ? "symlink" : "other");
+export const makeFs = (c: CapCaller): Fs => ({
+  async read(path, opts) { const r = await c.cap<{ content: string }>("host.fs", "read", { path, ...(opts?.encoding ? { encoding: opts.encoding } : {}) }); return r.content; },
+  async write(path, content, opts) { await c.cap("host.fs", "write", { path, content, ...opts }); },
+  async list(path) {
+    const r = await c.cap<{ entries?: any[] }>("host.fs", "list", { path });
+    return (r?.entries ?? []).map((e) => ({ name: String(e.name), kind: normKind(e.kind), size: Number(e.size ?? 0), mtime: Number(e.mtime ?? 0) }));
+  },
+  async stat(path) { const r = await c.cap<any>("host.fs", "stat", { path }); return { ...r, kind: normKind(r?.kind), size: Number(r?.size ?? 0), mtime: Number(r?.mtime ?? 0) }; },
+  async mkdir(path, opts) { await c.cap("host.fs", "mkdir", { path, ...opts }); },
+  async remove(path, opts) { await c.cap("host.fs", "remove", { path, ...opts }); },
+});
+
+// ------------------------------------------------------------------ net.fetch
+export interface NetInit { method?: string; headers?: Record<string, string>; body?: string }
+export interface NetResponse {
+  status: number; ok: boolean; headers: Record<string, string>;
+  text(): Promise<string>; json<T = unknown>(): Promise<T>; bytes(): Promise<Uint8Array>;
+}
+const b64ToBytes = (s: string) => Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
+export const makeNet = (c: CapCaller) => ({
+  /** `fetch` through the host (`net.fetch` capability, host allowlist enforced by the host). */
+  async fetch(url: string, init: NetInit = {}): Promise<NetResponse> {
+    const r = await c.cap<{ status: number; headers?: Record<string, string>; body?: string; encoding?: string; base64?: boolean }>("net.fetch", "request", { method: init.method ?? "GET", url, headers: init.headers ?? {}, body: init.body });
+    const isB64 = r.encoding === "base64" || r.base64 === true;
+    const body = r.body ?? "";
+    return {
+      status: r.status, ok: r.status >= 200 && r.status < 300, headers: r.headers ?? {},
+      async text() { return isB64 ? new TextDecoder().decode(b64ToBytes(body)) : body; },
+      async json<T>() { return JSON.parse(isB64 ? new TextDecoder().decode(b64ToBytes(body)) : body) as T; },
+      async bytes() { return isB64 ? b64ToBytes(body) : new TextEncoder().encode(body); },
+    };
+  },
+});
+
+// ------------------------------------------------------------------ model
+export interface ModelMessage { role: "user" | "assistant" | "system" | "tool"; content: unknown }
+export interface ModelRequest { provider?: string; model?: string; system?: string; messages: ModelMessage[]; tools?: unknown[]; maxTokens?: number }
+export type ModelChunk =
+  | { type: "text"; text: string }
+  | { type: "tool_use"; id?: string; name: string; input: unknown }
+  | { type: "done"; usage?: unknown; stopReason?: string }
+  | { type: "error"; error?: { code?: string; message: string }; message?: string };
+export const makeModel = (c: CapCaller) => ({
+  models: () => c.cap<{ id: string; provider?: string; name?: string; default?: boolean }[] | { models: any[] }>("model", "models", {}).then((r) => (Array.isArray(r) ? r : r?.models ?? [])),
+  /** Streaming completion. Iterate the chunks; stop iterating to cancel. Provider keys never reach the app. */
+  complete(req: ModelRequest): AsyncIterable<ModelChunk> { return c.capStream<ModelChunk>("model", "complete", { ...req, stream: true }); },
+  /** Convenience: collect the text of a completion. */
+  async completeText(req: ModelRequest): Promise<string> {
+    let out = "";
+    for await (const ch of c.capStream<ModelChunk>("model", "complete", { ...req, stream: true })) {
+      if (ch.type === "text") out += ch.text;
+      else if (ch.type === "error") throw new MiniApiError("upstream_error", ch.error?.message ?? ch.message ?? "The model call failed");
+    }
+    return out;
+  },
+});
+
+// ------------------------------------------------------------------ vault
+export interface VaultItemMeta { id: string; kind?: string; title: string; site?: string; username?: string; [k: string]: unknown }
+export const makeVault = (c: CapCaller) => ({
+  /** Metadata only — secrets never reach apps. */
+  list: (opts: { site?: string } = {}) => c.cap<VaultItemMeta[] | { items: VaultItemMeta[] }>("vault", "list", opts).then((r) => (Array.isArray(r) ? r : r?.items ?? [])),
+  /** Fill a credential into one of this app's native webviews. */
+  fill: (args: { webviewId: string; itemId: string }) => c.cap<void>("vault", "fill", args),
+});
+
+// ------------------------------------------------------------------ portal + activity + actions
+export const makePortal = (c: CapCaller) => ({
+  /** Call the portal API as the signed-in person (capability `portal.api`, first-party Portal app). */
+  request: <T = any>(account: string, method: string, path: string, body?: unknown) => c.request<T>(method, `/api/v1/portal/${encodeURIComponent(account)}/${path.replace(/^\/+/, "")}`, body),
+});
+
+export interface ActivityQuery { actor?: string; app?: string; q?: string; since?: number; limit?: number }
+export const makeActivity = (c: CapCaller) => ({
+  list: (q: ActivityQuery = {}) => {
+    const qs = Object.entries(q).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join("&");
+    return c.request<ActivityEvent[] | { events: ActivityEvent[] }>("GET", `/api/v1/activity${qs ? `?${qs}` : ""}`).then((r) => (Array.isArray(r) ? r : r?.events ?? []));
+  },
+});
+

@@ -87,5 +87,10 @@ export const ICONS: Record<string, string> = {
  "wand": "<path d=\"M2.6 13.4l8-8M9.4 4.2l2.4 2.4M12 1.8v1.6M14.2 4h-1.6M13.6 6.8l-1-1\"></path>",
  "eyeoff": "<path d=\"M2 2l12 12M6.4 3.8A6.7 6.7 0 0 1 8 3.6c4 0 6.4 4.4 6.4 4.4a11 11 0 0 1-1.8 2.4M4.2 5.2A10.7 10.7 0 0 0 1.6 8S4 12.4 8 12.4a6.4 6.4 0 0 0 2.8-.6\"></path>",
  "hand": "<path d=\"M5.6 8V3.6a1.1 1.1 0 0 1 2.2 0V7.4M7.8 3a1.1 1.1 0 0 1 2.2 0v4.4M10 4a1.1 1.1 0 0 1 2.2 0V9.6c0 2.4-1.6 4.4-4.2 4.4-2 0-3-1-4.2-2.6L2.6 9.8a1.1 1.1 0 0 1 1.8-1.2l1.2 1.2\"></path>"
+ ,
+ "keyboard": "<rect x=\"1.6\" y=\"3.8\" width=\"12.8\" height=\"8.4\" rx=\"1.8\"></rect><path d=\"M4.2 6.6h.01M6.8 6.6h.01M9.4 6.6h.01M11.8 6.6h.01M4.8 9.4h6.4\"></path>",
+ "dock": "<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\" rx=\"1.6\"></rect><path d=\"M2 9.4h12\"></path>",
+ "sidepanel": "<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\" rx=\"1.6\"></rect><path d=\"M6 3v10\"></path>",
+ "beside": "<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\" rx=\"1.6\"></rect><path d=\"M8 3v10M10.4 8h2\"></path>"
 };
 export type IconName = keyof typeof ICONS;

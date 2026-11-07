@@ -13,6 +13,27 @@ export class HostError extends Error {
   }
 }
 
+/** Plain-words message for any error thrown by the client (codes from CONTRACT § 8). */
+export function explain(e: unknown): string {
+  if (e instanceof HostError) {
+    switch (e.code) {
+      case "unauthenticated": return "Mini lost its session with this Mac. Reload the window to reconnect.";
+      case "forbidden": return "You do not have permission to do that.";
+      case "not_found": return e.message || "That item no longer exists.";
+      case "denied_by_rule": return e.message || "A rule blocks this action.";
+      case "request_denied": return "The request was declined.";
+      case "request_expired": return "The request expired before anyone answered it.";
+      case "capability_not_granted": case "capability_not_declared": return e.message || "This app is not allowed to do that.";
+      case "timeout": return "That took too long and was stopped.";
+      case "upstream_error": return e.message || "The service on the other end did not answer properly.";
+      case "worker_error": return e.message ? `The app failed: ${e.message}` : "The app failed while running that.";
+      default: return e.message || "Something went wrong.";
+    }
+  }
+  if (e instanceof TypeError) return "Cannot reach Mini on this Mac. Is it still running?";
+  return e instanceof Error ? e.message : String(e);
+}
+
 let base = "";
 let token = "";
 
@@ -82,6 +103,13 @@ export const api = {
   enable: (id: string, on: boolean) => req("POST", `/api/v1/apps/${id}/${on ? "enable" : "disable"}`),
   settings: (id: string) => req<Record<string, unknown>>("GET", `/api/v1/apps/${id}/settings`),
   saveSettings: (id: string, s: Record<string, unknown>) => req("PUT", `/api/v1/apps/${id}/settings`, s),
+  /** Token an app iframe uses to call the host as that app (handed over in the bridge `init` message). */
+  appToken: (id: string, view?: { id: string; instance: string }) => req<{ token: string }>("POST", `/api/v1/apps/${id}/token`, view ? { view: view.id, instance: view.instance } : {}),
+  /** Open a view *as an app* (host enforces the `shell.views` grant); the host then emits `view.open` to the shell. */
+  openViewAs: async (appToken: string, body: { appId: string; viewId: string; slot?: string; params?: unknown }) => {
+    const r = await fetch(`${base}/api/v1/views/open`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) { const d = await r.json().catch(() => null); throw new HostError(r.status, d?.error ?? { code: "forbidden", message: r.statusText }); }
+  },
   iconUrl: (id: string) => `${base}/api/v1/apps/${id}/icon`,
   publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string } }) => req<any>("POST", "/api/v1/packages/publish", b),
   devLink: (path: string) => req<any>("POST", "/api/v1/dev/link", { path }),

@@ -1,0 +1,196 @@
+import { useEffect, useState } from "preact/hooks";
+import { Button, Checkbox, Dialog, Field, IconButton, PageHead, Segmented, Select, Table, TextArea, Who, ago } from "@mini/kit";
+import * as api from "../portal";
+import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, confirmDialog, run, toast, useBusy, useDebounced, useResource } from "../kitx";
+import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, type OrgRole } from "../perms";
+import { useSession } from "../session";
+import { bare, fmtDate, parseEmails, plural } from "../util";
+import { OffboardSheet } from "./Offboarding";
+import type { InviteCreated, Member } from "../types";
+
+const INVITE_ROLES = ORG_ROLES.filter((r) => r !== "owner");
+
+export function Members() {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const manage = can(s.role, "members.manage");
+  const [tab, setTab] = useState<"active" | "invited">("active");
+  const [q, setQ] = useState("");
+  const [role, setRole] = useState("");
+  const dq = useDebounced(q);
+  const [inviting, setInviting] = useState(s.nav.params.invite === "1");
+  const [offboard, setOffboard] = useState<Member | null>(null);
+  const [busy, wrap] = useBusy();
+
+  const list = useResource(() => api.members(org, { q: dq, role }), [org, dq, role]);
+  const inv = useResource(() => api.invites(org), [org], !manage);
+  useEffect(() => { if (s.nav.params.invite === "1") setInviting(true); }, [s.nav.params.invite]);
+
+  const rows = (list.data ?? []).filter((m) => m.status !== "removed");
+  const pendingInvites = (inv.data ?? []).filter((i) => i.state === "pending");
+  const refresh = async () => { await Promise.all([list.reload(), inv.reload(), s.reloadPeople(), s.refreshBadges()]); };
+
+  const changeRole = async (m: Member, next: string) => {
+    if (next === m.role) return;
+    if ((m.role === "owner" || next === "owner") && !(await confirmDialog({ title: `Change ${m.name}'s role to ${ROLE_LABEL[next as OrgRole] ?? next}?`, body: next === "owner" ? "Owners have full control of the organisation." : "They lose owner rights straight away.", confirmLabel: "Change role", danger: false }))) return;
+    await wrap(() => run({ done: `${m.name} is now ${ROLE_LABEL[next as OrgRole] ?? next}` }, () => api.setMemberRole(org, m.userId, next), refresh));
+  };
+
+  return (
+    <Page>
+      <PageHead title="Members" sub={`${plural(rows.filter((m) => m.status === "active").length, "person", "people")}${manage ? ` · ${pendingInvites.length} invited` : ""}`}
+        right={manage ? <Button kind="primary" icon="plus" onClick={() => setInviting(true)}>Invite</Button> : undefined} />
+      {!manage && <Note icon="lock">Only owners and admins can change members. You can see who is here.</Note>}
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        {manage && <Segmented label="Members or invites" value={tab} onChange={setTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingInvites.length > 0 && <span class="num muted"> {pendingInvites.length}</span>}</> }]} />}
+        {tab === "active" && <>
+          <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" />
+          <Select label="" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
+        </>}
+      </div>
+
+      {tab === "active" ? (
+        <Async res={list} isEmpty={() => rows.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No members"} sub={q || role ? "Try a different search or role." : "Invite people to get started."} action={manage && !q && !role ? <Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button> : undefined} />}>
+          {() => (
+            <Table rows={rows} columns={[
+              { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={m.email} /> },
+              { key: "role", title: "Role", width: 170, render: (m) => manage && m.status === "active" && m.userId !== s.me.user.id
+                ? <Select label="" value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
+                : <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}{m.userId === s.me.user.id ? <span class="muted"> · you</span> : ""}</span> },
+              { key: "status", title: "Status", width: 130, render: (m) => <StatusPill status={m.status} /> },
+              { key: "joined", title: "Joined", width: 120, render: (m) => <span class="muted">{fmtDate(m.joinedAt)}</span> },
+              ...(manage ? [{ key: "act", title: "", width: 150, align: "right" as const, render: (m: Member) => m.userId === s.me.user.id ? null : (
+                <span style={{ display: "inline-flex", gap: 4 }}>
+                  {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
+                  <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
+                    if (!(await confirmDialog({ title: `Remove ${m.name} now?`, body: "They lose access to the organisation straight away. Their record stays for 30 days for audit. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
+                    await run({ done: `${m.name} removed` }, () => api.removeMember(org, m.userId), refresh);
+                  }} />
+                </span>) }] : []),
+            ]} />
+          )}
+        </Async>
+      ) : (
+        <Async res={inv} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
+          {(rowsI) => (
+            <Table rows={rowsI} columns={[
+              { key: "email", title: "Email", render: (i) => <b style={{ fontWeight: 600 }}>{i.email}</b> },
+              { key: "role", title: "Role", width: 110, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
+              { key: "state", title: "Status", width: 120, render: (i) => <StatusPill status={i.state ?? "pending"} /> },
+              { key: "sent", title: "Sent", width: 100, render: (i) => <span class="muted">{i.createdAt ? ago(i.createdAt) : ""}</span> },
+              { key: "exp", title: "Expires", width: 120, render: (i) => <span class="muted">{fmtDate(i.expiresAt)}</span> },
+              { key: "act", title: "", width: 90, align: "right", render: (i) => i.state === "pending" ? <Button size="sm" kind="danger" onClick={async () => {
+                if (!(await confirmDialog({ title: `Revoke the invitation for ${i.email}?`, body: "The link stops working immediately.", confirmLabel: "Revoke invite" }))) return;
+                await run({ done: `Invitation for ${i.email} revoked` }, () => api.revokeInvite(org, i.id), refresh);
+              }}>Revoke</Button> : null },
+            ]} />
+          )}
+        </Async>
+      )}
+
+      {inviting && <InviteDialog onClose={() => setInviting(false)} onSent={() => { setTab("invited"); void refresh(); }} />}
+      {offboard && <OffboardSheet member={offboard} onClose={() => setOffboard(null)} onDone={refresh} />}
+    </Page>
+  );
+}
+
+const EXPIRY = [{ value: "1", label: "In 1 day" }, { value: "3", label: "In 3 days" }, { value: "7", label: "In 7 days" }, { value: "14", label: "In 14 days" }, { value: "30", label: "In 30 days" }];
+
+function InviteDialog({ onClose, onSent }: { onClose: () => void; onSent: () => void }) {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const wsRes = useResource(() => api.workspaces(org), [org]);
+  const [emails, setEmails] = useState<string[]>([]);
+  const [draft, setDraft] = useState("");
+  const [bad, setBad] = useState<string[]>([]);
+  const [role, setRole] = useState<OrgRole>("member");
+  const [wsIds, setWsIds] = useState<string[]>([]);
+  const [days, setDays] = useState("7");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState<{ ok: InviteCreated[]; failed: { email: string; reason: string }[] } | null>(null);
+
+  const commit = (text = draft) => {
+    const r = parseEmails(text, emails);
+    if (r.emails.length) setEmails((e) => [...e, ...r.emails]);
+    setBad(r.invalid);
+    setDraft(r.invalid.join(" "));
+  };
+
+  const send = async () => {
+    const r = parseEmails(draft, emails);
+    const all = [...emails, ...r.emails];
+    if (r.invalid.length) { setBad(r.invalid); return; }
+    if (!all.length) return;
+    setBusy(true);
+    const ok: InviteCreated[] = [];
+    const failed: { email: string; reason: string }[] = [];
+    for (const email of all) {
+      try { ok.push(await api.createInvite(org, { email, role, workspaceIds: wsIds, expiresInDays: Number(days), message: message.trim() || undefined })); }
+      catch (e) { failed.push({ email, reason: (e as Error).message }); }
+    }
+    setBusy(false);
+    setEmails([]); setDraft("");
+    setCreated({ ok, failed });
+    if (ok.length) { toast(ok.length === 1 ? `Invitation created for ${ok[0]!.email}` : `${ok.length} invitations created`); onSent(); }
+    if (failed.length && !ok.length) toast(failed[0]!.reason, "error");
+  };
+
+  if (created) {
+    const addr = s.portalHost ? `${location.protocol === "https:" ? "https" : "http"}://${s.portalHost}` : "";
+    const Row = ({ label, value }: { label: string; value: string }) => (
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <span class="muted" style={{ width: 80, fontSize: 12 }}>{label}</span>
+        <input class="inp mono" readOnly aria-label={label} value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} style={{ fontSize: 12 }} /><CopyButton text={value} />
+      </div>
+    );
+    return (
+      <Dialog title="Invitations created" sub="These codes are shown once. Copy them now; they cannot be shown again." width={620} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
+        {created.ok.map((c) => (
+          <div key={c.email} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ fontWeight: 600, fontSize: 13 }}>{c.email}</div>
+            {c.url && <Row label="Invite link" value={c.url} />}
+            {c.token ? <Row label="Invite code" value={c.token} /> : <div class="muted" style={{ fontSize: 12.5 }}>The portal did not return a code. Revoke this invitation under Invited and create it again.</div>}
+          </div>
+        ))}
+        {created.ok.length > 0 && <Note>{c_hint(addr)}</Note>}
+        {created.failed.map((f) => <div key={f.email} role="alert" style={{ fontSize: 12.5, color: "var(--danger-ink)" }}>{f.email}: {f.reason}</div>)}
+      </Dialog>
+    );
+  }
+
+  const wsList = wsRes.data ?? [];
+  const pendingCount = emails.length + parseEmails(draft, emails).emails.length;
+  return (
+    <Dialog title={`Invite people to ${s.org.name}`} sub="Each person gets their own invitation." width={600} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{busy ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
+      <div>
+        <label class="lbl" for="invite-emails">People</label>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: 6, borderRadius: 8, background: "var(--field)", boxShadow: bad.length ? "0 0 0 1.5px var(--danger)" : "var(--pill-shadow)" }}>
+          {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} onClick={() => setEmails(emails.filter((x) => x !== e))} style={{ all: "unset", cursor: "pointer", marginLeft: 2, color: "var(--muted)" }}>×</button></span>)}
+          <input id="invite-emails" style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: 13, height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
+            onInput={(e) => { const v = (e.target as HTMLInputElement).value; if (/[\s,;]$/.test(v) || v.includes("\n")) commit(v); else setDraft(v); }}
+            onPaste={(e) => { const t = e.clipboardData?.getData("text") ?? ""; if (/[\s,;]/.test(t.trim())) { e.preventDefault(); commit(draft + " " + t); } }}
+            onBlur={() => draft.trim() && commit()}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } else if (e.key === "Backspace" && !draft && emails.length) setEmails(emails.slice(0, -1)); }} />
+        </div>
+        {bad.length > 0 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{bad.join(", ")} {bad.length === 1 ? "is not a valid email address" : "are not valid email addresses"}.</div>}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+        <Select label="Role" value={role} options={INVITE_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => setRole(r as OrgRole)} hint={ROLE_BLURB[role]} />
+        <Select label="Invite expires" value={days} options={EXPIRY} onChange={setDays} />
+      </div>
+      <div>
+        <div class="lbl">Workspaces</div>
+        {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: 12.5 }}>Loading workspaces…</div> : wsRes.error ? <div class="hint" style={{ color: "var(--danger-ink)" }}>{wsRes.error.message}</div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No workspaces yet. They join the organisation only.</div> : (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 18px" }}>{wsList.map((w) => <Checkbox key={w.id} checked={wsIds.includes(bare(w.id))} label={w.name} onChange={(on) => setWsIds(on ? [...wsIds, bare(w.id)] : wsIds.filter((x) => x !== bare(w.id)))} />)}</div>
+        )}
+      </div>
+      <TextArea label="Message (optional)" rows={2} value={message} onInput={setMessage} placeholder="Welcome to the team. Start with the handbook." />
+    </Dialog>
+  );
+}
+
+function c_hint(addr: string) {
+  return <>To join: in Mini open Settings › Accounts › Add account{addr ? <>, enter the portal address <span class="mono">{addr}</span></> : ""} and paste the invite code. Anyone with the code can join until it expires, so share it only with that person.</>;
+}

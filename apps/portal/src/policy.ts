@@ -1,0 +1,216 @@
+// Policy areas as structured forms. A policy is stored on the portal as a JSON object per area;
+// the form is declared as data (FIELDS), so the same table drives the editor, validation, defaults and diffs.
+
+export type PolicyArea = "agent" | "browser" | "data" | "models" | "devices" | "publishing";
+
+export const AREAS: { id: PolicyArea; label: string; blurb: string }[] = [
+  { id: "agent", label: "Agent", blurb: "Which agent modes members may use, who decides high-risk actions, and where agents may act." },
+  { id: "browser", label: "Browser", blurb: "Rules for the Browser app on members' devices." },
+  { id: "data", label: "Data and sync", blurb: "Retention, export and sync for organisation data." },
+  { id: "models", label: "Models", blurb: "Which model providers members may use in organisation workspaces." },
+  { id: "devices", label: "Devices", blurb: "Minimum version, encryption and approval of new devices." },
+  { id: "publishing", label: "Publishing", blurb: "Who may publish apps and who may approve organisation-wide listings. The portal enforces this one itself." },
+];
+
+export interface RiskRule {
+  action: string;
+  appliesTo: string;
+  decision: "member" | "admin" | "blocked";
+  routeTo: "approvers" | "admins";
+  slaMinutes: number;
+}
+export const RULE_DECISIONS: { value: RiskRule["decision"]; label: string }[] = [
+  { value: "member", label: "Member decides" },
+  { value: "admin", label: "Admin approves" },
+  { value: "blocked", label: "Blocked" },
+];
+
+export type FieldValue = boolean | number | string | string[] | RiskRule[];
+export type Values = Record<string, FieldValue>;
+
+export type FieldSpec =
+  | { kind: "toggle"; key: string; title: string; sub?: string; default: boolean }
+  | { kind: "select"; key: string; title: string; sub?: string; options: { value: string; label: string }[]; default: string }
+  | { kind: "multi"; key: string; title: string; sub?: string; options: { value: string; label: string }[]; default: string[] }
+  | { kind: "number"; key: string; title: string; sub?: string; min: number; max: number; unit?: string; default: number }
+  | { kind: "text"; key: string; title: string; sub?: string; placeholder?: string; pattern?: RegExp; patternHint?: string; default: string }
+  | { kind: "tags"; key: string; title: string; sub?: string; placeholder?: string; default: string[] }
+  | { kind: "rules"; key: string; title: string; sub?: string; default: RiskRule[] };
+
+const SEMVER = /^\d+\.\d+\.\d+$/;
+const DOMAIN = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(\/[^\s]*)?$/i;
+
+export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
+  agent: [
+    { kind: "toggle", key: "allowAsk", title: "Ask mode", sub: "The agent asks before changing anything.", default: true },
+    { kind: "toggle", key: "allowFull", title: "Full mode", sub: "The agent acts on its own inside the grants it has.", default: true },
+    { kind: "toggle", key: "allowRead", title: "Read mode", sub: "The agent may look but not change.", default: true },
+    { kind: "toggle", key: "fullModeForGuests", title: "Full mode for guests", sub: "Off keeps guests in Ask or Read mode.", default: false },
+    { kind: "rules", key: "highRisk", title: "High-risk actions", sub: "Who decides when an agent wants to do these.", default: [] },
+    { kind: "tags", key: "domains", title: "Domains the agent may act on", sub: "Leave empty to allow any domain. Use *.example.com for subdomains.", placeholder: "*.example.com", default: [] },
+  ],
+  browser: [
+    { kind: "toggle", key: "allowExtensions", title: "Extensions", sub: "Members may install browser extensions.", default: true },
+    { kind: "toggle", key: "httpsOnly", title: "HTTPS only", sub: "Warn before opening sites without HTTPS.", default: false },
+    { kind: "select", key: "downloads", title: "Downloads", sub: "What happens when a site starts a download.", options: [{ value: "ask", label: "Ask each time" }, { value: "allow", label: "Allow" }, { value: "block", label: "Block" }], default: "ask" },
+    { kind: "tags", key: "blockedDomains", title: "Blocked domains", sub: "The Browser refuses to open these.", placeholder: "example.com", default: [] },
+  ],
+  data: [
+    { kind: "number", key: "auditRetentionDays", title: "Audit retention", sub: "How long audit records are kept.", min: 30, max: 3650, unit: "days", default: 365 },
+    { kind: "toggle", key: "allowExport", title: "Allow export", sub: "Members may export organisation data from apps.", default: true },
+    { kind: "toggle", key: "syncEnabled", title: "Sync", sub: "Organisation workspaces sync between members' devices.", default: true },
+    { kind: "toggle", key: "blockSecretsInPrompts", title: "Keep secrets out of prompts", sub: "Block credentials from being sent to models.", default: true },
+  ],
+  models: [
+    { kind: "multi", key: "allowedProviders", title: "Providers members may use", options: [{ value: "anthropic", label: "Anthropic" }, { value: "openai", label: "OpenAI" }, { value: "ollama", label: "Ollama (local)" }, { value: "openai_compatible", label: "OpenAI-compatible" }], default: ["anthropic", "openai", "ollama", "openai_compatible"] },
+    { kind: "toggle", key: "allowOwnKeys", title: "Members may add their own keys", sub: "Off limits members to the providers the organisation configures.", default: true },
+    { kind: "text", key: "defaultModel", title: "Default model", sub: "Optional. Leave empty to let each person choose.", placeholder: "claude-sonnet-4-5", default: "" },
+    { kind: "number", key: "maxTokensPerRun", title: "Token limit per run", sub: "0 means no limit.", min: 0, max: 10_000_000, unit: "tokens", default: 0 },
+  ],
+  devices: [
+    { kind: "text", key: "minVersion", title: "Minimum Mini version", sub: "Older devices are warned, then blocked. Format 1.4.0; empty means any.", placeholder: "1.4.0", pattern: SEMVER, patternHint: "Use the form 1.4.0.", default: "" },
+    { kind: "number", key: "blockAfterDays", title: "Block out-of-date devices after", min: 1, max: 365, unit: "days", default: 14 },
+    { kind: "toggle", key: "requireEncryption", title: "Disk encryption", sub: "Required for organisation workspaces.", default: false },
+    { kind: "select", key: "approval", title: "Approve new devices", options: [{ value: "auto", label: "Automatically" }, { value: "if_compliant", label: "If compliant" }, { value: "manual", label: "An admin approves each one" }], default: "if_compliant" },
+  ],
+  // Keys read by the portal server (crates/mini-portal/src/perm.rs `org_policy`).
+  publishing: [
+    { kind: "select", key: "publishRequires", title: "Who may publish", sub: "Guests can never publish. Developers and above is stricter than any member.", options: [{ value: "member", label: "Any member except guests" }, { value: "developer", label: "Developers and above" }], default: "member" },
+    { kind: "toggle", key: "approverCanApproveOrg", title: "Approvers may approve organisation listings", sub: "Off means only owners and admins can approve apps for the whole organisation.", default: false },
+  ],
+};
+
+export const DEFAULT_RULE: RiskRule = { action: "", appliesTo: "Everyone", decision: "admin", routeTo: "approvers", slaMinutes: 30 };
+
+const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+
+export function defaultValues(area: PolicyArea): Values {
+  const v: Values = {};
+  for (const f of FIELDS[area]) v[f.key] = clone(f.default) as FieldValue;
+  return v;
+}
+
+function coerceRule(x: any): RiskRule | null {
+  if (!x || typeof x !== "object" || typeof x.action !== "string" || !x.action.trim()) return null;
+  const decision = x.decision === "member" || x.decision === "blocked" ? x.decision : "admin";
+  const routeTo = x.routeTo === "admins" ? "admins" : "approvers";
+  const sla = Number(x.slaMinutes);
+  return { action: x.action.trim(), appliesTo: typeof x.appliesTo === "string" && x.appliesTo.trim() ? x.appliesTo.trim() : "Everyone", decision, routeTo, slaMinutes: Number.isFinite(sla) && sla > 0 ? Math.round(sla) : 30 };
+}
+
+export interface FormState { values: Values; /** keys the form does not know; written back untouched */ extra: Record<string, unknown>; warnings: string[] }
+
+/** Portal JSON -> form values. Missing or wrongly typed fields fall back to the default and add a warning. */
+export function jsonToForm(area: PolicyArea, json: unknown): FormState {
+  const obj: Record<string, unknown> = json && typeof json === "object" && !Array.isArray(json) ? { ...(json as any) } : {};
+  const warnings: string[] = [];
+  if (json != null && (typeof json !== "object" || Array.isArray(json))) warnings.push("Stored policy was not an object; showing defaults.");
+  const values: Values = {};
+  for (const f of FIELDS[area]) {
+    const raw = obj[f.key];
+    delete obj[f.key];
+    const bad = () => { if (raw !== undefined) warnings.push(`"${f.title}" had an unexpected value and was reset.`); values[f.key] = clone(f.default) as FieldValue; };
+    switch (f.kind) {
+      case "toggle": typeof raw === "boolean" ? (values[f.key] = raw) : bad(); break;
+      case "number": typeof raw === "number" && Number.isFinite(raw) ? (values[f.key] = raw) : bad(); break;
+      case "text": typeof raw === "string" ? (values[f.key] = raw) : bad(); break;
+      case "select": typeof raw === "string" && f.options.some((o) => o.value === raw) ? (values[f.key] = raw) : bad(); break;
+      case "multi": Array.isArray(raw) && raw.every((x) => typeof x === "string") ? (values[f.key] = raw.filter((x) => f.options.some((o) => o.value === x))) : bad(); break;
+      case "tags": Array.isArray(raw) && raw.every((x) => typeof x === "string") ? (values[f.key] = [...new Set(raw.map((x) => x.trim()).filter(Boolean))]) : bad(); break;
+      case "rules":
+        if (Array.isArray(raw)) values[f.key] = raw.map(coerceRule).filter((r): r is RiskRule => !!r);
+        else bad();
+        break;
+    }
+  }
+  return { values, extra: obj, warnings };
+}
+
+/** Form values -> portal JSON (unknown keys kept). */
+export function formToJson(area: PolicyArea, values: Values, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...extra };
+  for (const f of FIELDS[area]) {
+    const v = values[f.key];
+    switch (f.kind) {
+      case "number": out[f.key] = typeof v === "number" ? v : Number(v) || 0; break;
+      case "tags": out[f.key] = [...new Set(((v as string[]) ?? []).map((x) => x.trim()).filter(Boolean))]; break;
+      case "rules": out[f.key] = ((v as RiskRule[]) ?? []).map(coerceRule).filter((r): r is RiskRule => !!r); break;
+      case "multi": out[f.key] = [...((v as string[]) ?? [])]; break;
+      default: out[f.key] = v ?? f.default;
+    }
+  }
+  return out;
+}
+
+/** Field key -> message. Empty object means valid. */
+export function validate(area: PolicyArea, values: Values): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const f of FIELDS[area]) {
+    const v = values[f.key];
+    if (f.kind === "number") {
+      if (typeof v !== "number" || !Number.isFinite(v) || !Number.isInteger(v) || v < f.min || v > f.max) errors[f.key] = `Enter a whole number from ${f.min} to ${f.max}.`;
+    } else if (f.kind === "text" && f.pattern) {
+      if (typeof v === "string" && v.trim() && !f.pattern.test(v.trim())) errors[f.key] = f.patternHint ?? "Not a valid value.";
+    } else if (f.kind === "tags" && (f.key === "domains" || f.key === "blockedDomains")) {
+      const bad = ((v as string[]) ?? []).find((d) => !DOMAIN.test(d));
+      if (bad) errors[f.key] = `"${bad}" is not a valid domain.`;
+    } else if (f.kind === "multi") {
+      if (!((v as string[]) ?? []).length) errors[f.key] = "Pick at least one.";
+    } else if (f.kind === "rules") {
+      const rules = (v as RiskRule[]) ?? [];
+      const names = new Set<string>();
+      for (const r of rules) {
+        if (!r.action.trim()) { errors[f.key] = "Every rule needs an action, for example terminal.run git push."; break; }
+        if (names.has(r.action)) { errors[f.key] = `"${r.action}" appears twice.`; break; }
+        names.add(r.action);
+        if (r.decision === "admin" && !(r.slaMinutes >= 1 && r.slaMinutes <= 10_080)) { errors[f.key] = "The SLA must be between 1 minute and 7 days."; break; }
+      }
+    }
+  }
+  // Agent: at least one mode must stay on.
+  if (area === "agent" && !values.allowAsk && !values.allowFull && !values.allowRead) errors.allowAsk = "Keep at least one agent mode on.";
+  return errors;
+}
+
+const show = (f: FieldSpec, v: unknown): string => {
+  if (f.kind === "toggle") return v ? "on" : "off";
+  if (f.kind === "select") return f.options.find((o) => o.value === v)?.label ?? String(v);
+  if (f.kind === "number") return `${v}${f.unit ? " " + f.unit : ""}`;
+  return v === "" || v == null ? "empty" : String(v);
+};
+const ruleLine = (r: RiskRule) => `${r.action} → ${RULE_DECISIONS.find((d) => d.value === r.decision)?.label}${r.decision === "admin" ? ` (${r.routeTo}, ${r.slaMinutes} min SLA)` : ""}`;
+
+/** Human-readable change list between two stored policies (for the draft badge and the publish impact note). */
+export function diffPolicy(area: PolicyArea, before: unknown, after: unknown): string[] {
+  const a = jsonToForm(area, before).values;
+  const b = jsonToForm(area, after).values;
+  const lines: string[] = [];
+  for (const f of FIELDS[area]) {
+    const x = a[f.key], y = b[f.key];
+    if (f.kind === "tags" || f.kind === "multi") {
+      const xs = new Set(x as string[]), ys = new Set(y as string[]);
+      for (const t of ys) if (!xs.has(t)) lines.push(`+ ${f.title}: ${t}`);
+      for (const t of xs) if (!ys.has(t)) lines.push(`− ${f.title}: ${t}`);
+    } else if (f.kind === "rules") {
+      const xr = new Map((x as RiskRule[]).map((r) => [r.action, r])), yr = new Map((y as RiskRule[]).map((r) => [r.action, r]));
+      for (const [k, r] of yr) {
+        const o = xr.get(k);
+        if (!o) lines.push(`+ ${ruleLine(r)}`);
+        else if (JSON.stringify(o) !== JSON.stringify(r)) lines.push(`~ ${ruleLine(r)}`);
+      }
+      for (const [k, r] of xr) if (!yr.has(k)) lines.push(`− ${r.action} (rule removed)`);
+    } else if (JSON.stringify(x) !== JSON.stringify(y)) {
+      lines.push(`~ ${f.title}: ${show(f, x)} → ${show(f, y)}`);
+    }
+  }
+  return lines;
+}
+
+export interface PolicyRow { version: number; isDraft: boolean; json: unknown; publishedAt?: number; publishedBy?: string }
+
+/** Latest published row, and the draft (if any). */
+export function splitPolicyRows(rows: PolicyRow[]): { published?: PolicyRow; draft?: PolicyRow; history: PolicyRow[] } {
+  const published = rows.filter((r) => !r.isDraft).sort((a, b) => b.version - a.version);
+  const draft = rows.filter((r) => r.isDraft).sort((a, b) => b.version - a.version)[0];
+  return { published: published[0], draft, history: published };
+}

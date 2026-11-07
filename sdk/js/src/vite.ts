@@ -1,0 +1,116 @@
+/// <reference types="node" />
+// `@mini/sdk/vite` — one-line Vite config for a mini app:
+//
+//   // vite.config.ts
+//   import { defineMiniApp } from "@mini/sdk/vite";
+//   export default defineMiniApp({ root: import.meta.dirname });
+//
+// Builds the UI into dist/ui (base "./"), copies manifest.json + icon.svg into dist/, and bundles
+// src/worker.ts (if present) into one dependency-free ES module dist/worker.js. `dist/` is the package root.
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import preact from "@preact/preset-vite";
+import { build, mergeConfig, type Plugin, type UserConfig } from "vite";
+
+export interface MiniAppOptions {
+  /** The app folder (the one holding manifest.json). Pass `import.meta.dirname` (or `import.meta.url`). */
+  root: string;
+  /** Worker source relative to root. Default: `src/worker.ts` (or `.js`) when it exists. */
+  worker?: string;
+  /** Extra Vite config merged over the preset. */
+  vite?: UserConfig;
+}
+
+const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const ID = /^[a-z0-9.-]{3,100}$/;
+
+/** Problems with a manifest that the host would reject at install time. Empty array = fine. */
+export function checkManifest(m: any): string[] {
+  const p: string[] = [];
+  if (!m || typeof m !== "object") return ["manifest.json is not an object"];
+  if (m.schema !== "mini.app/v1") p.push('schema must be "mini.app/v1"');
+  if (typeof m.id !== "string" || !ID.test(m.id)) p.push("id must be reverse-DNS: [a-z0-9.-], 3-100 chars");
+  if (typeof m.name !== "string" || !m.name) p.push("name is required");
+  if (typeof m.version !== "string" || !SEMVER.test(m.version)) p.push("version must be semver (1.0.0)");
+  if (!m.publisher || typeof m.publisher.id !== "string" || typeof m.publisher.name !== "string") p.push("publisher {id, name} is required");
+  if (!m.entry || typeof m.entry !== "object") p.push("entry {ui?, worker?} is required");
+  for (const [i, v] of (Array.isArray(m.views) ? m.views : []).entries()) if (!v?.id || !Array.isArray(v.slots) || !v.slots.length) p.push(`views[${i}] needs id and slots`);
+  const seen = new Set<string>();
+  for (const [i, a] of (Array.isArray(m.actions) ? m.actions : []).entries()) {
+    if (!a?.id || !/^[a-z0-9_.-]+\.v\d+$/i.test(a.id)) p.push(`actions[${i}].id must look like "notes.create.v1"`);
+    else if (seen.has(a.id)) p.push(`duplicate action id ${a.id}`);
+    else seen.add(a.id);
+    if (!["none", "local", "external", "destructive"].includes(a?.sideEffect)) p.push(`actions[${i}].sideEffect must be none|local|external|destructive`);
+    if (!["worker", "ui"].includes(a?.handler)) p.push(`actions[${i}].handler must be worker|ui`);
+  }
+  return p;
+}
+
+function rootDir(root: string): string {
+  return root.startsWith("file:") ? dirname(fileURLToPath(root)) : resolve(root);
+}
+
+function miniPackage(root: string, workerOpt?: string): Plugin {
+  let outDir = resolve(root, "dist");
+  return {
+    name: "mini-app-package",
+    apply: "build",
+    async closeBundle() {
+      const dist = outDir;
+      mkdirSync(dist, { recursive: true });
+      const manifestPath = join(root, "manifest.json");
+      if (!existsSync(manifestPath)) throw new Error(`[mini] ${manifestPath} not found`);
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+      const problems = checkManifest(manifest);
+      if (problems.length) throw new Error(`[mini] manifest.json is invalid:\n  - ${problems.join("\n  - ")}`);
+      copyFileSync(manifestPath, join(dist, "manifest.json"));
+      const icon = join(root, manifest.icon ?? "icon.svg");
+      if (existsSync(icon)) copyFileSync(icon, join(dist, manifest.icon ?? "icon.svg"));
+      else console.warn(`[mini] no ${manifest.icon ?? "icon.svg"} found: the app will get a default icon`);
+
+      const entry = [workerOpt, "src/worker.ts", "src/worker.js"].filter(Boolean).map((f) => join(root, f!)).find((f) => existsSync(f));
+      const workerOut = join(dist, "worker.js");
+      rmSync(workerOut, { force: true });
+      const declared = manifest.entry?.worker as string | undefined;
+      if (!entry) {
+        if (declared) throw new Error(`[mini] manifest.entry.worker is "${declared}" but there is no src/worker.ts`);
+        const needs = (manifest.actions ?? []).filter((a: any) => a.handler === "worker");
+        if (needs.length) throw new Error(`[mini] actions with handler "worker" (${needs.map((a: any) => a.id).join(", ")}) need src/worker.ts`);
+        return;
+      }
+      if (!declared) console.warn('[mini] src/worker.ts exists but manifest.entry.worker is not set: add "worker": "worker.js"');
+      await build({
+        configFile: false, root, logLevel: "warn", publicDir: false,
+        define: { "process.env.NODE_ENV": '"production"' },
+        build: {
+          outDir: dist, emptyOutDir: false, copyPublicDir: false, minify: false, target: "es2020", sourcemap: false,
+          lib: { entry, formats: ["es"], fileName: () => "worker.js" },
+          rollupOptions: { output: { inlineDynamicImports: true } },
+        },
+      });
+      // Sanity check: the worker must export every action the manifest routes to it, and import nothing.
+      const src = readFileSync(workerOut, "utf8");
+      if (/^\s*import\s[^(]/m.test(src)) throw new Error("[mini] dist/worker.js has an import statement: workers must be dependency-free single modules");
+      const mod = await import(pathToFileURL(workerOut).href + `?t=${Date.now()}`);
+      const table = mod.default ?? {};
+      const missing = (manifest.actions ?? []).filter((a: any) => a.handler === "worker" && typeof table[a.id] !== "function").map((a: any) => a.id);
+      if (missing.length) throw new Error(`[mini] worker.js does not implement: ${missing.join(", ")}`);
+    },
+    configResolved(c) { outDir = resolve(c.root, "dist"); },
+  };
+}
+
+/** Vite config for a mini app. */
+export function defineMiniApp(opts: MiniAppOptions): UserConfig {
+  const root = rootDir(opts.root);
+  const base: UserConfig = {
+    root,
+    base: "./",
+    plugins: [preact(), miniPackage(root, opts.worker)],
+    resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
+    build: { outDir: resolve(root, "dist/ui"), emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
+    server: { host: "127.0.0.1" },
+  };
+  return opts.vite ? mergeConfig(base, opts.vite) : base;
+}

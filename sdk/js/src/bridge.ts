@@ -1,0 +1,109 @@
+import { MiniApiError } from "./errors";
+import { Envelope, InitInfo, PROTOCOL, isEnvelope, parseInit } from "./protocol";
+
+/** The two things the bridge needs from its surroundings; swapped for fakes in tests. */
+export interface BridgeEnv {
+  /** The shell window (`window.parent`), or null when there is none. */
+  parent: { postMessage(message: unknown, targetOrigin: string): void } | null;
+  /** True when the page is not framed (opened directly in a browser tab). */
+  isTop: boolean;
+  /** Subscribe to incoming messages. `fromParent` is true only when the sender is `parent`. */
+  listen(cb: (data: unknown, fromParent: boolean) => void): () => void;
+}
+
+export function windowEnv(win: Window = window): BridgeEnv {
+  return {
+    parent: win.parent === win ? null : win.parent,
+    isTop: win.parent === win,
+    listen(cb) {
+      const h = (e: MessageEvent) => cb(e.data, e.source === win.parent);
+      win.addEventListener("message", h);
+      return () => win.removeEventListener("message", h);
+    },
+  };
+}
+
+type Handler = (m: Envelope) => void;
+
+/** postMessage transport between the app iframe and the shell: handshake, fire-and-forget posts, request/reply. */
+export class Bridge {
+  private seq = 0;
+  private pending = new Map<string, { resolve: (m: Envelope) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  private handlers = new Map<string, Set<Handler>>();
+  private off: (() => void) | null = null;
+  private initDone = false;
+
+  constructor(private env: BridgeEnv) {}
+
+  /** Send `hello`, wait for a valid `init` from the parent window. Rejects with a helpful error outside Mini. */
+  handshake(timeoutMs = 4000): Promise<InitInfo> {
+    const { env } = this;
+    if (env.isTop || !env.parent) {
+      return Promise.reject(new MiniApiError("not_in_mini", "This page is not running inside Mini (it is not framed by the shell). Open it from Mini, or pass `standalone` to mini.ready() when developing outside the shell."));
+    }
+    return new Promise<InitInfo>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.off?.(); this.off = null;
+        reject(new MiniApiError("not_in_mini", `Mini did not answer the handshake within ${timeoutMs} ms. Is this page loaded by the Mini shell? (The shell must reply to {mini:1,type:"hello"} with an "init" message.)`));
+      }, timeoutMs);
+      this.off = env.listen((data, fromParent) => {
+        if (!fromParent || !isEnvelope(data)) return;
+        if (!this.initDone) {
+          if (data.type !== "init") return;
+          const r = parseInit(data);
+          if (!r.ok) { clearTimeout(timer); this.off?.(); this.off = null; reject(new MiniApiError("invalid_input", `Mini sent an invalid init message: ${r.problem}`)); return; }
+          this.initDone = true;
+          clearTimeout(timer);
+          resolve(r.init);
+          return;
+        }
+        this.dispatch(data);
+      });
+      env.parent!.postMessage({ mini: PROTOCOL, type: "hello" }, "*");
+    });
+  }
+
+  /** Fire-and-forget message to the shell. */
+  post(type: string, payload: Record<string, unknown> = {}): void {
+    this.env.parent?.postMessage({ ...payload, mini: PROTOCOL, type }, "*");
+  }
+
+  /** Message that expects a reply carrying `re: <id>`. */
+  request(type: string, payload: Record<string, unknown> = {}, timeoutMs = 3000): Promise<Envelope> {
+    const id = `a${++this.seq}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new MiniApiError("timeout", `The shell did not answer "${type}" within ${timeoutMs} ms.`)); }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      this.env.parent?.postMessage({ ...payload, mini: PROTOCOL, type, id }, "*");
+    });
+  }
+
+  /** Reply to a shell-initiated message (e.g. `command`). */
+  reply(re: string, type: string, payload: Record<string, unknown> = {}): void {
+    this.post(type, { ...payload, re });
+  }
+
+  on(type: string, cb: Handler): () => void {
+    let set = this.handlers.get(type);
+    if (!set) this.handlers.set(type, (set = new Set()));
+    set.add(cb);
+    return () => set!.delete(cb);
+  }
+
+  private dispatch(m: Envelope) {
+    if (m.re && this.pending.has(m.re)) {
+      const p = this.pending.get(m.re)!;
+      this.pending.delete(m.re);
+      clearTimeout(p.timer);
+      p.resolve(m);
+      return;
+    }
+    this.handlers.get(m.type)?.forEach((h) => { try { h(m); } catch (e) { console.error("[mini] handler failed", e); } });
+  }
+
+  dispose() {
+    this.off?.(); this.off = null;
+    for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new MiniApiError("internal", "Bridge closed")); }
+    this.pending.clear();
+  }
+}

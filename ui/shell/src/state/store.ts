@@ -1,0 +1,462 @@
+// The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
+import { batch, computed, effect, signal } from "@preact/signals";
+import type { ApprovalRequest, Context, ContextsTree, InstalledApp, MiniEvent, Slot } from "@mini/types";
+import { api, bootstrap, explain, hostUrl, shellToken } from "../api/client";
+import { broadcast } from "../frame/bridge";
+import { createEventClient, eventsUrl } from "./events";
+import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
+import {
+  CORE, closeView as lClose, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, openView as lOpen, prune, setMode as lSetMode, sidePanelOf, toLayout,
+  type MoveTarget, type Mode, type ShellLayout, type ViewItem,
+} from "./layout";
+import { pageIcon, pageTitle } from "./pages";
+
+// ------------------------------------------------------------------ small persistence helpers
+const ls = {
+  get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v === null ? d : (JSON.parse(v) as T); } catch { return d; } },
+  set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
+};
+
+// ------------------------------------------------------------------ core signals
+export const boot = signal<{ state: "loading" | "ready" | "error"; error?: string }>({ state: "loading" });
+export const status = signal<Awaited<ReturnType<typeof api.status>> | null>(null);
+export const contexts = signal<ContextsTree | null>(null);
+export const apps = signal<InstalledApp[]>([]);
+export const layout = signal<ShellLayout>(emptyLayout());
+export const focusedId = signal<string | null>(null);
+export const titles = signal<Record<string, { title: string; subtitle?: string }>>({});
+export const pendingRequests = signal<ApprovalRequest[]>([]);
+export const dismissedRequests = signal<ReadonlySet<string>>(new Set());
+export const islands = signal<IslandMap>({});
+export const connection = signal<"online" | "reconnecting">("online");
+export const catalogVersion = signal(0);
+export const route = signal("");
+export const hiddenFrames = signal<{ id: string; appId: string; viewId: string }[]>([]);
+export const recents = signal<{ appId: string; viewId: string; params?: unknown }[]>([]);
+export const onboarded = signal<boolean>(ls.get("mini.onboarded", false));
+export const popMode = (() => {
+  const p = new URLSearchParams(location.search).get("pop");
+  if (!p) return null;
+  const [appId, viewId] = p.split("/").map(decodeURIComponent);
+  return appId && viewId ? { appId, viewId } : null;
+})();
+
+// ------------------------------------------------------------------ UI signals
+export const paletteOpen = signal(false);
+export const paletteSeed = signal("");
+export const shortcutsOpen = signal(false);
+export const islandOpen = signal(false);
+export const reviewRequestId = signal<string | null>(null);
+export const moveDialogFor = signal<string | null>(null);
+export const newWorkspaceOpen = signal(false);
+export const dragging = signal<string | null>(null);
+export const sidebarSheet = signal(false);
+export const sidebarCollapsed = signal<boolean>(ls.get("mini.sidebarCollapsed", false));
+export const sidebarWidth = signal<number>(Math.max(200, Math.min(320, ls.get("mini.sidebarWidth", 238))));
+export const winW = signal(window.innerWidth);
+export const winH = signal(window.innerHeight);
+export const confirmDlg = signal<{ title: string; body: string; confirm: string; danger?: boolean; run: () => void | Promise<void> } | null>(null);
+
+export type SidebarMode = "full" | "rail" | "hidden";
+export const sidebarMode = computed<SidebarMode>(() => (winW.value < 800 ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
+export const maxPanes = computed(() => maxPanesFor(winW.value));
+
+// ------------------------------------------------------------------ theme
+export type ThemePref = "light" | "dark" | "system";
+export const themePref = signal<ThemePref>(ls.get<ThemePref>("mini.theme", "system"));
+const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+const systemDark = signal(!!mq?.matches);
+mq?.addEventListener?.("change", (e) => { systemDark.value = e.matches; });
+export const resolvedTheme = computed<"light" | "dark">(() => (themePref.value === "system" ? (systemDark.value ? "dark" : "light") : themePref.value));
+
+export function setTheme(pref: ThemePref) {
+  themePref.value = pref;
+  ls.set("mini.theme", pref);
+  void (async () => {
+    try {
+      const cur = (await api.coreSettings().catch(() => ({}))) ?? {};
+      const a = (cur as any).appearance;
+      await api.saveCoreSettings(a && typeof a === "object" ? { ...cur, appearance: { ...a, theme: pref } } : { ...cur, appearance: pref });
+    } catch (e) { toast(explain(e), { icon: "warn" }); }
+  })();
+}
+function themeFromSettings(s: Record<string, unknown> | null | undefined): ThemePref | null {
+  const a: any = s?.appearance ?? s?.theme;
+  const v = typeof a === "string" ? a : a?.theme;
+  return v === "light" || v === "dark" || v === "system" ? v : null;
+}
+
+// ------------------------------------------------------------------ derived
+export const appById = computed(() => new Map(apps.value.map((a) => [a.id, a])));
+const APP_ORDER = ["browser", "agent", "terminal", "editor", "voice", "notes", "portal"];
+export const launchable = computed(() =>
+  apps.value
+    .filter((a) => a.enabled && a.manifest.views?.length && a.manifest.entry?.ui)
+    .sort((a, b) => {
+      const ia = APP_ORDER.indexOf(a.id.split(".").pop()!), ib = APP_ORDER.indexOf(b.id.split(".").pop()!);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.manifest.name.localeCompare(b.manifest.name);
+    }),
+);
+export const agentApp = computed(() => launchable.value.find((a) => a.manifest.category === "agent" || a.id.split(".").pop() === "agent") ?? null);
+export const activeWorkspaceId = computed(() => contexts.value?.active?.workspace ?? "");
+
+export const activeLabel = computed(() => {
+  const t = contexts.value;
+  const act = t?.active;
+  if (!t || !act) return { workspace: "Workspace", org: undefined as string | undefined, project: undefined as string | undefined, account: undefined as string | undefined };
+  const loc = t.local.find((w) => w.id === act.workspace);
+  if (loc) return { workspace: loc.name, org: undefined, project: undefined, account: undefined };
+  const acct = t.accounts.find((a) => a.id === act.account);
+  const org = acct?.orgs.find((o) => o.id === act.org);
+  const ws = org?.workspaces.find((w) => w.id === act.workspace);
+  return { workspace: ws?.name ?? "Workspace", org: org?.name, project: ws?.projects.find((p) => p.id === act.project)?.name, account: acct?.user.name ?? acct?.user.email };
+});
+
+export const focused = computed<ViewItem | null>(() => findItem(layout.value, focusedId.value) ?? columns(layout.value)[0] ?? null);
+
+/** Slots a view may be shown in (its manifest's declaration; core pages: pane, dock, full-page). */
+export function slotsOf(item: ViewItem): Slot[] {
+  if (item.appId === CORE) return ["pane", "dock", "full-page"];
+  const v = appById.value.get(item.appId)?.manifest.views.find((x) => x.id === item.viewId);
+  return v?.slots ?? ["pane"];
+}
+
+export function itemTitle(item: ViewItem): { app: string; title: string; icon: string } {
+  if (item.appId === CORE) { const t = pageTitle(item.viewId); return { app: t, title: "", icon: pageIcon(item.viewId) }; }
+  const app = appById.value.get(item.appId);
+  const view = app?.manifest.views.find((v) => v.id === item.viewId);
+  const live = titles.value[item.id]?.title;
+  return { app: app?.manifest.name ?? item.appId, title: live || (view && view.title !== app?.manifest.name ? view.title : ""), icon: app?.manifest.category === "agent" ? "agent" : "box" };
+}
+
+/** Everything the island can show: per-app states plus a synthetic "Needs you" for pending requests. */
+export const islandEntries = computed<IslandEntry[]>(() => {
+  const list = Object.values(islands.value);
+  const r = requestEntry(pendingRequests.value, dismissedRequests.value);
+  return r ? [...list, r] : list;
+});
+const tick = signal(Date.now());
+export const island = computed(() => pickIsland(islandEntries.value, tick.value));
+export const sortedIslandEntries = computed(() => sortEntries(islandEntries.value.filter((e) => e.kind !== "rest")));
+export const livePending = computed(() => pendingRequests.value);
+
+// ------------------------------------------------------------------ toasts
+export interface ToastItem { id: number; text: string; action?: string; onAction?: () => void; icon?: string }
+export const toasts = signal<ToastItem[]>([]);
+let toastSeq = 0;
+export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number } = {}): number {
+  const id = ++toastSeq;
+  toasts.value = [...toasts.value.slice(-3), { id, text, action: o.action, onAction: o.onAction, icon: o.icon }];
+  setTimeout(() => dismissToast(id), o.ttl ?? (o.action ? 7000 : 4500));
+  return id;
+}
+export const dismissToast = (id: number) => { toasts.value = toasts.value.filter((t) => t.id !== id); };
+
+// ------------------------------------------------------------------ layout actions
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let saveWs = "";
+function scheduleSave() {
+  saveWs = activeWorkspaceId.value;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushSave, 600);
+}
+export function flushSave() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  if (!saveWs || saveWs !== activeWorkspaceId.value) return;
+  api.saveLayout(saveWs, toLayout(layout.value)).catch((e) => console.warn("[mini] could not save layout", e));
+}
+
+const recentsKey = () => `mini.recents.${activeWorkspaceId.value}`;
+function pushRecents(closed: ViewItem[]) {
+  const fresh = closed.filter((c) => !(c.appId === CORE && c.viewId === "onboarding"));
+  if (!fresh.length) return;
+  const next = [...fresh.map((c) => ({ appId: c.appId, viewId: c.viewId, params: c.params })), ...recents.value]
+    .filter((r, i, a) => a.findIndex((x) => x.appId === r.appId && x.viewId === r.viewId) === i)
+    .slice(0, 8);
+  recents.value = next;
+  ls.set(recentsKey(), next);
+}
+
+function commit(next: ShellLayout, closed: ViewItem[] = [], focus?: string | null) {
+  batch(() => {
+    layout.value = next;
+    if (closed.length) {
+      pushRecents(closed);
+      const t = { ...titles.value };
+      for (const c of closed) delete t[c.id];
+      titles.value = t;
+    }
+    if (focus) focusedId.value = focus;
+    else if (!findItem(next, focusedId.value)) focusedId.value = columns(next)[0]?.id ?? null;
+  });
+  scheduleSave();
+}
+
+export function focusView(id: string) { if (focusedId.value !== id && findItem(layout.value, id)) focusedId.value = id; }
+
+const SLOT_PREF: Slot[] = ["pane", "dock", "sidebar-panel", "full-page", "window"];
+
+export interface OpenRequest { appId: string; viewId?: string; slot?: Slot; params?: unknown; placement?: "replace" | "beside"; newInstance?: boolean }
+
+/** Open a view of an installed app or a core page (appId "core"). Returns the item id, or null. */
+export function openView(req: OpenRequest): string | null {
+  let viewId = req.viewId;
+  let slot = req.slot;
+  if (req.appId !== CORE) {
+    const app = appById.value.get(req.appId);
+    if (!app || !app.enabled) { toast("That app is not available in this workspace.", { icon: "warn" }); return null; }
+    const view = app.manifest.views.find((v) => v.id === viewId) ?? app.manifest.views[0];
+    if (!view) { toast(`${app.manifest.name} has nothing to show.`, { icon: "warn" }); return null; }
+    viewId = view.id;
+    if (!slot || !view.slots.includes(slot)) slot = view.default && view.slots.includes(view.default) ? view.default : (SLOT_PREF.find((s) => view.slots.includes(s)) ?? "pane");
+  } else {
+    viewId = viewId ?? "settings";
+    slot = slot ?? "pane";
+  }
+  if (slot === "window") { popOut({ appId: req.appId, viewId: viewId!, params: req.params }); return null; }
+  const r = lOpen(layout.value, { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance }, { focusedId: focusedId.value, placement: req.placement });
+  if (!r.id) return null;
+  commit(r.layout, r.closed, r.id);
+  sidebarSheet.value = false;
+  return r.id;
+}
+
+/** Open or update a core page, optionally with a sub-route ("settings", "accounts"). */
+export function openCore(page: string, sub = "", params: Record<string, unknown> = {}) {
+  route.value = sub ? `${page}/${sub}` : page;
+  return openView({ appId: CORE, viewId: page, params: { sub, ...params } });
+}
+export function navigate(r: string) { const [p = "", ...rest] = r.split("/"); openCore(p, rest.join("/")); }
+
+export function closeView(id: string) {
+  const r = lClose(layout.value, id);
+  commit(r.layout, r.closed);
+}
+export function closeApp(appId: string) {
+  let l = layout.value;
+  const closed: ViewItem[] = [];
+  for (const i of layout.value.items.filter((x) => x.appId === appId)) { const r = lClose(l, i.id); l = r.layout; closed.push(...r.closed); }
+  batch(() => {
+    islands.value = applyIsland(islands.value, { appId, state: "rest" });
+    hiddenFrames.value = hiddenFrames.value.filter((h) => h.appId !== appId);
+    commit(l, closed);
+  });
+  toast(`${appById.value.get(appId)?.manifest.name ?? "App"} stopped.`);
+}
+export function setMode(mode: Mode) {
+  const r = lSetMode(layout.value, mode);
+  commit(r.layout, r.closed);
+}
+export function moveItem(id: string, to: MoveTarget) { commit(moveView(layout.value, id, to)); }
+export function setLayout(next: ShellLayout) { commit(next); }
+export function openBeside(id: string) {
+  const it = findItem(layout.value, id);
+  if (it) openView({ appId: it.appId, viewId: it.viewId, placement: "beside", newInstance: true, params: it.params });
+}
+export function toggleAgentPanel() {
+  const ag = agentApp.value;
+  if (!ag) { toast("Install an agent app to use the side panel.", { icon: "agent" }); return; }
+  const open = layout.value.items.find((i) => i.appId === ag.id && i.slot === "pane");
+  if (open) closeView(open.id);
+  else openView({ appId: ag.id, slot: "pane", placement: "beside" });
+}
+export function setSidePanel(id: string) {
+  const it = findItem(layout.value, id);
+  if (!it) return;
+  moveItem(id, { slot: "sidebar-panel" });
+}
+export const sidePanelItem = computed(() => sidePanelOf(layout.value) ?? null);
+export const dockItem = computed(() => dockOf(layout.value) ?? null);
+
+export function popOut(v: { appId: string; viewId: string; params?: unknown }) {
+  const q = new URLSearchParams({ pop: `${encodeURIComponent(v.appId)}/${encodeURIComponent(v.viewId)}` });
+  if (v.params !== undefined) q.set("params", JSON.stringify(v.params));
+  const w = window.open(`${location.origin}/?${q}`, `mini-${v.appId}-${v.viewId}`, "popup,width=980,height=700");
+  if (!w) toast("Your browser blocked the new window.", { icon: "warn" });
+}
+
+export async function moveToWorkspace(id: string, targetWorkspace: string, name: string) {
+  const it = findItem(layout.value, id);
+  if (!it) return;
+  try {
+    const target = fromLayout(await api.layout(targetWorkspace).catch(() => null));
+    const r = lOpen(target, { appId: it.appId, viewId: it.viewId, slot: it.slot === "pane" ? "pane" : it.slot, params: it.params }, { placement: "beside" });
+    await api.saveLayout(targetWorkspace, toLayout(r.layout));
+    closeView(id);
+    toast(`Moved to ${name}.`, { icon: "move" });
+  } catch (e) { toast(explain(e), { icon: "warn" }); }
+}
+
+// ------------------------------------------------------------------ context loading
+let loadSeq = 0;
+const available = (i: ViewItem) => i.appId === CORE || (appById.value.get(i.appId)?.enabled ?? false);
+
+export async function refreshApps() {
+  const list = await api.apps();
+  batch(() => {
+    apps.value = list;
+    const pruned = prune(layout.value, available);
+    if (pruned !== layout.value) commit(pruned);
+    islands.value = pruneIsland(islands.value, (id) => id.startsWith("core") || list.some((a) => a.id === id && a.enabled));
+  });
+}
+export async function refreshContexts() { contexts.value = await api.contexts(); }
+export async function refreshRequests() {
+  const list = await api.requests("pending");
+  batch(() => {
+    pendingRequests.value = list;
+    const ids = new Set(list.map((r) => r.id));
+    const kept = [...dismissedRequests.value].filter((i) => ids.has(i));
+    if (kept.length !== dismissedRequests.value.size) dismissedRequests.value = new Set(kept);
+  });
+}
+
+/** Load everything that depends on the active context. */
+export async function loadContext() {
+  const my = ++loadSeq;
+  const tree = await api.contexts();
+  const ws = tree.active?.workspace ?? "";
+  const [appList, rawLayout, reqs] = await Promise.all([api.apps(), ws ? api.layout(ws).catch(() => null) : Promise.resolve(null), api.requests("pending").catch(() => [] as ApprovalRequest[])]);
+  if (my !== loadSeq) return;
+  batch(() => {
+    contexts.value = tree;
+    apps.value = appList;
+    pendingRequests.value = reqs;
+    titles.value = {};
+    hiddenFrames.value = [];
+    let l = prune(fromLayout(rawLayout), available);
+    if (!columns(l).length && !l.items.length) {
+      const first = launchable.value[0];
+      const v = first?.manifest.views[0];
+      if (first && v) l = lOpen(l, { appId: first.id, viewId: v.id, slot: v.slots.includes("pane") ? "pane" : v.default ?? "pane" }).layout;
+    }
+    layout.value = l;
+    focusedId.value = columns(l)[0]?.id ?? null;
+    recents.value = ls.get(recentsKey(), []);
+  });
+  broadcast({ type: "context", context: tree.active });
+}
+
+export async function switchContext(c: Context) {
+  flushSave();
+  try {
+    await api.setActive(c);
+    await loadContext();
+  } catch (e) { toast(explain(e), { icon: "warn" }); }
+}
+
+export function contextFor(ws: { workspace: string; account?: string; org?: string; project?: string }): Context {
+  return ws.account ? { account: ws.account, org: ws.org, workspace: ws.workspace, project: ws.project } : { workspace: ws.workspace };
+}
+
+export async function createWorkspace(name: string, folder?: string) {
+  const w = await api.createLocalWorkspace(name, folder || undefined);
+  await refreshContexts();
+  await switchContext({ workspace: w.id });
+  toast(`Workspace "${w.name}" created.`);
+}
+
+export function askConfirm(d: NonNullable<typeof confirmDlg.value>) { confirmDlg.value = d; }
+
+export async function signOut(accountId: string) {
+  try {
+    await api.removeAccount(accountId);
+    await loadContext();
+    toast("Signed out.");
+  } catch (e) { toast(explain(e), { icon: "warn" }); }
+}
+
+// ------------------------------------------------------------------ events
+export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: () => void } = { uiInvoke: () => {}, afterApps: () => {} };
+let debounced: Record<string, ReturnType<typeof setTimeout>> = {};
+function later(key: string, fn: () => Promise<unknown>, ms = 120) {
+  clearTimeout(debounced[key]);
+  debounced[key] = setTimeout(() => { fn().catch((e) => console.warn(`[mini] ${key} failed`, e)); }, ms);
+}
+const s = (v: unknown) => (typeof v === "string" ? v : undefined);
+
+export function handleEvent(ev: MiniEvent) {
+  switch (ev.type) {
+    case "apps.changed": later("apps", async () => { await refreshApps(); hooks.afterApps(); }); break;
+    case "context.changed": later("context", loadContext); break;
+    case "request.created": case "request.decided": later("requests", refreshRequests, 60); break;
+    case "island": {
+      const appId = s(ev.appId);
+      if (appId) islands.value = applyIsland(islands.value, { appId, state: ev.state, text: ev.text, progress: ev.progress });
+      break;
+    }
+    case "toast": {
+      const text = s(ev.text);
+      if (!text) break;
+      const undo = ev.undo as { action?: string; input?: unknown } | undefined;
+      const view = ev.view as OpenRequest | undefined;
+      const label = s(ev.action);
+      toast(text, {
+        action: label,
+        onAction: label ? () => {
+          if (undo?.action) api.invoke({ action: undo.action, input: undo.input }).catch((e) => toast(explain(e), { icon: "warn" }));
+          else if (view?.appId) openView(view);
+        } : undefined,
+      });
+      break;
+    }
+    case "view.open": {
+      const appId = s(ev.appId);
+      if (appId) openView({ appId, viewId: s(ev.viewId) ?? s(ev.view), slot: s(ev.slot) as Slot | undefined, params: ev.params });
+      break;
+    }
+    case "action.ui_invoke": hooks.uiInvoke(ev); break;
+    case "catalog.changed": catalogVersion.value++; break;
+    case "portal.status": later("portal", async () => { await refreshContexts(); status.value = await api.status(); }); break;
+  }
+}
+
+// ------------------------------------------------------------------ startup
+let started = false;
+export async function init() {
+  if (started) return;
+  started = true;
+  try {
+    await bootstrap();
+    const [st, settings] = await Promise.all([api.status(), api.coreSettings().catch(() => null)]);
+    status.value = st;
+    const t = themeFromSettings(settings);
+    if (t) { themePref.value = t; ls.set("mini.theme", t); }
+    await loadContext();
+    boot.value = { state: "ready" };
+  } catch (e) {
+    started = false;
+    boot.value = { state: "error", error: explain(e) };
+    return;
+  }
+
+  createEventClient({
+    url: () => eventsUrl(hostUrl(), shellToken()),
+    onEvent: handleEvent,
+    onStatus: (online, again) => {
+      connection.value = online ? "online" : "reconnecting";
+      // Events may have been missed while offline: refresh what is cheap to refresh (not the layout).
+      if (online && again) { refreshApps().catch(() => {}); refreshRequests().catch(() => {}); refreshContexts().catch(() => {}); }
+    },
+  });
+
+  window.addEventListener("resize", () => { winW.value = window.innerWidth; winH.value = window.innerHeight; });
+  window.addEventListener("pagehide", flushSave);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); });
+  setInterval(() => { tick.value = Date.now(); islands.value = sweepIsland(islands.value); }, 4000);
+}
+
+// ------------------------------------------------------------------ effects
+effect(() => {
+  document.documentElement.classList.toggle("dark", resolvedTheme.value === "dark");
+  document.documentElement.style.colorScheme = resolvedTheme.value;
+  broadcast({ type: "theme", theme: resolvedTheme.value });
+});
+effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });
+effect(() => { ls.set("mini.sidebarWidth", sidebarWidth.value); });
+
+/** First run: no apps in the active context and no connected account (and the person has not skipped it). */
+export const firstRun = computed(() => boot.value.state === "ready" && !onboarded.value && apps.value.length === 0 && (contexts.value?.accounts.length ?? 0) === 0);
+export function finishOnboarding() { onboarded.value = true; ls.set("mini.onboarded", true); }

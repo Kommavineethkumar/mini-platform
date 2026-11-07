@@ -1,0 +1,80 @@
+// The platform for the agent loop running in the app's UI (iframe): SDK calls with the app token.
+import type { Mini } from "@mini/sdk";
+import type { AgentEvent, AgentPlatform, CompleteRequest, InvokeResponse, ModelChunk, WaitResult } from "../core/types";
+import { abortable, asActions } from "./common";
+
+export interface UiPlatformOptions {
+  mini: Mini;
+  token: string;
+  hostUrl: string;
+  onEvent: (ev: AgentEvent) => void;
+}
+
+const WAIT_SLICE_MS = 25_000;
+
+export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
+  const { mini } = o;
+  const host = o.hostUrl.replace(/\/+$/, "");
+  return {
+    complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
+      return abortable(mini.capStream<ModelChunk>("model", "complete", req), signal);
+    },
+    async listTools() {
+      try {
+        return asActions(await mini.cap("actions.invoke", "list", {}));
+      } catch {
+        return asActions(await mini.actions.list());
+      }
+    },
+    async invoke(action, input, task): Promise<InvokeResponse> {
+      return mini.invoke(action, input, { task, waitMs: 0 });
+    },
+    async waitRequest(id, signal): Promise<WaitResult> {
+      const ctl = new AbortController();
+      const abort = () => ctl.abort();
+      signal?.addEventListener("abort", abort, { once: true });
+      try {
+        const r = await fetch(`${host}/api/v1/requests/${encodeURIComponent(id)}/wait?timeoutMs=${WAIT_SLICE_MS}`, {
+          headers: { Authorization: `Bearer ${o.token}` },
+          signal: ctl.signal,
+        });
+        if (!r.ok) {
+          if (r.status === 404) return { status: "expired", note: "The request is gone." };
+          // Transient (host restarting, proxy): back off briefly and report still pending.
+          await new Promise((res) => setTimeout(res, 1500));
+          return { status: "pending" };
+        }
+        const body = (await r.json()) as Record<string, unknown>;
+        const req = (body.request && typeof body.request === "object" ? body.request : body) as Record<string, unknown>;
+        const status = String(req.status ?? "pending") as WaitResult["status"];
+        const result = (body.result ?? req.result) as InvokeResponse | undefined;
+        return { status, decision: typeof req.decision === "string" ? req.decision : undefined, result: result && typeof result === "object" && "status" in result ? result : undefined };
+      } catch (e) {
+        if (signal?.aborted) return { status: "pending" };
+        await new Promise((res) => setTimeout(res, 1500));
+        return { status: "pending" };
+      } finally {
+        signal?.removeEventListener("abort", abort);
+      }
+    },
+    store: {
+      get: (k) => mini.kv.get(k),
+      set: (k, v) => mini.kv.set(k, v),
+      delete: (k) => mini.kv.delete(k),
+    },
+    emit(ev) {
+      if (ev.type === "island") {
+        const p = ev.progress && ev.progress.total ? ev.progress.done / ev.progress.total : undefined;
+        try {
+          mini.ui.island(ev.state, ev.text, p);
+        } catch {
+          // outside the shell
+        }
+      }
+      o.onEvent(ev);
+    },
+    async endTask(task) {
+      await mini.cap("actions.invoke", "endTask", { task });
+    },
+  };
+}

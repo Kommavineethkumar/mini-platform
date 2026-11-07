@@ -1,0 +1,60 @@
+// The platform for the agent loop running headless in the host's worker runtime (QuickJS).
+// Model streams arrive as one array of chunks (the runtime collects them); invocations wait on the host side.
+import type { WorkerCtx } from "@mini/sdk/worker";
+import type { AgentPlatform, CompleteRequest, InvokeResponse, ModelChunk, WaitResult } from "../core/types";
+import { asActions } from "./common";
+
+/** Host-side wait for a person's decision per invoke (the runtime caps the whole call at the action timeout). */
+const INVOKE_WAIT_MS = 120_000;
+
+export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
+  let waitOpMissing = false;
+  return {
+    async *complete(req: CompleteRequest): AsyncIterable<ModelChunk> {
+      const out = await ctx.cap<unknown>("model", "complete", req);
+      const chunks = Array.isArray(out) ? out : out && typeof out === "object" && Array.isArray((out as { chunks?: unknown }).chunks) ? (out as { chunks: unknown[] }).chunks : [out];
+      for (const c of chunks) yield c as ModelChunk;
+    },
+    async listTools() {
+      return asActions(await ctx.cap("actions.invoke", "list", {}));
+    },
+    async invoke(action, input, task): Promise<InvokeResponse> {
+      // waitMs: the host holds the call until someone decides, then runs it, so headless runs need no polling.
+      return ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: INVOKE_WAIT_MS });
+    },
+    async waitRequest(id): Promise<WaitResult> {
+      if (!waitOpMissing) {
+        try {
+          const r = await ctx.cap<Record<string, unknown>>("actions.invoke", "wait", { request: id, timeoutMs: INVOKE_WAIT_MS });
+          const req = (r?.request && typeof r.request === "object" ? r.request : r) as Record<string, unknown>;
+          return { status: String(req?.status ?? "pending") as WaitResult["status"], decision: typeof req?.decision === "string" ? req.decision : undefined };
+        } catch (e) {
+          if ((e as { code?: string })?.code !== "not_found") throw e;
+          waitOpMissing = true;
+        }
+      }
+      // No wait op on this host (docs/CHANGE_REQUESTS.md): the invoke above already waited its share.
+      return { status: "expired", note: "No decision arrived while the agent was running headless." };
+    },
+    store: {
+      async get(key) {
+        const r = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key });
+        return (r?.value ?? undefined) as never;
+      },
+      async set(key, value) {
+        await ctx.cap("storage.kv", "set", { key, value });
+      },
+      async delete(key) {
+        await ctx.cap("storage.kv", "delete", { key });
+      },
+    },
+    emit(ev) {
+      if (ev.type !== "island") return;
+      const progress = ev.progress && ev.progress.total ? ev.progress.done / ev.progress.total : undefined;
+      ctx.cap("notify", "island", { state: ev.state, text: ev.text, ...(progress !== undefined ? { progress } : {}) }).catch(() => {});
+    },
+    async endTask(task) {
+      await ctx.cap("actions.invoke", "endTask", { task });
+    },
+  };
+}

@@ -1,0 +1,121 @@
+// System prompt and result shaping.
+import type { ActionInfo, Mode, RunOptions, Source } from "./types";
+
+const MODE_TEXT: Record<Mode, string> = {
+  ask: "Ask mode: actions that change anything may need the person's approval; Mini asks them for you.",
+  full: "Full mode: you may change data inside Mini without asking; external and destructive actions still need approval.",
+  read: "Read mode: you can only read. Only read-only tools are offered; explain what you would do instead of doing it.",
+};
+
+export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date.now()): string {
+  const apps = [...new Set(actions.map((a) => a.appName || a.appId))].sort();
+  const ctx = opts.context;
+  const where = ctx
+    ? [ctx.workspaceName || ctx.workspace ? `workspace "${ctx.workspaceName ?? ctx.workspace}"` : "", ctx.projectName || ctx.project ? `project "${ctx.projectName ?? ctx.project}"` : ""].filter(Boolean).join(", ")
+    : "";
+  const lines = [
+    "You are the agent built into Mini, a lightweight desktop workspace where every feature is an installable mini app.",
+    "Each app exposes typed actions; your tools are those actions. You act for the person through the same permission-checked dispatcher they use.",
+    `Today is ${new Date(now).toISOString().slice(0, 10)}.`,
+    where ? `Active context: ${where}.` : "",
+    apps.length ? `Installed apps you can use: ${apps.join(", ")}.` : "No app actions are available right now; answer from what you know and say so.",
+    MODE_TEXT[opts.mode],
+    "",
+    "Rules:",
+    "- Mini enforces approvals: external and destructive actions ask the person first. If a tool result says it was denied, do not retry the same call; say what you could not do or try a different, allowed way.",
+    "- Prefer reading before acting: look things up before you change them, and change only what was asked.",
+    "- Use as few steps as needed. Do not invent tool results or ids.",
+    "- When you use information from pages or files, cite the source (title or URL) in your answer.",
+    "- Answer in plain, short sentences. Use Markdown lists or code blocks only when they help.",
+  ];
+  if (opts.research) {
+    lines.push(
+      "",
+      "Research mode is on: gather several independent sources before answering, compare them, note disagreements, and end with a short list of the sources you used.",
+    );
+  }
+  return lines.filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n").trim();
+}
+
+const MAX_RESULT_CHARS = 24_000;
+
+/** Tool result text for the model (bounded). */
+export function resultForModel(output: unknown): string {
+  let s: string;
+  if (typeof output === "string") s = output;
+  else if (output === undefined) s = "Done (no output).";
+  else {
+    try {
+      s = JSON.stringify(output, null, 1);
+    } catch {
+      s = String(output);
+    }
+  }
+  if (s.length > MAX_RESULT_CHARS) s = s.slice(0, MAX_RESULT_CHARS) + `\n…[truncated ${s.length - MAX_RESULT_CHARS} characters]`;
+  return s;
+}
+
+/** One-line summary of an action's output for step rows. */
+export function summarize(output: unknown): string {
+  if (output === undefined || output === null) return "Done";
+  if (typeof output === "string") return oneLine(output);
+  if (typeof output === "number" || typeof output === "boolean") return String(output);
+  if (Array.isArray(output)) return `${output.length} item${output.length === 1 ? "" : "s"}`;
+  const o = output as Record<string, unknown>;
+  for (const k of ["summary", "title", "message", "name", "text", "content"]) {
+    if (typeof o[k] === "string" && (o[k] as string).trim()) return oneLine(o[k] as string);
+  }
+  for (const [k, v] of Object.entries(o)) {
+    if (Array.isArray(v)) return `${v.length} ${k}`;
+  }
+  if (typeof o.id === "string") return `id ${o.id}`;
+  const keys = Object.keys(o);
+  return keys.length ? keys.slice(0, 4).join(", ") : "Done";
+}
+
+function oneLine(s: string, max = 120): string {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t.length > max ? t.slice(0, max - 1) + "…" : t;
+}
+
+/** Store-safe copy of an output (bounded size). */
+export function storable(output: unknown, max = 8_000): unknown {
+  try {
+    const s = JSON.stringify(output);
+    if (s === undefined) return undefined;
+    if (s.length <= max) return output;
+    return { _truncated: true, preview: s.slice(0, max) };
+  } catch {
+    return String(output).slice(0, max);
+  }
+}
+
+/** URLs worth showing as source chips: page reads, fetches, search results. */
+export function extractSources(action: string, output: unknown): Source[] {
+  const out: Source[] = [];
+  const push = (url: unknown, title: unknown) => {
+    if (typeof url !== "string" || !/^https?:\/\//i.test(url)) return;
+    if (out.some((s) => s.url === url)) return;
+    out.push({ url, title: typeof title === "string" && title.trim() ? title.trim().slice(0, 120) : undefined });
+  };
+  const visit = (v: unknown, depth: number) => {
+    if (!v || typeof v !== "object" || depth > 2 || out.length >= 12) return;
+    if (Array.isArray(v)) {
+      v.slice(0, 12).forEach((x) => visit(x, depth + 1));
+      return;
+    }
+    const o = v as Record<string, unknown>;
+    push(o.url ?? o.href ?? o.link, o.title ?? o.name);
+    for (const k of ["results", "items", "sources", "pages", "links"]) if (Array.isArray(o[k])) visit(o[k], depth + 1);
+  };
+  if (/^(browser|web|search|net|research)\./.test(action) || (output && typeof output === "object" && "url" in (output as object))) visit(output, 0);
+  return out;
+}
+
+/** Step title from an action, e.g. "Create a note". */
+export function stepTitle(a: { title?: string; id: string } | undefined, actionId: string, input: unknown): string {
+  const base = a?.title || actionId;
+  const i = input as Record<string, unknown> | undefined;
+  const hint = i && typeof i === "object" ? (i.url ?? i.title ?? i.path ?? i.query ?? i.q ?? i.name) : undefined;
+  return typeof hint === "string" && hint.trim() ? `${base} · ${oneLine(hint, 60)}` : base;
+}

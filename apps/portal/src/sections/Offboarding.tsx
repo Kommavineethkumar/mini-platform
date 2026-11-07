@@ -1,0 +1,108 @@
+import { useMemo, useState } from "preact/hooks";
+import { Button, PageHead, Pill, Select, Sheet, Table, Who, Icon, KV } from "@mini/kit";
+import * as api from "../portal";
+import { Async, EmptyState, Note, Page, confirmDialog, run, useBusy, useResource } from "../kitx";
+import { ROLE_LABEL, can, type OrgRole } from "../perms";
+import { useSession } from "../session";
+import { bare, fmtTime, whenOptions } from "../util";
+import type { Member } from "../types";
+
+export function Offboarding() {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const manage = can(s.role, "members.manage");
+  const res = useResource(() => api.members(org), [org]);
+  const [target, setTarget] = useState<Member | null>(null);
+  const refresh = async () => { await Promise.all([res.reload(), s.reloadPeople()]); };
+  const scheduled = (res.data ?? []).filter((m) => m.status === "offboarding");
+  const eligible = (res.data ?? []).filter((m) => m.status === "active" && m.userId !== s.me.user.id);
+
+  return (
+    <Page>
+      <PageHead title="Offboarding" sub="Move someone's work to a teammate and end their access on a schedule." />
+      {!manage && <Note icon="lock">Only owners and admins can offboard members.</Note>}
+      <Async res={res}>
+        {() => (
+          <>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div class="cap">Scheduled</div>
+              {scheduled.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>Nobody is being offboarded.</div> : (
+                <Table rows={scheduled} columns={[
+                  { key: "who", title: "Person", render: (m) => <Who name={m.name} sub={m.email} /> },
+                  { key: "at", title: "Access ends", width: 160, render: (m) => m.offboardAt ? fmtTime(m.offboardAt) : <span class="muted">Not set</span> },
+                  { key: "to", title: "Work moves to", render: (m) => m.transferTo ? s.nameOf(m.transferTo) : <span class="muted">Not set</span> },
+                  { key: "st", title: "", width: 110, render: () => <Pill kind="warn" dot>Scheduled</Pill> },
+                ]} />
+              )}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div class="cap">Members</div>
+              {eligible.length === 0 ? <EmptyState icon="users" title="No one else to offboard" sub="You are the only active member." /> : (
+                <Table rows={eligible} columns={[
+                  { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={m.email} /> },
+                  { key: "role", title: "Role", width: 130, render: (m) => ROLE_LABEL[m.role as OrgRole] ?? m.role },
+                  { key: "act", title: "", width: 120, align: "right", render: (m) => manage ? <Button size="sm" onClick={() => setTarget(m)}>Offboard…</Button> : null },
+                ]} />
+              )}
+            </div>
+          </>
+        )}
+      </Async>
+      {target && <OffboardSheet member={target} onClose={() => setTarget(null)} onDone={refresh} />}
+    </Page>
+  );
+}
+
+/** PA3: transfer ownership, choose when, confirm. */
+export function OffboardSheet({ member, onClose, onDone }: { member: Member; onClose: () => void; onDone: () => unknown }) {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const options = useMemo(() => whenOptions(), []);
+  const candidates = s.people.filter((p) => p.status === "active" && p.userId !== member.userId);
+  const [to, setTo] = useState(candidates.find((p) => p.userId === s.me.user.id)?.userId ?? candidates[0]?.userId ?? "");
+  const [when, setWhen] = useState(options[2]?.value ?? "now");
+  const [custom, setCustom] = useState("");
+  const [busy, wrap] = useBusy();
+
+  const at = when === "custom" ? (custom ? new Date(custom).getTime() : NaN) : options.find((o) => o.value === when)?.at ?? Date.now();
+  const bad = !to || Number.isNaN(at) || (when === "custom" && at < Date.now() - 60_000);
+  const sooner = at - Date.now() < 90_000;
+  const toName = s.people.find((p) => p.userId === to)?.name ?? "";
+
+  const submit = async () => {
+    if (!(await confirmDialog({ title: `Offboard ${member.name}?`, body: sooner ? `${member.name} loses access now, and their work moves to ${toName}.` : `${member.name} keeps access until ${fmtTime(at)}. Then their access ends and their work moves to ${toName}.`, confirmLabel: sooner ? "Offboard now" : "Schedule offboarding" }))) return;
+    const ok = await wrap(() => run({ done: sooner ? `${member.name} offboarded` : `Offboarding scheduled for ${fmtTime(at)}` }, () => api.offboardMember(org, member.userId, { transferTo: to, at: sooner ? undefined : at }), onDone));
+    if (ok) onClose();
+  };
+
+  return (
+    <Sheet title={`Offboard ${member.name}`} sub={`Members › ${member.name}`} width={460} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="danger" disabled={bad || busy} onClick={submit}>{sooner ? "Offboard now" : "Schedule offboarding"}</Button></>}>
+      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+        <Who name={member.name} sub={member.email} size={36} />
+      </div>
+      <KV rows={[["Role", ROLE_LABEL[member.role as OrgRole] ?? member.role], ["Joined", member.joinedAt ? new Date(member.joinedAt).toLocaleDateString() : "—"]]} keyWidth={80} />
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div class="cap">What happens</div>
+        {[
+          `Ownership moves first, to the person you choose, so nothing is orphaned.`,
+          `Their access to ${s.org.name} ends at the time you choose.`,
+          `Personal data on their devices is never touched.`,
+          `The action is written to the audit log.`,
+        ].map((t) => <div key={t} style={{ display: "flex", gap: 8, fontSize: 13 }}><span style={{ color: "var(--ok)", display: "flex", paddingTop: 2 }}><Icon name="check" size={13} /></span>{t}</div>)}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <Select label="When" value={when} options={options.map((o) => ({ value: o.value, label: o.label }))} onChange={setWhen} />
+        <Select label="Transfer to" value={to} disabled={!candidates.length} options={candidates.length ? candidates.map((p) => ({ value: p.userId, label: p.name || p.email })) : [{ value: "", label: "No one available" }]} onChange={setTo} />
+      </div>
+      {when === "custom" && (
+        <div>
+          <label class="lbl" for="offboard-when">Date and time</label>
+          <input id="offboard-when" class="inp" type="datetime-local" value={custom} onInput={(e) => setCustom((e.target as HTMLInputElement).value)} />
+          {custom && at < Date.now() - 60_000 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Pick a time in the future.</div>}
+        </div>
+      )}
+      {!bad && <Note icon="warn">{sooner ? `${member.name} loses access as soon as you confirm.` : `${member.name} keeps access until ${fmtTime(at)}.`}</Note>}
+    </Sheet>
+  );
+}

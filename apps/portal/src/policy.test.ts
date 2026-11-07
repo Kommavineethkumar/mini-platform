@@ -1,0 +1,113 @@
+import { describe, expect, it } from "vitest";
+import { AREAS, FIELDS, defaultValues, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate } from "./policy";
+
+describe("policy form <-> json", () => {
+  it("round-trips every area's defaults", () => {
+    for (const a of AREAS) {
+      const v = defaultValues(a.id);
+      const json = formToJson(a.id, v);
+      const back = jsonToForm(a.id, json);
+      expect(back.warnings).toEqual([]);
+      expect(formToJson(a.id, back.values, back.extra)).toEqual(json);
+    }
+  });
+
+  it("keeps unknown keys untouched", () => {
+    const f = jsonToForm("devices", { minVersion: "1.4.0", legacyFlag: { a: 1 } });
+    expect(f.extra).toEqual({ legacyFlag: { a: 1 } });
+    expect(formToJson("devices", f.values, f.extra)).toMatchObject({ minVersion: "1.4.0", legacyFlag: { a: 1 } });
+  });
+
+  it("falls back to defaults and warns on wrong types", () => {
+    const f = jsonToForm("data", { auditRetentionDays: "lots", allowExport: "yes" });
+    expect(f.values.auditRetentionDays).toBe(365);
+    expect(f.values.allowExport).toBe(true);
+    expect(f.warnings).toHaveLength(2);
+    expect(jsonToForm("agent", "nope").warnings).toHaveLength(1);
+    expect(jsonToForm("agent", null).warnings).toEqual([]);
+  });
+
+  it("cleans rules and tags", () => {
+    const f = jsonToForm("agent", {
+      highRisk: [{ action: " terminal.run git push ", decision: "admin", slaMinutes: 30 }, { action: "" }, "x", { action: "mail.send", decision: "weird", slaMinutes: -4 }],
+      domains: ["*.acme.com", " *.acme.com ", ""],
+    });
+    expect(f.values.highRisk).toEqual([
+      { action: "terminal.run git push", appliesTo: "Everyone", decision: "admin", routeTo: "approvers", slaMinutes: 30 },
+      { action: "mail.send", appliesTo: "Everyone", decision: "admin", routeTo: "approvers", slaMinutes: 30 },
+    ]);
+    expect(f.values.domains).toEqual(["*.acme.com"]);
+  });
+});
+
+describe("validate", () => {
+  it("accepts defaults", () => {
+    for (const a of AREAS) expect(validate(a.id, defaultValues(a.id))).toEqual({});
+  });
+  it("flags bad numbers, versions, domains", () => {
+    const d = defaultValues("devices");
+    expect(validate("devices", { ...d, minVersion: "1.4" }).minVersion).toBeTruthy();
+    expect(validate("devices", { ...d, blockAfterDays: 0 }).blockAfterDays).toBeTruthy();
+    expect(validate("devices", { ...d, minVersion: "1.4.0", blockAfterDays: 7 })).toEqual({});
+    expect(validate("agent", { ...defaultValues("agent"), domains: ["not a domain"] }).domains).toBeTruthy();
+    expect(validate("browser", { ...defaultValues("browser"), blockedDomains: ["pastebin.com"] })).toEqual({});
+  });
+  it("needs one agent mode and one provider", () => {
+    expect(validate("agent", { ...defaultValues("agent"), allowAsk: false, allowFull: false, allowRead: false }).allowAsk).toBeTruthy();
+    expect(validate("models", { ...defaultValues("models"), allowedProviders: [] }).allowedProviders).toBeTruthy();
+  });
+  it("rejects duplicate or empty rule actions", () => {
+    const r = { action: "a", appliesTo: "Everyone", decision: "admin" as const, routeTo: "approvers" as const, slaMinutes: 30 };
+    expect(validate("agent", { ...defaultValues("agent"), highRisk: [r, r] }).highRisk).toMatch(/twice/);
+    expect(validate("agent", { ...defaultValues("agent"), highRisk: [{ ...r, action: " " }] }).highRisk).toBeTruthy();
+  });
+});
+
+describe("diffPolicy", () => {
+  it("lists changes in words", () => {
+    const before = formToJson("agent", { ...defaultValues("agent"), domains: ["*.acme.io"] });
+    const after = formToJson("agent", {
+      ...defaultValues("agent"), allowFull: false, domains: ["*.acme.com"],
+      highRisk: [{ action: "terminal.run git push", appliesTo: "Engineering", decision: "admin", routeTo: "approvers", slaMinutes: 30 }],
+    });
+    const lines = diffPolicy("agent", before, after);
+    expect(lines).toContain("~ Full mode: on → off");
+    expect(lines).toContain("+ Domains the agent may act on: *.acme.com");
+    expect(lines).toContain("− Domains the agent may act on: *.acme.io");
+    expect(lines.some((l) => l.startsWith("+ terminal.run git push"))).toBe(true);
+    expect(diffPolicy("agent", after, after)).toEqual([]);
+  });
+  it("treats a missing policy as defaults", () => {
+    expect(diffPolicy("data", undefined, formToJson("data", defaultValues("data")))).toEqual([]);
+  });
+});
+
+describe("splitPolicyRows", () => {
+  it("separates draft and latest published", () => {
+    const s = splitPolicyRows([
+      { version: 1, isDraft: false, json: {} }, { version: 3, isDraft: false, json: {} }, { version: 4, isDraft: true, json: {} },
+    ]);
+    expect(s.published?.version).toBe(3);
+    expect(s.draft?.version).toBe(4);
+    expect(s.history.map((r) => r.version)).toEqual([3, 1]);
+  });
+});
+
+describe("field table", () => {
+  it("has unique keys per area", () => {
+    for (const a of AREAS) {
+      const keys = FIELDS[a.id].map((f) => f.key);
+      expect(new Set(keys).size).toBe(keys.length);
+    }
+  });
+});
+
+describe("publishing area", () => {
+  it("uses the keys the portal server reads", () => {
+    expect(Object.keys(formToJson("publishing", defaultValues("publishing"))).sort()).toEqual(["approverCanApproveOrg", "publishRequires"]);
+    const f = jsonToForm("publishing", { publishRequires: "developer", approverCanApproveOrg: true });
+    expect(f.warnings).toEqual([]);
+    expect(f.values).toEqual({ publishRequires: "developer", approverCanApproveOrg: true });
+    expect(validate("publishing", f.values)).toEqual({});
+  });
+});

@@ -1,0 +1,29 @@
+import { useEffect } from "preact/hooks";
+import { Button, Icon } from "@mini/kit";
+import { Frame, Gate, PopWindow, hasOnboardingPage } from "./frame/Frame";
+import { installUiInvoke } from "./frame/uiInvoke";
+import { pushAllSettings } from "./frame/settingsPush";
+import { boot, firstRun, hooks, init, popMode } from "./state/store";
+
+export function App() {
+  useEffect(() => {
+    installUiInvoke();
+    hooks.afterApps = () => { void pushAllSettings(); };
+    void init();
+  }, []);
+  const b = boot.value;
+  if (b.state === "loading") return <div class="boot" role="status"><Icon name="agent" size={22} />Connecting to Mini…</div>;
+  if (b.state === "error") {
+    return (
+      <div class="boot" role="alert">
+        <Icon name="warn" size={22} />
+        <div style={{ fontSize: 15, fontWeight: 600, color: "var(--ink)" }}>Mini cannot reach its host</div>
+        <div style={{ maxWidth: 420 }}>{b.error}</div>
+        <Button onClick={() => location.reload()}>Try again</Button>
+      </div>
+    );
+  }
+  if (popMode) return <PopWindow appId={popMode.appId} viewId={popMode.viewId} />;
+  if (firstRun.value && hasOnboardingPage()) return <Gate />;
+  return <Frame />;
+}

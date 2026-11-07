@@ -1,0 +1,46 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Mini dev shell</title>
+<style>
+  body{margin:0;font:12px system-ui;background:#e9e9ea;color:#222}
+  body.dark{background:#0b0b0d;color:#ddd}
+  #bar{padding:6px 10px;display:flex;gap:10px;align-items:center;height:28px}
+  #frame{border:0;display:block;margin:0 10px;border-radius:11px;box-shadow:0 0 0 1px rgba(0,0,0,.1);background:#fff}
+  #log{margin:8px 10px;font:11px ui-monospace,monospace;white-space:pre-wrap;max-height:90px;overflow:auto}
+</style></head>
+<body><div id="bar"><b id="title">Mini dev shell</b><span id="sub"></span></div>
+<iframe id="frame" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"></iframe>
+<div id="log"></div>
+<script>
+// A fake Mini shell: loads one app view in a sandboxed iframe and speaks the bridge protocol (docs/CONTRACT.md §5).
+const q = new URLSearchParams(location.search);
+const appId = q.get("app"), view = q.get("view") || "main", slot = q.get("slot") || "pane";
+let theme = q.get("theme") || "light";
+const frame = document.getElementById("frame");
+frame.style.width = (q.get("w") || 900) + "px"; frame.style.height = (q.get("h") || 560) + "px";
+const log = (...a) => { const l = document.getElementById("log"); l.textContent += a.map((x) => typeof x === "string" ? x : JSON.stringify(x)).join(" ") + "\n"; l.scrollTop = 1e9; };
+window.__shell = { messages: [], toasts: [] };
+document.body.classList.toggle("dark", theme === "dark");
+(async () => {
+  const { token: shellToken } = await (await fetch("/api/v1/dev/shell-token")).json();
+  const apps = await (await fetch("/api/v1/apps", { headers: { Authorization: "Bearer " + shellToken } })).json();
+  const app = apps.find((a) => a.id === appId);
+  if (!app) { log("unknown app", appId, apps.map((a) => a.id)); return; }
+  const { token } = await (await fetch(`/api/v1/apps/${appId}/token`, { method: "POST", headers: { Authorization: "Bearer " + shellToken } })).json();
+  const init = () => ({ mini: 1, type: "init", hostUrl: location.origin, token, app: { id: app.id, version: app.version }, view: { id: view, instance: "i1", slot, params: q.get("params") ? JSON.parse(q.get("params")) : undefined }, context: { workspace: "local:dev" }, theme, settings: {} });
+  window.addEventListener("message", (e) => {
+    if (e.source !== frame.contentWindow || !e.data || e.data.mini !== 1) return;
+    const m = e.data; window.__shell.messages.push(m);
+    if (m.type === "hello") frame.contentWindow.postMessage(init(), "*");
+    else if (m.type === "setTitle") { document.getElementById("title").textContent = m.title; document.getElementById("sub").textContent = m.subtitle || ""; }
+    else if (m.type === "requestRect") { const r = frame.getBoundingClientRect(); frame.contentWindow.postMessage({ mini: 1, type: "rect", x: r.x, y: r.y, w: r.width, h: r.height, re: m.id }, "*"); }
+    else if (m.type === "toast") { window.__shell.toasts.push(m.text); log("toast:", m.text); }
+    else if (m.type === "commandResult") { /* reported through the host by the app SDK */ }
+    else log("app→shell", m);
+  });
+  window.__shell.setTheme = (t) => { theme = t; document.body.classList.toggle("dark", t === "dark"); frame.contentWindow.postMessage({ mini: 1, type: "theme", theme: t }, "*"); };
+  window.__shell.send = (m) => frame.contentWindow.postMessage({ mini: 1, ...m }, "*");
+  const ws = new WebSocket(location.origin.replace("http", "ws") + "/api/v1/events?token=" + shellToken);
+  ws.onmessage = (e) => { const ev = JSON.parse(e.data); if (ev.type === "__command" && ev.appId === appId) frame.contentWindow.postMessage({ mini: 1, type: "command", name: ev.name, args: ev.args, id: "c" + Math.random().toString(36).slice(2), invocation: ev.invocation }, "*"); else if (ev.type === "view.open") { window.__shell.opened = ev; log("view.open", ev); } };
+  frame.src = `/apps/${app.id}/${app.version}/ui/index.html?view=${view}&instance=i1`;
+})();
+</script></body></html>

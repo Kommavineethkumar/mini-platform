@@ -1,6 +1,7 @@
 // Mini UI kit — Preact components mirroring the canvas (F3 design system, F4 components and states).
 // Styles live in tokens.css; components only compose classes and token variables.
-import { ComponentChildren, JSX } from "preact";
+import { ComponentChildren, JSX, RefObject } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ICONS, IconName } from "./icons";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
@@ -351,16 +352,85 @@ export function ErrorNote({ error }: { error: { message?: string; code?: string 
 
 // ---------------------------------------------------------------- overlays
 
+// ---------------------------------------------------------------- focus handling (a11y for overlays)
+
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
+/**
+ * Focus management for overlays: moves focus inside on mount, restores it on unmount, closes on Escape and
+ * (when `trap`) keeps Tab inside. With `menu`, Arrow keys / Home / End move between `[role=menuitem]` buttons.
+ */
+export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; autofocus?: boolean } = {}) {
+  useEffect(() => {
+    const el = ref.current;
+    const prev = document.activeElement as HTMLElement | null;
+    if (el && o.autofocus !== false && !el.contains(document.activeElement)) {
+      const first = el.querySelector<HTMLElement>(o.menu ? '[role="menuitem"]:not(:disabled)' : "[autofocus],input,textarea,select," + FOCUSABLE);
+      (first ?? el).focus({ preventScroll: true });
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (!el) return;
+      if (e.key === "Escape" && o.onEscape) { e.stopPropagation(); e.preventDefault(); o.onEscape(); return; }
+      if (o.menu && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")) {
+        const items = [...el.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')];
+        if (!items.length) return;
+        const i = items.indexOf(document.activeElement as HTMLElement);
+        const n = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : e.key === "ArrowDown" ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1);
+        items[n]!.focus();
+        e.preventDefault();
+      } else if (o.trap && e.key === "Tab") {
+        const f = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent !== null);
+        if (!f.length) { e.preventDefault(); return; }
+        const first = f[0]!, last = f[f.length - 1]!;
+        if (e.shiftKey && (document.activeElement === first || !el.contains(document.activeElement))) { last.focus(); e.preventDefault(); }
+        else if (!e.shiftKey && document.activeElement === last) { first.focus(); e.preventDefault(); }
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      if (prev && document.contains(prev)) prev.focus({ preventScroll: true });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}
+
+/** Icon from a package's icon.svg, drawn as a CSS mask so it takes `currentColor` and can never run script. */
+export function AppIcon({ src, size = 16, fallback = "box" }: { src: string; size?: number; fallback?: IconName | string }) {
+  const [ok, setOk] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    const img = new Image();
+    img.onload = () => live && setOk(true);
+    img.onerror = () => live && setOk(false);
+    img.src = src;
+    return () => { live = false; };
+  }, [src]);
+  if (ok !== true) return <Icon name={fallback} size={size} />;
+  const m = `url("${src}") center / contain no-repeat`;
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", display: "inline-block", background: "currentColor", WebkitMask: m, mask: m }} />;
+}
+
+/** Segmented progress ticks (the island and run card). `frac` 0..1 or explicit done/total. */
+export function Ticks({ done, total, current, w = 12, h = 3, gap = 2 }: { done: number; total: number; current?: number; w?: number; h?: number; gap?: number }) {
+  return (
+    <span aria-hidden="true" style={{ display: "inline-flex", gap, flex: "none" }}>
+      {Array.from({ length: total }, (_, i) => <span style={{ width: w, height: h, borderRadius: h, background: i < done ? "var(--ink)" : i === (current ?? done) ? "var(--agent)" : "var(--hair2)" }} />)}
+    </span>
+  );
+}
+
 export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void }) {
   return <div onClick={onClick} style={{ position: "fixed", inset: 0, background: dark ? "var(--scrim-dark)" : "var(--scrim)", backdropFilter: "blur(4px)", WebkitBackdropFilter: "blur(4px)", zIndex: 40, animation: "mini-fade var(--t-quick) var(--e-quick)" }} />;
 }
 
 export function Dialog({ title, sub, children, footer, width = 560, onClose, label }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusScope(ref, { onEscape: onClose, trap: true });
   return (
     <>
       <Scrim dark onClick={onClose} />
-      <div role="dialog" aria-modal="true" aria-label={label ?? (typeof title === "string" ? title : "Dialog")}
-        onKeyDown={(e) => { if (e.key === "Escape") onClose?.(); }}
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label ?? (typeof title === "string" ? title : "Dialog")}
         style={{ position: "fixed", left: "50%", top: "12vh", transform: "translateX(-50%)", width, maxWidth: "calc(100vw - 32px)", maxHeight: "76vh", borderRadius: 16, background: "var(--sheet)", boxShadow: "var(--pop-shadow)", display: "flex", flexDirection: "column", overflow: "hidden", zIndex: 41, animation: "mini-pop var(--t-quick) var(--e-quick)" }}>
         {title && (
           <div style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "18px 20px 0" }}>
@@ -376,8 +446,10 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
 }
 
 export function Sheet({ title, sub, children, footer, width = 440, onClose, label }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string }) {
+  const ref = useRef<HTMLElement>(null);
+  useFocusScope(ref, { onEscape: onClose });
   return (
-    <aside aria-label={label ?? (typeof title === "string" ? title : "Details")}
+    <aside ref={ref} tabIndex={-1} aria-label={label ?? (typeof title === "string" ? title : "Details")}
       style={{ position: "absolute", right: 10, top: 10, bottom: 10, width, maxWidth: "calc(100% - 20px)", borderRadius: 12, background: "var(--sheet)", boxShadow: "var(--pop-shadow)", display: "flex", flexDirection: "column", overflow: "hidden", zIndex: 30, animation: "mini-sheet var(--t-move) var(--e-move)" }}>
       {title && (
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "16px 18px 12px", borderBottom: "1px solid var(--hair)" }}>
@@ -392,20 +464,34 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
 }
 
 export function Popover({ children, x, y, width = 260, onClose, label = "Menu" }: { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+  useFocusScope(ref, { onEscape: onClose, menu: true });
+  // Keep the menu inside the window: measure after layout and nudge it back.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8));
+    const top = y + r.height > window.innerHeight - 8 ? Math.max(8, window.innerHeight - r.height - 8) : y;
+    setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
+  }, [x, y, width]);
   return (
     <>
-      {onClose && <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 34 }} />}
-      <div role="menu" aria-label={label} style={{ position: "fixed", left: x, top: y, width, borderRadius: 12, background: "var(--pop)", boxShadow: "var(--pop-shadow)", padding: 6, boxSizing: "border-box", zIndex: 35, display: "flex", flexDirection: "column", gap: 2, animation: "mini-pop var(--t-quick) var(--e-quick)" }}>{children}</div>
+      {onClose && <div onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} style={{ position: "fixed", inset: 0, zIndex: 34 }} />}
+      <div ref={ref} role="menu" aria-label={label} style={{ position: "fixed", left: pos.left, top: pos.top, width, maxHeight: "calc(100vh - 16px)", overflowY: "auto", borderRadius: 12, background: "var(--pop)", boxShadow: "var(--pop-shadow)", padding: 6, boxSizing: "border-box", zIndex: 35, display: "flex", flexDirection: "column", gap: 2, animation: "mini-pop var(--t-quick) var(--e-quick)" }}>{children}</div>
     </>
   );
 }
 
-export function MenuItem({ icon, children, shortcut, onClick, danger, agent, selected, sub }: { icon?: IconName | string; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren }) {
+export function MenuItem({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconName | string; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
   const c = danger ? "var(--danger-ink)" : agent ? "var(--agent-ink)" : "var(--ink)";
   return (
-    <button type="button" role="menuitem" class="row" onClick={onClick} style={{ border: 0, width: "100%", textAlign: "left", background: selected ? "var(--sel)" : "transparent", color: c }}>
+    <button type="button" role="menuitem" class="row" onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
+      style={{ border: 0, width: "100%", textAlign: "left", background: selected || check ? "var(--sel)" : "transparent", color: c, paddingLeft: indent ? 8 + indent : undefined, opacity: disabled ? 0.45 : undefined }}>
       <span style={{ display: "flex", color: danger ? c : agent ? "var(--agent)" : "var(--muted)" }}>{icon && <Icon name={icon} size={14} />}</span>
       <span class="t" style={{ color: c }}>{children}{sub && <span class="muted" style={{ fontSize: 11.5, marginLeft: 6 }}>{sub}</span>}</span>
+      {check && <Icon name="check" size={13} />}
       {shortcut && <Kbd>{shortcut}</Kbd>}
     </button>
   );

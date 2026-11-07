@@ -1,0 +1,349 @@
+//! Business logic. Every function takes a [`Tx`] and the calling user; HTTP handlers and the demo
+//! seed both go through here, so seed data follows the same rules as API calls.
+
+pub mod admin;
+pub mod orgs;
+pub mod packages;
+
+use crate::model::*;
+use crate::perm::{self, Perm, Target};
+use crate::store::Tx;
+use base64::Engine;
+use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+pub const TOKEN_TTL_MS: i64 = 30 * 24 * 3600 * 1000;
+/// Sliding expiry is refreshed at most this often per token.
+pub const TOKEN_TOUCH_MS: i64 = 60 * 1000;
+
+/// The authenticated caller of a request.
+#[derive(Debug, Clone)]
+pub struct Caller {
+    pub user: User,
+    pub token_id: String,
+    pub device_id: Option<String>,
+}
+
+// ---------------------------------------------------------------- helpers
+
+pub fn random_token() -> String {
+    let mut b = [0u8; 32];
+    rand::Rng::fill(&mut rand::rng(), &mut b);
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
+}
+
+pub fn hash_token(raw: &str) -> String {
+    hex::encode(Sha256::digest(raw.as_bytes()))
+}
+
+pub fn audit(
+    tx: &mut dyn Tx,
+    org_id: Option<&str>,
+    actor: Option<&User>,
+    action: &str,
+    target_kind: &str,
+    target_id: &str,
+    detail: Value,
+) -> MiniResult<()> {
+    tx.insert_audit(&AuditRow {
+        id: new_id("aud"),
+        org_id: org_id.map(String::from),
+        actor_user_id: actor.map(|u| u.id.clone()),
+        actor_kind: if actor.is_some() { "user".into() } else { "system".into() },
+        action: action.into(),
+        target_kind: target_kind.into(),
+        target_id: target_id.into(),
+        detail,
+        at: now_ms(),
+    })
+}
+
+pub fn normalize_email(email: &str) -> MiniResult<String> {
+    let e = email.trim().to_ascii_lowercase();
+    let ok = e.len() <= 254
+        && e.split_once('@').map(|(l, d)| !l.is_empty() && d.contains('.') && !d.starts_with('.')).unwrap_or(false)
+        && !e.contains(char::is_whitespace)
+        && e.matches('@').count() == 1;
+    if ok {
+        Ok(e)
+    } else {
+        Err(MiniError::invalid("Enter a valid email address."))
+    }
+}
+
+pub fn clean_name(name: &str, what: &str) -> MiniResult<String> {
+    let n = name.trim();
+    if n.is_empty() || n.chars().count() > 120 || n.chars().any(|c| c.is_control()) {
+        return Err(MiniError::invalid(format!("{what} must be 1–120 characters.")));
+    }
+    Ok(n.to_string())
+}
+
+pub fn slugify(name: &str) -> String {
+    let mut s = String::new();
+    for c in name.trim().to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            s.push(c);
+        } else if !s.ends_with('-') && !s.is_empty() {
+            s.push('-');
+        }
+    }
+    let s = s.trim_end_matches('-').chars().take(48).collect::<String>();
+    let s = s.trim_end_matches('-').to_string();
+    if s.is_empty() {
+        "x".into()
+    } else {
+        s
+    }
+}
+
+pub fn check_slug(slug: &str) -> MiniResult<String> {
+    let ok = !slug.is_empty()
+        && slug.len() <= 48
+        && slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !slug.starts_with('-')
+        && !slug.ends_with('-');
+    if ok {
+        Ok(slug.to_string())
+    } else {
+        Err(MiniError::invalid("Slug must be 1–48 characters: a–z, 0–9 and '-'."))
+    }
+}
+
+pub fn conflict(msg: impl Into<String>) -> MiniError {
+    MiniError::new(ErrorCode::Conflict, msg)
+}
+
+/// Org by id or slug.
+pub fn find_org(tx: &mut dyn Tx, key: &str) -> MiniResult<Org> {
+    if let Some(o) = tx.org_by_id(key)? {
+        return Ok(o);
+    }
+    tx.org_by_slug(key)?.ok_or_else(|| MiniError::not_found("Organization not found."))
+}
+
+pub fn find_user(tx: &mut dyn Tx, id: &str) -> MiniResult<User> {
+    tx.user_by_id(id)?.ok_or_else(|| MiniError::not_found("User not found."))
+}
+
+pub fn user_brief(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
+    Ok(match tx.user_by_id(id)? {
+        Some(u) => json!({"id": u.id, "name": u.name, "email": u.email}),
+        None => json!({"id": id, "name": "Unknown", "email": null}),
+    })
+}
+
+// ---------------------------------------------------------------- auth
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceIn {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub os: String,
+    #[serde(default)]
+    pub mini_version: String,
+}
+
+/// Creates a user. The first user of a portal becomes the operator. When `closed` is set (no
+/// self-serve), registration needs a valid invite for that email (or must be the first user).
+pub fn register(
+    tx: &mut dyn Tx,
+    email: &str,
+    name: &str,
+    password_hash: &str,
+    invite_token: Option<&str>,
+    closed: bool,
+) -> MiniResult<(User, String, Option<Value>)> {
+    let email = normalize_email(email)?;
+    let name = clean_name(name, "Name")?;
+    if tx.user_by_email(&email)?.is_some() {
+        return Err(conflict("An account with this email already exists. Sign in instead."));
+    }
+    let first = tx.user_count()? == 0;
+    if let Some(t) = invite_token {
+        let inv = tx
+            .invite_by_token_hash(&hash_token(t))?
+            .ok_or_else(|| MiniError::not_found("This invite link is not valid."))?;
+        if inv.state(now_ms()) != "pending" {
+            return Err(MiniError::invalid(format!("This invite is {}.", inv.state(now_ms()))));
+        }
+        if inv.email != email {
+            return Err(MiniError::forbidden("This invite was sent to a different email address."));
+        }
+    } else if closed && !first {
+        return Err(MiniError::forbidden("Registration on this portal needs an invite."));
+    }
+    let user = User { id: new_id("usr"), email, name, is_operator: first, created_at: now_ms() };
+    tx.insert_user(&user, password_hash)?;
+    audit(tx, None, Some(&user), "auth.register", "user", &user.id, json!({"operator": first}))?;
+    let (token, _) = create_session(tx, &user, None)?;
+    let accepted = match invite_token {
+        Some(t) => Some(orgs::accept_invite(tx, &user, t)?),
+        None => None,
+    };
+    Ok((user, token, accepted))
+}
+
+/// Issues a token; registers (or refreshes) a device when `device` is given.
+pub fn create_session(tx: &mut dyn Tx, user: &User, device: Option<DeviceIn>) -> MiniResult<(String, Option<Device>)> {
+    let now = now_ms();
+    let device = match device {
+        None => None,
+        Some(d) => Some(register_device(tx, user, d, now)?),
+    };
+    let raw = random_token();
+    let row = TokenRow {
+        id: new_id("tok"),
+        user_id: user.id.clone(),
+        device_id: device.as_ref().map(|d| d.id.clone()),
+        kind: if device.is_some() { TokenKind::Device } else { TokenKind::Session },
+        created_at: now,
+        expires_at: now + TOKEN_TTL_MS,
+        last_used_at: now,
+    };
+    tx.insert_token(&row, &hash_token(&raw))?;
+    Ok((raw, device))
+}
+
+fn register_device(tx: &mut dyn Tx, user: &User, d: DeviceIn, now: i64) -> MiniResult<Device> {
+    let trim = |s: &str, n: usize, dflt: &str| {
+        let t: String = s.trim().chars().filter(|c| !c.is_control()).take(n).collect();
+        if t.is_empty() {
+            dflt.to_string()
+        } else {
+            t
+        }
+    };
+    let name = trim(&d.name, 80, "Unnamed device");
+    let os = trim(&d.os, 40, "unknown");
+    let ver = trim(&d.mini_version, 40, "unknown");
+    if let Some(id) = &d.id {
+        if let Some(mut existing) = tx.device_by_id(id)? {
+            if existing.user_id != user.id {
+                return Err(MiniError::forbidden("This device belongs to another account."));
+            }
+            if existing.status == DeviceStatus::Revoked {
+                return Err(MiniError::forbidden("This device was revoked by an administrator."));
+            }
+            existing.name = name;
+            existing.os = os;
+            existing.mini_version = ver;
+            existing.last_seen_at = now;
+            tx.update_device(&existing)?;
+            return Ok(existing);
+        }
+    }
+    let needs_approval = tx.orgs_for_user(&user.id)?.into_iter().any(|(o, m)| {
+        m.status == MemberStatus::Active
+            && tx
+                .policy_published(&o.id, PolicyArea::Devices)
+                .ok()
+                .flatten()
+                .and_then(|p| p.json.get("requireApproval").and_then(|v| v.as_bool()))
+                .unwrap_or(false)
+    });
+    let dev = Device {
+        id: new_id("dev"),
+        user_id: user.id.clone(),
+        name,
+        os,
+        mini_version: ver,
+        status: if needs_approval { DeviceStatus::Pending } else { DeviceStatus::Approved },
+        created_at: now,
+        last_seen_at: now,
+    };
+    tx.insert_device(&dev)?;
+    audit(tx, None, Some(user), "device.register", "device", &dev.id, json!({"name": dev.name, "os": dev.os}))?;
+    Ok(dev)
+}
+
+/// Looks up a bearer token. Returns the caller and whether its sliding expiry should be refreshed.
+pub fn authenticate(tx: &mut dyn Tx, raw: &str) -> MiniResult<(Caller, bool)> {
+    let unauth = || MiniError::new(ErrorCode::Unauthenticated, "Sign in again: your session is missing or expired.");
+    if raw.is_empty() || raw.len() > 200 {
+        return Err(unauth());
+    }
+    let t = tx.token_by_hash(&hash_token(raw))?.ok_or_else(unauth)?;
+    let now = now_ms();
+    if t.expires_at <= now {
+        return Err(unauth());
+    }
+    let user = tx.user_by_id(&t.user_id)?.ok_or_else(unauth)?;
+    let stale = now - t.last_used_at > TOKEN_TOUCH_MS;
+    Ok((Caller { user, token_id: t.id, device_id: t.device_id }, stale))
+}
+
+pub fn touch(tx: &mut dyn Tx, caller: &Caller) -> MiniResult<()> {
+    let now = now_ms();
+    tx.touch_token(&caller.token_id, now, now + TOKEN_TTL_MS)?;
+    if let Some(d) = &caller.device_id {
+        if let Some(mut dev) = tx.device_by_id(d)? {
+            dev.last_seen_at = now;
+            tx.update_device(&dev)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn logout(tx: &mut dyn Tx, caller: &Caller) -> MiniResult<Value> {
+    tx.delete_token(&caller.token_id)?;
+    audit(tx, None, Some(&caller.user), "auth.logout", "token", &caller.token_id, json!({}))?;
+    Ok(json!({"ok": true}))
+}
+
+/// `GET /me`: the user plus their orgs → workspaces → projects they can see.
+pub fn me(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
+    let mut orgs = Vec::new();
+    for (org, m) in tx.orgs_for_user(&user.id)? {
+        if m.status != MemberStatus::Active {
+            continue;
+        }
+        let mut wss = Vec::new();
+        for ws in tx.workspaces_for_org(&org.id)? {
+            if !perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(ws.id.clone()))? {
+                continue;
+            }
+            let ws_role = tx.scope_member_role(MemberScope::Workspace, &ws.id, &user.id)?;
+            let mut projects = Vec::new();
+            for p in tx.projects_for_workspace(&ws.id)? {
+                let role = tx.scope_member_role(MemberScope::Project, &p.id, &user.id)?;
+                projects.push(json!({"id": p.id, "slug": p.slug, "name": p.name, "role": role}));
+            }
+            wss.push(json!({"id": ws.id, "slug": ws.slug, "name": ws.name, "role": ws_role, "projects": projects}));
+        }
+        orgs.push(json!({
+            "id": org.id, "slug": org.slug, "name": org.name, "color": org.color, "logoSvg": org.logo_svg,
+            "role": m.role, "status": m.status, "workspaces": wss,
+        }));
+    }
+    Ok(json!({"user": user, "orgs": orgs}))
+}
+
+pub fn my_devices(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
+    Ok(json!({"devices": tx.devices_for_user(&user.id)?}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slugs_and_emails() {
+        assert_eq!(slugify("Mini 1.4"), "mini-1-4");
+        assert_eq!(slugify("  Acme, Inc. "), "acme-inc");
+        assert_eq!(slugify("!!!"), "x");
+        assert!(check_slug("mini-1-4").is_ok());
+        assert!(check_slug("Bad Slug").is_err());
+        assert_eq!(normalize_email(" Priya@Acme.Test ").unwrap(), "priya@acme.test");
+        assert!(normalize_email("nope").is_err());
+        assert!(normalize_email("a@b@c.d").is_err());
+        assert_eq!(random_token().len(), 43);
+        assert_ne!(random_token(), random_token());
+    }
+}

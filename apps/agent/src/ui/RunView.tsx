@@ -1,0 +1,208 @@
+// A4 · Run inspector: big step count, step list, trace on a shared time axis, what it can touch, receipt.
+import type { ActivityEvent } from "@mini/types";
+import { Button, Empty, ErrorNote, Icon, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
+import { useEffect, useState } from "preact/hooks";
+import { accessFor } from "../core/access";
+import type { ActionInfo, Run, Step } from "../core/types";
+import type { Controller } from "./controller";
+import { StatusPill, StepIcon, dur, kTokens, openRequests, openView, useCtl } from "./parts";
+
+function fmtTime(ms: number) {
+  return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
+
+function Trace({ run }: { run: Run }) {
+  const t0 = run.startedAt;
+  const end = run.endedAt ?? Math.max(Date.now(), ...run.steps.map((s) => s.endedAt ?? s.startedAt));
+  const span = Math.max(1, end - t0);
+  const rows = run.steps.filter((s) => s.kind === "tool" || (s.endedAt ?? 0) - s.startedAt > 0 || s.status === "running");
+  return (
+    <div class="trace" role="table" aria-label="Trace">
+      {rows.map((s) => {
+        const left = ((s.startedAt - t0) / span) * 100;
+        const w = (((s.endedAt ?? end) - s.startedAt) / span) * 100;
+        const label = s.kind === "model" ? `model ${s.summary ?? ""}`.trim() : `${(s.action ?? "").replace(/\.v\d+$/, "")}${s.status === "waiting" ? " (waiting)" : ""}`;
+        const cls = s.kind === "model" ? "model" : s.status === "waiting" ? "waiting" : s.status === "denied" || s.status === "error" ? s.status : "";
+        return (
+          <>
+            <span class="lab" role="cell" title={s.title}>{label}</span>
+            <span class="lane" role="cell" aria-label={`${dur((s.endedAt ?? end) - s.startedAt)}`}>
+              <span class={`bar ${cls}`} style={{ left: `${Math.min(99, left)}%`, width: `${Math.max(0.6, Math.min(100 - left, w))}%` }} title={`${s.title} · ${dur((s.endedAt ?? end) - s.startedAt)}${s.tokens ? ` · ${s.tokens.inputTokens} in / ${s.tokens.outputTokens} out` : ""}`} />
+            </span>
+          </>
+        );
+      })}
+    </div>
+  );
+}
+
+function StepLine({ s, i }: { s: Step; i: number }) {
+  return (
+    <div class={`run-step ${s.status}`}>
+      <span class="n">{String(i + 1).padStart(2, "0")}</span>
+      <StepIcon s={s.status} />
+      <div style={{ minWidth: 0 }}>
+        <div class="t">{s.title}</div>
+        <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+          {s.status === "waiting" ? "Waiting for you to allow this" : s.status === "denied" ? `Not allowed: ${s.error ?? ""}` : s.status === "error" ? s.error : s.status === "stopped" ? "Stopped" : s.summary ?? "Working…"}
+        </div>
+      </div>
+      <span class="a">{s.action}</span>
+    </div>
+  );
+}
+
+export function RunView({ c, runId }: { c: Controller; runId?: string }) {
+  const s = useCtl(c);
+  const [run, setRun] = useState<Run | null | undefined>(undefined);
+  const [activity, setActivity] = useState<ActivityEvent[] | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!runId) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      const r = s.runs[runId] ?? (await c.store.getRun(runId).catch(() => undefined));
+      if (!alive) return;
+      setRun(r ?? null);
+      if (r) {
+        try {
+          c.mini.ui.setTitle("Run", `Agent · ${r.title}`);
+        } catch {
+          // outside the shell
+        }
+      }
+      const live = r && (r.status === "running" || r.status === "waiting");
+      timer = setTimeout(load, live ? 1000 : 5000);
+    };
+    void load();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [runId]);
+
+  useEffect(() => {
+    if (!runId) return;
+    c.mini.activity
+      .list({ actor: `agent:${runId}`, limit: 100 })
+      .then((evs) => setActivity(evs.filter((e) => !e.task || e.task === runId)))
+      .catch(() => setActivity(null));
+  }, [runId, run?.status, run?.steps.length]);
+
+  if (!runId) return <Empty icon="list" title="No run selected" sub="Open a run from a chat to inspect it." />;
+  if (run === undefined) return <div style={{ padding: 24, display: "flex", flexDirection: "column", gap: 10 }}><Skeleton width="50%" height={18} /><Skeleton /><Skeleton width="70%" /></div>;
+  if (run === null) return <Empty icon="list" title="This run is gone" sub="It may have been deleted with its chat." />;
+
+  const tools = run.steps.filter((x) => x.kind === "tool");
+  const done = tools.filter((x) => x.status === "ok" || x.status === "denied" || x.status === "error").length;
+  const current = tools.findIndex((x) => x.status === "running" || x.status === "waiting");
+  const live = run.status === "running" || run.status === "waiting";
+  const elapsed = (run.endedAt ?? Date.now()) - run.startedAt;
+  const used = [...new Set(tools.map((x) => x.action).filter(Boolean) as string[])];
+  const infos: Pick<ActionInfo, "id" | "sideEffect" | "appName" | "title">[] = used.map((id) => s.actions.find((a) => a.id === id) ?? { id, sideEffect: "local", appName: "", title: id });
+  const apps = [...new Set(infos.map((a) => a.appName).filter(Boolean))];
+
+  return (
+    <div class="run">
+      <div class="run-main">
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+          <Tile icon="agent" size={36} radius={10} color="var(--agent)" />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
+            <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
+              {run.origin === "worker" ? "Asked through agent.ask" : "Asked by you"} · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}
+            </div>
+          </div>
+          {live && <Button icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>}
+          <Button onClick={() => openView(c, { view: "main", slot: "full-page" })}>Open chat</Button>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <div class="num" style={{ fontSize: 34, fontWeight: 600, lineHeight: 1 }}>
+            {done}<span style={{ fontSize: 15, color: "var(--muted)", fontWeight: 500 }}> of {live ? Math.max(tools.length, done + 1) : tools.length}</span>
+          </div>
+          <div style={{ flex: 1 }}>{tools.length > 0 && <StepsBar done={done} total={Math.max(tools.length, 1)} current={current >= 0 ? current : undefined} />}</div>
+          <StatusPill status={run.status} />
+        </div>
+
+        {run.error && <ErrorNote error={run.error} />}
+        {run.reason === "max_steps" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped at the step limit ({run.maxSteps}).</div>}
+
+        <div>
+          {tools.length === 0 ? <div class="muted" style={{ fontSize: 13, padding: "8px 0" }}>No actions used{live ? " yet" : ""}.</div> : tools.map((x, i) => <StepLine s={x} i={i} />)}
+          {tools.some((x) => x.status === "waiting") && (
+            <div style={{ marginTop: 10 }}><Button size="sm" kind="primary" onClick={() => openRequests(c, tools.find((x) => x.status === "waiting")?.request)}>Review the request</Button></div>
+          )}
+        </div>
+
+        <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center" }}>
+            <span class="cap">Trace</span>
+            <span style={{ flex: 1 }} />
+            <span class="muted num" style={{ fontSize: 12.5 }}>{dur(elapsed)} · {kTokens(run.tokens.inputTokens)} tokens in · {kTokens(run.tokens.outputTokens)} out</span>
+          </div>
+          <Trace run={run} />
+        </section>
+      </div>
+
+      <aside class="run-side" aria-label="What it can touch">
+        <div class="cap">What it can touch</div>
+        <div>
+          {infos.length === 0 && <div class="muted" style={{ fontSize: 12.5 }}>Nothing yet. {run.mode === "read" ? "Read mode: only read-only actions are offered." : "Read-only actions are allowed; anything that changes things follows your mode and rules."}</div>}
+          {infos.map((a) => {
+            const acc = accessFor(a, run.mode, run.grantsUsed);
+            return (
+              <div class="touch">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div class="id">{a.id.replace(/\.v\d+$/, "")}</div>
+                  <div class="s">{[a.appName, run.grantsUsed.includes(a.id) ? "this task" : a.sideEffect === "none" ? "reads" : a.sideEffect].filter(Boolean).join(" · ")}</div>
+                </div>
+                <Pill kind={acc.kind}>{acc.label}</Pill>
+              </div>
+            );
+          })}
+          {run.grantsUsed.length > 0 && (
+            <button type="button" class="lnk" style={{ marginTop: 8 }} onClick={() => openView(c, { app: "core", view: "settings", params: { section: "permissions" } })}>Manage rules</button>
+          )}
+        </div>
+        {apps.length > 0 && (
+          <>
+            <div class="cap">It can see</div>
+            <div class="chips">{apps.map((a) => <span class="chip"><Icon name="box" size={12} />{a}</span>)}</div>
+          </>
+        )}
+        <div class="cap">Receipt</div>
+        <div class="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+          {live
+            ? "When it finishes, this page is the run's receipt: steps, what it was allowed, and cost. Mini's Activity has the same record."
+            : `${tools.length} action${tools.length === 1 ? "" : "s"} in ${dur(elapsed)}, ${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens${run.grantsUsed.length ? `, ${run.grantsUsed.length} allowed for this task` : ""}.`}
+        </div>
+        {activity && activity.length > 0 && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {activity.slice(0, 8).map((e) => (
+              <div style={{ display: "flex", gap: 8, fontSize: 12 }}>
+                <span class="muted num" style={{ flex: "none" }}>{fmtTime(e.at)}</span>
+                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={e.summary}>{e.summary}</span>
+                <Pill kind={e.result === "ok" ? "ok" : e.result === "denied" || e.result === "error" ? "danger" : "agent"}>{e.result}</Pill>
+              </div>
+            ))}
+            <button type="button" class="lnk" style={{ alignSelf: "flex-start" }} onClick={() => openView(c, { app: "core", view: "activity", params: { task: run.id } })}>Open in Activity</button>
+          </div>
+        )}
+        <span style={{ flex: 1 }} />
+        {saved && <div role="status" style={{ fontSize: 12.5, color: "var(--ok-ink)" }}>{saved}</div>}
+        <Button icon="wand" disabled={live || !run.prompt} onClick={async () => {
+          const r = await c.saveRecipe(run);
+          setSaved(`Saved “${r.title}” as a recipe.`);
+          try {
+            c.mini.ui.toast(`Saved “${r.title}” as a recipe`);
+          } catch {
+            // outside the shell
+          }
+        }} style={{ width: "100%" }}>Save as recipe</Button>
+      </aside>
+    </div>
+  );
+}
