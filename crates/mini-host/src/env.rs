@@ -32,7 +32,12 @@ impl HostEnv for HostEnvImpl {
     }
 
     fn emit(&self, event: Event) {
-        self.state.emit(event)
+        // A terminal ended: the sessions list changed (CR F4).
+        let ended = event.kind == "pty.exit";
+        self.state.emit(event);
+        if ended {
+            self.state.emit(Event::new("sessions.changed", serde_json::json!({})));
+        }
     }
 
     fn log_activity(&self, event: ActivityEvent) {
@@ -69,6 +74,17 @@ impl HostEnv for HostEnvImpl {
         Box::pin(async move { caps::call(&state, actor, app_id, Some(context), &capability, &op, args).await })
     }
 
+    fn app_settings(&self, app_id: &str, context: &Context) -> MiniResult<Value> {
+        let app = match apps::visible_app(&self.state, context, app_id)? {
+            Some(a) => a,
+            None => match apps::find_app(&self.state, app_id)? {
+                Some(a) => a,
+                None => return Ok(Value::Null),
+            },
+        };
+        apps::app_settings_unmasked(&self.state, &app)
+    }
+
     fn ask(&self, request: ApprovalRequest, wait_ms: u64) -> BoxFuture<'static, MiniResult<ApprovalRequest>> {
         let state = self.state.clone();
         Box::pin(async move {
@@ -93,6 +109,27 @@ pub fn list_actions(state: &S, ctx: &Context) -> MiniResult<Vec<ActionInfo>> {
 
 pub fn list_apps_json(state: &S, ctx: &Context) -> MiniResult<Value> {
     Ok(Value::Array(apps::visible_apps(state, ctx)?.iter().map(apps::app_json).collect()))
+}
+
+/// The activity rows written by one external agent (CR R4). The store filters by actor kind only, so
+/// page through the external rows until `limit` of this agent's are found.
+pub fn own_activity(state: &S, actor: &Actor, mut base: mini_store::ActivityQuery, limit: usize) -> MiniResult<Vec<ActivityEvent>> {
+    const PAGE: usize = 500;
+    let limit = limit.clamp(1, 1000);
+    base.actor_kind = Some("external".into());
+    base.limit = PAGE;
+    let mut mine: Vec<ActivityEvent> = Vec::new();
+    for _ in 0..20 {
+        let page = state.store.activity_query(&base)?;
+        let n = page.len();
+        base.before = page.last().map(|r| r.at);
+        mine.extend(page.into_iter().filter(|r| &r.actor == actor));
+        if n < PAGE || mine.len() >= limit {
+            break;
+        }
+    }
+    mine.truncate(limit);
+    Ok(mine)
 }
 
 /// In-process gateway for `mini mcp` (when embedded) and the CLI paths.
@@ -127,6 +164,10 @@ impl ActionGateway for HostGateway {
         Box::pin(async move {
             if matches!(actor, Actor::App { .. }) {
                 return Err(MiniError::forbidden("Apps need activity.read."));
+            }
+            // External agents (MCP over HTTP) see their own rows only.
+            if matches!(actor, Actor::External { .. }) {
+                return own_activity(&state, &actor, Default::default(), limit);
             }
             state.store.activity_query(&mini_store::ActivityQuery { limit: limit.max(1), ..Default::default() })
         })

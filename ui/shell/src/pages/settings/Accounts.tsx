@@ -9,7 +9,7 @@ import { useAction, useLoad } from "../common/hooks";
 import { plural } from "../common/format";
 import { ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { connectBody, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "./accounts";
+import { connectBody, connectDoneText, connectLabel, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "./accounts";
 import { SectionHead } from "./SettingsUi";
 
 export function Accounts(props: PageProps) {
@@ -102,7 +102,7 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
     const body = connectBody(f);
     const res = await act.run(() => api.connectAccount(body));
     setF((x) => ({ ...x, password: "" }));
-    if (res !== undefined) onDone(f.mode === "invite" ? "You joined the organisation" : "Signed in", res);
+    if (res !== undefined) onDone(connectDoneText(f.mode), res);
   };
   return { f, set, errs, go, busy: act.busy, error: act.error };
 }
@@ -112,14 +112,15 @@ export function ConnectFields({ c }: { c: ReturnType<typeof useConnect> }) {
   const inv = parseInvite(f.invite);
   return (
     <>
-      <Segmented<ConnectForm["mode"]> label="How to connect" value={f.mode} onChange={(m) => set({ mode: m })} items={[{ value: "signin", label: "Sign in" }, { value: "invite", label: "I have an invite" }]} />
+      <Segmented<ConnectForm["mode"]> label="How to connect" value={f.mode} onChange={(m) => set({ mode: m })} items={[{ value: "signin", label: "Sign in" }, { value: "invite", label: "I have an invite" }, { value: "create", label: "Create an account" }]} />
       {f.mode === "invite" && <Field label="Invite link or token" value={f.invite} onInput={(v) => { const p = parseInvite(v); set({ invite: v, ...(p?.portalUrl ? { portal: p.portalUrl } : {}) }); }} placeholder="https://acme.mini.host/invite/..." error={errs.invite} mono autoFocus />}
       <Field label="Portal address" value={f.portal} onInput={(v) => set({ portal: v })} placeholder="acme.mini.host" error={errs.portal} mono autoFocus={f.mode === "signin"}
         hint={inv?.portalUrl ? "Taken from your invite link." : normalisePortalUrl(f.portal) ? `Mini connects to ${normalisePortalUrl(f.portal)}` : undefined} />
-      {f.mode === "invite" && <Field label="Your name" value={f.name} onInput={(v) => set({ name: v })} error={errs.name} />}
+      {f.mode !== "signin" && <Field label="Your name" value={f.name} onInput={(v) => set({ name: v })} error={errs.name} />}
       <Field label="Email" type="email" value={f.email} onInput={(v) => set({ email: v })} error={errs.email} />
-      <Field label={f.mode === "invite" ? "Choose a password" : "Password"} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
+      <Field label={f.mode === "signin" ? "Password" : "Choose a password"} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
         hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Your portal token is kept in the vault.</span>} />
+      {f.mode === "create" && <div class="muted" style={{ fontSize: 12.5 }}>Creating an account works on portals that allow anyone to sign up. If this one is closed, ask for an invite.</div>}
       <ErrorNote error={c.error} />
     </>
   );
@@ -129,7 +130,7 @@ export function ConnectDialog({ onClose, onDone, initial }: { onClose: () => voi
   const c = useConnect(initial, onDone);
   return (
     <Dialog title="Connect a portal" sub="A portal is where your organisation's workspaces and apps live." width={500} onClose={onClose}
-      footer={<><Button onClick={onClose} disabled={c.busy}>Cancel</Button><Button kind="primary" onClick={c.go} disabled={c.busy}>{c.busy ? "Connecting..." : c.f.mode === "invite" ? "Join and register" : "Sign in"}</Button></>}>
+      footer={<><Button onClick={onClose} disabled={c.busy}>Cancel</Button><Button kind="primary" onClick={c.go} disabled={c.busy}>{connectLabel(c.f.mode, c.busy)}</Button></>}>
       <ConnectFields c={c} />
     </Dialog>
   );

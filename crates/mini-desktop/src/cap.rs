@@ -1,0 +1,536 @@
+//! The `host.webview` capability: validates a call, checks who owns the page, and hands a native
+//! command to the main thread (behind the [`MainThread`] trait, so the routing is testable without a window).
+
+use crate::ops::{Bounds, Op, Secret, Store};
+use crate::registry::{Entry, Registry};
+use mini_contract::{
+    new_id, Actor, BoxFuture, CapCall, CapOutput, Capability, Context, ErrorCode, HostEnv, MiniError, MiniResult, SideEffect,
+};
+use serde_json::{json, Value};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// A validated, ownership-checked request for the main thread.
+#[derive(Debug)]
+pub enum NativeCmd {
+    Create { id: String, app_id: String, view_instance: String, url: String, bounds: Bounds, store: Store, visible: bool },
+    Navigate { id: String, url: String },
+    SetBounds { id: String, bounds: Bounds },
+    SetVisible { id: String, visible: bool },
+    Back { id: String },
+    Forward { id: String },
+    Reload { id: String },
+    Stop { id: String },
+    Close { id: String },
+    Eval { id: String, script: String },
+    Find { id: String, text: String, backwards: bool },
+    Fill { id: String, username: Secret, password: Secret },
+    Zoom { id: String, factor: f64 },
+}
+
+/// Runs native commands on the thread that owns the window. The reply carries the op result.
+pub trait MainThread: Send + Sync + 'static {
+    fn run(&self, cmd: NativeCmd) -> BoxFuture<'static, MiniResult<Value>>;
+}
+
+/// How long the main thread gets to answer.
+#[derive(Debug, Clone, Copy)]
+pub struct Timeouts {
+    pub native: Duration,
+    pub script: Duration,
+}
+
+impl Default for Timeouts {
+    fn default() -> Self {
+        Timeouts { native: Duration::from_secs(10), script: Duration::from_secs(20) }
+    }
+}
+
+pub struct Core {
+    pub registry: Registry,
+    main: Arc<dyn MainThread>,
+    timeouts: Timeouts,
+}
+
+impl Core {
+    pub fn new(registry: Registry, main: Arc<dyn MainThread>, timeouts: Timeouts) -> Arc<Core> {
+        Arc::new(Core { registry, main, timeouts })
+    }
+
+    async fn send(&self, cmd: NativeCmd, limit: Duration) -> MiniResult<Value> {
+        match tokio::time::timeout(limit, self.main.run(cmd)).await {
+            Ok(r) => r,
+            Err(_) => Err(MiniError::new(ErrorCode::Timeout, "The page took too long to answer.")),
+        }
+    }
+
+    /// The app a call acts for. Apps (and workers or agents acting through an app) act for
+    /// themselves; `fillCredentials` is host-internal and acts for the app named in its arguments.
+    fn caller(call: &CapCall, op: &Op) -> MiniResult<String> {
+        match (&call.actor, op) {
+            (Actor::System, Op::FillCredentials { app_id, .. }) => Ok(app_id.clone()),
+            (_, Op::FillCredentials { .. }) => Err(MiniError::forbidden("Logins are filled in by Mini itself; apps cannot call this directly.")),
+            (Actor::System, _) => Err(MiniError::forbidden("Only apps can use webviews.")),
+            _ => call.app_id.clone().ok_or_else(|| MiniError::forbidden("Only apps can use webviews.")),
+        }
+    }
+
+    pub async fn handle(&self, call: CapCall) -> MiniResult<Value> {
+        let op = Op::parse(&call.op, &call.args)?;
+        let app = Self::caller(&call, &op)?;
+        if let Some(id) = op.target_id() {
+            self.registry.owned_by(id, &app)?;
+        }
+        tracing::debug!(op = %call.op, app = %app, "host.webview");
+        let native = self.timeouts.native;
+        let script = self.timeouts.script;
+        match op {
+            Op::Create { url, bounds, store, view_instance, visible } => {
+                let id = new_id("wv");
+                self.registry.insert(
+                    &id,
+                    Entry {
+                        app_id: app.clone(),
+                        view_instance: view_instance.clone(),
+                        context: call.context.clone(),
+                        store,
+                        url: url.clone(),
+                        title: String::new(),
+                        loading: url != "about:blank",
+                        visible,
+                    },
+                )?;
+                let cmd = NativeCmd::Create { id: id.clone(), app_id: app, view_instance, url, bounds, store, visible };
+                match self.send(cmd, native).await {
+                    Ok(_) => Ok(json!({ "id": id })),
+                    Err(e) => {
+                        // Removing the entry also tells a late-running create on the main thread to stand down.
+                        self.registry.remove(&id);
+                        Err(e)
+                    }
+                }
+            }
+            Op::Navigate { id, url } => {
+                self.send(NativeCmd::Navigate { id, url }, native).await?;
+                Ok(json!({}))
+            }
+            Op::SetBounds { id, bounds } => {
+                self.send(NativeCmd::SetBounds { id, bounds }, native).await?;
+                Ok(json!({}))
+            }
+            Op::Show { id } => {
+                self.send(NativeCmd::SetVisible { id, visible: true }, native).await?;
+                Ok(json!({}))
+            }
+            Op::Hide { id } => {
+                self.send(NativeCmd::SetVisible { id, visible: false }, native).await?;
+                Ok(json!({}))
+            }
+            Op::Back { id } => {
+                self.send(NativeCmd::Back { id }, native).await?;
+                Ok(json!({}))
+            }
+            Op::Forward { id } => {
+                self.send(NativeCmd::Forward { id }, native).await?;
+                Ok(json!({}))
+            }
+            Op::Reload { id } => {
+                self.send(NativeCmd::Reload { id }, native).await?;
+                Ok(json!({}))
+            }
+            Op::Stop { id } => {
+                self.send(NativeCmd::Stop { id }, native).await?;
+                Ok(json!({}))
+            }
+            Op::Close { id } => {
+                self.close_one(&id).await;
+                Ok(json!({}))
+            }
+            Op::CloseAll { view_instance } => {
+                let ids = self.registry.ids_for(&app, view_instance.as_deref());
+                for id in &ids {
+                    self.close_one(id).await;
+                }
+                Ok(json!({ "closed": ids.len() }))
+            }
+            Op::Eval { id, script: js } => self.send(NativeCmd::Eval { id, script: js }, script).await,
+            Op::Find { id, text, backwards } => self.send(NativeCmd::Find { id, text, backwards }, script).await,
+            Op::FillCredentials { id, username, password, .. } => {
+                let url = self.registry.get(&id).map(|e| e.url).unwrap_or_default();
+                if !(url.starts_with("http://") || url.starts_with("https://")) {
+                    return Err(MiniError::invalid("Open the site's login page before filling a login."));
+                }
+                self.send(NativeCmd::Fill { id, username, password }, script).await
+            }
+            Op::Zoom { id, factor } => {
+                self.send(NativeCmd::Zoom { id, factor }, native).await?;
+                Ok(json!({}))
+            }
+            Op::List => Ok(json!({ "webviews": self.registry.list_json(&app) })),
+        }
+    }
+
+    async fn close_one(&self, id: &str) {
+        // Closing is best effort: whatever the main thread says, the page is gone from our books.
+        let _ = self.send(NativeCmd::Close { id: id.to_string() }, self.timeouts.native).await;
+        self.registry.remove(id);
+    }
+
+    /// Close every page an app owns (the app was disabled, uninstalled or lost the capability).
+    pub async fn close_owner(&self, app_id: &str) -> usize {
+        let ids = self.registry.ids_for(app_id, None);
+        for id in &ids {
+            self.close_one(id).await;
+        }
+        ids.len()
+    }
+}
+
+/// The capability object registered with the host (`HostBuilder::capability`).
+pub struct WebviewCap {
+    core: Arc<Core>,
+}
+
+impl WebviewCap {
+    pub fn new(core: Arc<Core>) -> Self {
+        Self { core }
+    }
+}
+
+impl Capability for WebviewCap {
+    fn id(&self) -> &'static str {
+        "host.webview"
+    }
+
+    fn ops(&self) -> &'static [&'static str] {
+        crate::ops::OPS
+    }
+
+    fn op_side_effect(&self, op: &str) -> SideEffect {
+        match op {
+            "navigate" | "eval" | "fillCredentials" => SideEffect::External,
+            _ => SideEffect::None,
+        }
+    }
+
+    fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
+        let core = self.core.clone();
+        Box::pin(async move { core.handle(call).await.map(CapOutput::Json) })
+    }
+}
+
+/// Close the pages of apps that were uninstalled, disabled or lost the capability. The host has no
+/// public event subscription for capability providers, so this asks the host's own checked path
+/// (`env.cap` → `list`) which fails with `forbidden` for such apps. Runs only while pages exist.
+pub async fn janitor(core: Arc<Core>, env: Arc<dyn HostEnv>, every: Duration) {
+    loop {
+        tokio::time::sleep(every).await;
+        for (app, ctx) in core.registry.owners() {
+            if let Err(e) = probe(&env, &app, ctx).await {
+                if matches!(e.code, ErrorCode::Forbidden | ErrorCode::CapabilityNotGranted | ErrorCode::CapabilityNotDeclared | ErrorCode::NotFound) {
+                    let n = core.close_owner(&app).await;
+                    tracing::info!(app = %app, closed = n, "closed pages of an app that can no longer use host.webview");
+                }
+            }
+        }
+    }
+}
+
+async fn probe(env: &Arc<dyn HostEnv>, app: &str, ctx: Context) -> MiniResult<CapOutput> {
+    env.cap(Actor::App { app_id: app.to_string() }, app.to_string(), ctx, "host.webview".into(), "list".into(), json!({})).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mini_contract::{ActivityEvent, ApprovalRequest, InvokeRequest, InvokeResponse};
+    use std::path::PathBuf;
+    use std::sync::Mutex;
+
+    /// Records native commands and answers like a window would.
+    #[derive(Default)]
+    struct Mock {
+        seen: Mutex<Vec<String>>,
+        fail_create: Mutex<bool>,
+        hang: Mutex<bool>,
+    }
+
+    impl Mock {
+        fn seen(&self) -> Vec<String> {
+            self.seen.lock().unwrap().clone()
+        }
+    }
+
+    impl MainThread for Arc<Mock> {
+        fn run(&self, cmd: NativeCmd) -> BoxFuture<'static, MiniResult<Value>> {
+            let this = self.clone();
+            Box::pin(async move {
+                let label = match &cmd {
+                    NativeCmd::Create { id, app_id, view_instance, url, store, .. } => format!("create {id} {app_id} {view_instance} {url} {store:?}"),
+                    NativeCmd::Navigate { id, url } => format!("navigate {id} {url}"),
+                    NativeCmd::SetBounds { id, bounds } => format!("bounds {id} {},{},{},{}", bounds.x, bounds.y, bounds.w, bounds.h),
+                    NativeCmd::SetVisible { id, visible } => format!("visible {id} {visible}"),
+                    NativeCmd::Back { id } => format!("back {id}"),
+                    NativeCmd::Forward { id } => format!("forward {id}"),
+                    NativeCmd::Reload { id } => format!("reload {id}"),
+                    NativeCmd::Stop { id } => format!("stop {id}"),
+                    NativeCmd::Close { id } => format!("close {id}"),
+                    NativeCmd::Eval { id, script } => format!("eval {id} {script}"),
+                    NativeCmd::Find { id, text, backwards } => format!("find {id} {text} {backwards}"),
+                    NativeCmd::Fill { id, .. } => format!("fill {id}"),
+                    NativeCmd::Zoom { id, factor } => format!("zoom {id} {factor}"),
+                };
+                this.seen.lock().unwrap().push(label);
+                if *this.hang.lock().unwrap() {
+                    std::future::pending::<()>().await;
+                }
+                match cmd {
+                    NativeCmd::Create { .. } if *this.fail_create.lock().unwrap() => Err(MiniError::internal("no display")),
+                    NativeCmd::Eval { .. } => Ok(json!({ "result": 42 })),
+                    NativeCmd::Find { .. } => Ok(json!({ "found": true })),
+                    NativeCmd::Fill { .. } => Ok(json!({ "filled": true })),
+                    _ => Ok(json!({})),
+                }
+            })
+        }
+    }
+
+    struct NoEnv;
+    impl HostEnv for NoEnv {
+        fn profile_dir(&self) -> PathBuf {
+            PathBuf::new()
+        }
+        fn workspace_folder(&self, _: &Context) -> Option<PathBuf> {
+            None
+        }
+        fn emit(&self, _: mini_contract::Event) {}
+        fn log_activity(&self, _: ActivityEvent) {}
+        fn kv_get(&self, _: &str, _: &str) -> MiniResult<Option<Value>> {
+            Ok(None)
+        }
+        fn kv_set(&self, _: &str, _: &str, _: &Value) -> MiniResult<()> {
+            Ok(())
+        }
+        fn kv_delete(&self, _: &str, _: &str) -> MiniResult<()> {
+            Ok(())
+        }
+        fn kv_list(&self, _: &str, _: &str) -> MiniResult<Vec<String>> {
+            Ok(vec![])
+        }
+        fn vault_secret(&self, _: &str, _: &str) -> MiniResult<String> {
+            Err(MiniError::forbidden("no"))
+        }
+        fn invoke(&self, _: Actor, _: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>> {
+            Box::pin(async { Err(MiniError::internal("unused")) })
+        }
+        fn cap(&self, actor: Actor, app_id: String, _: Context, _: String, _: String, _: Value) -> BoxFuture<'static, MiniResult<CapOutput>> {
+            // behaves like the host: uninstalled apps are forbidden
+            Box::pin(async move {
+                if app_id == "gone" {
+                    Err(MiniError::forbidden("This app is not installed."))
+                } else if app_id == "flaky" {
+                    Err(MiniError::internal("db busy"))
+                } else {
+                    let _ = actor;
+                    Ok(CapOutput::Json(json!({})))
+                }
+            })
+        }
+        fn ask(&self, _: ApprovalRequest, _: u64) -> BoxFuture<'static, MiniResult<ApprovalRequest>> {
+            Box::pin(async { Err(MiniError::internal("unused")) })
+        }
+    }
+
+    fn setup() -> (WebviewCap, Arc<Mock>, Registry) {
+        let mock = Arc::new(Mock::default());
+        let registry = Registry::new();
+        let core = Core::new(registry.clone(), Arc::new(mock.clone()), Timeouts { native: Duration::from_millis(200), script: Duration::from_millis(200) });
+        (WebviewCap::new(core), mock, registry)
+    }
+
+    fn call(actor: Actor, app: Option<&str>, op: &str, args: Value) -> CapCall {
+        CapCall {
+            actor,
+            app_id: app.map(String::from),
+            context: Context { workspace: "local:ws_1".into(), ..Default::default() },
+            op: op.into(),
+            args,
+            constraints: json!({}),
+            env: Arc::new(NoEnv),
+        }
+    }
+
+    fn app_call(app: &str, op: &str, args: Value) -> CapCall {
+        call(Actor::App { app_id: app.into() }, Some(app), op, args)
+    }
+
+    async fn run(cap: &WebviewCap, c: CapCall) -> MiniResult<Value> {
+        match cap.call(c).await? {
+            CapOutput::Json(v) => Ok(v),
+            CapOutput::Stream(_) => panic!("unexpected stream"),
+        }
+    }
+
+    async fn create(cap: &WebviewCap, app: &str, inst: &str) -> String {
+        let v = run(
+            cap,
+            app_call(app, "create", json!({"url": "https://example.com/", "bounds": {"x": 1, "y": 2, "w": 300, "h": 200}, "viewInstance": inst})),
+        )
+        .await
+        .unwrap();
+        v["id"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn side_effect_classes_follow_the_contract() {
+        let (cap, _, _) = setup();
+        for op in ["navigate", "eval", "fillCredentials"] {
+            assert_eq!(cap.op_side_effect(op), SideEffect::External, "{op}");
+        }
+        for op in ["create", "setBounds", "show", "hide", "back", "forward", "reload", "stop", "close", "closeAll", "find", "zoom", "list"] {
+            assert_eq!(cap.op_side_effect(op), SideEffect::None, "{op}");
+        }
+        assert_eq!(cap.id(), "host.webview");
+        assert!(cap.ops().contains(&"fillCredentials"));
+    }
+
+    #[tokio::test]
+    async fn create_registers_then_forwards_to_the_main_thread() {
+        let (cap, mock, reg) = setup();
+        let id = create(&cap, "dev.mini.browser", "vi_1").await;
+        assert!(id.starts_with("wv_"));
+        assert_eq!(reg.get(&id).unwrap().app_id, "dev.mini.browser");
+        assert_eq!(mock.seen(), vec![format!("create {id} dev.mini.browser vi_1 https://example.com/ Personal")]);
+    }
+
+    #[tokio::test]
+    async fn a_failed_create_leaves_nothing_behind() {
+        let (cap, mock, reg) = setup();
+        *mock.fail_create.lock().unwrap() = true;
+        let r = run(&cap, app_call("a", "create", json!({"bounds": {"x":0,"y":0,"w":1,"h":1}, "viewInstance": "v"}))).await;
+        assert_eq!(r.unwrap_err().code, ErrorCode::Internal);
+        assert!(reg.is_empty());
+    }
+
+    #[tokio::test]
+    async fn apps_cannot_touch_each_others_pages() {
+        let (cap, mock, _) = setup();
+        let id = create(&cap, "a", "v").await;
+        for (op, args) in [
+            ("navigate", json!({"id": id, "url": "https://evil.example/"})),
+            ("eval", json!({"id": id, "script": "document.cookie"})),
+            ("close", json!({"id": id})),
+            ("setBounds", json!({"id": id, "bounds": {"x":0,"y":0,"w":1,"h":1}})),
+            ("show", json!({"id": id})),
+            ("zoom", json!({"id": id, "factor": 2})),
+        ] {
+            let e = run(&cap, app_call("b", op, args)).await.unwrap_err();
+            assert_eq!(e.code, ErrorCode::Forbidden, "{op}");
+        }
+        // nothing but the create reached the window
+        assert_eq!(mock.seen().len(), 1);
+        // an unknown id is simply not found
+        let e = run(&cap, app_call("b", "close", json!({"id": "wv_nope"}))).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::NotFound);
+        // the owner still can
+        assert_eq!(run(&cap, app_call("a", "eval", json!({"id": id, "script": "1+1"}))).await.unwrap(), json!({"result": 42}));
+    }
+
+    #[tokio::test]
+    async fn fill_credentials_is_host_internal_and_checks_the_owner() {
+        let (cap, mock, _) = setup();
+        let id = create(&cap, "dev.mini.browser", "v").await;
+        let args = |app: &str| json!({"id": id, "username": "me", "password": "pw", "appId": app});
+
+        // an app (even the owner) cannot call it
+        let e = run(&cap, app_call("dev.mini.browser", "fillCredentials", args("dev.mini.browser"))).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        // the user actor cannot either
+        let e = run(&cap, call(Actor::User, Some("dev.mini.browser"), "fillCredentials", args("dev.mini.browser"))).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        // system on behalf of another app: the appId does not own the page
+        let e = run(&cap, call(Actor::System, Some("mini"), "fillCredentials", args("dev.other"))).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        // system on behalf of the owner works
+        let ok = run(&cap, call(Actor::System, Some("mini"), "fillCredentials", args("dev.mini.browser"))).await.unwrap();
+        assert_eq!(ok, json!({"filled": true}));
+        assert_eq!(mock.seen().last().unwrap(), &format!("fill {id}"));
+        // system cannot use any other op
+        let e = run(&cap, call(Actor::System, Some("mini"), "close", json!({"id": id}))).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+    }
+
+    #[tokio::test]
+    async fn fill_requires_a_web_page() {
+        let (cap, _, _) = setup();
+        let v = run(&cap, app_call("a", "create", json!({"bounds": {"x":0,"y":0,"w":1,"h":1}, "viewInstance": "v"}))).await.unwrap();
+        let id = v["id"].as_str().unwrap();
+        let e = run(&cap, call(Actor::System, Some("mini"), "fillCredentials", json!({"id": id, "username": "u", "password": "p", "appId": "a"}))).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput);
+    }
+
+    #[tokio::test]
+    async fn close_and_close_all_clear_the_books() {
+        let (cap, mock, reg) = setup();
+        let a1 = create(&cap, "a", "v1").await;
+        let a2 = create(&cap, "a", "v2").await;
+        let b1 = create(&cap, "b", "v1").await;
+        run(&cap, app_call("a", "close", json!({"id": a1}))).await.unwrap();
+        assert!(!reg.contains(&a1));
+        // closeAll with an instance only closes that instance
+        let n = run(&cap, app_call("a", "closeAll", json!({"viewInstance": "v2"}))).await.unwrap();
+        assert_eq!(n, json!({"closed": 1}));
+        assert!(!reg.contains(&a2));
+        assert!(reg.contains(&b1));
+        let n = run(&cap, app_call("b", "closeAll", json!({}))).await.unwrap();
+        assert_eq!(n, json!({"closed": 1}));
+        assert!(reg.is_empty());
+        assert!(mock.seen().iter().filter(|s| s.starts_with("close ")).count() == 3);
+    }
+
+    #[tokio::test]
+    async fn list_shows_only_the_callers_pages() {
+        let (cap, _, _) = setup();
+        let a = create(&cap, "a", "v").await;
+        let _b = create(&cap, "b", "v").await;
+        let v = run(&cap, app_call("a", "list", json!({}))).await.unwrap();
+        assert_eq!(v["webviews"].as_array().unwrap().len(), 1);
+        assert_eq!(v["webviews"][0]["id"], a.as_str());
+        assert_eq!(v["webviews"][0]["url"], "https://example.com/");
+        assert_eq!(v["webviews"][0]["loading"], true);
+    }
+
+    #[tokio::test]
+    async fn a_main_thread_that_never_answers_times_out() {
+        let (cap, mock, reg) = setup();
+        *mock.hang.lock().unwrap() = true;
+        let e = run(&cap, app_call("a", "create", json!({"bounds": {"x":0,"y":0,"w":1,"h":1}, "viewInstance": "v"}))).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Timeout);
+        assert!(reg.is_empty());
+    }
+
+    #[tokio::test]
+    async fn invalid_input_never_reaches_the_window() {
+        let (cap, mock, _) = setup();
+        let e = run(&cap, app_call("a", "create", json!({"url": "file:///etc/passwd", "bounds": {"x":0,"y":0,"w":1,"h":1}, "viewInstance": "v"}))).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput);
+        let e = run(&cap, call(Actor::User, None, "list", json!({}))).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        assert!(mock.seen().is_empty());
+    }
+
+    #[tokio::test]
+    async fn janitor_closes_pages_of_apps_the_host_no_longer_allows() {
+        let (cap, _mock, reg) = setup();
+        let gone = create(&cap, "gone", "v").await;
+        let flaky = create(&cap, "flaky", "v").await;
+        let fine = create(&cap, "fine", "v").await;
+        let env: Arc<dyn HostEnv> = Arc::new(NoEnv);
+        let task = tokio::spawn(janitor(cap.core.clone(), env, Duration::from_millis(20)));
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        task.abort();
+        assert!(!reg.contains(&gone), "uninstalled app's page must be closed");
+        assert!(reg.contains(&flaky), "a transient error must not close pages");
+        assert!(reg.contains(&fine));
+    }
+}

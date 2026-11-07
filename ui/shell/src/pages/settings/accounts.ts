@@ -34,7 +34,8 @@ export function normalisePortalUrl(input: string): string | undefined {
   }
 }
 
-export interface ConnectForm { mode: "signin" | "invite"; portal: string; email: string; password: string; name: string; invite: string }
+/** `create` is a first-time sign-up with no invite (`register: true`); it only works on a portal that allows self-serve sign-up. */
+export interface ConnectForm { mode: "signin" | "invite" | "create"; portal: string; email: string; password: string; name: string; invite: string }
 
 export function validateConnect(f: ConnectForm): Partial<Record<keyof ConnectForm, string>> {
   const e: Partial<Record<keyof ConnectForm, string>> = {};
@@ -42,8 +43,9 @@ export function validateConnect(f: ConnectForm): Partial<Record<keyof ConnectFor
   if (f.mode === "invite" && !inv) e.invite = "Paste the invite link or token you were sent.";
   if (!normalisePortalUrl(f.portal) && !inv?.portalUrl) e.portal = "Enter the portal address, like acme.mini.host.";
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) e.email = "Enter your email address.";
-  if (f.password.length < (f.mode === "invite" ? 8 : 1)) e.password = f.mode === "invite" ? "Use at least 8 characters." : "Enter your password.";
-  if (f.mode === "invite" && !f.name.trim()) e.name = "Enter your name.";
+  const registering = f.mode !== "signin";
+  if (f.password.length < (registering ? 8 : 1)) e.password = registering ? "Use at least 8 characters." : "Enter your password.";
+  if (registering && !f.name.trim()) e.name = "Enter your name.";
   return e;
 }
 
@@ -52,5 +54,13 @@ export function connectBody(f: ConnectForm) {
   const inv = f.mode === "invite" ? parseInvite(f.invite) : undefined;
   const portalUrl = normalisePortalUrl(f.portal) ?? inv?.portalUrl ?? "";
   const base = { portalUrl, email: f.email.trim(), password: f.password };
+  if (f.mode === "create") return { ...base, name: f.name.trim(), register: true };
   return inv ? { ...base, inviteToken: inv.token, name: f.name.trim() } : base;
 }
+
+/** Label of the main button for a connect form. */
+export const connectLabel = (mode: ConnectForm["mode"], busy = false): string =>
+  busy ? "Connecting..." : mode === "invite" ? "Join and register" : mode === "create" ? "Create account" : "Sign in";
+
+/** Toast shown after connecting. */
+export const connectDoneText = (mode: ConnectForm["mode"]): string => (mode === "invite" ? "You joined the organisation" : mode === "create" ? "Account created" : "Signed in");

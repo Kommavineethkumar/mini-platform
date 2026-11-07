@@ -88,6 +88,14 @@ impl PtyApi for CapsPty {
         });
         Some((tx, output, scrollback))
     }
+
+    fn sessions(&self) -> Vec<(Option<String>, Value)> {
+        mini_caps::pty::PtyManager::global().list_with_owner()
+    }
+
+    fn kill_owned(&self, app_id: &str) -> usize {
+        mini_caps::pty::PtyManager::global().kill_owned_by(app_id)
+    }
 }
 
 pub fn pty() -> Arc<dyn PtyApi> {

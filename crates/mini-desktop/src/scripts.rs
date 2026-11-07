@@ -1,0 +1,186 @@
+//! JavaScript the desktop injects into pages, built as strings. Pure, so it is tested without a webview.
+//!
+//! Every script returns a JSON *string* (never a bare object): wry's macOS callback panics on values
+//! that are not plain JSON (for example a `Date`), so we always hand back text we serialized ourselves.
+
+use crate::ops::Secret;
+use mini_contract::{MiniError, MiniResult};
+use serde_json::{json, Value};
+
+pub const MAX_EVAL_RESULT: usize = 1024 * 1024;
+
+/// A JavaScript string literal for `s` (JSON, plus the two line separators older engines reject).
+pub fn js_string(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into()).replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029")
+}
+
+/// Wrap an expression so its value comes back as `{"ok":true,"v":…}` or `{"ok":false,"error":"…"}`.
+pub fn eval_wrapper(expression: &str) -> String {
+    format!(
+        "(function(){{try{{var __r=(\n{expression}\n);return JSON.stringify({{ok:true,v:(__r===undefined?null:__r)}});}}catch(e){{return JSON.stringify({{ok:false,error:String((e&&e.message)||e)}});}}}})()"
+    )
+}
+
+/// Turn what wry's callback gave us for an [`eval_wrapper`] script into the op result `{result}`.
+/// `raw` is the JSON text of the string the script returned (so a JSON string containing JSON).
+pub fn parse_eval_reply(raw: &str) -> MiniResult<Value> {
+    if raw.trim().is_empty() {
+        return Err(MiniError::invalid("The script could not run. It may have a syntax error, or the page blocked it."));
+    }
+    let inner: String = serde_json::from_str(raw).map_err(|_| MiniError::invalid("The script returned something that cannot be sent back."))?;
+    if inner.len() > MAX_EVAL_RESULT {
+        return Err(MiniError::invalid("The script's result is too large."));
+    }
+    let v: Value = serde_json::from_str(&inner).map_err(|_| MiniError::invalid("The script returned something that cannot be sent back."))?;
+    if v.get("ok").and_then(|o| o.as_bool()) == Some(true) {
+        Ok(json!({ "result": v.get("v").cloned().unwrap_or(Value::Null) }))
+    } else {
+        let msg = v.get("error").and_then(|e| e.as_str()).unwrap_or("The script failed.");
+        Err(MiniError::invalid(format!("The script failed: {}", msg.chars().take(300).collect::<String>())))
+    }
+}
+
+/// `window.find` as a fallback for in-page search (Linux, or macOS before 11).
+pub fn find_script(text: &str, backwards: bool) -> String {
+    eval_wrapper(&format!("window.find({}, false, {}, true, false, false, false)", js_string(text), backwards))
+}
+
+/// Fill a login form in the top frame: the password field that has focus, else the first visible
+/// password field; the username goes into the nearest visible text/email field before it (or the
+/// focused one). When the page only shows a username step, only that is filled.
+/// Returns `{"ok":true,"v":{"user":bool,"pass":bool}}`. The secrets are embedded as string
+/// literals and are not echoed back.
+pub fn fill_script(username: &Secret, password: &Secret) -> String {
+    let body = format!(
+        r#"(function(u,p){{
+  function vis(el){{ return !!(el && (el.offsetWidth||el.offsetHeight||el.getClientRects().length)) && !el.disabled && !el.readOnly; }}
+  function setv(el,v){{
+    var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+    if(d&&d.set){{d.set.call(el,v);}}else{{el.value=v;}}
+    el.dispatchEvent(new Event('input',{{bubbles:true}}));
+    el.dispatchEvent(new Event('change',{{bubbles:true}}));
+  }}
+  function kind(el){{ return (el.getAttribute('type')||'text').toLowerCase(); }}
+  var a=document.activeElement, pw=null, user=null;
+  var inputs=Array.prototype.slice.call(document.querySelectorAll('input'));
+  if(a&&a.tagName==='INPUT'&&kind(a)==='password'&&vis(a)) pw=a;
+  if(!pw) pw=inputs.filter(function(i){{return kind(i)==='password'&&vis(i);}})[0]||null;
+  var isUser=function(i){{ var k=kind(i); return (k==='text'||k==='email'||k==='tel'||k==='search')&&vis(i); }};
+  if(a&&a.tagName==='INPUT'&&isUser(a)) user=a;
+  if(!user){{
+    var looksLikeLogin=function(i){{ return /user|login|e-?mail|account|ident/i.test((i.name||'')+' '+(i.id||'')+' '+(i.getAttribute('autocomplete')||'')); }};
+    var pool=pw?inputs.filter(function(i){{return (!pw.form||i.form===pw.form)&&isUser(i)&&(i.compareDocumentPosition(pw)&Node.DOCUMENT_POSITION_FOLLOWING);}}):inputs.filter(function(i){{return isUser(i)&&looksLikeLogin(i);}});
+    user=pw?(pool[pool.length-1]||null):(pool[0]||null);
+  }}
+  var r={{user:false,pass:false}};
+  if(user){{ setv(user,u); r.user=true; }}
+  if(pw){{ setv(pw,p); r.pass=true; }}
+  return JSON.stringify({{ok:true,v:r}});
+}})({},{})"#,
+        js_string(&username.0),
+        js_string(&password.0)
+    );
+    body
+}
+
+/// What `fill_script` reports back, as the op result `{filled}`.
+pub fn parse_fill_reply(raw: &str) -> MiniResult<Value> {
+    if raw.trim().is_empty() {
+        return Err(MiniError::invalid("The page could not be filled. It may still be loading."));
+    }
+    let inner: String = serde_json::from_str(raw).map_err(|_| MiniError::invalid("The page gave an unexpected answer."))?;
+    let v: Value = serde_json::from_str(&inner).map_err(|_| MiniError::invalid("The page gave an unexpected answer."))?;
+    let r = v.get("v").cloned().unwrap_or(Value::Null);
+    let filled = r.get("user").and_then(|b| b.as_bool()).unwrap_or(false) || r.get("pass").and_then(|b| b.as_bool()).unwrap_or(false);
+    Ok(json!({ "filled": filled }))
+}
+
+/// The initialization script of the main (shell) webview: `window.__MINI__` and, outside dev
+/// mode, no context menu. Main frame only, so app iframes never see the token.
+pub fn shell_init_script(token: &str, host_url: &str, platform: &str, dev: bool) -> String {
+    let mut s = format!(
+        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {} }});",
+        js_string(token),
+        js_string(host_url),
+        js_string(platform)
+    );
+    if !dev {
+        s.push_str("window.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);");
+    }
+    s
+}
+
+/// The hook the shell exposes for native menu commands.
+pub fn shell_command_script(name: &str) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.command && window.__MINI_SHELL__.command({})", js_string(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn js_strings_are_safe_literals() {
+        assert_eq!(js_string("a\"b\\c\n"), "\"a\\\"b\\\\c\\n\"");
+        let s = js_string("x\u{2028}y\u{2029}z</script>");
+        assert!(!s.contains('\u{2028}') && !s.contains('\u{2029}'));
+        assert!(s.contains("\\u2028") && s.contains("\\u2029"));
+    }
+
+    #[test]
+    fn eval_wrapper_embeds_the_script_and_survives_trailing_comments() {
+        let w = eval_wrapper("document.title // trailing");
+        assert!(w.contains("document.title // trailing\n)"));
+        assert!(w.starts_with("(function(){try{"));
+    }
+
+    #[test]
+    fn eval_replies_are_decoded() {
+        // what wry hands back: JSON text of the string the script returned
+        let ok = serde_json::to_string(&r#"{"ok":true,"v":{"a":[1,2]}}"#).unwrap();
+        assert_eq!(parse_eval_reply(&ok).unwrap(), json!({"result": {"a": [1, 2]}}));
+        let null = serde_json::to_string(r#"{"ok":true,"v":null}"#).unwrap();
+        assert_eq!(parse_eval_reply(&null).unwrap(), json!({"result": null}));
+        let err = serde_json::to_string(r#"{"ok":false,"error":"boom"}"#).unwrap();
+        let e = parse_eval_reply(&err).unwrap_err();
+        assert!(e.message.contains("boom"));
+        // empty means the script did not run at all (syntax error / blocked)
+        assert!(parse_eval_reply("").is_err());
+        assert!(parse_eval_reply("not json").is_err());
+    }
+
+    #[test]
+    fn fill_script_embeds_secrets_as_literals_only() {
+        let s = fill_script(&Secret("me\"; alert(1); \"".into()), &Secret("p\u{2028}w".into()));
+        // quotes are escaped, so the injected text stays inside the literal
+        assert!(s.contains(r#"\"; alert(1); \""#));
+        assert!(!s.contains('\u{2028}'));
+        assert!(s.ends_with(")"));
+    }
+
+    #[test]
+    fn fill_reply_never_echoes_values() {
+        let raw = serde_json::to_string(r#"{"ok":true,"v":{"user":true,"pass":true}}"#).unwrap();
+        assert_eq!(parse_fill_reply(&raw).unwrap(), json!({"filled": true}));
+        let none = serde_json::to_string(r#"{"ok":true,"v":{"user":false,"pass":false}}"#).unwrap();
+        assert_eq!(parse_fill_reply(&none).unwrap(), json!({"filled": false}));
+        assert!(parse_fill_reply("").is_err());
+    }
+
+    #[test]
+    fn shell_init_script_sets_the_global_and_gates_the_context_menu() {
+        let prod = shell_init_script("msh_abc", "http://127.0.0.1:7410", "macos", false);
+        assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\" });"));
+        assert!(prod.contains("contextmenu"));
+        let dev = shell_init_script("t", "h", "linux", true);
+        assert!(!dev.contains("contextmenu"));
+    }
+
+    #[test]
+    fn shell_command_uses_the_documented_hook() {
+        assert_eq!(
+            shell_command_script("toggleSidebar"),
+            "window.__MINI_SHELL__ && window.__MINI_SHELL__.command && window.__MINI_SHELL__.command(\"toggleSidebar\")"
+        );
+    }
+}

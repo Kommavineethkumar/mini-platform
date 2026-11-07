@@ -8,6 +8,7 @@ import { useAction, useLoad } from "../common/hooks";
 import { type PageProps, leaveOnboarding } from "../common/shell";
 import { AppIcon, Code, ErrorState, Loading, Page } from "../common/ui";
 import { ConnectFields, useConnect } from "../settings/Accounts";
+import { connectLabel } from "../settings/accounts";
 import { asMode, AGENT_MODES, type AgentMode, saveSetting } from "../settings/core";
 import { PROVIDER_KINDS, providerBody, validateProvider, kindLabel, type ProviderForm } from "../settings/models";
 import { Choice } from "../settings/SettingsUi";
@@ -250,8 +251,8 @@ function Account(c: Ctx & { initialPortal?: string }) {
     } catch (e) { setProblem(humanError(e)); } finally { setBusyAfter(false); }
   });
   return (
-    <Frame title={conn.f.mode === "invite" ? "Join your organisation" : "Sign in to your portal"} sub="Use the invite you were sent, or sign in with your work account." left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={conn.go} disabled={conn.busy || busyAfter}>{conn.busy || busyAfter ? "Connecting..." : conn.f.mode === "invite" ? "Join and register" : "Sign in"}</Button></>}>
+    <Frame title={conn.f.mode === "invite" ? "Join your organisation" : conn.f.mode === "create" ? "Create your account" : "Sign in to your portal"} sub="Use the invite you were sent, sign in with your work account, or create an account if the portal allows it." left={stepText(c)}
+      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={conn.go} disabled={conn.busy || busyAfter}>{connectLabel(conn.f.mode, conn.busy || busyAfter)}</Button></>}>
       <ConnectFields c={conn} />
       <ErrorNote error={problem} />
     </Frame>

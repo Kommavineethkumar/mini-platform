@@ -474,6 +474,69 @@ pub fn set_enabled(state: &HostState, id: &str, scope: Option<&Scope>, enabled: 
     Ok(())
 }
 
+/// End everything an app is doing now without disabling it (`POST /api/v1/apps/{id}/stop`, CR F5):
+/// running worker calls, the terminals it owns, UI-handled invocations waiting on its views, its app
+/// and agent-run tokens (open views must fetch new ones), and its island.
+pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
+    let app = find_app(state, id)?.ok_or_else(|| MiniError::not_found("That app is not installed."))?;
+    let worker_calls = state.worker.as_ref().map(|w| w.stop(id)).unwrap_or(0);
+    let terminals = state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0);
+    let mut ui_invocations = 0;
+    {
+        let mut pending = state.ui_pending.lock().unwrap();
+        let ids: Vec<String> = pending.iter().filter(|(_, p)| p.app_id == id).map(|(k, _)| k.clone()).collect();
+        for k in ids {
+            if let Some(p) = pending.remove(&k) {
+                let _ = p.tx.send(Err(MiniError::new(ErrorCode::Conflict, format!("{} was stopped.", app.manifest.name))));
+                ui_invocations += 1;
+            }
+        }
+    }
+    let tokens = state.store.tokens_delete_for_app(id)?;
+    state.emit(Event::new("island", json!({ "appId": id, "state": "rest", "text": "", "progress": null })).for_app(id));
+    state.emit(Event::new("apps.changed", json!({ "appId": id, "change": "stopped" })));
+    state.log(
+        &Actor::User,
+        Some(id),
+        "app.stopped",
+        None,
+        format!("Stopped {}", app.manifest.name),
+        "ok",
+        json!({ "workerCalls": worker_calls, "terminals": terminals, "uiInvocations": ui_invocations, "tokens": tokens }),
+        None,
+        None,
+    );
+    Ok(json!({ "id": id, "stopped": { "workerCalls": worker_calls, "terminals": terminals, "uiInvocations": ui_invocations, "tokens": tokens } }))
+}
+
+/// Running sessions of the apps visible in `ctx` (CR F4): terminal PTYs for now.
+/// `[{appId, id, title, status, startedAt, kind, cwd}]`, oldest first.
+pub fn list_sessions(state: &HostState, ctx: &Context) -> MiniResult<Value> {
+    let Some(pty) = state.pty.as_ref() else { return Ok(json!([])) };
+    let visible: std::collections::HashSet<String> = visible_apps(state, ctx)?.into_iter().filter(|a| a.enabled).map(|a| a.id).collect();
+    let base = |p: &str| p.trim_end_matches('/').rsplit('/').next().unwrap_or(p).to_string();
+    let mut out = Vec::new();
+    for (owner, info) in pty.sessions() {
+        let Some(owner) = owner.filter(|o| visible.contains(o)) else { continue };
+        if info["status"] != "running" {
+            continue;
+        }
+        let shell = base(info["shell"].as_str().unwrap_or("shell"));
+        let cwd = info["cwd"].as_str().unwrap_or("");
+        let title = if cwd.is_empty() || base(cwd).is_empty() { shell } else { format!("{shell} · {}", base(cwd)) };
+        out.push(json!({
+            "appId": owner,
+            "id": info["id"],
+            "title": title,
+            "status": "running",
+            "startedAt": info["startedAt"],
+            "kind": "terminal",
+            "cwd": cwd,
+        }));
+    }
+    Ok(Value::Array(out))
+}
+
 /// Dev mode: link an unpacked app folder (served from disk, hot reload).
 pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
     let raw = std::fs::read(folder.join("manifest.json")).map_err(|_| bad("The folder has no manifest.json."))?;
@@ -517,12 +580,21 @@ pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
 // ---------------------------------------------------------------- settings
 
 pub fn app_settings(state: &HostState, app: &InstalledApp) -> MiniResult<Value> {
+    app_settings_inner(state, app, true)
+}
+
+/// Stored values merged over manifest defaults, secrets included (for workers: CR R2/H5).
+pub fn app_settings_unmasked(state: &HostState, app: &InstalledApp) -> MiniResult<Value> {
+    app_settings_inner(state, app, false)
+}
+
+fn app_settings_inner(state: &HostState, app: &InstalledApp, mask_secrets: bool) -> MiniResult<Value> {
     let stored = state.store.kv_get("core:app-settings", &app.id)?.unwrap_or_else(|| json!({}));
     let mut out = serde_json::Map::new();
     for def in &app.manifest.settings {
         let v = stored.get(&def.key).cloned().or_else(|| def.default.clone()).unwrap_or(Value::Null);
-        // Secret settings are never echoed back; only whether they are set.
-        if def.kind == "secret" {
+        // Secret settings are never echoed to UIs; only whether they are set.
+        if def.kind == "secret" && mask_secrets {
             out.insert(def.key.clone(), json!({ "set": !v.is_null() }));
         } else {
             out.insert(def.key.clone(), v);

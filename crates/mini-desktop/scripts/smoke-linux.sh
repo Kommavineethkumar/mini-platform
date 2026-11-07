@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Manual Linux smoke test for mini-desktop (not a cargo test).
+#
+# Builds examples/smoke.rs and runs it under Xvfb: the real Tao window, a real WebKitGTK shell webview with
+# the token init script, and a child webview created and driven through the host.webview capability.
+# If ImageMagick's `import` is available, a screenshot of the virtual screen is saved.
+#
+# Usage: crates/mini-desktop/scripts/smoke-linux.sh [output-dir]      (default: a temp dir, printed at the end)
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="$(cd "$here/../../.." && pwd)"
+out="${1:-$(mktemp -d)}"
+mkdir -p "$out"
+
+command -v xvfb-run >/dev/null || { echo "xvfb-run is not installed (apt install xvfb)"; exit 2; }
+
+echo "== building the smoke example"
+(cd "$repo" && cargo build -p mini-desktop --example smoke)
+bin="$repo/target/debug/examples/smoke"
+
+profile="$out/profile"
+rm -rf "$profile"; mkdir -p "$profile"
+ready="$out/ready"; rm -f "$ready"
+log="$out/smoke.log"
+
+# A fake xdg-open records what the shell asked the system browser to open.
+mkdir -p "$out/bin"
+printf '#!/bin/sh\nprintf "%%s\\n" "$1" >> "$XDG_LOG"\n' > "$out/bin/xdg-open"
+chmod +x "$out/bin/xdg-open"
+export XDG_LOG="$out/xdg-open.log"; rm -f "$XDG_LOG"
+export PATH="$out/bin:$PATH"
+
+# Software rendering under Xvfb is more reliable without GPU compositing. (The WebKit sandbox stays on.)
+export WEBKIT_DISABLE_COMPOSITING_MODE=1
+export MINI_SMOKE_PROFILE="$profile" MINI_SMOKE_READY="$ready" MINI_SMOKE_HOLD_MS=3000
+
+echo "== running under xvfb (log: $log)"
+xvfb-run -a -s "-screen 0 1280x860x24" bash -c '
+  "$0" >"$1" 2>&1 &
+  pid=$!
+  # wait for the child page to be on screen (or the app to end)
+  for _ in $(seq 1 120); do
+    [ -e "$2" ] && break
+    kill -0 $pid 2>/dev/null || break
+    sleep 0.25
+  done
+  if [ -e "$2" ]; then
+    sleep 0.5
+    if command -v import >/dev/null; then import -window root "$3" && echo "screenshot: $3"; else echo "ImageMagick (import) not found: no screenshot"; fi
+  fi
+  wait $pid
+  echo "exit status: $?"
+' "$bin" "$log" "$ready" "$out/screenshot.png" || true
+
+echo "== output"
+cat "$log"
+echo "== window state saved: $(tr -d '\n ' < "$profile/window.json" 2>/dev/null || echo none)"
+echo "== shell IPC: links handed to xdg-open: $(tr '\n' ' ' < "$XDG_LOG" 2>/dev/null || echo none)"
+ok=1
+grep -q "SMOKE RESULT OK" "$log" || ok=0
+[ "$(cat "$XDG_LOG" 2>/dev/null)" = "https://example.com/?from=shell" ] || { echo "IPC check failed: expected exactly the https link"; ok=0; }
+if [ "$ok" = 1 ]; then echo "SMOKE PASSED"; else echo "SMOKE FAILED"; exit 1; fi
+echo "artifacts in: $out"

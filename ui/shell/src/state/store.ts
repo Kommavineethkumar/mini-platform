@@ -1,7 +1,7 @@
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal } from "@preact/signals";
 import type { ApprovalRequest, Context, ContextsTree, InstalledApp, MiniEvent, Slot } from "@mini/types";
-import { api, bootstrap, explain, hostUrl, shellToken } from "../api/client";
+import { api, bootstrap, explain, hostUrl, shellToken, type SessionInfo } from "../api/client";
 import { broadcast } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
@@ -33,6 +33,8 @@ export const catalogVersion = signal(0);
 /** Bumped on every `activity.appended` event, so pages can refresh live. */
 export const activityTick = signal(0);
 export const badges = signal<Record<string, number>>({});
+/** Running sessions (terminals) of the apps in the active context, for the sidebar (CR F4). */
+export const sessions = signal<SessionInfo[]>([]);
 export const route = signal("");
 export const hiddenFrames = signal<{ id: string; appId: string; viewId: string }[]>([]);
 export const recents = signal<{ appId: string; viewId: string; params?: unknown }[]>([]);
@@ -254,7 +256,14 @@ export function closeApp(appId: string) {
     hiddenFrames.value = hiddenFrames.value.filter((h) => h.appId !== appId);
     commit(l, closed);
   });
-  toast(`${appById.value.get(appId)?.manifest.name ?? "App"} stopped.`);
+  // The views are gone; now the host ends what the app is still doing (worker calls, terminals) and revokes its tokens.
+  const name = appById.value.get(appId)?.manifest.name ?? "App";
+  api.stopApp(appId)
+    .then(() => { toast(`${name} stopped.`); void refreshSessions(); })
+    .catch((e) => toast(`${name} closed, but it could not be stopped: ${explain(e)}`, { icon: "warn" }));
+}
+export async function refreshSessions() {
+  try { sessions.value = await api.sessions(); } catch { /* older host or offline: no sessions */ }
 }
 export function setMode(mode: Mode) {
   const r = lSetMode(layout.value, mode);
@@ -329,10 +338,11 @@ export async function loadContext() {
   const my = ++loadSeq;
   const tree = await api.contexts();
   const ws = tree.active?.workspace ?? "";
-  const [appList, rawLayout, reqs] = await Promise.all([api.apps(), ws ? api.layout(ws).catch(() => null) : Promise.resolve(null), api.requests("pending").catch(() => [] as ApprovalRequest[])]);
+  const [appList, rawLayout, reqs, sess] = await Promise.all([api.apps(), ws ? api.layout(ws).catch(() => null) : Promise.resolve(null), api.requests("pending").catch(() => [] as ApprovalRequest[]), api.sessions().catch(() => [] as SessionInfo[])]);
   if (my !== loadSeq) return;
   batch(() => {
     contexts.value = tree;
+    sessions.value = sess;
     apps.value = appList;
     pendingRequests.value = reqs;
     titles.value = {};
@@ -426,10 +436,11 @@ export function handleEvent(ev: MiniEvent) {
     case "app.settings": hooks.pushSettings(s(ev.appId), ev.settings); break;
     case "settings.changed": later("settings", async () => { const t = themeFromSettings(await api.coreSettings()); if (t && t !== themePref.value) { themePref.value = t; ls.set("mini.theme", t); } }); break;
     case "contexts.changed": later("contexts", refreshContexts); break;
-    case "events.lagged": later("resync", async () => { await Promise.all([refreshApps(), refreshRequests(), refreshContexts()]); }, 0); break;
+    case "events.lagged": later("resync", async () => { await Promise.all([refreshApps(), refreshRequests(), refreshContexts(), refreshSessions()]); }, 0); break;
     case "action.ui_invoke": hooks.uiInvoke(ev); break;
     case "catalog.changed": catalogVersion.value++; break;
     case "activity.appended": activityTick.value++; break;
+    case "sessions.changed": later("sessions", refreshSessions, 150); break;
     case "portal.status": later("portal", async () => { await refreshContexts(); status.value = await api.status(); }); break;
   }
 }
@@ -465,7 +476,7 @@ export async function init() {
     onStatus: (online, again) => {
       connection.value = online ? "online" : "reconnecting";
       // Events may have been missed while offline: refresh what is cheap to refresh (not the layout).
-      if (online && again) { refreshApps().catch(() => {}); refreshRequests().catch(() => {}); refreshContexts().catch(() => {}); }
+      if (online && again) { refreshApps().catch(() => {}); refreshRequests().catch(() => {}); refreshContexts().catch(() => {}); void refreshSessions(); }
     },
   });
 

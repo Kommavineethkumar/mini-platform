@@ -515,7 +515,7 @@ async fn vault_capability_lists_metadata_and_fills_webviews() {
         assert_eq!(calls.len(), 1);
         let (actor, app, _ctx, capability, op, args) = &calls[0];
         assert_eq!(actor, &Actor::System);
-        assert_eq!(app, "mini");
+        assert_eq!(app, "dev.browser", "routed under the asking app so the desktop can check page ownership");
         assert_eq!(
             (capability.as_str(), op.as_str()),
             ("host.webview", "fillCredentials")

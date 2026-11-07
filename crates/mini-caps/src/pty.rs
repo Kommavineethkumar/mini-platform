@@ -129,6 +129,24 @@ impl PtyManager {
         v.iter().map(|s| s.info()).collect()
     }
 
+    /// Every session with the app that spawned it (`None` for sessions without an owner), oldest first.
+    pub fn list_with_owner(&self) -> Vec<(Option<String>, Value)> {
+        let mut v: Vec<Arc<Session>> = lock(&self.reg).sessions.values().cloned().collect();
+        v.sort_by_key(|s| s.started_at);
+        v.iter().map(|s| (s.owner.clone(), s.info())).collect()
+    }
+
+    /// Hang up every running session owned by `owner`. Returns how many were running.
+    pub fn kill_owned_by(&self, owner: &str) -> usize {
+        let ids: Vec<String> = lock(&self.reg)
+            .sessions
+            .values()
+            .filter(|s| s.owner.as_deref() == Some(owner) && !s.exited.load(Ordering::SeqCst))
+            .map(|s| s.id.clone())
+            .collect();
+        ids.iter().filter(|id| self.kill(id).is_ok()).count()
+    }
+
     pub fn info(&self, id: &str) -> Option<Value> {
         lock(&self.reg).sessions.get(id).map(|s| s.info())
     }

@@ -1,2 +1,86 @@
-//! Desktop window. Owner: desktop agent.
+//! Mini desktop: a native window (Tao + WRY) that shows the shell, and native child webviews for the
+//! `host.webview` capability (the Browser app's tabs). See README.md.
+//!
+//! ```ignore
+//! let builder = HostBuilder::new(profile).capabilities(mini_host::default_capabilities()).worker(worker);
+//! mini_desktop::run(builder, mini_desktop::DesktopOptions { title: "Mini".into(), dev_tools: false })?;
+//! ```
+
 pub use mini_contract;
+
+pub mod cap;
+pub mod events;
+pub mod ipc;
+pub mod ops;
+pub mod registry;
+pub mod scripts;
+pub mod window_state;
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod native;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod app;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use app::{run, run_with, Ready};
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn run(_builder: mini_host::HostBuilder, _opts: DesktopOptions) -> anyhow::Result<()> {
+    anyhow::bail!("The Mini desktop window supports macOS and Linux. Use `mini serve` and open the shell in a browser.")
+}
+
+/// What the desktop needs from the binary.
+#[derive(Debug, Clone)]
+pub struct DesktopOptions {
+    /// Window title (macOS hides it; the title bar is part of the shell).
+    pub title: String,
+    /// Enable the web inspector for the shell, the context menu and View > Reload.
+    pub dev_tools: bool,
+}
+
+impl Default for DesktopOptions {
+    fn default() -> Self {
+        DesktopOptions { title: "Mini".into(), dev_tools: false }
+    }
+}
+
+/// Is there a display to open a window on? Linux needs `DISPLAY` or `WAYLAND_DISPLAY`.
+pub fn display_available_with(get: impl Fn(&str) -> Option<String>) -> bool {
+    if cfg!(target_os = "macos") {
+        return true;
+    }
+    ["DISPLAY", "WAYLAND_DISPLAY"].iter().any(|k| get(k).is_some_and(|v| !v.is_empty()))
+}
+
+/// The error shown when there is no display.
+pub const NO_DISPLAY_MESSAGE: &str =
+    "There is no display to open the Mini window on (DISPLAY and WAYLAND_DISPLAY are not set). Run `mini serve` and open the address it prints in a browser.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_detection() {
+        let none = |_: &str| None;
+        let x11 = |k: &str| (k == "DISPLAY").then(|| ":0".to_string());
+        let wayland = |k: &str| (k == "WAYLAND_DISPLAY").then(|| "wayland-0".to_string());
+        let empty = |_: &str| Some(String::new());
+        if cfg!(target_os = "macos") {
+            assert!(display_available_with(none));
+        } else {
+            assert!(!display_available_with(none));
+            assert!(!display_available_with(empty));
+            assert!(display_available_with(x11));
+            assert!(display_available_with(wayland));
+        }
+    }
+
+    #[test]
+    fn options_default_to_a_plain_window() {
+        let o = DesktopOptions::default();
+        assert_eq!(o.title, "Mini");
+        assert!(!o.dev_tools);
+    }
+}

@@ -64,6 +64,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}", get(get_app).delete(uninstall))
         .route("/apps/{id}/enable", post(enable_app))
         .route("/apps/{id}/disable", post(disable_app))
+        .route("/apps/{id}/stop", post(stop_app))
         .route("/apps/{id}/settings", get(get_settings).put(put_settings))
         .route("/apps/{id}/icon", get(app_icon))
         .route("/apps/{id}/token", post(app_token))
@@ -73,6 +74,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/dev/shell-token", get(dev_shell_token))
         .route("/layout", get(get_layout).put(put_layout))
         .route("/views/open", post(views_open))
+        .route("/sessions", get(list_sessions))
         .route("/actions", get(list_actions))
         .route("/actions/invoke", post(invoke))
         .route("/actions/ui-result", post(ui_result))
@@ -478,6 +480,11 @@ async fn disable_app(State(s): State<S>, c: Caller, Path(id): Path<String>, Quer
     ok(json!({ "id": id, "enabled": false }))
 }
 
+async fn stop_app(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(apps::stop_app(&s, &id)?)
+}
+
 fn settings_target(s: &S, c: &Caller, id: &str) -> Result<mini_contract::InstalledApp, ApiError> {
     if !c.is_shell() && c.app_id.as_deref() != Some(id) {
         return Err(forbidden("Apps can only read their own settings."));
@@ -581,11 +588,25 @@ async fn catalog(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<V
 }
 
 async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
-    c.need_sc()?;
+    // S and C (the person), or an app that holds `portal.api` (the Portal app's Publish form, CR A1).
+    let by_app = !c.is_user();
+    if by_app {
+        let app_id = match &c.actor {
+            Actor::App { app_id } => app_id.clone(),
+            _ => return Err(forbidden("Only the Mini shell, the CLI or an app with portal.api can publish.")),
+        };
+        let app = apps::find_app(&s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
+        dispatch::grant_constraints(&s, &app, "portal.api")?;
+    }
     use base64::Engine;
     let bytes = if let Some(p) = b["path"].as_str() {
-        if !std::path::Path::new(p).is_absolute() {
+        let path = std::path::Path::new(p);
+        if !path.is_absolute() {
             return Err(err(ErrorCode::InvalidInput, "path must be absolute"));
+        }
+        // An app may only point the host at a package file, never at any file on the disk.
+        if by_app && !path.extension().map(|e| e.eq_ignore_ascii_case("minipkg")).unwrap_or(false) {
+            return Err(err(ErrorCode::InvalidInput, "path must be a .minipkg file."));
         }
         std::fs::read(p).map_err(|_| err(ErrorCode::NotFound, "Package file not found."))?
     } else if let Some(b64) = b["pkg"].as_str().or(b["base64"].as_str()) {
@@ -662,6 +683,13 @@ async fn put_layout(State(s): State<S>, c: Caller, Query(q): Q, JsonBody(b): Jso
     }
     s.store.layout_set(&ws, &b)?;
     ok(b)
+}
+
+/// Running sessions in a context (CR F4). `context=current` (the default) or `?workspace=…` like the other lists.
+async fn list_sessions(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let ctx = ctx_from_query(&s, &q)?;
+    ok(apps::list_sessions(&s, &ctx)?)
 }
 
 async fn views_open(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -882,17 +910,16 @@ async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, J
 
 async fn activity(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     if let Actor::External { .. } = &c.actor {
-        // External agents read their own rows only.
-        let limit: usize = q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(100).min(1000);
-        let rows = s.store.activity_query(&mini_store::ActivityQuery {
-            actor_kind: Some("external".into()),
+        // External agents read their own rows only (CR R4): the actor filter is forced, whatever the query says.
+        let limit: usize = q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(100).clamp(1, 1000);
+        let base = mini_store::ActivityQuery {
+            app_id: q.get("app").cloned().filter(|v| !v.is_empty()),
             q: q.get("q").cloned(),
             since: q.get("since").and_then(|v| v.parse().ok()),
-            limit: 1000,
+            before: q.get("before").and_then(|v| v.parse().ok()),
             ..Default::default()
-        })?;
-        let mine: Vec<_> = rows.into_iter().filter(|r| r.actor == c.actor).take(limit).collect();
-        return ok(to_value(&mine));
+        };
+        return ok(to_value(&env::own_activity(&s, &c.actor, base, limit)?));
     }
     if !c.is_user() {
         let app_id = c.app_id.clone().ok_or_else(|| forbidden("Reading activity needs activity.read."))?;

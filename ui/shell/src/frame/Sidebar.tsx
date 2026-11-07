@@ -2,12 +2,12 @@
 import { useState } from "preact/hooks";
 import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import type { InstalledApp } from "@mini/types";
-import { api } from "../api/client";
+import { api, type SessionInfo } from "../api/client";
 import { ISLAND_LABEL } from "../state/island";
 import { CORE, sidePanelOf, type ViewItem } from "../state/layout";
 import {
   activeLabel, apps, askConfirm, badges, closeView, contexts, contextFor, dragging, focusView, focused, island, islands, itemTitle, launchable, layout, newWorkspaceOpen, openCore, openView,
-  paletteOpen, recents, signOut, sidebarMode, sidebarSheet, sidebarWidth, slotsOf, switchContext, toast,
+  paletteOpen, recents, sessions, signOut, sidebarMode, sidebarSheet, sidebarWidth, slotsOf, switchContext, toast,
 } from "../state/store";
 import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
 import { pageIcon, pageTitle } from "../state/pages";
@@ -96,6 +96,19 @@ function ViewRow({ item }: { item: ViewItem }) {
       </button>
       <button type="button" class="x" aria-label={`Close ${t.title || t.app}`} onClick={() => closeView(item.id)} style={{ position: "absolute", right: 6, top: 4 }}><Icon name="x" size={12} /></button>
     </div>
+  );
+}
+
+/** A running session (a terminal) of an app; opens or focuses that app. */
+function SessionRow({ s }: { s: SessionInfo }) {
+  const app = apps.value.find((a) => a.id === s.appId);
+  const go = () => { const it = layout.value.items.find((i) => i.appId === s.appId); if (it) focusView(it.id); else openView({ appId: s.appId }); };
+  return (
+    <button type="button" class="sb-row" onClick={go} title={`${s.title}${app ? ` · ${app.manifest.name}` : ""}`}>
+      <span style={{ display: "flex", color: "var(--muted)" }}><Icon name="term" size={14} /></span>
+      <span class="t">{s.title}</span>
+      <span class="r" style={{ color: "var(--ok-ink, var(--muted))" }}>Running</span>
+    </button>
   );
 }
 
@@ -207,6 +220,8 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
           <>
             {open.length > 0 && <div class="sb-sec"><span class="grow">Views</span></div>}
             {open.map((it) => <ViewRow key={it.id} item={it} />)}
+            {sessions.value.length > 0 && <div class="sb-sec"><span class="grow">Sessions</span></div>}
+            {sessions.value.map((x) => <SessionRow key={x.id} s={x} />)}
             {reopen.length > 0 && <div class="sb-sec"><span class="grow">Recent</span></div>}
             {reopen.map((r) => <RecentRow key={`${r.appId}/${r.viewId}`} {...r} />)}
           </>

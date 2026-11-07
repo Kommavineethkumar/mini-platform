@@ -15,12 +15,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 fn pkg_bytes(dir: &Path, id: &str) -> Vec<u8> {
+    pkg_bytes_with(dir, id, json!([{"id": "storage.kv"}, {"id": "net.fetch", "hosts": ["acme.test"]}]))
+}
+
+fn pkg_bytes_with(dir: &Path, id: &str, capabilities: Value) -> Vec<u8> {
     let manifest = json!({
         "schema": "mini.app/v1", "id": id, "name": id, "version": "0.1.0",
         "publisher": {"id": "acme", "name": "Acme"},
         "entry": {"ui": "ui/index.html"},
         "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
-        "capabilities": [{"id": "storage.kv"}, {"id": "net.fetch", "hosts": ["acme.test"]}]
+        "capabilities": capabilities
     });
     let out: PathBuf = dir.join(format!("{id}.minipkg"));
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&out).unwrap());
@@ -219,6 +223,40 @@ async fn connect_tree_templates_catalog_proxy_publish_offline() {
     assert_eq!(st, 200, "{r}");
     assert_eq!(r["listing"]["status"], "pending");
     assert!(seen.lock().unwrap().published.is_some());
+
+    // an app token can publish only with the portal.api grant (CR A1)
+    let mut tokens = Vec::new();
+    for (id, caps) in [("dev.acme.plain", json!([{"id": "storage.kv"}])), ("dev.acme.portalapp", json!([{"id": "storage.kv"}, {"id": "portal.api", "reason": "Publish"}]))] {
+        pkg_bytes_with(dir.path(), id, caps);
+        let file = dir.path().join(format!("{id}.minipkg"));
+        let (st, r) = call("POST", u("/api/v1/apps/install"), &sh, Some(json!({"source": {"kind": "file", "path": file}, "scope": {"kind": "user"}}))).await;
+        assert_eq!(st, 200, "{r}");
+        if r["status"] == "review" {
+            let (st, r) = call("POST", u("/api/v1/apps/install/confirm"), &sh, Some(json!({"reviewId": r["review"]["id"], "grants": ["portal.api"]}))).await;
+            assert_eq!(st, 200, "{r}");
+        }
+        let (st, t) = call("POST", u(&format!("/api/v1/apps/{id}/token")), &sh, Some(json!({"instance": "i1"}))).await;
+        assert_eq!(st, 200, "{t}");
+        tokens.push(t["token"].as_str().unwrap().to_string());
+    }
+    let body = json!({"path": path, "account": acct_id, "scope": {"kind": "workspace", "id": ws_id}});
+    let (st, r) = call("POST", u("/api/v1/packages/publish"), &tokens[0], Some(body.clone())).await;
+    assert_eq!(st, 403, "an app without portal.api cannot publish: {r}");
+    seen.lock().unwrap().published = None;
+    let (st, r) = call("POST", u("/api/v1/packages/publish"), &tokens[1], Some(body)).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["listing"]["status"], "pending");
+    assert!(seen.lock().unwrap().published.is_some());
+    // …and only a package file, not any file on the disk
+    let other = dir.path().join("notes.txt");
+    std::fs::write(&other, "not a package").unwrap();
+    let (st, r) = call("POST", u("/api/v1/packages/publish"), &tokens[1], Some(json!({"path": other, "account": acct_id, "scope": {"kind": "user"}}))).await;
+    assert_eq!(st, 400, "{r}");
+
+    for id in ["dev.acme.plain", "dev.acme.portalapp"] {
+        let (st, _) = call("DELETE", u(&format!("/api/v1/apps/{id}")), &sh, None).await;
+        assert_eq!(st, 200);
+    }
 
     // portal goes away: offline, cached tree still served
     stop_portal.send(()).unwrap();

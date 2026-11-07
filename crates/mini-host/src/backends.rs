@@ -35,6 +35,16 @@ pub type PtyAttachment = (mpsc::UnboundedSender<PtyInput>, broadcast::Receiver<V
 /// Attach to a running PTY session (spawned through the `host.pty` capability).
 pub trait PtyApi: Send + Sync {
     fn attach(&self, id: &str) -> Option<PtyAttachment>;
+
+    /// Every terminal session as `(owner app id, info)` where info is `{id, cwd, shell, pid, cols, rows, startedAt, status, exitCode?}`.
+    fn sessions(&self) -> Vec<(Option<String>, Value)> {
+        Vec::new()
+    }
+
+    /// Hang up every running terminal owned by `app_id`; returns how many were running.
+    fn kill_owned(&self, _app_id: &str) -> usize {
+        0
+    }
 }
 
 pub(crate) fn vault_unavailable() -> MiniError {

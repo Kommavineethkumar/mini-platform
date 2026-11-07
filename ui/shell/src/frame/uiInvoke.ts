@@ -1,22 +1,31 @@
 // `action.ui_invoke`: the host asks the shell to run a UI-handled action inside an app view and report back.
-// An open instance of the app answers; otherwise a hidden instance is mounted for the call.
+// Open frames of the app are tried best-first (state/uiFrames.ts); a frame without a handler answers `not_found`
+// and the next one is tried. Only when none handled it is a hidden instance of the handler view mounted.
 import type { ErrorCode, MiniEvent } from "@mini/types";
 import { api, explain } from "../api/client";
-import { appById, hiddenFrames, hooks } from "../state/store";
+import { appById, hiddenFrames, hooks, layout } from "../state/store";
+import { hiddenViewFor, isNoHandler, orderFrames } from "../state/uiFrames";
 import { callFrame, frameById, framesOf, waitReady, type FrameCtx } from "./bridge";
 
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 let n = 0;
 
-async function frameFor(appId: string): Promise<{ ctx: FrameCtx | null; hiddenId?: string }> {
-  const open = framesOf(appId);
-  const ready = open.find((f) => f.ready) ?? open[0];
-  if (ready) return { ctx: (await waitReady(ready, 8000)) ? ready : null };
-  const app = appById.value.get(appId);
-  const view = app?.manifest.views[0];
-  if (!app || !view || !app.manifest.entry?.ui) return { ctx: null };
+type Answer = { output?: unknown; error?: { code?: string; message?: string } };
+
+/** The app's open frames with the view and slot each one shows. */
+function locate(appId: string) {
+  return framesOf(appId).map((ctx) => {
+    const item = layout.value.items.find((i) => i.id === ctx.itemId);
+    if (item) return { ctx, viewId: item.viewId, slot: item.slot as string, ready: ctx.ready };
+    const h = hiddenFrames.value.find((x) => x.id === ctx.itemId);
+    return { ctx, viewId: h?.viewId ?? "", slot: "hidden", ready: ctx.ready };
+  });
+}
+
+/** Mount a hidden instance of `viewId` and wait for its frame. */
+async function mountHidden(appId: string, viewId: string): Promise<{ ctx: FrameCtx | null; hiddenId: string }> {
   const id = `h_${Date.now().toString(36)}${++n}`;
-  hiddenFrames.value = [...hiddenFrames.value, { id, appId, viewId: view.id }];
+  hiddenFrames.value = [...hiddenFrames.value, { id, appId, viewId }];
   // The AppFrame registers itself after it mounts: poll briefly.
   for (let i = 0; i < 160; i++) {
     const c = frameById(id);
@@ -26,22 +35,52 @@ async function frameFor(appId: string): Promise<{ ctx: FrameCtx | null; hiddenId
   return { ctx: null, hiddenId: id };
 }
 
+async function answer(appId: string, action: string, input: unknown, task: string | undefined): Promise<{ res: Answer; hiddenId?: string }> {
+  const app = appById.value.get(appId);
+  const views = app?.manifest.views ?? [];
+  const viewIds = views.map((v) => v.id);
+  const handlerView = (app?.manifest.actions.find((a) => a.id === action) as { view?: string } | undefined)?.view;
+  const opts = { handlerView, mainView: hiddenViewFor(viewIds) };
+  const tried = new Set<string>();
+  let refused: Answer | undefined;
+  for (;;) {
+    const next = orderFrames(locate(appId), opts).find((f) => !tried.has(f.ctx.itemId));
+    if (!next) break;
+    tried.add(next.ctx.itemId);
+    if (!(await waitReady(next.ctx, 8000))) continue;
+    const res = await callFrame(next.ctx, action, input, 30_000, task);
+    if (isNoHandler(res.error)) { refused = res; continue; }
+    return { res };
+  }
+  // Nobody open handled it. Mount the handler view hidden, unless an open frame of that very view already said no.
+  const want = hiddenViewFor(viewIds, handlerView);
+  const alreadyAsked = locate(appId).some((f) => f.viewId === want && tried.has(f.ctx.itemId));
+  if (!want || !app?.manifest.entry?.ui || alreadyAsked) {
+    if (refused) return { res: refused };
+    throw new Error(`${app?.manifest.name ?? "The app"} did not start in time.`);
+  }
+  const h = await mountHidden(appId, want);
+  if (!h.ctx) throw Object.assign(new Error(`${app.manifest.name} did not start in time.`), { hiddenId: h.hiddenId });
+  return { res: await callFrame(h.ctx, action, input, 30_000, task), hiddenId: h.hiddenId };
+}
+
 export async function runUiInvoke(ev: MiniEvent) {
   const invocation = str(ev.invocation) ?? str(ev.id);
   const action = str(ev.action);
   if (!invocation || !action) return;
   const input = ev.input ?? ev.args;
+  const task = str(ev.task) ?? str((ev.actor as { runId?: unknown } | undefined)?.runId);
   let hiddenId: string | undefined;
   try {
     const appId = str(ev.appId) ?? str(ev.app) ?? (await api.actions()).find((a) => a.id === action)?.appId;
     if (!appId) throw new Error("No app provides that action.");
-    const f = await frameFor(appId);
-    hiddenId = f.hiddenId;
-    if (!f.ctx) throw new Error(`${appById.value.get(appId)?.manifest.name ?? "The app"} did not start in time.`);
-    const res = await callFrame(f.ctx, action, input);
+    const out = await answer(appId, action, input, task);
+    hiddenId = out.hiddenId;
+    const res = out.res;
     if (res.error) await api.uiResult(invocation, { error: { code: ((res.error.code as ErrorCode) ?? "worker_error"), message: res.error.message ?? "The action failed." } });
     else await api.uiResult(invocation, { output: res.output });
   } catch (e) {
+    hiddenId = (e as { hiddenId?: string }).hiddenId ?? hiddenId;
     await api.uiResult(invocation, { error: { code: "internal", message: explain(e) } }).catch(() => {});
   } finally {
     if (hiddenId) setTimeout(() => { hiddenFrames.value = hiddenFrames.value.filter((h) => h.id !== hiddenId); }, 5000);

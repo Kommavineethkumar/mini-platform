@@ -15,6 +15,8 @@ struct FakeEnv {
     activity: Mutex<Vec<ActivityEvent>>,
     invoked: Mutex<Vec<(Actor, InvokeRequest)>>,
     cap_calls: Mutex<Vec<(Actor, String, String, String)>>,
+    /// What `HostEnv::app_settings` returns (the person's saved settings); `None` = trait default.
+    saved_settings: Mutex<Option<Value>>,
 }
 
 impl HostEnv for FakeEnv {
@@ -44,6 +46,9 @@ impl HostEnv for FakeEnv {
     }
     fn vault_secret(&self, _: &str, _: &str) -> MiniResult<String> {
         Err(MiniError::forbidden("no vault in tests"))
+    }
+    fn app_settings(&self, _: &str, _: &Context) -> MiniResult<Value> {
+        Ok(self.saved_settings.lock().unwrap().clone().unwrap_or(Value::Null))
     }
     fn invoke(&self, actor: Actor, request: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>> {
         self.invoked.lock().unwrap().push((actor, request.clone()));
@@ -158,6 +163,64 @@ async fn arithmetic_and_ctx_fields() {
     assert_eq!(exec.cached_apps(), 1);
     let out = run(&exec, &a, "calc.add.v1", json!({"a": 1, "b": 1}), env).await.unwrap();
     assert_eq!(out["sum"], 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ctx_settings_merge_saved_values_over_defaults() {
+    let a = app(
+        r#"export default { async "calc.unit.v1"(input, ctx) { return { unit: ctx.settings.unit, extra: ctx.settings.extra ?? null }; } };"#,
+        json!([action("calc.unit.v1")]),
+    );
+    let exec = QuickJsExecutor::new(Limits::default());
+    let env = Arc::new(FakeEnv::default());
+    // The host knows nothing (Null): manifest defaults only.
+    let out = run(&exec, &a, "calc.unit.v1", json!({}), env.clone()).await.unwrap();
+    assert_eq!(out, json!({ "unit": "cm", "extra": null }));
+    // Saved values win over defaults; a null value keeps the default.
+    *env.saved_settings.lock().unwrap() = Some(json!({ "unit": "in", "extra": "x" }));
+    let out = run(&exec, &a, "calc.unit.v1", json!({}), env.clone()).await.unwrap();
+    assert_eq!(out, json!({ "unit": "in", "extra": "x" }));
+    *env.saved_settings.lock().unwrap() = Some(json!({ "unit": null }));
+    let out = run(&exec, &a, "calc.unit.v1", json!({}), env).await.unwrap();
+    assert_eq!(out["unit"], "cm");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stop_cancels_running_calls_of_the_app() {
+    let a = app(
+        r#"export default {
+            async "calc.hang.v1"() { await new Promise(() => {}); },
+            async "calc.spin.v1"() { for (;;) {} },
+            async "calc.add.v1"(i) { return { sum: i.a + i.b }; },
+        };"#,
+        json!([
+            json!({ "id": "calc.hang.v1", "title": "h", "sideEffect": "none", "handler": "worker", "timeoutMs": 20000 }),
+            json!({ "id": "calc.spin.v1", "title": "s", "sideEffect": "none", "handler": "worker", "timeoutMs": 20000 }),
+            action("calc.add.v1"),
+        ]),
+    );
+    let exec = Arc::new(QuickJsExecutor::new(Limits::default()));
+    let env = Arc::new(FakeEnv::default());
+    assert_eq!(exec.stop("dev.test.calc"), 0, "nothing running yet");
+    let started = Instant::now();
+    let mut jobs = Vec::new();
+    for act in ["calc.hang.v1", "calc.spin.v1"] {
+        let (exec, a, env) = (exec.clone(), a.app.clone(), env.clone());
+        jobs.push(tokio::spawn(async move { exec.run(a, act.into(), json!({}), Actor::User, ctx(), None, env).await }));
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(exec.stop("dev.other"), 0, "other apps are untouched");
+    assert_eq!(exec.stop("dev.test.calc"), 2);
+    for j in jobs {
+        let err = j.await.unwrap().unwrap_err();
+        assert_eq!(err.code, ErrorCode::Conflict, "{err:?}");
+        assert!(err.message.contains("stopped"));
+    }
+    assert!(started.elapsed() < Duration::from_secs(8), "stop must not wait for the 20 s timeout");
+    // The app still works afterwards.
+    let out = exec.run(a.app.clone(), "calc.add.v1".into(), json!({"a": 1, "b": 2}), Actor::User, ctx(), None, env).await.unwrap();
+    assert_eq!(out["sum"], 3);
+    assert_eq!(exec.stop("dev.test.calc"), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -75,6 +75,9 @@ struct Inner {
     limits: Limits,
     pool: OnceLock<Vec<PoolThread>>,
     cache: Mutex<HashMap<String, CacheEntry>>,
+    /// Calls in flight: `(call id, app id, cancel flag)`, so `stop(app)` can cancel them.
+    running: Mutex<Vec<(u64, String, Arc<AtomicBool>)>>,
+    next_call: AtomicUsize,
 }
 
 struct PoolThread {
@@ -129,7 +132,15 @@ struct LogLine {
 
 impl QuickJsExecutor {
     pub fn new(limits: Limits) -> Self {
-        Self { inner: Arc::new(Inner { limits, pool: OnceLock::new(), cache: Mutex::new(HashMap::new()) }) }
+        Self {
+            inner: Arc::new(Inner {
+                limits,
+                pool: OnceLock::new(),
+                cache: Mutex::new(HashMap::new()),
+                running: Mutex::new(Vec::new()),
+                next_call: AtomicUsize::new(1),
+            }),
+        }
     }
 
     pub fn limits(&self) -> &Limits {
@@ -220,11 +231,26 @@ fn spawn_pool_thread(index: usize, native_stack: usize, limits: Limits) -> PoolT
     PoolThread { tx, load }
 }
 
-/// Sets `cancel` when the caller drops the future (so the interrupt handler stops the JS).
-struct CancelOnDrop(Arc<AtomicBool>);
+/// Sets `cancel` when the caller drops the future (so the interrupt handler stops the JS) and
+/// removes the call from the in-flight list.
+struct CancelOnDrop {
+    cancel: Arc<AtomicBool>,
+    inner: Arc<Inner>,
+    call_id: u64,
+}
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
-        self.0.store(true, Ordering::SeqCst);
+        self.cancel.store(true, Ordering::SeqCst);
+        if let Ok(mut r) = self.inner.running.lock() {
+            r.retain(|(id, _, _)| *id != self.call_id);
+        }
+    }
+}
+
+/// Resolves once `cancel` is set. Polled so that a call parked on a host await (a long `wait`) stops too.
+async fn cancelled(cancel: Arc<AtomicBool>) {
+    while !cancel.load(Ordering::Relaxed) {
+        tokio::time::sleep(Duration::from_millis(40)).await;
     }
 }
 
@@ -271,7 +297,11 @@ impl WorkerExecutor for QuickJsExecutor {
             };
 
             let cancel = Arc::new(AtomicBool::new(false));
-            let _guard = CancelOnDrop(cancel.clone());
+            let call_id = inner.next_call.fetch_add(1, Ordering::SeqCst) as u64;
+            if let Ok(mut r) = inner.running.lock() {
+                r.push((call_id, app.id.clone(), cancel.clone()));
+            }
+            let _guard = CancelOnDrop { cancel: cancel.clone(), inner: inner.clone(), call_id };
             let (reply, rx) = oneshot::channel();
             let job = Job {
                 app,
@@ -299,6 +329,17 @@ impl WorkerExecutor for QuickJsExecutor {
             }
             rx.await.unwrap_or_else(|_| Err(MiniError::internal("worker runtime stopped")))
         })
+    }
+
+    fn stop(&self, app_id: &str) -> usize {
+        let Ok(running) = self.inner.running.lock() else { return 0 };
+        let mut n = 0;
+        for (_, app, cancel) in running.iter() {
+            if app == app_id && !cancel.swap(true, Ordering::SeqCst) {
+                n += 1;
+            }
+        }
+        n
     }
 }
 
@@ -577,6 +618,22 @@ fn caught_to_error<'js>(ctx: &Ctx<'js>, e: CaughtError<'js>) -> MiniError {
     }
 }
 
+/// Manifest defaults with the person's saved values on top (`HostEnv::app_settings`, CR R2).
+fn settings_for(app: &InstalledApp, env: &dyn HostEnv, context: &Context) -> Value {
+    let mut out = settings_defaults(app);
+    if let Ok(Value::Object(saved)) = env.app_settings(&app.id, context) {
+        if let Value::Object(m) = &mut out {
+            for (k, v) in saved {
+                // null means "unset": keep the manifest default.
+                if !v.is_null() {
+                    m.insert(k, v);
+                }
+            }
+        }
+    }
+    out
+}
+
 fn settings_defaults(app: &InstalledApp) -> Value {
     let mut m = serde_json::Map::new();
     for s in &app.manifest.settings {
@@ -606,7 +663,7 @@ async fn run_job(job: Job, limits: &Limits) {
         "actor": actor,
         "context": context,
         "task": task,
-        "settings": settings_defaults(&app),
+        "settings": settings_for(&app, env.as_ref(), &context),
         "app": { "id": app.id, "version": app.version, "name": app.manifest.name },
     });
     let module_name = app.manifest.entry.worker.clone().unwrap_or_else(|| "worker.js".into());
@@ -745,9 +802,12 @@ async fn execute(
         .await;
         r.catch(&ctx).map_err(|e| caught_to_error(&ctx, e))
     });
-    let res = match tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), fut).await {
-        Ok(r) => r,
-        Err(_) => Err(timeout_err()),
+    let res = tokio::select! {
+        r = tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), fut) => match r {
+            Ok(r) => r,
+            Err(_) => Err(timeout_err()),
+        },
+        _ = cancelled(cancel.clone()) => Err(MiniError::internal("the call was cancelled")),
     };
     drop(ctx);
     drop(rt);
@@ -756,7 +816,7 @@ async fn execute(
         return Err(timeout_err());
     }
     if cancel.load(Ordering::Relaxed) {
-        return Err(MiniError::internal("the call was cancelled"));
+        return Err(MiniError::new(ErrorCode::Conflict, "The app was stopped."));
     }
     let (out, compiled) = res.map_err(|mut e| {
         let lower = e.message.to_ascii_lowercase();

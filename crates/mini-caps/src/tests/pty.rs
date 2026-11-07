@@ -136,6 +136,32 @@ async fn kill_ends_the_whole_process_group() {
 }
 
 #[tokio::test]
+async fn owner_listing_and_kill_owned_by() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let env = FakeEnv::temp();
+    let mgr = PtyManager::new();
+    let spawn_for = |owner: &str| {
+        let mut o = opts(&["-c", "sleep 60"]);
+        o.owner = Some(owner.to_string());
+        mgr.spawn(o, env.clone()).unwrap()["id"].as_str().unwrap().to_string()
+    };
+    let a1 = spawn_for("dev.a");
+    let a2 = spawn_for("dev.a");
+    let b = spawn_for("dev.b");
+    let listed = mgr.list_with_owner();
+    assert_eq!(listed.len(), 3);
+    assert_eq!(listed.iter().filter(|(o, _)| o.as_deref() == Some("dev.a")).count(), 2);
+    assert_eq!(mgr.kill_owned_by("dev.nobody"), 0);
+    assert_eq!(mgr.kill_owned_by("dev.a"), 2);
+    wait_exited(&mgr, &a1);
+    wait_exited(&mgr, &a2);
+    assert_eq!(mgr.info(&b).unwrap()["status"], "running", "other apps keep their terminals");
+    assert_eq!(mgr.kill_owned_by("dev.a"), 0, "already finished");
+    mgr.kill(&b).unwrap();
+    wait_exited(&mgr, &b);
+}
+
+#[tokio::test]
 async fn scrollback_is_capped_and_finished_sessions_are_pruned() {
     let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let env = FakeEnv::temp();

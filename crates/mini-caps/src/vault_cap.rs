@@ -70,10 +70,12 @@ impl Capability for VaultCap {
                     })
                     .await?;
                     // The desktop crate implements this op; the secret goes straight into the page and not back to the app.
-                    let args = json!({ "id": webview, "username": username, "password": password, "appId": app_id_of(&call) });
+                    // Routed under the asking app, so the desktop checks that this app owns the page.
+                    let asking_app = app_id_of(&call);
+                    let args = json!({ "id": webview, "username": username, "password": password, "appId": asking_app });
                     env.cap(
                         Actor::System,
-                        "mini".into(),
+                        asking_app.clone(),
                         call.context.clone(),
                         "host.webview".into(),
                         "fillCredentials".into(),

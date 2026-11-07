@@ -112,6 +112,9 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
             )),
         },
     };
+    if cap == "host.pty" && op == "spawn" && result.is_ok() {
+        state.emit(Event::new("sessions.changed", json!({ "appId": app.id })));
+    }
     if actor.is_agentic() {
         let ok = result.is_ok();
         state.log(

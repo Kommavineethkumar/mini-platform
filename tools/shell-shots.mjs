@@ -108,6 +108,25 @@ try {
   await openCore("library");
   await snap("05-library");
 
+  // Install an app that needs a permission review, through the Library UI (the review comes from the host as
+  // {id, appId, name, …}; the shell must confirm with that id).
+  check(!(await api("GET", "/api/v1/apps")).body.some((a) => a.id === "dev.mini.agent"), "Agent is not installed yet");
+  await page.fill('input[placeholder="Search library"]', "Agent");
+  await page.waitForTimeout(500);
+  await page.getByRole("button", { name: "Get", exact: true }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByText("Review install").waitFor({ timeout: 8000 });
+  const reviewText = await page.locator('[role="dialog"]').innerText().catch(() => "");
+  check(/Agent/.test(reviewText) && /permissions/i.test(reviewText), "the install review names the app and lists its permissions", reviewText.slice(0, 300));
+  await snap("05b-install-review");
+  await page.getByRole("button", { name: /^Install( and allow)?$/ }).click();
+  let agentInstalled = false;
+  for (let i = 0; i < 30 && !agentInstalled; i++) { await sleep(300); agentInstalled = (await api("GET", "/api/v1/apps")).body.some((a) => a.id === "dev.mini.agent"); }
+  check(agentInstalled, "confirming the review in the Library installs the app");
+  const agentGrants = (await api("GET", "/api/v1/grants?app=dev.mini.agent")).body ?? [];
+  check(agentGrants.length > 1, "the permissions shown were granted", agentGrants.map((g) => g.capability));
+  await page.fill('input[placeholder="Search library"]', "");
+
   // Connect the portal account, then switch to the org workspace through the switcher
   const acct = await api("POST", "/api/v1/accounts", { portalUrl: P, email: "admin@acme.test", password: pw("admin") });
   check(acct.status < 300, "connect admin@acme.test", acct.body);
@@ -149,6 +168,20 @@ try {
   await page.click('button.app-btn[aria-label="Browser"]').catch(() => {});
   await page.waitForTimeout(1500);
   await snap("14-browser");
+
+  // First-time sign-up from Settings > Accounts > Connect a portal > Create an account (the demo portal is self-serve).
+  await openCore("settings", { section: "accounts" });
+  await page.getByRole("button", { name: "Connect a portal" }).first().click();
+  await page.getByRole("radio", { name: "Create an account" }).click().catch(async () => { await page.getByText("Create an account", { exact: true }).click(); });
+  await page.getByLabel("Portal address").fill(P);
+  await page.getByLabel("Your name").fill("Nia New");
+  await page.getByLabel("Email").fill("nia.new@acme.test");
+  await page.getByLabel("Choose a password").fill("a-long-password");
+  await snap("15-create-account");
+  await page.getByRole("button", { name: "Create account" }).click();
+  let created = false;
+  for (let i = 0; i < 30 && !created; i++) { await sleep(300); created = ((await api("GET", "/api/v1/accounts")).body ?? []).some((a) => a.user?.email === "nia.new@acme.test"); }
+  check(created, "Create an account signs up on the portal and connects it");
 
   const real = errors.filter((e) => !/favicon|ERR_CONNECTION_REFUSED|net::ERR_/.test(e));
   check(real.length === 0, "no console errors in the shell or apps", [...new Set(real)]);

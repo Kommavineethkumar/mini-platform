@@ -21,7 +21,7 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 | Method | Path | Who | Purpose |
 | --- | --- | --- | --- |
 | GET | `/api/v1/accounts` | S | Connected portals |
-| POST | `/api/v1/accounts` | S | Returns the account `{id, portalUrl, user, status, createdAt, updatedAt}`; stores the portal token in the vault. Body: `{portalUrl, email, password}` signs in; `{…, inviteToken, name}` registers (or, if the email exists, signs in) and accepts the invite; `{…, register: true, name?}` first-time sign-up with no invite (works only on a self-serve portal, or for the first operator of a new one; a closed portal refuses). The shell client does not send `register` yet |
+| POST | `/api/v1/accounts` | S | Returns the account `{id, portalUrl, user, status, createdAt, updatedAt}`; stores the portal token in the vault. Body: `{portalUrl, email, password}` signs in; `{…, inviteToken, name}` registers (or, if the email exists, signs in) and accepts the invite; `{…, register: true, name?}` first-time sign-up with no invite (works only on a self-serve portal, or for the first operator of a new one; a closed portal refuses). |
 | POST | `/api/v1/accounts/{id}/refresh` | S | Re-fetch the portal `/me`; returns the account's tree entry (as in `/contexts`) |
 | DELETE | `/api/v1/accounts/{id}` | S | Sign out / leave this Mac (removes cached org data and org-scoped installs) |
 | ANY | `/api/v1/portal/{accountId}/{*path}` | S, A with `portal.api` | Proxy to `{portalUrl}/portal/v1/{path}` with the account's portal token |

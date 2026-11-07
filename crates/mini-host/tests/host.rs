@@ -894,3 +894,224 @@ async fn dev_mode_shell_token_and_port_fallback() {
     a.stop().await.unwrap();
     b.stop().await.unwrap();
 }
+
+// ---------------------------------------------------------------- host follow-ups
+
+/// Worker stub whose `*.hang.v1` actions park until `stop` is called for the app.
+#[derive(Default)]
+struct HangState {
+    notify: tokio::sync::Notify,
+    running: std::sync::atomic::AtomicUsize,
+}
+
+#[derive(Clone, Default)]
+struct HangWorker(Arc<HangState>);
+
+impl WorkerExecutor for HangWorker {
+    fn run(&self, _app: InstalledApp, _action: String, _input: Value, _actor: Actor, _context: Context, _task: Option<String>, _env: Arc<dyn HostEnv>) -> BoxFuture<'static, MiniResult<Value>> {
+        let me = self.0.clone();
+        Box::pin(async move {
+            me.running.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let stopped = tokio::time::timeout(Duration::from_secs(20), me.notify.notified()).await.is_ok();
+            me.running.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            if stopped {
+                Err(MiniError::new(mini_contract::ErrorCode::Conflict, "The app was stopped."))
+            } else {
+                Ok(json!({}))
+            }
+        })
+    }
+    fn stop(&self, app_id: &str) -> usize {
+        let n = self.0.running.load(std::sync::atomic::Ordering::SeqCst);
+        if app_id == "dev.test.term" {
+            self.0.notify.notify_waiters();
+            n
+        } else {
+            0
+        }
+    }
+}
+
+async fn response_header(url: String, name: &'static str) -> (u16, Option<String>) {
+    tokio::task::spawn_blocking(move || {
+        let r = agent().get(&url).call().unwrap();
+        (r.status().as_u16(), r.headers().get(name).and_then(|v| v.to_str().ok()).map(String::from))
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn settings_csp_sessions_stop_and_live_events() {
+    let dir = tempfile::tempdir().unwrap();
+    let worker = HangWorker::default();
+    let host = HostBuilder::new(dir.path().join("profile"))
+        .port(0)
+        .capabilities(mini_host::default_capabilities())
+        .worker(Arc::new(worker.clone()))
+        .ui_dir(None)
+        .build()
+        .unwrap()
+        .serve()
+        .await
+        .unwrap();
+    let (base, shell) = (host.url(), host.shell_token.clone());
+    let pkgs = dir.path().join("pkgs");
+    std::fs::create_dir_all(&pkgs).unwrap();
+    let t = T { _dir: dir, host, base, shell, pkgs };
+
+    // Terminal-like app: host.pty, a worker action that hangs, a UI action nobody answers, a secret setting.
+    let manifest = json!({
+        "schema": "mini.app/v1", "id": "dev.test.term", "name": "Term", "version": "0.2.0",
+        "publisher": {"id": "test", "name": "Test"},
+        "entry": {"ui": "ui/index.html", "worker": "worker.js"},
+        "views": [{"id": "main", "title": "Term", "slots": ["pane"]}],
+        "actions": [
+            {"id": "term.hang.v1", "title": "Hang", "sideEffect": "none", "handler": "worker"},
+            {"id": "term.ui.v1", "title": "UI", "sideEffect": "none", "handler": "ui"}
+        ],
+        "capabilities": [{"id": "storage.kv"}, {"id": "host.pty", "reason": "Shell"}],
+        "settings": [
+            {"key": "sort", "type": "enum", "title": "Sort", "options": ["recent", "title"], "default": "recent"},
+            {"key": "token", "type": "secret", "title": "Token"}
+        ]
+    });
+    let term = build_pkg(&t.pkgs, "term", &[("manifest.json", manifest.to_string()), ("ui/index.html", "<p>t</p>".into()), ("worker.js", "export default {}".into())]);
+    t.install(&term, json!({"kind": "user"}), &["host.pty"]).await;
+    let web = simple_pkg(&t.pkgs, "dev.test.web", json!([{"id": "host.webview", "reason": "Pages"}]));
+    t.install(&web, json!({"kind": "user"}), &["host.webview"]).await;
+    let plain = simple_pkg(&t.pkgs, "dev.test.plain", json!([]));
+    t.install(&plain, json!({"kind": "user"}), &[]).await;
+    let tk = t.app_token("dev.test.term").await;
+
+    // R2/H5: workers see the person's saved settings over the manifest defaults (secrets included).
+    let env = t.host.env();
+    let ctx = Context { workspace: "local:ws".into(), ..Default::default() };
+    assert_eq!(env.app_settings("dev.test.term", &ctx).unwrap(), json!({ "sort": "recent", "token": null }));
+    let (st, r) = t.put("/api/v1/apps/dev.test.term/settings", &t.shell, json!({ "sort": "title", "token": "s3cret" })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["token"], json!({ "set": true }), "the HTTP view masks secrets");
+    assert_eq!(env.app_settings("dev.test.term", &ctx).unwrap(), json!({ "sort": "title", "token": "s3cret" }));
+    assert_eq!(env.app_settings("dev.test.nope", &ctx).unwrap(), Value::Null);
+
+    // B1: only apps that declare host.webview may frame other sites.
+    let (st, csp) = response_header(t.url("/apps/dev.test.web/0.1.0/ui/index.html"), "content-security-policy").await;
+    assert_eq!(st, 200);
+    let csp = csp.unwrap();
+    assert!(csp.contains("frame-src http: https:") && csp.contains("default-src 'self'"), "{csp}");
+    let (_, csp) = response_header(t.url("/apps/dev.test.plain/0.1.0/ui/index.html"), "content-security-policy").await;
+    assert!(!csp.unwrap().contains("frame-src"));
+
+    // F4: a terminal started by the app shows up in the running sessions.
+    let mut ws = t.ws(&t.shell).await;
+    let (st, r) = t.post("/api/v1/cap/host.pty/spawn", &tk, json!({ "shell": "/bin/sh", "cols": 80, "rows": 24 })).await;
+    assert_eq!(st, 200, "{r}");
+    let pty_id = r["id"].as_str().unwrap().to_string();
+    next_event(&mut ws, |e| e["type"] == "sessions.changed").await;
+    let (st, list) = t.get("/api/v1/sessions?context=current", &t.shell).await;
+    assert_eq!(st, 200, "{list}");
+    let mine = list.as_array().unwrap().iter().find(|s| s["id"] == pty_id.as_str()).expect("session listed").clone();
+    assert_eq!(mine["appId"], "dev.test.term");
+    assert_eq!(mine["status"], "running");
+    assert!(mine["title"].as_str().unwrap().starts_with("sh"), "{mine}");
+    assert!(mine["startedAt"].as_i64().unwrap() > 0);
+    assert_eq!(t.get("/api/v1/sessions", &tk).await.0, 403, "apps cannot list every app's sessions");
+
+    // F5: stop ends worker calls, UI calls and terminals, revokes tokens, clears the island.
+    let hang = {
+        let (url, shell) = (t.url("/api/v1/actions/invoke"), t.shell.clone());
+        tokio::spawn(async move { call("POST", url, Some(shell), Some(json!({ "action": "term.hang.v1", "input": {} }))).await })
+    };
+    let ui = {
+        let (url, shell) = (t.url("/api/v1/actions/invoke"), t.shell.clone());
+        tokio::spawn(async move { call("POST", url, Some(shell), Some(json!({ "action": "term.ui.v1", "input": {} }))).await })
+    };
+    next_event(&mut ws, |e| e["type"] == "action.ui_invoke").await; // both calls are parked now
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(t.post("/api/v1/apps/dev.test.term/stop", &tk, json!({})).await.0, 403, "only the shell stops apps");
+    assert_eq!(t.post("/api/v1/apps/dev.test.nope/stop", &t.shell, json!({})).await.0, 404);
+    let (st, r) = t.post("/api/v1/apps/dev.test.term/stop", &t.shell, json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["stopped"]["workerCalls"], 1);
+    assert_eq!(r["stopped"]["terminals"], 1);
+    assert_eq!(r["stopped"]["uiInvocations"], 1);
+    assert!(r["stopped"]["tokens"].as_i64().unwrap() >= 1);
+    for j in [hang, ui] {
+        let (st, r) = j.await.unwrap();
+        assert_eq!(st, 409, "{r}");
+        assert_eq!(r["error"]["code"], "conflict");
+    }
+    // Events arrive in no fixed order relative to the terminal's exit: collect all four.
+    let (mut island, mut changed, mut act, mut sessions) = (None, None, None, false);
+    while island.is_none() || changed.is_none() || act.is_none() || !sessions {
+        let e = next_event(&mut ws, |_| true).await;
+        match e["type"].as_str().unwrap_or_default() {
+            "island" if e["appId"] == "dev.test.term" => island = Some(e),
+            "apps.changed" if e["change"] == "stopped" => changed = Some(e),
+            // S10: the activity row for the stop reaches the shell event stream as it is written.
+            "activity.appended" if e["activity"]["kind"] == "app.stopped" => act = Some(e),
+            "sessions.changed" => sessions = true,
+            _ => {}
+        }
+    }
+    assert_eq!(island.unwrap()["state"], "rest");
+    assert_eq!(changed.unwrap()["appId"], "dev.test.term");
+    assert_eq!(act.unwrap()["activity"]["appId"], "dev.test.term");
+    // The terminal is gone from the list, the old token no longer works, the app is still enabled.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let (_, list) = t.get("/api/v1/sessions", &t.shell).await;
+        if !list.as_array().unwrap().iter().any(|s| s["id"] == pty_id.as_str()) {
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "terminal still listed");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(t.get("/api/v1/apps/dev.test.term/settings", &tk).await.0, 401);
+    let (_, apps) = t.get("/api/v1/apps", &t.shell).await;
+    assert!(apps.as_array().unwrap().iter().any(|a| a["id"] == "dev.test.term" && a["enabled"] == true));
+    let tk2 = t.app_token("dev.test.term").await;
+    assert_eq!(t.get("/api/v1/apps/dev.test.term/settings", &tk2).await.0, 200, "a fresh token works");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn actions_invoke_wait_lets_a_worker_wait_for_its_own_request() {
+    let t = start(true).await;
+    t.install(&notes_pkg(&t.pkgs), json!({"kind": "user"}), &["host.fs", "net.fetch"]).await;
+    t.install(&simple_pkg(&t.pkgs, "dev.test.caller", json!([{"id": "actions.invoke", "reason": "Call"}])), json!({"kind": "user"}), &["actions.invoke"]).await;
+    t.install(&simple_pkg(&t.pkgs, "dev.test.other", json!([{"id": "actions.invoke", "reason": "Call"}])), json!({"kind": "user"}), &["actions.invoke"]).await;
+    // Rule: apps asking for notes.share.v1 need the person's OK.
+    let (st, rule) = t.post("/api/v1/rules", &t.shell, json!({ "actorKind": "any", "actionPattern": "notes.share.v1", "decision": "ask" })).await;
+    assert_eq!(st, 200, "{rule}");
+    let caller = t.app_token("dev.test.caller").await;
+    let other = t.app_token("dev.test.other").await;
+
+    let (st, r) = t.post("/api/v1/cap/actions.invoke/invoke", &caller, json!({ "action": "notes.share.v1", "input": {} })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["status"], "pending", "{r}");
+    let rid = r["request"].as_str().unwrap().to_string();
+
+    // Nobody decided yet: the wait returns the still-pending request after the timeout.
+    let started = std::time::Instant::now();
+    let (st, w) = t.post("/api/v1/cap/actions.invoke/wait", &caller, json!({ "request": rid, "timeoutMs": 150 })).await;
+    assert_eq!(st, 200, "{w}");
+    assert_eq!(w["status"], "pending");
+    assert!(started.elapsed() >= Duration::from_millis(100));
+    // Another app cannot watch it; missing args are rejected.
+    assert_eq!(t.post("/api/v1/cap/actions.invoke/wait", &other, json!({ "request": rid, "timeoutMs": 10 })).await.0, 404);
+    assert_eq!(t.post("/api/v1/cap/actions.invoke/wait", &caller, json!({})).await.0, 400);
+
+    // A decision wakes a waiting call early.
+    let waiting = {
+        let (url, tok, rid) = (t.url("/api/v1/cap/actions.invoke/wait"), caller.clone(), rid.clone());
+        tokio::spawn(async move { call("POST", url, Some(tok), Some(json!({ "request": rid, "timeoutMs": 20000 }))).await })
+    };
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let (st, _) = t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_once" })).await;
+    assert_eq!(st, 200);
+    let (st, w) = waiting.await.unwrap();
+    assert_eq!(st, 200, "{w}");
+    assert_eq!(w["status"], "allowed");
+    t.host.stop().await.unwrap();
+}

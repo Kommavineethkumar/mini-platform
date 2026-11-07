@@ -207,6 +207,10 @@ pub struct ActionDef {
     /// Per-call timeout for worker handlers (ms). Default 30 000, max 600 000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<u64>,
+    /// For `handler: "ui"`: the view that answers the action. The shell asks an open frame of this view
+    /// first and mounts it (hidden) when none is open. Defaults to the app's main view (`views[0]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
 }
 
 fn empty_object_schema() -> Value {
@@ -298,6 +302,14 @@ impl Manifest {
             let parts: Vec<&str> = a.id.split('.').collect();
             if parts.len() < 3 || !parts.last().map(|p| p.starts_with('v')).unwrap_or(false) {
                 return Err(MiniError::invalid(format!("action id {} must look like name.verb.v1", a.id)));
+            }
+            if let Some(v) = &a.view {
+                if a.handler != Handler::Ui {
+                    return Err(MiniError::invalid(format!("action {} sets view but is not handled by the UI", a.id)));
+                }
+                if !self.views.iter().any(|x| &x.id == v) {
+                    return Err(MiniError::invalid(format!("action {} names the unknown view {v}", a.id)));
+                }
             }
             if a.handler == Handler::Worker && self.entry.worker.is_none() {
                 return Err(MiniError::invalid(format!("action {} uses a worker but entry.worker is missing", a.id)));
@@ -701,6 +713,13 @@ pub trait HostEnv: Send + Sync {
 
     /// Ask the person (or org) and wait for the decision.
     fn ask(&self, request: ApprovalRequest, wait_ms: u64) -> BoxFuture<'static, MiniResult<ApprovalRequest>>;
+
+    /// The person's settings for an app (stored values merged over manifest defaults, secrets
+    /// included: workers may read them). `Null` means "unknown": workers then see manifest defaults only.
+    /// Workers expose the result as `ctx.settings` (CR R2/H5).
+    fn app_settings(&self, _app_id: &str, _context: &Context) -> MiniResult<Value> {
+        Ok(Value::Null)
+    }
 }
 
 // ---------------------------------------------------------------- worker seam
@@ -709,6 +728,12 @@ pub trait HostEnv: Send + Sync {
 pub trait WorkerExecutor: Send + Sync {
     fn run(&self, app: InstalledApp, action: String, input: Value, actor: Actor, context: Context, task: Option<String>, env: Arc<dyn HostEnv>)
         -> BoxFuture<'static, MiniResult<Value>>;
+
+    /// Cancel every call of `app_id` that is running now (`POST /api/v1/apps/{id}/stop`, CR F5).
+    /// Returns how many calls were told to stop. Executors that cannot cancel keep the default.
+    fn stop(&self, _app_id: &str) -> usize {
+        0
+    }
 }
 
 // ---------------------------------------------------------------- gateway seam (MCP, CLI)
@@ -751,6 +776,23 @@ mod tests {
     fn rejects_bad_action_id() {
         let mut m = sample();
         m.actions[0].id = "create".into();
+        assert!(m.validate().is_err());
+    }
+
+    #[test]
+    fn ui_action_view_must_exist_and_be_a_ui_action() {
+        let mut m = sample();
+        m.actions.push(serde_json::from_value(serde_json::json!(
+            {"id": "notes.focus.v1", "title": "Focus", "sideEffect": "none", "handler": "ui", "view": "main"}
+        )).unwrap());
+        m.validate().unwrap();
+        let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+        assert_eq!(back.actions[1].view.as_deref(), Some("main"));
+        assert!(back.actions[0].view.is_none() && serde_json::to_value(&back.actions[0]).unwrap().get("view").is_none());
+        m.actions[1].view = Some("gone".into());
+        assert!(m.validate().is_err());
+        m.actions[1].view = Some("main".into());
+        m.actions[0].view = Some("main".into()); // a worker action cannot name a view
         assert!(m.validate().is_err());
     }
 

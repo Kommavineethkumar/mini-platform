@@ -72,8 +72,32 @@ const q = (o: Record<string, string | number | undefined>) => {
   return s ? `?${s}` : "";
 };
 
-export interface InstallReview { reviewId: string; app: { id: string; name: string; version: string; publisher: string; icon?: string }; capabilities: { id: string; reason?: string; constraints?: unknown; autoGranted: boolean }[]; scope: { kind: string; id?: string } }
+/** An install review as the shell uses it. The host sends it flat (`{id, appId, name, …}`); `normalizeReview` reshapes it. */
+export interface InstallReview {
+  /** The host's review id: pass it to `confirmInstall`. */
+  reviewId: string;
+  app: { id: string; name: string; version: string; publisher: string; icon?: string; description?: string; category?: string };
+  capabilities: { id: string; reason?: string; constraints?: unknown; label?: string; autoGranted: boolean }[];
+  scope: { kind: string; id?: string };
+  source?: string;
+  expiresAt?: number;
+}
+
+/** Host review (HOST_API `POST /apps/install`, CR H1) → `InstallReview`. Also accepts an already-normalised review. */
+export function normalizeReview(raw: any): InstallReview {
+  if (raw && typeof raw.reviewId === "string" && raw.app) return raw as InstallReview;
+  const appId = String(raw?.appId ?? raw?.app?.id ?? "");
+  return {
+    reviewId: String(raw?.id ?? raw?.reviewId ?? ""),
+    app: { id: appId, name: String(raw?.name ?? appId), version: String(raw?.version ?? ""), publisher: String(raw?.publisher ?? ""), icon: appId ? `${base}/api/v1/apps/${appId}/icon` : undefined, description: raw?.description, category: raw?.category },
+    capabilities: Array.isArray(raw?.capabilities) ? raw.capabilities.map((c: any) => ({ id: String(c.id), reason: c.reason || undefined, constraints: c.constraints, label: c.label, autoGranted: Boolean(c.autoGranted) })) : [],
+    scope: raw?.scope ?? { kind: "user" },
+    source: raw?.source,
+    expiresAt: raw?.expiresAt,
+  };
+}
 export interface VaultItemMeta { id: string; kind: "login" | "api_key" | "note" | "portal_token"; title: string; site?: string; username?: string; provider?: string; createdAt: number; updatedAt: number }
+export interface SessionInfo { appId: string; id: string; title: string; status: "running"; startedAt: number; kind?: string; cwd?: string }
 export interface ExternalAgent { id: string; name: string; kind: string; status: string; createdAt: number; lastSeenAt?: number }
 export interface ModelProvider { id: string; kind: "anthropic" | "openai" | "ollama" | "openai_compatible"; baseUrl?: string; apiKeyItem?: string; models: string[]; default?: string }
 
@@ -89,7 +113,7 @@ export const api = {
 
   // accounts
   accounts: () => req<any[]>("GET", "/api/v1/accounts"),
-  connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string }) => req<any>("POST", "/api/v1/accounts", b),
+  connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string; register?: boolean }) => req<any>("POST", "/api/v1/accounts", b),
   removeAccount: (id: string) => req("DELETE", `/api/v1/accounts/${id}`),
   portal: <T = any>(account: string, method: string, path: string, body?: unknown) => req<T>(method, `/api/v1/portal/${account}/${path.replace(/^\//, "")}`, body),
 
@@ -97,14 +121,21 @@ export const api = {
   apps: () => req<InstalledApp[]>("GET", "/api/v1/apps?context=current"),
   app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number }>("GET", `/api/v1/apps/${id}`),
   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),
-  install: (source: unknown, scope: { kind: string; id?: string }) => req<{ status: "installed"; app: InstalledApp } | { status: "review"; review: InstallReview }>("POST", "/api/v1/apps/install", { source, scope }),
+  install: async (source: unknown, scope: { kind: string; id?: string }): Promise<{ status: "installed"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
+    const r = await req<any>("POST", "/api/v1/apps/install", { source, scope });
+    return r?.status === "review" ? { status: "review", review: normalizeReview(r.review) } : r;
+  },
   confirmInstall: (reviewId: string, grants: string[]) => req<{ status: "installed"; app: InstalledApp }>("POST", "/api/v1/apps/install/confirm", { reviewId, grants }),
   uninstall: (id: string, scope?: string, purge = false) => req("DELETE", `/api/v1/apps/${id}${q({ scope, purge: purge ? 1 : undefined })}`),
+  /** End the app's running worker calls, terminals and tokens without turning it off (CR F5). */
+  stopApp: (id: string) => req<{ id: string; stopped: { workerCalls: number; terminals: number; uiInvocations: number; tokens: number } }>("POST", `/api/v1/apps/${id}/stop`),
+  /** Running sessions (terminals) of the apps in the active context (CR F4). */
+  sessions: () => req<SessionInfo[]>("GET", "/api/v1/sessions?context=current"),
   enable: (id: string, on: boolean) => req("POST", `/api/v1/apps/${id}/${on ? "enable" : "disable"}`),
   settings: (id: string) => req<Record<string, unknown>>("GET", `/api/v1/apps/${id}/settings`),
   saveSettings: (id: string, s: Record<string, unknown>) => req("PUT", `/api/v1/apps/${id}/settings`, s),
   /** Token an app iframe uses to call the host as that app (handed over in the bridge `init` message). */
-  appToken: (id: string, view?: { id: string; instance: string }) => req<{ token: string }>("POST", `/api/v1/apps/${id}/token`, view ? { view: view.id, instance: view.instance } : {}),
+  appToken: (id: string, view?: { id: string; instance: string }) => req<{ token: string; expiresAt?: number }>("POST", `/api/v1/apps/${id}/token`, view ? { view: view.id, instance: view.instance } : {}),
   /** Open a view *as an app* (host enforces the `shell.views` grant); the host then emits `view.open` to the shell. */
   openViewAs: async (appToken: string, body: { appId: string; viewId: string; slot?: string; params?: unknown }) => {
     const r = await fetch(`${base}/api/v1/views/open`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });

@@ -8,7 +8,8 @@ import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
 import { contexts, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarWidth, layout, titles, toast } from "../state/store";
-import { markReady, post, registerFrame, type FrameCtx } from "./bridge";
+import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
+import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
 
 /** App-requested context menu, rendered by <AppContextMenu/> at shell level. */
 export const appMenu = signal<{ ctx: FrameCtx; reqId?: string; items: MenuSpec[]; x: number; y: number } | null>(null);
@@ -32,6 +33,14 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
   // Latest props for handlers registered once per frame.
   const live = useRef({ item, app, hidden });
   live.current = { item, app, hidden };
+  // The slot the app was last told (init, then `slot` messages). A move keeps the iframe, so it must be told.
+  const slotNow = slotFor(item.slot, slotOverride);
+  const slotSent = useRef(slotNow);
+  useEffect(() => {
+    const next = slotUpdate(slotSent.current, slotNow);
+    const ctx = frameById(item.id);
+    if (next && ctx?.ready) { post(ctx, { type: "slot", slot: next }); slotSent.current = next; }
+  }, [slotNow, item.id]);
 
   useEffect(() => {
     const win = ref.current?.contentWindow;
@@ -39,8 +48,23 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
     setPhase("loading");
     let rectOn = false;
     let raf = 0;
-    const tokenP = api.appToken(app.id, { id: view.id, instance: item.id }).then((r) => r.token);
+    const tokenR = api.appToken(app.id, { id: view.id, instance: item.id });
+    const tokenP = tokenR.then((r) => r.token);
     tokenP.catch((e) => { setErr(explain(e)); setPhase("error"); });
+    // Tokens last 24 h: push a fresh one before the app's expires (`token` message, CONTRACT § 5).
+    let renewTimer: ReturnType<typeof setTimeout> | undefined;
+    let gone = false;
+    const scheduleRenew = (expiresAt?: number) => {
+      renewTimer = setTimeout(async () => {
+        try {
+          const r = await api.appToken(app.id, { id: view.id, instance: item.id });
+          if (gone) return;
+          post(reg.ctx, { type: "token", token: r.token });
+          scheduleRenew(r.expiresAt);
+        } catch { if (!gone) scheduleRenew(Date.now() + 5 * 60_000 + 3600_000); }
+      }, renewIn(expiresAt, Date.now()));
+    };
+    tokenR.then((r) => { if (!gone) scheduleRenew(r.expiresAt); }).catch(() => {});
 
     const pushRect = () => {
       raf = 0;
@@ -59,7 +83,7 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
             const [token, settings] = await Promise.all([tokenP, api.settings(a.id).catch(() => ({}))]);
             post(reg.ctx, {
               type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version },
-              view: { id: view.id, instance: it.id, slot: slotOverride ?? (it.slot === "pane" ? "pane" : it.slot), params: it.params },
+              view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: it.params },
               context: contexts.value?.active ?? { workspace: "" }, theme: resolvedTheme.value, settings, ...(msg.id ? { re: msg.id } : {}),
             });
             markReady(reg.ctx);
@@ -111,6 +135,7 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
     // Anything that moves the frame without resizing it (layout swaps, sidebar width) also re-pushes the rect.
     const stop = effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; schedule(); });
     return () => {
+      gone = true; clearTimeout(renewTimer);
       stop(); ro.disconnect(); cancelAnimationFrame(raf);
       window.removeEventListener("resize", schedule); window.removeEventListener("scroll", schedule, true);
       document.removeEventListener("visibilitychange", onVis);
@@ -128,7 +153,7 @@ export function AppFrame({ item, app, hidden, slotOverride }: { item: ViewItem; 
       <iframe
         key={`${item.id}:${app.version}:${attempt}`} ref={ref} src={src} data-item={item.id}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
-        sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" referrerpolicy="no-referrer"
+        sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="clipboard-read; clipboard-write" referrerpolicy="no-referrer"
       />
       {phase === "loading" && !hidden && <div class="frame-note" style={{ pointerEvents: "none", background: "transparent" }} aria-hidden="true" />}
       {phase === "error" && (

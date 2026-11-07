@@ -1,0 +1,552 @@
+//! Pure parts of `host.webview`: argument parsing and validation, bounds conversion, URL policy.
+//! Nothing here touches a window, so it is unit tested without a display.
+
+use mini_contract::{MiniError, MiniResult};
+use serde_json::Value;
+use std::fmt;
+
+/// Operations of the `host.webview` capability (docs/CONTRACT.md § 3.1, plus `closeAll`).
+pub const OPS: &[&str] = &[
+    "create",
+    "navigate",
+    "setBounds",
+    "show",
+    "hide",
+    "back",
+    "forward",
+    "reload",
+    "stop",
+    "close",
+    "closeAll",
+    "eval",
+    "find",
+    "fillCredentials",
+    "zoom",
+    "list",
+];
+
+pub const MAX_URL_LEN: usize = 8192;
+pub const MAX_SCRIPT_LEN: usize = 256 * 1024;
+pub const MAX_FIND_LEN: usize = 1024;
+pub const MAX_COORD: f64 = 100_000.0;
+pub const MIN_ZOOM: f64 = 0.25;
+pub const MAX_ZOOM: f64 = 5.0;
+
+/// A string that never prints itself (credentials).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(pub String);
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(<redacted>)")
+    }
+}
+
+/// Which website data store a webview uses (CONTRACT § 3.1: personal and agent are separate and
+/// persistent, private is not persistent).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Store {
+    Personal,
+    Agent,
+    Private,
+}
+
+/// A rectangle in window CSS pixels (the shell fills the window, so CSS px = logical px).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bounds {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Bounds {
+    /// Parse `{x, y, w, h}`; also accepts `width`/`height`. Values must be finite numbers.
+    pub fn parse(v: &Value) -> MiniResult<Bounds> {
+        let obj = v.as_object().ok_or_else(|| MiniError::invalid("bounds must be an object {x, y, w, h}."))?;
+        let num = |keys: &[&str]| -> MiniResult<f64> {
+            for k in keys {
+                if let Some(val) = obj.get(*k) {
+                    let n = val.as_f64().ok_or_else(|| MiniError::invalid(format!("bounds.{k} must be a number.")))?;
+                    if !n.is_finite() {
+                        return Err(MiniError::invalid(format!("bounds.{k} must be a finite number.")));
+                    }
+                    return Ok(n);
+                }
+            }
+            Err(MiniError::invalid(format!("bounds.{} is required.", keys[0])))
+        };
+        let b = Bounds { x: num(&["x"])?, y: num(&["y"])?, w: num(&["w", "width"])?, h: num(&["h", "height"])? };
+        Ok(b.clamped())
+    }
+
+    /// Keep values in a sane range: sizes are never negative, nothing is absurdly large.
+    pub fn clamped(self) -> Bounds {
+        Bounds {
+            x: self.x.clamp(-MAX_COORD, MAX_COORD),
+            y: self.y.clamp(-MAX_COORD, MAX_COORD),
+            w: self.w.clamp(0.0, MAX_COORD),
+            h: self.h.clamp(0.0, MAX_COORD),
+        }
+    }
+
+    /// Logical rectangle for wry (position and size in logical pixels).
+    pub fn to_rect(self) -> wry::Rect {
+        wry::Rect {
+            position: wry::dpi::LogicalPosition::new(self.x, self.y).into(),
+            size: wry::dpi::LogicalSize::new(self.w, self.h).into(),
+        }
+    }
+
+    /// Integer pixel rectangle `(x, y, w, h)` for toolkits that want integers (GTK). Sizes are at least 1.
+    pub fn to_px(self) -> (i32, i32, i32, i32) {
+        (self.x.round() as i32, self.y.round() as i32, (self.w.round() as i32).max(1), (self.h.round() as i32).max(1))
+    }
+}
+
+/// A validated `host.webview` call.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Op {
+    Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool },
+    Navigate { id: String, url: String },
+    SetBounds { id: String, bounds: Bounds },
+    Show { id: String },
+    Hide { id: String },
+    Back { id: String },
+    Forward { id: String },
+    Reload { id: String },
+    Stop { id: String },
+    Close { id: String },
+    CloseAll { view_instance: Option<String> },
+    Eval { id: String, script: String },
+    Find { id: String, text: String, backwards: bool },
+    FillCredentials { id: String, username: Secret, password: Secret, app_id: String },
+    Zoom { id: String, factor: f64 },
+    List,
+}
+
+impl Op {
+    /// Parse `op` + `args` as sent by `POST /api/v1/cap/host.webview/{op}`.
+    pub fn parse(op: &str, args: &Value) -> MiniResult<Op> {
+        let args = if args.is_null() { &Value::Object(Default::default()) } else { args };
+        if !args.is_object() {
+            return Err(MiniError::invalid("Arguments must be a JSON object."));
+        }
+        match op {
+            "create" => {
+                let url = match opt_str(args, "url")? {
+                    Some(u) if !u.is_empty() => validate_nav_url(u)?,
+                    _ => "about:blank".to_string(),
+                };
+                let bounds = Bounds::parse(args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?)?;
+                let private = opt_bool(args, "private")?.unwrap_or(false);
+                let agent = opt_bool(args, "agent")?.unwrap_or(false);
+                if private && agent {
+                    return Err(MiniError::invalid("A page cannot be both private and an agent page."));
+                }
+                let store = if private {
+                    Store::Private
+                } else if agent {
+                    Store::Agent
+                } else {
+                    Store::Personal
+                };
+                let view_instance = req_str(args, "viewInstance")?.to_string();
+                validate_label("viewInstance", &view_instance)?;
+                let visible = opt_bool(args, "visible")?.unwrap_or(true);
+                Ok(Op::Create { url, bounds, store, view_instance, visible })
+            }
+            "navigate" => Ok(Op::Navigate { id: id_of(args)?, url: validate_nav_url(req_str(args, "url")?)? }),
+            "setBounds" => Ok(Op::SetBounds {
+                id: id_of(args)?,
+                bounds: Bounds::parse(args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?)?,
+            }),
+            "show" => Ok(Op::Show { id: id_of(args)? }),
+            "hide" => Ok(Op::Hide { id: id_of(args)? }),
+            "back" => Ok(Op::Back { id: id_of(args)? }),
+            "forward" => Ok(Op::Forward { id: id_of(args)? }),
+            "reload" => Ok(Op::Reload { id: id_of(args)? }),
+            "stop" => Ok(Op::Stop { id: id_of(args)? }),
+            "close" => Ok(Op::Close { id: id_of(args)? }),
+            "closeAll" => {
+                let view_instance = opt_str(args, "viewInstance")?.map(String::from);
+                if let Some(v) = &view_instance {
+                    validate_label("viewInstance", v)?;
+                }
+                Ok(Op::CloseAll { view_instance })
+            }
+            "eval" => {
+                let script = req_str(args, "script")?;
+                if script.trim().is_empty() {
+                    return Err(MiniError::invalid("script must not be empty."));
+                }
+                if script.len() > MAX_SCRIPT_LEN {
+                    return Err(MiniError::invalid("script is too long."));
+                }
+                Ok(Op::Eval { id: id_of(args)?, script: script.to_string() })
+            }
+            "find" => {
+                let text = req_str(args, "text")?;
+                if text.is_empty() || text.len() > MAX_FIND_LEN {
+                    return Err(MiniError::invalid("text must be between 1 and 1024 bytes."));
+                }
+                Ok(Op::Find { id: id_of(args)?, text: text.to_string(), backwards: opt_bool(args, "backwards")?.unwrap_or(false) })
+            }
+            "fillCredentials" => {
+                let username = req_str(args, "username")?;
+                let password = req_str(args, "password")?;
+                if username.len() > 1024 || password.len() > 4096 {
+                    return Err(MiniError::invalid("The login is too long to fill."));
+                }
+                Ok(Op::FillCredentials {
+                    id: id_of(args)?,
+                    username: Secret(username.to_string()),
+                    password: Secret(password.to_string()),
+                    app_id: req_str(args, "appId")?.to_string(),
+                })
+            }
+            "zoom" => {
+                let f = args.get("factor").and_then(|v| v.as_f64()).ok_or_else(|| MiniError::invalid("factor must be a number."))?;
+                if !f.is_finite() {
+                    return Err(MiniError::invalid("factor must be a finite number."));
+                }
+                Ok(Op::Zoom { id: id_of(args)?, factor: f.clamp(MIN_ZOOM, MAX_ZOOM) })
+            }
+            "list" => Ok(Op::List),
+            other => Err(MiniError::not_found(format!("host.webview has no operation {other}."))),
+        }
+    }
+
+    /// The webview this op targets, if it targets one.
+    pub fn target_id(&self) -> Option<&str> {
+        match self {
+            Op::Navigate { id, .. }
+            | Op::SetBounds { id, .. }
+            | Op::Show { id }
+            | Op::Hide { id }
+            | Op::Back { id }
+            | Op::Forward { id }
+            | Op::Reload { id }
+            | Op::Stop { id }
+            | Op::Close { id }
+            | Op::Eval { id, .. }
+            | Op::Find { id, .. }
+            | Op::FillCredentials { id, .. }
+            | Op::Zoom { id, .. } => Some(id),
+            Op::Create { .. } | Op::CloseAll { .. } | Op::List => None,
+        }
+    }
+}
+
+fn id_of(args: &Value) -> MiniResult<String> {
+    let id = req_str(args, "id")?;
+    if id.len() > 128 || id.chars().any(|c| c.is_control()) {
+        return Err(MiniError::invalid("id is not valid."));
+    }
+    Ok(id.to_string())
+}
+
+fn req_str<'a>(args: &'a Value, key: &str) -> MiniResult<&'a str> {
+    match args.get(key) {
+        Some(Value::String(s)) => Ok(s),
+        Some(_) => Err(MiniError::invalid(format!("{key} must be a string."))),
+        None => Err(MiniError::invalid(format!("{key} is required."))),
+    }
+}
+
+fn opt_str<'a>(args: &'a Value, key: &str) -> MiniResult<Option<&'a str>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s)),
+        Some(_) => Err(MiniError::invalid(format!("{key} must be a string."))),
+    }
+}
+
+fn opt_bool(args: &Value, key: &str) -> MiniResult<Option<bool>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(MiniError::invalid(format!("{key} must be true or false."))),
+    }
+}
+
+fn validate_label(name: &str, v: &str) -> MiniResult<()> {
+    if v.is_empty() || v.len() > 128 || v.chars().any(|c| c.is_control()) {
+        return Err(MiniError::invalid(format!("{name} must be 1 to 128 printable characters.")));
+    }
+    Ok(())
+}
+
+/// Scheme (lowercase) of an absolute URL, if it has one.
+pub fn scheme_of(url: &str) -> Option<String> {
+    let (scheme, _) = url.split_once(':')?;
+    if scheme.is_empty()
+        || !scheme.chars().next()?.is_ascii_alphabetic()
+        || !scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    {
+        return None;
+    }
+    Some(scheme.to_ascii_lowercase())
+}
+
+/// Host part of an http(s) URL (lowercase, no port, no userinfo).
+pub fn host_of(url: &str) -> Option<String> {
+    let rest = url.split_once("://")?.1;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let authority = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority);
+    let host = if let Some(stripped) = authority.strip_prefix('[') {
+        stripped.split(']').next()?
+    } else {
+        authority.split(':').next()?
+    };
+    if host.is_empty() {
+        None
+    } else {
+        Some(host.to_ascii_lowercase())
+    }
+}
+
+/// URLs an app (or agent) may ask a webview to open: `http`, `https` and `about:blank`.
+/// `file:`, `javascript:`, `data:` and custom schemes are refused.
+pub fn validate_nav_url(url: &str) -> MiniResult<String> {
+    let url = url.trim();
+    if url.is_empty() {
+        return Err(MiniError::invalid("url must not be empty."));
+    }
+    if url.len() > MAX_URL_LEN {
+        return Err(MiniError::invalid("url is too long."));
+    }
+    if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(MiniError::invalid("url must not contain spaces or control characters."));
+    }
+    match scheme_of(url).as_deref() {
+        Some("http") | Some("https") => {
+            if host_of(url).is_none() {
+                return Err(MiniError::invalid("url needs a host name."));
+            }
+            Ok(url.to_string())
+        }
+        Some("about") if url.eq_ignore_ascii_case("about:blank") => Ok("about:blank".to_string()),
+        _ => Err(MiniError::invalid("Only http, https and about:blank pages can be opened.")),
+    }
+}
+
+/// Navigation policy for child (browser) webviews: pages may follow links to web pages and to the
+/// inert schemes browsers use internally; `file:`, `javascript:` and custom schemes are blocked.
+pub fn allow_child_navigation(url: &str) -> bool {
+    matches!(scheme_of(url).as_deref(), Some("http") | Some("https") | Some("about") | Some("blob") | Some("data"))
+}
+
+/// Navigation policy for the main (shell) webview: the host origin, plus the inert schemes that
+/// sandboxed app iframes use (`about:`, `blob:`, `data:`).
+pub fn allow_shell_navigation(host_url: &str, url: &str) -> bool {
+    same_origin(host_url, url) || matches!(scheme_of(url).as_deref(), Some("about") | Some("blob") | Some("data"))
+}
+
+/// True when `url` is inside `origin` (`http://127.0.0.1:7410`).
+pub fn same_origin(origin: &str, url: &str) -> bool {
+    let origin = origin.trim_end_matches('/');
+    match url.strip_prefix(origin) {
+        Some("") => true,
+        Some(rest) => rest.starts_with(['/', '?', '#']),
+        None => false,
+    }
+}
+
+/// URLs the shell may ask the system browser to open.
+pub fn validate_external_url(url: &str) -> MiniResult<String> {
+    let url = url.trim();
+    if url.is_empty() || url.len() > MAX_URL_LEN || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(MiniError::invalid("That link cannot be opened."));
+    }
+    match scheme_of(url).as_deref() {
+        Some("http") | Some("https") if host_of(url).is_some() => Ok(url.to_string()),
+        _ => Err(MiniError::invalid("Only http and https links can be opened in the system browser.")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mini_contract::ErrorCode;
+    use serde_json::json;
+
+    fn code(r: MiniResult<Op>) -> ErrorCode {
+        r.unwrap_err().code
+    }
+
+    #[test]
+    fn create_parses_with_defaults() {
+        let op = Op::parse(
+            "create",
+            &json!({"url": "https://example.com/a?b=1", "bounds": {"x": 10, "y": 20.5, "w": 300, "h": 200}, "viewInstance": "vi_1"}),
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Op::Create {
+                url: "https://example.com/a?b=1".into(),
+                bounds: Bounds { x: 10.0, y: 20.5, w: 300.0, h: 200.0 },
+                store: Store::Personal,
+                view_instance: "vi_1".into(),
+                visible: true
+            }
+        );
+    }
+
+    #[test]
+    fn create_without_url_opens_blank_and_picks_the_store() {
+        let b = json!({"x": 0, "y": 0, "w": 1, "h": 1});
+        match Op::parse("create", &json!({"bounds": b, "viewInstance": "v", "agent": true})).unwrap() {
+            Op::Create { url, store, .. } => {
+                assert_eq!(url, "about:blank");
+                assert_eq!(store, Store::Agent);
+            }
+            other => panic!("{other:?}"),
+        }
+        match Op::parse("create", &json!({"bounds": b, "viewInstance": "v", "private": true})).unwrap() {
+            Op::Create { store, .. } => assert_eq!(store, Store::Private),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(code(Op::parse("create", &json!({"bounds": b, "viewInstance": "v", "private": true, "agent": true}))), ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn create_requires_bounds_and_instance() {
+        assert_eq!(code(Op::parse("create", &json!({"viewInstance": "v"}))), ErrorCode::InvalidInput);
+        assert_eq!(code(Op::parse("create", &json!({"bounds": {"x":0,"y":0,"w":1,"h":1}}))), ErrorCode::InvalidInput);
+        assert_eq!(code(Op::parse("create", &json!({"bounds": {"x":0,"y":0,"w":1}, "viewInstance": "v"}))), ErrorCode::InvalidInput);
+        assert_eq!(code(Op::parse("create", &json!({"bounds": {"x":"0","y":0,"w":1,"h":1}, "viewInstance": "v"}))), ErrorCode::InvalidInput);
+        assert_eq!(code(Op::parse("create", &json!({"bounds": {"x":0,"y":0,"w":1,"h":1}, "viewInstance": ""}))), ErrorCode::InvalidInput);
+        assert_eq!(code(Op::parse("create", &json!([]))), ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn bounds_are_clamped_and_converted() {
+        let b = Bounds::parse(&json!({"x": -5, "y": 1e12, "width": -10, "height": 50.4})).unwrap();
+        assert_eq!(b, Bounds { x: -5.0, y: MAX_COORD, w: 0.0, h: 50.4 });
+        assert_eq!(b.to_px(), (-5, 100_000, 1, 50));
+        let rect = Bounds { x: 12.0, y: 34.0, w: 560.0, h: 78.0 }.to_rect();
+        assert_eq!(rect.position.to_logical::<f64>(2.0), wry::dpi::LogicalPosition::new(12.0, 34.0));
+        assert_eq!(rect.size.to_logical::<f64>(2.0), wry::dpi::LogicalSize::new(560.0, 78.0));
+    }
+
+    #[test]
+    fn urls_are_restricted_to_web_pages() {
+        for ok in ["https://example.com", "http://localhost:3000/x?y#z", "HTTPS://Example.com", "about:blank", "ABOUT:BLANK"] {
+            assert!(validate_nav_url(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "data:text/html,hi",
+            "ftp://example.com",
+            "about:config",
+            "https://",
+            "example.com",
+            "",
+            "https://exa mple.com",
+            "https://example.com/\n",
+        ] {
+            let r = validate_nav_url(bad);
+            // a trailing newline is trimmed, so only the others must fail
+            if bad == "https://example.com/\n" {
+                assert!(r.is_ok());
+            } else {
+                assert!(r.is_err(), "{bad}");
+            }
+        }
+        assert_eq!(code(Op::parse("navigate", &json!({"id": "wv_1", "url": "file:///x"}))), ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn host_and_scheme_helpers() {
+        assert_eq!(host_of("https://user:pw@Example.COM:8443/p"), Some("example.com".into()));
+        assert_eq!(host_of("http://[::1]:80/"), Some("::1".into()));
+        assert_eq!(host_of("about:blank"), None);
+        assert_eq!(scheme_of("HTTP://x"), Some("http".into()));
+        assert_eq!(scheme_of("not a url"), None);
+        assert_eq!(scheme_of("1http://x"), None);
+    }
+
+    #[test]
+    fn navigation_policies() {
+        assert!(allow_child_navigation("https://a.example/x"));
+        assert!(allow_child_navigation("about:blank"));
+        assert!(!allow_child_navigation("file:///etc/passwd"));
+        assert!(!allow_child_navigation("javascript:alert(1)"));
+        assert!(!allow_child_navigation("mini://x"));
+
+        let host = "http://127.0.0.1:7410";
+        assert!(allow_shell_navigation(host, "http://127.0.0.1:7410/"));
+        assert!(allow_shell_navigation(host, "http://127.0.0.1:7410/apps/a/1/ui/index.html?view=main"));
+        assert!(allow_shell_navigation(host, "about:blank"));
+        assert!(allow_shell_navigation(host, "blob:null/abc"));
+        // another port or a look-alike host is a different origin
+        assert!(!allow_shell_navigation(host, "http://127.0.0.1:74100/"));
+        assert!(!allow_shell_navigation(host, "http://127.0.0.1:7410.evil.example/"));
+        assert!(!allow_shell_navigation(host, "https://example.com/"));
+    }
+
+    #[test]
+    fn external_urls_are_http_only() {
+        assert!(validate_external_url("https://example.com/a").is_ok());
+        assert!(validate_external_url("http://example.com").is_ok());
+        for bad in ["file:///etc/passwd", "javascript:alert(1)", "mailto:a@b.c", "smb://x/y", "https://", "-a https://x", "https://a b", ""] {
+            assert!(validate_external_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn eval_find_zoom_fill_validation() {
+        assert_eq!(code(Op::parse("eval", &json!({"id": "w", "script": "   "}))), ErrorCode::InvalidInput);
+        assert_eq!(code(Op::parse("eval", &json!({"id": "w"}))), ErrorCode::InvalidInput);
+        let too_long = "x".repeat(MAX_SCRIPT_LEN + 1);
+        assert_eq!(code(Op::parse("eval", &json!({"id": "w", "script": too_long}))), ErrorCode::InvalidInput);
+        assert!(matches!(Op::parse("eval", &json!({"id": "w", "script": "document.title"})).unwrap(), Op::Eval { .. }));
+
+        assert_eq!(code(Op::parse("find", &json!({"id": "w", "text": ""}))), ErrorCode::InvalidInput);
+        match Op::parse("find", &json!({"id": "w", "text": "needle", "backwards": true})).unwrap() {
+            Op::Find { backwards, .. } => assert!(backwards),
+            other => panic!("{other:?}"),
+        }
+
+        match Op::parse("zoom", &json!({"id": "w", "factor": 100})).unwrap() {
+            Op::Zoom { factor, .. } => assert_eq!(factor, MAX_ZOOM),
+            other => panic!("{other:?}"),
+        }
+        match Op::parse("zoom", &json!({"id": "w", "factor": 0.01})).unwrap() {
+            Op::Zoom { factor, .. } => assert_eq!(factor, MIN_ZOOM),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(code(Op::parse("zoom", &json!({"id": "w", "factor": "2"}))), ErrorCode::InvalidInput);
+
+        let fill = Op::parse("fillCredentials", &json!({"id": "w", "username": "me", "password": "hunter2", "appId": "dev.mini.browser"})).unwrap();
+        let shown = format!("{fill:?}");
+        assert!(!shown.contains("hunter2"), "{shown}");
+        assert!(!shown.contains("\"me\""), "{shown}");
+        assert_eq!(code(Op::parse("fillCredentials", &json!({"id": "w", "username": "me", "appId": "a"}))), ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn unknown_op_and_target_ids() {
+        assert_eq!(code(Op::parse("nope", &json!({}))), ErrorCode::NotFound);
+        assert_eq!(Op::parse("close", &json!({"id": "wv_1"})).unwrap().target_id(), Some("wv_1"));
+        assert_eq!(Op::parse("list", &json!(null)).unwrap().target_id(), None);
+        assert_eq!(code(Op::parse("close", &json!({}))), ErrorCode::InvalidInput);
+        assert_eq!(code(Op::parse("close", &json!({"id": 5}))), ErrorCode::InvalidInput);
+        assert!(matches!(Op::parse("closeAll", &json!({"viewInstance": "v1"})).unwrap(), Op::CloseAll { view_instance: Some(_) }));
+        assert!(matches!(Op::parse("closeAll", &json!({})).unwrap(), Op::CloseAll { view_instance: None }));
+    }
+
+    #[test]
+    fn every_listed_op_parses_its_name() {
+        // OPS and Op::parse must stay in step: no listed op may be reported as unknown.
+        for op in OPS {
+            let r = Op::parse(op, &json!({}));
+            if let Err(e) = r {
+                assert_ne!(e.code, ErrorCode::NotFound, "{op} is listed but not parsed");
+            }
+        }
+    }
+}

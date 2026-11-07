@@ -750,7 +750,7 @@ async fn execute(
             state.emit(
                 Event::new(
                     "action.ui_invoke",
-                    json!({ "invocation": invocation, "appId": app.id, "action": def.id, "input": input, "actor": actor, "context": ctx }),
+                    json!({ "invocation": invocation, "appId": app.id, "action": def.id, "input": input, "actor": actor, "context": ctx, "task": task, "view": def.view }),
                 )
                 .for_app(&app.id),
             );
