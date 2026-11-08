@@ -41,7 +41,8 @@ export function LineChart({ times, series, format, floor, label, height = 180 }:
   const grid = ticks(top, 4);
   const at = hover ?? (n ? n - 1 : null);
   const x0 = n ? times[0]! : 0, x1 = n ? times[n - 1]! : 0;
-  const xTicks = n > 1 ? [0, Math.floor((n - 1) / 2), n - 1] : [];
+  // Two points have no middle: without the dedupe the first label was drawn twice, on top of itself.
+  const xTicks = n > 1 ? [...new Set([0, Math.floor((n - 1) / 2), n - 1])] : [];
 
   const move = (clientX: number) => {
     const r = wrap.current?.getBoundingClientRect();

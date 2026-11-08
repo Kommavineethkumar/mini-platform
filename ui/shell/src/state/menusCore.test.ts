@@ -28,6 +28,18 @@ describe("menus end when the person goes somewhere else", () => {
   });
 });
 
+describe("a rewrite that leaves where they are unchanged", () => {
+  it("does not close a menu (a layout written again with the same views)", () => {
+    const layout = signal({ ids: ["v1", "v2"], width: 300 });
+    const close = vi.fn();
+    watchNavigation(() => layout.value.ids.join(","), close);
+    layout.value = { ids: ["v1", "v2"], width: 340 }; // a pane was resized, a title changed: same ids
+    expect(close).not.toHaveBeenCalled();
+    layout.value = { ids: ["v1"], width: 340 }; // a view closed
+    expect(close).toHaveBeenCalledWith("navigation");
+  });
+});
+
 describe("the desktop's hooks", () => {
   it("nativeClick and windowBlur close menus", () => {
     const close = vi.fn();

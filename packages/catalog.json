@@ -4156,8 +4156,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.0.0",
-    "sha256": "96d426bd08845dec2b985ddea46d55f541fc52f8fa58f55c94e645b37833eef0",
-    "size": 46961,
+    "sha256": "f83ee04d2e96318b0740bee969c74e6bcfee1d416a050f7a740fbc029f2e2f65",
+    "size": 46971,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",

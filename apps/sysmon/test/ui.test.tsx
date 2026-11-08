@@ -73,6 +73,17 @@ describe("Diagnostics (full page)", () => {
     expect(host.textContent).toContain("Event loop lag");
   });
 
+  it("labels the time axis once per tick, also with only two readings (no label drawn on top of another)", async () => {
+    await mount("diagnostics", {}, [snapshot({ t: 1000 }), snapshot({ t: 3000 })]);
+    for (const svg of qa("svg[role=img]")) {
+      const texts = [...svg.querySelectorAll("text.axis")];
+      const bottom = Math.max(...texts.map((t) => Number(t.getAttribute("y"))));
+      const xs = texts.filter((t) => Number(t.getAttribute("y")) === bottom).map((t) => t.getAttribute("x"));
+      expect(xs.length).toBeGreaterThan(0);
+      expect(new Set(xs).size).toBe(xs.length);
+    }
+  });
+
   it("offers the same numbers as a table", async () => {
     await mount("diagnostics");
     const toggle = button("Show as table");

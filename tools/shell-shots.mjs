@@ -233,6 +233,23 @@ try {
     await snap(name);
   }
 
+  // ---- System Monitor: its rows (with the small history chart) in the sidebar, and Settings → Diagnostics
+  {
+    const r = await install("dev.mini.sysmon");
+    check(r.body?.status === "installed", "install dev.mini.sysmon", r.body);
+    // Open its status view (the sidebar panel) and its Diagnostics page; the app publishes its sidebar rows while a view is open.
+    await api("POST", "/api/v1/views/open", { appId: "dev.mini.sysmon", viewId: "diagnostics" });
+    await page.waitForTimeout(4500);
+    const rows = await page.locator("aside.sidebar").innerText();
+    check(/System Monitor/i.test(rows) && /(MB|GB|%)/.test(rows), "System Monitor shows its rows in the sidebar", rows.slice(0, 400));
+    await snap("12f-sidebar-system-monitor");
+    await openCore("settings", { section: "diagnostics" });
+    await page.getByText(/Diagnostics/).first().waitFor({ timeout: 8000 });
+    const diag = await page.locator("main, .settings, body").first().innerText();
+    check(/log/i.test(diag), "Settings → Diagnostics shows the log actions", diag.slice(0, 300));
+    await snap("12g-settings-diagnostics");
+  }
+
   await page.click('button.app-btn[aria-label="Portal"]').catch(() => {});
   await page.waitForTimeout(2500);
   await snap("13-portal-app");

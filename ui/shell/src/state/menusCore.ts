@@ -4,12 +4,19 @@ import type { PopupReason } from "@mini/kit";
 
 export type CloseAll = (reason: PopupReason) => void;
 
-/** Close menus whenever `read()` (a string built from signals) changes. Not for the first value. Returns the stop function. */
+/**
+ * Close menus whenever the string `read()` builds from signals *changes*. Not for the first value, and not when a signal was
+ * written with a value that leaves the string as it was: the layout is rewritten for a new pane size, a title or a saved
+ * position, none of which means the person went somewhere else (a menu opened a moment ago must survive that).
+ * Returns the stop function.
+ */
 export function watchNavigation(read: () => string, close: CloseAll): () => void {
-  let first = true;
+  let last: string | null = null;
   return effect(() => {
-    void read();
-    if (first) { first = false; return; }
+    const key = read();
+    const prev = last;
+    last = key;
+    if (prev === null || prev === key) return;
     close("navigation");
   });
 }

@@ -112,6 +112,7 @@ struct Tab {
 }
 
 /// Everything a page needs to be opened (again) in a browser.
+#[derive(Clone)]
 struct TabSeed {
     app_id: String,
     view_instance: String,
@@ -705,7 +706,19 @@ impl Chromium {
         let b = self.browser(launch, store).await?;
         let id = format!("{ID_PREFIX}{}", new_id("wv"));
         let seed = TabSeed { app_id: app.to_string(), view_instance: view_instance.to_string(), context: ctx.clone(), store, pack: launch.pack.clone(), size, scale, quality, visible, url: url.to_string() };
-        self.open_tab(&b, id.clone(), seed).await?;
+        if let Err(e) = self.open_tab(&b, id.clone(), seed.clone()).await {
+            // Turning developer mode on or off restarts the browser, and a page can be asked for in the moment between
+            // `browser()` handing out the old one and the restart stopping it ("the engine closed the connection").
+            // Wait for the restart to finish and open the page in the browser that replaced it; a browser that was not
+            // replaced really failed.
+            drop(self.starting.lock().await);
+            let fresh = self.browser(launch, store).await?;
+            if Arc::ptr_eq(&fresh, &b) {
+                return Err(e);
+            }
+            tracing::debug!(error = %e.message, "the browser was replaced while a page opened; opening it in the new one");
+            self.open_tab(&fresh, id.clone(), seed).await?;
+        }
         Ok(id)
     }
 

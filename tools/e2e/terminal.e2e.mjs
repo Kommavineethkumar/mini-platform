@@ -69,19 +69,20 @@ try {
     await again.frame.click(".srow >> nth=0");
     await waitText(again.frame, /hello-42/);
     await snap(again.page, "terminal-dark-reattached");
-    // select a line, right-click: copy / ask the agent
+    // select a line, right-click: copy / explain it (an ask.agent intent; the shell picks the handler)
     const row = again.frame.locator(".pane-term:not(.hidden) .xterm-rows > div", { hasText: "hello-42" }).first();
     const box = await row.boundingBox();
     await again.page.mouse.click(box.x + 20, box.y + box.height / 2, { clickCount: 3 });
     await again.page.mouse.click(box.x + 20, box.y + box.height / 2, { button: "right" });
     await again.frame.waitForSelector('[role="menu"]');
     await snap(again.page, "terminal-menu-dark");
-    await again.frame.locator('[role="menuitem"]', { hasText: "Ask the agent" }).dispatchEvent("click");
-    await again.page.waitForFunction(() => window.__shell.messages.some((m) => m.type === "openView"));
-    const ov = await again.page.evaluate(() => window.__shell.messages.find((m) => m.type === "openView"));
-    assert.equal(ov.app, "dev.mini.agent");
-    assert.match(ov.params.prefill, /hello-42/);
-    assert.equal(ov.params.attachments[0].kind, "terminal");
+    await again.frame.locator('[role="menuitem"]', { hasText: "Explain this error" }).dispatchEvent("click");
+    await again.page.waitForFunction(() => window.__shell.messages.some((m) => m.type === "intent.send"));
+    const it = await again.page.evaluate(() => window.__shell.messages.find((m) => m.type === "intent.send"));
+    assert.equal(it.intent, "ask.agent");
+    assert.match(it.data.prompt, /Explain this output from my terminal/);
+    assert.equal(it.data.attachments[0].kind, "terminal");
+    assert.match(it.data.attachments[0].text, /hello-42/);
   });
 
   await check("ending a session shows it as ended; closing removes it", async () => {

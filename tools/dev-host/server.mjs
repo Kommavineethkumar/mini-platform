@@ -31,11 +31,15 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
   const uiWaiters = new Map();
   const ptys = new Map();
   let ptySeq = 0;
+  const sidebar = new Map();
 
   // ---- install every package in packages/ (unzip into the profile, like the real package manager)
   for (const f of readdirSync(packages).filter((f) => f.endsWith(".minipkg"))) {
     const files = unzipSync(new Uint8Array(readFileSync(join(packages, f))));
     const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"]));
+    // A manifest may leave these out (an app with no actions, like the Chromium engine and the Island): the real host reads absent as none.
+    manifest.actions ??= [];
+    manifest.capabilities ??= [];
     const dir = join(profile, "packages", manifest.id, manifest.version);
     for (const [p, data] of Object.entries(files)) { if (p.endsWith("/")) continue; mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), data); }
     const token = "app_" + randomBytes(24).toString("hex");
@@ -95,6 +99,15 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
       case "host.pty/resize": { const s = ptys.get(a.id); if (s) { s.cols = a.cols; s.rows = a.rows; s.proc.stdio[3].write(`${a.cols} ${a.rows}\n`); } return {}; }
       case "host.pty/kill": { const s = ptys.get(a.id); if (s) { if (s.exit === null) s.proc.kill("SIGKILL"); ptys.delete(a.id); } return {}; }
       case "notify/toast": case "notify/island": broadcast({ type: op, appId: app.manifest.id, ...a }); return {};
+      case "shell.sidebar/set": case "shell.sidebar/upsert": case "shell.sidebar/remove": case "shell.sidebar/list": {
+        // The sidebar rows an app publishes (entries keyed by id); the fake shell has no sidebar, so they are only kept.
+        const rows = sidebar.get(app.manifest.id) ?? new Map();
+        sidebar.set(app.manifest.id, rows);
+        if (op === "set") { rows.clear(); for (const e of a.entries ?? []) rows.set(e.id, e); return { count: rows.size }; }
+        if (op === "upsert") { for (const e of a.entries ?? []) rows.set(e.id, e); return { count: (a.entries ?? []).length }; }
+        if (op === "remove") { let n = 0; for (const id of a.ids ?? []) n += rows.delete(id) ? 1 : 0; return { count: n }; }
+        return { entries: [...rows.values()] };
+      }
       case "shell.views/open": broadcast({ type: "view.open", appId: app.manifest.id, ...a }); return {};
     }
     throw new CapError(404, "not_found", `Unknown capability op ${capability}/${op} (the dev host implements storage.kv, host.fs, host.pty only)`);

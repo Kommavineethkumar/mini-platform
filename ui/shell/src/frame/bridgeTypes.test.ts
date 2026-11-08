@@ -31,8 +31,9 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-// popWindows.ts and occlusion.ts talk to the desktop window (native messages), not to app frames.
-const files = [...walk(join(src, "frame")), ...walk(join(src, "state"))].filter((f) => !/(popWindows|occlusion)\.ts$/.test(f));
+// popWindows.ts, occlusion.ts and consoleLog.ts talk to the desktop window (`window.ipc`: native messages, among them the
+// shell's `log` lines for the log file), not to app frames; apps never receive those, so they are not `BridgeMessage`s.
+const files = [...walk(join(src, "frame")), ...walk(join(src, "state"))].filter((f) => !/(popWindows|occlusion|consoleLog)\.ts$/.test(f));
 
 /** Message types the shell posts: `post(ctx, { type: "x" … })`, `broadcast({ type: "x" … })`, `frame.post({ type: "x" … })`. */
 function posted(): Map<string, string> {
