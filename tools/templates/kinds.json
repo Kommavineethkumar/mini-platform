@@ -1,0 +1,72 @@
+{
+  "doc": "Read by `mini app new` (crates/mini/src/appdev.rs) and tools/create-app.mjs; both apply it the same way. Each kind is a template folder next to this file. The options below are applied on top of the folder as plain text, so the key order and layout of the manifest stay as written: manifestActions, manifestCapabilities and manifestWidgets fill the __MANIFEST_*__ placeholders of the manifest; types and actions fill __SURFACE_TYPES__ and __SURFACE_ACTIONS__ in src/worker.ts; pack, packSkills and category fill the pack template; files are extra files. Strings may use the tokens __NAME__, __ID__, __TITLE__, __NS__, __HOST__, __POINT__, __COUNTER_KEY__, __PUBLISHER_ID__ and __PUBLISHER_NAME__.",
+  "kinds": {
+    "app": {
+      "dir": "app",
+      "host": "none",
+      "surfaces": true,
+      "counterKey": "count"
+    },
+    "plugin": {
+      "dir": "plugin",
+      "host": "required",
+      "surfaces": true,
+      "counterKey": "calls"
+    },
+    "service": {
+      "dir": "service",
+      "host": "none",
+      "surfaces": true,
+      "counterKey": "runs"
+    },
+    "pack": {
+      "dir": "pack",
+      "host": "required",
+      "surfaces": false,
+      "defaultPackType": "language",
+      "counterKey": "none"
+    },
+    "extension": {
+      "dir": "extension",
+      "host": "none",
+      "surfaces": false,
+      "counterKey": "none"
+    }
+  },
+  "packTypes": {
+    "language": {
+      "category": "developer",
+      "pack": "  \"pack\": {\n    \"type\": \"language\",\n    \"languagePack\": {\n      \"languages\": [{ \"id\": \"__NS__\", \"suffixes\": [\".__NS__\"] }],\n      \"activation\": { \"fileTypes\": [\"__NS__\"] }\n    }\n  },",
+      "packSkills": ""
+    },
+    "theme": {
+      "category": "other",
+      "pack": "  \"pack\": {\n    \"type\": \"theme\",\n    \"theme\": { \"accent\": \"#3b82f6\", \"radius\": \"8px\" }\n  },",
+      "packSkills": ""
+    },
+    "skills": {
+      "category": "other",
+      "pack": "  \"pack\": {\n    \"type\": \"skills\"\n  },",
+      "packSkills": "  \"skills\": \"skills/\",\n",
+      "files": {
+        "static/skills/__NAME__/SKILL.md": "---\nname: __NAME__\ndescription: Say what this skill is for and when the Agent should use it.\n---\n\nWrite the instructions the Agent follows here, as short numbered steps.\n"
+      }
+    }
+  },
+  "surfaces": {
+    "widget": {
+      "manifestActions": ",\n    {\n      \"id\": \"__NS__.widget.v1\",\n      \"title\": \"Widget data\",\n      \"description\": \"What the __TITLE__ widget shows: a number from __TITLE__.\",\n      \"input\": { \"type\": \"object\", \"properties\": {} },\n      \"output\": { \"type\": \"object\", \"properties\": { \"kind\": { \"type\": \"string\" } }, \"required\": [\"kind\"] },\n      \"sideEffect\": \"none\",\n      \"handler\": \"worker\"\n    }",
+      "manifestCapabilities": "",
+      "manifestWidgets": "  \"widgets\": [\n    { \"id\": \"summary\", \"title\": \"__TITLE__\", \"description\": \"A number from __TITLE__.\", \"action\": \"__NS__.widget.v1\", \"sizes\": [\"s\", \"m\"], \"defaultSize\": \"s\", \"refreshSec\": 300 }\n  ],\n",
+      "types": "  \"__NS__.widget.v1\": { input: Record<string, never>; output: { kind: \"metric\"; title: string; value: number; caption: string } };\n",
+      "actions": "  // The widget: data, not a frame. The Dashboard draws it with Mini's own components.\n  async \"__NS__.widget.v1\"(_input, ctx) {\n    const cur = await ctx.cap<{ value?: number | null }>(\"storage.kv\", \"get\", { key: \"__COUNTER_KEY__\" });\n    return { kind: \"metric\", title: \"__TITLE__\", value: cur?.value ?? 0, caption: \"so far\" };\n  },\n"
+    },
+    "status": {
+      "manifestActions": ",\n    {\n      \"id\": \"__NS__.status.v1\",\n      \"title\": \"Show a status item\",\n      \"description\": \"Shows (or clears) a small status item in Mini's top bar.\",\n      \"input\": { \"type\": \"object\", \"properties\": { \"text\": { \"type\": \"string\" }, \"clear\": { \"type\": \"boolean\" } } },\n      \"output\": { \"type\": \"object\", \"properties\": { \"shown\": { \"type\": \"boolean\" } }, \"required\": [\"shown\"] },\n      \"sideEffect\": \"local\",\n      \"handler\": \"worker\"\n    }",
+      "manifestCapabilities": ",\n    { \"id\": \"notify\", \"reason\": \"Show a small status item in the top bar\" }",
+      "manifestWidgets": "",
+      "types": "  \"__NS__.status.v1\": { input: { text?: string; clear?: boolean }; output: { shown: boolean } };\n",
+      "actions": "  // The status item: one small icon and a few words in the top bar. Keep the text to 24 characters.\n  async \"__NS__.status.v1\"(input, ctx) {\n    if (input?.clear) {\n      await ctx.cap(\"notify\", \"status\", { clear: true });\n      return { shown: false };\n    }\n    await ctx.cap(\"notify\", \"status\", { icon: \"grid\", text: String(input?.text ?? \"__TITLE__\").slice(0, 24) });\n    return { shown: true };\n  },\n"
+    }
+  }
+}

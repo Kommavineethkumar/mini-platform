@@ -1,7 +1,11 @@
 #!/usr/bin/env node
-// Scaffold a new mini app from tools/templates/app: a working view and one worker action.
+// Scaffold a new mini package from tools/templates: an app (a working view and one worker action), a plugin ("Add-on"), a service,
+// a pack or a browser extension. Same templates and rules as `mini app new` (crates/mini/src/appdev.rs); options live in
+// tools/templates/kinds.json.
 //
-//   node tools/create-app.mjs <name> [--id dev.acme.<name>] [--title "My App"] [--publisher acme:Acme] [--dir apps]
+//   node tools/create-app.mjs <name> [--kind app|plugin|service|pack|extension] [--for <host app id>] [--point <id>]
+//        [--surfaces widget,status] [--pack-type language|theme|skills]
+//        [--id dev.acme.<name>] [--title "My App"] [--publisher acme:Acme] [--dir apps]
 //
 // Then:  pnpm install && pnpm --filter @mini-app/<name> build && node tools/pack-apps.mjs --apps <name>
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -9,15 +13,16 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const templateDir = join(dirname(fileURLToPath(import.meta.url)), "templates/app");
+const templatesDir = join(dirname(fileURLToPath(import.meta.url)), "templates");
 
 const opt = (n) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const name = process.argv[2];
 
-export function substitutions({ name, id, title, publisherId, publisherName }) {
+export function substitutions({ name, id, title, publisherId, publisherName, kind = "app", host = "", point = "", counterKey = "count" }) {
   return {
     __NAME__: name, __ID__: id, __TITLE__: title, __PUBLISHER_ID__: publisherId, __PUBLISHER_NAME__: publisherName,
     __NS__: name.replace(/[^a-z0-9]/g, ""), // action id prefix: "my-app" → "myapp.greet.v1"
+    __KIND__: kind, __HOST__: host, __POINT__: point, __COUNTER_KEY__: counterKey,
   };
 }
 
@@ -27,39 +32,100 @@ export function validate({ name, id }) {
   return null;
 }
 
+const plain = (what, v) => (!v || /["\\\u0000-\u001f]/.test(v) ? `${what} "${v}" cannot be empty or contain quotes, backslashes or line breaks.` : null);
+const hostOk = (id) => /^[a-z0-9.-]{3,100}$/.test(id) && id.includes(".");
+const pointOk = (p) => p.length <= 64 && /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/.test(p);
+
 function walk(dir) {
   return readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [join(dir, n)]));
 }
 
-export function scaffold({ name, id, title, publisherId, publisherName, parent }) {
-  const problem = validate({ name, id });
+export function config() {
+  return JSON.parse(readFileSync(join(templatesDir, "kinds.json"), "utf8"));
+}
+
+export function scaffold({ name, id, title, publisherId, publisherName, parent, kind = "app", host, point, surfaces = [], packType }) {
+  const problem = validate({ name, id }) ?? plain("The title", title) ?? plain("The publisher", publisherName) ?? plain("The publisher id", publisherId);
   if (problem) throw new Error(problem);
+  const cfg = config();
+  const kc = cfg.kinds[kind];
+  if (!kc) throw new Error(`--kind "${kind}" must be one of ${Object.keys(cfg.kinds).join(", ")}.`);
+
+  // --for / --point: plugins and packs attach to a host app; nothing else has one.
+  const needsHost = kc.host === "required";
+  if (needsHost && !host) throw new Error(`a ${kind} attaches to a host app: add --for <host app id>, for example --for dev.mini.editor.`);
+  if (needsHost && !hostOk(host)) throw new Error(`--for "${host}" must be the id of the host app, like dev.mini.editor.`);
+  if (!needsHost && host) throw new Error(`--for does not apply to ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}: only plugins and packs attach to a host app.`);
+  if (!needsHost && point) throw new Error("--point only applies to a plugin or a pack.");
+  if (needsHost && point && !pointOk(point)) throw new Error(`--point "${point}" must look like editor.keymap (lowercase, dotted).`);
+  let pointId = point ?? "";
+  if (needsHost && !point) {
+    const short = host.split(".").pop().replace(/[^a-z0-9-]/g, "");
+    pointId = `${/^[a-z]/.test(short) ? short : "host"}.extension`;
+  }
+
+  // --surfaces: `view` is always there for an app.
+  const known = Object.keys(cfg.surfaces);
+  const chosen = [];
+  for (const s of surfaces) {
+    if (s === "view") {
+      if (kind !== "app") throw new Error(`--surfaces view only applies to an app: a ${kind} has no screen of its own.`);
+      continue;
+    }
+    if (!known.includes(s)) throw new Error(`unknown surface "${s}": use ${known.join(" or ")} (an app always has its view).`);
+    if (!kc.surfaces) throw new Error(`--surfaces does not apply to a ${kind}.`);
+    if (!chosen.includes(s)) chosen.push(s);
+  }
+
+  // --pack-type
+  if (packType && kind !== "pack") throw new Error("--pack-type only applies to a pack.");
+  const pt = kind === "pack" ? packType ?? kc.defaultPackType : "";
+  const packCfg = kind === "pack" ? cfg.packTypes[pt] : undefined;
+  if (kind === "pack" && !packCfg) throw new Error(`unknown pack type "${pt}": use ${Object.keys(cfg.packTypes).join(", ")}.`);
+
   const target = join(parent, name);
   if (existsSync(target)) throw new Error(`${relative(process.cwd(), target) || target} already exists; pick another name.`);
-  const subs = substitutions({ name, id, title, publisherId, publisherName });
-  const files = [];
-  for (const file of walk(templateDir)) {
-    let text = readFileSync(file, "utf8");
+  const subs = substitutions({ name, id, title, publisherId, publisherName, kind, host: host ?? "", point: pointId, counterKey: kc.counterKey });
+  const joinField = (f) => chosen.map((s) => cfg.surfaces[s][f] ?? "").join("");
+  // Text placeholders first: the fragments use tokens too.
+  const placeholders = {
+    __MANIFEST_ACTIONS__: joinField("manifestActions"), __MANIFEST_CAPABILITIES__: joinField("manifestCapabilities"), __MANIFEST_WIDGETS__: joinField("manifestWidgets"),
+    __SURFACE_TYPES__: joinField("types"), __SURFACE_ACTIONS__: joinField("actions"),
+    __PACK_SKILLS__: packCfg?.packSkills ?? "", __PACK__: packCfg?.pack ?? "", __CATEGORY__: packCfg?.category ?? "",
+  };
+  const render = (text) => {
+    for (const [k, v] of Object.entries(placeholders)) text = text.replaceAll(k, v);
     for (const [k, v] of Object.entries(subs)) text = text.replaceAll(k, v);
-    const out = join(target, relative(templateDir, file));
+    return text;
+  };
+
+  const templateDir = join(templatesDir, kc.dir);
+  const entries = walk(templateDir).map((file) => [relative(templateDir, file), readFileSync(file, "utf8")]);
+  for (const [path, text] of Object.entries(packCfg?.files ?? {})) entries.push([path, text]);
+  const files = [];
+  for (const [rel, text] of entries) {
+    const out = join(target, render(rel));
     mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, text);
-    files.push(relative(target, out));
+    writeFileSync(out, render(text));
+    files.push(relative(target, out).split("\\").join("/"));
   }
   return { target, files: files.sort() };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!name || name.startsWith("--")) {
-    console.error('usage: node tools/create-app.mjs <name> [--id dev.acme.<name>] [--title "My App"] [--publisher acme:Acme] [--dir apps]');
+    console.error('usage: node tools/create-app.mjs <name> [--kind app|plugin|service|pack|extension] [--for <host app id>] [--surfaces widget,status] [--id dev.acme.<name>] [--title "My App"] [--publisher acme:Acme] [--dir apps]');
     process.exit(2);
   }
   const [pid, ...pname] = (opt("publisher") ?? "local:Local").split(":");
   try {
+    const kind = opt("kind") ?? "app";
     const r = scaffold({
       name, id: opt("id") ?? `dev.local.${name}`, parent: resolve(opt("dir") ?? join(root, "apps")), publisherId: pid, publisherName: pname.join(":") || pid,
       title: opt("title") ?? name.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" "),
+      kind, host: opt("for"), point: opt("point"), packType: opt("pack-type"),
+      surfaces: (opt("surfaces") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     });
-    console.log(`Created ${relative(process.cwd(), r.target)}:\n  ${r.files.join("\n  ")}\n\nNext:\n  pnpm install\n  pnpm --filter @mini-app/${name} test build\n  node tools/pack-apps.mjs --apps ${name}   # → packages/<id>.minipkg`);
+    console.log(`Created ${kind} ${relative(process.cwd(), r.target)}:\n  ${r.files.join("\n  ")}\n\nNext:\n  pnpm install\n  pnpm --filter @mini-app/${name} test build\n  mini app check ${relative(process.cwd(), r.target)}   # the install errors, before you install\n  node tools/pack-apps.mjs --apps ${name}   # → packages/<id>.minipkg`);
   } catch (e) { console.error(e.message); process.exit(1); }
 }

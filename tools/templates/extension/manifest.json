@@ -1,0 +1,14 @@
+{
+  "schema": "mini.app/v1",
+  "id": "__ID__",
+  "name": "__TITLE__",
+  "version": "0.1.0",
+  "publisher": { "id": "__PUBLISHER_ID__", "name": "__PUBLISHER_NAME__" },
+  "description": "__TITLE__: a browser extension. It runs inside the browser engine on the pages you visit.",
+  "icon": "icon.svg",
+  "category": "browser",
+  "kind": "__KIND__",
+  "webExtension": { "root": "extension/" },
+  "roles": ["desktop"],
+  "minHost": "0.1.0"
+}

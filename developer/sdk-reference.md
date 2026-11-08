@@ -51,20 +51,25 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 <!-- sdk:begin mini -->
 | Member | What it does |
 | --- | --- |
-| `mini.hostUrl: string` | The host's base URL, for example `http://127.0.0.1:7410`. |
 | `mini.app: { id: string; version: string; }` | This app's id and version. |
+| `mini.notify: Notify` | `notify` without writing the call by hand: `mini.notify.toast({ text, undo })`, `island`, `badge`. Status items and activities have `mini.status` and `mini.activities`. |
+| `mini.hostUrl: string` | The host's base URL, for example `http://127.0.0.1:7410`. |
 | `mini.view: { id: string; instance: string; slot: Slot; params?: unknown; }` | This view: `{id, instance, slot, params}`. `slot` is the slot at start; `params` came from `openView`. |
 | `mini.context: Context` | The active context: `{account?, org?, workspace, project?}`. Updated when the person switches. |
 | `mini.theme: Theme` | `"light"` or `"dark"`. The SDK also toggles the `dark` class on `<html>`. |
 | `mini.settings: Record<string, unknown>` | The person's saved settings merged over the manifest defaults. Secrets read as `{set: boolean}`. |
 | `mini.ready(opts?: ReadyOptions): Promise<InitInfo>` | Handshake with the shell. Resolves with the init info; rejects with `not_in_mini` outside Mini. |
 | `mini.isReady: boolean` | `true` once `ready()` has resolved. |
+| `mini.sidebarVisible: boolean` |  |
 | `mini.cap<T = any>(capability: string, op: string, args?: unknown): Promise<T>` | Call any capability you declared: `mini.cap("storage.kv", "get", {key})`. The typed helpers below are wrappers around this. |
 | `mini.capStream<T = any>(capability: string, op: string, args?: unknown): AsyncGenerator<T>` | Like `cap`, for operations that stream (Server-Sent Events), such as `model/complete`. Iterate the chunks; stop iterating to cancel. |
 | `mini.invoke(action: string, input?: unknown, opts?: InvokeOptions): Promise<InvokeResponse>` | Call an action and get the raw answer: `ok`, `pending` (a person has to decide) or `denied`. |
 | `mini.invokeOrWait(action: string, input?: unknown, opts?: InvokeOrWaitOptions): Promise<InvokeResponse>` | Like `invoke`, but waits for a pending request to be decided (default up to 10 minutes) and then runs it. |
 | `mini.call<O = unknown>(action: string, input?: unknown, opts?: InvokeOrWaitOptions): Promise<O>` | Invoke and return just the output; throws MiniApiError when denied or failed. Waits for approvals. |
 | `mini.typed<Actions>(): { invoke, call, handle }` | Typed view over your own action map: `const notes = mini.typed<NotesActions>(); await notes.call("notes.create.v1", { text })`. |
+| `mini.request<T = unknown>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T>` | Call the host API with the app token: `await mini.request("GET", "/api/v1/status")`. JSON in, JSON out; a `FormData`, `Blob` or bytes body is sent as it is (multipart uploads). Non-2xx answers throw `MiniApiError`. `path` starts with "/". |
+| `mini.hostFetch(path: string, init?: RequestInit): Promise<Response>` | Like `fetch`, against the host, with the app token added. For answers that are not JSON (downloads, streams). `path` starts with "/". |
+| `mini.wsUrl(path: string, query?: Record<string, string \| number \| undefined>): string` | A `ws://` URL for a host WebSocket (`/api/v1/ws/pty/{id}`, `/api/v1/service/{app}/{id}/…`), carrying the current app token. Call it again when you reconnect: after a `token` renewal it holds the new token. |
 | `mini.handle<I = any, O = any>(actionId: string, fn: (input: I, ctx: UiHandlerCtx) => O \| Promise<O>): () => void` | Answer a `handler: "ui"` action. Returns an unsubscribe function. |
 | `mini.updateSettings(patch: Record<string, unknown>): Promise<Record<string, unknown>>` | Save app settings (validated by the host against manifest `settings`). |
 | `mini.policy(): Promise<OrgPolicyInfo>` | The effective org policy for the current context (`GET /api/v1/policy`). |
@@ -109,6 +114,9 @@ Local events come from the shell; any other name is a **host event** (see [Conce
 | `settings` | `Record<string, unknown>` | Saved settings changed. |
 | `command` | `{ name: string; args?: unknown; }` | Any command the shell sends: UI actions, `toast.action`, `view.params`, sidebar and status commands. |
 | `intent` | `IntentDelivery<string>` | A view handler got an intent (CONTRACT § 3.8): at open (`init.view.params`) and on later hand-offs. |
+| `slot` | `Slot` | The person moved this view to another slot (CONTRACT § 5 `slot`); `mini.view.slot` already shows it. |
+| `token` | `{ at: number; }` | The shell renewed the app token (CONTRACT § 5 `token`). The SDK already uses it for every later call and WebSocket; listen only to reopen sockets of your own. |
+| `sidebar` | `{ visible: boolean; }` | The shell's sidebar was shown or hidden (CONTRACT § 5 `sidebar`); `mini.sidebarVisible` has the current state. |
 <!-- sdk:end -->
 
 <!-- sdk:begin type:MiniEvent -->
@@ -234,6 +242,7 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 | Member | What it does |
 | --- | --- |
 | `mini.webview.create(opts: WebviewCreateOptions): Promise<Webview>` | Create a native web page (desktop) or an iframe fallback, placed over your view's rectangle. |
+| `mini.webview.list(): Promise<WebviewInfo[]>` | The pages this app has open (`host.webview/list`). |
 <!-- sdk:end -->
 
 <!-- sdk:begin type:WebviewCreateOptions -->
@@ -242,6 +251,12 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 | `url` | `string` | The first address; `about:blank` if omitted. |
 | `bounds?` | `Bounds` | Window-coordinate bounds for a native webview. Optional when `container` is given. |
 | `container?` | `HTMLElement` | Element the webview should cover. Native webviews follow its rectangle; without a desktop host an `<iframe>` is created inside it. |
+| `private?` | `boolean` | A private page: its own non-persistent data store. |
+| `agent?` | `boolean` | An agent page: the separate persistent store the agent browses with. |
+| `viewInstance?` | `string` | The view instance that owns the page. Defaults to this view's `init.view.instance`, which keeps the page in the window of a pop-out (CONTRACT § 3.1, W2). |
+| `engine?` | `string` | `"system"` or an engine pack id (CONTRACT § 3.6); omit for the person's `browser.engine`. |
+| `scale?` | `number` | Pixel ratio for off-screen engines. |
+| `thirdPartyCookies?` | `"allow" \| "block"` |  |
 <!-- sdk:end -->
 
 ## mini.ui
@@ -258,6 +273,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `mini.ui.focus(): void` | Ask the shell to focus this view. |
 | `mini.ui.contextMenu(items: ContextMenuItem[], at?: { x: number; y: number; }): Promise<string \| null>` | Native-style context menu; resolves with the chosen item id or null when dismissed. |
 | `mini.ui.rect(): Promise<Bounds>` | The iframe's rectangle in window coordinates. |
+| `mini.ui.askDeveloperMode(): Promise<{ enabled: boolean; reason?: "declined" \| "locked" \| "error"; }>` | Ask the shell to offer "Turn on developer mode?" (a shell dialog, never the app's own). Resolves with whether developer mode is on afterwards; `reason` says why not (`declined`, `locked` by the organization, or `error`). Only the person can turn it on; the app learns nothing else. |
 | `mini.ui.occlude(on: boolean): void` | Native pages (`mini.webview`, desktop only) are drawn above every HTML layer, including this app's own menus and popovers. Call `occlude(true)` while a menu, popover or suggestion list of yours may cover one of your pages, and `occlude(false)` when it closes: the shell swaps the pages for pictures in between. Harmless outside the desktop window. |
 <!-- sdk:end -->
 
@@ -310,6 +326,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |
 | `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; badge?: number \| string; }` | Active, loading, audible, agent, unread, badge. |
 | `thumbnail?` | `string` | `data:` URL ≤ 64 KB (Stacks piles). |
+| `spark?` | `{ values: number[]; max?: number; tint?: "accent" \| "ok" \| "warn" \| "danger"; label?: string; }` | A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). |
 | `order?` | `number` | Sort hint within a group. |
 | `actions?` | `{ id: string; label: string; destructive?: boolean; }[]` | Context menu items; picking one sends `sidebar.action {id, action}`. |
 <!-- sdk:end -->
@@ -402,7 +419,7 @@ export default defineWorker<Actions>({
 | `context` | `Context` | The context the call runs in. |
 | `task?` | `string` | Agent/run id when called by an agent. |
 | `cap` | `<T = any>(capability: string, op: string, args?: unknown) => Promise<T>` | Call a capability you declared in the manifest: `ctx.cap("storage.kv", "get", { key })`. |
-| `invoke` | `(action: string, input?: unknown) => Promise<InvokeResponse>` | Invoke another action (yours or another app's) through the dispatcher. |
+| `invoke` | `<T = unknown>(action: string, input?: unknown) => Promise<T>` | Invoke another action (yours or another app's) through the dispatcher. Resolves to the action's **output** (`const { id } = await ctx.invoke<{ id: string }>("notes.create.v1", { text })`); a denial rejects with an `Error` whose `code` is the contract error code, and a decision that does not come in time rejects with `code: "timeout"` and `detail.request` (CONTRACT § 6). Pass the output type as the type argument; it is `unknown` otherwise. |
 | `log` | `(...args: unknown[]) => void` | Write to the host log (never log secrets). |
 | `settings` | `Record<string, unknown>` | The person's saved settings merged over the manifest defaults; secrets are included. |
 <!-- sdk:end -->
@@ -460,7 +477,7 @@ Three more codes are raised by the SDK itself: `not_in_mini` (no shell around th
 <!-- sdk:end -->
 
 <!-- sdk:begin type:CapabilityId -->
-`"storage.kv"` · `"host.fs"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"`
+`"storage.kv"` · `"host.fs"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"`
 <!-- sdk:end -->
 
 ## The Vite preset

@@ -199,7 +199,8 @@ fn apps_list_shows_declared_settings_and_how_much_is_configured() {
     assert_eq!(l["apps"][0]["configured"], json!({"org": 1, "workspaces": 1, "projects": 0}));
     // an app that declares nothing is not offered, and asking for its config is not found
     let plain = mini_portal::scan::build_package(&[
-        ("manifest.json", br#"{"schema":"mini.app/v1","id":"dev.test.plain","name":"Plain","version":"1.0.0","publisher":{"id":"t","name":"T"}}"#),
+        ("manifest.json", br#"{"schema":"mini.app/v1","id":"dev.test.plain","name":"Plain","version":"1.0.0","publisher":{"id":"t","name":"T"},"entry":{"ui":"index.html"},"views":[{"id":"main","title":"Main"}]}"#),
+        ("index.html", b"<p>plain</p>"),
     ])
     .unwrap();
     p.ok(p.upload(&w.op, &plain, &[("scopeKind", "org"), ("scopeId", &w.org)]));

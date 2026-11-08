@@ -3,6 +3,7 @@ welcome.md
 quickstart.md
 # Learn
 concepts.md
+kinds.md
 manifest.md
 sdk-reference.md
 capabilities.md
@@ -12,6 +13,7 @@ storage-and-settings.md
 # Build well
 ui-guidelines.md
 testing.md
+cli.md
 publishing.md
 security.md
 # More

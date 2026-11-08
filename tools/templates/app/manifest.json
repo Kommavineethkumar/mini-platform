@@ -7,6 +7,7 @@
   "description": "__TITLE__: a Mini app.",
   "icon": "icon.svg",
   "category": "other",
+  "kind": "__KIND__",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
   "views": [
     { "id": "main", "title": "__TITLE__", "slots": ["pane", "full-page", "sidebar-panel"], "default": "pane" }
@@ -20,11 +21,11 @@
       "output": { "type": "object", "properties": { "message": { "type": "string" }, "count": { "type": "integer" } }, "required": ["message", "count"] },
       "sideEffect": "local",
       "handler": "worker"
-    }
+    }__MANIFEST_ACTIONS__
   ],
   "capabilities": [
-    { "id": "storage.kv", "reason": "Remember how many greetings were given" }
+    { "id": "storage.kv", "reason": "Remember how many greetings were given" }__MANIFEST_CAPABILITIES__
   ],
-  "roles": ["desktop", "server"],
+__MANIFEST_WIDGETS__  "roles": ["desktop", "server"],
   "minHost": "0.1.0"
 }

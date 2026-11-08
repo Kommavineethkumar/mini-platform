@@ -910,7 +910,7 @@ impl Inner {
         h.services = self.services.running_pids();
         if let Ok(apps) = state.store.app_list() {
             let mut seen = HashSet::new();
-            for a in apps.iter().filter(|a| a.manifest.engine.is_some()) {
+            for a in apps.iter().filter(|a| a.manifest.engine_block().is_some()) {
                 if !seen.insert(a.id.clone()) {
                     continue;
                 }
@@ -935,7 +935,7 @@ impl Inner {
     fn running_packs(&self, state: &HostState) -> HashSet<String> {
         let mut out = HashSet::new();
         if let Ok(apps) = state.store.app_list() {
-            for a in apps.iter().filter(|a| a.manifest.engine.is_some()) {
+            for a in apps.iter().filter(|a| a.manifest.engine_block().is_some()) {
                 if !self.engines.chromium.running_pids(&a.id).is_empty() {
                     out.insert(a.id.clone());
                 }

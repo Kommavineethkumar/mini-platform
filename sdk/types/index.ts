@@ -2,6 +2,10 @@
 
 export const MANIFEST_SCHEMA = "mini.app/v1";
 
+// App kinds, the `pack` block and `extends` (docs/design/app-kinds.md; AK1, AK13): derivation and validation in ./kinds.
+import type { AppKind, Extends, PackBlock } from "./kinds";
+export * from "./kinds";
+
 export type ErrorCode =
   | "unauthenticated" | "forbidden" | "not_found" | "invalid_input" | "capability_not_declared"
   | "capability_not_granted" | "denied_by_rule" | "request_expired" | "request_denied" | "conflict"
@@ -53,6 +57,20 @@ export interface Manifest {
   consumes?: LinkConsume[];
   /** How long the app's own `storage.kv` data may be kept, per data class (CONTRACT § 2 "Retention"). */
   retention?: RetentionDecl[];
+  /** Optional declared kind. The kind is derived from the rest of the manifest (`deriveKind`); a kind that disagrees is an install error. Old hosts ignore it. */
+  kind?: AppKind;
+  /** Plugins and packs: the host app extension points this package attaches to. */
+  extends?: Extends[];
+  /** Plugins: what the package adds to each extension point, keyed by point id (validated against the point by AK2). */
+  contributes?: Record<string, unknown>;
+  /** Extensions: the WebExtension that runs inside a browser engine (shape settled by AK12). */
+  webExtension?: Record<string, unknown>;
+  /** Packs: `{type, engine | languagePack | theme}`. A pack never has `entry.worker`. */
+  pack?: PackBlock;
+  /** Services: background triggers (AK11). */
+  background?: Record<string, unknown>;
+  /** Engine packs, the older way: the engine block at the top level. New packs use `pack.engine`; read it with `engineBlock(manifest)`. */
+  engine?: Record<string, unknown>;
 }
 
 /** Data classes an app can declare; the same ones the person sets in Settings, Privacy and data. Audit rows belong to the host. */
@@ -197,6 +215,8 @@ export interface InstalledApp {
   source: string; sha256: string; installedAt: number; dir: string;
   /** One entry per install scope in this context (`GET /apps` since host 0.1: absent from older hosts). `active` = the one that runs here. */
   installs?: { scope: Scope; version: string; enabled: boolean; required: boolean; source?: string; active?: boolean }[];
+  /** The kind derived from the manifest (`GET /apps`; absent from hosts before kinds existed, read it as `app`). */
+  kind?: AppKind;
 }
 
 export interface InvokeRequest { action: string; input?: unknown; context?: Context; task?: string; waitMs?: number }
@@ -281,6 +301,8 @@ export interface CatalogEntry {
   packageId: string; version: string; name: string; publisher: string; description: string; icon?: string; category: string;
   scopeKind: ScopeKind; scopeId?: string; availability: "available" | "required"; installed: boolean; updateAvailable: boolean;
   source: string; capabilities?: CapabilityRequest[];
+  /** The kind derived from the entry's manifest (absent from hosts before kinds existed, read it as `app`). */
+  kind?: AppKind;
 }
 
 export interface Layout {

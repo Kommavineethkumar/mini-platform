@@ -1,0 +1,43 @@
+# The command line
+
+`mini app` is the developer side of the `mini` binary. Everything here works without a running host.
+
+| Command | What it does |
+| --- | --- |
+| `mini app new <name> [--kind K] [--for HOST] [--point ID] [--surfaces S] [--pack-type T] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]` | Scaffold a package from the template of its kind |
+| `mini app check [<folder>\|<file.minipkg>] [--json]` | Check a package the way an install would; exit status 1 on error |
+| `mini app schema [--out FILE\|-]` | Write the manifest JSON Schema (default `manifest.schema.json`) |
+| `mini app pack <built-folder> [--out FILE]` | Zip a built folder into a deterministic `.minipkg` |
+| `mini app install <file.minipkg> [--scope S] [--yes]` | Install into a running Mini |
+| `mini app test`, `dev`, `sign`, `publish` | Coming in a later phase; today they print that and exit with an error |
+
+## new
+
+`--kind` is `app` (default), `plugin`, `service`, `pack` or `extension` (see [Kinds of packages](kinds.md)). `node tools/create-app.mjs` takes the same options and writes the same files.
+
+| Option | Applies to | Meaning |
+| --- | --- | --- |
+| `--for <host app id>` | plugin, pack (required) | The app it extends, for example `--for dev.mini.editor`. Refused for other kinds |
+| `--point <id>` | plugin, pack | The host's extension point; default `<host name>.extension` |
+| `--surfaces widget,status` | app, plugin, service | Adds a widget (an action that returns widget data, and a `widgets` entry) and/or a status item (an action that sets the top-bar status). `view` is implied for an app |
+| `--pack-type language\|theme\|skills` | pack | Default `language` |
+
+Each template builds without edits and passes `mini app check`. Inside a Mini checkout, `pnpm install` and `pnpm --filter @mini-app/<name> build` produce `dist/`; services, plugins, packs and extensions build with `headless: true` (no UI), and files under `static/` are copied into the package as they are.
+
+## check
+
+`check` runs the host's own package parser, so its errors are the install errors, word for word. What it looks at:
+
+* a `.minipkg`: the whole package;
+* a built folder (a package root, or a project's `dist/`): all its files;
+* a project that is not built yet: the manifest, and that the sources behind `entry.ui`, `entry.worker` and the icon exist. It says so, and you check again after the build.
+
+Warnings (unknown top-level fields, no icon, no description) never change the exit status. Not checked offline: action ids another installed app uses, and the permission review. `--json` prints `{ok, path, mode, id, version, kind, errors: [{code, message}], warnings, notes}`.
+
+## Editor support
+
+```sh
+mini app schema            # writes ./manifest.schema.json
+```
+
+The same file is committed as `sdk/types/manifest.schema.json`. In VS Code: `"json.schemas": [{ "fileMatch": ["manifest.json"], "url": "./manifest.schema.json" }]`. The schema accepts unknown fields, as hosts do, and cannot express every rule (the derived kind, references between actions, widgets and views); `check` does.

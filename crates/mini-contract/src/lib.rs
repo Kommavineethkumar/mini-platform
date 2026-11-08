@@ -3,6 +3,8 @@
 //! Source of truth for docs/CONTRACT.md. Owned by the integrator: change only through a reviewed
 //! contract change, then update `sdk/types` to match.
 
+#![recursion_limit = "1024"] // schema.rs builds the manifest JSON Schema with one large json! literal
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::future::Future;
@@ -12,6 +14,10 @@ use std::sync::Arc;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub type BoxStream<'a, T> = Pin<Box<dyn futures_core::Stream<Item = T> + Send + 'a>>;
+
+mod kinds;
+pub mod schema;
+pub use kinds::{kind_of_json, AppKind, Extends, PackBlock, PACK_TYPES};
 
 pub const MANIFEST_SCHEMA: &str = "mini.app/v1";
 pub const HOST_API_VERSION: &str = "v1";
@@ -109,7 +115,7 @@ pub type MiniResult<T> = Result<T, MiniError>;
 
 // ---------------------------------------------------------------- manifest
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Manifest {
     pub schema: String,
@@ -167,6 +173,26 @@ pub struct Manifest {
     /// The host's retention sweep honours it within the person's and the organisation's limits.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub retention: Vec<RetentionDecl>,
+    /// Optional declared kind (`app`, `plugin`, `service`, `pack`, `extension`; docs/design/app-kinds.md § 3). The kind is derived
+    /// from the rest of the manifest (`derive_kind`); a declared kind that disagrees is an install error. Hosts that do not know
+    /// the field ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Plugins and packs: the host app extension points this package attaches to (design § 4.1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extends: Vec<Extends>,
+    /// Plugins: what the package adds to each extension point, keyed by point id. Raw JSON until AK2 validates it against the point.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contributes: Option<Value>,
+    /// Extensions: the WebExtension that runs inside a browser engine (design § 3). Raw JSON until AK12.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_extension: Option<Value>,
+    /// Packs: `{type, engine | languagePack | theme}` (AK13). A pack never has `entry.worker`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack: Option<PackBlock>,
+    /// Services: background triggers (design § 9.1). Raw JSON until AK11.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<Value>,
 }
 
 /// Data classes an app can declare for its `storage.kv` keys (the same classes as the person's retention settings).
@@ -220,7 +246,12 @@ fn default_true() -> bool {
 /// Most `provides` / `consumes` entries an app may declare.
 pub const LINKS_MAX: usize = 16;
 
-fn link_id_ok(id: &str) -> bool {
+/// Reverse-DNS app id: `[a-z0-9.-]`, 3 to 100 characters, with a dot.
+pub(crate) fn id_ok(id: &str) -> bool {
+    id.len() >= 3 && id.len() <= 100 && id.contains('.') && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-')
+}
+
+pub(crate) fn link_id_ok(id: &str) -> bool {
     let parts: Vec<&str> = id.split('.').collect();
     id.len() <= 64
         && parts.len() >= 2
@@ -456,11 +487,7 @@ impl Manifest {
         if self.schema != MANIFEST_SCHEMA {
             return Err(MiniError::invalid(format!("schema must be {MANIFEST_SCHEMA}")));
         }
-        let id_ok = self.id.len() >= 3
-            && self.id.len() <= 100
-            && self.id.contains('.')
-            && self.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-');
-        if !id_ok {
+        if !id_ok(&self.id) {
             return Err(MiniError::invalid("id must be reverse-DNS: [a-z0-9.-], 3–100 chars"));
         }
         if self.name.trim().is_empty() {
@@ -469,6 +496,7 @@ impl Manifest {
         if semver::Version::parse(&self.version).is_err() {
             return Err(MiniError::invalid("version must be semver"));
         }
+        self.validate_kind()?;
         for v in &self.views {
             for s in &v.slots {
                 if !SLOTS.contains(&s.as_str()) {
@@ -1256,7 +1284,7 @@ mod tests {
         let hard: Consume = serde_json::from_value(serde_json::json!({"id": "a.b", "range": "*", "optional": false})).unwrap();
         assert!(!hard.optional);
         // older hosts drop fields they do not know; this one keeps them
-        let raw = serde_json::json!({"schema": "mini.app/v1", "id": "dev.t.x", "name": "X", "version": "1.0.0", "publisher": {"id": "t", "name": "T"},
+        let raw = serde_json::json!({"schema": "mini.app/v1", "id": "dev.t.x", "name": "X", "version": "1.0.0", "publisher": {"id": "t", "name": "T"}, "entry": {"ui": "ui/index.html"}, "views": [{"id": "m", "title": "M", "slots": ["pane"]}],
             "provides": [{"id": "voice.session", "version": "1.2.0"}], "consumes": [{"id": "island.activities", "range": ">=1.0.0 <2.0.0"}]});
         let m: Manifest = serde_json::from_value(raw).unwrap();
         m.validate().unwrap();
@@ -1266,7 +1294,7 @@ mod tests {
     #[test]
     fn bad_provides_and_consumes_are_rejected() {
         let base = |extra: serde_json::Value| {
-            let mut raw = serde_json::json!({"schema": "mini.app/v1", "id": "dev.t.x", "name": "X", "version": "1.0.0", "publisher": {"id": "t", "name": "T"}});
+            let mut raw = serde_json::json!({"schema": "mini.app/v1", "id": "dev.t.x", "name": "X", "version": "1.0.0", "publisher": {"id": "t", "name": "T"}, "entry": {"ui": "ui/index.html"}, "views": [{"id": "m", "title": "M", "slots": ["pane"]}]});
             for (k, v) in extra.as_object().unwrap() {
                 raw[k] = v.clone();
             }
@@ -1368,7 +1396,7 @@ mod tests {
         assert!(bad(&|m| m.retention = [one("a:", "transcripts", None), one("a:", "history", None)].concat()).contains("duplicate"));
         assert!(bad(&|m| m.retention = (0..33).map(|i| RetentionDecl { prefix: format!("p{i}:"), class: "history".into(), days: None }).collect()).contains("at most 32"));
         // an older manifest without the field still parses
-        let raw = serde_json::json!({"schema": "mini.app/v1", "id": "dev.t.x", "name": "X", "version": "1.0.0", "publisher": {"id": "t", "name": "T"},
+        let raw = serde_json::json!({"schema": "mini.app/v1", "id": "dev.t.x", "name": "X", "version": "1.0.0", "publisher": {"id": "t", "name": "T"}, "entry": {"ui": "ui/index.html"}, "views": [{"id": "m", "title": "M", "slots": ["pane"]}],
             "retention": [{"prefix": "chat:", "class": "transcripts", "days": 7}]});
         let m: Manifest = serde_json::from_value(raw).unwrap();
         m.validate().unwrap();

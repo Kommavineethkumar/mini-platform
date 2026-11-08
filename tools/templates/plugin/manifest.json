@@ -1,0 +1,36 @@
+{
+  "schema": "mini.app/v1",
+  "id": "__ID__",
+  "name": "__TITLE__",
+  "version": "0.1.0",
+  "publisher": { "id": "__PUBLISHER_ID__", "name": "__PUBLISHER_NAME__" },
+  "description": "__TITLE__: an add-on for __HOST__. It has no screen of its own; it adds to __HOST__ through the extension point __POINT__.",
+  "icon": "icon.svg",
+  "category": "other",
+  "kind": "__KIND__",
+  "entry": { "worker": "worker.js" },
+  "extends": [
+    { "app": "__HOST__", "point": "__POINT__", "range": "^1.0.0" }
+  ],
+  "contributes": {
+    "__POINT__": [
+      { "id": "__NS__", "title": "__TITLE__", "handlers": { "call": "__NS__.handle.v1" } }
+    ]
+  },
+  "actions": [
+    {
+      "id": "__NS__.handle.v1",
+      "title": "Answer a call from __HOST__",
+      "description": "The host calls this action for the contribution above. Change what it does and what it returns to match the host's extension point.",
+      "input": { "type": "object", "properties": { "value": { "type": "string" } } },
+      "output": { "type": "object", "properties": { "value": { "type": "string" } }, "required": ["value"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    }__MANIFEST_ACTIONS__
+  ],
+  "capabilities": [
+    { "id": "storage.kv", "reason": "Remember the add-on's own settings" }__MANIFEST_CAPABILITIES__
+  ],
+__MANIFEST_WIDGETS__  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}

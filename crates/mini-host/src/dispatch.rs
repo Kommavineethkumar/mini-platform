@@ -200,6 +200,7 @@ pub(crate) fn blank_manifest() -> mini_contract::Manifest {
         provides: vec![],
         consumes: vec![],
         retention: vec![],
+        ..Default::default()
     }
 }
 

@@ -372,12 +372,12 @@ fn packs(state: &HostState) -> MiniResult<Vec<(InstalledApp, MiniResult<EngineSp
     let ctx = state.current_context()?;
     let visible = crate::apps::visible_apps(state, &ctx)?;
     for app in state.store.app_list()? {
-        if app.manifest.engine.is_none() || out.iter().any(|(a, _)| a.id == app.id) {
+        if app.manifest.engine_block().is_none() || out.iter().any(|(a, _)| a.id == app.id) {
             continue;
         }
         // Prefer the install visible here.
-        let app = visible.iter().find(|a| a.id == app.id && a.manifest.engine.is_some()).cloned().unwrap_or(app);
-        let block = app.manifest.engine.clone().unwrap_or_default();
+        let app = visible.iter().find(|a| a.id == app.id && a.manifest.engine_block().is_some()).cloned().unwrap_or(app);
+        let block = app.manifest.engine_block().cloned().unwrap_or_default();
         out.push((app, EngineSpec::parse(&block)));
     }
     out.sort_by(|a, b| a.0.id.cmp(&b.0.id));
@@ -1597,7 +1597,7 @@ async fn list_engines(State(s): State<S>, Extension(e): Extension<Arc<Engines>>,
         // Apps that may use webviews see the list (to offer a choice), and so does an engine pack.
         let app = c.app_id.as_deref().ok_or_else(|| forbidden("Only the Mini shell, the CLI or apps with host.webview can list engines."))?;
         let installed = crate::apps::find_app(&s, app)?.ok_or_else(|| forbidden("This app is not installed."))?;
-        let ok = installed.manifest.engine.is_some() || crate::dispatch::grant_constraints(&s, &installed, "host.webview").is_ok();
+        let ok = installed.manifest.engine_block().is_some() || crate::dispatch::grant_constraints(&s, &installed, "host.webview").is_ok();
         if !ok {
             return Err(forbidden("Only apps that use host.webview can list engines."));
         }
@@ -1675,7 +1675,7 @@ mod tests {
         let m: mini_contract::Manifest = serde_json::from_str(&raw).unwrap();
         m.validate().unwrap();
         assert_eq!(m.id, "dev.mini.engine.chromium");
-        let s = EngineSpec::parse(m.engine.as_ref().unwrap()).unwrap();
+        let s = EngineSpec::parse(m.engine_block().unwrap()).unwrap();
         assert_eq!((s.channel.as_str(), s.signer.as_deref()), ("developer", Some("google-cft")));
         assert_eq!(s.min_upstream.as_deref(), Some("2026-11-03"), "the pack says which upstream stable it includes");
         for p in ["mac-arm64", "mac-x64", "linux64", "win64"] {

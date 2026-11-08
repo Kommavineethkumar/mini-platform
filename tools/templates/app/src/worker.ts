@@ -4,7 +4,7 @@ import { defineWorker } from "@mini/sdk/worker";
 
 export type Actions = {
   "__NS__.greet.v1": { input: { name: string }; output: { message: string; count: number } };
-};
+__SURFACE_TYPES__};
 
 export default defineWorker<Actions>({
   async "__NS__.greet.v1"(input, ctx) {
@@ -16,4 +16,4 @@ export default defineWorker<Actions>({
     ctx.log("greeted", name);
     return { message: `Hello, ${name}!`, count };
   },
-});
+__SURFACE_ACTIONS__});

@@ -61,6 +61,10 @@ README.md            optional
 }
 ```
 
+### Kinds, `extends` and `pack` (AK1, AK13; docs/design/app-kinds.md § 3)
+
+The kind of a package (`app`, `plugin`, `service`, `pack`, `extension`) is **derived** by `mini-contract` (`Manifest::derive_kind`, mirrored by `deriveKind` in `@mini/types/kinds`; first match wins): `webExtension` → extension; `pack` (or the older top-level `engine`) → pack; `extends` without a top-level view → plugin; `extends` with one → install error "A plugin has no screen of its own. Split it into an app and a plugin."; a view in a top-level slot → app; `entry.worker`, actions or `background` → service; otherwise an install error. An optional `kind` may be declared; a disagreement is an install error. `GET /apps` rows and catalogue entries carry the derived `kind`. `pack` is `{type: engine|language|theme|skills, engine | languagePack | theme}`; a pack never has `entry.worker`; engine packs may still use the top-level `engine`. `extends` is `[{app, point, range}]`. All new fields are optional and ignored by older hosts. Shared cases: `sdk/js/contract/kinds.cases.json`; JSON Schema: `sdk/types/manifest.schema.json` (`mini app schema`).
+
 ### Retention (`retention`, decided 2026-11-08, D7; data protection DP7)
 
 An app tells the host which of its `storage.kv` keys hold what kind of data, so the retention sweep (docs/design/data-protection.md § 8) can delete them on time. Optional, at most 32 entries.

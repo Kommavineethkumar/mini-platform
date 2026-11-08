@@ -116,6 +116,14 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `skills?` | `string` | Folder inside the package with the app's skills, `<name>/SKILL.md` each (CONTRACT § 3.9), for example "skills/". |
 | `provides?` | `LinkProvide[]` | Interfaces this app offers to other apps (docs/INTEGRATION.md). |
 | `consumes?` | `LinkConsume[]` | Interfaces this app can use when another app offers them; optional unless it says `optional: false`. |
+| `retention?` | `RetentionDecl[]` | How long the app's own `storage.kv` data may be kept, per data class (CONTRACT § 2 "Retention"). |
+| `kind?` | `AppKind` | Optional declared kind. The kind is derived from the rest of the manifest (`deriveKind`); a kind that disagrees is an install error. Old hosts ignore it. |
+| `extends?` | `Extends[]` | Plugins and packs: the host app extension points this package attaches to. |
+| `contributes?` | `Record<string, unknown>` | Plugins: what the package adds to each extension point, keyed by point id (validated against the point by AK2). |
+| `webExtension?` | `Record<string, unknown>` | Extensions: the WebExtension that runs inside a browser engine (shape settled by AK12). |
+| `pack?` | `PackBlock` | Packs: `{type, engine \| languagePack \| theme}`. A pack never has `entry.worker`. |
+| `background?` | `Record<string, unknown>` | Services: background triggers (AK11). |
+| `engine?` | `Record<string, unknown>` | Engine packs, the older way: the engine block at the top level. New packs use `pack.engine`; read it with `engineBlock(manifest)`. |
 <!-- sdk:end -->
 
 | Field | Required | Rules |
@@ -128,7 +136,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `description` | no | One or two sentences for the Library |
 | `icon` | no | Path of an SVG inside the package, normally `icon.svg`: a 16-pixel grid, `stroke="currentColor"`, no fills |
 | `category` | no | `browser`, `agent`, `developer`, `productivity`, `communication`, `data`, `admin` or `other` (default `other`) |
-| `entry` | yes | `{ui?, worker?}`: package paths such as `ui/index.html` and `worker.js`. Views need `entry.ui`; worker actions need `entry.worker` |
+| `entry` | apps, services, plugins | `{ui?, worker?}`: package paths such as `ui/index.html` and `worker.js`. Views need `entry.ui`; worker actions need `entry.worker`. Packs and extensions leave it out (a pack must not have a worker) |
 | `roles` | no | Where the app can run: `desktop`, `server`. Default `["desktop"]`. Recorded today; the host does not refuse on it yet |
 | `minHost` | no | Minimum Mini version (semver). An older Mini refuses the install with "This app needs Mini X or newer." |
 
@@ -165,6 +173,8 @@ Package limits: 50 MB, relative paths only, no `..`, no symlinks.
 | `sideEffect` | `SideEffect` | `none`, `local`, `external` or `destructive`. |
 | `handler` | `Handler` | `worker` runs headless; `ui` is answered by an open view. |
 | `timeoutMs?` | `number` | Per-call timeout for worker handlers (default 30000, at most 600000). |
+| `view?` | `string` | The view that answers a `handler: "ui"` action (a view id; CONTRACT § 5). The shell asks that view's frame first. |
+| `reads?` | `"sealed"` | `"sealed"`: returns the person's sealed content; CLI, MCP and cross-app callers need an approval (D7). |
 <!-- sdk:end -->
 
 - `id` looks like `name.verb.v1`: at least three dot-separated parts, the last starting with `v`. Ids are unique across **all installed apps** (`conflict`, `action_id_taken`), so prefix them with something yours: `water.log.v1`, not `log.v1`. A breaking change gets a new version (`water.log.v2`); keep `v1` working for callers that still use it.
@@ -328,9 +338,22 @@ description: Write this week's report from the tracker.
 
 The path must stay inside the package (no `..`, no absolute or drive path, no backslashes); the host re-checks every file it reads and skips symlinks, files over 64 KB and anything that is not UTF-8. A skill is guidance only: the Agent still asks Mini before every action it takes, so a skill cannot grant anything. The person's own skills live in `<profile>/skills/<name>/SKILL.md` and win a clashing name.
 
-## engine (engine packs only)
+## kind, extends, pack (see [Kinds of packages](kinds.md))
 
-Browser engine packs add an `engine` block (protocol `mini.webview/1`, per-platform artifacts with `sha256` and `size`). It is raw JSON checked by the host and documented in the repository's `docs/CONTRACT.md` § 3.6. Ordinary apps never use it.
+| Field | Rules |
+| --- | --- |
+| `kind` | Optional: `app`, `plugin`, `service`, `pack` or `extension`. The kind is derived from the rest of the manifest; a declared kind that disagrees is an install error. Older hosts ignore it |
+| `extends` | Plugins and packs: `[{app, point, range}]`, at most 16. `app` is the host app id, `point` a dotted lowercase point id, `range` a version range with full versions. With a view in a top-level slot it is an install error: a plugin has no screen of its own |
+| `contributes` | Plugins: what is added to each point, keyed by point id. Carried as raw JSON; not yet checked against the host's point |
+| `pack` | Packs: `{type, engine \| languagePack \| theme}`; `type` is `engine`, `language`, `theme` or `skills`. Exactly the block the type needs; a skills pack needs `skills`. A pack never has `entry.worker` |
+| `webExtension` | Extensions: an object, for example `{ "root": "extension/" }` (provisional) |
+| `background` | Services: an object; makes the package a service. Not run yet |
+
+## engine (engine packs)
+
+Browser engine packs carry an engine block (protocol `mini.webview/1`, per-platform artifacts with `sha256` and `size`), raw JSON checked by the host and documented in `docs/CONTRACT.md` § 3.6. Write it as `pack.engine` with `pack.type: "engine"`. Packs written before the `pack` block keep it at the top level as `engine`; that still works and derives as a pack. Ordinary apps never use either.
+
+`mini app schema` writes the JSON Schema of the whole manifest for your editor, and `mini app check` runs the install checks on a package ([The command line](cli.md)).
 
 ## What the host and the build reject
 
@@ -343,6 +366,7 @@ Browser engine packs add an `engine` block (protocol `mini.webview/1`, per-platf
 | An action id that is not `name.verb.vN`, or appears twice | Build and install |
 | An action `view` that is not one of your views, or set on a worker action | Install |
 | An unknown capability id | Install |
+| A kind problem: a plugin with a view, nothing contributed, a declared `kind` that disagrees, a pack with a worker, a bad `pack` or `extends` | Build, `mini app check` and install |
 | A `skills` path that leaves the package (`..`, absolute, drive or backslash) | Install |
 | `minHost` newer than this Mini | Install |
 | An `entry.ui`, `entry.worker` or `icon` file missing from the package | Pack and install |

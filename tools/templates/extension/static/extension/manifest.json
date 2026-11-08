@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "__TITLE__",
+  "version": "0.1.0",
+  "description": "__TITLE__: shows a small badge on every page.",
+  "content_scripts": [
+    { "matches": ["https://*/*"], "js": ["content.js"], "run_at": "document_idle" }
+  ]
+}

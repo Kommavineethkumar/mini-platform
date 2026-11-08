@@ -1,0 +1,17 @@
+{
+  "schema": "mini.app/v1",
+  "id": "__ID__",
+  "name": "__TITLE__",
+  "version": "0.1.0",
+  "publisher": { "id": "__PUBLISHER_ID__", "name": "__PUBLISHER_NAME__" },
+  "description": "__TITLE__: a pack for __HOST__. It is data the host reads; it has no code of its own.",
+  "icon": "icon.svg",
+  "category": "__CATEGORY__",
+  "kind": "__KIND__",
+__PACK_SKILLS____PACK__
+  "extends": [
+    { "app": "__HOST__", "point": "__POINT__", "range": "^1.0.0" }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}

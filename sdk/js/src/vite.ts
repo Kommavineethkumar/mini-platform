@@ -7,11 +7,17 @@
 //
 // Builds the UI into dist/ui (base "./"), copies manifest.json + icon.svg into dist/, and bundles
 // src/worker.ts (if present) into one dependency-free ES module dist/worker.js. `dist/` is the package root.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+//
+// Headless kinds (services, plugins, packs, extensions; docs/design/app-kinds.md) pass `headless: true`: there is no index.html, no
+// UI build, only the worker. Files under `static/` (skills/, extension/, artifacts) are copied into dist/ as they are, in any mode.
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import preact from "@preact/preset-vite";
 import { build, mergeConfig, type Plugin, type UserConfig } from "vite";
+// Explicit .ts, and no import of the SDK's other files: Node loads this file itself when it reads a vite.config.ts, and does not guess extensions.
+// (The version-range grammar of extends[].range is left to `mini app check` and the host.)
+import { kindProblems } from "@mini/types/kinds.ts";
 
 export interface MiniAppOptions {
   /** The app folder (the one holding manifest.json). Pass `import.meta.dirname` (or `import.meta.url`). */
@@ -20,6 +26,8 @@ export interface MiniAppOptions {
   worker?: string;
   /** Extra Vite config merged over the preset. */
   vite?: UserConfig;
+  /** No UI: build only the worker and copy the manifest, icon and `static/`. For services, plugins, packs and extensions. */
+  headless?: boolean;
 }
 
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -34,7 +42,8 @@ export function checkManifest(m: any): string[] {
   if (typeof m.name !== "string" || !m.name) p.push("name is required");
   if (typeof m.version !== "string" || !SEMVER.test(m.version)) p.push("version must be semver (1.0.0)");
   if (!m.publisher || typeof m.publisher.id !== "string" || typeof m.publisher.name !== "string") p.push("publisher {id, name} is required");
-  if (!m.entry || typeof m.entry !== "object") p.push("entry {ui?, worker?} is required");
+  // `entry` may be left out: packs and extensions have no UI and no worker.
+  if (m.entry !== undefined && (!m.entry || typeof m.entry !== "object")) p.push("entry must be an object {ui?, worker?}");
   for (const [i, v] of (Array.isArray(m.views) ? m.views : []).entries()) if (!v?.id || !Array.isArray(v.slots) || !v.slots.length) p.push(`views[${i}] needs id and slots`);
   const seen = new Set<string>();
   for (const [i, a] of (Array.isArray(m.actions) ? m.actions : []).entries()) {
@@ -69,6 +78,8 @@ export function checkManifest(m: any): string[] {
     else if (it.view && !views.has(it.view)) p.push(`intents[${i}].view ${it.view} is not one of this app's views`);
     if (it?.map !== undefined && it?.view) p.push(`intents[${i}].map only applies to an action`);
   }
+  // Kinds (AK1) and packs (AK13): the same install errors the host reports, from the same fixture-tested rules.
+  p.push(...kindProblems(m));
   return p;
 }
 
@@ -76,13 +87,14 @@ function rootDir(root: string): string {
   return root.startsWith("file:") ? dirname(fileURLToPath(root)) : resolve(root);
 }
 
-function miniPackage(root: string, workerOpt?: string): Plugin {
+function miniPackage(root: string, workerOpt?: string, headless = false): Plugin {
   let outDir = resolve(root, "dist");
   return {
     name: "mini-app-package",
     apply: "build",
     async closeBundle() {
       const dist = outDir;
+      if (headless) rmSync(dist, { recursive: true, force: true }); // nothing else writes here, so start clean
       mkdirSync(dist, { recursive: true });
       const manifestPath = join(root, "manifest.json");
       if (!existsSync(manifestPath)) throw new Error(`[mini] ${manifestPath} not found`);
@@ -93,6 +105,9 @@ function miniPackage(root: string, workerOpt?: string): Plugin {
       const icon = join(root, manifest.icon ?? "icon.svg");
       if (existsSync(icon)) copyFileSync(icon, join(dist, manifest.icon ?? "icon.svg"));
       else console.warn(`[mini] no ${manifest.icon ?? "icon.svg"} found: the app will get a default icon`);
+
+      const staticDir = join(root, "static");
+      if (existsSync(staticDir)) cpSync(staticDir, dist, { recursive: true });
 
       const entry = [workerOpt, "src/worker.ts", "src/worker.js"].filter(Boolean).map((f) => join(root, f!)).find((f) => existsSync(f));
       const workerOut = join(dist, "worker.js");
@@ -129,6 +144,16 @@ function miniPackage(root: string, workerOpt?: string): Plugin {
 /** Vite config for a mini app. */
 export function defineMiniApp(opts: MiniAppOptions): UserConfig {
   const root = rootDir(opts.root);
+  if (opts.headless) {
+    // Vite wants something to bundle: a virtual empty module, not written to disk. The plugin does the packaging.
+    const EMPTY = "\0mini-headless-empty";
+    const empty: Plugin = { name: "mini-headless-empty", resolveId: (id) => (id === "mini-headless:empty" ? EMPTY : null), load: (id) => (id === EMPTY ? "export {};" : null) };
+    const headless: UserConfig = {
+      root, base: "./", plugins: [empty, miniPackage(root, opts.worker, true)],
+      build: { outDir: resolve(root, "dist/.headless"), emptyOutDir: false, write: false, rollupOptions: { input: "mini-headless:empty" } },
+    };
+    return opts.vite ? mergeConfig(headless, opts.vite) : headless;
+  }
   const base: UserConfig = {
     root,
     base: "./",
