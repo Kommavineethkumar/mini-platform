@@ -2,6 +2,13 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-11-08: separate distribution of apps (see `docs/design/app-distribution.md`)
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D34 | Apps distributed separately via CDN | Owner: "We need to distribute them also separately via CDN later on. First-party apps as well." Apps, first-party ones included, are to be distributed separately from the binary through a CDN, in addition to what is embedded today. **"Later on": not scheduled.** | Design only: signed catalogue, seed set, CDN layout, update flow, publishing pipeline, migration, change requests DIST1 to DIST15 and eight owner questions (CDN provider, seed set, channels, root key holder, org mirror, telemetry, public read, kill-switch authority; answers in D35) in `docs/design/app-distribution.md`. Nothing changes in code until the owner schedules it; the embedded catalogue and AK5/AK6/AK23 stay as they are. |
+| D35 | Answers to the app-distribution questions | Owner answers to Q1-Q8 of `app-distribution.md` § 11. **Seed (Q2):** Agent, Browser and Notes stay in the binary; every other app is an extra download from the CDN (a `full-offline` build with all apps stays an option). **Channels (Q3):** stable only at launch; beta later. **Telemetry (Q6):** none. **Public read (Q7):** anyone may download apps from the CDN while the source repository stays private (D15). **Yank and block (Q8):** the owner for the global first-party catalogue; organisation and workspace admins for their own organisation or workspace (its portal catalogue, mirror and installs). **Still open:** Q1 CDN provider and domain (recommended: Cloudflare R2 with a CDN); Q4 root key holders (recommended: 3 keys, threshold 2); Q5 whether organisations need a zero-CDN mode (recommended: yes, phase 5). | `app-distribution.md` §§ 0, 1, 4.4, 5.2, 5.4, 8, 9, 10 and 11 updated to match. Nothing changes in code. Phase 0 still needs Q1 and Q4 (and Q5 for phase 5). |
+
 ## 2026-11-08: Unlicense allowed for dependencies
 
 | # | Topic | Decision | Consequence |
@@ -22,6 +29,12 @@ Decisions the owner made that shape the plan. Newest first. Each points to where
 | D30 | Screenshots | Stored in the package (`listing/`). | `app-kinds.md` § 5.2; AK5. |
 | D31 | The Builder | A builder app with manual, functional tools and an optional agent. It helps anyone build mini apps, add-ons, themes and widgets. Builds are shared with team members directly; organisations build their own apps with it. Sharing to other workspaces needs the person to publish and a workspace admin to approve. The agent never publishes or approves. | `app-kinds.md` §§ 5.4, 9.2; AK15, AK16, AK22. |
 | D32 | Defaults from the design pass | (1) A workspace admin may approve their own app or add-on; there is no "only admin" rule; an org can turn this off with `sharing.selfApprove`. (2) The tray or menu-bar icon cannot be hidden while background Mini is on: kept. (3) Add-on frames have no per-window limit; instead a performance warning shows in the host app's add-on settings and in the Library when three or more are mounted at once, with a link to System Monitor. (4) Widget suggestions use only local usage counters: kept. (5) The Builder agent is on by default when a model provider is enabled, and off when none is configured. | `app-kinds.md` §§ 4.5, 5.1, 5.4, 9.2, 11 (AK21, AK22), 13. |
+
+## 2026-11-08: proactive top-bar activities (AK18, phase 3 lane P3b)
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D23.1 | How proactive alerts are triggered and held back | A manifest declares `topbar.activities[]` with `triggers[]` (`app:<name>`, `schedule`, `host:<type>` from P3a's event allowlist). The **host** starts the activity, so no app code has to run. The person consents once, in the install review (a line "Can show alerts in the top bar when something happens"), and keeps **Do Not Disturb** (one switch for Mini, only `urgent` passes), per-app **mute**, and per-trigger switches; the organization can turn all of it off with `topbar.proactive`. `urgent` is lowered to `high` unless the app is Mini's own or the person allows it. Held back, in order: policy, mute, trigger off, no consent, Do Not Disturb, `minIntervalSec`, coalescing (the 4th identical alert in 10 minutes becomes "×4"), 6 an hour and 30 a day per app, 20 an hour overall. Alerts expire (`expiresSec`, default 15 minutes) and cannot be ended by the app. A card is drawn through the widget redaction function with its `privacy`; a card that is not fully shown has inactive buttons. | `docs/CONTRACT.md` § 3.11 "Proactive activities"; `developer/activities.md`; the shared cases `sdk/js/contract/activity-triggers.cases.json` run by Rust and TypeScript. First-party users: Terminal (shell ended) and Recipes (routine failed). A host without the feature ignores the field; `mini.activities.trigger` falls back to `notify/island`. |
 
 ## 2026-11-08: Chromium engine availability
 
