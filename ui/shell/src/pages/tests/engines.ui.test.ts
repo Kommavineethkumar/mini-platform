@@ -130,6 +130,82 @@ describe("Settings › Browser engine", () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
+  describe("an engine that cannot start", () => {
+    const refusal = "macOS stopped the engine as it started. Download the engine again; if it keeps happening, use Built-in.";
+    const broken = (o: Partial<EngineInfo> = {}) => chromium({ downloaded: true, diskBytes: 409 * MB, startError: { message: refusal, cause: "blocked_by_os", at: 1 }, ...o });
+
+    it("says why on the engine's row, with Try again, and offers Use Built-in only when it is the engine in use", async () => {
+      mockApi([system(), broken()]);
+      await act(() => { render(h(Engine, page()), root); });
+      await settle();
+      const row = root.querySelector('[data-engine="dev.mini.engine.chromium"]')!;
+      expect(row.querySelector('[data-testid="engine-start-problem"]')!.textContent).toContain(`Chromium could not start. ${refusal}`);
+      expect([...row.querySelectorAll("button")].map((b) => b.textContent)).toContain("Try again");
+      expect([...row.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Use Built-in");
+      expect(root.querySelector('[data-testid="engine-current-problem"]')).toBeNull();
+      // Selected and broken: the card for the engine in use says it, with both ways out.
+      mockApi([system({ current: undefined }), broken({ current: true })]);
+      await act(() => { render(null, root); });
+      await act(() => { render(h(Engine, page()), root); });
+      await settle();
+      const now = root.querySelector('[data-testid="engine-current-problem"]')!;
+      expect(now.textContent).toContain("Chromium is selected, but it cannot start.");
+      expect(now.textContent).toContain(refusal);
+      expect(root.querySelector('[data-testid="engine-current"]')!.textContent).toContain("Cannot start");
+      expect([...now.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Try again", "Use Built-in"]);
+    });
+
+    it("Try again starts the engine through the host and reloads the list; a failure shows the host's reason", async () => {
+      mockApi([system(), broken()]);
+      const check = vi.spyOn(api, "checkEngine").mockRejectedValue(new Error(refusal));
+      const toast = vi.fn();
+      await act(() => { render(h(Engine, page(toast)), root); });
+      await settle();
+      await click(button("Try again"));
+      await settle();
+      expect(check).toHaveBeenCalledWith("dev.mini.engine.chromium");
+      expect(text()).toContain(refusal);
+      expect(toast).not.toHaveBeenCalled();
+      // It works this time: the host clears the reason, the list shows no problem, and the person is told.
+      check.mockResolvedValue({ id: "dev.mini.engine.chromium", ok: true, product: "Chrome/157" });
+      vi.mocked(api.engines).mockResolvedValue([system(), chromium({ downloaded: true, startError: null })]);
+      await click(button("Try again"));
+      await settle();
+      expect(toast).toHaveBeenCalledWith("Chromium started");
+      expect(root.querySelector('[data-testid="engine-start-problem"]')).toBeNull();
+    });
+
+    it("Use Built-in switches back without carrying cookies out of the engine that cannot run", async () => {
+      mockApi([system({ current: undefined }), broken({ current: true })]);
+      const sw = vi.spyOn(api, "switchEngine").mockResolvedValue({ cookies: { moved: 0, skipped: 0 }, notMoved: [], warnings: [] });
+      const toast = vi.fn();
+      await act(() => { render(h(Engine, page(toast)), root); });
+      await settle();
+      await click([...root.querySelectorAll('[data-testid="engine-current-problem"] button')].find((b) => b.textContent === "Use Built-in"));
+      await settle();
+      expect(sw).toHaveBeenCalledWith("system", false);
+      expect(toast).toHaveBeenCalledWith("Using Built-in");
+    });
+
+    it("a switch the host refuses because the engine would not start stays open with the reason", async () => {
+      mockApi([system(), chromium({ downloaded: true })]);
+      vi.spyOn(api, "switchEngine").mockRejectedValue(new Error(`Mini did not switch: ${refusal}`));
+      await act(() => { render(h(Engine, page()), root); });
+      await settle();
+      await click(button("Switch to Chromium"));
+      await click([...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "Switch to Chromium"));
+      await settle();
+      expect(document.querySelector('[role="dialog"]')!.textContent).toContain(`Mini did not switch: ${refusal}`);
+    });
+
+    it("shows nothing for an engine that is not downloaded, not available, or built in", async () => {
+      mockApi([system({ startError: { message: "x" } }), chromium({ downloaded: false, startError: { message: "old" } }), chromium({ id: "b", available: false, reason: "no", downloaded: true, startError: { message: "old" } })]);
+      await act(() => { render(h(Engine, page()), root); });
+      await settle();
+      expect(root.querySelector('[data-testid="engine-start-problem"]')).toBeNull();
+    });
+  });
+
   it("greys out an engine this computer cannot run and says why", async () => {
     mockApi([system(), chromium({ available: false, reason: "Chromium is not built for this computer yet." })]);
     await act(() => { render(h(Engine, page()), root); });

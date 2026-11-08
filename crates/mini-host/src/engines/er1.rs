@@ -132,40 +132,97 @@ fn verified() -> &'static Mutex<HashSet<String>> {
     V.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
+/// What a signature check produced: the exit code and the end of what it wrote to stderr.
+#[derive(Debug, Clone)]
+pub struct CheckOut {
+    pub code: Option<i32>,
+    pub stderr: String,
+}
+
+/// The arguments of the macOS check: `codesign --verify --deep --strict -R=<requirement> <bundle>`. One argument per item, no
+/// shell: a path with spaces ("Google Chrome for Testing.app", "Application Support") stays whole. The team id is checked in
+/// shape first, so nothing but 10 upper-case letters and digits ever reaches the requirement text.
+pub fn codesign_args(team_id: &str, bundle: &Path) -> Result<Vec<std::ffi::OsString>, String> {
+    if !valid_team_id(team_id) {
+        return Err("The engine package names a publisher that is not a valid Developer ID team, so Mini will not start it.".into());
+    }
+    Ok(vec!["--verify".into(), "--deep".into(), "--strict".into(), format!("-R={}", codesign_requirement(team_id)).into(), bundle.as_os_str().to_owned()])
+}
+
+/// The sentence for a failed macOS check, from `codesign`'s own words. A missing tool and a bundle that is not signed
+/// are different problems for the person.
+pub fn codesign_failure(out: &CheckOut) -> String {
+    let low = out.stderr.to_lowercase();
+    let why = if low.contains("not signed at all") {
+        "the engine is not signed"
+    } else if low.contains("a sealed resource is missing or invalid") || low.contains("resource envelope is obsolete") || low.contains("invalid signature") || low.contains("modified") || low.contains("not valid on disk") {
+        "its files do not match their signature (the download is damaged)"
+    } else if low.contains("does not satisfy") || low.contains("requirement") {
+        "it is signed by someone other than the publisher its package names"
+    } else {
+        "its signature could not be verified"
+    };
+    let detail = out.stderr.lines().map(str::trim).rfind(|l| !l.is_empty()).map(|l| format!(" ({})", l.chars().take(160).collect::<String>())).unwrap_or_default();
+    format!("Mini will not start the engine: {why}{detail}. Download it again in Settings › Browser engine, or use Built-in.")
+}
+
+fn run_codesign(args: &[std::ffi::OsString]) -> std::io::Result<CheckOut> {
+    let out = std::process::Command::new("/usr/bin/codesign").args(args).stdin(std::process::Stdio::null()).output()?;
+    Ok(CheckOut { code: out.status.code(), stderr: String::from_utf8_lossy(&out.stderr).into_owned() })
+}
+
+fn run_powershell(publisher: &str, exe: &Path) -> std::io::Result<CheckOut> {
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command"])
+        .arg(format!("& {{ {} }}", powershell_check(publisher)))
+        .arg(exe)
+        .output()?;
+    Ok(CheckOut { code: out.status.code(), stderr: String::from_utf8_lossy(&out.stderr).into_owned() })
+}
+
 /// Check the platform signature pinned by an artifact before its program is started. Nothing pinned (or no check on
 /// this platform) passes; a pin that does not match is an error with a sentence for the person. Checked once per
 /// program per run.
 pub fn verify_signer(team_id: Option<&str>, publisher: Option<&str>, exe: &Path) -> Result<(), String> {
-    let key = format!("{}|{:?}|{:?}", exe.display(), team_id, publisher);
+    let os = if cfg!(target_os = "macos") { super::launchcheck::Os::Mac } else if cfg!(windows) { super::launchcheck::Os::Windows } else { super::launchcheck::Os::Linux };
+    verify_signer_with(os, team_id, publisher, exe, &|tool, args| match tool {
+        "codesign" => run_codesign(args),
+        _ => run_powershell(publisher.unwrap_or_default(), exe),
+    })
+}
+
+/// [`verify_signer`] with the operating system and the tool runner passed in, so the macOS and Windows paths are tested anywhere.
+/// A `teamId` pin is a macOS pin and a `publisher` pin a Windows pin: on any other system that pin is not something the host
+/// can check, and it is not refused for it (it is the artifact for another platform that carries the other pin).
+pub fn verify_signer_with(
+    os: super::launchcheck::Os,
+    team_id: Option<&str>,
+    publisher: Option<&str>,
+    exe: &Path,
+    run: &dyn Fn(&str, &[std::ffi::OsString]) -> std::io::Result<CheckOut>,
+) -> Result<(), String> {
+    use super::launchcheck::Os;
+    let key = format!("{}|{:?}|{:?}|{:?}", exe.display(), team_id, publisher, os);
     if verified().lock().unwrap().contains(&key) {
         return Ok(());
     }
-    let run = || -> Result<(), String> {
-        if cfg!(target_os = "macos") {
-            if let Some(team) = team_id {
-                let bundle = app_bundle_of(exe).unwrap_or_else(|| exe.to_path_buf());
-                let out = std::process::Command::new("/usr/bin/codesign")
-                    .arg("--verify").arg("--deep").arg("--strict").arg(format!("-R={}", codesign_requirement(team))).arg(&bundle)
-                    .output()
-                    .map_err(|e| format!("Mini could not check the engine's signature: {e}"))?;
-                if !out.status.success() {
-                    return Err("The engine is not signed by the publisher its package names, so Mini will not start it. Download it again.".into());
-                }
-            }
-        } else if cfg!(windows) {
-            if let Some(p) = publisher {
-                let out = std::process::Command::new("powershell")
-                    .args(["-NoProfile", "-NonInteractive", "-Command"]).arg(format!("& {{ {} }}", powershell_check(p))).arg(exe)
-                    .output()
-                    .map_err(|e| format!("Mini could not check the engine's signature: {e}"))?;
-                if !out.status.success() {
-                    return Err("The engine is not signed by the publisher its package names, so Mini will not start it. Download it again.".into());
-                }
+    match (os, team_id, publisher) {
+        (Os::Mac, Some(team), _) => {
+            let bundle = app_bundle_of(exe).unwrap_or_else(|| exe.to_path_buf());
+            let args = codesign_args(team, &bundle)?;
+            match run("codesign", &args) {
+                Ok(out) if out.code == Some(0) => {}
+                Ok(out) => return Err(codesign_failure(&out)),
+                Err(e) => return Err(format!("Mini could not run macOS's signature check ({e}), so it will not start the engine. Use Built-in, or try again.")),
             }
         }
-        Ok(())
-    };
-    run()?;
+        (Os::Windows, _, Some(p)) => match run("powershell", &[p.into()]) {
+            Ok(out) if out.code == Some(0) => {}
+            Ok(_) => return Err("The engine is not signed by the publisher its package names, so Mini will not start it. Download it again.".into()),
+            Err(e) => return Err(format!("Mini could not check the engine's signature: {e}")),
+        },
+        _ => {}
+    }
     verified().lock().unwrap().insert(key);
     Ok(())
 }
@@ -250,6 +307,76 @@ mod tests {
         assert!(ps.contains("O''Neil") && ps.contains("Status -eq 'Valid'"), "{ps}");
         // Nothing pinned: nothing to check, on any platform.
         assert!(verify_signer(None, None, Path::new("/nonexistent/engine")).is_ok());
+    }
+
+    fn out(code: i32, stderr: &str) -> CheckOut {
+        CheckOut { code: Some(code), stderr: stderr.into() }
+    }
+    const APP: &str = "/Users/v/Library/Application Support/Mini/engines/dev.mini.engine.chromium/157.0.8103.38/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+
+    #[test]
+    fn the_mac_check_runs_codesign_on_the_whole_app_with_the_team_pin_and_no_shell() {
+        let exe = Path::new(APP);
+        let bundle = app_bundle_of(exe).unwrap();
+        assert!(bundle.to_string_lossy().ends_with("Google Chrome for Testing.app"));
+        let args = codesign_args("EQHXZ8M8AV", &bundle).unwrap();
+        let text: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(text.len(), 5, "one argument per item: {text:?}");
+        assert_eq!(&text[..3], ["--verify", "--deep", "--strict"]);
+        assert_eq!(text[3], "-R=anchor apple generic and certificate leaf[subject.OU] = \"EQHXZ8M8AV\"");
+        assert_eq!(args[4], bundle.as_os_str(), "the path with spaces is one argument");
+        // Nothing but a real team id gets into the requirement text.
+        for bad in ["", "eqhxz8m8av", "EQHXZ8M8A\" or anchor apple", "EQHXZ8M8AV; rm -rf /", "SHORT"] {
+            assert!(codesign_args(bad, &bundle).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_pinned_mac_engine_starts_only_when_codesign_agrees_and_says_why_when_it_does_not() {
+        use super::super::launchcheck::Os;
+        let exe = Path::new(APP);
+        let seen = std::cell::RefCell::new(Vec::<(String, usize)>::new());
+        let ok = |tool: &str, args: &[std::ffi::OsString]| {
+            seen.borrow_mut().push((tool.to_string(), args.len()));
+            Ok(out(0, ""))
+        };
+        assert!(verify_signer_with(Os::Mac, Some("EQHXZ8M8AV"), None, Path::new("/m/ok/Chrome.app/Contents/MacOS/Chrome"), &ok).is_ok());
+        assert_eq!(seen.borrow().as_slice(), [("codesign".to_string(), 5)]);
+        // A second start in this run does not run it again.
+        assert!(verify_signer_with(Os::Mac, Some("EQHXZ8M8AV"), None, Path::new("/m/ok/Chrome.app/Contents/MacOS/Chrome"), &ok).is_ok());
+        assert_eq!(seen.borrow().len(), 1);
+
+        let unsigned = |_: &str, _: &[std::ffi::OsString]| Ok(out(1, "/x/Chrome.app: code object is not signed at all\n"));
+        let e = verify_signer_with(Os::Mac, Some("EQHXZ8M8AV"), None, exe, &unsigned).unwrap_err();
+        assert!(e.contains("is not signed") && e.contains("Download it again") && e.contains("Built-in"), "{e}");
+        let broken = |_: &str, _: &[std::ffi::OsString]| Ok(out(1, "Chrome.app: a sealed resource is missing or invalid\n"));
+        assert!(verify_signer_with(Os::Mac, Some("EQHXZ8M8AV"), None, exe, &broken).unwrap_err().contains("damaged"));
+        let other = |_: &str, _: &[std::ffi::OsString]| Ok(out(3, "Chrome.app: code failed to satisfy specified code requirement(s)\n"));
+        assert!(verify_signer_with(Os::Mac, Some("EQHXZ8M8AV"), None, exe, &other).unwrap_err().contains("someone other than the publisher"));
+        let missing = |_: &str, _: &[std::ffi::OsString]| Err(std::io::Error::from(std::io::ErrorKind::NotFound));
+        let e = verify_signer_with(Os::Mac, Some("EQHXZ8M8AV"), None, exe, &missing).unwrap_err();
+        assert!(e.contains("could not run macOS's signature check"), "{e}");
+        // A failed check is not remembered as a pass.
+        assert!(verify_signer_with(Os::Mac, Some("EQHXZ8M8AV"), None, exe, &unsigned).is_err());
+        // A malformed pin never reaches the tool.
+        let never = |_: &str, _: &[std::ffi::OsString]| -> std::io::Result<CheckOut> { panic!("must not run") };
+        assert!(verify_signer_with(Os::Mac, Some("bad"), None, Path::new("/m/x/A.app/Contents/MacOS/A"), &never).is_err());
+    }
+
+    #[test]
+    fn a_pin_for_another_system_is_not_something_this_system_can_refuse_for() {
+        use super::super::launchcheck::Os;
+        let never = |_: &str, _: &[std::ffi::OsString]| -> std::io::Result<CheckOut> { panic!("must not run") };
+        // The team pin is a macOS pin; a Windows publisher pin is a Windows pin. No pin at all: nothing to check anywhere.
+        assert!(verify_signer_with(Os::Linux, Some("EQHXZ8M8AV"), Some("CN=x"), Path::new("/l/chrome"), &never).is_ok());
+        assert!(verify_signer_with(Os::Windows, Some("EQHXZ8M8AV"), None, Path::new("C:/chrome.exe"), &never).is_ok());
+        assert!(verify_signer_with(Os::Mac, None, Some("CN=x"), Path::new("/m/A.app/Contents/MacOS/A"), &never).is_ok());
+        assert!(verify_signer_with(Os::Mac, None, None, Path::new("/m/A.app/Contents/MacOS/A"), &never).is_ok());
+        // The shipped Chromium pack pins nothing today (no teamId / publisher in its manifest), so a start never waits on codesign.
+        let m: Value = serde_json::from_str(include_str!("../../../../apps/browser-chromium/manifest.json")).unwrap();
+        for (platform, a) in m["engine"]["artifacts"].as_object().unwrap() {
+            assert!(a.get("teamId").is_none() && a.get("publisher").is_none(), "{platform}");
+        }
     }
 
     #[test]

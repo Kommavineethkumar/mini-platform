@@ -10,7 +10,7 @@ import { KV } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
 import { MiniApiError } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSlot, sidebarGuess, standalone, viewParams } from "../mini";
-import { acceptEngine, applyStorePolicy, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, mode, onFrameLoad, pages, navigate, reopenAll, reopenTab, retryPage, scheduleBounds, setContainer, setZoom, sleepTab, startPageEffects, takePage, visible } from "../pages";
+import { acceptEngine, applyStorePolicy, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, mode, onFrameLoad, pages, navigate, reopenAll, reopenTab, retryPage, scheduleBounds, setContainer, setZoom, sleepTab, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
 import { badgeFor, engineActions, shortName, siteOf } from "../engines/model";
 import { automationOf, engineById, engines as engineList, loadEngines, menuCtx, saveRule, setCurrent, siteRules } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
@@ -27,7 +27,7 @@ import { LoadBar } from "./LoadBar";
 import { DownloadsPopover } from "./Downloads";
 import { AuthDialog, FileBar, PageDialog, PermissionBar } from "./Prompts";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
-import { PageNote } from "./PageNotes";
+import { FailedNote, PageNote, StartingNote } from "./PageNotes";
 import { blockedTabs } from "../orgPolicy";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { TabStrip } from "./TabStrip";
@@ -371,7 +371,11 @@ export function Main() {
               {blockedInfo.text} {tab.agent ? "The agent was told." : "If you need this site, ask your administrator."}
             </PageNote>
           )}
-          {info?.failed && !blockedInfo && web && !covered && <PageNote icon="warn" title="This page didn't open" action={{ label: "Try again", run: () => void retryPage(tab!.id) }}>{info.failed}</PageNote>}
+          {info?.starting && !info.failed && !info.wvId && web && !covered && <StartingNote engineName={info.starting} />}
+          {info?.failed && !blockedInfo && web && !covered && (
+            <FailedNote failed={info.failed} engineName={info.failedEngine ? shortName(engineById(info.failedEngine)) : undefined}
+              offerBuiltIn={!!info.failedEngine && info.failedEngine !== "system"} onRetry={() => void retryPage(tab!.id)} onBuiltIn={() => void useBuiltIn(tab!.id)} />
+          )}
           {info?.askEngine && web && !covered && tab && (
             <PageNote icon="cpu" title={`${info.askEngine.host} is set to open in ${shortName(engineById(info.askEngine.engine))}`}
               action={{ label: `Open in ${shortName(engineById(info.askEngine.engine))}`, run: () => void acceptEngine(tab.id) }} secondary={{ label: "Open here", run: () => void declineEngine(tab.id) }}>

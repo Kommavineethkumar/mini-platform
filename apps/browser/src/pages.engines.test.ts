@@ -176,6 +176,62 @@ describe("adapter selection", () => {
   });
 });
 
+describe("an engine that cannot start", () => {
+  const macRefusal = Object.assign(new Error("macOS stopped the engine as it started. Download the engine again; if it keeps happening, use Built-in."), { code: "upstream_error", detail: { reason: "engine_start", cause: "blocked_by_os" } });
+
+  it("shows why in the page area (never an empty page), and Try again starts it once the cause is gone", async () => {
+    useEngines(chr.id);
+    wv.create.mockRejectedValueOnce(macRefusal);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.failed).toBeTruthy());
+    expect(P.pages.value.a).toMatchObject({ failed: macRefusal.message, failedEngine: chr.id, loading: false, starting: undefined });
+    expect(P.pages.value.a!.wvId).toBeUndefined();
+    expect(O.surfaceCount()).toBe(0);
+    await P.retryPage("a");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    expect(P.pages.value.a).toMatchObject({ adapter: "offscreen", failed: undefined, failedEngine: undefined, starting: undefined });
+  });
+
+  it("says the engine is starting while the host starts it", async () => {
+    useEngines(chr.id);
+    let release!: () => void;
+    wv.create.mockImplementationOnce(() => new Promise((r) => { release = () => r({ id: "wv1" }); }));
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.starting).toBe("Chromium"));
+    expect(P.pages.value.a!.wvId).toBeUndefined();
+    release();
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    expect(P.pages.value.a!.starting).toBeUndefined();
+  });
+
+  it("\"Open in Built-in\" opens this tab in the built-in engine and leaves the others alone", async () => {
+    useEngines(chr.id);
+    wv.create.mockRejectedValueOnce(macRefusal);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.failedEngine).toBe(chr.id));
+    wv.create.mockClear();
+    await P.useBuiltIn("a");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
+    expect(created()[0]).toMatchObject({ engine: "system" });
+    expect(tab("a").engine).toBe("system");
+    expect(P.pages.value.a).toMatchObject({ adapter: "native", failed: undefined, failedEngine: undefined });
+    expect(R.currentEngine.value).toBe(chr.id);
+  });
+
+  it("a refusal to show web pages keeps its own wording, and a failure in Built-in does not offer Built-in", async () => {
+    useEngines(chr.id);
+    wv.create.mockRejectedValueOnce(Object.assign(new Error("nope"), { code: "capability_not_granted" }));
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.failed).toMatch(/allowed the Browser to show web pages/));
+    expect(P.pages.value.a!.failedEngine).toBeUndefined();
+    useEngines("system");
+    wv.create.mockRejectedValueOnce(new Error("The page took too long to answer."));
+    await open("b", "https://b.example/");
+    await vi.waitFor(() => expect(P.pages.value.b?.failed).toBe("The page took too long to answer."));
+    expect(P.pages.value.b!.failedEngine).toBeUndefined();
+  });
+});
+
 describe("switching engines reopens the tabs", () => {
   async function threeTabs() {
     useEngines("system");

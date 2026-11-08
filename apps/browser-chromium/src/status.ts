@@ -1,0 +1,31 @@
+// What the pack's status view says about the engine, as plain functions (tested without a DOM).
+
+export interface StartError { message: string; cause?: string; at?: number }
+export interface Status {
+  downloaded: boolean; available: boolean; reason?: string | null; local?: boolean; downloadBytes?: number | null; selected: boolean;
+  download?: { phase: string; received: number; total: number; error?: string | null } | null;
+  startError?: StartError | null;
+}
+
+export function formatBytes(n: number | null | undefined): string {
+  if (!n) return "0 MB";
+  return n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : `${Math.max(1, Math.round(n / (1 << 20)))} MB`;
+}
+
+/** The host's sentence for the engine's last failed start, only while there is a downloaded engine it applies to. */
+export function problemOf(e: Pick<Status, "downloaded" | "available" | "startError">): string | undefined {
+  const m = e.startError?.message;
+  return e.downloaded && e.available && typeof m === "string" && m.trim() ? m.trim() : undefined;
+}
+
+/** The "Status" line. A start that failed is said first: a downloaded engine that cannot run is not "Downloaded". */
+export function statusLine(e: Status): string {
+  const d = e.download;
+  if (d && !["ready", "error"].includes(d.phase)) {
+    return `${d.phase === "downloading" ? "Downloading" : d.phase === "verifying" ? "Checking" : "Unpacking"} ${formatBytes(d.received)} of ${formatBytes(d.total)}`;
+  }
+  const p = problemOf(e);
+  if (p) return `Cannot start. ${p}`;
+  if (e.downloaded) return e.local ? "Using an engine already on this computer" : "Downloaded";
+  return e.available ? `Not downloaded (${formatBytes(e.downloadBytes)})` : e.reason ?? "Not available";
+}

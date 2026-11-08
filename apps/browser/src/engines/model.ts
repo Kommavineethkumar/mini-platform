@@ -200,3 +200,21 @@ export function needsAsk(t: Target, host: string, ask: boolean, declined: Readon
   if (!ask || t.why !== "site" || !t.id || !host || declined.has(host)) return null;
   return { engine: t.id, host };
 }
+
+// ---------------------------------------------------------------- an engine that would not start
+
+/**
+ * The sentence for a page that did not open because its engine could not start. The host's message already says what happened
+ * and what to do ("macOS stopped the engine…", "Download it again…"); this only adds the way out when the host's words do not
+ * name one, and says something plain when the host could not be reached at all.
+ */
+export function engineFailureText(e: unknown, engine: Pick<EngineInfo, "builtIn" | "family" | "label"> | undefined): string {
+  const name = shortName(engine);
+  const err = e as { code?: string; message?: string } | undefined;
+  const msg = typeof err?.message === "string" ? err.message.trim() : "";
+  if (err?.code === "network_error" || err?.code === "not_ready" || err?.code === "timeout") {
+    return `Mini did not answer in time while opening ${name}. Try again, or open this tab in Built-in.`;
+  }
+  if (!msg) return `${name} could not open this page. Try again, or open this tab in Built-in.`;
+  return /built-in/i.test(msg) ? msg : `${msg}${/[.!?]$/.test(msg) ? "" : "."} You can try again, or open this tab in Built-in.`;
+}

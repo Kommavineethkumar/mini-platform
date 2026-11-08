@@ -3,6 +3,7 @@ import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, ErrorNote, Spinner } from "@mini/kit";
+import { formatBytes, problemOf, statusLine, type StartError } from "./status";
 
 // The engine itself is run by Mini (CONTRACT § 3.6); this view only shows its status. The SDK keeps
 // the app token to itself, so read it from the bridge messages until CR EN2 lands.
@@ -17,11 +18,7 @@ interface Engine {
   id: string; label: string; version?: string; downloaded: boolean; available: boolean; reason?: string | null; selected: boolean;
   downloadBytes?: number | null; diskBytes?: number; channel?: string; source?: string | null; local?: boolean;
   download?: { phase: string; received: number; total: number; error?: string | null } | null; running?: Running[];
-}
-
-export function formatBytes(n: number | null | undefined): string {
-  if (!n) return "0 MB";
-  return n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : `${Math.max(1, Math.round(n / (1 << 20)))} MB`;
+  startError?: StartError | null;
 }
 
 async function load(): Promise<Engine | null> {
@@ -57,16 +54,14 @@ function App() {
         <dt>Version</dt><dd>{engine.version ?? "—"}</dd>
         <dt>Status</dt>
         <dd>
-          {d && !["ready", "error"].includes(d.phase)
-            ? `${d.phase === "downloading" ? "Downloading" : d.phase === "verifying" ? "Checking" : "Unpacking"} ${formatBytes(d.received)} of ${formatBytes(d.total)}`
-            : engine.downloaded ? (engine.local ? "Using an engine already on this computer" : "Downloaded")
-            : engine.available ? `Not downloaded (${formatBytes(engine.downloadBytes)})` : engine.reason ?? "Not available"}
+          {statusLine(engine)}
         </dd>
         {d?.error ? (<><dt>Last download</dt><dd>{d.error}</dd></>) : null}
         <dt>Disk</dt><dd>{formatBytes(engine.diskBytes)}</dd>
         <dt>Running</dt><dd>{pages ? `${pages} page${pages === 1 ? "" : "s"}, ${formatBytes(mem)} memory` : "Not running"}</dd>
         <dt>In use</dt><dd>{engine.selected ? "Yes, this is your browser engine" : "No"}</dd>
       </dl>
+      {problemOf(engine) && <ErrorNote error={`This engine could not start. ${problemOf(engine)} Settings › Browser engine has "Try again" and "Use Built-in".`} />}
       <p style={{ margin: 0 }}>Download, switch or free the disk space in Settings › Browser engine.</p>
       <div><Button onClick={() => mini.ui.openView({ app: "core", view: "settings" })}>Open settings</Button></div>
     </main>

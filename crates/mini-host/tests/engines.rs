@@ -60,12 +60,25 @@ fn init() {
         zip.start_file("engine/README", zip::write::SimpleFileOptions::default()).unwrap();
         zip.write_all(&vec![b'x'; 300_000]).unwrap();
         zip.finish().unwrap();
+        // Engines that do not run: one that ends at once (like a program macOS refuses), and one that works once `ok` exists.
+        std::fs::write(dir.join("exits.sh"), "#!/bin/sh\necho 'FATAL: no display' >&2\nexit 3\n").unwrap();
+        std::fs::write(
+            dir.join("flaky.sh"),
+            format!("#!/bin/sh\nif [ -e \"$(dirname \"$0\")/ok\" ]; then exec {CHROME} \"$@\"; fi\necho 'FATAL: not yet' >&2\nexit 3\n"),
+        )
+        .unwrap();
+        for f in ["exits.sh", "flaky.sh"] {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir.join(f), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         let url = format!("file://{}", zp.display());
         // SAFETY: set once, before any host in this test binary starts.
         unsafe {
             std::env::set_var("MINI_ENGINE_IDLE_MS", "1500");
             std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_CR_A", CHROME);
             std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_CR_B", CHROME);
+            std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_CR_EXITS", dir.join("exits.sh"));
+            std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_CR_FLAKY", dir.join("flaky.sh"));
             std::env::set_var("MINI_ENGINE_ARTIFACT_DEV_TEST_DL_BAD", &url);
             std::env::set_var("MINI_ENGINE_ARTIFACT_DEV_TEST_DL_GOOD", &url);
         }
@@ -112,7 +125,9 @@ async fn call(method: &str, url: String, token: String, body: Option<Value>) -> 
 async fn start() -> T {
     init();
     let dir = tempfile::tempdir().unwrap();
-    let profile = dir.path().join("profile");
+    // Like a Mac's "~/Library/Application Support/Mini": spaces in the profile path, which becomes part of the engine's
+    // program path, its profile directory argument and its log lines.
+    let profile = dir.path().join("Application Support").join("Mini profile");
     let host = HostBuilder::new(&profile).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
     let shell = host.shell_token.clone();
     let pkgs = dir.path().join("pkgs");
@@ -699,4 +714,142 @@ fn today() -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     format!("{:04}-{:02}-{:02}", yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// An engine that cannot start is never a page that silently does not open: the check, a page and a switch all say why (with the
+/// exit status and the end of its log in `detail`), Settings' registry row keeps the reason, a switch to it is refused before the
+/// Browser is pointed at it, and once it works "Try again" clears the reason.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_engine_that_cannot_start_says_why_and_a_switch_to_it_is_refused() {
+    if !have_chrome() {
+        return;
+    }
+    let t = start().await;
+    let (broken, flaky) = ("dev.test.cr.exits", "dev.test.cr.flaky");
+    t.install(pack_manifest(broken, &"0".repeat(64), 1)).await;
+    t.install(pack_manifest(flaky, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok = t.app_token(BROWSER).await;
+    assert!(t.engine(broken).await["startError"].is_null());
+
+    // "Try again" in Settings: the same start a page would make, with the reason.
+    let r = t.post(&format!("/api/v1/engines/{broken}/check"), &t.shell, json!({})).await;
+    assert_eq!(r.status, 502, "{}", r.body);
+    let (msg, d) = (r.body["error"]["message"].as_str().unwrap(), &r.body["error"]["detail"]);
+    assert!(msg.contains("stopped while starting") && msg.contains("exit code 3") && msg.contains("(FATAL: no display)") && msg.contains("Built-in"), "{msg}");
+    assert_eq!((d["reason"].as_str(), d["cause"].as_str(), d["exit"].as_i64()), (Some("engine_start"), Some("exited"), Some(3)), "{d}");
+    assert!(d["logTail"].as_str().unwrap().contains("FATAL: no display"), "{d}");
+    // Only the shell may start an engine to find out.
+    assert_eq!(t.post(&format!("/api/v1/engines/{broken}/check"), &tok, json!({})).await.status, 403);
+
+    // The row keeps the reason for Settings.
+    let row = t.engine(broken).await;
+    assert!(row["startError"]["message"].as_str().unwrap().contains("exit code 3"), "{row}");
+    assert_eq!(row["startError"]["cause"], "exited");
+
+    // A page in that engine gets the same words.
+    let r = t.wv(&tok, "create", json!({ "engine": broken, "url": t.page("/"), "bounds": {"x":0,"y":0,"w":300,"h":200}, "viewInstance": "v1" })).await;
+    assert_eq!(r.status, 502, "{}", r.body);
+    assert!(r.body["error"]["message"].as_str().unwrap().contains("exit code 3"), "{}", r.body);
+
+    // A switch to it is refused, and Mini stays where it was.
+    let r = t.post("/api/v1/engines/switch", &t.shell, json!({ "to": broken })).await;
+    assert_eq!(r.status, 502, "{}", r.body);
+    assert!(r.body["error"]["message"].as_str().unwrap().starts_with("Mini did not switch: "), "{}", r.body);
+    assert_eq!(r.body["error"]["detail"]["stayed"], true);
+    assert_eq!(t.engines().await["current"], "system");
+
+    // It starts once the cause is gone; "Try again" clears the reason and a switch now works.
+    std::fs::write(work_dir().join("ok"), "").unwrap();
+    let r = t.post(&format!("/api/v1/engines/{flaky}/check"), &t.shell, json!({})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["ok"], true);
+    assert!(r.body["product"].as_str().unwrap().contains("Chrome"), "{}", r.body);
+    assert!(t.engine(flaky).await["startError"].is_null());
+    let r = t.post("/api/v1/engines/switch", &t.shell, json!({ "to": flaky })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(t.engines().await["current"], flaky);
+    // Back to Built-in without migration works even though the engine just left cannot hand over cookies.
+    let r = t.post("/api/v1/engines/switch", &t.shell, json!({ "to": "system", "migrate": false })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let _ = std::fs::remove_file(work_dir().join("ok"));
+}
+
+/// A browser from an earlier run of Mini that was never stopped (no parent-death signal on macOS) holds the profile; the next
+/// start stops it, tied to the profile by its lock and its command line, and starts normally.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_browser_left_running_by_an_earlier_run_is_stopped_before_the_next_start() {
+    if !have_chrome() {
+        return;
+    }
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok = t.app_token(BROWSER).await;
+    // "An earlier run": a real Chrome on this very profile, outside the host's control.
+    let user_data = t.profile.join("engines").join(PACK_A).join("profiles").join("personal");
+    std::fs::create_dir_all(&user_data).unwrap();
+    let mut orphan = std::process::Command::new(CHROME)
+        .args(["--headless=new", "--no-sandbox", "--remote-debugging-port=0", "--no-first-run"])
+        .arg(format!("--user-data-dir={}", user_data.display()))
+        .arg("about:blank")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while std::fs::symlink_metadata(user_data.join("SingletonLock")).is_err() {
+        assert!(Instant::now() < deadline, "the first browser never took the profile");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let r = t.wv(&tok, "create", json!({ "engine": PACK_A, "url": "about:blank", "bounds": {"x":0,"y":0,"w":300,"h":200}, "viewInstance": "v1", "visible": false })).await;
+    assert_eq!(r.status, 200, "the new start took the profile over: {}", r.body);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if orphan.try_wait().unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the browser of the earlier run is still alive");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let _ = orphan.kill();
+}
+
+/// A frame says what its picture is: pixels / scale is the page's size in CSS pixels, whatever size the browser really made the
+/// picture at (a Retina Mac's browser makes it twice as large; Linux's headless browser does not).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn frames_report_the_real_size_of_the_picture_at_a_display_scale_of_two() {
+    if !have_chrome() {
+        return;
+    }
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok = t.app_token(BROWSER).await;
+    assert_eq!(t.set_engine(PACK_A).await.status, 200);
+    let mut ev = t.events(&tok).await;
+    let r = t.wv(&tok, "create", json!({ "url": t.page("/"), "bounds": {"x":0,"y":0,"w":400,"h":300}, "scale": 2, "viewInstance": "v1" })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    // The very first picture can still be of the browser's default window; the page settles at its own size within a few frames.
+    let size_ok = |e: &Value| {
+        let (w, h, s) = (e["width"].as_f64().unwrap_or(0.0), e["height"].as_f64().unwrap_or(0.0), e["scale"].as_f64().unwrap_or(0.0));
+        s > 0.0 && (w / s).round() == 400.0 && (h / s).round() == 300.0
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let f = loop {
+        let e = tokio::time::timeout(deadline.saturating_duration_since(Instant::now()), ev.recv()).await.expect("a frame of the page at its own size").unwrap();
+        if e["type"] != "webview.frame" || e["id"] != id.as_str() {
+            continue;
+        }
+        if size_ok(&e) {
+            break e;
+        }
+        // Keep the flow going: acknowledge what is not the one we want, and ask for a fresh picture (a still page sends none on its own).
+        t.wv(&tok, "frameAck", json!({ "id": id, "seq": e["seq"] })).await;
+        t.wv(&tok, "show", json!({ "id": id })).await;
+    };
+    let s = f["scale"].as_f64().unwrap();
+    assert!(s == 1.0 || s == 2.0, "scale is what the picture is: {s} ({f:?})");
+    t.wv(&tok, "close", json!({ "id": id })).await;
 }

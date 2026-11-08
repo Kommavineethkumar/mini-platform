@@ -12,6 +12,7 @@
 use super::autostate::PageAuto;
 use super::cdp::{Cdp, CdpEvent};
 use super::cookies;
+use super::launchcheck;
 use super::Store;
 use crate::state::HostState;
 use mini_contract::{new_id, now_ms, Context, ErrorCode, Event, MiniError, MiniResult};
@@ -34,13 +35,12 @@ pub const MAX_TOTAL: usize = 64;
 /// Unacknowledged frames per page before the engine is paused.
 pub const FRAME_WINDOW: u64 = 2;
 pub const IDLE_DEFAULT: Duration = Duration::from_secs(300);
-const START_TIMEOUT: Duration = Duration::from_secs(30);
 const STOP_GRACE: Duration = Duration::from_secs(3);
 const MAX_INPUT_EVENTS: usize = 128;
 pub const ID_PREFIX: &str = "cr_";
 const PASS_ENV: &[&str] = &[
     "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "XDG_RUNTIME_DIR", "DISPLAY",
-    "WAYLAND_DISPLAY", "FONTCONFIG_PATH",
+    "WAYLAND_DISPLAY", "FONTCONFIG_PATH", "SHELL", "__CF_USER_TEXT_ENCODING",
 ];
 
 /// What is needed to start an engine pack's browser.
@@ -144,6 +144,9 @@ pub struct Chromium {
     picker: OnceLock<Arc<dyn FilePicker>>,
     /// DRM key systems each pack's browser reported when probed (ER1), by pack id.
     drm: Mutex<HashMap<String, Vec<String>>>,
+    /// Why the last start of each pack's browser failed (cleared by the next start that works): `{message, cause, at}`.
+    /// Settings shows it on the engine's row, so an engine that cannot start is never just a page that does not open.
+    start_errors: Mutex<HashMap<String, Value>>,
 }
 
 fn upstream(msg: impl Into<String>) -> MiniError {
@@ -199,7 +202,14 @@ impl Chromium {
             return Ok(b);
         }
         let dev = self.state.get().and_then(|w| w.upgrade()).is_some_and(|s| super::devmode::effective(&s));
-        let b = self.launch(launch, store, dev).await?;
+        let b = match self.launch(launch, store, dev).await {
+            Ok(b) => b,
+            Err(e) => {
+                self.note_start_error(&launch.pack, &e);
+                return Err(e);
+            }
+        };
+        self.clear_start_error(&launch.pack);
         self.browsers.lock().unwrap().insert(key, b.clone());
         if self.drm_of(&launch.pack).is_none() {
             let (me, b2) = (self.clone(), b.clone());
@@ -252,16 +262,50 @@ impl Chromium {
         }
     }
 
+    fn note_start_error(&self, pack: &str, e: &MiniError) {
+        let cause = e.detail.as_ref().and_then(|d| d["cause"].as_str().or(d["reason"].as_str())).unwrap_or("start");
+        tracing::warn!(pack, cause, error = %e.message, "the engine could not start");
+        self.start_errors.lock().unwrap().insert(pack.to_string(), json!({ "message": e.message, "cause": cause, "at": now_ms() }));
+    }
+
+    fn clear_start_error(&self, pack: &str) {
+        self.start_errors.lock().unwrap().remove(pack);
+    }
+
+    /// Why the pack's browser last failed to start, if it did and nothing has started since.
+    pub fn start_error(&self, pack: &str) -> Option<Value> {
+        self.start_errors.lock().unwrap().get(pack).cloned()
+    }
+
+    /// Make sure a browser of this pack is running for `store` (starting it if needed). Returns the product string.
+    /// Used by "Try again" and by a switch, so an engine that cannot start is found out before anything depends on it.
+    pub async fn ensure_started(self: &Arc<Self>, launch: &Launch, store: Store) -> MiniResult<String> {
+        let b = self.browser(launch, store).await?;
+        b.touch();
+        Ok(b.product.clone())
+    }
+
     /// Start a browser. `dev`: developer mode, so the browser gets a fixed loopback port chosen here and allows DevTools
     /// sockets from that port's exact origin. A port that is taken by the time Chrome binds it is retried with a new one.
     async fn launch(self: &Arc<Self>, launch: &Launch, store: Store, dev: bool) -> MiniResult<Arc<Browser>> {
-        let attempts = if dev { 3 } else { 1 };
+        let mut attempts = if dev { 3 } else { 1 };
+        let mut retried_lock = false;
         let mut last = None;
-        for _ in 0..attempts {
+        while attempts > 0 {
             let port = if dev { Some(free_loopback_port()?) } else { None };
             match self.launch_once(launch, store, port).await {
                 Ok(b) => return Ok(b),
-                Err(e) => last = Some(e),
+                Err(e) => {
+                    // A profile still held by a browser of an earlier run is cleared before each start; if one showed up
+                    // in between, one more try finds it.
+                    let in_use = e.detail.as_ref().is_some_and(|d| d["cause"] == "profile_in_use");
+                    last = Some(e);
+                    if in_use && !retried_lock {
+                        retried_lock = true;
+                        continue;
+                    }
+                    attempts -= 1;
+                }
             }
         }
         Err(last.unwrap_or_else(|| MiniError::internal("the engine did not start")))
@@ -275,6 +319,17 @@ impl Chromium {
         std::fs::create_dir_all(&user_data).map_err(|e| MiniError::internal(format!("could not create the engine profile: {e}")))?;
         super::restrict(&launch.root);
         super::restrict(&user_data);
+        let os = launchcheck::this_os();
+        // The program is a program for this computer (a Mac's must be a Mac program for its processor), and any quarantine mark on
+        // it is removed. A browser of an earlier run that is still holding this profile is stopped: on macOS nothing ends a child
+        // whose parent died, and a second Chrome on the same profile hands over to it and exits.
+        launchcheck::preflight(&launch.exe)?;
+        if store != Store::Private {
+            let dir = user_data.clone();
+            if let Ok(Some(pid)) = tokio::task::spawn_blocking(move || launchcheck::reap_orphan(&dir)).await {
+                tracing::warn!(pack = %launch.pack, pid, "stopped a browser from an earlier run that still held the engine's profile");
+            }
+        }
         let args = launch_args(&user_data, store, needs_no_sandbox(), dev_port);
         let mut cmd = tokio::process::Command::new(&launch.exe);
         cmd.args(&args).current_dir(&launch.root).env_clear().stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
@@ -293,35 +348,68 @@ impl Chromium {
                 Ok(())
             });
         }
-        let mut child = cmd.spawn().map_err(|e| upstream(format!("Could not start the engine: {e}")))?;
+        let mut child = cmd.spawn().map_err(|e| launchcheck::spawn_error(&e, os))?;
         let pid = child.id();
         let stderr = child.stderr.take().ok_or_else(|| MiniError::internal("no engine output"))?;
         let mut lines = BufReader::new(stderr).lines();
         let mut tail: VecDeque<String> = VecDeque::new();
-        let ws = tokio::time::timeout(START_TIMEOUT, async {
-            while let Ok(Some(l)) = lines.next_line().await {
-                if let Some(rest) = l.split("DevTools listening on ").nth(1) {
-                    return Some(rest.trim().to_string());
-                }
-                tail.push_back(l);
-                if tail.len() > 20 {
-                    tail.pop_front();
+        // The browser says where its DevTools socket is on stderr; the `DevToolsActivePort` file in the profile says the same,
+        // so a browser that logs elsewhere (or whose line was lost) is found that way.
+        enum Seen {
+            Address(String),
+            Ended,
+        }
+        let seen = tokio::time::timeout(launchcheck::start_timeout(os), async {
+            loop {
+                tokio::select! {
+                    l = lines.next_line() => match l {
+                        Ok(Some(l)) => {
+                            if let Some(rest) = l.split("DevTools listening on ").nth(1) {
+                                return Seen::Address(rest.trim().to_string());
+                            }
+                            tail.push_back(l);
+                            if tail.len() > 20 {
+                                tail.pop_front();
+                            }
+                        }
+                        _ => return Seen::Ended,
+                    },
+                    _ = tokio::time::sleep(Duration::from_millis(250)) => {
+                        if let Some(u) = launchcheck::read_active_port(&user_data) {
+                            return Seen::Address(u);
+                        }
+                    }
                 }
             }
-            None
         })
         .await;
-        let ws = match ws {
-            Ok(Some(u)) => u,
+        let ws = match seen {
+            Ok(Seen::Address(u)) => u,
             other => {
+                let log = tail.iter().cloned().collect::<Vec<_>>().join("\n");
+                // How it ended, when it did: the exit status says more than the log ("killed by signal 9" is macOS refusing it).
+                let mut code = None;
+                #[allow(unused_mut)]
+                let mut signal = None;
+                let issue = if other.is_err() {
+                    launchcheck::timeout_issue(os)
+                } else {
+                    if let Ok(Ok(status)) = tokio::time::timeout(Duration::from_secs(2), child.wait()).await {
+                        code = status.code();
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::process::ExitStatusExt;
+                            signal = status.signal();
+                        }
+                    }
+                    launchcheck::exit_issue(code, signal, &log, os)
+                };
                 super::kill_group(pid, true);
                 let _ = child.kill().await;
                 if store == Store::Private {
                     let _ = std::fs::remove_dir_all(&user_data);
                 }
-                let log: Vec<String> = tail.into_iter().collect();
-                let msg = if other.is_err() { "The engine did not start in time." } else { "The engine stopped while starting." };
-                return Err(upstream(msg).with_detail(json!({ "reason": "engine_start", "logTail": log.join("\n") })));
+                return Err(launchcheck::start_error(&issue, code, signal, &log, os));
             }
         };
         // Keep draining the engine's output so it never blocks on a full pipe.
@@ -331,7 +419,11 @@ impl Chromium {
             Err(e) => {
                 super::kill_group(pid, true);
                 let _ = child.kill().await;
-                return Err(e);
+                let issue = launchcheck::StartIssue {
+                    reason: "connect",
+                    message: format!("Mini started the engine but could not connect to it ({}). You can try again, or use Built-in in Settings › Browser engine.", e.message),
+                };
+                return Err(launchcheck::start_error(&issue, None, None, &e.message, os));
             }
         };
         let product = cdp.send("Browser.getVersion", json!({}), None).await.ok().and_then(|v| v["product"].as_str().map(String::from)).unwrap_or_default();
@@ -481,6 +573,11 @@ impl Chromium {
             self.stop_browser(b, false).await;
         }
         list.len()
+    }
+
+    /// Pids of a pack's running browsers, without the per-call process scan `running` does for its stats (host.metrics, metrics.rs).
+    pub fn running_pids(&self, pack: &str) -> Vec<u32> {
+        self.browsers.lock().unwrap().values().filter(|b| b.pack == pack && b.running()).filter_map(|b| b.pid).collect()
     }
 
     /// Running browsers of a pack, for the registry.
@@ -1021,12 +1118,16 @@ impl Chromium {
                     return;
                 }
                 let m = &p["metadata"];
+                // `width`/`height` are the picture's own pixels and `scale` is pixels per CSS pixel, as the picture really is: a
+                // Retina Mac's browser can hand over a picture twice the size the emulated scale asked for (and Linux's, the
+                // same size), and the Browser sizes its canvas and maps the pointer from these numbers.
+                let (width, height, scale) = frame_geometry(p["data"].as_str().unwrap_or(""), m["deviceWidth"].as_f64(), m["deviceHeight"].as_f64(), scale);
                 self.emit(
                     Event::new(
                         "webview.frame",
                         json!({
                             "id": id, "seq": seq, "mime": "image/jpeg", "data": p["data"],
-                            "width": m["deviceWidth"], "height": m["deviceHeight"], "scale": scale,
+                            "width": width, "height": height, "scale": scale,
                             "offsetTop": m["offsetTop"], "pageScale": m["pageScaleFactor"],
                         }),
                     )
@@ -1188,6 +1289,11 @@ pub fn launch_args(user_data: &std::path::Path, store: Store, no_sandbox: bool, 
         "--use-mock-keychain".into(),
         "--mute-audio".into(),
         "--window-size=1280,800".into(),
+        // A page nobody is looking at in the browser's own window (all of them, here) must still render and be streamed:
+        // on a Mac, Chrome throttles and pauses the pictures of windows it thinks are covered or in the background.
+        "--disable-background-timer-throttling".into(),
+        "--disable-backgrounding-occluded-windows".into(),
+        "--disable-renderer-backgrounding".into(),
     ]);
     if store == Store::Private {
         args.push("--incognito".into());
@@ -1198,6 +1304,51 @@ pub fn launch_args(user_data: &std::path::Path, store: Store, no_sandbox: bool, 
     }
     args.push("about:blank".into());
     args
+}
+
+/// The size of a JPEG in pixels, read from its start-of-frame marker. Only the first few KB of the base64 text are decoded.
+pub fn jpeg_size(b64: &str) -> Option<(u32, u32)> {
+    use base64::Engine;
+    let head = &b64.as_bytes()[..b64.len().min(8192)];
+    let head = &head[..head.len() - head.len() % 4];
+    let b = base64::engine::general_purpose::STANDARD.decode(head).ok()?;
+    if b.get(0..2)? != [0xFF, 0xD8] {
+        return None;
+    }
+    let mut i = 2;
+    while i + 4 <= b.len() {
+        if b[i] != 0xFF {
+            i += 1;
+            continue;
+        }
+        let marker = b[i + 1];
+        match marker {
+            0xFF => i += 1,
+            0xD8 | 0x01 | 0xD0..=0xD7 => i += 2,
+            0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
+                let h = u16::from_be_bytes([*b.get(i + 5)?, *b.get(i + 6)?]) as u32;
+                let w = u16::from_be_bytes([*b.get(i + 7)?, *b.get(i + 8)?]) as u32;
+                return (w > 0 && h > 0).then_some((w, h));
+            }
+            _ => i += 2 + u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize,
+        }
+    }
+    None
+}
+
+/// The numbers of a `webview.frame`: the picture's pixel size and its scale (pixels per CSS pixel). `device_*` are the page
+/// size in CSS pixels from the frame's metadata, `asked` the scale the page was emulated at. When the picture cannot be read
+/// (or the metadata is missing) the old numbers stand.
+pub fn frame_geometry(b64: &str, device_w: Option<f64>, device_h: Option<f64>, asked: f64) -> (Value, Value, f64) {
+    let css = |v: Option<f64>| v.filter(|v| v.is_finite() && *v >= 1.0);
+    match (jpeg_size(b64), css(device_w), css(device_h)) {
+        (Some((w, h)), Some(dw), _) => {
+            let scale = ((w as f64 / dw) * 100.0).round() / 100.0;
+            (json!(w), json!(h), if scale.is_finite() && (0.25..=8.0).contains(&scale) { scale } else { asked })
+        }
+        (Some((w, h)), None, _) => (json!(w), json!(h), asked),
+        (None, dw, dh) => (dw.map(|v| json!(v)).unwrap_or(Value::Null), dh.map(|v| json!(v)).unwrap_or(Value::Null), asked),
+    }
 }
 
 /// A free port on the loopback address, for a browser in developer mode.
@@ -1430,6 +1581,62 @@ mod tests {
         let p = launch_args(std::path::Path::new("/p/x"), Store::Private, true, None);
         assert!(p.contains(&"--incognito".to_string()));
         assert_eq!(p[1], "--no-sandbox");
+    }
+
+    #[test]
+    fn mac_launch_arguments_keep_a_profile_path_with_spaces_whole_and_use_the_mac_safe_flags() {
+        // Where a Mac keeps it: under "Application Support", with spaces, and the engine's own name has spaces too.
+        let dir = std::path::Path::new("/Users/v/Library/Application Support/Mini/engines/dev.mini.engine.chromium/profiles/personal");
+        let a = launch_args(dir, Store::Personal, false, None);
+        let ud: Vec<&String> = a.iter().filter(|x| x.starts_with("--user-data-dir=")).collect();
+        assert_eq!(ud.len(), 1, "one argument, not split at the spaces: {a:?}");
+        assert_eq!(ud[0], "--user-data-dir=/Users/v/Library/Application Support/Mini/engines/dev.mini.engine.chromium/profiles/personal", "and not quoted either: Command passes it as it is");
+        assert!(!a.iter().any(|x| x.contains('"') || x.contains('\'')), "no shell quoting in any argument: {a:?}");
+        for flag in [
+            "--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
+            // no Keychain prompt, no Keychain entry for the profile's passwords
+            "--use-mock-keychain", "--password-store=basic",
+            "--no-first-run", "--no-default-browser-check",
+            // pictures keep coming for a window nobody sees
+            "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
+        ] {
+            assert!(a.contains(&flag.to_string()), "{flag} missing from {a:?}");
+        }
+        // The sandbox stays on for a person (only root or MINI_ENGINE_NO_SANDBOX turn it off), and nothing is exposed beyond loopback.
+        assert!(!a.contains(&"--no-sandbox".to_string()));
+        assert!(!a.iter().any(|x| x.contains("remote-allow-origins")));
+        assert_eq!(a.last().unwrap(), "about:blank");
+    }
+
+    /// A JPEG with only the markers that matter: SOI, APP0, SOF0 (height, width), EOI.
+    fn tiny_jpeg(w: u16, h: u16) -> String {
+        use base64::Engine;
+        let mut b = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0];
+        b.extend([0xFF, 0xC0, 0x00, 0x11, 8]);
+        b.extend(h.to_be_bytes());
+        b.extend(w.to_be_bytes());
+        b.extend([3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xFF, 0xD9]);
+        base64::engine::general_purpose::STANDARD.encode(b)
+    }
+
+    #[test]
+    fn frames_report_the_pictures_real_size_and_scale() {
+        assert_eq!(jpeg_size(&tiny_jpeg(1600, 1000)), Some((1600, 1000)));
+        assert_eq!(jpeg_size("not base64 at all!"), None);
+        assert_eq!(jpeg_size("AAAA"), None);
+        // A Retina Mac: the picture is twice the page's CSS size (metadata says 800x500) while the page was emulated at 2.
+        let (w, h, s) = frame_geometry(&tiny_jpeg(1600, 1000), Some(800.0), Some(500.0), 2.0);
+        assert_eq!((w, h, s), (json!(1600), json!(1000), 2.0));
+        // Linux headless ignores the emulated scale for the picture: 800x500 at "scale 2" would have drawn a quarter of the
+        // page and mapped every click wrong. Now the scale is what the picture is.
+        let (w, h, s) = frame_geometry(&tiny_jpeg(800, 500), Some(800.0), Some(500.0), 2.0);
+        assert_eq!((w, h, s), (json!(800), json!(500), 1.0));
+        // Odd sizes round to two decimals; nonsense falls back to what was asked for.
+        assert_eq!(frame_geometry(&tiny_jpeg(1203, 700), Some(802.0), Some(466.0), 1.0).2, 1.5);
+        assert_eq!(frame_geometry(&tiny_jpeg(9000, 10), Some(1.0), Some(1.0), 1.0).2, 1.0);
+        // No readable picture: the metadata's numbers, as before.
+        assert_eq!(frame_geometry("", Some(800.0), Some(500.0), 2.0), (json!(800.0), json!(500.0), 2.0));
+        assert_eq!(frame_geometry(&tiny_jpeg(640, 480), None, None, 2.0), (json!(640), json!(480), 2.0));
     }
 
     #[test]

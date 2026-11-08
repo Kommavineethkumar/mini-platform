@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  engineFailureText,
   badgeFor, chooseTarget, currentOf, engineActions, kindOf, needsAsk, parseEngines, readRules, ruleFor, shortName, siteOf, usable, withRule,
   type EngineInfo,
 } from "./model";
@@ -151,5 +152,21 @@ describe("features.automation", () => {
     expect(a!.features!.automation).toEqual({ snapshot: true, inspect: false, network: "timing" });
     expect(b!.features!.automation).toBeUndefined();
     expect(c!.features).toBeUndefined();
+  });
+});
+
+describe("engineFailureText", () => {
+  const chromium = { builtIn: false, family: "chromium" as const, label: "Chromium" };
+  it("keeps the host's sentence when it already names the way out", () => {
+    const m = "macOS stopped the engine as it started. Download the engine again; if it keeps happening, use Built-in.";
+    expect(engineFailureText({ code: "upstream_error", message: m }, chromium)).toBe(m);
+  });
+  it("adds the way out when the host's sentence does not", () => {
+    expect(engineFailureText({ code: "conflict", message: "Chromium is not downloaded yet." }, chromium)).toBe("Chromium is not downloaded yet. You can try again, or open this tab in Built-in.");
+    expect(engineFailureText({ code: "upstream_error", message: "The engine stopped" }, chromium)).toBe("The engine stopped. You can try again, or open this tab in Built-in.");
+  });
+  it("says something plain when Mini itself did not answer, or said nothing", () => {
+    expect(engineFailureText({ code: "timeout", message: "x" }, chromium)).toBe("Mini did not answer in time while opening Chromium. Try again, or open this tab in Built-in.");
+    expect(engineFailureText(new Error(""), chromium)).toBe("Chromium could not open this page. Try again, or open this tab in Built-in.");
   });
 });

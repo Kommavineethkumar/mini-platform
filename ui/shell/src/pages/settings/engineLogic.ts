@@ -73,6 +73,16 @@ export function sellingPoint(e: EngineInfo): string {
 export const PREVIEW_NOTE = "Intended for developers. A testing build (Chrome for Testing); updates come through Mini.";
 export const previewNote = (e: Pick<EngineInfo, "builtIn" | "family">): string | undefined => (!e.builtIn && e.family === "chromium" ? PREVIEW_NOTE : undefined);
 
+/**
+ * Why an engine that is installed and downloaded still cannot be used: the host's sentence for its last failed start. Only for
+ * engines a person can pick (not Built-in, not one that is unavailable for another stated reason).
+ */
+export function startProblem(e: Pick<EngineInfo, "builtIn" | "available" | "downloaded" | "startError">): string | undefined {
+  if (e.builtIn || !e.available || !e.downloaded) return undefined;
+  const m = e.startError?.message;
+  return typeof m === "string" && m.trim() ? m.trim() : undefined;
+}
+
 export interface FeatureRow { label: string; value: string; on: boolean }
 export function featureRows(e: EngineInfo): FeatureRow[] {
   const f = e.features ?? {};

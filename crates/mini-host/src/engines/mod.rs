@@ -25,6 +25,7 @@ pub mod chromium;
 pub mod cookies;
 pub mod devmode;
 pub mod er1;
+pub mod launchcheck;
 
 use crate::api::JsonBody;
 use crate::auth::Caller;
@@ -595,6 +596,8 @@ impl Engines {
                     if self.chromium.has_file_picker() {
                         e["features"]["automation"]["filePicker"] = json!(true);
                     }
+                    // Why this engine last failed to start (cleared when it next starts): Settings shows it with "Try again".
+                    e["startError"] = self.chromium.start_error(&app.id).unwrap_or(Value::Null);
                     e["channel"] = json!(spec.channel);
                     e["signer"] = json!(spec.signer);
                     e["source"] = json!(spec.source);
@@ -765,9 +768,31 @@ impl Engines {
         Ok(json!({ "moved": moved, "skipped": skipped }))
     }
 
+    /// `POST /api/v1/engines/{id}/check`: start the engine now (or find it running) and say whether it works. Settings' "Try
+    /// again". Fails with the same error a page would get, so the reason shown is the real one.
+    pub async fn check(&self, state: &HostState, id: &str) -> MiniResult<Value> {
+        let (_, _, launch) = usable(state, id)?;
+        let product = self.chromium.ensure_started(&launch, Store::Personal).await?;
+        Ok(json!({ "id": id, "ok": true, "product": product }))
+    }
+
     /// `POST /api/v1/engines/switch {to, migrate?}`.
     pub async fn switch(&self, state: &HostState, to: &str, migrate: bool) -> MiniResult<Value> {
         validate_setting(state, &json!(to))?;
+        // The engine must be able to start before Mini points the Browser at it. A download that is on disk but whose program
+        // does not run here (a damaged unpack, a program macOS refuses) is found now, in Settings, with a reason and a way back,
+        // not later as a page that never opens.
+        if to != SYSTEM {
+            let (_, _, launch) = usable(state, to)?;
+            if let Err(e) = self.chromium.ensure_started(&launch, Store::Personal).await {
+                let mut d = e.detail.clone().unwrap_or_else(|| json!({}));
+                if let Value::Object(m) = &mut d {
+                    m.insert("engine".into(), json!(to));
+                    m.insert("stayed".into(), json!(true));
+                }
+                return Err(MiniError::new(e.code, format!("Mini did not switch: {}", e.message)).with_detail(d));
+            }
+        }
         let mut from = current(state);
         if from != SYSTEM && find_pack(state, &from).is_err() {
             from = SYSTEM.into();
@@ -1045,14 +1070,11 @@ fn download(profile: &Path, pack: &str, version: &str, art: &Artifact, url: &str
     Ok(())
 }
 
-/// Downloads made by Mini carry no quarantine attribute (only LSQuarantine-aware apps set it), but
-/// a copied-in artifact might: remove it so Gatekeeper does not block the engine's helpers.
+/// Downloads made by Mini carry no quarantine attribute (only LSQuarantine-aware apps set it), but a copied-in artifact might:
+/// remove it from the unpacked tree so Gatekeeper does not block the engine's helpers. Only that one attribute, only this tree;
+/// Gatekeeper itself is never touched.
 fn clear_quarantine(dir: &Path) {
-    #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("/usr/bin/xattr").arg("-dr").arg("com.apple.quarantine").arg(dir).status();
-    }
-    let _ = dir;
+    launchcheck::remove_quarantine(dir);
 }
 
 /// Lexically resolve `base/rel` and check it stays inside `root`.
@@ -1072,10 +1094,17 @@ fn stays_inside(root: &Path, base: &Path, rel: &Path) -> bool {
     out.starts_with(root)
 }
 
+/// Unpack an engine artifact. Paths are confined to `dest`; links are kept as links (a macOS app's frameworks are made of
+/// them: `Versions/Current`, `Foo -> Versions/Current/Foo`) and may only point inside `dest`; unix modes are kept, so the
+/// program stays executable (`mode & 0o755`). A file the archive gives no mode (an archive made on Windows) is made
+/// executable when its first bytes say it is a program (Mach-O, ELF or `#!`), because a Mac app whose helpers lost their
+/// execute bit does not start.
 pub fn unzip(zip_path: &Path, dest: &Path) -> Result<(), String> {
     let f = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
     let mut z = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| format!("The download is not a zip archive: {e}"))?;
     let mut total: u64 = 0;
+    let real_dest = dest.canonicalize().map_err(|e| e.to_string())?;
+    let mut links: Vec<PathBuf> = Vec::new();
     for i in 0..z.len() {
         let mut e = z.by_index(i).map_err(|e| format!("bad zip entry: {e}"))?;
         let rel = e.enclosed_name().ok_or_else(|| "The archive has an unsafe path.".to_string())?;
@@ -1091,26 +1120,87 @@ pub fn unzip(zip_path: &Path, dest: &Path) -> Result<(), String> {
             let mut target = String::new();
             e.read_to_string(&mut target).map_err(|e| e.to_string())?;
             let t = Path::new(&target);
-            if t.is_absolute() || !stays_inside(dest, out.parent().unwrap_or(dest), t) {
+            // Where the link lives is resolved through the links made so far, so a path that climbs "up" from a linked folder
+            // is measured from where that folder really is.
+            let here = out.parent().and_then(|p| p.canonicalize().ok()).unwrap_or_else(|| real_dest.clone());
+            if target.is_empty() || t.is_absolute() || !stays_inside(&real_dest, &here, t) {
                 return Err(format!("The archive has a link that points outside it: {}", rel.display()));
             }
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(t, &out).map_err(|e| e.to_string())?;
+            // An entry listed twice (or over a file) replaces it rather than failing the whole unpack.
+            if std::fs::symlink_metadata(&out).is_ok() {
+                let _ = std::fs::remove_file(&out);
+            }
+            make_link(t, &out).map_err(|e| format!("could not unpack the link {}: {e}", rel.display()))?;
+            links.push(out);
             continue;
         }
         total += e.size();
         if total > MAX_UNPACKED {
             return Err("The archive unpacks to more than 4 GB.".into());
         }
-        let mut w = std::fs::File::create(&out).map_err(|e| e.to_string())?;
-        std::io::copy(&mut e, &mut w).map_err(|e| format!("could not unpack {}: {e}", rel.display()))?;
+        // Never write through a link an earlier entry made (it could point at another file inside the tree, never outside, but
+        // a file entry must not change what a link points at).
+        if std::fs::symlink_metadata(&out).is_ok_and(|m| m.file_type().is_symlink()) {
+            let _ = std::fs::remove_file(&out);
+        }
+        let mut w = std::fs::File::create(&out).map_err(|e| format!("could not unpack {}: {e}", rel.display()))?;
+        let mut head = [0u8; 4];
+        let mut got = 0usize;
+        // Copy in one pass, keeping the first bytes for the mode decision.
+        {
+            let mut buf = vec![0u8; 256 * 1024];
+            loop {
+                let n = e.read(&mut buf).map_err(|e| format!("could not unpack {}: {e}", rel.display()))?;
+                if n == 0 {
+                    break;
+                }
+                if got < 4 {
+                    let take = (4 - got).min(n);
+                    head[got..got + take].copy_from_slice(&buf[..take]);
+                    got += take;
+                }
+                w.write_all(&buf[..n]).map_err(|e| format!("could not unpack {}: {e}", rel.display()))?;
+            }
+        }
+        drop(w);
         #[cfg(unix)]
-        if let Some(mode) = e.unix_mode() {
+        {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&out, std::fs::Permissions::from_mode(mode & 0o755));
+            let mode = match e.unix_mode() {
+                Some(mode) => mode & 0o755,
+                None if is_program(&head[..got]) => 0o755,
+                None => 0o644,
+            };
+            let _ = std::fs::set_permissions(&out, std::fs::Permissions::from_mode(mode));
+        }
+        #[cfg(not(unix))]
+        let _ = (head, got);
+    }
+    // Once everything is in place, no link may lead out of the tree (a link that points nowhere yet is fine).
+    for l in &links {
+        if let Ok(real) = l.canonicalize() {
+            if !real.starts_with(&real_dest) {
+                return Err(format!("The archive has a link that points outside it: {}", l.strip_prefix(dest).unwrap_or(l).display()));
+            }
         }
     }
     Ok(())
+}
+
+#[cfg(unix)]
+fn make_link(target: &Path, at: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, at)
+}
+
+#[cfg(not(unix))]
+fn make_link(_target: &Path, _at: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::other("this system cannot unpack links"))
+}
+
+/// The first bytes of a program: a Mac program (thin or universal), a Linux one, or a script.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn is_program(head: &[u8]) -> bool {
+    head.starts_with(&[0xCF, 0xFA, 0xED, 0xFE]) || head.starts_with(&[0xCA, 0xFE, 0xBA, 0xBE]) || head.starts_with(b"\x7fELF") || head.starts_with(b"#!")
 }
 
 // ---------------------------------------------------------------- host.webview router
@@ -1495,6 +1585,7 @@ pub fn router(state: S, engines: Arc<Engines>) -> Router {
         .route("/api/v1/engines", get(list_engines))
         .route("/api/v1/engines/switch", post(switch_engine))
         .route("/api/v1/engines/{id}/download", post(start_download).delete(delete_download))
+        .route("/api/v1/engines/{id}/check", post(check_engine))
         .layer(Extension(engines))
         .with_state(state)
 }
@@ -1526,6 +1617,11 @@ async fn start_download(State(s): State<S>, Extension(e): Extension<Arc<Engines>
 async fn delete_download(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, AxPath(id): AxPath<String>) -> R {
     c.need_shell()?;
     Ok(Json(e.delete_download(&s, &id).await?))
+}
+
+async fn check_engine(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, AxPath(id): AxPath<String>) -> R {
+    c.need_shell()?;
+    Ok(Json(e.check(&s, &id).await?))
 }
 
 async fn switch_engine(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, JsonBody(b): JsonBody<Value>) -> R {
@@ -1649,5 +1745,138 @@ mod tests {
         let root = Path::new("/r");
         assert!(stays_inside(root, Path::new("/r/a/b"), Path::new("../c")));
         assert!(!stays_inside(root, Path::new("/r/a"), Path::new("../../etc")));
+    }
+
+    // ---- macOS archive layout (Chrome for Testing's chrome-mac-arm64.zip)
+
+    const APP: &str = "chrome-mac-arm64/Google Chrome for Testing.app";
+    const MACHO: &[u8] = &[0xCF, 0xFA, 0xED, 0xFE, 0x0C, 0x00, 0x00, 0x01, 1, 2, 3, 4, 5, 6, 7, 8];
+
+    /// A small zip with the same shape as the real one: programs with spaces in their names, a framework made of links, data files.
+    fn mac_zip(dir: &Path, extra: impl FnOnce(&mut zip::ZipWriter<std::fs::File>)) -> PathBuf {
+        use zip::write::SimpleFileOptions;
+        let path = dir.join("chrome-mac-arm64.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let exe = SimpleFileOptions::default().unix_permissions(0o755);
+        let data = SimpleFileOptions::default().unix_permissions(0o644);
+        let fw = format!("{APP}/Contents/Frameworks/Google Chrome for Testing Framework.framework");
+        z.add_directory("chrome-mac-arm64/", exe).unwrap();
+        z.start_file(format!("{APP}/Contents/MacOS/Google Chrome for Testing"), exe).unwrap();
+        z.write_all(MACHO).unwrap();
+        z.start_file(format!("{APP}/Contents/Info.plist"), data).unwrap();
+        z.write_all(b"<plist/>").unwrap();
+        z.start_file(format!("{fw}/Versions/157.0.8103.38/Google Chrome for Testing Framework"), exe).unwrap();
+        z.write_all(MACHO).unwrap();
+        z.start_file(format!("{fw}/Versions/157.0.8103.38/Helpers/Google Chrome for Testing Helper.app/Contents/MacOS/Google Chrome for Testing Helper"), exe).unwrap();
+        z.write_all(MACHO).unwrap();
+        z.start_file(format!("{fw}/Versions/157.0.8103.38/Resources/icudtl.dat"), data).unwrap();
+        z.write_all(b"icu").unwrap();
+        // The links a framework needs (stored as links, with the link bit in the mode).
+        z.add_symlink(format!("{fw}/Versions/Current"), "157.0.8103.38", exe).unwrap();
+        z.add_symlink(format!("{fw}/Google Chrome for Testing Framework"), "Versions/Current/Google Chrome for Testing Framework", exe).unwrap();
+        z.add_symlink(format!("{fw}/Resources"), "Versions/Current/Resources", exe).unwrap();
+        extra(&mut z);
+        z.finish().unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_mac_archive_unpacks_with_its_links_and_its_execute_bits() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        // Unpack into a folder whose own name has a space, like "Application Support".
+        let dest = d.path().join("Application Support").join("unpack");
+        std::fs::create_dir_all(&dest).unwrap();
+        let zip = mac_zip(d.path(), |_| {});
+        unzip(&zip, &dest).unwrap();
+
+        let entry = "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+        assert!(is_exec(&dest.join(entry)), "the manifest's entry is an executable file");
+        let fw = dest.join(format!("{APP}/Contents/Frameworks/Google Chrome for Testing Framework.framework"));
+        // Programs keep their execute bits, data stays data.
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dest.join(entry)), 0o755);
+        assert_eq!(mode(&fw.join("Versions/157.0.8103.38/Google Chrome for Testing Framework")), 0o755);
+        assert_eq!(mode(&fw.join("Versions/157.0.8103.38/Helpers/Google Chrome for Testing Helper.app/Contents/MacOS/Google Chrome for Testing Helper")), 0o755);
+        assert_eq!(mode(&dest.join(format!("{APP}/Contents/Info.plist"))), 0o644);
+        assert_eq!(mode(&fw.join("Versions/157.0.8103.38/Resources/icudtl.dat")), 0o644);
+        // Links stay links with their relative targets (not copies, not dropped), and resolve to the real files.
+        for (name, target) in [
+            ("Versions/Current", "157.0.8103.38"),
+            ("Google Chrome for Testing Framework", "Versions/Current/Google Chrome for Testing Framework"),
+            ("Resources", "Versions/Current/Resources"),
+        ] {
+            let l = fw.join(name);
+            assert!(std::fs::symlink_metadata(&l).unwrap().file_type().is_symlink(), "{name} is a link");
+            assert_eq!(std::fs::read_link(&l).unwrap(), Path::new(target), "{name}");
+        }
+        assert_eq!(std::fs::read(fw.join("Google Chrome for Testing Framework")).unwrap(), MACHO, "the framework binary is reachable through its links");
+        assert_eq!(std::fs::read(fw.join("Resources/icudtl.dat")).unwrap(), b"icu");
+        assert!(is_exec(&fw.join("Google Chrome for Testing Framework")), "and is still executable through them");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_that_leave_the_archive_are_refused_and_nothing_is_written_through_a_link() {
+        let d = tempfile::tempdir().unwrap();
+        let opts = zip::write::SimpleFileOptions::default().unix_permissions(0o755);
+        for (label, target) in [("up", "../../outside"), ("absolute", "/etc/passwd"), ("deep up", "a/../../../x"), ("empty", "")] {
+            let dest = d.path().join(label.replace(' ', "_"));
+            std::fs::create_dir_all(&dest).unwrap();
+            let zip = mac_zip(d.path(), |z| z.add_symlink("chrome-mac-arm64/evil", target, opts).unwrap());
+            let err = unzip(&zip, &dest).unwrap_err();
+            assert!(err.contains("link that points outside"), "{label}: {err}");
+        }
+        // A folder link that stays inside is fine, and files written under it land inside the tree.
+        let dest = d.path().join("ok");
+        std::fs::create_dir_all(&dest).unwrap();
+        let zip = mac_zip(d.path(), |z| {
+            z.add_directory("chrome-mac-arm64/real/", opts).unwrap();
+            z.add_symlink("chrome-mac-arm64/alias", "real", opts).unwrap();
+            z.start_file("chrome-mac-arm64/alias/inside.txt", zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(b"inside").unwrap();
+        });
+        unzip(&zip, &dest).unwrap();
+        assert_eq!(std::fs::read(dest.join("chrome-mac-arm64/real/inside.txt")).unwrap(), b"inside");
+        // Folder links that lead to themselves cannot be used to climb: "up" is measured from where a linked folder really is.
+        let dest = d.path().join("loop");
+        std::fs::create_dir_all(&dest).unwrap();
+        let zip = mac_zip(d.path(), |z| {
+            z.add_symlink("self", ".", opts).unwrap();
+            z.add_symlink("self/self/self/x", "../../..", opts).unwrap();
+        });
+        let err = unzip(&zip, &dest).unwrap_err();
+        assert!(err.contains("link that points outside"), "{err}");
+        // A path that climbs out is refused before anything is written.
+        let bad = d.path().join("bad.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&bad).unwrap());
+        z.start_file("../escape.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(b"x").unwrap();
+        z.finish().unwrap();
+        let dest2 = d.path().join("d2");
+        std::fs::create_dir_all(&dest2).unwrap();
+        assert!(unzip(&bad, &dest2).is_err());
+        assert!(!d.path().join("escape.txt").exists());
+    }
+
+    #[test]
+    fn a_file_without_a_mode_is_a_program_only_when_its_first_bytes_say_so() {
+        assert!(is_program(MACHO) && is_program(&[0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 2]) && is_program(b"\x7fELF") && is_program(b"#!/bin/sh"));
+        assert!(!is_program(b"<plist/>") && !is_program(b"") && !is_program(b"icu"));
+    }
+
+    #[test]
+    fn the_mac_download_is_found_by_its_manifest_entry_and_url() {
+        // The shipped pack, read as the host reads it: the entry and url for this machine's platform, exactly as the
+        // Chrome for Testing archive lays them out.
+        let m: Value = serde_json::from_str(include_str!("../../../../apps/browser-chromium/manifest.json")).unwrap();
+        let spec = EngineSpec::parse(&m["engine"]).unwrap();
+        for (platform, dir) in [("mac-arm64", "chrome-mac-arm64"), ("mac-x64", "chrome-mac-x64")] {
+            let a = &spec.artifacts[platform];
+            assert_eq!(a.entry, format!("{dir}/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"));
+            assert_eq!(a.url, format!("https://storage.googleapis.com/chrome-for-testing-public/{}/{platform}/{dir}.zip", spec.version));
+            assert!(safe_rel(&a.entry), "the entry is a confined relative path even with spaces in it");
+        }
     }
 }

@@ -9,8 +9,8 @@ import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { useCoreSettings } from "./core";
 import { engineBus, switchWatcher } from "./engineLive";
 import {
-  ASK_KEY, BROWSER_APP, applyProgress, currentEngineId, engineStatus, engineTitle, featureRows, platformOf, previewNote, progressFraction, progressText, ramNote, shortName,
-  sizeText, switchCopy, switchToast, switchWarnings, type EngineStatus, type ProgressMap,
+  ASK_KEY, BROWSER_APP, SYSTEM, applyProgress, currentEngineId, engineStatus, engineTitle, featureRows, platformOf, previewNote, progressFraction, progressText, ramNote, shortName,
+  sizeText, startProblem, switchCopy, switchToast, switchWarnings, type EngineStatus, type ProgressMap,
 } from "./engineLogic";
 import { RowMenu, SectionHead } from "./SettingsUi";
 
@@ -58,6 +58,21 @@ export function Engine(props: PageProps) {
     switchWatcher.cancel();
     await Promise.all([list.reload(), cs.reload()]);
   };
+  // "Try again" on an engine that would not start: start it now. The host keeps the reason of the last failure, so the row shows
+  // the real one either way.
+  const check = async (e: EngineInfo) => {
+    const r = await act.run(() => api.checkEngine(e.id));
+    await list.reload();
+    if (r) props.toast(`${shortName(e)} started`);
+  };
+  // "Use Built-in": back to the engine that always works. No cookies are carried (the engine that failed cannot hand them over).
+  const useBuiltIn = async () => {
+    const r = await act.run(() => api.switchEngine(SYSTEM, false));
+    if (!r) return;
+    props.toast("Using Built-in");
+    switchWatcher.cancel();
+    await Promise.all([list.reload(), cs.reload()]);
+  };
   const saveAsk = (on: boolean) => act.run(async () => {
     const cur = await api.settings(BROWSER_APP);
     await api.saveSettings(BROWSER_APP, { ...cur, [ASK_KEY]: on });
@@ -77,8 +92,17 @@ export function Engine(props: PageProps) {
                 <div class="muted" style={{ fontSize: 12 }}>In use now</div>
                 <div style={{ fontSize: 14, fontWeight: 600 }}>{now ? engineTitle(now, platform()) : "Built-in"}</div>
               </div>
-              <Pill kind="ok" dot>Active</Pill>
+              {now && startProblem(now) ? <Pill kind="warn">Cannot start</Pill> : <Pill kind="ok" dot>Active</Pill>}
             </div>
+            {now && startProblem(now) && (
+              <div class="card" role="alert" data-testid="engine-current-problem" style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 8, borderColor: "var(--warn-ink)" }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13 }}><Icon name="warn" size={14} /><span>{shortName(now)} is selected, but it cannot start. {startProblem(now)}</span></div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <Button size="sm" onClick={() => void check(now)} disabled={act.busy || sw.busy}>Try again</Button>
+                  <Button size="sm" kind="primary" onClick={() => void useBuiltIn()} disabled={act.busy || sw.busy}>Use Built-in</Button>
+                </div>
+              </div>
+            )}
 
             <Section title="Engines on this computer" sub="Only engines this computer can run are listed">
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -87,7 +111,8 @@ export function Engine(props: PageProps) {
                   return (
                   <EngineRow key={e.id} e={e} status={engineStatus(e, current, pr)} progress={pr} busy={act.busy || sw.busy}
                     onDownload={() => void download(e)} onStop={() => void stop(e)} onSwitch={() => { sw.setError(undefined); setConfirm(e); }}
-                    onRemove={() => { act.setError(undefined); setRemove(e); }} onGet={() => props.navigate("library", { appId: e.id })} />
+                    onRemove={() => { act.setError(undefined); setRemove(e); }} onGet={() => props.navigate("library", { appId: e.id })}
+                    onCheck={() => void check(e)} onBuiltIn={() => void useBuiltIn()} inUse={e.id === current} />
                   );
                 })}
                 {ordered.length === 0 && <div class="muted" style={{ fontSize: 13 }}>This version of Mini did not list any engines.</div>}
@@ -124,6 +149,8 @@ const PILL: Partial<Record<EngineStatus, { kind: "ok" | "neutral" | "warn"; text
 export function EngineRow(p: {
   e: EngineInfo; status: EngineStatus; progress?: import("../../api/client").EngineProgress; busy: boolean;
   onDownload: () => void; onStop: () => void; onSwitch: () => void; onRemove: () => void; onGet: () => void;
+  /** Start the engine now / go back to Built-in (shown with the reason when the engine's last start failed). */
+  onCheck?: () => void; onBuiltIn?: () => void; inUse?: boolean;
 }) {
   const { e, status } = p;
   const grey = status === "unavailable";
@@ -165,6 +192,15 @@ export function EngineRow(p: {
         </div>
       )}
       {status === "error" && <div class="muted" style={{ fontSize: 12.5 }}>{progressText(p.progress)}</div>}
+      {startProblem(e) && (
+        <div role="alert" data-testid="engine-start-problem" style={{ display: "flex", flexDirection: "column", gap: 8, padding: "10px 12px", borderRadius: 10, background: "var(--warn-wash)", color: "var(--warn-ink)", fontSize: 12.5 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><Icon name="warn" size={14} /><span>{shortName(e)} could not start. {startProblem(e)}</span></div>
+          <div style={{ display: "flex", gap: 8 }}>
+            {p.onCheck && <Button size="sm" onClick={p.onCheck} disabled={p.busy}>Try again</Button>}
+            {p.inUse && p.onBuiltIn && <Button size="sm" kind="primary" onClick={p.onBuiltIn} disabled={p.busy}>Use Built-in</Button>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

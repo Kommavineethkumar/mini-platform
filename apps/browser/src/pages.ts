@@ -19,7 +19,7 @@ import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewIns
 import { occlusionHolders } from "./shell";
 import { wv, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
-import { kindOf, needsAsk, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
+import { engineFailureText, kindOf, needsAsk, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
 import { attachCanvas, closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
@@ -42,6 +42,10 @@ export interface PageInfo {
   adapter?: EngineKind;
   /** A site rule wants this tab in another engine and the person has not answered yet; no page is open. */
   askEngine?: AskFor;
+  /** The engine a page is being opened in, while that takes a while (an engine that starts a program, like Chromium). */
+  starting?: string;
+  /** The engine that could not open this page (`failed` says why): the card then offers Built-in for this tab. */
+  failedEngine?: string;
 }
 
 export const mode = signal<Mode>(standalone ? "iframe" : "unknown");
@@ -242,6 +246,8 @@ async function createNative(tab: Tab, target: Target = targetFor(tab)) {
   let b = off ? (measureBox() ?? lastLocal) : ((await measure()) ?? lastBounds);
   // A hidden view (agent work with no window open) measures ~0: give the page a normal-sized viewport.
   if (b.w < 200 || b.h < 200) b = { x: 0, y: 0, w: 1000, h: 700 };
+  // An engine that is a program Mini has to start can take a while the first time: say so, instead of an empty page.
+  if (off) setPage(tab.id, { starting: shortName(engineById(target.id)), failed: undefined, failedEngine: undefined });
   try {
     const made = await wv.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent, engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy() });
     const { id } = made;
@@ -250,7 +256,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab)) {
     if (!offscreen) mode.value = "native";
     wvToTab.set(id, tab.id);
     sentBounds.set(id, boundsKey(b, offscreen ? dpr() : undefined));
-    setPage(tab.id, { wvId: id, loading: true, loadStart: Date.now(), failed: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
+    setPage(tab.id, { wvId: id, loading: true, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
     if (offscreen) { openSurface(id, tab.id); startFrames(); lastLocal = b; } else lastBounds = b;
     wv.onEvent(onEvent);
     if (tab.zoom && tab.zoom !== 1) void wv.zoom(id, tab.zoom).catch(() => {});
@@ -262,19 +268,36 @@ async function createNative(tab: Tab, target: Target = targetFor(tab)) {
       mode.value = "iframe";
       // This tab's own creation is still in flight, so place its frame here; the others go through ensurePage.
       iframeSrc.value = { ...iframeSrc.value, [tab.id]: tab.url };
-      setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined });
+      setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined, starting: undefined });
       for (const t of tabs.value.tabs) if (t.id !== tab.id && !t.sleeping && !t.snoozedUntil && isWebUrl(t.url)) void ensurePage(t);
     } else {
-      setPage(tab.id, { failed: code === "capability_not_granted" || code === "capability_not_declared" || code === "forbidden" ? GRANT_HINT : (e as Error).message });
+      const grant = code === "capability_not_granted" || code === "capability_not_declared" || code === "forbidden";
+      // A page that cannot open says why, in the page area, with a way forward: never an empty page.
+      const engineFailed = off && !grant;
+      setPage(tab.id, {
+        failed: grant ? GRANT_HINT : engineFailed ? engineFailureText(e, engineById(target.id)) : (e as Error).message,
+        failedEngine: engineFailed ? target.id : undefined,
+        starting: undefined, loading: false,
+      });
     }
   }
+}
+
+/** The card's "Open in Built-in": this tab only (Settings › Browser engine changes it for every tab). */
+export async function useBuiltIn(tabId: string) {
+  const t = tabs.value.tabs.find((x) => x.id === tabId);
+  if (!t) return;
+  setPage(tabId, { failed: undefined, failedEngine: undefined, starting: undefined });
+  await dispatch({ type: "update", id: tabId, patch: { engine: "system" } });
+  const fresh = tabs.value.tabs.find((x) => x.id === tabId);
+  if (fresh) await ensurePage(fresh);
 }
 
 /** Try again after a failure (the card's button). */
 export function retryPage(tabId: string) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t) return Promise.resolve();
-  setPage(tabId, { failed: undefined });
+  setPage(tabId, { failed: undefined, failedEngine: undefined });
   return ensurePage(t);
 }
 

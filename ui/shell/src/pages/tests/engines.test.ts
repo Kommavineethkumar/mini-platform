@@ -4,7 +4,7 @@ import { api, mergeCatalogEngines, normalizeEngines } from "../../api/client";
 import { createEngineBus, createSwitchWatcher, type EngineEvent } from "../settings/engineLive";
 import {
   PENDING_KEY, applyProgress, currentEngineId, engineStatus, engineTitle, featureRows, featureSummary, kindOf, loadPending, onboardingCards, pickLabel, pickPlan, platformOf,
-  progressFraction, progressText, ramNote, savePending, sellingPoint, shortName, sizeText, switchCopy, switchToast, switchWarnings,
+  progressFraction, progressText, ramNote, savePending, sellingPoint, shortName, sizeText, startProblem, switchCopy, switchToast, switchWarnings,
 } from "../settings/engineLogic";
 
 const MB = 1024 * 1024;
@@ -251,7 +251,19 @@ describe("switch when ready", () => {
     s.w.arm("dev.mini.engine.chromium");
     s.emit({ type: "engine.progress", id: "dev.mini.engine.chromium", phase: "ready" });
     await vi.waitFor(() => expect(s.toast).toHaveBeenCalled());
-    expect(s.toast.mock.calls[0]![0]).toMatch(/could not switch.*busy.*Settings/);
+    expect(s.toast.mock.calls[0]![0]).toMatch(/stayed on Built-in.*busy.*Settings/);
+  });
+
+  it("passes on the host's reason when the engine would not start, without repeating itself", async () => {
+    const s = setup();
+    s.switchEngine.mockRejectedValueOnce(new Error("Mini did not switch: macOS stopped the engine as it started. Download the engine again; if it keeps happening, use Built-in."));
+    s.w.arm("dev.mini.engine.chromium");
+    s.emit({ type: "engine.progress", id: "dev.mini.engine.chromium", phase: "ready" });
+    await vi.waitFor(() => expect(s.toast).toHaveBeenCalled());
+    const t = s.toast.mock.calls[0]![0] as string;
+    expect(t).toContain("Chromium downloaded, but Mini stayed on Built-in: macOS stopped the engine as it started.");
+    expect(t).not.toContain("Mini did not switch");
+    expect(t).toContain("Try again");
   });
 });
 
@@ -293,13 +305,32 @@ describe("engine client", () => {
     await api.dropEngineDownload("dev.mini.engine.chromium");
     const r = await api.switchEngine("dev.mini.engine.chromium");
     expect(r.cookies.moved).toBe(2);
+    await api.checkEngine("dev.mini.engine.chromium");
     expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([
       "GET /api/v1/engines",
       "GET /api/v1/catalog?context=current",
       "POST /api/v1/engines/dev.mini.engine.chromium/download",
       "DELETE /api/v1/engines/dev.mini.engine.chromium/download",
       "POST /api/v1/engines/switch",
+      "POST /api/v1/engines/dev.mini.engine.chromium/check",
     ]);
     expect(JSON.parse(String(calls[4]!.init.body))).toEqual({ to: "dev.mini.engine.chromium", migrate: true });
+  });
+});
+
+describe("an engine that cannot start", () => {
+  const why = { message: "  macOS stopped the engine as it started.  ", cause: "blocked_by_os" };
+  it("is a problem only for an engine a person can pick: downloaded, available, not built in, with a reason", () => {
+    expect(startProblem(chromium({ downloaded: true, startError: why }))).toBe("macOS stopped the engine as it started.");
+    expect(startProblem(chromium({ downloaded: true }))).toBeUndefined();
+    expect(startProblem(chromium({ downloaded: true, startError: null }))).toBeUndefined();
+    expect(startProblem(chromium({ downloaded: true, startError: { message: "  " } }))).toBeUndefined();
+    expect(startProblem(chromium({ downloaded: false, startError: why }))).toBeUndefined();
+    expect(startProblem(chromium({ downloaded: true, available: false, startError: why }))).toBeUndefined();
+    expect(startProblem(system({ startError: why }))).toBeUndefined();
+  });
+  it("is kept by the list parser", () => {
+    const rows = normalizeEngines({ engines: [{ id: "dev.mini.engine.chromium", family: "chromium", startError: { message: "m", cause: "exited", at: 5 } }] });
+    expect(rows[0]!.startError).toEqual({ message: "m", cause: "exited", at: 5 });
   });
 });

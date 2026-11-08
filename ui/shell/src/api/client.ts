@@ -142,6 +142,8 @@ export interface EngineInfo {
   kind?: "native" | "offscreen";
   /** A download in flight when the list was read. */
   download?: Partial<EngineProgress> | null;
+  /** Why the engine last failed to start (cleared when it next starts). `message` is a sentence for the person. */
+  startError?: { message: string; cause?: string; at?: number } | null;
 }
 /** Event `engine.progress`. */
 export interface EngineProgress { id: string; phase: "downloading" | "verifying" | "unpacking" | "ready" | "error"; received?: number; total?: number; error?: string }
@@ -337,6 +339,8 @@ export const api = {
   downloadEngine: (id: string) => req<unknown>("POST", `/api/v1/engines/${encodeURIComponent(id)}/download`),
   /** Cancel a running download, or free the downloaded files (the pack stays installed). */
   dropEngineDownload: (id: string) => req<unknown>("DELETE", `/api/v1/engines/${encodeURIComponent(id)}/download`),
+  /** Start the engine now and say whether it runs ("Try again" in Settings). Rejects with the reason it cannot start. */
+  checkEngine: (id: string) => req<{ id: string; ok: boolean; product?: string }>("POST", `/api/v1/engines/${encodeURIComponent(id)}/check`),
   /** Move the shared profile to another engine: cookies are carried across, site storage is not. */
   switchEngine: (to: string, migrate = true) => req<SwitchResult>("POST", "/api/v1/engines/switch", { to, migrate }),
 };
