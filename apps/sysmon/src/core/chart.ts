@@ -1,0 +1,57 @@
+// Geometry for the charts: scales, nice ticks, paths, the nearest point under a pointer. Pure; no imports.
+
+/** A round number at or above `v` to end an axis on: 1, 2, 2.5, 5 or 10 times a power of ten. Never below `floor`. */
+export function niceMax(v: number, floor = 1): number {
+  const x = Math.max(v, floor);
+  const p = Math.pow(10, Math.floor(Math.log10(x)));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= x) return m * p;
+  return 10 * p;
+}
+
+/** `count + 1` evenly spaced ticks from 0 to `max`. */
+export function ticks(max: number, count = 4): number[] {
+  return Array.from({ length: count + 1 }, (_, i) => (max * i) / count);
+}
+
+export interface Box { w: number; h: number; left: number; right: number; top: number; bottom: number }
+export const innerW = (b: Box) => Math.max(1, b.w - b.left - b.right);
+export const innerH = (b: Box) => Math.max(1, b.h - b.top - b.bottom);
+
+/** x of point `i` of `n` (n >= 1), spread across the inner width. */
+export const xAt = (b: Box, i: number, n: number) => b.left + (n <= 1 ? innerW(b) : (i / (n - 1)) * innerW(b));
+export const yAt = (b: Box, v: number, max: number) => b.top + innerH(b) - (Math.min(Math.max(v, 0), max) / (max || 1)) * innerH(b);
+
+const f = (n: number) => (Math.round(n * 10) / 10).toString();
+
+/** `M x y L x y …` for a series; null values break the line. */
+export function linePath(b: Box, values: readonly (number | null)[], max: number): string {
+  let d = "";
+  let pen = false;
+  values.forEach((v, i) => {
+    if (v === null || !Number.isFinite(v)) { pen = false; return; }
+    d += `${pen ? "L" : "M"}${f(xAt(b, i, values.length))} ${f(yAt(b, v, max))}`;
+    pen = true;
+  });
+  return d;
+}
+
+/** A closed area under a series, down to the baseline. */
+export function areaPath(b: Box, values: readonly number[], max: number): string {
+  if (values.length < 2) return "";
+  const base = f(b.top + innerH(b));
+  const pts = values.map((v, i) => `L${f(xAt(b, i, values.length))} ${f(yAt(b, v, max))}`).join("");
+  return `M${f(xAt(b, 0, values.length))} ${base}${pts}L${f(xAt(b, values.length - 1, values.length))} ${base}Z`;
+}
+
+/** The index of the point nearest to an x position (in the chart's own units). */
+export function nearestIndex(b: Box, x: number, n: number): number {
+  if (n <= 1) return 0;
+  const t = (x - b.left) / innerW(b);
+  return Math.min(n - 1, Math.max(0, Math.round(t * (n - 1))));
+}
+
+/** The last `n` of a list, left-padded with nulls so a short history still ends at the right edge. */
+export function lastN<T>(list: readonly T[], n: number): (T | null)[] {
+  const tail = list.slice(-n);
+  return [...Array<null>(Math.max(0, n - tail.length)).fill(null), ...tail];
+}

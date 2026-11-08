@@ -29,7 +29,7 @@ export interface SettingDef { key: string; type: "string" | "number" | "boolean"
 export type CapabilityId =
   | "storage.kv" | "host.fs" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model"
   | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data"
-  | "schedule" | "device.microphone" | "shell.sidebar" | "host.service";
+  | "schedule" | "device.microphone" | "shell.sidebar" | "host.service" | "host.metrics";
 
 export interface Manifest {
   schema: "mini.app/v1";
@@ -195,6 +195,8 @@ export type Actor =
 export interface InstalledApp {
   id: string; version: string; manifest: Manifest; scope: Scope; enabled: boolean; required: boolean;
   source: string; sha256: string; installedAt: number; dir: string;
+  /** One entry per install scope in this context (`GET /apps` since host 0.1: absent from older hosts). `active` = the one that runs here. */
+  installs?: { scope: Scope; version: string; enabled: boolean; required: boolean; source?: string; active?: boolean }[];
 }
 
 export interface InvokeRequest { action: string; input?: unknown; context?: Context; task?: string; waitMs?: number }
@@ -373,3 +375,25 @@ export type ModelChunk =
   | { type: "tool_use"; id: string; name: string; input: unknown }
   | { type: "done"; stopReason: string; usage: { inputTokens: number; outputTokens: number } }
   | { type: "error"; message: string };
+
+// ---------------------------------------------------------------- host.metrics (CONTRACT § 3.13)
+// Mini's own resource use. Read-only; about Mini only (never other programs). CPU is percent of one core (100 = one core).
+export type MetricsGroupKind = "host" | "webview" | "engine" | "service" | "terminal" | "other";
+export interface MetricsProcess { pid: number | null; name: string; role: string; cpu: number; rssBytes: number; count?: number }
+export interface MetricsGroup {
+  /** Stable across samples: `host`, `webview`, `webview:<appId>`, `engine:<packId>`, `service:<appId>/<id>`, `terminal`, `other`. */
+  id: string; kind: MetricsGroupKind; label: string; appId: string | null;
+  processes: number; cpu: number; rssBytes: number; procs: MetricsProcess[];
+}
+export interface MetricsDiskCategory { id: "data" | "browser" | "caches" | "engines" | "apps" | "services" | "logs"; label: string; bytes: number; files: number; clearable: boolean; clearableBytes: number }
+export interface MetricsDisk { scanning: boolean; scannedAt: number | null; partial: boolean; totalBytes: number; categories: MetricsDiskCategory[] }
+export interface MetricsSnapshot {
+  t: number; cached: boolean; intervalMs: number; minIntervalMs: number; uptimeMs: number;
+  totals: { cpu: number; rssBytes: number; processes: number };
+  groups: MetricsGroup[];
+  host: { version: string; os: string; arch: string; osVersion: string | null; kernel: string | null; cores: number; totalMemoryBytes: number; role: string; pid: number };
+  health: { eventLoopLagMs: number; eventLoopLagMaxMs: number; websockets: { events: number; terminals: number; helpers: number }; inflightRequests: number; pendingApprovals: number };
+  disk: MetricsDisk;
+  notes: string[];
+}
+export interface MetricsHistory { intervalMs: number; capacity: number; samples: { t: number; cpu: number; rssBytes: number; g: Record<string, [number, number]> }[] }

@@ -12,6 +12,7 @@ import { Accounts } from "./Accounts";
 import { AgentAccess } from "./AgentAccess";
 import { Agents } from "./Agents";
 import { Developer } from "./Developer";
+import { Diagnostics } from "./Diagnostics";
 import { Engine } from "./engine";
 import { General } from "./General";
 import { McpServers } from "./McpServers";
@@ -20,9 +21,9 @@ import { Models } from "./Models";
 import { Vault } from "./Vault";
 import { Workspaces } from "./Workspaces";
 
-export type Section = "general" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "about";
-const SECTIONS: Section[] = ["general", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "about"];
-const ALIAS: Record<string, Section> = { "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine" };
+export type Section = "general" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "about";
+const SECTIONS: Section[] = ["general", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "about"];
+const ALIAS: Record<string, Section> = { "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics" };
 
 export function sectionOf(raw: unknown): Section {
   const s = typeof raw === "string" ? raw.toLowerCase() : "";
@@ -34,6 +35,7 @@ const NAV = [
   { value: "general" as Section, label: "General", icon: "gear" },
   { value: "workspaces" as Section, label: "Workspaces", icon: "layers" },
   { value: "engine" as Section, label: "Browser engine", icon: "globe" },
+  { value: "diagnostics" as Section, label: "Diagnostics", icon: "cpu" },
   { value: "about" as Section, label: "About", icon: "info" },
   { group: "Agent" },
   { value: "agent" as Section, label: "Agent and access", icon: "agent" },
@@ -58,7 +60,7 @@ export function SettingsPage(props: PageProps) {
   // The organisation's policy can warn (this Mini is older than `devices.minVersion`); a failed load shows nothing.
   const policy = useLoad(() => api.policy().catch(() => undefined), []);
   const warnings = policy.data?.warnings ?? [];
-  const View = { general: General, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, about: About }[section];
+  const View = { general: General, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, about: About }[section];
   return (
     <Page>
       <div style={{ flex: 1, minHeight: 0, display: "flex" }}>

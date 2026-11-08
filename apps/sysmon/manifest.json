@@ -1,0 +1,85 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.sysmon",
+  "name": "System Monitor",
+  "version": "1.0.0",
+  "publisher": { "id": "mini", "name": "Mini" },
+  "description": "How much memory, processor and disk space Mini itself uses: a small status in the sidebar, a Dashboard widget and a full Diagnostics page you can copy for support. It only ever looks at Mini, never at your other programs.",
+  "icon": "icon.svg",
+  "category": "admin",
+  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+  "views": [
+    { "id": "diagnostics", "title": "Diagnostics", "slots": ["full-page", "pane", "window"], "default": "full-page" },
+    { "id": "status", "title": "System status", "slots": ["sidebar-panel", "pane", "dock", "window"], "default": "sidebar-panel" }
+  ],
+  "actions": [
+    {
+      "id": "sysmon.snapshot.v1",
+      "title": "Read Mini's resource use",
+      "description": "Mini's own processor, memory and disk use right now: totals, the biggest process groups, the size of Mini's folders and a few health numbers. Only Mini is measured, never other programs.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "cpuPercent": { "type": "number" }, "memoryBytes": { "type": "number" }, "diskBytes": { "type": "number" }, "groups": { "type": "array", "items": { "type": "object" } }, "health": { "type": "object" } }, "required": ["cpuPercent", "memoryBytes", "groups"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "sysmon.report.v1",
+      "title": "Write a diagnostics report",
+      "description": "A plain-text report for support: versions, operating system, the process groups and the size of Mini's folders. It holds no addresses, no file names and no personal data.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "report": { "type": "string" } }, "required": ["report"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "sysmon.cache.open.v1",
+      "title": "Open Mini's cache folder",
+      "description": "Shows the folder that holds Mini's caches in your file manager.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "opened": { "type": "boolean" } }, "required": ["opened"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "sysmon.cache.clear.v1",
+      "title": "Clear Mini's caches",
+      "description": "Deletes the browser caches Mini can download or build again. Sign-ins, history, settings and anything you made are not touched. Caches of an engine that is running are left alone.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "freedBytes": { "type": "number" }, "folders": { "type": "number" }, "skippedRunning": { "type": "array", "items": { "type": "string" } } }, "required": ["freedBytes"] },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "sysmon.widget.summary.v1",
+      "title": "System use widget",
+      "description": "Mini's processor use over the last minutes, with memory and disk in the subtitle.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "sysmon.widget.groups.v1",
+      "title": "Biggest users widget",
+      "description": "The parts of Mini that use the most memory right now.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    { "id": "summary", "title": "System use", "description": "Mini's processor use over the last minutes, with its memory and disk", "action": "sysmon.widget.summary.v1", "sizes": ["m", "l"], "defaultSize": "m", "refreshSec": 30 },
+    { "id": "groups", "title": "Biggest users", "description": "The parts of Mini that use the most memory", "action": "sysmon.widget.groups.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 30 }
+  ],
+  "capabilities": [
+    { "id": "host.metrics", "manage": true, "reason": "Read how much memory, processor and disk space Mini uses, and open or clear the caches Mini can rebuild" },
+    { "id": "shell.sidebar", "reason": "Show a small status in the sidebar" }
+  ],
+  "settings": [
+    { "key": "sidebarStatus", "type": "boolean", "title": "Show usage in the sidebar", "description": "Three small rows under System Monitor while one of its views is open.", "default": true },
+    { "key": "refresh", "type": "enum", "title": "Refresh every", "description": "How often the open view looks again. Nothing is measured while no view is open.", "options": ["2 seconds", "5 seconds", "10 seconds"], "default": "2 seconds" }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}

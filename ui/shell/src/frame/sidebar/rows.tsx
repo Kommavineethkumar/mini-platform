@@ -6,6 +6,7 @@ import { api, hostUrl } from "../../api/client";
 import { folded, now, toggleFold } from "../../state/sidebar";
 import { domainOf, keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
 import { sidebarCommand } from "./commands";
+import { Spark } from "./Spark";
 
 /** SF Symbols' moon, for snoozing (the kit has no moon). */
 export function Moon({ size = 13 }: { size?: number }) {
@@ -37,6 +38,7 @@ function Meta({ e }: { e: SbEntry }) {
   const s = e.state ?? {};
   return (
     <>
+      {e.spark && <Spark s={e.spark} />}
       {s.loading && <Spinner size={10} color={s.agent ? "var(--agent)" : "var(--sb-label2)"} />}
       {s.audible && <span class="sb-gly acc" title="Playing audio"><Icon name="speaker" size={13} /></span>}
       {s.badge !== undefined && s.badge !== 0 && s.badge !== "" && <span class="sb-meta num">{s.badge}</span>}

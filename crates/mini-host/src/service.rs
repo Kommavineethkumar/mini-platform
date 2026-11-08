@@ -157,6 +157,11 @@ impl Services {
         v
     }
 
+    /// `(app id, service id, pid)` of every running helper, for `host.metrics` (metrics.rs).
+    pub fn running_pids(&self) -> Vec<(String, String, u32)> {
+        self.map.lock().unwrap().values().filter(|s| s.running()).filter_map(|s| s.pid.map(|p| (s.app_id.clone(), s.id.clone(), p))).collect()
+    }
+
     /// Number of helpers still running (all apps).
     pub fn running_count(&self) -> usize {
         self.map.lock().unwrap().values().filter(|s| s.running()).count()
@@ -812,6 +817,7 @@ fn dechunk(mut b: &[u8]) -> Option<Vec<u8>> {
 }
 
 async fn bridge_ws(client: WebSocket, port: u16, target: String, mut done: watch::Receiver<bool>) {
+    let _open = crate::metrics::ws_guard(crate::metrics::WsKind::Service);
     let upstream = match tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
         Ok(tcp) => {
             let _ = tcp.set_nodelay(true);

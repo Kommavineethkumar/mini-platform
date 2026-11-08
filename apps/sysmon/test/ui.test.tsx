@@ -1,0 +1,157 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { Live } from "../src/live";
+import { App, modeFor } from "../src/ui/App";
+import type { Actions } from "../src/ui/Diagnostics";
+import { fakeDeps, snapshot, settle } from "./fixtures";
+
+const host = document.createElement("div");
+document.body.append(host);
+afterEach(() => render(null, host));
+
+const q = (s: string) => host.querySelector(s) as HTMLElement | null;
+const qa = (s: string) => [...host.querySelectorAll(s)] as HTMLElement[];
+const button = (text: string) => qa("button").find((b) => b.textContent?.includes(text))!;
+
+async function mount(mode: "diagnostics" | "compact", act_: Partial<Actions> = {}, snaps = [snapshot({ t: 1000 }), snapshot({ t: 3000 }), snapshot({ t: 5000 })]) {
+  const f = fakeDeps(snaps);
+  const live = new Live(f.deps);
+  await live.start();
+  await f.fire(2000); await f.fire(2000);
+  const actions: Actions = { copy: vi.fn(async () => true), openCacheFolder: vi.fn(async () => {}), clearCaches: vi.fn(async () => ({ freedBytes: 380 * 1024 * 1024, folders: 2, skippedRunning: [] })), ...act_ };
+  const openDiagnostics = vi.fn();
+  await act(() => { render(<App mode={mode} live={live} actions={actions} appVersion="1.0.0" openDiagnostics={openDiagnostics} />, host); });
+  return { live, actions, openDiagnostics, f };
+}
+const flush = () => act(async () => { await settle(); });
+
+describe("which shape", () => {
+  it("is the small status in the sidebar panel and the full page elsewhere", () => {
+    expect(modeFor("status", undefined)).toBe("compact");
+    expect(modeFor("diagnostics", "sidebar-panel")).toBe("compact");
+    expect(modeFor("diagnostics", "full-page")).toBe("diagnostics");
+    expect(modeFor("diagnostics", undefined)).toBe("diagnostics");
+  });
+});
+
+describe("Compact (sidebar panel)", () => {
+  it("shows processor, memory and disk with a link to the full page", async () => {
+    const { openDiagnostics } = await mount("compact");
+    expect(host.textContent).toContain("12%");
+    expect(host.textContent).toContain("640 MB");
+    expect(host.textContent).toContain("2.29 GB");
+    expect(host.textContent).toContain("Mini only");
+    expect(qa("svg").length).toBeGreaterThanOrEqual(2);
+    await act(() => { button("Details").click(); });
+    expect(openDiagnostics).toHaveBeenCalledOnce();
+  });
+  it("says what it is waiting for, or what went wrong, before the first reading", async () => {
+    const f = fakeDeps(() => Object.assign(new Error("x"), { code: "capability_not_granted" }));
+    const live = new Live(f.deps);
+    await live.start();
+    await act(() => { render(<App mode="compact" live={live} actions={{} as Actions} appVersion="1" openDiagnostics={() => {}} />, host); });
+    expect(q("[role=alert]")!.textContent).toMatch(/Allow it in Library/);
+  });
+});
+
+describe("Diagnostics (full page)", () => {
+  it("shows the tiles, charts with a legend, the disk by folder, the processes and the health", async () => {
+    await mount("diagnostics");
+    expect(q("h1")!.textContent).toBe("Diagnostics");
+    expect(host.textContent).toContain("Mini only, never your other programs");
+    expect(qa(".tile")).toHaveLength(4);
+    expect(qa("svg[role=img]").length).toBeGreaterThanOrEqual(2);
+    // a legend for >= 2 series, naming each part of Mini
+    const legend = host.textContent!;
+    for (const n of ["Mini", "Web pages", "Chromium engine", "Terminals"]) expect(legend).toContain(n);
+    // disk ranked largest first, tiny folders hidden
+    const names = qa(".bars[aria-label='Disk use by folder'] .bar-name").map((e) => e.textContent);
+    expect(names).toEqual(["Engine packs", "Caches", "Browser data", "Mini data", "App packages"]);
+    expect(qa("table").some((t) => t.textContent!.includes("WebKitWebProcess"))).toBe(true);
+    expect(host.textContent).toContain("Event loop lag");
+  });
+
+  it("offers the same numbers as a table", async () => {
+    await mount("diagnostics");
+    const toggle = button("Show as table");
+    await act(() => { toggle.click(); });
+    expect(host.textContent).toContain("Show chart");
+    expect(qa("section[aria-label=Processor] table").length).toBe(1);
+  });
+
+  it("puts Open folder and Clear cache on the caches row only", async () => {
+    await mount("diagnostics");
+    expect(qa("button").filter((b) => b.textContent === "Open folder")).toHaveLength(1);
+    expect(qa("button").filter((b) => b.textContent === "Clear cache…")).toHaveLength(1);
+    const row = button("Open folder").closest("li")!;
+    expect(row.textContent).toContain("Caches");
+  });
+
+  it("asks before clearing, says what stays, and does nothing on Keep", async () => {
+    const { actions } = await mount("diagnostics");
+    expect(q("[role=alertdialog]")).toBeNull();
+    await act(() => { button("Clear cache…").click(); });
+    const dlg = q("[role=alertdialog]")!;
+    expect(dlg.textContent).toContain("Clear 380 MB of caches?");
+    expect(dlg.textContent).toMatch(/sign-ins, history, settings and files stay/);
+    await act(() => { button("Keep caches").click(); });
+    expect(q("[role=alertdialog]")).toBeNull();
+    expect(actions.clearCaches).not.toHaveBeenCalled();
+  });
+
+  it("clears only after the confirm button, then reports what was freed", async () => {
+    const { actions } = await mount("diagnostics");
+    await act(() => { button("Clear cache…").click(); });
+    await act(() => { button("Clear caches").click(); });
+    await flush();
+    expect(actions.clearCaches).toHaveBeenCalledOnce();
+    expect(q(".banner.ok")!.textContent).toBe("Cleared 380 MB of caches.");
+    expect(q("[role=alertdialog]")).toBeNull();
+  });
+
+  it("explains when a running engine kept its cache, and shows a failure in words", async () => {
+    await mount("diagnostics", { clearCaches: async () => ({ freedBytes: 0, folders: 0, skippedRunning: ["chromium"] }) });
+    await act(() => { button("Clear cache…").click(); });
+    await act(() => { button("Clear caches").click(); });
+    await flush();
+    expect(q(".banner.ok")!.textContent).toMatch(/engine is running/);
+    render(null, host);
+    await mount("diagnostics", { openCacheFolder: async () => { throw new Error("The folder could not be opened."); } });
+    await act(() => { button("Open folder").click(); });
+    await flush();
+    expect(q(".banner")!.textContent).toBe("The folder could not be opened.");
+  });
+
+  it("disables Clear cache when there is nothing Mini can clear", async () => {
+    const s = snapshot();
+    s.disk.categories = s.disk.categories.map((c) => (c.id === "caches" ? { ...c, clearableBytes: 0 } : c));
+    await mount("diagnostics", {}, [s]);
+    expect((button("Clear cache…") as HTMLButtonElement).disabled).toBe(true);
+    expect(host.textContent).toContain("Nothing Mini can clear right now");
+  });
+
+  it("copies a redacted report, and shows the text to copy by hand when the system refuses", async () => {
+    const copy = vi.fn(async (_t: string) => true);
+    await mount("diagnostics", { copy });
+    await act(() => { button("Copy diagnostics").click(); });
+    await flush();
+    const text = copy.mock.calls[0]![0] as string;
+    expect(text).toContain("Mini diagnostics (System Monitor 1.0.0)");
+    expect(text).not.toMatch(/https?:|@|\/Users\//);
+    expect(q(".banner.ok")!.textContent).toMatch(/Diagnostics copied/);
+    render(null, host);
+    await mount("diagnostics", { copy: async () => false });
+    await act(() => { button("Copy diagnostics").click(); });
+    await flush();
+    expect((q("textarea.report") as HTMLTextAreaElement).value).toContain("Mini diagnostics");
+  });
+
+  it("asks the host to count the disk again from Measure again", async () => {
+    const { f } = await mount("diagnostics");
+    await act(() => { button("Measure again").click(); });
+    await flush();
+    expect(f.calls.some((c) => c.op === "disk")).toBe(true);
+  });
+});

@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.3.0",
-    "sha256": "e1caf5f29065194f4d40bffe3c8d769a2e9d58510b214486ee1854ce80ae80e2",
-    "size": 162254,
+    "sha256": "0a7d178488665adb2eb0399e13e6a32a4da41f5ced4f50aa0cfa744f41cfae26",
+    "size": 163499,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -942,8 +942,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.4.0",
-    "sha256": "0c0bd1ce89ed70e5759476c79798aa57233816df3cdbdaa33a396b56045254f8",
-    "size": 120646,
+    "sha256": "af2d32ad0da099e473f8f6353f6798958532940ebfb10649e909c1749312f20c",
+    "size": 122966,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -2583,8 +2583,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.1.0",
-    "sha256": "285832dfc022aaf4a18536cc66215ca732256cab0133345fdba2c621ef377d45",
-    "size": 83624,
+    "sha256": "505b319d2bb5af12027d3c5303535d9ea0c1b481d0b5950fe0aea9bb0e986b3e",
+    "size": 84908,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -2776,8 +2776,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "5135d9a94d4cb73bc41427cfddddaf9ec4d248530c1db697ee04c66466e7b71b",
-    "size": 294503,
+    "sha256": "4c343016fe7f5a1eae8436cac3045f831deca56516259cfe4fe62821a3ddd872",
+    "size": 295883,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -2962,8 +2962,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "81b4f135d273e902fa70a79c6d855abbdbce29c12c18abbf76581bbe87673b29",
-    "size": 36473,
+    "sha256": "3fb4910024c9c60439dc71225f70cd7a240b123c23553f99e8fdad6f5be78240",
+    "size": 37896,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -3050,8 +3050,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "6f5f5c3baa2f227d7d676994f5706ebf0046e9c87c4f5ab46099e9a3fea49aa0",
-    "size": 51333,
+    "sha256": "e8896de46272bcc512b12840bb8dffe05e9d1c741927385b2689eafdf2174427",
+    "size": 52637,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -3135,8 +3135,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.0.0",
-    "sha256": "9cf059e4c2f2f316a124755c97c515a5481956bf74c1fb2465290409f27445e6",
-    "size": 44056,
+    "sha256": "e18c9985c68355cd04068cdd0b9cc2c474ffcb1a2f2bdd7a2d8cf8970defd9ec",
+    "size": 45312,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -3452,8 +3452,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "cd529cd2aed952e55408fb5c8dc33c70f1196aaaab3449d7c63d8e009a0c1de5",
-    "size": 84610,
+    "sha256": "91385262e365d27a4d014f9a29be9045390af7a72d5a52ebf6f25d8eab87296b",
+    "size": 86336,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -3533,8 +3533,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.2.0",
-    "sha256": "1a4616e43d805de9a8f0e215e4fc750e821deb6017b12945252aae1172863953",
-    "size": 68703,
+    "sha256": "629b1a802740715ac4e91dd255a908b83935faa6aae676790aa86d6af275ae1d",
+    "size": 69953,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -4154,10 +4154,279 @@
     }
   },
   {
+    "packageId": "dev.mini.sysmon",
+    "version": "1.0.0",
+    "sha256": "96d426bd08845dec2b985ddea46d55f541fc52f8fa58f55c94e645b37833eef0",
+    "size": 46961,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.sysmon",
+      "name": "System Monitor",
+      "version": "1.0.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "How much memory, processor and disk space Mini itself uses: a small status in the sidebar, a Dashboard widget and a full Diagnostics page you can copy for support. It only ever looks at Mini, never at your other programs.",
+      "icon": "icon.svg",
+      "category": "admin",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "diagnostics",
+          "title": "Diagnostics",
+          "slots": [
+            "full-page",
+            "pane",
+            "window"
+          ],
+          "default": "full-page"
+        },
+        {
+          "id": "status",
+          "title": "System status",
+          "slots": [
+            "sidebar-panel",
+            "pane",
+            "dock",
+            "window"
+          ],
+          "default": "sidebar-panel"
+        }
+      ],
+      "actions": [
+        {
+          "id": "sysmon.snapshot.v1",
+          "title": "Read Mini's resource use",
+          "description": "Mini's own processor, memory and disk use right now: totals, the biggest process groups, the size of Mini's folders and a few health numbers. Only Mini is measured, never other programs.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "cpuPercent": {
+                "type": "number"
+              },
+              "memoryBytes": {
+                "type": "number"
+              },
+              "diskBytes": {
+                "type": "number"
+              },
+              "groups": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "health": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "cpuPercent",
+              "memoryBytes",
+              "groups"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "sysmon.report.v1",
+          "title": "Write a diagnostics report",
+          "description": "A plain-text report for support: versions, operating system, the process groups and the size of Mini's folders. It holds no addresses, no file names and no personal data.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "report": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "report"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "sysmon.cache.open.v1",
+          "title": "Open Mini's cache folder",
+          "description": "Shows the folder that holds Mini's caches in your file manager.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "opened": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "opened"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "sysmon.cache.clear.v1",
+          "title": "Clear Mini's caches",
+          "description": "Deletes the browser caches Mini can download or build again. Sign-ins, history, settings and anything you made are not touched. Caches of an engine that is running are left alone.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "freedBytes": {
+                "type": "number"
+              },
+              "folders": {
+                "type": "number"
+              },
+              "skippedRunning": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "freedBytes"
+            ]
+          },
+          "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
+          "id": "sysmon.widget.summary.v1",
+          "title": "System use widget",
+          "description": "Mini's processor use over the last minutes, with memory and disk in the subtitle.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "sysmon.widget.groups.v1",
+          "title": "Biggest users widget",
+          "description": "The parts of Mini that use the most memory right now.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "summary",
+          "title": "System use",
+          "description": "Mini's processor use over the last minutes, with its memory and disk",
+          "action": "sysmon.widget.summary.v1",
+          "sizes": [
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 30
+        },
+        {
+          "id": "groups",
+          "title": "Biggest users",
+          "description": "The parts of Mini that use the most memory",
+          "action": "sysmon.widget.groups.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 30
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "host.metrics",
+          "manage": true,
+          "reason": "Read how much memory, processor and disk space Mini uses, and open or clear the caches Mini can rebuild"
+        },
+        {
+          "id": "shell.sidebar",
+          "reason": "Show a small status in the sidebar"
+        }
+      ],
+      "settings": [
+        {
+          "key": "sidebarStatus",
+          "type": "boolean",
+          "title": "Show usage in the sidebar",
+          "description": "Three small rows under System Monitor while one of its views is open.",
+          "default": true
+        },
+        {
+          "key": "refresh",
+          "type": "enum",
+          "title": "Refresh every",
+          "description": "How often the open view looks again. Nothing is measured while no view is open.",
+          "options": [
+            "2 seconds",
+            "5 seconds",
+            "10 seconds"
+          ],
+          "default": "2 seconds"
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.teamboard",
     "version": "1.0.0",
-    "sha256": "0f570f034d1cf11e0fa6506026b9c7add1e1521430ad27518e2887048123ec99",
-    "size": 69464,
+    "sha256": "d582ff1d3cf544a86d83e09100ac29fabbe5b6e88df08580a46de04b977173ba",
+    "size": 70763,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -4693,14 +4962,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.0.0",
-    "sha256": "884b487f6e82556801df8aae88f014d030cbc384e6050ab3a870bd55cb680214",
-    "size": 129642,
+    "version": "1.1.0",
+    "sha256": "364d136b038244dbcd251627c596daad0f81d32ff174fa5c05713b1f08ee11ac",
+    "size": 187832,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -4858,6 +5127,86 @@
           "reason": "List your running shells in Mini's sidebar"
         }
       ],
+      "settings": [
+        {
+          "key": "fontSize",
+          "type": "number",
+          "title": "Font size",
+          "description": "In pixels, 9 to 32. Cmd+plus, Cmd+minus and Cmd+0 change it while you work (Ctrl+Shift on Windows and Linux).",
+          "default": 13
+        },
+        {
+          "key": "fontFamily",
+          "type": "string",
+          "title": "Font",
+          "description": "A monospace font installed on this computer, tried before the defaults (SF Mono and Menlo on macOS, Cascadia Mono and Consolas on Windows, DejaVu Sans Mono and Ubuntu Mono on Linux). Leave empty for the defaults. Ligatures are off.",
+          "default": ""
+        },
+        {
+          "key": "cursorStyle",
+          "type": "enum",
+          "title": "Cursor",
+          "options": [
+            "block",
+            "bar",
+            "underline"
+          ],
+          "default": "block"
+        },
+        {
+          "key": "cursorBlink",
+          "type": "boolean",
+          "title": "Blinking cursor",
+          "default": true
+        },
+        {
+          "key": "scrollback",
+          "type": "number",
+          "title": "Scrollback lines",
+          "description": "Lines kept for scrolling and Find, per session (500 to 100000). More lines use more memory.",
+          "default": 5000
+        },
+        {
+          "key": "smoothScroll",
+          "type": "boolean",
+          "title": "Smooth scrolling",
+          "description": "Animate scrolling with the wheel or trackpad.",
+          "default": false
+        },
+        {
+          "key": "copyOnSelect",
+          "type": "boolean",
+          "title": "Copy on select",
+          "description": "Copy the selection to the clipboard as soon as you release the mouse.",
+          "default": false
+        },
+        {
+          "key": "pasteGuard",
+          "type": "boolean",
+          "title": "Confirm multi-line paste",
+          "description": "Ask before pasting several lines into a shell that would run them at once.",
+          "default": true
+        },
+        {
+          "key": "minContrast",
+          "type": "number",
+          "title": "Minimum text contrast",
+          "description": "Lightens or darkens text colours that are hard to read on the background. 4.5 is the accessibility minimum; 1 turns it off.",
+          "default": 4.5
+        },
+        {
+          "key": "renderer",
+          "type": "enum",
+          "title": "Renderer",
+          "description": "auto uses the GPU (WebGL) when the webview supports it and falls back to the page renderer; dom always uses the page renderer.",
+          "options": [
+            "auto",
+            "webgl",
+            "dom"
+          ],
+          "default": "auto"
+        }
+      ],
       "roles": [
         "desktop",
         "server"
@@ -4868,8 +5217,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.0.0",
-    "sha256": "924548c9d3fa32330c04af3a79949af7c75b331ac82ef86506c21840531b3f4b",
-    "size": 55381,
+    "sha256": "af1772fdd8c97186ec43cf55f00f1ca170c0a497883e244b79b4e308232e6d5d",
+    "size": 56687,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

@@ -1,0 +1,68 @@
+// Plain formatting for numbers people read. No imports: bundled into the worker as well.
+
+const UNITS = ["B", "KB", "MB", "GB", "TB"];
+
+/** `0 B`, `812 KB`, `1.4 MB`, `12 MB`, `2.31 GB`: three significant figures, 1024-based. */
+export function bytes(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "0 B";
+  let i = 0;
+  let v = n;
+  while (v >= 1024 && i < UNITS.length - 1) { v /= 1024; i++; }
+  if (i === 0) return `${Math.round(v)} B`;
+  const digits = v >= 100 ? 0 : v >= 10 ? 1 : 2;
+  let s = v.toFixed(digits);
+  if (s.includes(".")) s = s.replace(/0+$/, "").replace(/\.$/, "");
+  return `${s} ${UNITS[i]}`;
+}
+
+/** Percent of one core: `0.4%`, `12%`, `240%`. */
+export function cpu(p: number): string {
+  if (!Number.isFinite(p) || p <= 0) return "0%";
+  return p < 10 ? `${p.toFixed(1)}%` : `${Math.round(p)}%`;
+}
+
+/** `45 s`, `3 min`, `2 h 5 min`, `3 d 4 h`. */
+export function duration(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+  const d = Math.floor(h / 24);
+  return h % 24 ? `${d} d ${h % 24} h` : `${d} d`;
+}
+
+/** `14:02:09` in the viewer's local time. */
+export function clock(t: number): string {
+  const d = new Date(t);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+/** `just now`, `40 s ago`, `5 min ago`. */
+export function ago(t: number, now: number): string {
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 5) return "just now";
+  return `${duration(s * 1000)} ago`;
+}
+
+/** `1 process`, `3 processes`. */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The first-party names; anything else shows the last part of its id (`dev.acme.maps` becomes `maps`). */
+const KNOWN: Record<string, string> = {
+  "dev.mini.terminal": "Terminal",
+  "dev.mini.browser": "Browser",
+  "dev.mini.editor": "Editor",
+  "dev.mini.agent": "Agent",
+  "dev.mini.notes": "Notes",
+  "dev.mini.engine.chromium": "Chromium engine",
+};
+export function appName(id: string | null | undefined): string {
+  if (!id) return "";
+  return KNOWN[id] ?? id.split(".").pop() ?? id;
+}
+
+/** "2 seconds" -> 2000. The host never samples faster than once a second, whatever is asked. */
+export const refreshMs = (v: unknown) => Math.max(1000, (parseInt(String(v), 10) || 2) * 1000);

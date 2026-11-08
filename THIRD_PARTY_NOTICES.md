@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 365 components that ship in Mini's downloads: 330 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 33 JavaScript packages built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own.
+It covers 372 components that ship in Mini's downloads: 333 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 37 JavaScript packages built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -11,7 +11,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 
 | Licence relied on | Rust crates | JavaScript packages | Native | Total |
 | --- | ---: | ---: | ---: | ---: |
-| MIT | 294 | 33 | 0 | 327 |
+| MIT | 297 | 37 | 0 | 334 |
 | Unicode-3.0 | 15 | 0 | 0 | 15 |
 | Apache-2.0 | 4 | 0 | 0 | 4 |
 | BSD-3-Clause | 1 | 0 | 1 | 2 |
@@ -28,7 +28,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | CDLA-Permissive-2.0 | 1 | 0 | 0 | 1 |
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
-| **Total** | 330 | 33 | 2 | 365 |
+| **Total** | 333 | 37 | 2 | 372 |
 
 ## Components under file-level copyleft
 
@@ -40,9 +40,9 @@ These are under the Mozilla Public License 2.0. Mini ships them unmodified. Unde
 
 ### MIT
 
-333 components, 7 versions of the text.
+340 components, 8 versions of the text.
 
-#### MIT text 1 of 7
+#### MIT text 1 of 8
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -99,6 +99,10 @@ Applies to:
 * @preact/signals 2.11.4 - Copyright (c) 2022-present Preact Team
 * @preact/signals-core 1.14.5 - Copyright (c) 2022-present Preact Team
 * @xterm/addon-fit 0.11.0 - Copyright (c) 2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
+* @xterm/addon-search 0.16.0 - Copyright (c) 2017, The xterm.js authors (https://github.com/xtermjs/xterm.js)
+* @xterm/addon-unicode11 0.9.0 - Copyright (c) 2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
+* @xterm/addon-web-links 0.12.0 - Copyright (c) 2017, The xterm.js authors (https://github.com/xtermjs/xterm.js)
+* @xterm/addon-webgl 0.19.0 - Copyright (c) 2018, The xterm.js authors (https://github.com/xtermjs/xterm.js)
 * @xterm/xterm 6.0.0 - Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js); Copyright (c) 2014-2016, SourceLair Private Company (https://www.sourcelair.com); Copyright (c) 2012-2013, Christopher Jeffrey (https://github.com/chjj/)
 * aead 0.6.1 - Copyright (c) 2019-2026 The RustCrypto Project Developers; Copyright (c) 2019 MobileCoin, LLC
 * aes 0.9.4 (linux only) - Copyright (c) 2018-2024 The RustCrypto Project Developers; Copyright (c) 2018 Artyom Pavlov
@@ -270,6 +274,7 @@ Applies to:
 * objc2-encode 4.1.0 (macos only) - Copyright (c) Mads Marquart
 * objc2-exception-helper 0.1.1 (macos only) - Copyright (c) Mads Marquart
 * objc2-foundation 0.3.2 (macos only) - Copyright (c) the objc2-foundation authors
+* objc2-io-kit 0.3.2 (macos only) - Copyright (c) the objc2-io-kit authors
 * objc2-quartz-core 0.3.2 (macos only) - Copyright (c) the objc2-quartz-core authors
 * objc2-web-kit 0.3.2 (macos only) - Copyright (c) the objc2-web-kit authors
 * once_cell 1.21.4
@@ -334,6 +339,7 @@ Applies to:
 * stable_deref_trait 1.2.1 - Copyright (c) 2017 Robert Grosse
 * style-mod 4.1.4 - Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * syn 3.0.9 (linux only)
+* sysinfo 0.40.1 - Copyright (c) 2015 Guillaume Gomez
 * thiserror 1.0.69
 * thiserror 2.0.21
 * thread_local 1.1.10 - Copyright (c) 2016 The Rust Project Developers
@@ -390,7 +396,7 @@ Applies to:
 * zvariant 5.15.1 (linux only) - Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 * zvariant_utils 4.2.0 (linux only)
 
-#### MIT text 2 of 7
+#### MIT text 2 of 8
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -429,7 +435,7 @@ Applies to:
 * windows-version 0.1.7 (windows only) - Copyright (c) Microsoft Corporation.
 * windows_x86_64_msvc 0.52.6 (windows only) - Copyright (c) Microsoft Corporation.
 
-#### MIT text 3 of 7
+#### MIT text 3 of 8
 
 ```text
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -479,7 +485,7 @@ Applies to:
 * atomic-waker 1.1.2 [LICENSE-THIRD-PARTY] - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
 * futures-lite 2.6.1 (linux only) [LICENSE-THIRD-PARTY] - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
 
-#### MIT text 4 of 7
+#### MIT text 4 of 8
 
 ```text
 rust-lang/libm as a whole is available for use under the MIT license:
@@ -539,7 +545,7 @@ Applies to:
 
 * dpi 0.1.2 [LICENSE-LIBM-MIT]
 
-#### MIT text 5 of 7
+#### MIT text 5 of 8
 
 ```text
 MIT License
@@ -567,7 +573,7 @@ Applies to:
 
 * simdutf8 0.1.5
 
-#### MIT text 6 of 7
+#### MIT text 6 of 8
 
 ```text
 This work is derived in part from the `linked-hash-map` crate, Copyright (c)
@@ -602,7 +608,33 @@ Applies to:
 
 * hashlink 0.12.2
 
-#### MIT text 7 of 7
+#### MIT text 7 of 8
+
+```text
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"),to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+Applies to:
+
+* ntapi 0.4.3 (windows only)
+
+#### MIT text 8 of 8
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -2564,6 +2596,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | multer | 3.1.0 | Rust crate | MIT | MIT | all |
 | nix | 0.28.0 | Rust crate | MIT | MIT | all |
 | nix | 0.31.3 | Rust crate | MIT | MIT | macos |
+| ntapi | 0.4.3 | Rust crate | Apache-2.0 OR MIT | MIT | windows |
 | nu-ansi-term | 0.50.3 | Rust crate | MIT | MIT | all |
 | num | 0.4.3 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | num-bigint | 0.4.8 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
@@ -2579,6 +2612,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | objc2-encode | 4.1.0 | Rust crate | MIT | MIT | macos |
 | objc2-exception-helper | 0.1.1 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
 | objc2-foundation | 0.3.2 | Rust crate | MIT | MIT | macos |
+| objc2-io-kit | 0.3.2 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
 | objc2-quartz-core | 0.3.2 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
 | objc2-web-kit | 0.3.2 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
 | once_cell | 1.21.4 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -2650,6 +2684,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | subtle | 2.6.1 | Rust crate | BSD-3-Clause | BSD-3-Clause | all |
 | syn | 3.0.9 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | sync_wrapper | 1.0.2 | Rust crate | Apache-2.0 | Apache-2.0 | all |
+| sysinfo | 0.40.1 | Rust crate | MIT | MIT | all |
 | tao | 0.37.2 | Rust crate | Apache-2.0 | Apache-2.0 | all |
 | thiserror | 1.0.69 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | thiserror | 2.0.21 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -2755,6 +2790,10 @@ Every component, with the licence it declares. Packages are listed by name and v
 | @preact/signals | 2.11.4 | JavaScript | MIT | MIT | all |
 | @preact/signals-core | 1.14.5 | JavaScript | MIT | MIT | all |
 | @xterm/addon-fit | 0.11.0 | JavaScript | MIT | MIT | all |
+| @xterm/addon-search | 0.16.0 | JavaScript | MIT | MIT | all |
+| @xterm/addon-unicode11 | 0.9.0 | JavaScript | MIT | MIT | all |
+| @xterm/addon-web-links | 0.12.0 | JavaScript | MIT | MIT | all |
+| @xterm/addon-webgl | 0.19.0 | JavaScript | MIT | MIT | all |
 | @xterm/xterm | 6.0.0 | JavaScript | MIT | MIT | all |
 | codemirror | 6.0.2 | JavaScript | MIT | MIT | all |
 | crelt | 1.0.7 | JavaScript | MIT | MIT | all |

@@ -29,6 +29,8 @@ const MAX_ID: usize = 200;
 const MAX_TITLE: usize = 300;
 const MAX_URL: usize = 4096;
 const MAX_ACTIONS: usize = 12;
+/// Points in an entry's `spark` line (a live mini-chart on a row, § 3.4).
+pub const MAX_SPARK_POINTS: usize = 60;
 pub const KINDS: &[&str] = &["tab", "task", "session", "chat", "run", "item"];
 
 fn row_key(app: &str, workspace: &str) -> String {
@@ -210,6 +212,13 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
         }
         out.insert("thumbnail".into(), json!(t));
     }
+    match o.get("spark") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(s)) => {
+            out.insert("spark".into(), spark(&id, s)?);
+        }
+        Some(_) => return Err(bad(format!("entry {id}: spark must be an object"))),
+    }
     match o.get("order") {
         None | Some(Value::Null) => {}
         Some(v) => {
@@ -242,6 +251,39 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
             out.insert("actions".into(), Value::Array(acts));
         }
         Some(_) => return Err(bad(format!("entry {id}: actions must be a list"))),
+    }
+    Ok(Value::Object(out))
+}
+
+/// `{values: number[2..60] (finite, ≥ 0), max?: number > 0, tint?: accent|ok|warn|danger, label?: text}`: a tiny line chart the
+/// shell draws on the row, for live status (System Monitor). Numbers are rounded to two decimals so a long run stays small.
+fn spark(id: &str, s: &Map<String, Value>) -> MiniResult<Value> {
+    let list = s.get("values").and_then(Value::as_array).ok_or_else(|| bad(format!("entry {id}: spark.values must be a list of numbers")))?;
+    if list.len() < 2 || list.len() > MAX_SPARK_POINTS {
+        return Err(bad(format!("entry {id}: spark.values needs 2 to {MAX_SPARK_POINTS} numbers")));
+    }
+    let mut values = Vec::with_capacity(list.len());
+    for v in list {
+        let n = v.as_f64().filter(|n| n.is_finite() && *n >= 0.0 && *n < 1e15).ok_or_else(|| bad(format!("entry {id}: spark.values must be finite numbers that are not negative")))?;
+        values.push((n * 100.0).round() / 100.0);
+    }
+    let mut out = Map::new();
+    out.insert("values".into(), json!(values));
+    match s.get("max") {
+        None | Some(Value::Null) => {}
+        Some(v) => {
+            let n = v.as_f64().filter(|n| n.is_finite() && *n > 0.0 && *n < 1e15).ok_or_else(|| bad(format!("entry {id}: spark.max must be a number above zero")))?;
+            out.insert("max".into(), json!(n));
+        }
+    }
+    if let Some(t) = opt_text(s, "tint", 16)? {
+        if !["accent", "ok", "warn", "danger"].contains(&t.as_str()) {
+            return Err(bad(format!("entry {id}: spark.tint must be accent, ok, warn or danger")));
+        }
+        out.insert("tint".into(), json!(t));
+    }
+    if let Some(l) = opt_text(s, "label", 60)? {
+        out.insert("label".into(), json!(l));
     }
     Ok(Value::Object(out))
 }

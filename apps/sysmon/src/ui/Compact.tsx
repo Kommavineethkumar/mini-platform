@@ -1,0 +1,32 @@
+// The small status for the sidebar panel (or any narrow pane): processor and memory with a trend line each, the disk total, and a
+// way to the full page. The same feed as the Diagnostics page, drawn for 200 px of width.
+import { bytes, cpu as pct, clock } from "../core/format";
+import type { Live } from "../live";
+import { Spark } from "./Spark";
+import { useLive } from "./useLive";
+
+export function Compact({ live, openDiagnostics }: { live: Live; openDiagnostics: () => void }) {
+  useLive(live);
+  const s = live.snap;
+  if (!s) return <main class="sm compact"><p class="muted t-meta" role={live.error ? "alert" : "status"}>{live.error ?? "Reading how much Mini uses…"}</p></main>;
+  const tail = live.hist.slice(-30);
+  const peak = (f: (p: (typeof tail)[number]) => number) => tail.reduce((m, p) => Math.max(m, f(p)), 0);
+  return (
+    <main class="sm compact" aria-label="Mini's resource use">
+      <div class="c-row">
+        <div><div class="cap">Processor</div><div class="c-v num">{pct(s.totals.cpu)}</div></div>
+        <Spark values={tail.map((p) => p.cpu)} max={Math.max(10, peak((p) => p.cpu) * 1.1)} width={96} height={28} />
+      </div>
+      <div class="c-row">
+        <div><div class="cap">Memory</div><div class="c-v num">{bytes(s.totals.rssBytes)}</div></div>
+        <Spark values={tail.map((p) => p.rss)} max={Math.max(1, peak((p) => p.rss) * 1.15)} width={96} height={28} />
+      </div>
+      <div class="c-row">
+        <div><div class="cap">Disk</div><div class="c-v num">{s.disk.scannedAt ? bytes(s.disk.totalBytes) : "Measuring"}</div></div>
+        <button type="button" class="btn sm ghost" onClick={openDiagnostics}>Details</button>
+      </div>
+      {live.error && <p class="t-meta banner" role="alert">{live.error}</p>}
+      <p class="t-meta muted">Mini only · {clock(s.t)}</p>
+    </main>
+  );
+}

@@ -53,6 +53,7 @@ Each app is a Vite project with `manifest.json`, `icon.svg`, `src/`, optional `s
 | `portal` | `dev.mini.portal` | Organisations, people, requests and admin on a portal | portal-app |
 | `recipes` | `dev.mini.recipes` | Reusable tasks across apps | unassigned |
 | `teamboard` | `dev.mini.teamboard` | Shared task board per workspace or project | unassigned |
+| `sysmon` | `dev.mini.sysmon` | System Monitor: Mini's own memory, processor and disk use as a sidebar status, a Dashboard widget and a Diagnostics page (`host.metrics`) | unassigned |
 | `terminal` | `dev.mini.terminal` | Real shells | sdk-apps |
 | `island` | `dev.mini.island` | The top bar: every island activity, and the voice surface | island |
 | `voice` | `dev.mini.voice` | Talk to Mini (the microphone and the session; provider of `voice.session`) | island |

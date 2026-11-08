@@ -52,6 +52,7 @@ pub async fn events(State(s): State<S>, caller: Caller, ws: WebSocketUpgrade) ->
 }
 
 async fn events_loop(s: S, caller: Caller, mut socket: WebSocket) {
+    let _open = crate::metrics::ws_guard(crate::metrics::WsKind::Events);
     let mut rx = s.events.subscribe();
     let hello = Event::new("hello", serde_json::json!({ "actor": caller.actor }));
     if socket.send(Message::Text(serde_json::to_string(&hello).unwrap_or_default().into())).await.is_err() {
@@ -89,6 +90,52 @@ async fn events_loop(s: S, caller: Caller, mut socket: WebSocket) {
     let _ = socket.send(Message::Close(None)).await;
 }
 
+/// A text frame a PTY client sent: control (JSON with a `type`) or, for anything else, typed text.
+#[derive(Debug, PartialEq)]
+pub(crate) enum PtyCtl {
+    Resize { cols: u16, rows: u16 },
+    /// The client wants flow control.
+    Flow,
+    /// The client processed this many more output bytes (implies `Flow`).
+    Ack(u64),
+    /// Not a control frame: text typed by a client that sends keystrokes as text.
+    Text,
+}
+
+pub(crate) fn pty_ctl(t: &str) -> PtyCtl {
+    // Keystrokes are binary frames; a text frame is control, so skip the JSON parse for ordinary text.
+    if !t.starts_with('{') {
+        return PtyCtl::Text;
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(t) else { return PtyCtl::Text };
+    match v["type"].as_str() {
+        Some("resize") => match (v["cols"].as_u64(), v["rows"].as_u64()) {
+            (Some(c), Some(r)) => PtyCtl::Resize { cols: c.clamp(1, 1000) as u16, rows: r.clamp(1, 1000) as u16 },
+            _ => PtyCtl::Text,
+        },
+        Some("flow") => PtyCtl::Flow,
+        Some("ack") => PtyCtl::Ack(v["bytes"].as_u64().unwrap_or(0)),
+        _ => PtyCtl::Text,
+    }
+}
+
+/// What the host tells a client about the protocol, as the first text frame. Older clients skip unknown control frames; a
+/// client that understands `flow` answers `{"type":"flow"}` and then acknowledges what it has processed.
+pub(crate) fn pty_hello() -> String {
+    format!(
+        r#"{{"type":"hello","protocol":2,"flow":{{"high":{},"step":{}}}}}"#,
+        mini_caps::pty_stream::FLOW_HIGH,
+        32 * 1024
+    )
+}
+
+pub(crate) fn pty_exit_frame(code: Option<i32>) -> String {
+    match code {
+        Some(c) => format!(r#"{{"type":"exit","code":{c}}}"#),
+        None => r#"{"type":"exit"}"#.to_string(),
+    }
+}
+
 pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws: WebSocketUpgrade) -> ApiResult<Response> {
     if !caller.is_shell() {
         if caller.kind == TokenKind::External {
@@ -102,14 +149,30 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
         .pty
         .clone()
         .ok_or_else(|| err(ErrorCode::UnsupportedRole, "Terminals are not available in this host."))?;
-    let (input, mut output, scrollback) = pty.attach(&id).ok_or_else(|| err(ErrorCode::NotFound, "No such terminal session."))?;
+    let ((input, mut output, scrollback), flow) = pty.attach_flow(&id).ok_or_else(|| err(ErrorCode::NotFound, "No such terminal session."))?;
     Ok(ws.on_upgrade(move |mut socket| async move {
+        let _open = crate::metrics::ws_guard(crate::metrics::WsKind::Pty);
+        if flow.is_some() && socket.send(Message::Text(pty_hello().into())).await.is_err() {
+            return;
+        }
         if !scrollback.is_empty() && socket.send(Message::Binary(scrollback.into())).await.is_err() {
+            return;
+        }
+        // A session that already ended: the history is all there is. Say how it ended instead of waiting for output.
+        if let Some(code) = pty.exit_status(&id) {
+            let _ = socket.send(Message::Text(pty_exit_frame(code).into())).await;
+            let _ = socket.send(Message::Close(None)).await;
             return;
         }
         loop {
             tokio::select! {
                 out = output.recv() => match out {
+                    // An empty message is the end-of-stream marker the session sends once the shell has exited and its output is flushed.
+                    Ok(bytes) if bytes.is_empty() => {
+                        let code = pty.exit_status(&id).flatten();
+                        let _ = socket.send(Message::Text(pty_exit_frame(code).into())).await;
+                        break;
+                    }
                     Ok(bytes) => {
                         if socket.send(Message::Binary(bytes.into())).await.is_err() { break; }
                     }
@@ -122,13 +185,11 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
                 msg = socket.recv() => match msg {
                     Some(Ok(Message::Binary(b))) => { if input.send(PtyInput::Data(b.to_vec())).is_err() { break; } }
                     Some(Ok(Message::Text(t))) => {
-                        let parsed: Option<serde_json::Value> = serde_json::from_str(t.as_str()).ok();
-                        let resize = parsed.as_ref().filter(|v| v["type"] == "resize").and_then(|v| {
-                            Some((v["cols"].as_u64()? as u16, v["rows"].as_u64()? as u16))
-                        });
-                        let ev = match resize {
-                            Some((cols, rows)) => PtyInput::Resize { cols: cols.clamp(1, 1000), rows: rows.clamp(1, 1000) },
-                            None => PtyInput::Data(t.as_bytes().to_vec()),
+                        let ev = match pty_ctl(t.as_str()) {
+                            PtyCtl::Resize { cols, rows } => PtyInput::Resize { cols, rows },
+                            PtyCtl::Flow => { if let Some(f) = &flow { f.enable(); } continue; }
+                            PtyCtl::Ack(n) => { if let Some(f) = &flow { f.enable(); f.ack(n); } continue; }
+                            PtyCtl::Text => PtyInput::Data(t.as_bytes().to_vec()),
                         };
                         if input.send(ev).is_err() { break; }
                     }
@@ -140,4 +201,34 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
         }
         let _ = socket.send(Message::Close(None)).await;
     }))
+}
+
+#[cfg(test)]
+mod pty_tests {
+    use super::*;
+
+    #[test]
+    fn control_frames_are_recognised_and_typed_text_is_not() {
+        assert_eq!(pty_ctl(r#"{"type":"resize","cols":120,"rows":30}"#), PtyCtl::Resize { cols: 120, rows: 30 });
+        assert_eq!(pty_ctl(r#"{"type":"resize","cols":0,"rows":99999}"#), PtyCtl::Resize { cols: 1, rows: 1000 }, "clamped");
+        assert_eq!(pty_ctl(r#"{"type":"resize","cols":"x"}"#), PtyCtl::Text);
+        assert_eq!(pty_ctl(r#"{"type":"flow"}"#), PtyCtl::Flow);
+        assert_eq!(pty_ctl(r#"{"type":"ack","bytes":32768}"#), PtyCtl::Ack(32768));
+        assert_eq!(pty_ctl(r#"{"type":"ack"}"#), PtyCtl::Ack(0));
+        assert_eq!(pty_ctl("ls -la\n"), PtyCtl::Text);
+        assert_eq!(pty_ctl("{not json"), PtyCtl::Text);
+        assert_eq!(pty_ctl(r#"{"type":"something-new"}"#), PtyCtl::Text);
+    }
+
+    #[test]
+    fn hello_and_exit_frames_are_valid_json_that_older_clients_understand() {
+        let h: serde_json::Value = serde_json::from_str(&pty_hello()).unwrap();
+        assert_eq!(h["type"], "hello");
+        assert_eq!(h["flow"]["high"], mini_caps::pty_stream::FLOW_HIGH);
+        let e: serde_json::Value = serde_json::from_str(&pty_exit_frame(Some(3))).unwrap();
+        assert_eq!((e["type"].as_str(), e["code"].as_i64()), (Some("exit"), Some(3)));
+        let e: serde_json::Value = serde_json::from_str(&pty_exit_frame(None)).unwrap();
+        assert_eq!(e["type"], "exit");
+        assert!(e.get("code").is_none());
+    }
 }

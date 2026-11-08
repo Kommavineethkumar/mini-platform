@@ -285,3 +285,48 @@ async fn emits_sidebar_changed_to_the_shell() {
         }
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn spark_is_validated_and_normalised() {
+    let t = start().await;
+    t.install(A, true).await;
+    let tok = t.app_token(A).await;
+    let item = |spark: Value| json!({ "id": "cpu", "kind": "item", "title": "CPU 12%", "spark": spark });
+
+    // Rounded to two decimals, tint and label kept, unknown keys dropped.
+    let (st, r) = t.sb(&tok, "set", json!({ "entries": [item(json!({ "values": [0, 1.234, 5.5, 3], "max": 10, "tint": "warn", "label": "last minute", "junk": 1 }))] })).await;
+    assert_eq!(st, 200, "{r}");
+    let (_, l) = t.sb(&tok, "list", json!({})).await;
+    assert_eq!(l["entries"][0]["spark"], json!({ "values": [0.0, 1.23, 5.5, 3.0], "max": 10.0, "tint": "warn", "label": "last minute" }));
+    let shell = t.shell_entries().await;
+    assert_eq!(shell[0]["spark"]["tint"], "warn", "the shell receives it");
+
+    // An entry without a spark stays without one.
+    let (st, _) = t.sb(&tok, "upsert", json!({ "entries": [{ "id": "disk", "kind": "item", "title": "Disk" }] })).await;
+    assert_eq!(st, 200);
+    let (_, l) = t.sb(&tok, "list", json!({})).await;
+    assert!(l["entries"][1].get("spark").is_none());
+
+    let sixty: Vec<f64> = (0..60).map(f64::from).collect();
+    let (st, r) = t.sb(&tok, "set", json!({ "entries": [item(json!({ "values": sixty }))] })).await;
+    assert_eq!(st, 200, "60 points is the limit: {r}");
+
+    let bad = [
+        json!("nope"),
+        json!({}),
+        json!({ "values": [1] }),
+        json!({ "values": (0..61).collect::<Vec<i32>>() }),
+        json!({ "values": [1, -1] }),
+        json!({ "values": [1, "2"] }),
+        json!({ "values": [1, 1e300] }),
+        json!({ "values": [1, 2], "max": 0 }),
+        json!({ "values": [1, 2], "max": -3 }),
+        json!({ "values": [1, 2], "tint": "rainbow" }),
+        json!({ "values": [1, 2], "label": 5 }),
+    ];
+    for s in bad {
+        let (st, r) = t.sb(&tok, "set", json!({ "entries": [item(s.clone())] })).await;
+        assert_eq!(st, 400, "{s} → {r}");
+        assert_eq!(r["error"]["code"], "invalid_input", "{r}");
+    }
+}

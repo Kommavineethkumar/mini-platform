@@ -37,6 +37,8 @@ export interface SbEntry {
   snoozedUntil?: number;
   state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; badge?: number | string };
   thumbnail?: string;
+  /** A live mini-chart on the row (§ 3.4): 2 to 60 numbers, the top of the box is `max` (default the largest). */
+  spark?: { values: number[]; max?: number; tint?: "accent" | "ok" | "warn" | "danger"; label?: string };
   order?: number;
   actions?: { id: string; label: string; destructive?: boolean }[];
 }

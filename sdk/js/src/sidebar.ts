@@ -32,6 +32,8 @@ export interface SidebarEntry {
   state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; badge?: number | string };
   /** `data:` URL ≤ 64 KB (Stacks piles). */
   thumbnail?: string;
+  /** A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). */
+  spark?: { values: number[]; max?: number; tint?: "accent" | "ok" | "warn" | "danger"; label?: string };
   order?: number;
   /** Context menu items; picking one sends `sidebar.action {id, action}`. */
   actions?: { id: string; label: string; destructive?: boolean }[];
