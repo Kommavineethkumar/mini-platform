@@ -5,7 +5,8 @@ import { api } from "../../api/client";
 import { capabilityInfo } from "../common/capabilities";
 import { useLoad } from "../common/hooks";
 import { AppIcon, Cap, Chips } from "../common/ui";
-import { entryByline, entryStatus, sourceFrom, type RichEntry } from "./logic";
+import { Screenshots } from "./Screenshots";
+import { entryByline, entryStatus, insideApp, kindLabel, sourceFrom, worksWith, type RichEntry } from "./logic";
 
 interface VersionRow { version: string; createdAt?: number; sha256?: string }
 
@@ -24,12 +25,15 @@ function useVersions(e: RichEntry) {
 }
 
 export function AppDetail(props: {
-  entry: RichEntry; tree: ContextsTree | undefined; onClose: () => void; onGet: () => void; onUpdate: () => void; onSettings: () => void;
+  entry: RichEntry; all?: RichEntry[]; tree: ContextsTree | undefined; onClose: () => void; onGet: () => void; onUpdate: () => void; onSettings: () => void;
 }) {
   const e = props.entry;
   const status = entryStatus(e, props.tree);
   const versions = useVersions(e);
   const caps = e.capabilities ?? [];
+  const rel = worksWith(e, props.all ?? []);
+  const manifest = (e as { manifest?: Parameters<typeof insideApp>[0] }).manifest;
+  const inside = manifest ? insideApp(manifest) : [];
   return (
     <Sheet title={e.name} sub={entryByline(e, props.tree)} width={440} onClose={props.onClose}
       footer={<>
@@ -40,17 +44,40 @@ export function AppDetail(props: {
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={48} />
         <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 13, color: "var(--muted)" }}>Version {e.version}</div>
+          <div style={{ fontSize: 13, color: "var(--muted)" }}><Pill>{kindLabel(e)}</Pill> <span>Version {e.version}</span></div>
           {status && <div style={{ marginTop: 4 }}><Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill></div>}
         </div>
       </div>
-      <p style={{ margin: 0, fontSize: 13 }}>{e.description || "No description."}</p>
+      <p style={{ margin: 0, fontSize: 13 }}>{e.summary || e.description || "No description."}</p>
+      {e.screenshots && e.screenshots.length > 0 && <Screenshots shots={e.screenshots} />}
+      {e.updateAvailable && (e.whatsNew || (e.permissionsAdded?.length ?? 0) > 0) && (
+        <div data-testid="whats-new">
+          <Cap>What is new in {e.version}</Cap>
+          {e.whatsNew && <div style={{ fontSize: 12.5, whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
+          {(e.permissionsAdded?.length ?? 0) > 0 && <div class="muted" style={{ fontSize: 12.5 }}>Asks for more: {e.permissionsAdded!.map((p) => p.id).join(", ")}. You review it before it installs.</div>}
+        </div>
+      )}
       <KV keyWidth={110} rows={[
         ["Publisher", e.publisher],
         ["Category", e.category],
         ["From", e.source === "local" ? "Built into Mini" : "A connected portal"],
         ["Where", e.availability === "required" ? "Required here" : e.scopeKind === "public" ? "Everyone" : e.scopeKind],
       ]} />
+      {(rel.needs.length > 0 || rel.addOns.length > 0) && (
+        <div data-testid="works-with">
+          <Cap>Works with</Cap>
+          <ul style={{ margin: "4px 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5 }}>
+            {rel.needs.map((n) => <li>Needs <b style={{ fontWeight: 600 }}>{n.name}</b><span class="muted"> · {n.point}{n.installed ? "" : " · not installed"}</span></li>)}
+            {rel.addOns.map((a) => <li>Add-on: <b style={{ fontWeight: 600 }}>{a.name}</b><span class="muted"> · {kindLabel(a)}{a.installed ? " · installed" : ""}</span></li>)}
+          </ul>
+        </div>
+      )}
+      {inside.length > 0 && (
+        <div data-testid="inside-app">
+          <Cap>Inside this app</Cap>
+          <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: 12.5 }}>{inside.map((t) => <li>{t}</li>)}</ul>
+        </div>
+      )}
       {e.slots && e.slots.length > 0 && <div><Cap>Where it can appear</Cap><Chips items={e.slots} /></div>}
       <div>
         <Cap>What it can do</Cap>

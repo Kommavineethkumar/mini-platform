@@ -2,6 +2,8 @@
 // Three layouts the person switches between from the sidebar's menu or Settings › General (`sidebar.layout`, per
 // window): Arc-style ("Browser"), Day and Stacks. Around them: the workspace switcher, search, apps, the sidebar
 // panel slot, the run card and the footer. Styles: sidebar.css.
+import { UpdateButton } from "./UpdateButton";
+import { wireUpdates } from "../state/updates";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, useFocusScope } from "@mini/kit";
 import type { InstalledApp } from "@mini/types";
@@ -141,10 +143,13 @@ function AppButton({ a, big }: { a: InstalledApp; big?: boolean }) {
   const focusApp = focused.value?.appId;
   const n = badges.value[a.id];
   return (
-    <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={a.manifest.name} aria-pressed={focusApp === a.id} onClick={() => openApp(a)}>
-      <AppIcon src={api.iconUrl(a.id)} size={big ? 18 : 15} fallback={categoryIcon(a)} />
-      {big && n ? <span class="sb-badge num">{n > 99 ? "99+" : n}</span> : attention(a.id) && <span class="dot" role="img" aria-label="Needs attention" />}
-    </button>
+    <span class="app-wrap">
+      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={a.manifest.name} aria-pressed={focusApp === a.id} onClick={() => openApp(a)}>
+        <AppIcon src={api.iconUrl(a.id)} size={big ? 18 : 15} fallback={categoryIcon(a)} />
+        {big && n ? <span class="sb-badge num">{n > 99 ? "99+" : n}</span> : attention(a.id) && <span class="dot" role="img" aria-label="Needs attention" />}
+      </button>
+      <UpdateButton appId={a.id} class="upd-corner" />
+    </span>
   );
 }
 
@@ -152,7 +157,7 @@ function AppButton({ a, big }: { a: InstalledApp; big?: boolean }) {
 type Menu = { kind: "ctx" | "acct" | "layout"; x: number; y: number } | null;
 
 export function Sidebar({ sheet }: { sheet?: boolean }) {
-  useEffect(() => { wireSidebar(); wireLauncher(); }, []);
+  useEffect(() => { wireSidebar(); wireLauncher(); wireUpdates(); }, []);
   const mode = sheet ? "full" : sidebarMode.value;
   const rail = mode === "rail";
   const lay = sidebarLayout.value;

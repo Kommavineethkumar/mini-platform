@@ -6,14 +6,17 @@
 // Everything is set up through the public host API (connect account, install, switch context);
 // the browser only renders and is clicked like a person would. Fails on console errors.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// fflate is a devDependency of @mini/sdk: resolve it from there (as tools/pack-apps.mjs does).
+const { zipSync, unzipSync } = createRequire(join(root, "sdk/js/package.json"))("fflate");
 const BIN = resolve(process.argv[2] ?? join(root, "target/debug/mini"));
 const SHOTS = process.env.SHOTS ?? "/tmp/mini-shell-shots";
 const CHROME = process.env.CHROME ?? "/usr/bin/google-chrome";
@@ -351,6 +354,64 @@ try {
   let created = false;
   for (let i = 0; i < 30 && !created; i++) { await sleep(300); created = ((await api("GET", "/api/v1/accounts")).body ?? []).some((a) => a.user?.email === "nia.new@acme.test"); }
   check(created, "Create an account signs up on the portal and connects it");
+
+  // Updates and listings (AK5, AK6, AK23): an older Notes installed from a file (its data is kept), so the bundled catalogue offers the newer one.
+  {
+    const src = unzipSync(new Uint8Array(readFileSync(join(root, "packages/dev.mini.notes.minipkg"))));
+    const man = JSON.parse(new TextDecoder().decode(src["manifest.json"]));
+    const current = man.version;
+    src["manifest.json"] = new TextEncoder().encode(JSON.stringify({ ...man, version: "0.9.0" }));
+    const old = join(tmp, "notes-old.minipkg");
+    writeFileSync(old, zipSync(src));
+    await api("DELETE", "/api/v1/apps/dev.mini.notes");
+    let r = await api("POST", "/api/v1/apps/install", { source: { kind: "file", path: old }, scope: { kind: "user" } });
+    if (r.body?.status === "review") r = await api("POST", "/api/v1/apps/install/confirm", { reviewId: r.body.review.id, grants: r.body.review.capabilities.map((c) => c.id) });
+    check(r.body?.status === "installed", "install an older Notes from a file", r.body);
+    const upd = await api("GET", "/api/v1/updates?context=current");
+    check(upd.body?.updates?.some((u) => u.appId === "dev.mini.notes" && u.version === current), "the host lists the newer Notes as an update", upd.body);
+
+    await page.reload();
+    await page.waitForSelector("aside.sidebar");
+    await sleep(1500);
+    const icon = page.locator('.app-wrap .upd-btn[data-app="dev.mini.notes"]');
+    check((await icon.count()) === 1, "the sidebar entry of an app with an update has the update icon");
+    check((await icon.getAttribute("aria-label"))?.startsWith("Update available - click to update"), "the update icon is named with the tip", await icon.getAttribute("aria-label"));
+    await icon.focus();
+    check((await page.locator('[role="tooltip"]').textContent()) === "Update available - click to update", "keyboard focus shows the tip");
+    await snap("20-update-icon-sidebar");
+    await page.keyboard.press("Tab");
+
+    await page.click('button.sb-allapps, button[aria-label^="All apps"]');
+    await page.waitForSelector(".lc-panel");
+    check((await page.locator('.lc-row[data-app="dev.mini.notes"] .upd-btn').count()) >= 1, "the launcher tile has the update icon");
+    await snap("21-update-icon-launcher");
+    await page.keyboard.press("Escape");
+
+    await openCore("library");
+    await page.waitForSelector(".kind-chips");
+    check((await page.locator(".kind-chip").allTextContents()).map((t) => t.replace(/\s*\d+$/, "")).join(",") === "All,Apps,Add-ons,Services,Packs,Extensions", "the Library has the kind chips");
+    check((await page.locator('.upd-btn[data-app="dev.mini.notes"]').count()) >= 1, "the Library card has the update icon");
+    await snap("22-library-kinds-and-update-card");
+
+    await openCore("library", { appId: "dev.mini.notes" });
+    await page.waitForSelector('[data-testid="screenshots"] img', { timeout: 8000 });
+    const loaded = await page.evaluate(() => [...document.querySelectorAll('[data-testid="screenshots"] img')].every((i) => i.complete && i.naturalWidth > 0));
+    check(loaded, "the app's page shows its screenshots, served by the host");
+    check((await page.locator('[data-testid="update-history"]').count()) === 1, "the app's page has an update history");
+    await snap("23-library-app-page-screenshots");
+    await page.click('[data-testid="screenshots"] .shot');
+    await page.waitForSelector(".lightbox");
+    await snap("24-screenshot-lightbox");
+    await page.keyboard.press("Escape");
+    check((await page.locator(".lightbox").count()) === 0, "Escape closes the lightbox");
+
+    await page.locator('.app-wrap .upd-btn[data-app="dev.mini.notes"]').click();
+    let now = "";
+    for (let i = 0; i < 30 && now !== current; i++) { await sleep(300); now = (await api("GET", "/api/v1/apps/dev.mini.notes")).body?.version; }
+    check(now === current, "one click on the update icon installs the update", now);
+    await sleep(800);
+    check((await page.locator('.upd-btn[data-app="dev.mini.notes"]').count()) === 0, "the icon goes away once the app is up to date");
+  }
 
   const real = errors.filter((e) => !/favicon|ERR_CONNECTION_REFUSED|net::ERR_/.test(e));
   check(real.length === 0, "no console errors in the shell or apps", [...new Set(real)]);

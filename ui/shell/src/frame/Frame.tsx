@@ -12,6 +12,8 @@ import { installMenus } from "../state/menus";
 import "./native.css";
 import { resolvePage } from "../state/pages";
 import { IncomingReview } from "./IncomingReview";
+import { UpdateReview } from "./UpdateReview";
+import { updateReview } from "../state/updates";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
@@ -70,6 +72,7 @@ export function Overlays() {
       {shortcutsOpen.value && <ShortcutsSheet />}
       {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}
       {incomingReviewId.value && <IncomingReview id={incomingReviewId.value} />}
+      {updateReview.value && <UpdateReview />}
       {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
       {confirmDlg.value && <ConfirmDialog />}

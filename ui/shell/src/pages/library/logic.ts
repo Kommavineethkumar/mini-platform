@@ -1,5 +1,5 @@
 // Library logic that does not need the DOM (unit tested).
-import type { CapabilityRequest, CatalogEntry, ContextsTree, InstalledApp, SettingDef, Slot } from "@mini/types";
+import type { AppKind, CapabilityRequest, CatalogEntry, ContextsTree, Extends, InstalledApp, Manifest, SettingDef, Slot } from "@mini/types";
 import { HostError, type ExistingApp, type InstallReview } from "../../api/client";
 import { orgIndex, orgName, scopeLabel } from "../common/scopes";
 import { badgeLabel } from "../../state/appList";
@@ -7,7 +7,62 @@ import { badgeLabel } from "../../state/appList";
 export type LibTab = "apps" | "installed" | "updates";
 
 /** Catalog entries may carry extra manifest facts; they are optional until the host provides them (see CHANGE_REQUESTS). */
-export type RichEntry = CatalogEntry & { slots?: Slot[]; sha256?: string; size?: number };
+export type RichEntry = CatalogEntry & {
+  slots?: Slot[]; sha256?: string; size?: number;
+  /** AK5: what the host adds to a catalogue entry (all optional; an older host sends none of them). */
+  extends?: Extends[] | null;
+  summary?: string | null;
+  keywords?: string[];
+  screenshots?: Screenshot[];
+  whatsNew?: string | null;
+  installedVersion?: string | null;
+  permissionsAdded?: { id: string; label?: string; reason?: string; change: "new" | "wider" }[];
+  updatePolicy?: { value: string; source?: string; locked?: boolean };
+  updateError?: { message?: string } | null;
+  pinned?: string | null;
+};
+export interface Screenshot { file: string; alt: string; surface?: string | null; url: string }
+
+// ---------------------------------------------------------------- kinds (AK5)
+
+export type KindFilter = "all" | AppKind;
+/** The chips above the catalogue. The design calls a `plugin` an add-on in the UI. */
+export const KIND_CHIPS: { value: KindFilter; label: string }[] = [
+  { value: "all", label: "All" }, { value: "app", label: "Apps" }, { value: "plugin", label: "Add-ons" },
+  { value: "service", label: "Services" }, { value: "pack", label: "Packs" }, { value: "extension", label: "Extensions" },
+];
+export const KIND_LABEL: Record<AppKind, string> = { app: "App", plugin: "Add-on", service: "Service", pack: "Pack", extension: "Extension" };
+export const kindOf = (e: { kind?: AppKind | null }): AppKind => e.kind ?? "app";
+export const kindLabel = (e: { kind?: AppKind | null }) => KIND_LABEL[kindOf(e)];
+export const matchesKind = (e: { kind?: AppKind | null }, f: KindFilter) => f === "all" || kindOf(e) === f;
+export function kindCounts(entries: { kind?: AppKind | null }[]): Record<KindFilter, number> {
+  const c: Record<KindFilter, number> = { all: entries.length, app: 0, plugin: 0, service: 0, pack: 0, extension: 0 };
+  for (const e of entries) c[kindOf(e)]++;
+  return c;
+}
+
+/** "Works with": the add-ons that extend this entry, and the apps it needs (what it extends). Both come from the catalogue, so it works offline. */
+export function worksWith(entry: Pick<RichEntry, "packageId" | "extends">, all: RichEntry[]): { addOns: RichEntry[]; needs: { id: string; name: string; point: string; installed: boolean }[] } {
+  const addOns = all.filter((x) => x.packageId !== entry.packageId && (x.extends ?? []).some((r) => r.app === entry.packageId));
+  const needs = (entry.extends ?? []).map((r) => {
+    const host = all.find((x) => x.packageId === r.app);
+    return { id: r.app, name: host?.name ?? r.app, point: r.point, installed: host?.installed === true };
+  });
+  return { addOns, needs };
+}
+
+/** "Inside this app": what the package contains, in plain words, from its manifest. */
+export function insideApp(m: Pick<Manifest, "views" | "actions"> & Partial<Manifest>): string[] {
+  const out: string[] = [];
+  const views = m.views ?? [];
+  if (views.length) out.push(`${views.length} ${views.length === 1 ? "screen" : "screens"}: ${views.map((v) => v.title).join(", ")}`);
+  const actions = m.actions ?? [];
+  if (actions.length) out.push(`${actions.length} ${actions.length === 1 ? "action" : "actions"} that people, agents and the CLI can call`);
+  if (m.entry?.worker) out.push("A background worker");
+  if (m.settings?.length) out.push(`${m.settings.length} ${m.settings.length === 1 ? "setting" : "settings"}`);
+  for (const r of m.extends ?? []) out.push(`Adds to ${r.app} (${r.point})`);
+  return out;
+}
 
 export const catalogKey = (e: Pick<CatalogEntry, "packageId" | "source">) => `${e.source}:${e.packageId}`;
 
@@ -47,14 +102,14 @@ export function matchesScope(e: CatalogEntry, filter: string, tree: ContextsTree
   return true;
 }
 
-export function matchesQuery(e: { name: string; description?: string; publisher?: string; packageId?: string; id?: string }, q: string): boolean {
+export function matchesQuery(e: { name: string; description?: string; publisher?: string; packageId?: string; id?: string; summary?: string | null; keywords?: string[] }, q: string): boolean {
   const s = q.trim().toLowerCase();
   if (!s) return true;
-  return [e.name, e.description, e.publisher, e.packageId, e.id].some((x) => x?.toLowerCase().includes(s));
+  return [e.name, e.description, e.publisher, e.packageId, e.id, e.summary, ...(e.keywords ?? [])].some((x) => x?.toLowerCase().includes(s));
 }
 
-export function filterCatalog(entries: CatalogEntry[], o: { tab: LibTab; scope: string; query: string; tree?: ContextsTree }): CatalogEntry[] {
-  return entries.filter((e) => (o.tab !== "updates" || e.updateAvailable) && matchesScope(e, o.scope, o.tree) && matchesQuery(e, o.query));
+export function filterCatalog(entries: CatalogEntry[], o: { tab: LibTab; scope: string; query: string; tree?: ContextsTree; kind?: KindFilter }): CatalogEntry[] {
+  return entries.filter((e) => (o.tab !== "updates" || e.updateAvailable) && matchesKind(e, o.kind ?? "all") && matchesScope(e, o.scope, o.tree) && matchesQuery(e, o.query));
 }
 
 // ---------------------------------------------------------------- card text
@@ -99,7 +154,9 @@ export interface ReviewLine { id: string; reason?: string; constraints?: unknown
 /** Lines for the review dialog. `previous` is the installed manifest when this is an update, so new permissions are marked. */
 export function reviewLines(review: InstallReview, previous?: { capabilities: CapabilityRequest[] }): ReviewLine[] {
   const had = new Set<string>(previous?.capabilities.map((c) => c.id));
-  return review.capabilities.map((c) => ({ ...c, perUse: c.perUse === true, isNew: previous ? !had.has(c.id) : false, accepted: true }));
+  // The host says which lines an update adds (`review.update.added`); without it, compare with the installed manifest.
+  const added = new Set<string>(review.update?.added.map((a) => a.id));
+  return review.capabilities.map((c) => ({ ...c, perUse: c.perUse === true, isNew: review.update ? added.has(c.id) : previous ? !had.has(c.id) : false, accepted: true }));
 }
 
 /** Capability ids to confirm: automatic ones always, the rest only when the person left them on. */

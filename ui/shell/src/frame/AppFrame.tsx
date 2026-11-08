@@ -23,6 +23,13 @@ const lifecycleOf = (hidden: boolean | undefined) => (hidden ? "hidden" : "activ
 /** App-requested context menu, rendered by <AppContextMenu/> at shell level (state/appMenu.ts). */
 export { appMenu } from "../state/appMenu";
 
+/** Tell the host an app's UI started (or not). A version installed by an update stays on probation until then; elsewhere it is a no-op. */
+const startedSent = new Set<string>();
+function reportStarted(appId: string, ok: boolean, error?: string, version = "") {
+  if (ok) { const k = `${appId}@${version}`; if (startedSent.has(k)) return; startedSent.add(k); }
+  void api.started(appId, ok, error).catch(() => { /* an older host has no such route */ });
+}
+
 const SAFE_PATH = /^[A-Za-z0-9._\-/]+$/;
 const enc = encodeURIComponent;
 
@@ -137,6 +144,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered }: { item: V
             });
             markReady(reg.ctx);
             setPhase("ready");
+            reportStarted(a.id, true, undefined, a.version); // AK6: a new version on probation is kept once it says hello
             console.debug(`[mini] frame ready ${it.id} (${a.id})`);
             // A new document always hears where it stands, whatever the last one was told.
             post(reg.ctx, { type: "visibility", visible: (visSent.current = !hid && document.visibilityState === "visible") });
@@ -144,7 +152,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered }: { item: V
             // A frame that loads after the setting or the layout changed still starts from the right values.
             post(reg.ctx, { type: "motion", motion: getMotion() });
             post(reg.ctx, { type: "sidebar", visible: sidebarShown.value });
-          } catch (e) { setErr(explain(e)); setPhase("error"); }
+          } catch (e) { setErr(explain(e)); setPhase("error"); reportStarted(a.id, false, explain(e)); }
           break;
         }
         case "setTitle":

@@ -33,6 +33,8 @@ pub struct PendingReview {
     pub created_at: i64,
     /// The existing install (another publisher or source) this one replaces, when the person asked.
     pub replaces: Option<serde_json::Value>,
+    /// Set when this is an update of the installed version: what it adds (updates.rs).
+    pub update: Option<crate::updates::UpdateInfo>,
 }
 
 pub struct HostState {

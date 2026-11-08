@@ -1,0 +1,712 @@
+{
+ "comment": "Rules for the listing/ folder of a package (docs/design/app-kinds.md 5.2, AK5). Run by crates/mini-host/src/listing.rs and tools/listing.test.mjs. A file is described by kind (png, webp, json, text, bytes), size, and for png w/h; each language builds the same header bytes.",
+ "limits": {
+  "maxScreenshots": 6,
+  "maxScreenshotBytes": 2097152,
+  "maxSide": 4096
+ },
+ "cases": [
+  {
+   "name": "no listing at all",
+   "files": [
+    {
+     "path": "manifest.json",
+     "kind": "text"
+    }
+   ],
+   "error": null
+  },
+  {
+   "name": "one screenshot with alt text",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/a.png",
+        "alt": "Screenshot a.png"
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/a.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    }
+   ],
+   "error": null
+  },
+  {
+   "name": "six screenshots is the limit",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/s0.png",
+        "alt": "Screenshot s0.png"
+       },
+       {
+        "file": "screenshots/s1.png",
+        "alt": "Screenshot s1.png"
+       },
+       {
+        "file": "screenshots/s2.png",
+        "alt": "Screenshot s2.png"
+       },
+       {
+        "file": "screenshots/s3.png",
+        "alt": "Screenshot s3.png"
+       },
+       {
+        "file": "screenshots/s4.png",
+        "alt": "Screenshot s4.png"
+       },
+       {
+        "file": "screenshots/s5.png",
+        "alt": "Screenshot s5.png"
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/s0.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    },
+    {
+     "path": "listing/screenshots/s1.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    },
+    {
+     "path": "listing/screenshots/s2.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    },
+    {
+     "path": "listing/screenshots/s3.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    },
+    {
+     "path": "listing/screenshots/s4.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    },
+    {
+     "path": "listing/screenshots/s5.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    }
+   ],
+   "error": null
+  },
+  {
+   "name": "seven screenshots are refused",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/s0.png",
+        "alt": "Screenshot s0.png"
+       },
+       {
+        "file": "screenshots/s1.png",
+        "alt": "Screenshot s1.png"
+       },
+       {
+        "file": "screenshots/s2.png",
+        "alt": "Screenshot s2.png"
+       },
+       {
+        "file": "screenshots/s3.png",
+        "alt": "Screenshot s3.png"
+       },
+       {
+        "file": "screenshots/s4.png",
+        "alt": "Screenshot s4.png"
+       },
+       {
+        "file": "screenshots/s5.png",
+        "alt": "Screenshot s5.png"
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/s0.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    },
+    {
+     "path": "listing/screenshots/s1.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    },
+    {
+     "path": "listing/screenshots/s2.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    },
+    {
+     "path": "listing/screenshots/s3.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    },
+    {
+     "path": "listing/screenshots/s4.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    },
+    {
+     "path": "listing/screenshots/s5.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    },
+    {
+     "path": "listing/screenshots/s6.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    }
+   ],
+   "error": "7 screenshots; the most is 6"
+  },
+  {
+   "name": "a 3 MB image is refused",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/big.png",
+        "alt": "Screenshot big.png"
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/big.png",
+     "kind": "png",
+     "size": 3145728,
+     "w": 1280,
+     "h": 800
+    }
+   ],
+   "error": "Each screenshot can be 2 MB at most"
+  },
+  {
+   "name": "exactly 2 MB is fine",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/a.png",
+        "alt": "Screenshot a.png"
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/a.png",
+     "kind": "png",
+     "size": 2097152,
+     "w": 1280,
+     "h": 800
+    }
+   ],
+   "error": null
+  },
+  {
+   "name": "a webp screenshot",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/a.webp",
+        "alt": "Screenshot a.webp"
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/a.webp",
+     "kind": "webp",
+     "size": 3000
+    }
+   ],
+   "error": null
+  },
+  {
+   "name": "a gif is refused",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/a.gif",
+        "alt": "Screenshot a.gif"
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/a.gif",
+     "kind": "bytes",
+     "size": 100
+    }
+   ],
+   "error": "not a PNG or WebP image"
+  },
+  {
+   "name": "a jpeg is refused",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/a.jpg",
+        "alt": "Screenshot a.jpg"
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/a.jpg",
+     "kind": "bytes",
+     "size": 100
+    }
+   ],
+   "error": "not a PNG or WebP image"
+  },
+  {
+   "name": "a .png that is not a PNG",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/a.png",
+        "alt": "Screenshot a.png"
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/a.png",
+     "kind": "text",
+     "text": "hello"
+    }
+   ],
+   "error": "is not a PNG image"
+  },
+  {
+   "name": "a .webp that is not a WebP",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/a.webp",
+        "alt": "Screenshot a.webp"
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/a.webp",
+     "kind": "text",
+     "text": "hello"
+    }
+   ],
+   "error": "is not a WebP image"
+  },
+  {
+   "name": "a screenshot with no alt text",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "screenshots": [
+       {
+        "file": "screenshots/a.png",
+        "alt": ""
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/a.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    }
+   ],
+   "error": "needs alt text"
+  },
+  {
+   "name": "screenshots without a listing.json",
+   "files": [
+    {
+     "path": "listing/screenshots/a.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    }
+   ],
+   "error": "Screenshots need alt text"
+  },
+  {
+   "name": "listing.json names a missing file",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/gone.png",
+        "alt": "Screenshot gone.png"
+       }
+      ]
+     }
+    }
+   ],
+   "error": "is not in the package"
+  },
+  {
+   "name": "a screenshot nobody described",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/a.png",
+        "alt": "Screenshot a.png"
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/a.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    },
+    {
+     "path": "listing/screenshots/b.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    }
+   ],
+   "error": "has no alt text in listing.json"
+  },
+  {
+   "name": "a summary over 140 characters",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     }
+    }
+   ],
+   "error": "the most is 140"
+  },
+  {
+   "name": "a summary of exactly 140 characters",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     }
+    }
+   ],
+   "error": null
+  },
+  {
+   "name": "nine keywords",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "keywords": [
+       "k0",
+       "k1",
+       "k2",
+       "k3",
+       "k4",
+       "k5",
+       "k6",
+       "k7",
+       "k8"
+      ]
+     }
+    }
+   ],
+   "error": "the most is 8"
+  },
+  {
+   "name": "a stray file in listing/",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": []
+     }
+    },
+    {
+     "path": "listing/readme.txt",
+     "kind": "text"
+    }
+   ],
+   "error": "does not belong in listing/"
+  },
+  {
+   "name": "a folder inside screenshots/",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/x/a.png",
+        "alt": "Screenshot x/a.png"
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/x/a.png",
+     "kind": "png",
+     "size": 2000
+    }
+   ],
+   "error": "does not belong in listing/"
+  },
+  {
+   "name": "a picture 5000 pixels wide",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/a.png",
+        "alt": "Screenshot a.png"
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/a.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 5000,
+     "h": 100
+    }
+   ],
+   "error": "the most is 4096 on a side"
+  },
+  {
+   "name": "an upper-case file name",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/A.png",
+        "alt": "Screenshot A.png"
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/A.png",
+     "kind": "png",
+     "size": 2000
+    }
+   ],
+   "error": "unusual name"
+  },
+  {
+   "name": "whatsNew over 600 characters",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "whatsNew": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+     }
+    }
+   ],
+   "error": "the most is 600"
+  },
+  {
+   "name": "a screenshot listed twice",
+   "files": [
+    {
+     "path": "listing/listing.json",
+     "kind": "json",
+     "json": {
+      "summary": "A short summary.",
+      "keywords": [
+       "notes"
+      ],
+      "screenshots": [
+       {
+        "file": "screenshots/a.png",
+        "alt": "Screenshot a.png"
+       },
+       {
+        "file": "screenshots/a.png",
+        "alt": "Screenshot a.png"
+       }
+      ]
+     }
+    },
+    {
+     "path": "listing/screenshots/a.png",
+     "kind": "png",
+     "size": 2000,
+     "w": 1280,
+     "h": 800
+    }
+   ],
+   "error": "twice"
+  }
+ ]
+}

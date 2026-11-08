@@ -11,12 +11,14 @@ import type { PageProps } from "../common/shell";
 import { apps as appsSignal, catalogVersion } from "../../state";
 import { dedupeCatalog } from "../../state/appList";
 import { dedupedApps } from "../../state/appListStore";
+import { UpdateButton } from "../../frame/UpdateButton";
+import { offerFromEntry } from "../../state/updatesModel";
 import { AppDetail } from "./AppDetail";
 import { AppSettings } from "./AppSettings";
 import { FileDialog } from "./FileDialog";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
 import { PublishDialog } from "./PublishDialog";
-import { catalogKey, entryByline, entryStatus, filterCatalog, installedStatus, installSource, scopeFilterOptions, slotsOf, type LibTab, type RichEntry } from "./logic";
+import { KIND_CHIPS, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedStatus, installSource, kindLabel, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
 
 export function LibraryPage(props: PageProps) {
   const tree = useContexts();
@@ -27,6 +29,7 @@ export function LibraryPage(props: PageProps) {
   const sub = typeof p.sub === "string" ? p.sub : "";
   const [tab, setTab] = useState<LibTab>(((p.tab as string) || (["apps", "installed", "updates"].includes(sub) ? sub : "apps")) as LibTab);
   const [scope, setScope] = useState("all");
+  const [kind, setKind] = useState<KindFilter>("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | undefined>();
   const [flow, setFlow] = useState<InstallTarget | undefined>();
@@ -39,7 +42,8 @@ export function LibraryPage(props: PageProps) {
 
   const entries = useMemo(() => dedupeCatalog((catalog.data ?? []) as RichEntry[]), [catalog.data]);
   const updates = entries.filter((e) => e.updateAvailable);
-  const shown = useMemo(() => filterCatalog(entries, { tab: tab === "installed" ? "apps" : tab, scope, query, tree: tree.data }) as RichEntry[], [entries, tab, scope, query, tree.data]);
+  const counts = useMemo(() => kindCounts(entries), [entries]);
+  const shown = useMemo(() => filterCatalog(entries, { tab: tab === "installed" ? "apps" : tab, scope, query, kind, tree: tree.data }) as RichEntry[], [entries, tab, scope, query, kind, tree.data]);
   const entry = entries.find((e) => catalogKey(e) === selected);
 
   if (appId) {
@@ -82,8 +86,8 @@ export function LibraryPage(props: PageProps) {
     if (!shown.length) {
       return tab === "updates"
         ? <Empty icon="check" title="Everything is up to date" sub="When an app has a new version, it shows here with any new permissions." />
-        : <Empty icon="search" title={query || scope !== "all" ? "Nothing matches" : "The catalog is empty"} sub={query || scope !== "all" ? "Try another search or scope." : "No apps are available in this context yet."}
-            action={(query || scope !== "all") ? <Button onClick={() => { setQuery(""); setScope("all"); }}>Clear filters</Button> : undefined} />;
+        : <Empty icon="search" title={query || scope !== "all" || kind !== "all" ? "Nothing matches" : "The catalog is empty"} sub={query || scope !== "all" || kind !== "all" ? "Try another search, scope or kind." : "No apps are available in this context yet."}
+            action={(query || scope !== "all" || kind !== "all") ? <Button onClick={() => { setQuery(""); setScope("all"); setKind("all"); }}>Clear filters</Button> : undefined} />;
     }
     return (
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))", gap: 12 }}>
@@ -111,6 +115,11 @@ export function LibraryPage(props: PageProps) {
           {tab !== "installed" && <Select width={190} value={scope} onChange={setScope} options={scopeFilterOptions(tree.data)} />}
           <Field width={240} icon="search" value={query} onInput={setQuery} placeholder="Search library" />
         </div>
+        {tab !== "installed" && (
+          <div class="kind-chips" role="group" aria-label="Kind">
+            {KIND_CHIPS.map((c) => <button type="button" class="kind-chip" aria-pressed={kind === c.value} onClick={() => setKind(c.value)}>{c.label}<span class="num muted"> {counts[c.value]}</span></button>)}
+          </div>
+        )}
         {tab === "apps" && updates.length > 0 && (
           <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 10, background: "var(--progress-wash)", color: "var(--ink)", fontSize: 13 }}>
             <span style={{ color: "var(--progress)", display: "flex" }}><Icon name="refresh" size={15} /></span>
@@ -122,7 +131,7 @@ export function LibraryPage(props: PageProps) {
         {body()}
       </Body>
 
-      {entry && <AppDetail entry={entry} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)} />}
+      {entry && <AppDetail entry={entry} all={entries} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)} />}
       {flow && <InstallFlow target={flow} tree={tree.data} toast={props.toast} onClose={() => setFlow(undefined)} onDone={() => { setFlow(undefined); refresh(); }} />}
       {fileDlg && <FileDialog onClose={() => setFileDlg(false)} onInstall={(path) => { setFileDlg(false); setFlow({ source: { kind: "file", path }, name: path.split(/[\\/]/).pop()?.replace(/\.minipkg$/i, "") || "package" }); }} />}
       {publishDlg && <PublishDialog tree={tree.data} onClose={() => setPublishDlg(false)} goAccounts={() => props.navigate("settings", { section: "accounts" })} />}
@@ -144,14 +153,18 @@ function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, se
           <div class="ell" title={e.name} style={{ fontSize: "var(--fs-title)", fontWeight: 650, letterSpacing: "var(--track-title)" }}>{e.name}</div>
           <div class="muted" style={{ fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{entryByline(e, tree)}</div>
         </div>
+        <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} />
         {dev ? <Pill kind="warn">Dev build</Pill>
           : e.updateAvailable ? <Button size="sm" kind="primary" onClick={stop(onUpdate)}>Update</Button>
           : status ? <Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill>
           : <Button size="sm" onClick={stop(onGet)}>Get</Button>}
       </div>
-      <div class="muted" style={{ fontSize: 12.5, lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{e.description}</div>
+      <div class="muted" style={{ fontSize: 12.5, lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{e.summary || e.description}</div>
       <span style={{ flex: 1 }} />
-      {e.slots && e.slots.length > 0 && <Chips items={e.slots} />}
+      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+        <Pill>{kindLabel(e)}</Pill>
+        {e.slots && e.slots.length > 0 && <Chips items={e.slots} />}
+      </div>
     </Card>
   );
 }

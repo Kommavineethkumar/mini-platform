@@ -1,0 +1,15 @@
+{
+  "summary": "A fast, private notes app that lives in Mini.",
+  "keywords": [
+    "notes",
+    "writing",
+    "text"
+  ],
+  "screenshots": [
+    {
+      "file": "screenshots/home.png",
+      "alt": "The Notes app with a list of notes on the left and an empty editor on the right.",
+      "surface": "view"
+    }
+  ]
+}

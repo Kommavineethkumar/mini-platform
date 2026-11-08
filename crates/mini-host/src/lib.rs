@@ -28,6 +28,7 @@ pub mod env;
 pub mod error;
 pub mod hygiene;
 pub mod intents;
+pub mod listing;
 pub mod logfile;
 mod logs_api;
 pub mod mcp_client;
@@ -44,6 +45,7 @@ pub mod service;
 pub mod sidebar;
 pub mod skills;
 pub mod state;
+pub mod updates;
 #[cfg(feature = "caps")]
 mod vaultkeys;
 pub mod widgets;
@@ -398,6 +400,8 @@ impl Host {
         // Routines: one task, woken at most once a minute (schedule.rs).
         let scheduler = schedule::Scheduler::new(state.clone());
         scheduler.spawn(stop_rx.clone());
+        // Auto-safe app updates (updates.rs): a pass 1 minute after start, then every 30 minutes.
+        updates::spawn(state.clone(), stop_rx.clone());
         // Helpers die with their app (stop/disable/uninstall) and with the host.
         self.services.watch(state.clone(), stop_rx.clone());
         self.engines.watch(state.clone(), stop_rx.clone());
@@ -474,6 +478,11 @@ impl RunningHost {
             let _ = r.await;
         }
         n
+    }
+    /// Run the `auto-safe` update pass as if it were `now_ms` (the host does it every 30 minutes). Returns the app ids it updated.
+    /// For tests and tools.
+    pub async fn run_auto_updates(&self, now_ms: i64) -> Vec<String> {
+        updates::auto_tick(&self.state, now_ms).await
     }
     /// Wait until the server stops (after `shutdown`).
     pub async fn wait(self) -> anyhow::Result<()> {

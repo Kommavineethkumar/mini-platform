@@ -6,6 +6,8 @@ import { api } from "../api/client";
 import type { LauncherApp } from "../state/launcherModel";
 import { categoryIcon, launcher, launcherApps, launcherGroups, openApp, togglePin, wireLauncher } from "../state/launcher";
 import { openCore } from "../state/store";
+import { UpdateButton } from "./UpdateButton";
+import { wireUpdates } from "../state/updates";
 import "./launcher.css";
 
 function Row({ row, onOpen }: { row: LauncherApp; onOpen: (r: LauncherApp) => void }) {
@@ -26,6 +28,7 @@ function Row({ row, onOpen }: { row: LauncherApp; onOpen: (r: LauncherApp) => vo
           {row.required && <span class="lc-badge" data-required="1">Required</span>}
         </span>
       </button>
+      <UpdateButton appId={app.id} class="lc-upd" />
       <button type="button" class="lc-pin" aria-pressed={pinned} aria-label={pinned ? `Unpin ${name} from the sidebar` : `Pin ${name} to the sidebar`} title={pinned ? "Unpin from the sidebar" : "Pin to the sidebar"} onClick={() => togglePin(app)}>
         <Icon name="pin" size={15} />
       </button>
@@ -68,7 +71,7 @@ export function Launcher() {
   useFocusScope(root, { onEscape: close, trap: true, autofocus: false });
   useOverlayHold("launcher"); // native pages are swapped for pictures while it is open
   useLayoutEffect(() => { input.current?.focus(); }, []);
-  useEffect(() => { wireLauncher(); }, []);
+  useEffect(() => { wireLauncher(); wireUpdates(); }, []);
 
   const g = launcherGroups(q);
   const installed = launcherApps.value.length;

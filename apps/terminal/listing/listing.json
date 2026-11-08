@@ -1,0 +1,15 @@
+{
+  "summary": "A terminal with sessions you can see and manage.",
+  "keywords": [
+    "terminal",
+    "shell",
+    "sessions"
+  ],
+  "screenshots": [
+    {
+      "file": "screenshots/home.png",
+      "alt": "The Terminal app showing a shell prompt and the list of running sessions on the right.",
+      "surface": "view"
+    }
+  ]
+}

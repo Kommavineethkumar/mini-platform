@@ -1,0 +1,46 @@
+// Screenshots of an app (AK5): a strip of thumbnails and a lightbox. The images come from the package (served by the host), so
+// an installed app shows them offline; the catalogue lists them from the local catalogue file.
+import { useRef, useState } from "preact/hooks";
+import { Icon, useFocusScope } from "@mini/kit";
+import { hostUrl } from "../../api/client";
+import type { Screenshot } from "./logic";
+
+const src = (s: Screenshot) => (s.url.startsWith("http") ? s.url : `${hostUrl()}${s.url}`);
+
+export function Screenshots({ shots }: { shots: Screenshot[] }) {
+  const [open, setOpen] = useState<number | null>(null);
+  if (!shots.length) return null;
+  return (
+    <div class="shots" data-testid="screenshots">
+      <div class="shots-strip" role="list">
+        {shots.map((s, i) => (
+          <button type="button" role="listitem" class="shot" aria-label={`Enlarge: ${s.alt}`} onClick={() => setOpen(i)}>
+            <img src={src(s)} alt={s.alt} loading="lazy" draggable={false} />
+          </button>
+        ))}
+      </div>
+      {open !== null && <Lightbox shots={shots} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+function Lightbox({ shots, index, onIndex, onClose }: { shots: Screenshot[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
+  const root = useRef<HTMLDivElement>(null);
+  useFocusScope(root, { onEscape: onClose, trap: true, autofocus: true, restore: true });
+  const s = shots[index];
+  const go = (d: number) => onIndex((index + d + shots.length) % shots.length);
+  return (
+    <div class="lightbox" ref={root} role="dialog" aria-modal="true" aria-label={`Screenshot ${index + 1} of ${shots.length}`} onClick={onClose}
+      onKeyDown={(e) => { if (e.key === "ArrowRight") { e.preventDefault(); go(1); } else if (e.key === "ArrowLeft") { e.preventDefault(); go(-1); } }}>
+      <figure onClick={(e) => e.stopPropagation()}>
+        <img src={src(s)} alt={s.alt} />
+        <figcaption>{s.alt}<span class="muted num"> · {index + 1} of {shots.length}</span></figcaption>
+      </figure>
+      <button type="button" class="lb-x" aria-label="Close" onClick={(e) => { e.stopPropagation(); onClose(); }}><Icon name="x" size={16} /></button>
+      {shots.length > 1 && <>
+        <button type="button" class="lb-n lb-prev" aria-label="Previous screenshot" onClick={(e) => { e.stopPropagation(); go(-1); }}><Icon name="left" size={18} /></button>
+        <button type="button" class="lb-n lb-next" aria-label="Next screenshot" onClick={(e) => { e.stopPropagation(); go(1); }}><Icon name="right" size={18} /></button>
+      </>}
+    </div>
+  );
+}

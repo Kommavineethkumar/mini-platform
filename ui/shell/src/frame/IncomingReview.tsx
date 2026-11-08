@@ -21,7 +21,7 @@ export function IncomingReview({ id }: { id: string }) {
   });
   return (
     <ReviewDialog target={{ source: {}, name: review.app.name, appId: review.app.id, icon: review.app.icon, category: review.app.category }}
-      review={review} lines={shown} tree={contexts.value ?? undefined} updating={false} busy={act.busy} error={act.error}
+      review={review} lines={shown} tree={contexts.value ?? undefined} updating={!!review.update} busy={act.busy} error={act.error}
       onChange={setLines} onConfirm={confirm} onClose={() => closeIncomingReview(id)} />
   );
 }

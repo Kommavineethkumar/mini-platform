@@ -201,3 +201,19 @@
 .sb-allapps .n { font-size: 11px; line-height: 16px; min-width: 18px; padding: 0 5px; text-align: center; border-radius: 8px; background: var(--sb-fill2); color: var(--sb-label2); font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .sb-allapps .kbd { font-size: 11px; color: var(--sb-label3); box-shadow: inset 0 0 0 1px var(--sb-sep); border-radius: 4px; padding: 0 4px; line-height: 16px; }
 .app-btn .cnt { position: absolute; right: -2px; bottom: -2px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: var(--sb-fill2); color: var(--sb-label2); font-size: 9.5px; line-height: 14px; text-align: center; box-shadow: 0 0 0 1.5px var(--sb-ring); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+
+/* Update icon (AK23): a small round badge with an up arrow, distinct from the attention dot. */
+.app-wrap { position: relative; display: flex; flex: none; }
+.sb-pins .app-wrap { min-width: 0; }
+.sb-pins .app-wrap > .app-btn { flex: 1; min-width: 0; }
+.upd-btn { width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--progress, #2f6fed); color: #fff; cursor: pointer; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.upd-btn:hover { transform: scale(1.12); }
+.upd-btn:focus-visible { outline: 2px solid var(--sys-accent, #2f6fed); outline-offset: 2px; }
+.upd-btn[data-state="error"] { background: var(--danger, #c8372d); }
+.upd-btn[data-state="busy"] { opacity: .6; cursor: progress; }
+.upd-btn[data-state="busy"] svg { animation: upd-spin 1s linear infinite; }
+.upd-corner { position: absolute; right: -3px; top: -3px; box-shadow: 0 0 0 1.5px var(--sb-ring, var(--bg)); }
+.upd-tip { position: fixed; z-index: 2000; transform: translateX(-50%); max-width: 260px; padding: 5px 9px; border-radius: 7px; background: var(--ink, #111); color: var(--bg, #fff); font-size: 12px; line-height: 1.35; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.upd-tip[data-state="error"] { background: var(--danger-ink, #7a1d16); color: #fff; }
+:root[data-motion="reduced"] .upd-btn[data-state="busy"] svg { animation: none; }
+@keyframes upd-spin { to { transform: rotate(360deg); } }

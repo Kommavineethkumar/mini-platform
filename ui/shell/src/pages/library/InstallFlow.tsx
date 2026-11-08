@@ -39,11 +39,11 @@ export function InstallFlow(props: {
 
   const start = (replace = false) => act.run(async () => {
     const scope = fixed ?? opts.find((o) => o.value === pick)?.scope ?? { kind: "user" };
-    let res: Awaited<ReturnType<typeof api.install>>;
-    try { res = await api.install(target.source, scope, replace); }
+    let res: Awaited<ReturnType<typeof api.install>> | Awaited<ReturnType<typeof api.updateApp>>;
+    try { res = target.updating && target.appId ? await api.updateApp(target.appId, { scope }) : await api.install(target.source, scope, replace); }
     catch (e) { const t = takenBy(e); if (t) { setTaken(t); return; } throw e; }
     setTaken(undefined);
-    if (res.status === "installed") return finish(res.app);
+    if (res.status === "installed" || res.status === "updated") return finish(res.app);
     setReview({ r: res.review, lines: reviewLines(res.review, target.updating?.manifest) });
   });
 

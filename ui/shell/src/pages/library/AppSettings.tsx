@@ -9,6 +9,10 @@ import { useAction, useLoad } from "../common/hooks";
 import { apps as appsSignal } from "../../state";
 import { scopeLabel, scopeParam } from "../common/scopes";
 import { AppIcon, BackLink, Body, Chips, ConfirmDialog, ErrorState, Loading, Page } from "../common/ui";
+import { Screenshots } from "./Screenshots";
+import { POLICY_OPTIONS, historyText, policyText, policyValue, type HistoryRow } from "../../state/updatesModel";
+import { refreshUpdates } from "../../state/updates";
+import { insideApp, kindLabel, type Screenshot } from "./logic";
 import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, uninstallSub } from "./logic";
 
 export function AppSettings(props: {
@@ -24,6 +28,7 @@ export function AppSettings(props: {
   const toggle = useAction();
   const revoke = useAction();
   const uninstall = useAction();
+  const updatePolicy = useAction();
 
   const a = app.data;
   const defs: SettingDef[] = a?.manifest.settings ?? [];
@@ -37,6 +42,11 @@ export function AppSettings(props: {
   if (!a) return <Page><Body><BackLink label="Library" onClick={props.onBack} /><Loading /></Body></Page>;
 
   const m = a.manifest;
+  const rich = a as typeof a & { kind?: string; listing?: { summary?: string; screenshots?: Screenshot[] } | null; updatePolicy?: { value: string; source: "org" | "person" | "default"; locked: boolean }; updateHistory?: HistoryRow[]; updateError?: { message: string } | null };
+  const shots = rich.listing?.screenshots ?? [];
+  const inside = insideApp(m);
+  const policy = rich.updatePolicy ? { ...rich.updatePolicy, value: policyValue(rich.updatePolicy.value) } : { value: "click" as const, source: "default" as const, locked: false };
+  const history = rich.updateHistory ?? [];
   const defaultView = m.views.find((v) => v.default) ?? m.views[0];
   const slots = slotsOf(a);
 
@@ -61,7 +71,7 @@ export function AppSettings(props: {
           <AppIcon appId={a.id} name={m.name} category={m.category} size={48} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <h1 class="t-head" style={{ margin: 0 }}>{m.name}</h1>
-            <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{m.publisher.name} · {a.version}{slots.length ? ` · ${slots.join(", ")}` : ""}</div>
+            <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{kindLabel(rich as never)} · {m.publisher.name} · {a.version}{slots.length ? ` · ${slots.join(", ")}` : ""}</div>
           </div>
           {a.source === "dev" && <Pill kind="warn">Dev build</Pill>}
           {!a.enabled && <Pill>Disabled</Pill>}
@@ -69,6 +79,24 @@ export function AppSettings(props: {
           {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" onClick={() => { setPurge(false); uninstall.setError(undefined); setConfirm(true); }}>Uninstall</Button>}
         </div>
         {m.description && <div class="muted" style={{ fontSize: 13, marginTop: -6 }}>{m.description}</div>}
+
+        {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
+        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: 18, fontSize: 12.5 }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
+
+        <Section title="Updates" sub={policyText(policy)}>
+          <div class="card" style={{ padding: "2px 16px" }}>
+            <SettingRow first title="How this app updates" sub={policy.locked ? "Your organisation decides this." : undefined}
+              control={policy.locked ? <Locked text={POLICY_OPTIONS.find((o) => o.value === policy.value)?.label ?? policy.value} />
+                : <Select width={230} value={policy.value} onChange={async (v) => { const ok = await updatePolicy.run(() => api.setUpdatePolicy(a.id, v as never)); if (ok !== undefined) { void app.reload(); void refreshUpdates(); } }} options={POLICY_OPTIONS} />} />
+          </div>
+          <ErrorNote error={updatePolicy.error} />
+          {rich.updateError && <div role="alert" class="muted" style={{ fontSize: 12.5 }}>The last update did not work: {rich.updateError.message}</div>}
+          <div data-testid="update-history">
+            <div class="cap" style={{ margin: "6px 0" }}>Update history</div>
+            {history.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No updates yet.</div>
+              : history.map((h, i) => <div style={{ display: "flex", gap: 8, fontSize: 12.5, padding: "4px 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
+          </div>
+        </Section>
 
         <Section title="Granted" sub="Revoking takes effect immediately.">
           <ErrorNote error={revoke.error} />

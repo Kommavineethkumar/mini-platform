@@ -488,17 +488,19 @@ const reviews = new ReviewTracker();
 /** This window's own install flow got its review from the host: do not offer it a second time as a foreign one. */
 export function claimInstallReview(id: string) { reviews.claim(id); incomingReviews.value = reviews.list(); }
 /** Wrap `api.install` so every review this window starts is claimed (Library, onboarding, anything later). Idempotent. */
-export function trackOwnInstalls(a: { install: (...args: any[]) => Promise<any> }) {
-  const f = a.install as ((...args: any[]) => Promise<any>) & { claims?: true };
-  if (f.claims) return;
-  const wrapped = (async (...args: any[]) => {
-    const r = await f.apply(a, args);
-    const id = r?.status === "review" ? r.review?.reviewId ?? r.review?.id : undefined;
-    if (typeof id === "string") claimInstallReview(id);
-    return r;
-  }) as typeof f;
-  wrapped.claims = true;
-  a.install = wrapped;
+export function trackOwnInstalls(a: { install: (...args: any[]) => Promise<any>; updateApp?: (...args: any[]) => Promise<any> }) {
+  for (const name of ["install", "updateApp"] as const) {
+    const f = a[name] as (((...args: any[]) => Promise<any>) & { claims?: true }) | undefined;
+    if (!f || f.claims) continue;
+    const wrapped = (async (...args: any[]) => {
+      const r = await f.apply(a, args);
+      const id = r?.status === "review" ? r.review?.reviewId ?? r.review?.id : undefined;
+      if (typeof id === "string") claimInstallReview(id);
+      return r;
+    }) as typeof f;
+    wrapped.claims = true;
+    (a as any)[name] = wrapped;
+  }
 }
 function offerReviews() {
   const fresh = reviews.due(Date.now());

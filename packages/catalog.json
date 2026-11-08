@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.3.0",
-    "sha256": "0a7d178488665adb2eb0399e13e6a32a4da41f5ced4f50aa0cfa744f41cfae26",
-    "size": 163499,
+    "sha256": "241ded7b3c3ccd6b65bfeb2ca79a5a6a35235c0a96daf56ea6f3f04b4386fb8b",
+    "size": 163532,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -942,8 +942,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.4.0",
-    "sha256": "af2d32ad0da099e473f8f6353f6798958532940ebfb10649e909c1749312f20c",
-    "size": 122966,
+    "sha256": "40ac1955dfc310b9710ebe52ea75ab085cc11f9865430cee513b09ae4c326f7a",
+    "size": 122990,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -2583,8 +2583,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.1.0",
-    "sha256": "505b319d2bb5af12027d3c5303535d9ea0c1b481d0b5950fe0aea9bb0e986b3e",
-    "size": 84908,
+    "sha256": "2499472bc209da0e0b9bf4be0d592a54074d281dde671a254f11437f3712715f",
+    "size": 84934,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -2776,8 +2776,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "4c343016fe7f5a1eae8436cac3045f831deca56516259cfe4fe62821a3ddd872",
-    "size": 295883,
+    "sha256": "f6cfd84ba79583bc1531e200ec707a4bc106ede60485e957e8a010fc9ac2e910",
+    "size": 295935,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -2962,8 +2962,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "3fb4910024c9c60439dc71225f70cd7a240b123c23553f99e8fdad6f5be78240",
-    "size": 37896,
+    "sha256": "ca3864662887115c6750998bda6869f079f2949883ff74bd019c54869371c2b4",
+    "size": 37925,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -3050,8 +3050,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "e8896de46272bcc512b12840bb8dffe05e9d1c741927385b2689eafdf2174427",
-    "size": 52637,
+    "sha256": "20a90fb0a7b6d8ccd31840ed3ce234b42e32330471f595987e77d103e63494e6",
+    "size": 52661,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -3135,8 +3135,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.0.0",
-    "sha256": "e18c9985c68355cd04068cdd0b9cc2c474ffcb1a2f2bdd7a2d8cf8970defd9ec",
-    "size": 45312,
+    "sha256": "5468daf11f5305ee21e8b03653ae31c6dcaf1b989ad5a1046f25100b4b572124",
+    "size": 71569,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -3447,13 +3447,28 @@
         "server"
       ],
       "minHost": "0.1.0"
+    },
+    "listing": {
+      "summary": "A fast, private notes app that lives in Mini.",
+      "keywords": [
+        "notes",
+        "writing",
+        "text"
+      ],
+      "screenshots": [
+        {
+          "file": "screenshots/home.png",
+          "alt": "The Notes app with a list of notes on the left and an empty editor on the right.",
+          "surface": "view"
+        }
+      ]
     }
   },
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "91385262e365d27a4d014f9a29be9045390af7a72d5a52ebf6f25d8eab87296b",
-    "size": 86336,
+    "sha256": "61f1c9f15fe4d79188e9329db041c92a9d814ef2da000a88c7636d91841ab6f4",
+    "size": 86955,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -3533,8 +3548,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.2.0",
-    "sha256": "629b1a802740715ac4e91dd255a908b83935faa6aae676790aa86d6af275ae1d",
-    "size": 69953,
+    "sha256": "b147fdd250bbba9e3569db7d1a2d41c938c90c6072ea38a3d19c23fc1f8b7b5e",
+    "size": 69976,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -4156,8 +4171,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.0.0",
-    "sha256": "f83ee04d2e96318b0740bee969c74e6bcfee1d416a050f7a740fbc029f2e2f65",
-    "size": 46971,
+    "sha256": "9e5a37d8e0ed7c637fd2dce9211bd1772a9e90e828710c09444dd0c9172aab99",
+    "size": 91226,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -4420,13 +4435,28 @@
         "server"
       ],
       "minHost": "0.1.0"
+    },
+    "listing": {
+      "summary": "What Mini is using: processor, memory, disk and health.",
+      "keywords": [
+        "system",
+        "monitor",
+        "diagnostics"
+      ],
+      "screenshots": [
+        {
+          "file": "screenshots/diagnostics.png",
+          "alt": "The System Monitor showing processor, memory, disk and health tiles and a processor chart.",
+          "surface": "view"
+        }
+      ]
     }
   },
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.0.0",
-    "sha256": "d582ff1d3cf544a86d83e09100ac29fabbe5b6e88df08580a46de04b977173ba",
-    "size": 70763,
+    "sha256": "1a80aae5978366aa9c7bfb3ea626cd49cf3ac0ebad625cb69783cd7ce1d531c3",
+    "size": 70796,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -4963,8 +4993,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.1.0",
-    "sha256": "364d136b038244dbcd251627c596daad0f81d32ff174fa5c05713b1f08ee11ac",
-    "size": 187832,
+    "sha256": "43cb236b53c4116d9b984041edb7aa5aaff57b898ce6d43dcc78914c925da9b2",
+    "size": 202083,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -5212,13 +5242,28 @@
         "server"
       ],
       "minHost": "0.1.0"
+    },
+    "listing": {
+      "summary": "A terminal with sessions you can see and manage.",
+      "keywords": [
+        "terminal",
+        "shell",
+        "sessions"
+      ],
+      "screenshots": [
+        {
+          "file": "screenshots/home.png",
+          "alt": "The Terminal app showing a shell prompt and the list of running sessions on the right.",
+          "surface": "view"
+        }
+      ]
     }
   },
   {
     "packageId": "dev.mini.voice",
     "version": "2.0.0",
-    "sha256": "af1772fdd8c97186ec43cf55f00f1ca170c0a497883e244b79b4e308232e6d5d",
-    "size": 56687,
+    "sha256": "5ac675e7885e70e863a18e9bf23f7a1d7d98c77bd578399df805bb486a27ce1e",
+    "size": 56719,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

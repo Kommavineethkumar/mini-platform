@@ -1,0 +1,15 @@
+{
+  "summary": "What Mini is using: processor, memory, disk and health.",
+  "keywords": [
+    "system",
+    "monitor",
+    "diagnostics"
+  ],
+  "screenshots": [
+    {
+      "file": "screenshots/diagnostics.png",
+      "alt": "The System Monitor showing processor, memory, disk and health tiles and a processor chart.",
+      "surface": "view"
+    }
+  ]
+}

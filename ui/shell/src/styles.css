@@ -164,3 +164,25 @@ button { -webkit-tap-highlight-color: transparent; }
 :root[data-motion="reduced"] .onb-step .onb-head, :root[data-motion="reduced"] .onb-step .onb-body { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .onb-step .onb-head, :root:not([data-motion="full"]) .onb-step .onb-body { animation-name: mini-fade; } }
 .onb-step:focus { outline: none; }
+
+/* Library: kind chips, screenshots and lightbox (AK5) */
+.kind-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.kind-chip { border: 1px solid var(--hair); background: transparent; color: var(--muted); border-radius: 999px; padding: 3px 11px; font-size: 12.5px; cursor: pointer; }
+.kind-chip:hover { background: var(--hover); color: var(--ink); }
+.kind-chip[aria-pressed="true"] { background: var(--fill2, #e8e8ec); color: var(--ink); border-color: var(--ink); font-weight: 600; }
+.kind-chip:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
+.shots-strip { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; scroll-snap-type: x proximity; }
+.shot { flex: none; width: 240px; aspect-ratio: 16 / 10; padding: 0; border: 1px solid var(--hair); border-radius: 8px; overflow: hidden; background: var(--fill); cursor: zoom-in; scroll-snap-align: start; }
+.shot img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
+.shot:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
+.lightbox { position: fixed; inset: 0; z-index: 3000; background: rgba(8, 10, 14, .78); display: flex; align-items: center; justify-content: center; padding: 40px 64px; }
+.lightbox figure { margin: 0; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.lightbox img { max-width: min(1100px, 100%); max-height: calc(100vh - 140px); border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,.5); background: var(--bg); }
+.lightbox figcaption { color: #fff; font-size: 13px; text-align: center; }
+.lightbox figcaption .muted { color: rgba(255,255,255,.65); }
+.lb-x, .lb-n { position: absolute; width: 34px; height: 34px; border-radius: 50%; border: 0; background: rgba(255,255,255,.16); color: #fff; display: grid; place-items: center; cursor: pointer; }
+.lb-x { top: 16px; right: 16px; }
+.lb-n { top: 50%; transform: translateY(-50%); }
+.lb-prev { left: 16px; } .lb-next { right: 16px; }
+.lb-x:hover, .lb-n:hover { background: rgba(255,255,255,.28); }
+.lb-x:focus-visible, .lb-n:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }

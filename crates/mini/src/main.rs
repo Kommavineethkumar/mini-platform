@@ -5,7 +5,9 @@
 //! mini call <action> [json-input] [--as-agent NAME] [--no-wait] [--profile DIR]
 //! mini backup --out FILE.minibackup [--no-vault] [secret flags] | mini restore FILE.minibackup [secret flags]
 //! mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--profile DIR]
-//! mini app new <name> [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
+//! mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST] [--surfaces widget,status] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
+//! mini app check [<folder>|<file.minipkg>] [--json]
+//! mini app schema [--out FILE|-]
 //! mini app pack <built-folder> [--out FILE]
 //! mini --licenses
 //! mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo] [--closed]
@@ -36,9 +38,13 @@ const USAGE: &str = "Usage:
   mini restore FILE.minibackup [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--profile DIR]
                                                      add a backup's data to this computer (approve it in Mini)
   mini app install <file.minipkg> [--scope user|workspace|project] [--yes]
-  mini app new <name> [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
-                                                     scaffold a new mini app
+  mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--point ID] [--surfaces widget,status]
+                      [--pack-type language|theme|skills] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
+                                                     scaffold a new app, add-on (plugin), service, pack or browser extension
+  mini app check [<folder>|<file.minipkg>] [--json] check a package the way an install would (same errors); exit 1 on error
+  mini app schema [--out FILE|-]                     write the manifest JSON Schema (default manifest.schema.json) for editors
   mini app pack <built-folder> [--out FILE]          zip a built app into a .minipkg
+  mini app test|dev|sign|publish                     coming in a later phase
   mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo] [--closed]
                                                      run a Portal server (default 127.0.0.1:7420). --closed turns
                                                      self-service sign-up off (invite only); it wins over MINI_PORTAL_CLOSED.
@@ -501,14 +507,17 @@ fn export(mut p: lexopt::Parser) -> Result<()> {
 fn app(mut p: lexopt::Parser) -> Result<()> {
     let sub = match p.next()? {
         Some(Value(v)) => v.string()?,
-        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace|project] | new <name> | pack <folder>"),
+        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace|project] | new <name> | check [<folder>] | schema | pack <folder>"),
     };
     match sub.as_str() {
         "install" => app_install(p),
         "new" => app_new(p),
+        "check" => app_check(p),
+        "schema" => app_schema(p),
         "pack" => app_pack(p),
-        // todo(integrator/sdk): dev, publish
-        other => bail!("`mini app {other}` is not available yet"),
+        // Planned in docs/design/app-kinds.md § 9.2 and § 12 (phase 6). They fail on purpose so a script never mistakes them for done.
+        "test" | "dev" | "sign" | "publish" => bail!("`mini app {sub}` is coming in a later phase (see docs/design/app-kinds.md § 12). Today: new, check, schema, pack, install."),
+        other => bail!("unknown app command `{other}`\n\n{USAGE}"),
     }
 }
 
@@ -583,7 +592,7 @@ fn app_install(mut p: lexopt::Parser) -> Result<()> {
 }
 
 fn app_new(mut p: lexopt::Parser) -> Result<()> {
-    let mut spec = appdev::NewApp { name: String::new(), id: None, title: None, publisher: None };
+    let mut spec = appdev::NewApp::default();
     let mut dir = PathBuf::from(".");
     let mut named = false;
     while let Some(arg) = p.next()? {
@@ -592,6 +601,14 @@ fn app_new(mut p: lexopt::Parser) -> Result<()> {
             Long("title") => spec.title = Some(p.value()?.string()?),
             Long("publisher") => spec.publisher = Some(p.value()?.string()?),
             Long("dir") => dir = p.value()?.into(),
+            Long("kind") => {
+                let k = p.value()?.string()?;
+                spec.kind = Some(mini_contract::AppKind::parse(&k).ok_or_else(|| anyhow!("--kind \"{k}\" must be one of app, plugin, service, pack, extension."))?);
+            }
+            Long("for") => spec.host = Some(p.value()?.string()?),
+            Long("point") => spec.point = Some(p.value()?.string()?),
+            Long("surfaces") => spec.surfaces.extend(p.value()?.string()?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty())),
+            Long("pack-type") => spec.pack_type = Some(p.value()?.string()?),
             Value(v) if !named => {
                 spec.name = v.string()?;
                 named = true;
@@ -600,10 +617,72 @@ fn app_new(mut p: lexopt::Parser) -> Result<()> {
         }
     }
     if !named {
-        bail!("missing <name>\n\nusage: mini app new <name> [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]");
+        bail!("missing <name>\n\nusage: mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--surfaces widget,status] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]");
     }
+    let kind = spec.kind.unwrap_or(mini_contract::AppKind::App);
     let (target, files) = appdev::scaffold(&spec, &dir)?;
-    println!("Created {}:\n  {}\n\nNext: build it, then `mini app pack <folder holding manifest.json>` and `mini app install <file>`.", target.display(), files.join("\n  "));
+    let next = match kind {
+        mini_contract::AppKind::Pack | mini_contract::AppKind::Extension => "Next: `mini app check <folder>`, build it (`pnpm build` inside a Mini checkout) and `mini app pack <folder holding manifest.json>`.",
+        _ => "Next: `mini app check <folder>`, build it, then `mini app pack <folder holding manifest.json>` and `mini app install <file>`.",
+    };
+    println!("Created {} {}:\n  {}\n\n{next}", kind, target.display(), files.join("\n  "));
+    Ok(())
+}
+
+/// `mini app check`: exit status 0 when the package would install, 1 when it would not (the same errors, word for word).
+fn app_check(mut p: lexopt::Parser) -> Result<()> {
+    let mut path: Option<PathBuf> = None;
+    let mut json_out = false;
+    while let Some(arg) = p.next()? {
+        match arg {
+            Long("json") => json_out = true,
+            Value(v) if path.is_none() => path = Some(v.into()),
+            other => return Err(other.unexpected().into()),
+        }
+    }
+    let path = path.unwrap_or_else(|| PathBuf::from("."));
+    let r = appdev::check(&path)?;
+    if json_out {
+        println!("{}", serde_json::to_string_pretty(&r.to_json())?);
+    } else {
+        for (_, message) in &r.errors {
+            println!("error: {message}");
+        }
+        for w in &r.warnings {
+            println!("warning: {w}");
+        }
+        if r.ok() {
+            println!("ok: {} {} is a valid {} ({}).", r.id.as_deref().unwrap_or("?"), r.version.as_deref().unwrap_or("?"), r.kind.map_or("app".into(), |k| k.to_string()), r.mode);
+        } else {
+            println!("{} error{}: this package would not install.", r.errors.len(), if r.errors.len() == 1 { "" } else { "s" });
+        }
+        for n in &r.notes {
+            println!("note: {n}");
+        }
+    }
+    std::io::stdout().flush()?;
+    if !r.ok() {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+/// `mini app schema`: write the JSON Schema of `manifest.json` so editors can validate and complete it.
+fn app_schema(mut p: lexopt::Parser) -> Result<()> {
+    let mut out = PathBuf::from("manifest.schema.json");
+    while let Some(arg) = p.next()? {
+        match arg {
+            Long("out") | Short('o') => out = p.value()?.into(),
+            other => return Err(other.unexpected().into()),
+        }
+    }
+    let text = appdev::schema_text();
+    if out.as_os_str() == "-" {
+        print!("{text}");
+    } else {
+        std::fs::write(&out, text).with_context(|| format!("cannot write {}", out.display()))?;
+        println!("Wrote {}. Point your editor at it, for example in VS Code settings: \"json.schemas\": [{{ \"fileMatch\": [\"manifest.json\"], \"url\": \"./{}\" }}]", out.display(), out.display());
+    }
     Ok(())
 }
 

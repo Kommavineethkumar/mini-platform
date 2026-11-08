@@ -93,9 +93,19 @@ export interface InstallReview {
   /** Set when installing would take over another app's id: the app it removes, and the host's warning (shown above Install). */
   replaces?: ExistingApp;
   warning?: string;
+  /** Set when this review is for an update (AK6): the version it moves from and the permissions it adds (marked in the dialog). */
+  update?: UpdateInfo;
 }
+/** What the host says an update changes. `added` lists the permissions this version asks for that the installed one did not. */
+export interface UpdateInfo { from: string; to?: string; via?: string; added: AddedPermission[] }
+export interface AddedPermission { id: string; label?: string; reason?: string; change: "new" | "wider" }
 /** The installed app a package would replace (`replaces` of a review, `detail.existing` of `app_id_taken`). */
 export interface ExistingApp { appId?: string; name: string; publisher: string; source: string; version: string; publisherId?: string; scope?: { kind: string; id?: string } }
+
+export function normalizeUpdate(u: any): UpdateInfo {
+  const added = Array.isArray(u?.added) ? u.added.filter((a: any) => a && typeof a.id === "string").map((a: any) => ({ id: String(a.id), label: typeof a.label === "string" ? a.label : undefined, reason: typeof a.reason === "string" && a.reason ? a.reason : undefined, change: a.change === "wider" ? "wider" : "new" })) : [];
+  return { from: String(u?.from ?? ""), to: typeof u?.to === "string" ? u.to : undefined, via: typeof u?.via === "string" ? u.via : undefined, added };
+}
 
 /** Host review (HOST_API `POST /apps/install`, CR H1) → `InstallReview`. Also accepts an already-normalised review. */
 export function normalizeReview(raw: any): InstallReview {
@@ -110,8 +120,19 @@ export function normalizeReview(raw: any): InstallReview {
     expiresAt: raw?.expiresAt,
     ...(raw?.replaces && typeof raw.replaces === "object" ? { replaces: raw.replaces as ExistingApp } : {}),
     ...(typeof raw?.warning === "string" && raw.warning ? { warning: raw.warning } : {}),
+    ...(raw?.update && typeof raw.update === "object" ? { update: normalizeUpdate(raw.update) } : {}),
   };
 }
+export type UpdatePolicyValue = "click" | "auto-safe" | "off";
+/** The policy in force for one app: `source` says who set it; `locked` means the organisation decides and the person cannot change it. */
+export interface UpdatePolicy { value: UpdatePolicyValue; source: "person" | "org" | "default"; locked: boolean }
+/** One update on offer (`GET /updates`). */
+export interface UpdateOfferWire {
+  appId: string; name: string; kind?: string; installedVersion: string; version: string; source?: string;
+  permissionsAdded: AddedPermission[]; whatsNew?: string | null; policy: UpdatePolicy; pinned?: string | null;
+  error?: { message: string; at?: number; version?: string } | null; firstSeenAt?: number | null;
+}
+export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string }[]; checkedAt?: number }
 export interface VaultItemMeta { id: string; kind: "login" | "api_key" | "note" | "portal_token"; title: string; site?: string; username?: string; provider?: string; createdAt: number; updatedAt: number }
 export interface SessionInfo { appId: string; id: string; title: string; status: "running"; startedAt: number; kind?: string; cwd?: string }
 export interface ExternalAgent { id: string; name: string; kind: string; status: string; createdAt: number; lastSeenAt?: number }
@@ -243,6 +264,15 @@ export const api = {
     return r?.status === "review" ? { status: "review", review: normalizeReview(r.review) } : r;
   },
   confirmInstall: (reviewId: string, grants: string[]) => req<{ status: "installed"; app: InstalledApp }>("POST", "/api/v1/apps/install/confirm", { reviewId, grants }),
+  // updates (AK6): the offers, one click to update, the per-app policy, and the shell's report that the new version started.
+  updates: () => req<UpdatesPayload>("GET", `/api/v1/updates${q({ context: "current" })}`),
+  updateApp: async (id: string, o: { version?: string; scope?: { kind: string; id?: string } } = {}): Promise<{ status: "updated"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
+    const r = await req<any>("POST", `/api/v1/apps/${encodeURIComponent(id)}/update`, o);
+    return r?.status === "review" ? { status: "review", review: normalizeReview(r.review) } : r;
+  },
+  updatePolicy: (id: string) => req<UpdatePolicy>("GET", `/api/v1/apps/${encodeURIComponent(id)}/update-policy`),
+  setUpdatePolicy: (id: string, value: UpdatePolicyValue) => req<UpdatePolicy>("PUT", `/api/v1/apps/${encodeURIComponent(id)}/update-policy`, { value }),
+  started: (id: string, ok: boolean, error?: string) => req<{ probation: boolean; rolledBack?: boolean; kept?: string; version?: string }>("POST", `/api/v1/apps/${encodeURIComponent(id)}/started`, { ok, ...(error ? { error } : {}) }),
   uninstall: (id: string, scope?: string, purge = false) => req("DELETE", `/api/v1/apps/${id}${q({ scope, purge: purge ? 1 : undefined })}`),
   /** End the app's running worker calls, terminals and tokens without turning it off (CR F5). */
   stopApp: (id: string) => req<{ id: string; stopped: { workerCalls: number; terminals: number; uiInvocations: number; tokens: number } }>("POST", `/api/v1/apps/${id}/stop`),

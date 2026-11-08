@@ -54,6 +54,7 @@ export const ICONS: Record<string, string> = {
  "branch": "<circle cx=\"4.4\" cy=\"3.6\" r=\"1.5\"></circle><circle cx=\"4.4\" cy=\"12.4\" r=\"1.5\"></circle><circle cx=\"11.6\" cy=\"5.6\" r=\"1.5\"></circle><path d=\"M4.4 5.1v5.8M11.6 7.1c0 2.4-2 3-4.4 3.6-1.4.3-2.4.9-2.8 1.7\"></path>",
  "bell": "<path d=\"M4 11V7.4a4 4 0 0 1 8 0V11l1.2 1.4H2.8z\"></path><path d=\"M6.6 13.6a1.5 1.5 0 0 0 2.8 0\"></path>",
  "filter": "<path d=\"M2.4 3.2h11.2L9.2 8.6v4.2l-2.4 1V8.6z\"></path>",
+ "update": "<circle cx=\"8\" cy=\"8\" r=\"5.8\"></circle><path d=\"M8 11.2V5.2M5.4 7.8L8 5.2l2.6 2.6\"></path>",
  "refresh": "<path d=\"M13 4.6V2.4M13 4.6h-2.2M13 4.6A5.4 5.4 0 1 0 13.4 9\"></path>",
  "sync": "<path d=\"M2.8 6.4A5.4 5.4 0 0 1 12.6 5M13.2 9.6A5.4 5.4 0 0 1 3.4 11M12.8 2.6V5h-2.4M3.2 13.4V11h2.4\"></path>",
  "trash": "<path d=\"M2.8 4.4h10.4M6.2 4.4V2.8h3.6v1.6M4 4.4l.7 9h6.6l.7-9\"></path>",

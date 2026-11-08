@@ -40,3 +40,4 @@
 .lc-badges .lc-badge { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .lc-badge[data-active="0"] { opacity: .7; }
 .lc-badge[data-required="1"] { background: var(--warn-wash); color: var(--warn-ink); }
+.lc-upd { margin-right: 6px; }

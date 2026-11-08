@@ -11,6 +11,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkListing, describe as describeListing } from "./listing.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // fflate is a devDependency of @mini/sdk (so no root change is needed): resolve it from there.
@@ -58,13 +59,23 @@ export function validateDist(dist, files, manifest) {
   if (manifest.icon && !files.includes(manifest.icon)) throw new Error(`icon ${manifest.icon} is missing from dist`);
 }
 
-/** Deterministic zip of a dist folder. Returns the bytes. */
-export function packDir(dist) {
+/**
+ * Deterministic zip of a dist folder. Returns the bytes.
+ * `listingDir` (default: none) is a source folder `listing/` (listing.json and screenshots/) that is added to the package
+ * under `listing/` unless dist already carries one. The listing rules (screenshots, sizes, alt text) are checked here
+ * (tools/listing.mjs, shared with the host's install check).
+ */
+export function packDir(dist, listingDir) {
   const files = listFiles(dist);
   const manifest = JSON.parse(readFileSync(join(dist, "manifest.json"), "utf8"));
   validateDist(dist, files, manifest);
   const entries = {};
   for (const f of files) entries[f] = [new Uint8Array(readFileSync(join(dist, f))), { level: 9, mtime: FIXED_TIME }];
+  if (listingDir && existsSync(listingDir) && !files.some((f) => f.startsWith("listing/"))) {
+    for (const f of listFiles(listingDir)) entries[`listing/${f}`] = [new Uint8Array(readFileSync(join(listingDir, f))), { level: 9, mtime: FIXED_TIME }];
+  }
+  const found = Object.entries(entries).filter(([name]) => name.startsWith("listing/")).map(([name, [b]]) => describeListing(name, b));
+  try { checkListing(found); } catch (e) { throw new Error(`listing: ${e.message}`); }
   const bytes = zipSync(entries, { level: 9, mtime: FIXED_TIME });
   if (bytes.length > MAX_PACKAGE) throw new Error(`package is ${bytes.length} bytes (max ${MAX_PACKAGE})`);
   return { bytes, manifest };
@@ -83,10 +94,16 @@ export function buildCatalog(outDir) {
   const entries = [];
   for (const f of readdirSync(outDir).filter((f) => f.endsWith(".minipkg")).sort()) {
     const bytes = readFileSync(join(outDir, f));
-    const files = unzipSync(new Uint8Array(bytes), { filter: (x) => x.name === "manifest.json" });
+    const files = unzipSync(new Uint8Array(bytes), { filter: (x) => x.name === "manifest.json" || x.name.startsWith("listing/") });
     if (!files["manifest.json"]) { console.warn(`! ${f}: no manifest.json inside, skipped`); continue; }
     const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"]));
-    entries.push({ packageId: manifest.id, version: manifest.version, sha256: sha256(bytes), size: bytes.length, manifest });
+    const entry = { packageId: manifest.id, version: manifest.version, sha256: sha256(bytes), size: bytes.length, manifest };
+    // What the Library shows without opening the package (works offline): summary, keywords, screenshots (files stay in the package).
+    let listing = null;
+    try { listing = checkListing(Object.entries(files).filter(([n]) => n.startsWith("listing/")).map(([n, b]) => describeListing(n, b))); }
+    catch (e) { console.warn(`! ${f}: ${e.message}`); }
+    if (listing) entry.listing = listing;
+    entries.push(entry);
   }
   entries.sort((a, b) => a.packageId.localeCompare(b.packageId));
   writeAtomic(join(outDir, "catalog.json"), JSON.stringify(entries, null, 2) + "\n");
@@ -108,7 +125,7 @@ export function packAll({ appsDir = join(root, "apps"), outDir = join(root, "pac
     const dist = join(appsDir, name, "dist");
     if (!existsSync(join(dist, "manifest.json"))) { log(`- ${name}: no dist/ (run its build first), skipped`); continue; }
     try {
-      const { bytes, manifest } = packDir(dist);
+      const { bytes, manifest } = packDir(dist, join(appsDir, name, "listing"));
       writeAtomic(join(outDir, `${manifest.id}.minipkg`), bytes);
       packed.push({ name, id: manifest.id, version: manifest.version, size: bytes.length, sha256: sha256(bytes) });
       log(`+ ${manifest.id}@${manifest.version}  ${(bytes.length / 1024).toFixed(1)} KB  ${sha256(bytes).slice(0, 12)}`);

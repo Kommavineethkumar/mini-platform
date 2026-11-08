@@ -3,7 +3,7 @@
 use crate::auth::{Caller, SameOrigin};
 use crate::error::{err, forbidden, ApiError, ApiResult};
 use crate::state::S;
-use crate::{apps, assets, caps, dispatch, env, portal, ws};
+use crate::{apps, assets, caps, dispatch, env, policy, portal, updates, ws};
 use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest, Path, Query, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode};
@@ -74,6 +74,11 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/org-config", get(app_org_config))
         .route("/apps/{id}/token", post(app_token))
         .route("/catalog", get(catalog))
+        .route("/catalog/{id}/listing/{*file}", get(listing_file))
+        .route("/updates", get(updates_list))
+        .route("/apps/{id}/update", post(update_app))
+        .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
+        .route("/apps/{id}/started", post(app_started))
         .route("/packages/publish", post(publish))
         .route("/dev/link", post(dev_link))
         .route("/dev/shell-token", get(dev_shell_token))
@@ -381,7 +386,7 @@ async fn list_apps(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json
         .as_array()
         .into_iter()
         .flatten()
-        .map(|a| json!({ "id": a["id"], "name": a["name"], "version": a["version"], "icon": a["icon"], "enabled": a["enabled"], "required": a["required"] }))
+        .map(|a| json!({ "id": a["id"], "name": a["name"], "version": a["version"], "icon": a["icon"], "kind": a["kind"], "enabled": a["enabled"], "required": a["required"] }))
         .collect();
     ok(Value::Array(rows))
 }
@@ -396,6 +401,12 @@ async fn get_app(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiRe
     v["settings"] = apps::app_settings(&s, &app)?;
     v["storage"] = json!({ "keys": keys, "bytes": bytes });
     v["installs"] = Value::Array(installs);
+    // kind, listing (screenshots), update policy and history, any update error (AK5, AK6).
+    if let (Some(extra), Some(o)) = (updates::app_extras(&s, &s.current_context()?, &app).as_object(), v.as_object_mut()) {
+        for (k, x) in extra {
+            o.entry(k.clone()).or_insert_with(|| x.clone());
+        }
+    }
     ok(v)
 }
 
@@ -609,50 +620,116 @@ async fn catalog(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<V
     c.need_sc()?;
     let ctx = ctx_from_query(&s, &q)?;
     let text = q.get("q").map(|t| t.to_lowercase()).filter(|t| !t.is_empty());
-    let visible = apps::visible_apps(&s, &ctx)?;
-    let suggestions = s.store.kv_get("core:suggestions", &ctx.workspace)?.unwrap_or(json!([]));
-    let suggested = |pid: &str| suggestions.as_array().map(|a| a.iter().any(|x| x["packageId"] == pid)).unwrap_or(false);
-    let decorate = |mut v: Value| {
-        let pid = v["packageId"].as_str().unwrap_or_default().to_string();
-        let installed = visible.iter().find(|a| a.id == pid);
-        v["installed"] = json!(installed.is_some());
-        v["installedVersion"] = json!(installed.map(|a| a.version.clone()));
-        v["updateAvailable"] = json!(installed.map(|a| apps::semver_gt(v["version"].as_str().unwrap_or(""), &a.version)).unwrap_or(false));
-        v["suggested"] = json!(suggested(&pid));
-        v
-    };
-    let mut out: Vec<Value> = apps::local_catalog()
-        .into_iter()
-        .map(|l| {
-            json!({
-                "packageId": l.package_id,
-                "version": l.version,
-                "name": l.manifest.name,
-                "publisher": l.manifest.publisher.name,
-                "description": l.manifest.description,
-                "icon": format!("/api/v1/apps/{}/icon", l.package_id),
-                "category": l.manifest.category,
-                "scopeKind": "public",
-                "scopeId": null,
-                "availability": "available",
-                "sha256": l.sha256,
-                "manifest": l.manifest,
-                "source": "local",
-            })
-        })
-        .map(decorate)
-        .collect();
-    for v in portal::catalog(&s, &ctx, q.get("q").map(String::as_str)).await {
-        out.push(decorate(v));
-    }
+    // Local entries first, then the portals'; `kind`, `extends`, screenshots, `whatsNew`, `permissionsAdded` and the update
+    // policy are added by updates.rs (AK5, AK6).
+    let mut out = updates::prepared_entries(&s, &ctx, q.get("q").map(String::as_str)).await?;
     if let Some(t) = text {
         out.retain(|v| {
-            ["packageId", "name", "description", "category"]
+            ["packageId", "name", "description", "category", "summary"]
                 .iter()
                 .any(|k| v[*k].as_str().map(|x| x.to_lowercase().contains(&t)).unwrap_or(false))
         });
     }
     ok(Value::Array(out))
+}
+
+/// `GET /api/v1/catalog/{packageId}/listing/screenshots/{name}`: a screenshot from the package (bundled catalogue first, then the
+/// installed copy). Public like the app icon, so an `<img>` can load it; only files the listing rules allow are served.
+async fn listing_file(State(s): State<S>, Path((id, file)): Path<(String, String)>) -> Response {
+    let ct = if file.ends_with(".png") { "image/png" } else if file.ends_with(".webp") { "image/webp" } else { "" };
+    let name = file.strip_prefix("screenshots/").unwrap_or("");
+    let ok_name = !name.is_empty() && !name.contains('/') && !name.starts_with('.') && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_'));
+    let id_ok = !id.is_empty() && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-');
+    if ct.is_empty() || !ok_name || !id_ok {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let bytes = apps::local_listing_file(&id, &file).or_else(|| {
+        let app = apps::find_app(&s, &id).ok()??;
+        std::fs::read(app.dir.join("listing").join(&file)).ok()
+    });
+    match bytes {
+        Some(b) => (
+            [
+                ("content-type", ct),
+                ("cache-control", "max-age=300"),
+                ("x-content-type-options", "nosniff"),
+                ("content-security-policy", "default-src 'none'"),
+            ],
+            b,
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// `GET /api/v1/updates`: the updates on offer for the installed apps (with the permissions each adds and the policy in force)
+/// and the new versions still on probation.
+async fn updates_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let ctx = ctx_from_query(&s, &q)?;
+    ok(updates::list(&s, &ctx).await?)
+}
+
+#[derive(Deserialize)]
+struct UpdateBody {
+    scope: Option<ScopeBody>,
+    /// Update to this version (the host offers the newest; a pinned app is limited to its pin).
+    version: Option<String>,
+}
+
+/// `POST /api/v1/apps/{id}/update`: the person clicked the update icon. No new permissions: installs now. New permissions: a
+/// review comes back and nothing is installed until `POST /apps/install/confirm`.
+async fn update_app(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<UpdateBody>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let ctx = s.current_context()?;
+    let scope = match b.scope {
+        Some(sc) => Some(scope_of(&s, Some(sc))?),
+        None => None,
+    };
+    let (outcome, _) = updates::update_now(&s, &ctx, &id, scope, b.version.as_deref()).await?;
+    ok(match outcome {
+        updates::UpdateOutcome::Updated(app) => json!({ "status": "updated", "app": apps::app_json(&app) }),
+        updates::UpdateOutcome::Review(review) => json!({ "status": "review", "review": review }),
+    })
+}
+
+async fn get_update_policy(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let ctx = s.current_context()?;
+    apps::find_app(&s, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
+    ok(updates::effective_policy(&s, &policy::effective(&s, &ctx), &id).to_json())
+}
+
+async fn put_update_policy(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let ctx = s.current_context()?;
+    apps::find_app(&s, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
+    let value = b["value"].as_str().and_then(updates::Policy::parse).ok_or_else(|| err(ErrorCode::InvalidInput, "value must be click, auto-safe or off."))?;
+    let eff = policy::effective(&s, &ctx);
+    if updates::effective_policy(&s, &eff, &id).locked {
+        return Err(err(ErrorCode::DeniedByRule, "Your organisation decides how apps update, so this cannot be changed here."));
+    }
+    updates::set_person_policy(&s, &id, value)?;
+    ok(updates::effective_policy(&s, &eff, &id).to_json())
+}
+
+#[derive(Deserialize)]
+struct StartedBody {
+    ok: bool,
+    error: Option<String>,
+    scope: Option<ScopeBody>,
+}
+
+/// `POST /api/v1/apps/{id}/started` (shell only): the new version of an app started (`ok`) or did not. While it is on probation, a
+/// failure puts the previous version back.
+async fn app_started(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<StartedBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let scope = match b.scope {
+        Some(sc) => Some(scope_of(&s, Some(sc))?),
+        None => None,
+    };
+    let msg = b.error.as_deref().map(|e| e.chars().take(200).collect::<String>());
+    ok(updates::report_started(&s, &id, scope.as_ref(), b.ok, msg.as_deref())?)
 }
 
 async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {

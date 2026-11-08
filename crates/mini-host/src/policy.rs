@@ -51,6 +51,9 @@ pub const ENFORCEMENT: &[(&str, &str)] = &[
     ("devices.requireEncryption", "none"),
     ("devices.approval", "portal"),
     ("devices.allowDeveloperMode", "host"),
+    ("background.allow", "host"),
+    ("apps.autoUpdate", "host"),
+    ("apps.pins", "host"),
     ("dashboard.startPage", "app"),
     ("dashboard.inlineApprovals", "app"),
     ("publishing.publishRequires", "portal"),
@@ -81,6 +84,35 @@ impl Effective {
 /// A key the org has not published allows it; only an explicit `false` locks developer mode off.
 pub fn developer_mode_allowed(eff: &Effective) -> bool {
     eff.flag("devices", "allowDeveloperMode") != Some(false)
+}
+
+/// `apps.autoUpdate` (AK6): how apps in this org update. `person` (or no key) leaves it to each person; `click`, `auto-safe` and
+/// `off` decide for every app (D28: click-to-update is the default, auto-safe never installs new permissions).
+pub fn apps_auto_update(eff: &Effective) -> Option<String> {
+    eff.org.as_ref()?;
+    let v = eff.area("apps")?.get("autoUpdate")?.as_str()?;
+    matches!(v, "click" | "auto-safe" | "off").then(|| v.to_string())
+}
+
+/// `apps.pins`: `["dev.mini.notes@1.2.0", ...]`, the one version of an app the org lets its members run. A malformed entry
+/// is ignored. App ids are lower case, so the match is on the exact id.
+pub fn app_pins(eff: &Effective) -> Vec<(String, String)> {
+    if eff.org.is_none() {
+        return Vec::new();
+    }
+    let Some(list) = eff.area("apps").and_then(|a| a.get("pins")).and_then(|v| v.as_array()) else { return Vec::new() };
+    list.iter()
+        .filter_map(|v| v.as_str())
+        .filter_map(|s| s.trim().split_once('@'))
+        .filter(|(id, ver)| !id.is_empty() && semver::Version::parse(ver).is_ok())
+        .map(|(id, ver)| (id.to_string(), ver.to_string()))
+        .collect()
+}
+
+/// `background.allow` (default true): may Mini keep running with no window open and start at login (AK20, D27)? A key the
+/// org has not published allows it; only an explicit `false` locks both settings off. See `background.rs`.
+pub fn background_allowed(eff: &Effective) -> bool {
+    eff.flag("background", "allow") != Some(false)
 }
 
 /// `agent.domains`: the sites an agent may act on. `None` when the org has not published a non-empty list.
@@ -454,6 +486,23 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), ENFORCEMENT.len(), "no key is listed twice");
+    }
+
+    #[test]
+    fn apps_policy_readers() {
+        let eff = |apps: Value| {
+            let mut areas = Map::new();
+            areas.insert("apps".into(), apps);
+            Effective { org: Some("o".into()), areas, ..Default::default() }
+        };
+        assert_eq!(apps_auto_update(&eff(json!({"autoUpdate": "auto-safe"}))).as_deref(), Some("auto-safe"));
+        assert_eq!(apps_auto_update(&eff(json!({"autoUpdate": "person"}))), None, "person leaves it to each person");
+        assert_eq!(apps_auto_update(&eff(json!({"autoUpdate": "sometimes"}))), None);
+        assert_eq!(apps_auto_update(&Effective::default()), None, "outside an org nothing applies");
+        let pins = app_pins(&eff(json!({"pins": ["dev.mini.notes@1.2.0", "bad", "x@oops", 5]})));
+        assert_eq!(pins, vec![("dev.mini.notes".to_string(), "1.2.0".to_string())]);
+        assert!(app_pins(&Effective::default()).is_empty());
+        assert!(ENFORCEMENT.contains(&("apps.autoUpdate", "host")) && ENFORCEMENT.contains(&("apps.pins", "host")));
     }
 
     #[test]

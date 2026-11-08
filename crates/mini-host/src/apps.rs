@@ -38,6 +38,7 @@ pub fn parse_package(bytes: Vec<u8>) -> MiniResult<ParsedPackage> {
     }
     let mut total: u64 = 0;
     let mut manifest_raw: Option<Vec<u8>> = None;
+    let mut listing_files: Vec<crate::listing::File> = Vec::new();
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(|e| bad(format!("Corrupt archive entry: {e}")))?;
         let name = f.name().map_err(|e| bad(format!("Invalid file name in package: {e}")))?.to_string();
@@ -61,6 +62,20 @@ pub fn parse_package(bytes: Vec<u8>) -> MiniResult<ParsedPackage> {
                 return Err(bad("manifest.json is too large."));
             }
             (&mut f).take(1024 * 1024 + 1).read_to_end(&mut buf).map(|n| n as u64)
+        } else if name.starts_with("listing/") {
+            // Listing material (docs/design/app-kinds.md § 5.2): keep what the rules need (the first bytes of an image, the
+            // whole of listing.json) and let `listing::check` judge sizes; the rest is read to the end like any file.
+            let keep = if name == "listing/listing.json" { crate::listing::MAX_LISTING_JSON_BYTES } else { crate::listing::HEAD_BYTES as u64 };
+            let size = f.size();
+            let first = (&mut f).take(keep.min(size)).read_to_end(&mut buf);
+            let rest = first.and_then(|n| std::io::copy(&mut (&mut f).take(limit.saturating_sub(n as u64) + 1), &mut std::io::sink()).map(|m| m + n as u64));
+            listing_files.push(crate::listing::File {
+                path: name.clone(),
+                size,
+                head: buf.iter().take(crate::listing::HEAD_BYTES).copied().collect(),
+                body: (name == "listing/listing.json" && size <= crate::listing::MAX_LISTING_JSON_BYTES).then(|| buf.clone()),
+            });
+            rest
         } else {
             std::io::copy(&mut (&mut f).take(limit + 1), &mut std::io::sink())
         };
@@ -72,6 +87,7 @@ pub fn parse_package(bytes: Vec<u8>) -> MiniResult<ParsedPackage> {
             manifest_raw = Some(buf);
         }
     }
+    crate::listing::check(&listing_files).map_err(|e| bad(format!("The listing in this package is not valid. {e}")))?;
     let raw = manifest_raw.ok_or_else(|| bad("Package has no manifest.json at its root."))?;
     let manifest: Manifest =
         serde_json::from_slice(&raw).map_err(|e| bad(format!("manifest.json is not valid: {e}")))?;
@@ -306,6 +322,7 @@ pub fn app_json(app: &InstalledApp) -> Value {
         "version": app.version,
         "name": app.manifest.name,
         "icon": format!("/api/v1/apps/{}/icon", app.id),
+        "kind": app.manifest.effective_kind(),
         "manifest": app.manifest,
         "scope": app.scope,
         "enabled": app.enabled,
@@ -316,7 +333,7 @@ pub fn app_json(app: &InstalledApp) -> Value {
     })
 }
 
-fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
+pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
     let as_agent = c.constraints.get("as").and_then(|v| v.as_str()) == Some("agent");
     match c.id.as_str() {
         "actions.invoke" if as_agent => "Can act as your agent".into(),
@@ -390,6 +407,10 @@ pub fn review_json(r: &PendingReview) -> Value {
         "capabilities": caps,
         "expiresAt": r.created_at + REVIEW_TTL_MS,
     });
+    if let Some(u) = &r.update {
+        // An update: `added` are the permissions the new version asks for that the installed one did not (the shell marks them).
+        out["update"] = json!({ "from": u.from, "to": m.version, "added": u.added, "via": u.via });
+    }
     if let Some(prev) = &r.replaces {
         out["replaces"] = prev.clone();
         out["warning"] = json!(format!(
@@ -509,13 +530,19 @@ pub fn begin_install_with(
         source: source.into(),
         required,
         created_at: now_ms(),
+        update: None,
     };
+    Ok(InstallOutcome::Review(store_review(state, review)))
+}
+
+/// Keep a review for the person to answer (for an hour) and return its JSON.
+pub(crate) fn store_review(state: &HostState, review: PendingReview) -> Value {
     let json = review_json(&review);
     let mut reviews = state.reviews.lock().unwrap();
     let now = now_ms();
     reviews.retain(|_, r| now - r.created_at < REVIEW_TTL_MS);
     reviews.insert(review.id.clone(), review);
-    Ok(InstallOutcome::Review(json))
+    json
 }
 
 pub fn confirm_install(state: &HostState, review_id: &str, accepted: &[String]) -> MiniResult<InstalledApp> {
@@ -544,7 +571,7 @@ pub fn confirm_install(state: &HostState, review_id: &str, accepted: &[String]) 
         }
         _ => {}
     }
-    finish_install(state, pkg, review.scope, &review.source, review.required, accepted)
+    finish_install_with(state, pkg, review.scope, &review.source, review.required, Accepted::Ids(accepted), review.update)
 }
 
 fn finish_install(
@@ -555,8 +582,33 @@ fn finish_install(
     required: bool,
     accepted: &[String],
 ) -> MiniResult<InstalledApp> {
+    finish_install_with(state, pkg, scope, source, required, Accepted::Ids(accepted), None)
+}
+
+/// Install an update that adds no permission: what the person decided before stays decided (allowed, denied, asks).
+pub(crate) fn finish_update(state: &HostState, pkg: ParsedPackage, scope: Scope, source: &str, required: bool, info: crate::updates::UpdateInfo) -> MiniResult<InstalledApp> {
+    finish_install_with(state, pkg, scope, source, required, Accepted::Keep, Some(info))
+}
+
+pub(crate) enum Accepted<'a> {
+    /// The capability ids the person allowed in the review.
+    Ids(&'a [String]),
+    /// Carry over the installed version's decisions.
+    Keep,
+}
+
+fn finish_install_with(
+    state: &HostState,
+    pkg: ParsedPackage,
+    scope: Scope,
+    source: &str,
+    required: bool,
+    accepted: Accepted<'_>,
+    update: Option<crate::updates::UpdateInfo>,
+) -> MiniResult<InstalledApp> {
     let dir = unpack(state, &pkg)?;
     let previous = state.store.app_get(&pkg.manifest.id, &scope)?;
+    let old_grants: Vec<Grant> = state.store.grant_list(Some(&pkg.manifest.id))?.into_iter().filter(|g| g.scope == scope).collect();
     let app = InstalledApp {
         id: pkg.manifest.id.clone(),
         version: pkg.manifest.version.clone(),
@@ -575,24 +627,47 @@ fn finish_install(
         if AUTO_GRANTED.contains(&c.id.as_str()) {
             continue;
         }
-        let allow = accepted.iter().any(|a| a == &c.id);
+        let (decision, granted_by, expires_at) = match &accepted {
+            Accepted::Ids(ids) => (if ids.iter().any(|a| a == &c.id) { RuleDecision::Allow } else { RuleDecision::Deny }, "user".to_string(), None),
+            Accepted::Keep => match old_grants.iter().find(|g| g.capability == c.id) {
+                Some(g) => (g.decision, g.granted_by.clone(), g.expires_at),
+                None => (RuleDecision::Deny, "user".to_string(), None),
+            },
+        };
         state.store.grant_insert(&Grant {
             id: new_id("gr"),
             app_id: app.id.clone(),
             capability: c.id.clone(),
             constraints: Value::Object(c.constraints.clone()),
             scope: scope.clone(),
-            decision: if allow { RuleDecision::Allow } else { RuleDecision::Deny },
-            granted_by: "user".into(),
+            decision,
+            granted_by,
             created_at: now_ms(),
-            expires_at: None,
+            expires_at,
         })?;
     }
-    state.store.app_upsert(&app)?;
-    if let Some(prev) = previous {
-        if prev.dir != app.dir {
-            remove_dir_if_unused(state, &prev.dir);
+    // A start check before the new version goes live: if it cannot start, the old one stays exactly as it was.
+    if let (Some(prev), Some(_)) = (&previous, &update) {
+        if let Err(why) = crate::updates::start_check(&app) {
+            // Grants were replaced above; put them back and drop the unpacked files of the new version.
+            state.store.grants_delete_for_app(&app.id, Some(&scope))?;
+            for g in &old_grants {
+                state.store.grant_insert(g)?;
+            }
+            if prev.dir != app.dir {
+                remove_dir_if_unused(state, &app.dir);
+            }
+            let msg = format!("{} {} could not start ({why}), so {} stays.", app.manifest.name, app.version, prev.version);
+            crate::updates::record_failure(state, &app.id, &app.version, &msg, &prev.version);
+            return Err(MiniError::new(ErrorCode::Conflict, msg).with_detail(json!({ "reason": "update_failed", "version": app.version, "kept": prev.version })));
         }
+    }
+    state.store.app_upsert(&app)?;
+    match (previous, &update) {
+        // An update keeps the old files and grants for the rollback (updates.rs).
+        (Some(prev), Some(info)) => crate::updates::on_updated(state, &prev, &app, old_grants, info),
+        (Some(prev), None) if prev.dir != app.dir => remove_dir_if_unused(state, &prev.dir),
+        _ => {}
     }
     state.log(
         &Actor::User,
@@ -607,6 +682,10 @@ fn finish_install(
     );
     state.emit(Event::new("apps.changed", json!({ "appId": app.id, "change": "installed" })));
     Ok(app)
+}
+
+pub(crate) fn remove_unused_dir(state: &HostState, dir: &Path) {
+    remove_dir_if_unused(state, dir)
 }
 
 fn remove_dir_if_unused(state: &HostState, dir: &Path) {
@@ -854,6 +933,8 @@ pub struct LocalListing {
     pub version: String,
     pub sha256: Option<String>,
     pub manifest: Manifest,
+    /// What the packer wrote for the Library (`listing` of the entry in catalog.json): summary, keywords, screenshots.
+    pub listing: Option<Value>,
 }
 
 pub fn local_catalog() -> Vec<LocalListing> {
@@ -871,6 +952,7 @@ pub fn local_catalog() -> Vec<LocalListing> {
                 version: it.get("version").and_then(|v| v.as_str()).unwrap_or(&manifest.version).to_string(),
                 sha256: it.get("sha256").and_then(|v| v.as_str()).map(Into::into),
                 manifest,
+                listing: it.get("listing").filter(|v| v.is_object()).cloned(),
             })
         })
         .collect()
@@ -884,6 +966,19 @@ pub fn local_package_bytes(package_id: &str) -> MiniResult<Vec<u8>> {
         .get_file(format!("{package_id}.minipkg"))
         .ok_or_else(|| MiniError::not_found(format!("{package_id} is not in the local catalog.")))?;
     Ok(f.contents().to_vec())
+}
+
+/// One file under `listing/` of a package in the bundled catalogue (a screenshot), for the Library's cards and pages.
+pub fn local_listing_file(package_id: &str, file: &str) -> Option<Vec<u8>> {
+    let bytes = local_package_bytes(package_id).ok()?;
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
+    let mut f = zip.by_name(&format!("listing/{file}")).ok()?;
+    if f.size() > crate::listing::MAX_SCREENSHOT_BYTES {
+        return None;
+    }
+    let mut out = Vec::with_capacity(f.size() as usize);
+    f.read_to_end(&mut out).ok()?;
+    Some(out)
 }
 
 pub fn local_icon(package_id: &str) -> Option<String> {
