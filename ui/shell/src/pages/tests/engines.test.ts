@@ -100,7 +100,7 @@ describe("first-run cards", () => {
     expect(cards[1]).toMatchObject({ title: "Chromium · developer preview", size: "203 MB", downloads: true, disabled: false });
     expect(cards[1]!.sub).toMatch(/Chrome extensions, DevTools/);
     expect(cards[1]!.ram).toMatch(/400 MB/);
-    expect(cards[1]!.note).toBe("For developers and testing. Uses Google's Chrome for Testing; no automatic updates yet.");
+    expect(cards[1]!.note).toBe("Intended for developers. A testing build (Chrome for Testing); updates come through Mini.");
     expect(cards[0]!.note).toBeUndefined();
   });
   it("offers WebKit only where the host offers it", () => {
@@ -282,6 +282,8 @@ describe("engine client", () => {
     expect(out.map((e) => [e.id, e.family, e.installed, e.downloaded])).toEqual([["system", "webkit", true, true], ["dev.mini.engine.chromium", "chromium", false, false]]);
     expect(mergeCatalogEngines(out, cat)).toHaveLength(2);
     expect(mergeCatalogEngines([system()], { nope: 1 })).toHaveLength(1);
+    // the same pack offered by two catalogs (this computer's and the organisation's) is still one row
+    expect(mergeCatalogEngines([system()], [cat[0], { ...cat[0], name: "Chromium (Acme)" }]).filter((e) => e.id === "dev.mini.engine.chromium")).toHaveLength(1);
     expect(onboardingCards(out, "linux")[1]).toMatchObject({ size: "about 200 MB", downloads: true, disabled: false });
   });
 

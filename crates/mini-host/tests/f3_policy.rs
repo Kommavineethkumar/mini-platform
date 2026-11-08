@@ -105,6 +105,47 @@ impl T {
     async fn cap(&self, tok: &str, cap: &str, op: &str, body: Value) -> (u16, Value) {
         self.go("POST", &format!("/api/v1/cap/{cap}/{op}"), tok, Some(body)).await
     }
+    /// A POST with `declared` bytes of body, over the route's limit. The host answers as soon as it has read the limit and closes with the
+    /// rest of the upload unread, so a client that writes first and reads after gets a broken pipe more often than not (the flake this
+    /// replaces, five runs in twelve). Write on one task, read on another and keep whatever answer arrives.
+    async fn refused(&self, path: &str, tok: &str, declared: usize) -> (u16, Value) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let s = tokio::net::TcpStream::connect(self.host.addr).await.unwrap();
+        let (mut rd, mut wr) = s.into_split();
+        let head = format!("POST {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {tok}\r\nContent-Type: application/json\r\nContent-Length: {declared}\r\nConnection: close\r\n\r\n", self.host.addr);
+        let writer = tokio::spawn(async move {
+            if wr.write_all(head.as_bytes()).await.is_err() {
+                return;
+            }
+            let chunk = vec![b'a'; 64 * 1024];
+            let mut left = declared;
+            while left > 0 {
+                let n = left.min(chunk.len());
+                if wr.write_all(&chunk[..n]).await.is_err() {
+                    return; // the host already answered and closed
+                }
+                left -= n;
+            }
+        });
+        let mut raw = Vec::new();
+        let mut buf = [0u8; 8192];
+        let _ = tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                match rd.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => raw.extend_from_slice(&buf[..n]),
+                }
+            }
+        })
+        .await;
+        writer.abort();
+        let text = String::from_utf8_lossy(&raw).to_string();
+        let status = text.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+        let body = text.split("\r\n\r\n").nth(1).unwrap_or_default();
+        // hyper may chunk the body: take what is between the first `{` and the last `}`
+        let json = body.find('{').zip(body.rfind('}')).and_then(|(a, b)| serde_json::from_str(&body[a..=b]).ok()).unwrap_or(Value::String(text));
+        (status, json)
+    }
     async fn install(&self, manifest: Value, grants: &[&str]) -> String {
         let id = manifest["id"].as_str().unwrap().to_string();
         let path = pkg(&self.dir.path().join("pkgs"), &id, &manifest);
@@ -476,10 +517,11 @@ async fn capability_calls_accept_bodies_beyond_2_mb() {
     let (st, r) = t.cap(&tok, "storage.kv", "set", json!({"key": "k", "value": "a".repeat(3_500_000)})).await;
     assert_eq!((st, r["bytes"].as_u64()), (200, Some(3_500_000)), "{r}");
     // Past the ceiling it is still refused, with the contract's error.
-    let (st, r) = t.cap(&tok, "storage.kv", "set", json!({"key": "k", "value": "a".repeat(37 * 1024 * 1024)})).await;
+    let (st, r) = t.refused("/api/v1/cap/storage.kv/set", &tok, 37 * 1024 * 1024).await;
     assert_eq!((st, r["error"]["code"].as_str()), (400, Some("invalid_input")), "{r}");
     // Other routes keep the small default.
-    let (st, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "x", "input": {"v": "a".repeat(3_000_000)}}))).await;
+    let shell = t.shell.clone();
+    let (st, r) = t.refused("/api/v1/actions/invoke", &shell, 3_000_000).await;
     assert_eq!((st, r["error"]["code"].as_str()), (400, Some("invalid_input")), "{r}");
     t.host.stop().await.unwrap();
 }

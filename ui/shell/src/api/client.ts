@@ -179,6 +179,7 @@ export function mergeCatalogEngines(list: EngineInfo[], catalog: unknown): Engin
   for (const c of catalog as { packageId?: string; name?: string; availability?: string }[]) {
     const m = typeof c?.packageId === "string" ? /^dev\.mini\.engine\.(chromium|webkit)$/.exec(c.packageId) : null;
     if (!m || have.has(c.packageId!) || (c.availability && c.availability !== "available")) continue;
+    have.add(c.packageId!); // two catalogs (this computer's and a portal's) can offer the same pack: one row
     extra.push({ id: c.packageId!, family: m[1] as "chromium" | "webkit", label: c.name || c.packageId!, builtIn: false, installed: false, downloaded: false, available: true, features: {} });
   }
   return extra.length ? [...list, ...extra] : list;

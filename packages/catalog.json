@@ -942,8 +942,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.4.0",
-    "sha256": "79a79adafaecb5530e4a0670d4afad9f322082ab8210e553a8db5393295c0f5e",
-    "size": 118132,
+    "sha256": "0c0bd1ce89ed70e5759476c79798aa57233816df3cdbdaa33a396b56045254f8",
+    "size": 120646,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -2582,14 +2582,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.0.0",
-    "sha256": "7796659977f409009fc1b78bb9a1f8952f7eb938e5e4d9272d873e4b8bd05157",
-    "size": 81786,
+    "version": "1.1.0",
+    "sha256": "285832dfc022aaf4a18536cc66215ca732256cab0133345fdba2c621ef377d45",
+    "size": 83624,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -2733,6 +2733,37 @@
         {
           "id": "shell.views",
           "reason": "Open an app's view when you click a widget, and hand questions to the Agent"
+        }
+      ],
+      "settings": [
+        {
+          "key": "inlineApprovals",
+          "type": "boolean",
+          "title": "Approve and deny on the dashboard",
+          "description": "Show Approve and Deny on each request in Needs you. Turn off to decide in Requests only. Your organization may decide this for you.",
+          "default": true
+        }
+      ],
+      "orgSettings": [
+        {
+          "key": "layout",
+          "type": "json",
+          "title": "Team layout",
+          "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock and summary; an app's widget is app:<appId>:<widgetId>. An empty list means no team layout.",
+          "default": {
+            "items": []
+          }
+        },
+        {
+          "key": "layoutMode",
+          "type": "enum",
+          "title": "Team layout is",
+          "description": "Suggested: members start from it and their own changes win. Fixed: every member sees it and cannot change it.",
+          "options": [
+            "suggested",
+            "fixed"
+          ],
+          "default": "suggested"
         }
       ],
       "roles": [
@@ -2931,8 +2962,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "be9dd7064a0ef7065c4fb86867856e39df610003ba02e28304560002d2293eda",
-    "size": 36275,
+    "sha256": "81b4f135d273e902fa70a79c6d855abbdbce29c12c18abbf76581bbe87673b29",
+    "size": 36473,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -2992,6 +3023,8 @@
             "entry": "chrome-win64/chrome.exe"
           }
         },
+        "minUpstream": "2026-11-03",
+        "minUpstreamSource": "Release date of Chrome 157.0.8103.38, the Stable build in Chrome for Testing (last-known-good-versions-with-downloads.json, updated 2026-11-07T10:10:51Z); the date comes from chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Linux (published 2026-11-03T21:11Z). Checked 2026-11-08. Update it with every version bump.",
         "pixels": [
           "screencast"
         ],
@@ -3419,8 +3452,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "bc2e882877820810f0820678cac60cb129a056fff89e9bc4dc823f6cb6331f8a",
-    "size": 84159,
+    "sha256": "cd529cd2aed952e55408fb5c8dc33c70f1196aaaab3449d7c63d8e009a0c1de5",
+    "size": 84610,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",

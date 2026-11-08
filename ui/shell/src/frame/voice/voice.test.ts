@@ -4,6 +4,8 @@ import { MIC_CHIP } from "../../state/island";
 import { criticallyDamped, sampleCurve } from "./curve";
 import { clipInsets, clipPath, geometry } from "./geometry";
 import { ModeController, type Box, type ModeEnv } from "./modeController";
+import { globalShortcut, markRegistered, shortcut, watchShortcut } from "./hostState";
+import { DEFAULT_SHORTCUT } from "./shortcut";
 
 
 describe("geometry", () => {
@@ -174,5 +176,38 @@ describe("island.mode handshake", () => {
     expect(r.box()).toBe("none");
     expect(r.released).toEqual(["voice-stage"]);
     expect(r.ctl.target).toBe("rest");
+  });
+});
+
+
+describe("the system-wide shortcut registration", () => {
+  it("registers once per chosen shortcut: the desktop's answers do not make it register again", () => {
+    const sent: Record<string, unknown>[] = [];
+    let told = 0;
+    shortcut.value = DEFAULT_SHORTCUT;
+    globalShortcut.value = { supported: true, registered: false };
+    const stop = watchShortcut((m) => {
+      sent.push(m);
+      // what the desktop does for every register: a support note and a result, each of which the shell stores
+      globalShortcut.value = { supported: true, registered: globalShortcut.value.registered };
+      markRegistered();
+      markRegistered();
+    }, () => { told++; });
+    expect(sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ type: "shortcut.register", name: "voice" });
+    expect(globalShortcut.value.registered).toBe(true);
+    expect(told).toBeGreaterThan(0);
+    shortcut.value = "Mod+Alt+KeyJ";
+    expect(sent.length).toBe(2);
+    expect(sent[1]).toMatchObject({ accelerator: expect.stringContaining("KeyJ") });
+    stop();
+    shortcut.value = DEFAULT_SHORTCUT;
+  });
+  it("marking registered twice keeps the same object", () => {
+    globalShortcut.value = { supported: true, registered: false };
+    markRegistered();
+    const once = globalShortcut.value;
+    markRegistered();
+    expect(globalShortcut.value).toBe(once);
   });
 });

@@ -163,7 +163,7 @@ try {
   await snap("11-activity");
   await openCore("settings", { section: "accounts" });
   await snap("12-settings-accounts");
-  for (const [section, name] of [["privacy", "12b-settings-privacy-and-data"], ["developer", "12c-settings-developer"], ["about", "12d-settings-about"]]) {
+  for (const [section, name] of [["general", "12a-settings-general"], ["privacy", "12b-settings-privacy-and-data"], ["developer", "12c-settings-developer"], ["about", "12d-settings-about"], ["engine", "12e-settings-browser-engine"]]) {
     await openCore("settings", { section });
     await page.waitForTimeout(500);
     await snap(name);
@@ -193,6 +193,14 @@ try {
 
   const real = errors.filter((e) => !/favicon|ERR_CONNECTION_REFUSED|net::ERR_/.test(e));
   check(real.length === 0, "no console errors in the shell or apps", [...new Set(real)]);
+
+  // Last, because only a passphrase or the recovery key opens Mini again: Lock now covers the shell with the lock screen.
+  const locked = await api("POST", "/api/v1/data-protection/lock", { reason: "manual" });
+  check(locked.status === 200 && locked.body?.state === "locked", "Lock now locks Mini", locked.body);
+  await page.waitForSelector('[data-testid="lock-screen"]', { timeout: 15000 }).catch(() => {});
+  check(await page.locator('[data-testid="lock-screen"]').count() === 1, "the lock screen covers the shell");
+  await page.waitForTimeout(400);
+  await snap("16-locked");
 } finally {
   await browser?.close();
   for (const p of procs) p.kill();

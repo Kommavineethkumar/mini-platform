@@ -69,8 +69,8 @@ export function sellingPoint(e: EngineInfo): string {
   return "Safari's engine, as a download.";
 }
 
-/** Chromium is a developer preview for now (Chrome for Testing, no auto-update). Shown on its cards; other engines have no note. */
-export const PREVIEW_NOTE = "For developers and testing. Uses Google's Chrome for Testing; no automatic updates yet.";
+/** Chromium is a testing build for developers (D22: offered to everyone). Shown on its cards in onboarding and Settings; other engines have no note. */
+export const PREVIEW_NOTE = "Intended for developers. A testing build (Chrome for Testing); updates come through Mini.";
 export const previewNote = (e: Pick<EngineInfo, "builtIn" | "family">): string | undefined => (!e.builtIn && e.family === "chromium" ? PREVIEW_NOTE : undefined);
 
 export interface FeatureRow { label: string; value: string; on: boolean }

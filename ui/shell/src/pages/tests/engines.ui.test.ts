@@ -51,7 +51,7 @@ describe("Settings › Browser engine", () => {
     expect(row.textContent).toContain("Extensions: Chrome extensions");
     expect(row.textContent).toContain("DevTools: Supported");
     expect(row.textContent).toContain("Chromium · developer preview");
-    expect(row.textContent).toContain("For developers and testing. Uses Google's Chrome for Testing; no automatic updates yet.");
+    expect(row.textContent).toContain("Intended for developers. A testing build (Chrome for Testing); updates come through Mini.");
     expect(row.textContent).toContain("DRM video: Protected video plays in Built-in");
     expect(row.textContent).toContain("Download 203 MB");
     expect(root.querySelector('[data-engine="system"]')!.getAttribute("data-status")).toBe("current");
@@ -212,7 +212,7 @@ describe("first-run step: How should Mini browse?", () => {
     expect(cards[1]!.textContent).toContain("Downloads in the background");
     expect(cards[1]!.textContent).toContain("Chrome extensions, DevTools");
     expect(cards[1]!.textContent).toContain("Chromium · developer preview");
-    expect(cards[1]!.textContent).toContain("Uses Google's Chrome for Testing; no automatic updates yet.");
+    expect(cards[1]!.textContent).toContain("A testing build (Chrome for Testing); updates come through Mini.");
     expect(cards[0]!.textContent).not.toContain("Chrome for Testing");
     expect(button("Continue")).toBeDefined();
   });

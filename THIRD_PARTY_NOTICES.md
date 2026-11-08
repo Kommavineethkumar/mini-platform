@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 356 components that ship in Mini's downloads: 321 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 33 JavaScript packages built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own.
+It covers 365 components that ship in Mini's downloads: 330 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 33 JavaScript packages built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -11,9 +11,9 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 
 | Licence relied on | Rust crates | JavaScript packages | Native | Total |
 | --- | ---: | ---: | ---: | ---: |
-| MIT | 286 | 33 | 0 | 319 |
+| MIT | 294 | 33 | 0 | 327 |
 | Unicode-3.0 | 15 | 0 | 0 | 15 |
-| Apache-2.0 | 3 | 0 | 0 | 3 |
+| Apache-2.0 | 4 | 0 | 0 | 4 |
 | BSD-3-Clause | 1 | 0 | 1 | 2 |
 | BSD-3-Clause AND MIT | 2 | 0 | 0 | 2 |
 | ISC | 2 | 0 | 0 | 2 |
@@ -28,7 +28,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | CDLA-Permissive-2.0 | 1 | 0 | 0 | 1 |
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
-| **Total** | 321 | 33 | 2 | 356 |
+| **Total** | 330 | 33 | 2 | 365 |
 
 ## Components under file-level copyleft
 
@@ -40,7 +40,7 @@ These are under the Mozilla Public License 2.0. Mini ships them unmodified. Unde
 
 ### MIT
 
-325 components, 7 versions of the text.
+333 components, 7 versions of the text.
 
 #### MIT text 1 of 7
 
@@ -210,6 +210,7 @@ Applies to:
 * glib 0.18.5 (linux only) [LICENSE]
 * glib-sys 0.18.1 (linux only)
 * glob 0.3.4 - Copyright (c) 2014 The Rust Project Developers
+* global-hotkey 0.9.0 [LICENSE-MIT] - Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy
 * gobject-sys 0.18.0 (linux only)
 * gtk 0.18.2 (linux only) [LICENSE]
 * gtk-sys 0.18.2 (linux only)
@@ -233,6 +234,7 @@ Applies to:
 * itoa 1.0.18
 * javascriptcore-rs 1.1.2 (linux only) - Copyright (c) 2013-2021, The Gtk-rs Project Developers.; Copyright (c) 2021, Tauri Programme within The Commons Conservancy.
 * javascriptcore-rs-sys 1.1.1 (linux only) - Copyright (c) 2013-2017, The Gtk-rs Project Developers.
+* keyboard-types 0.8.3 - Copyright (c) 2017 Pyfisch
 * lazy_static 1.5.1
 * lexopt 0.3.2 - Copyright (c) 2021 Jan Verbeek
 * libc 0.2.191 - Copyright (c) The Rust Project Developers
@@ -375,6 +377,9 @@ Applies to:
 * wry 0.57.1 [LICENSE-MIT] - Copyright (c) 2020-2023 Ngo Iok Ui & Tauri Programme within The Commons Conservancy
 * x11 2.21.0 (linux only)
 * x11-dl 2.21.0 (linux only)
+* x11rb 0.13.2 (linux only) - Copyright 2019 x11rb Contributers
+* x11rb-protocol 0.13.2 (linux only) - Copyright 2019 x11rb Contributers
+* xkeysym 0.2.1 (linux only) - Copyright (c) 2022-2023 John Nunley
 * zbus 5.19.0 (linux only) - Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 * zbus_names 4.3.5 (linux only) - Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 * zcheapstr 1.2.0 (linux only) - Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
@@ -417,9 +422,12 @@ Applies to:
 * windows-numerics 0.3.1 (windows only) - Copyright (c) Microsoft Corporation.
 * windows-result 0.4.1 (windows only) - Copyright (c) Microsoft Corporation.
 * windows-strings 0.5.1 (windows only) - Copyright (c) Microsoft Corporation.
+* windows-sys 0.59.0 (windows only) - Copyright (c) Microsoft Corporation.
 * windows-sys 0.61.2 (windows only) - Copyright (c) Microsoft Corporation.
+* windows-targets 0.52.6 (windows only) - Copyright (c) Microsoft Corporation.
 * windows-threading 0.2.1 (windows only) - Copyright (c) Microsoft Corporation.
 * windows-version 0.1.7 (windows only) - Copyright (c) Microsoft Corporation.
+* windows_x86_64_msvc 0.52.6 (windows only) - Copyright (c) Microsoft Corporation.
 
 #### MIT text 3 of 7
 
@@ -628,7 +636,7 @@ Applies to:
 
 ### Apache-2.0
 
-5 components.
+6 components.
 
 ```text
 Apache License
@@ -812,6 +820,7 @@ Apache License
 Applies to:
 
 * dpi 0.1.2 [LICENSE]
+* gethostname 1.1.0 (linux only)
 * ring 0.17.14 [LICENSE-BoringSSL] - Copyright (c) 2009 The Go Authors. All rights reserved.; copyright notice, this list of conditions and the following disclaimer; Copyright 2015 The Chromium Authors. All rights reserved.; copyright notice, this list of conditions and the following disclaimer
 * ring 0.17.14 [src/polyfill/once_cell/LICENSE-APACHE]
 * sync_wrapper 1.0.2
@@ -1857,9 +1866,9 @@ Applies to:
 
 ### Other notices and licences
 
-31 components, 19 versions of the text.
+32 components, 20 versions of the text.
 
-#### Notice text 1 of 19
+#### Notice text 1 of 20
 
 ```text
 The gtk-rs Project is licensed under the MIT license, see the LICENSE file or
@@ -1890,7 +1899,7 @@ Applies to:
 * gtk 0.18.2 (linux only) [COPYRIGHT]
 * pango 0.18.3 (linux only) [COPYRIGHT]
 
-#### Notice text 2 of 19
+#### Notice text 2 of 20
 
 ```text
 Licensed under the Apache License, Version 2.0
@@ -1908,7 +1917,7 @@ Applies to:
 * unicode-normalization 0.1.26 [COPYRIGHT]
 * unicode-segmentation 1.13.3 (windows only) [COPYRIGHT]
 
-#### Notice text 3 of 19
+#### Notice text 3 of 20
 
 ```text
 Copyrights in the Rand project are retained by their contributors. No
@@ -1931,7 +1940,7 @@ Applies to:
 * rand_chacha 0.9.0 [COPYRIGHT]
 * rand_core 0.9.5 [COPYRIGHT]
 
-#### Notice text 4 of 19
+#### Notice text 4 of 20
 
 ```text
 This project is dual-licensed under the Unlicense and MIT licenses.
@@ -1944,7 +1953,7 @@ Applies to:
 * aho-corasick 1.1.5 [COPYING]
 * memchr 2.8.3 [COPYING]
 
-#### Notice text 5 of 19
+#### Notice text 5 of 20
 
 ```text
 Copyrights in the Rand project are retained by their contributors. No
@@ -1962,7 +1971,7 @@ Applies to:
 
 * rand_core 0.10.1 [COPYRIGHT]
 
-#### Notice text 6 of 19
+#### Notice text 6 of 20
 
 ```text
 Short version for non-lawyers:
@@ -1999,7 +2008,7 @@ Applies to:
 
 * linux-raw-sys 0.12.1 (linux only) [COPYRIGHT]
 
-#### Notice text 7 of 19
+#### Notice text 7 of 20
 
 ```text
 encoding_rs is copyright Mozilla Foundation.
@@ -2025,7 +2034,7 @@ Applies to:
 
 * encoding_rs 0.8.44 [COPYRIGHT]
 
-#### Notice text 8 of 19
+#### Notice text 8 of 20
 
 ```text
 Copyright Mozilla Foundation
@@ -2054,7 +2063,7 @@ Applies to:
 
 * utf_types 1.0.0 [COPYRIGHT]
 
-#### Notice text 9 of 19
+#### Notice text 9 of 20
 
 ```text
 SPDXVersion: SPDX-2.1
@@ -2082,7 +2091,7 @@ Applies to:
 
 * window-vibrancy 0.8.1 (windows only) [LICENSE.spdx]
 
-#### Notice text 10 of 19
+#### Notice text 10 of 20
 
 ```text
 ===============================================================================
@@ -2100,7 +2109,35 @@ Applies to:
 
 * parking 2.2.1 [LICENSE-THIRD-PARTY]
 
-#### Notice text 11 of 19
+#### Notice text 11 of 20
+
+```text
+SPDXVersion: SPDX-2.1
+DataLicense: CC0-1.0
+PackageName: global-hotkey
+DataFormat: SPDXRef-1
+PackageSupplier: Organization: The Tauri Programme in the Commons Conservancy
+PackageHomePage: https://tauri.app
+PackageLicenseDeclared: Apache-2.0
+PackageLicenseDeclared: MIT
+PackageCopyrightText: 2020-2022, The Tauri Programme in the Commons Conservancy
+PackageSummary: <text>Menu Utilities for Desktop Applications.
+                </text>
+PackageComment: <text>The package includes the following libraries; see
+Relationship information.
+                </text>
+Created: 2022-12-05T09:00:00Z
+PackageDownloadLocation: git://github.com/tauri-apps/global-hotkey
+PackageDownloadLocation: git+https://github.com/tauri-apps/global-hotkey.git
+PackageDownloadLocation: git+ssh://github.com/tauri-apps/global-hotkey.git
+Creator: Person: Daniel Thompson-Yvetot
+```
+
+Applies to:
+
+* global-hotkey 0.9.0 [LICENSE.spdx]
+
+#### Notice text 12 of 20
 
 ```text
 SPDXVersion: SPDX-2.1
@@ -2129,7 +2166,7 @@ Applies to:
 
 * wry 0.57.1 [LICENSE.spdx]
 
-#### Notice text 12 of 19
+#### Notice text 13 of 20
 
 ```text
 // Copyright 2015-2016 Brian Smith.
@@ -2151,7 +2188,7 @@ Applies to:
 
 * untrusted 0.9.0 [LICENSE.txt]
 
-#### Notice text 13 of 19
+#### Notice text 14 of 20
 
 ```text
 *ring* uses an "ISC" license, like BoringSSL used to use, for new code
@@ -2169,7 +2206,7 @@ Applies to:
 
 * ring 0.17.14 [LICENSE]
 
-#### Notice text 14 of 19
+#### Notice text 15 of 20
 
 ```text
 Copyright Mozilla Foundation
@@ -2220,7 +2257,7 @@ Applies to:
 
 * utf8_iter 1.1.0 [COPYRIGHT]
 
-#### Notice text 15 of 19
+#### Notice text 16 of 20
 
 ```text
 MIT OR Apache-2.0
@@ -2230,7 +2267,7 @@ Applies to:
 
 * typenum 1.20.1 [LICENSE]
 
-#### Notice text 16 of 19
+#### Notice text 17 of 20
 
 ```text
 The Apache License, Version 2.0 (Apache-2.0)
@@ -2254,7 +2291,7 @@ Applies to:
 
 * ring 0.17.14 [third_party/fiat/LICENSE]
 
-#### Notice text 17 of 19
+#### Notice text 18 of 20
 
 ```text
 SPDXVersion: SPDX-2.1
@@ -2281,7 +2318,7 @@ Applies to:
 
 * tao 0.37.2 [LICENSE.spdx]
 
-#### Notice text 18 of 19
+#### Notice text 19 of 20
 
 ```text
 Copyright 2021, Maarten de Vries <maarten@de-vri.es>
@@ -2303,7 +2340,7 @@ Applies to:
 
 * serial2 0.2.39 [LICENSE-APACHE]
 
-#### Notice text 19 of 19
+#### Notice text 20 of 20
 
 ```text
 Short version for non-lawyers:
@@ -2465,6 +2502,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | gdkx11 | 0.18.2 | Rust crate | MIT | MIT | linux |
 | gdkx11-sys | 0.18.2 | Rust crate | MIT | MIT | linux |
 | generic-array | 0.14.7 | Rust crate | MIT | MIT | all |
+| gethostname | 1.1.0 | Rust crate | Apache-2.0 | Apache-2.0 | linux |
 | getrandom | 0.2.17 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | getrandom | 0.3.4 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | getrandom | 0.4.3 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -2473,6 +2511,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | glib | 0.18.5 | Rust crate | MIT | MIT | linux |
 | glib-sys | 0.18.1 | Rust crate | MIT | MIT | linux |
 | glob | 0.3.4 | Rust crate | MIT OR Apache-2.0 | MIT | all |
+| global-hotkey | 0.9.0 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | gobject-sys | 0.18.0 | Rust crate | MIT | MIT | linux |
 | gtk | 0.18.2 | Rust crate | MIT | MIT | linux |
 | gtk-sys | 0.18.2 | Rust crate | MIT | MIT | linux |
@@ -2504,6 +2543,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | itoa | 1.0.18 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | javascriptcore-rs | 1.1.2 | Rust crate | MIT | MIT | linux |
 | javascriptcore-rs-sys | 1.1.1 | Rust crate | MIT | MIT | linux |
+| keyboard-types | 0.8.3 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | lazy_static | 1.5.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | lexopt | 0.3.2 | Rust crate | MIT | MIT | all |
 | libc | 0.2.191 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -2658,15 +2698,21 @@ Every component, with the licence it declares. Packages are listed by name and v
 | windows-numerics | 0.3.1 | Rust crate | MIT OR Apache-2.0 | MIT | windows |
 | windows-result | 0.4.1 | Rust crate | MIT OR Apache-2.0 | MIT | windows |
 | windows-strings | 0.5.1 | Rust crate | MIT OR Apache-2.0 | MIT | windows |
+| windows-sys | 0.59.0 | Rust crate | MIT OR Apache-2.0 | MIT | windows |
 | windows-sys | 0.61.2 | Rust crate | MIT OR Apache-2.0 | MIT | windows |
+| windows-targets | 0.52.6 | Rust crate | MIT OR Apache-2.0 | MIT | windows |
 | windows-threading | 0.2.1 | Rust crate | MIT OR Apache-2.0 | MIT | windows |
 | windows-version | 0.1.7 | Rust crate | MIT OR Apache-2.0 | MIT | windows |
+| windows_x86_64_msvc | 0.52.6 | Rust crate | MIT OR Apache-2.0 | MIT | windows |
 | winnow | 1.0.5 | Rust crate | MIT | MIT | linux |
 | winreg | 0.10.1 | Rust crate | MIT | MIT | windows |
 | writeable | 0.6.4 | Rust crate | Unicode-3.0 | Unicode-3.0 | all |
 | wry | 0.57.1 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | x11 | 2.21.0 | Rust crate | MIT | MIT | linux |
 | x11-dl | 2.21.0 | Rust crate | MIT | MIT | linux |
+| x11rb | 0.13.2 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| x11rb-protocol | 0.13.2 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| xkeysym | 0.2.1 | Rust crate | MIT OR Apache-2.0 OR Zlib | MIT | linux |
 | yoke | 0.8.4 | Rust crate | Unicode-3.0 | Unicode-3.0 | all |
 | zbus | 5.19.0 | Rust crate | MIT | MIT | linux |
 | zbus_names | 4.3.5 | Rust crate | MIT | MIT | linux |

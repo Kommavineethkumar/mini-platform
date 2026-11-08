@@ -20,7 +20,7 @@ import { criticallyDamped, sampleCurve } from "./curve";
 import { clipPath, geometry, type Geometry } from "./geometry";
 import { ModeController, type Box, type ModeEnv, type PlayHandle } from "./modeController";
 import { isDown, isUp, nativeAccelerator, readShortcut, shortcutLabel } from "./shortcut";
-import { dock, globalShortcut, ISLAND_ITEM_ID, pillW, SESSION_ITEM_ID, shortcut, takeover } from "./hostState";
+import { dock, globalShortcut, ISLAND_ITEM_ID, markRegistered, pillW, SESSION_ITEM_ID, shortcut, takeover, watchShortcut } from "./hostState";
 import { pressVoice, releaseVoice, startVoice, voiceAvailable, voiceCommand, voiceFrame } from "./start";
 import { routeEnv } from "./routeEnv";
 import { checkMigration } from "./migration";
@@ -210,13 +210,7 @@ export function IslandHost() {
       const v = voiceFrame();
       if (v?.ready) post(v, { type: "command", name: "voice.shortcutStatus", args: { accelerator: shortcut.value, ...globalShortcut.value } });
     };
-    const stopRegister = effect(() => {
-      const acc = shortcut.value;
-      const native = nativeAccelerator(acc);
-      if (native) postDesktop({ type: "shortcut.register", name: "voice", accelerator: native });
-      void globalShortcut.value;
-      tellVoice();
-    });
+    const stopRegister = watchShortcut(postDesktop, tellVoice);
 
     let held = false;
     // While the island is up and the shell has the keyboard: Esc folds back / ends, ⇧⌘M mutes, ⌘. ends (the app handles the same keys when it has focus).
@@ -274,7 +268,7 @@ export function IslandHost() {
       shell.shortcutResult = (r) => {
         const x = r as { name?: string; ok?: boolean; reason?: string; accelerator?: string } | null;
         if (!x || x.name !== "voice") return false;
-        if (x.ok) { lastGood = shortcut.value; globalShortcut.value = { ...globalShortcut.value, registered: true }; return true; }
+        if (x.ok) { lastGood = shortcut.value; markRegistered(); return true; }
         const failed = shortcut.value;
         toast(`${shortcutLabel(failed)} could not be used${x.reason ? `: ${x.reason}` : ""}. Keeping ${shortcutLabel(lastGood)}.`, { icon: "warn" });
         if (failed !== lastGood) {

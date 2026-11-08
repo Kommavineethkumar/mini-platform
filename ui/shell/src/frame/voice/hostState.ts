@@ -1,7 +1,7 @@
 // Shared signals of the island host (kept out of the component so TopBand and the Voice button can read them).
-import { signal } from "@preact/signals";
+import { effect, signal, untracked } from "@preact/signals";
 import type { TakeoverMode } from "../../state/island";
-import { DEFAULT_SHORTCUT, type Shortcut } from "./shortcut";
+import { DEFAULT_SHORTCUT, nativeAccelerator, type Shortcut } from "./shortcut";
 
 /** The mode the island app has been told it is in (the top band is covered while this is not `rest`). */
 export const takeover = signal<TakeoverMode>("rest");
@@ -13,6 +13,30 @@ export const dock = signal<{ w: number; h: number }>({ w: 0, h: 0 });
 export const pillW = signal(0);
 /** What the desktop said about system-wide shortcuts: unsupported on a Wayland-only session, where registering succeeds but never fires. */
 export const globalShortcut = signal<{ supported: boolean; reason?: string; registered: boolean }>({ supported: true, registered: false });
+/** The desktop accepted the registration. A no-op when already known, so the answer to a register never changes the signal a register depends on. */
+export function markRegistered() {
+  const g = globalShortcut.value;
+  if (!g.registered) globalShortcut.value = { ...g, registered: true };
+}
+
+/**
+ * Register the voice shortcut system-wide whenever the chosen shortcut changes, and run `tell` (Voice learns the shortcut and what the
+ * desktop said) when either changes. Registering must depend on the shortcut only: the desktop answers each register with a result and
+ * a support note that update `globalShortcut`, and a register that re-ran on those would ask again, forever (it did: 400 000 messages in
+ * ten seconds on Linux, which froze the window).
+ */
+export function watchShortcut(toDesktop: (msg: Record<string, unknown>) => void, tell: () => void): () => void {
+  const reg = effect(() => {
+    const native = nativeAccelerator(shortcut.value);
+    if (native) untracked(() => toDesktop({ type: "shortcut.register", name: "voice", accelerator: native }));
+  });
+  const say = effect(() => {
+    void shortcut.value;
+    void globalShortcut.value;
+    untracked(tell);
+  });
+  return () => { reg(); say(); };
+}
 /** Id of the island app's iframe item (key in the bridge's frame registry). */
 export const ISLAND_ITEM_ID = "island-host";
 /** Id of Voice's session frame: the one place that holds the microphone and the voice session. */
