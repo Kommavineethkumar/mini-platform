@@ -40,6 +40,9 @@ pub const OPS: &[&str] = &[
     "inspect",
     "overlay",
     "setStorePolicy",
+    // Host-internal (`Actor::System` only): the inspector window and developer mode (D21)
+    "devtools.window",
+    "devtools.mode",
 ];
 
 pub const MAX_URL_LEN: usize = 8192;
@@ -149,6 +152,10 @@ pub enum Op {
     CookiesExport { store: Store },
     /// Host-internal (`Actor::System` only): add cookies to a store.
     CookiesImport { store: Store, cookies: Vec<crate::cookies::Cookie> },
+    /// Host-internal (`Actor::System` only): show the Chromium engine's inspector page in a Mini window.
+    DevtoolsWindow { url: String, title: String },
+    /// Host-internal (`Actor::System` only): developer mode changed; the shell and page views follow.
+    DevtoolsMode { enabled: bool },
 }
 
 impl Op {
@@ -245,6 +252,13 @@ impl Op {
                 let (area, format, quality) = crate::automation::parse_capture(args)?;
                 Ok(Op::Capture { id: id_of(args)?, area, format, quality })
             }
+            "devtools.window" => {
+                let url = req_str(args, "url")?.to_string();
+                crate::automation::validate_inspector_url(&url)?;
+                let title = opt_str(args, "title")?.unwrap_or("Inspect page").chars().filter(|c| !c.is_control()).take(80).collect();
+                Ok(Op::DevtoolsWindow { url, title })
+            }
+            "devtools.mode" => Ok(Op::DevtoolsMode { enabled: opt_bool(args, "enabled")?.ok_or_else(|| MiniError::invalid("enabled is required."))? }),
             "cookies.export" => Ok(Op::CookiesExport { store: crate::cookies::parse_store(args)? }),
             "cookies.import" => Ok(Op::CookiesImport { store: crate::cookies::parse_store(args)?, cookies: crate::cookies::parse_cookies(args)? }),
             other => match AutoOp::parse(other, args) {
@@ -272,7 +286,7 @@ impl Op {
             | Op::Zoom { id, .. }
             | Op::Capture { id, .. } => Some(id),
             Op::Auto(a) => a.target_id(),
-            Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::CookiesImport { .. } => None,
+            Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::CookiesImport { .. } | Op::DevtoolsWindow { .. } | Op::DevtoolsMode { .. } => None,
         }
     }
 }

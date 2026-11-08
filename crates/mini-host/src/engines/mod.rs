@@ -23,6 +23,7 @@ pub mod autostate;
 pub mod cdp;
 pub mod chromium;
 pub mod cookies;
+pub mod devmode;
 
 use crate::api::JsonBody;
 use crate::auth::Caller;
@@ -383,6 +384,8 @@ struct Progress {
 }
 
 pub struct Engines {
+    /// Developer mode as last applied (to the window and to the Chromium pack); one sync at a time.
+    dev_sync: tokio::sync::Mutex<Option<bool>>,
     profile: PathBuf,
     system: Option<Arc<dyn Capability>>,
     pub chromium: Arc<Chromium>,
@@ -409,6 +412,7 @@ impl Engines {
             }
         }
         Arc::new(Self {
+            dev_sync: tokio::sync::Mutex::new(None),
             profile: profile.into(),
             system,
             chromium: Chromium::new(idle),
@@ -454,12 +458,13 @@ impl Engines {
             "reason": if self.system.is_some() { Value::Null } else { json!("This Mini has no window (mini serve), so it has no built-in engine.") },
             "features": { "drm": drm, "automation": if self.system.is_some() {
                 // CONTRACT § 3.1.1: what the built-in engine of this platform really does (crates/mini-desktop/src/auto_*.rs).
-                // macOS: scripts, console and timing only; native input, prompts and the inspector are not done there.
+                // macOS: scripts, console and timing only; native input and prompts are not done there. `inspect` is the engine's
+                // capability; it works only while developer mode is on (devmode.rs).
                 json!({
                     "snapshot": true, "trustedInput": !cfg!(target_os = "macos"), "frames": true, "console": true,
                     "network": if cfg!(target_os = "macos") { json!("timing") } else { json!("full") },
                     "dialogs": !cfg!(target_os = "macos"), "permissions": !cfg!(target_os = "macos"), "auth": !cfg!(target_os = "macos"),
-                    "fileChooser": cfg!(target_os = "linux"), "inspect": !cfg!(target_os = "macos"), "isolatedWorld": true,
+                    "fileChooser": cfg!(target_os = "linux"), "inspect": true, "isolatedWorld": true,
                 })
             } else {
                 json!({ "snapshot": false, "trustedInput": false, "frames": false, "console": false, "network": false,
@@ -704,6 +709,11 @@ impl Engines {
     pub fn watch(self: &Arc<Self>, state: S, mut stop: watch::Receiver<bool>) {
         let me = self.clone();
         let mut rx = state.events.subscribe();
+        {
+            // Apply the saved choice once at start (the window may have been closed with developer mode on).
+            let (m, st) = (me.clone(), state.clone());
+            tokio::spawn(async move { m.sync_developer_mode(&st).await });
+        }
         tokio::spawn(async move {
             let every = (me.chromium.idle() / 4).clamp(Duration::from_millis(250), Duration::from_secs(30));
             let mut tick = tokio::time::interval(every);
@@ -714,7 +724,12 @@ impl Engines {
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                         Err(_) => break,
                     },
-                    _ = tick.tick() => { me.chromium.reap_idle().await; }
+                    _ = tick.tick() => {
+                        me.chromium.reap_idle().await;
+                        // The organisation may have locked developer mode since the last look.
+                        let (m, st) = (me.clone(), state.clone());
+                        tokio::spawn(async move { m.sync_developer_mode(&st).await });
+                    }
                     _ = stop.changed() => break,
                 }
                 if *stop.borrow() {
@@ -730,8 +745,38 @@ impl Engines {
         self.chromium.kill_all_now();
     }
 
-    async fn on_event(&self, state: &S, ev: &Event) {
+    /// Bring the window (shell and app views) and the Chromium pack in line with developer mode (D21). Cheap when nothing
+    /// changed; restarts a Chromium browser started the other way.
+    pub async fn sync_developer_mode(self: &Arc<Self>, state: &S) {
+        let want = devmode::effective(state);
+        let mut applied = self.dev_sync.lock().await;
+        if *applied != Some(want) && self.system_has("devtools.mode") {
+            if let (Some(system), Ok(ctx)) = (self.system.clone(), state.current_context()) {
+                let call = CapCall {
+                    actor: Actor::System,
+                    app_id: None,
+                    context: ctx,
+                    op: "devtools.mode".into(),
+                    args: json!({ "enabled": want }),
+                    constraints: json!({}),
+                    env: crate::env::host_env(state),
+                };
+                let _ = system.call(call).await;
+            }
+        }
+        *applied = Some(want);
+        self.chromium.reconcile_developer_mode(want).await;
+    }
+
+    async fn on_event(self: &Arc<Self>, state: &S, ev: &Event) {
         match ev.kind.as_str() {
+            "settings.changed" => {
+                let hit = ev.payload.get("keys").and_then(Value::as_array).is_some_and(|k| k.iter().any(|k| k.as_str() == Some(devmode::SETTING)));
+                if hit {
+                    let (m, st) = (self.clone(), state.clone());
+                    tokio::spawn(async move { m.sync_developer_mode(&st).await });
+                }
+            }
             "apps.changed" => {
                 let change = ev.payload.get("change").and_then(Value::as_str).unwrap_or_default();
                 let Some(app) = ev.payload.get("appId").and_then(Value::as_str) else { return };
@@ -1105,6 +1150,38 @@ impl WebviewRouter {
             };
             return Ok(CapOutput::Json(out));
         }
+        // Ops between the host and the desktop window; apps cannot call them.
+        if op.starts_with("devtools.") {
+            return Err(MiniError::forbidden("Mini opens its own inspector windows; apps cannot call this."));
+        }
+        // Inspect Element (D21): never for agents, and only while developer mode is on, on every engine.
+        if op == "inspect" {
+            let state = eng.state()?;
+            devmode::gate(&state, &call.actor, &call.context)?;
+            let id = arg_str(&args, "id")?.to_string();
+            if !Chromium::is_ours(&id) {
+                // The window engine opens its own inspector. `developerMode` is set here and nowhere else: whatever an app
+                // sent in its place is replaced, and the desktop refuses an inspect that does not carry `true`.
+                let mut c = call;
+                if let Value::Object(m) = &mut c.args {
+                    m.insert("developerMode".into(), json!(true));
+                } else {
+                    c.args = json!({ "developerMode": true });
+                }
+                return self.forward(c).await;
+            }
+            let app = call.app_id.clone().ok_or_else(|| MiniError::forbidden("Only apps can use webviews."))?;
+            let url = eng.chromium.inspect(&id, &app)?;
+            let Some(system) = eng.system.clone() else {
+                return Err(MiniError::new(ErrorCode::UnsupportedRole, "This Mini has no window to show the inspector in."));
+            };
+            if !eng.system_has("devtools.window") {
+                return Err(MiniError::new(ErrorCode::UnsupportedRole, "This Mini has no window to show the inspector in."));
+            }
+            let open = CapCall { actor: Actor::System, app_id: Some(app), op: "devtools.window".into(), args: json!({ "url": url, "title": "Inspect page" }), ..call.clone() };
+            system.call(open).await?;
+            return Ok(CapOutput::Json(json!({})));
+        }
         // Who acts: apps for themselves; `fillCredentials` (System via vault/fill) for the app named.
         let app = match (&call.actor, op.as_str()) {
             // Both are called by Mini itself (via `vault/fill`) on behalf of the app that owns the page.
@@ -1250,7 +1327,8 @@ impl WebviewRouter {
                     "network" => cr.network_op(&id, &app, &args).await?,
                     "overlay" => cr.overlay(&id, &app, &args).await?,
                     "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => cr.answer(&id, &app, &op, &args).await?,
-                    "inspect" => cr.inspect(&id, &app)?,
+                    // handled above (developer mode gate); never reached
+                    "inspect" => return Err(MiniError::internal("inspect is routed before this point")),
                     "frameAck" => {
                         let seq = args.get("seq").and_then(Value::as_u64).ok_or_else(|| MiniError::invalid("seq is required."))?;
                         cr.frame_ack(&id, &app, seq)?;
@@ -1325,7 +1403,11 @@ async fn list_engines(State(s): State<S>, Extension(e): Extension<Arc<Engines>>,
             return Err(forbidden("Only apps that use host.webview can list engines."));
         }
     }
-    Ok(Json(json!({ "engines": e.list(&s)?, "current": current(&s), "platform": platform() })))
+    Ok(Json(json!({
+        "engines": e.list(&s)?, "current": current(&s), "platform": platform(),
+        // Developer mode (D21): on for real (chosen and not locked), and whether the organisation lets it be turned on.
+        "developerMode": devmode::effective(&s), "developerModeAllowed": devmode::allowed(&s),
+    })))
 }
 
 async fn start_download(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, AxPath(id): AxPath<String>) -> R {

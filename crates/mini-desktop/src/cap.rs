@@ -1,7 +1,7 @@
 //! The `host.webview` capability: validates a call, checks who owns the page, and hands a native
 //! command to the main thread (behind the [`MainThread`] trait, so the routing is testable without a window).
 
-use crate::automation::{Answer, CaptureArea, CookiePolicy, ImageFormat, RawEvent};
+use crate::automation::{Answer, AutoOp, CaptureArea, CookiePolicy, ImageFormat, RawEvent};
 use crate::ops::{Bounds, Op, Secret, Store};
 use crate::registry::{Entry, Registry};
 use mini_contract::{
@@ -42,6 +42,10 @@ pub enum NativeCmd {
     Answer(Answer),
     /// Open the engine's web inspector for the page.
     Inspect { id: String },
+    /// Show the Chromium engine's inspector page (already validated) in its own window.
+    OpenInspectorWindow { url: String, title: String },
+    /// Developer mode changed: the shell and page views allow (or stop allowing) their own inspector.
+    SetDeveloperMode { enabled: bool },
     /// Third-party cookie policy of a store, for pages opened later and (where the engine allows) open ones.
     SetStorePolicy { store: Store, policy: CookiePolicy },
     /// `{cookies}`: every cookie of the store's engine storage.
@@ -97,6 +101,8 @@ impl Core {
             // No page is involved: the host asks for a store, under whatever app id it routes the call.
             (Actor::System, Op::CookiesExport { .. } | Op::CookiesImport { .. }) => Ok(call.app_id.clone().unwrap_or_else(|| "mini".to_string())),
             (_, Op::CookiesExport { .. } | Op::CookiesImport { .. }) => Err(MiniError::forbidden("Cookies are carried between engines by Mini itself; apps cannot use this.")),
+            (Actor::System, Op::DevtoolsWindow { .. } | Op::DevtoolsMode { .. }) => Ok(call.app_id.clone().unwrap_or_else(|| "mini".to_string())),
+            (_, Op::DevtoolsWindow { .. } | Op::DevtoolsMode { .. }) => Err(MiniError::forbidden("Mini opens its own inspector windows; apps cannot call this.")),
             (Actor::System, _) => Err(MiniError::forbidden("Only apps can use webviews.")),
             _ => call.app_id.clone().ok_or_else(|| MiniError::forbidden("Only apps can use webviews.")),
         }
@@ -107,7 +113,14 @@ impl Core {
         if call.op.starts_with("cookies.") && !matches!(call.actor, Actor::System) {
             return Err(MiniError::forbidden("Cookies are carried between engines by Mini itself; apps cannot use this."));
         }
+        if call.op.starts_with("devtools.") && !matches!(call.actor, Actor::System) {
+            return Err(MiniError::forbidden("Mini opens its own inspector windows; apps cannot call this."));
+        }
         let op = Op::parse(&call.op, &call.args)?;
+        // Inspect Element: never an agent, and only with developer mode on (the host's router vouches for it).
+        if let Op::Auto(AutoOp::Inspect { developer_mode, .. }) = &op {
+            crate::automation::inspect_gate(&call.actor, *developer_mode)?;
+        }
         let app = Self::caller(&call, &op)?;
         if let Some(id) = op.target_id() {
             self.registry.owned_by(id, &app)?;
@@ -210,6 +223,14 @@ impl Core {
             Op::List => Ok(json!({ "webviews": self.registry.list_json(&app) })),
             Op::Capture { id, area, format, quality } => self.capture(&id, area, format, quality).await,
             Op::Auto(a) => self.auto(a).await,
+            Op::DevtoolsWindow { url, title } => {
+                self.send(NativeCmd::OpenInspectorWindow { url, title }, native).await?;
+                Ok(json!({}))
+            }
+            Op::DevtoolsMode { enabled } => {
+                self.send(NativeCmd::SetDeveloperMode { enabled }, native).await?;
+                Ok(json!({}))
+            }
             Op::CookiesExport { store } => self.send(NativeCmd::CookiesExport { store }, script).await,
             Op::CookiesImport { store, cookies } => {
                 // Expired and malformed cookies are counted, not sent.
@@ -266,7 +287,7 @@ impl Capability for WebviewCap {
             "navigate" | "eval" | "fillCredentials" | "cookies.export" | "cookies.import" => SideEffect::External,
             // Acting on a page, and answering what a page asks for (a camera, a login), is acting on the outside world.
             "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
-            "setStorePolicy" => SideEffect::Local,
+            "setStorePolicy" | "devtools.window" | "devtools.mode" => SideEffect::Local,
             // Reading what is on screen, and the console and network of the page, change nothing.
             _ => SideEffect::None,
         }
@@ -344,6 +365,8 @@ mod tests {
                     NativeCmd::NativeInput { id, events } => format!("native {id} {}", events.len()),
                     NativeCmd::Answer(a) => format!("answer {} {}", a.id, a.request_id),
                     NativeCmd::Inspect { id } => format!("inspect {id}"),
+                    NativeCmd::OpenInspectorWindow { url, .. } => format!("devtools.window {url}"),
+                    NativeCmd::SetDeveloperMode { enabled } => format!("devtools.mode {enabled}"),
                     NativeCmd::SetStorePolicy { store, policy } => format!("policy {store:?} {}", policy.as_str()),
                     NativeCmd::CookiesExport { store } => format!("cookies.export {store:?}"),
                     NativeCmd::CookiesImport { store, cookies } => format!("cookies.import {store:?} {}", cookies.len()),
@@ -637,6 +660,53 @@ mod tests {
             assert_eq!(e.code, ErrorCode::InvalidInput);
             assert!(!e.message.contains("secret-cookie-value"));
         }
+    }
+
+    #[tokio::test]
+    async fn inspect_is_refused_without_developer_mode_and_for_agents() {
+        let (cap, mock, _) = setup();
+        let id = create(&cap, "dev.mini.browser", "v").await;
+        let n = mock.seen().len();
+        // a bare call (the host's router always sets the flag; nothing else does) is refused
+        let e = run(&cap, app_call("dev.mini.browser", "inspect", json!({"id": id}))).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        assert_eq!(e.detail.unwrap()["reason"], "developer_mode_off");
+        let e = run(&cap, app_call("dev.mini.browser", "inspect", json!({"id": id, "developerMode": false}))).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        // agents never inspect, even when the flag says developer mode is on
+        for actor in [Actor::Agent { run_id: "r".into(), app_id: "dev.mini.browser".into() }, Actor::External { agent_id: "x".into(), name: "X".into() }] {
+            let e = run(&cap, call(actor, Some("dev.mini.browser"), "inspect", json!({"id": id, "developerMode": true}))).await.unwrap_err();
+            assert_eq!(e.code, ErrorCode::Forbidden);
+        }
+        assert_eq!(mock.seen().len(), n, "nothing reached the window");
+        // with developer mode on, the owner opens it; another app still cannot
+        run(&cap, app_call("dev.mini.browser", "inspect", json!({"id": id, "developerMode": true}))).await.unwrap();
+        assert_eq!(mock.seen().last().unwrap(), &format!("inspect {id}"));
+        let e = run(&cap, app_call("dev.other", "inspect", json!({"id": id, "developerMode": true}))).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+    }
+
+    #[tokio::test]
+    async fn inspector_windows_and_developer_mode_are_for_the_host_only() {
+        let (cap, mock, _) = setup();
+        let url = "http://127.0.0.1:43211/devtools/inspector.html?ws=127.0.0.1:43211/devtools/page/AB12";
+        let n = mock.seen().len();
+        for op_args in [("devtools.window", json!({"url": url})), ("devtools.mode", json!({"enabled": true}))] {
+            for actor in [Actor::App { app_id: "dev.mini.browser".into() }, Actor::User, Actor::Agent { run_id: "r".into(), app_id: "a".into() }] {
+                let e = run(&cap, call(actor, Some("dev.mini.browser"), op_args.0, op_args.1.clone())).await.unwrap_err();
+                assert_eq!(e.code, ErrorCode::Forbidden, "{}", op_args.0);
+            }
+        }
+        assert_eq!(mock.seen().len(), n);
+        // the host may, but only with the engine's own inspector address
+        run(&cap, call(Actor::System, None, "devtools.window", json!({"url": url, "title": "Inspect page"}))).await.unwrap();
+        run(&cap, call(Actor::System, None, "devtools.mode", json!({"enabled": true}))).await.unwrap();
+        assert_eq!(&mock.seen()[n..], [format!("devtools.window {url}"), "devtools.mode true".to_string()]);
+        for bad in ["https://evil.example/", "http://127.0.0.1:43211/devtools/inspector.html?ws=evil.example/devtools/page/AB12"] {
+            let e = run(&cap, call(Actor::System, None, "devtools.window", json!({"url": bad}))).await.unwrap_err();
+            assert_eq!(e.code, ErrorCode::InvalidInput, "{bad}");
+        }
+        assert_eq!(mock.seen().len(), n + 2);
     }
 
     #[tokio::test]

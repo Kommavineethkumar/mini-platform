@@ -1,6 +1,6 @@
 // Developer: install from file, link a dev app folder, host status and versions.
 import { useState } from "preact/hooks";
-import { Button, ErrorNote, Field, KV, Pill, Section, Table } from "@mini/kit";
+import { Button, ErrorNote, Field, KV, Pill, Section, SettingRow, Table, Toggle } from "@mini/kit";
 import type { InstalledApp } from "@mini/types";
 import { api } from "../../api/client";
 import { apps as appsSignal, status as statusSignal } from "../../state";
@@ -12,8 +12,40 @@ import { useAction, useLoad } from "../common/hooks";
 import { Code, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { SectionHead } from "./SettingsUi";
+import { readDevMode, setDevMode } from "../../state/developerMode";
+import { askConfirmDevOn } from "./developerModeSection";
+import { RISKS, statusLine, TURNS_ON } from "../../state/developerModeLogic";
 
 const uptime = (ms: number) => { const m = Math.floor(ms / 60000); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d`; };
+
+/** Developer mode: Inspect Element on every engine. The toggle is locked off when the organisation says so. */
+export function DeveloperMode(props: { toast: PageProps["toast"] }) {
+  const mode = useLoad(() => readDevMode(), []);
+  const act = useAction();
+  const info = mode.data;
+  const toggle = async (on: boolean) => {
+    if (!info) return;
+    if (on) { askConfirmDevOn(info, async () => { await act.run(() => setDevMode(true)); mode.reload(); props.toast("Developer mode is on."); }); return; }
+    await act.run(() => setDevMode(false));
+    mode.reload();
+    props.toast("Developer mode is off.");
+  };
+  return (
+    <Section title="Developer mode" sub="Inspect Element for web pages and for Mini's own app views">
+      <div class="card" style={{ padding: "2px 16px" }}>
+        <SettingRow first title="Developer mode" sub={info ? statusLine(info) : "Loading..."}
+          control={<Toggle label="Developer mode" on={!!info?.enabled} disabled={!info || !info.allowed || act.busy} onChange={(v) => void toggle(v)} />} />
+        <div style={{ padding: "10px 0 14px", fontSize: 12.5, display: "flex", flexDirection: "column", gap: 8 }}>
+          <div><b style={{ fontWeight: 600 }}>What it turns on</b></div>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>{TURNS_ON.map((t) => <li>{t}</li>)}</ul>
+          <div><b style={{ fontWeight: 600 }}>What it risks.</b> <span class="muted">{RISKS}</span></div>
+          <div class="muted">Turning it on restarts the Chromium engine, if it is running. Its open pages reload and its sign-ins are kept. Turning it off restarts it again, without the inspector connection. Your organization can lock this off.</div>
+        </div>
+      </div>
+      <ErrorNote error={act.error ?? mode.error} />
+    </Section>
+  );
+}
 
 export function Developer(props: PageProps) {
   const tree = useContexts();
@@ -46,6 +78,7 @@ export function Developer(props: PageProps) {
   return (
     <>
       <SectionHead title="Developer" sub="Build, link and publish your own apps" />
+      <DeveloperMode toast={props.toast} />
       <Section title="Install from file" sub="A .minipkg you built. Mini shows its permissions before it installs.">
         <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
           <div style={{ flex: 1 }}><Field value={file} onInput={(v) => { setFile(v); setFileErr(undefined); }} placeholder="/Users/you/builds/notes-1.0.0.minipkg" mono error={fileErr} onEnter={doFile} /></div>

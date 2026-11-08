@@ -102,6 +102,21 @@ fn s<'a>(v: &'a Value, path: &[&str]) -> Option<&'a str> {
 }
 
 /// Make the page ready for automation: CDP domains, the console and network feeds, prompts. Returns its handle.
+fn set_devtools_of(wv: &ICoreWebView2, enabled: bool) {
+    // SAFETY: calls on live interfaces; a refusal leaves the setting as it was.
+    unsafe {
+        if let Ok(settings) = wv.Settings() {
+            let _ = settings.SetAreDevToolsEnabled(enabled);
+        }
+    }
+}
+
+/// Developer mode: allow (or stop allowing) WebView2's own Inspect Element and F12 on a view.
+pub fn set_devtools(view: &wry::WebView, enabled: bool) {
+    use wry::WebViewExtWindows as _;
+    set_devtools_of(&view.webview(), enabled);
+}
+
 pub fn attach(view: &wry::WebView, shared: &Rc<Shared>, page: &str) -> Page {
     use wry::WebViewExtWindows as _;
     let wv = view.webview();
@@ -541,6 +556,8 @@ impl Page {
     }
 
     pub fn inspect(&self) -> MiniResult<()> {
+        // Pages are built with DevTools off (release builds); developer mode, checked by the caller, turns them on.
+        set_devtools_of(&self.wv, true);
         // SAFETY: a call on a live interface.
         unsafe { self.wv.OpenDevToolsWindow() }.map_err(|e| MiniError::internal(format!("Could not open the web inspector: {e}")))
     }

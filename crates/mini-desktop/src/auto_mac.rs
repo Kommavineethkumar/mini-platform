@@ -9,8 +9,11 @@
 //! Not done (and reported as `false` in `features.automation`): native input (an `NSEvent` sent to a
 //! `WKWebView` cannot be checked without a Mac, and a call that only looks trusted would be a lie), JavaScript
 //! dialogs, permission prompts, login challenges and the file chooser (they need Mini's own `WKUIDelegate` and
-//! `WKNavigationDelegate` in front of wry's, which this file does not risk without a way to run it), and the
-//! inspector (there is no public call that opens it).
+//! `WKNavigationDelegate` in front of wry's, which this file does not risk without a way to run it).
+//!
+//! Inspect (developer mode only): `isInspectable` (macOS 13.3+), the `developerExtrasEnabled` preference and WebKit's
+//! `_inspector` object, the same private calls wry's `open_devtools` makes (wry compiles that one only in debug builds
+//! or with its `devtools` feature, so the calls are made here). Never run on a Mac; compiled by `cargo check` only.
 //!
 //! This file is checked by the compiler only (`cargo check --target aarch64-apple-darwin`): it has not run.
 
@@ -19,6 +22,7 @@ use block2::RcBlock;
 use mini_contract::{ErrorCode, MiniError, MiniResult};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
+use objc2::{class, msg_send, sel};
 use objc2::MainThreadOnly as _;
 use objc2_foundation::{MainThreadMarker, NSError, NSString};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKContentWorld, WKUserScript, WKUserScriptInjectionTime, WKWebView};
@@ -122,4 +126,37 @@ impl Page {
             )
         };
     }
+}
+
+/// Developer mode: allow (or stop allowing) Safari's Web Inspector on a view: `isInspectable` where the system has it
+/// (macOS 13.3+) and the developer-extras preference, which also shows "Inspect Element" in the context menu.
+pub fn set_devtools(view: &wry::WebView, enabled: bool) {
+    let wk: Retained<WKWebView> = view.webview().into_super();
+    // SAFETY: plain message sends on live objects, on the main thread; `setInspectable:` is only sent where it exists.
+    unsafe {
+        let has: bool = msg_send![&*wk, respondsToSelector: sel!(setInspectable:)];
+        if has {
+            let () = msg_send![&*wk, setInspectable: enabled];
+        }
+        let cfg: Retained<AnyObject> = msg_send![&*wk, configuration];
+        let prefs: Retained<AnyObject> = msg_send![&*cfg, preferences];
+        let yes: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithBool: enabled];
+        let () = msg_send![&*prefs, setValue: &*yes, forKey: &*NSString::from_str("developerExtrasEnabled")];
+    }
+}
+
+/// Open the Web Inspector of the page. The caller has checked developer mode.
+pub fn inspect(view: &wry::WebView) -> MiniResult<()> {
+    set_devtools(view, true);
+    let wk: Retained<WKWebView> = view.webview().into_super();
+    // SAFETY: `_inspector` is the private object wry's own `open_devtools` uses; it is asked before it is used.
+    unsafe {
+        let has: bool = msg_send![&*wk, respondsToSelector: sel!(_inspector)];
+        if !has {
+            return Err(MiniError::new(ErrorCode::UnsupportedRole, "This version of macOS has no web inspector Mini can open.").with_detail(serde_json::json!({ "code": "unsupported", "reason": "unsupported" })));
+        }
+        let tool: Retained<AnyObject> = msg_send![&*wk, _inspector];
+        let () = msg_send![&*tool, show];
+    }
+    Ok(())
 }

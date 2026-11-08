@@ -21,8 +21,9 @@ pub fn features() -> Value {
         "dialogs": true, "permissions": true, "auth": true,
         // The chooser is intercepted and reported; `pick` needs a host-side file dialog (see `FilePicker`).
         "fileChooser": true,
-        // Chrome rejects the bundled DevTools frontend's socket without `--remote-allow-origins`.
-        "inspect": false,
+        // The engine can inspect; it needs developer mode, which relaunches the browser with Chrome's own frontend allowed
+        // from its exact loopback origin (never `*`). See devmode.rs and CONTRACT § 3.1.1.
+        "inspect": true,
         "isolatedWorld": true,
     })
 }

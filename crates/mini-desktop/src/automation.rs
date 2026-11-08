@@ -821,7 +821,9 @@ pub enum AutoOp {
     Console(LogArgs),
     Network(LogArgs),
     Answer(Answer),
-    Inspect { id: String },
+    /// `developer_mode` is set by Mini's host router (never by the caller's own arguments surviving): without it the
+    /// desktop refuses (CONTRACT § 3.1.1, D21).
+    Inspect { id: String, developer_mode: bool },
     Overlay { id: String, args: Value },
     SetStorePolicy { store: Store, policy: CookiePolicy },
 }
@@ -845,7 +847,7 @@ impl AutoOp {
             "answerPermission" => Answer::permission(args).map(AutoOp::Answer),
             "answerAuth" => Answer::auth(args).map(AutoOp::Answer),
             "answerFileChooser" => Answer::file_chooser(args).map(AutoOp::Answer),
-            "inspect" => id_of(args).map(|id| AutoOp::Inspect { id }),
+            "inspect" => (|| Ok(AutoOp::Inspect { id: id_of(args)?, developer_mode: opt_bool(args, "developerMode")?.unwrap_or(false) }))(),
             "overlay" => parse_overlay(args).map(|(id, args)| AutoOp::Overlay { id, args }),
             "setStorePolicy" => (|| {
                 let store = match req_str(args, "store")? {
@@ -863,13 +865,43 @@ impl AutoOp {
     pub fn target_id(&self) -> Option<&str> {
         match self {
             AutoOp::Snapshot(a) => Some(&a.id),
-            AutoOp::Frames { id } | AutoOp::Inspect { id } | AutoOp::Overlay { id, .. } => Some(id),
+            AutoOp::Frames { id } | AutoOp::Inspect { id, .. } | AutoOp::Overlay { id, .. } => Some(id),
             AutoOp::Input(a) => Some(&a.id),
             AutoOp::Console(a) | AutoOp::Network(a) => Some(&a.id),
             AutoOp::Answer(a) => Some(&a.id),
             AutoOp::SetStorePolicy { .. } => None,
         }
     }
+}
+
+// ------------------------------------------------------------------------------------------- inspect gate
+
+/// Who may open an inspector, and when (D21): never an agent, and only with developer mode on. The host's router sets
+/// `developerMode` from the setting and the organisation's policy and replaces whatever the caller sent.
+pub fn inspect_gate(actor: &mini_contract::Actor, developer_mode: bool) -> MiniResult<()> {
+    if actor.is_agentic() {
+        return Err(MiniError::forbidden("Only the person can open a page inspector; agents cannot.").with_detail(serde_json::json!({ "reason": "agent", "code": "forbidden" })));
+    }
+    if !developer_mode {
+        return Err(MiniError::forbidden("Inspect Element needs developer mode. Turn it on in Settings > Developer, then try again.")
+            .with_detail(serde_json::json!({ "reason": "developer_mode_off", "code": "forbidden" })));
+    }
+    Ok(())
+}
+
+/// The only address the inspector window may show: the Chromium engine's own DevTools page on its loopback port,
+/// naming one page of that same browser (`/devtools/inspector.html?ws=127.0.0.1:<port>/devtools/page/<hex id>`).
+pub fn validate_inspector_url(url: &str) -> MiniResult<u16> {
+    let bad = || MiniError::invalid("That is not an inspector address.");
+    let rest = url.strip_prefix("http://127.0.0.1:").ok_or_else(bad)?;
+    let (port, rest) = rest.split_once('/').ok_or_else(bad)?;
+    let port_n: u16 = port.parse().ok().filter(|p| *p != 0 && port.chars().all(|c| c.is_ascii_digit())).ok_or_else(bad)?;
+    let q = rest.strip_prefix("devtools/inspector.html?ws=127.0.0.1:").ok_or_else(bad)?;
+    let target = q.strip_prefix(port).and_then(|r| r.strip_prefix("/devtools/page/")).ok_or_else(bad)?;
+    if target.is_empty() || target.len() > 64 || !target.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(bad());
+    }
+    Ok(port_n)
 }
 
 // ------------------------------------------------------------------------------------------- page agent glue
@@ -1308,6 +1340,48 @@ mod tests {
 
     fn parse(op: &str, args: Value) -> MiniResult<AutoOp> {
         AutoOp::parse(op, &args).expect("a known op")
+    }
+
+    #[test]
+    fn inspect_needs_developer_mode_and_a_person() {
+        use mini_contract::Actor;
+        // without the host's flag the op parses as "off"
+        assert_eq!(parse("inspect", json!({"id": "wv_1"})).unwrap(), AutoOp::Inspect { id: "wv_1".into(), developer_mode: false });
+        assert_eq!(parse("inspect", json!({"id": "wv_1", "developerMode": true})).unwrap(), AutoOp::Inspect { id: "wv_1".into(), developer_mode: true });
+        assert!(AutoOp::parse("inspect", &json!({"id": "wv_1", "developerMode": "yes"})).unwrap().is_err());
+        let app = Actor::App { app_id: "dev.mini.browser".into() };
+        let e = inspect_gate(&app, false).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        assert_eq!(e.detail.unwrap()["reason"], "developer_mode_off");
+        assert!(inspect_gate(&app, true).is_ok());
+        assert!(inspect_gate(&Actor::User, true).is_ok());
+        for a in [Actor::Agent { run_id: "r".into(), app_id: "dev.mini.agent".into() }, Actor::External { agent_id: "x".into(), name: "X".into() }] {
+            let e = inspect_gate(&a, true).unwrap_err();
+            assert_eq!(e.detail.unwrap()["reason"], "agent", "agents never inspect, even with developer mode on");
+        }
+    }
+
+    #[test]
+    fn only_the_engines_own_inspector_address_is_shown() {
+        let ok = "http://127.0.0.1:43211/devtools/inspector.html?ws=127.0.0.1:43211/devtools/page/AB12CD34EF567890";
+        assert_eq!(validate_inspector_url(ok).unwrap(), 43211);
+        for bad in [
+            "https://127.0.0.1:43211/devtools/inspector.html?ws=127.0.0.1:43211/devtools/page/AB12",
+            "http://localhost:43211/devtools/inspector.html?ws=127.0.0.1:43211/devtools/page/AB12",
+            "http://127.0.0.1:0/devtools/inspector.html?ws=127.0.0.1:0/devtools/page/AB12",
+            // a socket on another port or another host, or the browser-wide endpoint, is not a page inspector
+            "http://127.0.0.1:43211/devtools/inspector.html?ws=127.0.0.1:43212/devtools/page/AB12",
+            "http://127.0.0.1:43211/devtools/inspector.html?ws=evil.example:43211/devtools/page/AB12",
+            "http://127.0.0.1:43211/devtools/inspector.html?ws=127.0.0.1:43211/devtools/browser/AB12",
+            "http://127.0.0.1:43211/devtools/inspector.html?ws=127.0.0.1:43211/devtools/page/AB12&x=1",
+            "http://127.0.0.1:43211/other.html?ws=127.0.0.1:43211/devtools/page/AB12",
+            "http://127.0.0.1:43211/devtools/inspector.html?ws=127.0.0.1:43211/devtools/page/",
+            "http://127.0.0.1:43211@evil.example/devtools/inspector.html?ws=127.0.0.1:43211/devtools/page/AB12",
+            "http://127.0.0.1:+80/devtools/inspector.html?ws=127.0.0.1:+80/devtools/page/AB12",
+            "javascript:alert(1)",
+        ] {
+            assert!(validate_inspector_url(bad).is_err(), "{bad}");
+        }
     }
     fn code(r: MiniResult<AutoOp>) -> String {
         err::contract_code(&r.unwrap_err())

@@ -60,6 +60,9 @@ struct Browser {
     product: String,
     user_data: PathBuf,
     started_at: i64,
+    /// Developer mode: the fixed loopback port this browser listens on, and whose exact origin it allows for DevTools sockets.
+    dev_port: Option<u16>,
+    launch: Launch,
     last_used: Mutex<Instant>,
     kill: Mutex<Option<oneshot::Sender<bool>>>,
     done: watch::Receiver<bool>,
@@ -104,6 +107,20 @@ struct Tab {
     restarting: bool,
     /// Automation state (CONTRACT § 3.1.1): logs, prompts, isolated worlds, out-of-process frames.
     auto: Arc<PageAuto>,
+}
+
+/// Everything a page needs to be opened (again) in a browser.
+struct TabSeed {
+    app_id: String,
+    view_instance: String,
+    context: Context,
+    store: Store,
+    pack: String,
+    size: (u32, u32),
+    scale: f64,
+    quality: u8,
+    visible: bool,
+    url: String,
 }
 
 #[derive(Default)]
@@ -177,12 +194,28 @@ impl Chromium {
             b.touch();
             return Ok(b);
         }
-        let b = self.launch(launch, store).await?;
+        let dev = self.state.get().and_then(|w| w.upgrade()).is_some_and(|s| super::devmode::effective(&s));
+        let b = self.launch(launch, store, dev).await?;
         self.browsers.lock().unwrap().insert(key, b.clone());
         Ok(b)
     }
 
-    async fn launch(self: &Arc<Self>, launch: &Launch, store: Store) -> MiniResult<Arc<Browser>> {
+    /// Start a browser. `dev`: developer mode, so the browser gets a fixed loopback port chosen here and allows DevTools
+    /// sockets from that port's exact origin. A port that is taken by the time Chrome binds it is retried with a new one.
+    async fn launch(self: &Arc<Self>, launch: &Launch, store: Store, dev: bool) -> MiniResult<Arc<Browser>> {
+        let attempts = if dev { 3 } else { 1 };
+        let mut last = None;
+        for _ in 0..attempts {
+            let port = if dev { Some(free_loopback_port()?) } else { None };
+            match self.launch_once(launch, store, port).await {
+                Ok(b) => return Ok(b),
+                Err(e) => last = Some(e),
+            }
+        }
+        Err(last.unwrap_or_else(|| MiniError::internal("the engine did not start")))
+    }
+
+    async fn launch_once(self: &Arc<Self>, launch: &Launch, store: Store, dev_port: Option<u16>) -> MiniResult<Arc<Browser>> {
         let user_data = match store {
             Store::Personal | Store::Agent => launch.root.join("profiles").join(store.as_str()),
             Store::Private => launch.root.join("private").join(new_id("p")),
@@ -190,31 +223,7 @@ impl Chromium {
         std::fs::create_dir_all(&user_data).map_err(|e| MiniError::internal(format!("could not create the engine profile: {e}")))?;
         super::restrict(&launch.root);
         super::restrict(&user_data);
-        let mut args: Vec<String> = vec![
-            "--headless=new".into(),
-            "--remote-debugging-port=0".into(),
-            "--remote-debugging-address=127.0.0.1".into(),
-            format!("--user-data-dir={}", user_data.display()),
-            "--no-first-run".into(),
-            "--no-default-browser-check".into(),
-            "--disable-background-networking".into(),
-            "--disable-component-update".into(),
-            "--disable-sync".into(),
-            "--disable-features=Translate,MediaRouter,OptimizationHints".into(),
-            "--metrics-recording-only".into(),
-            "--password-store=basic".into(),
-            "--use-mock-keychain".into(),
-            "--mute-audio".into(),
-            "--window-size=1280,800".into(),
-        ];
-        if store == Store::Private {
-            args.push("--incognito".into());
-        }
-        // Chromium will not start its sandbox as root (containers). Only then is it turned off.
-        if needs_no_sandbox() {
-            args.insert(1, "--no-sandbox".into());
-        }
-        args.push("about:blank".into());
+        let args = launch_args(&user_data, store, needs_no_sandbox(), dev_port);
         let mut cmd = tokio::process::Command::new(&launch.exe);
         cmd.args(&args).current_dir(&launch.root).env_clear().stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
         for k in PASS_ENV {
@@ -286,6 +295,8 @@ impl Chromium {
             product,
             user_data: user_data.clone(),
             started_at: now_ms(),
+            dev_port,
+            launch: launch.clone(),
             last_used: Mutex::new(Instant::now()),
             kill: Mutex::new(Some(kill_tx)),
             done: done_rx,
@@ -336,7 +347,7 @@ impl Chromium {
                 }
             });
         }
-        tracing::info!(pack = %launch.pack, store = store.as_str(), pid = ?pid, "engine started");
+        tracing::info!(pack = %launch.pack, store = store.as_str(), pid = ?pid, developer_mode = dev_port.is_some(), "engine started");
         Ok(b)
     }
 
@@ -543,20 +554,29 @@ impl Chromium {
             }
         }
         let b = self.browser(launch, store).await?;
+        let id = format!("{ID_PREFIX}{}", new_id("wv"));
+        let seed = TabSeed { app_id: app.to_string(), view_instance: view_instance.to_string(), context: ctx.clone(), store, pack: launch.pack.clone(), size, scale, quality, visible, url: url.to_string() };
+        self.open_tab(&b, id.clone(), seed).await?;
+        Ok(id)
+    }
+
+    /// Open a target in `b` and register it as page `id` (a new page, or an existing page after its browser restarted).
+    async fn open_tab(self: &Arc<Self>, b: &Arc<Browser>, id: String, seed: TabSeed) -> MiniResult<()> {
+        let TabSeed { app_id: app, view_instance, context: ctx, store, pack, size, scale, quality, visible, url } = seed;
+        let app = app.as_str();
         let r = b.cdp.send("Target.createTarget", json!({ "url": "about:blank" }), None).await?;
         let target = r["targetId"].as_str().ok_or_else(|| upstream("The engine did not open a page."))?.to_string();
         let r = b.cdp.send("Target.attachToTarget", json!({ "targetId": target, "flatten": true }), None).await?;
         let session = r["sessionId"].as_str().ok_or_else(|| upstream("The engine did not attach to the page."))?.to_string();
-        let id = format!("{ID_PREFIX}{}", new_id("wv"));
         let nonce: String = new_id("n").chars().filter(|c| c.is_ascii_alphanumeric()).rev().take(14).collect();
         self.tabs.lock().unwrap().insert(
             id.clone(),
             Tab {
                 app_id: app.to_string(),
-                view_instance: view_instance.to_string(),
-                context: ctx.clone(),
+                view_instance,
+                context: ctx,
                 store,
-                pack: launch.pack.clone(),
+                pack,
                 target: target.clone(),
                 session: session.clone(),
                 url: "about:blank".into(),
@@ -581,7 +601,7 @@ impl Chromium {
             b.cdp.send("Page.enable", json!({}), s).await?;
             let _ = b.cdp.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }), s).await;
             b.cdp.send("Emulation.setDeviceMetricsOverride", metrics(size, scale), s).await?;
-            self.auto_setup(&b, &id, &session).await;
+            self.auto_setup(b, &id, &session).await;
             if let Ok(tree) = b.cdp.send("Page.getFrameTree", json!({}), s).await {
                 if let Some(f) = tree["frameTree"]["frame"]["id"].as_str() {
                     if let Some(t) = self.tabs.lock().unwrap().get_mut(&id) {
@@ -600,11 +620,78 @@ impl Chromium {
             self.set_visible(&id, app, true).await?;
         }
         if url != "about:blank" {
-            if let Err(e) = self.navigate(&id, app, url).await {
+            if let Err(e) = self.navigate(&id, app, &url).await {
                 tracing::debug!(error = %e.message, "first navigation failed");
             }
         }
-        Ok(id)
+        Ok(())
+    }
+
+    // ------------------------------------------------------------ developer mode
+
+    /// Make every running browser match developer mode `want`: a browser started the other way is restarted (same
+    /// profile, so cookies stay; its pages are opened again under the same ids and reload). Returns how many restarted.
+    pub async fn reconcile_developer_mode(self: &Arc<Self>, want: bool) -> usize {
+        let stale: Vec<Arc<Browser>> = self.browsers.lock().unwrap().values().filter(|b| b.running() && b.dev_port.is_some() != want).cloned().collect();
+        let mut n = 0;
+        for old in stale {
+            if self.restart_browser(&old, want).await.is_ok() {
+                n += 1;
+            }
+        }
+        n
+    }
+
+    async fn restart_browser(self: &Arc<Self>, old: &Arc<Browser>, dev: bool) -> MiniResult<()> {
+        let _guard = self.starting.lock().await;
+        if !old.running() || old.dev_port.is_some() == dev {
+            return Ok(());
+        }
+        // The pages leave our books first, so the browser ending does not tell their apps they were closed.
+        let saved: Vec<(String, Tab)> = {
+            let mut tabs = self.tabs.lock().unwrap();
+            let ids: Vec<String> = tabs.iter().filter(|(_, t)| t.pack == old.pack && t.store == old.store).map(|(k, _)| k.clone()).collect();
+            ids.into_iter().filter_map(|id| tabs.remove(&id).map(|t| (id, t))).collect()
+        };
+        for (id, t) in &saved {
+            self.page_event(&t.app_id, id, "loading", json!({ "url": t.url }));
+        }
+        tracing::info!(pack = %old.pack, store = old.store.as_str(), developer_mode = dev, pages = saved.len(), "restarting the engine for developer mode");
+        self.stop_browser(old, false).await;
+        let key = (old.pack.clone(), old.store);
+        let fresh = match self.launch(&old.launch, old.store, dev).await {
+            Ok(b) => b,
+            Err(e) => {
+                for (id, t) in &saved {
+                    self.page_event(&t.app_id, id, "closed", json!({ "reason": "engine_restart_failed" }));
+                }
+                return Err(e);
+            }
+        };
+        self.browsers.lock().unwrap().insert(key, fresh.clone());
+        for (id, t) in saved {
+            let seed = TabSeed { app_id: t.app_id.clone(), view_instance: t.view_instance, context: t.context, store: t.store, pack: t.pack, size: (t.width, t.height), scale: t.scale, quality: t.quality, visible: t.visible, url: t.url };
+            if let Err(e) = self.open_tab(&fresh, id.clone(), seed).await {
+                tracing::debug!(error = %e.message, "could not reopen a page after the restart");
+                self.page_event(&t.app_id, &id, "closed", json!({ "reason": "engine_restart_failed" }));
+            }
+        }
+        Ok(())
+    }
+
+    /// The loopback port and target id of a page, for its inspector. Only a browser started in developer mode has a port.
+    pub(super) fn inspector_target(&self, id: &str, app: &str) -> MiniResult<(u16, String)> {
+        let t = self.tab_of(id, app)?;
+        let b = self.browser_of(&t)?;
+        match b.dev_port {
+            Some(port) => Ok((port, t.target)),
+            None => Err(MiniError::new(ErrorCode::Conflict, "Developer mode is still starting for this engine. Try again in a moment.").with_detail(json!({ "reason": "restarting" }))),
+        }
+    }
+
+    /// Does any running browser of this pack have pages? (for the warning before developer mode reloads them)
+    pub fn pages_open(&self) -> usize {
+        self.tabs.lock().unwrap().len()
     }
 
     pub async fn navigate(&self, id: &str, app: &str, url: &str) -> MiniResult<()> {
@@ -1020,6 +1107,49 @@ impl Chromium {
     }
 }
 
+/// The command line of a browser. Without developer mode the debugging port is random (`0`) and no origin is allowed.
+/// With it, `dev_port` is the fixed loopback port Mini chose, and the one allowed origin is that port's own
+/// (`http://127.0.0.1:<port>`, where Chrome serves its bundled DevTools frontend). Never a wildcard.
+pub fn launch_args(user_data: &std::path::Path, store: Store, no_sandbox: bool, dev_port: Option<u16>) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "--headless=new".into(),
+        format!("--remote-debugging-port={}", dev_port.unwrap_or(0)),
+        "--remote-debugging-address=127.0.0.1".into(),
+    ];
+    if let Some(port) = dev_port {
+        args.push(format!("--remote-allow-origins={}", super::devmode::allowed_origin(port)));
+    }
+    args.extend([
+        format!("--user-data-dir={}", user_data.display()),
+        "--no-first-run".into(),
+        "--no-default-browser-check".into(),
+        "--disable-background-networking".into(),
+        "--disable-component-update".into(),
+        "--disable-sync".into(),
+        "--disable-features=Translate,MediaRouter,OptimizationHints".into(),
+        "--metrics-recording-only".into(),
+        "--password-store=basic".into(),
+        "--use-mock-keychain".into(),
+        "--mute-audio".into(),
+        "--window-size=1280,800".into(),
+    ]);
+    if store == Store::Private {
+        args.push("--incognito".into());
+    }
+    // Chromium will not start its sandbox as root (containers). Only then is it turned off.
+    if no_sandbox {
+        args.insert(1, "--no-sandbox".into());
+    }
+    args.push("about:blank".into());
+    args
+}
+
+/// A free port on the loopback address, for a browser in developer mode.
+fn free_loopback_port() -> MiniResult<u16> {
+    let l = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| MiniError::internal(format!("no free local port for the inspector: {e}")))?;
+    l.local_addr().map(|a| a.port()).map_err(|e| MiniError::internal(e.to_string()))
+}
+
 fn metrics(size: (u32, u32), scale: f64) -> Value {
     json!({ "width": size.0, "height": size.1, "deviceScaleFactor": scale, "mobile": false })
 }
@@ -1231,6 +1361,41 @@ mod tests {
         assert_eq!(m, "Input.insertText");
         assert!(input_command(&json!({ "type": "mouse", "action": "fly" })).is_err());
         assert!(input_command(&json!({ "type": "raw", "method": "Browser.close" })).is_err());
+    }
+
+    #[test]
+    fn launch_args_without_developer_mode_open_nothing() {
+        let a = launch_args(std::path::Path::new("/p/personal"), Store::Personal, false, None);
+        assert!(a.contains(&"--remote-debugging-port=0".to_string()));
+        assert!(a.contains(&"--remote-debugging-address=127.0.0.1".to_string()));
+        assert!(!a.iter().any(|x| x.contains("remote-allow-origins")), "{a:?}");
+        assert!(a.contains(&"--user-data-dir=/p/personal".to_string()) && a.last().unwrap() == "about:blank");
+        assert!(!a.contains(&"--no-sandbox".to_string()) && !a.contains(&"--incognito".to_string()));
+        let p = launch_args(std::path::Path::new("/p/x"), Store::Private, true, None);
+        assert!(p.contains(&"--incognito".to_string()));
+        assert_eq!(p[1], "--no-sandbox");
+    }
+
+    #[test]
+    fn launch_args_in_developer_mode_allow_exactly_the_browsers_own_origin() {
+        for port in [1u16, 9222, 43211, 65535] {
+            let a = launch_args(std::path::Path::new("/p/personal"), Store::Agent, false, Some(port));
+            assert!(a.contains(&format!("--remote-debugging-port={port}")));
+            assert!(a.contains(&"--remote-debugging-address=127.0.0.1".to_string()), "loopback only");
+            let origins: Vec<&String> = a.iter().filter(|x| x.contains("remote-allow-origins")).collect();
+            assert_eq!(origins, [&format!("--remote-allow-origins=http://127.0.0.1:{port}")]);
+            assert!(!a.iter().any(|x| x.contains('*')), "never a wildcard: {a:?}");
+        }
+        // the flags differ only by the two port-related ones, so toggling really changes the process
+        let on = launch_args(std::path::Path::new("/p"), Store::Personal, false, Some(5000));
+        let off = launch_args(std::path::Path::new("/p"), Store::Personal, false, None);
+        assert_eq!(on.len(), off.len() + 1);
+    }
+
+    #[test]
+    fn free_ports_are_real_loopback_ports() {
+        let p = free_loopback_port().unwrap();
+        assert!(p > 0);
     }
 
     #[test]

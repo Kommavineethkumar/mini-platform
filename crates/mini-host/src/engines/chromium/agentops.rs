@@ -285,12 +285,12 @@ impl Chromium {
         Ok(json!({}))
     }
 
-    /// Opening the page's DevTools needs the browser to accept the frontend's WebSocket, and Chrome only does that
-    /// for origins named in `--remote-allow-origins` (the bundled frontend is served from the debugging port itself).
-    /// `*` would let every web page talk to the port, and the port is chosen at launch, so this is `unsupported`.
-    pub fn inspect(&self, id: &str, app: &str) -> MiniResult<Value> {
-        self.tab_of(id, app)?;
-        Err(err::unsupported("Inspecting engine pages is not available yet: Chrome only lets its DevTools window connect to a debugging port that allows its origin, and Mini does not open the port to web origins."))
+    /// The address of the page's inspector, served by the browser's own debugging port. The caller (the router) has
+    /// already checked developer mode and the actor; this only exists for a browser started in developer mode, which
+    /// allows DevTools sockets from that port's exact origin and no other.
+    pub fn inspect(&self, id: &str, app: &str) -> MiniResult<String> {
+        let (port, target) = self.inspector_target(id, app)?;
+        super::super::devmode::inspector_url(port, &target)
     }
 
     // ------------------------------------------------------------------------------------ capture

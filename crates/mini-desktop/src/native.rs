@@ -230,9 +230,26 @@ pub struct PopClosed {
     pub params: Option<Value>,
 }
 
+/// A window showing the Chromium engine's inspector page (developer mode). It is a plain, private web view: no Mini
+/// token, no IPC, and it may only navigate inside the engine's own `/devtools/` path on its loopback port.
+struct InspWin {
+    url: String,
+    // Drop order: the view, the layer, then the window.
+    view: WebView,
+    #[allow(dead_code)]
+    layer: Layer,
+    window: Rc<Window>,
+}
+
+const MAX_INSPECTORS: usize = 8;
+
 pub struct Native {
     // Field order is drop order: pages first, then the windows (shell views, then windows), then contexts.
     children: HashMap<String, Child>,
+    /// Inspector windows of the Chromium engine (`insp_N`), by our id.
+    inspectors: BTreeMap<String, InspWin>,
+    /// Developer mode as the host last said: shell and page views allow their own inspector while it is on.
+    developer_mode: bool,
     #[cfg(any(target_os = "linux", windows))]
     keepers: HashMap<Store, Keeper>,
     /// `main` first, then pop-outs by id.
@@ -390,6 +407,8 @@ impl Native {
         let shared = Shared::new(profile, registry.clone(), sink.clone());
         Ok(Native {
             children: HashMap::new(),
+            inspectors: BTreeMap::new(),
+            developer_mode: false,
             #[cfg(any(target_os = "linux", windows))]
             keepers: HashMap::new(),
             windows,
@@ -463,6 +482,92 @@ impl Native {
 
     pub fn is_pop(&self, id: &str) -> bool {
         matches!(self.win(id).map(|w| &w.kind), Some(WinKind::Pop(_)))
+    }
+
+    pub fn is_inspector(&self, id: &str) -> bool {
+        self.inspectors.contains_key(id)
+    }
+
+    /// Show the engine's inspector page in its own window (`devtools.window`, from the host only). The address was
+    /// validated by the capability; it is checked again here because this is what loads it.
+    pub fn open_inspector(&mut self, target: &EventLoopWindowTarget<UserEvent>, url: &str, title: &str) -> MiniResult<Value> {
+        let port = automation::validate_inspector_url(url)?;
+        if let Some(w) = self.inspectors.values().find(|w| w.url == url) {
+            w.window.set_minimized(false);
+            w.window.set_focus();
+            return Ok(json!({}));
+        }
+        if self.inspectors.len() >= MAX_INSPECTORS {
+            return Err(MiniError::new(ErrorCode::Conflict, "Too many inspectors are open. Close one and try again."));
+        }
+        let window = Rc::new(
+            WindowBuilder::new()
+                .with_title(title.to_string())
+                .with_inner_size(LogicalSize::new(1100.0, 760.0))
+                .with_min_inner_size(LogicalSize::new(480.0, 320.0))
+                .build(target)
+                .map_err(|e| MiniError::internal(format!("Mini could not open the inspector window: {e}")))?,
+        );
+        let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+        let full = Bounds { x: 0.0, y: 0.0, w: size.width, h: size.height };
+        let prefix = format!("http://127.0.0.1:{port}/devtools/");
+        let builder = WebViewBuilder::new()
+            .with_url(url)
+            .with_incognito(true)
+            .with_devtools(false)
+            .with_bounds(full.to_rect())
+            .with_clipboard(true)
+            .with_accept_first_mouse(true)
+            .with_navigation_handler(move |u| u.starts_with(&prefix))
+            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
+        let (view, layer) = Native::build_main(builder, &window).map_err(|e| MiniError::internal(format!("Mini could not open the inspector: {e}")))?;
+        let _ = view.focus();
+        window.set_focus();
+        let id = format!("insp_{}", self.next_window);
+        self.next_window += 1;
+        self.by_tao.insert(window.id(), id.clone());
+        self.inspectors.insert(id, InspWin { url: url.to_string(), view, layer, window });
+        Ok(json!({}))
+    }
+
+    pub fn close_inspector(&mut self, id: &str) -> bool {
+        let Some(w) = self.inspectors.remove(id) else { return false };
+        self.by_tao.remove(&w.window.id());
+        w.window.set_visible(false);
+        drop(w);
+        let main = &self.windows[MAIN_WINDOW];
+        main.window.set_focus();
+        let _ = main.main.focus();
+        true
+    }
+
+    /// Keep an inspector's view as large as its window (macOS and Windows child views do not follow by themselves).
+    pub fn resize_inspector(&mut self, id: &str) {
+        #[cfg(any(target_os = "macos", windows))]
+        if let Some(w) = self.inspectors.get(id) {
+            let size = w.window.inner_size().to_logical::<f64>(w.window.scale_factor());
+            let _ = w.view.set_bounds(Bounds { x: 0.0, y: 0.0, w: size.width, h: size.height }.to_rect());
+        }
+        #[cfg(target_os = "linux")]
+        let _ = id;
+    }
+
+    /// Developer mode changed (`devtools.mode`): the shell views (and with them Mini's own app frames) and every page view
+    /// get, or lose, the engine's own Inspect Element.
+    fn set_developer_mode(&mut self, enabled: bool) {
+        self.developer_mode = enabled;
+        for w in self.windows.values() {
+            set_view_devtools(&w.main, enabled);
+        }
+        for c in self.children.values() {
+            set_view_devtools(&c.view, enabled);
+        }
+        if !enabled {
+            let open: Vec<String> = self.inspectors.keys().cloned().collect();
+            for id in open {
+                self.close_inspector(&id);
+            }
+        }
     }
 
     /// Anything for the event loop to wake up for: pages to watch, or a window geometry to save.
@@ -543,6 +648,7 @@ impl Native {
             }
         };
         window_chrome(&window, &main, true);
+        set_view_devtools(&main, self.developer_mode);
         window.set_focus();
 
         self.by_tao.insert(window.id(), id.clone());
@@ -864,6 +970,10 @@ impl Native {
         }
         #[cfg(any(target_os = "linux", windows))]
         self.keepers.clear();
+        let open: Vec<String> = self.inspectors.keys().cloned().collect();
+        for id in open {
+            self.close_inspector(&id);
+        }
         let pops: Vec<String> = self.windows.iter().filter(|(_, w)| matches!(w.kind, WinKind::Pop(_))).map(|(id, _)| id.clone()).collect();
         for id in pops {
             self.close_pop(&id);
@@ -1177,6 +1287,11 @@ impl Native {
                 inspect_view(self.child(&id)?)?;
                 Ok(json!({}))
             }
+            NativeCmd::SetDeveloperMode { enabled } => {
+                self.set_developer_mode(enabled);
+                Ok(json!({}))
+            }
+            NativeCmd::OpenInspectorWindow { .. } => Err(MiniError::internal("the inspector window is opened by the event loop")),
             NativeCmd::Eval { .. }
             | NativeCmd::Find { .. }
             | NativeCmd::Fill { .. }
@@ -1346,6 +1461,7 @@ impl Native {
                 shared.set_policy(store, p);
             }
         }
+        set_view_devtools(&view, self.developer_mode);
         let child = Child { view, auto, window: win.to_string(), store, bounds };
         apply_policy(&child, third_party.unwrap_or_else(|| shared.policy(store)), Box::new(|_| {}));
         self.children.insert(id.to_string(), child);
@@ -1705,16 +1821,24 @@ fn native_input(c: &Child, events: &[RawEvent], done: Box<dyn FnOnce(MiniResult<
     }
 }
 
+/// Allow (or stop allowing) the engine's own Inspect Element on a view: WebKitGTK `enable-developer-extras`, WebView2
+/// `AreDevToolsEnabled`, WKWebView `isInspectable` (macOS 13.3+) and the developer-extras preference.
+fn set_view_devtools(view: &WebView, enabled: bool) {
+    #[cfg(target_os = "linux")]
+    crate::auto_gtk::set_devtools(view, enabled);
+    #[cfg(windows)]
+    crate::auto_win::set_devtools(view, enabled);
+    #[cfg(target_os = "macos")]
+    crate::auto_mac::set_devtools(view, enabled);
+}
+
 fn inspect_view(c: &Child) -> MiniResult<()> {
     #[cfg(target_os = "linux")]
     return crate::auto_gtk::inspect(&c.view);
     #[cfg(windows)]
     return c.auto.inspect();
     #[cfg(target_os = "macos")]
-    {
-        let _ = c;
-        Err(automation::err::unsupported("This engine cannot open its web inspector yet."))
-    }
+    return crate::auto_mac::inspect(&c.view);
 }
 
 /// `capture` with an area and format.

@@ -113,7 +113,7 @@ async fn start() -> T {
     init();
     let dir = tempfile::tempdir().unwrap();
     let profile = dir.path().join("profile");
-    let host = HostBuilder::new(&profile).port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+    let host = HostBuilder::new(&profile).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
     let shell = host.shell_token.clone();
     let pkgs = dir.path().join("pkgs");
     std::fs::create_dir_all(&pkgs).unwrap();

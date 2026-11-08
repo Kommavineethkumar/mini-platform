@@ -329,6 +329,10 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 }
                 native.resize_main();
             }
+            // The inspector window needs the event loop target to be created.
+            Event::UserEvent(UserEvent::Native(NativeCmd::OpenInspectorWindow { url, title }, reply)) => {
+                let _ = reply.send(native.open_inspector(target, &url, &title));
+            }
             Event::UserEvent(UserEvent::Native(cmd, reply)) => native.exec(cmd, reply),
             Event::UserEvent(UserEvent::Shell(win, msg)) => match msg {
                 ShellIpc::Occlude { on } => native.occlude(&win, on),
@@ -388,7 +392,9 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             // The main window's close button (or Quit) ends the app; a pop-out's closes just that window.
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } if native.window_id_of(window_id).is_some_and(|id| id != MAIN_WINDOW) => {
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
-                    if native.close_pop(&id).is_some() {
+                    if native.is_inspector(&id) {
+                        native.close_inspector(&id);
+                    } else if native.close_pop(&id).is_some() {
                         native.push_windows(None);
                     }
                 }
@@ -400,11 +406,15 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             }
             Event::WindowEvent { window_id, event: WindowEvent::Resized(_), .. } => {
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
-                    native.resize_window(&id);
-                    if id == MAIN_WINDOW {
-                        dirty = true;
+                    if native.is_inspector(&id) {
+                        native.resize_inspector(&id);
                     } else {
-                        native.window_changed(&id);
+                        native.resize_window(&id);
+                        if id == MAIN_WINDOW {
+                            dirty = true;
+                        } else {
+                            native.window_changed(&id);
+                        }
                     }
                 }
             }
@@ -412,7 +422,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     if id == MAIN_WINDOW {
                         dirty = true;
-                    } else {
+                    } else if !native.is_inspector(&id) {
                         native.window_changed(&id);
                     }
                 }

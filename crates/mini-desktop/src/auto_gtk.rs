@@ -342,6 +342,13 @@ pub fn apply_policy(view: &wry::WebView, policy: CookiePolicy) {
 
 // ---------------------------------------------------------------------------------------------- inspector
 
+/// Developer mode: allow (or stop allowing) WebKitGTK's own Inspect Element on a view.
+pub fn set_devtools(view: &wry::WebView, enabled: bool) {
+    if let Some(settings) = webkit2gtk::WebViewExt::settings(&view.webview()) {
+        settings.set_enable_developer_extras(enabled);
+    }
+}
+
 pub fn inspect(view: &wry::WebView) -> MiniResult<()> {
     let wk = view.webview();
     if let Some(settings) = webkit2gtk::WebViewExt::settings(&wk) {

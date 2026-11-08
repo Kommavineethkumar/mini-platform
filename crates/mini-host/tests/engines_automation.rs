@@ -232,7 +232,7 @@ struct T {
 async fn start() -> T {
     init();
     let dir = tempfile::tempdir().unwrap();
-    let host = HostBuilder::new(dir.path().join("profile")).port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+    let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
     let shell = host.shell_token.clone();
     let pkgs = dir.path().join("pkgs");
     std::fs::create_dir_all(&pkgs).unwrap();
@@ -372,7 +372,9 @@ async fn snapshot_fill_frames_console_and_network() {
     let pack = reg["engines"].as_array().unwrap().iter().find(|e| e["id"] == PACK).unwrap();
     let f = &pack["features"]["automation"];
     assert_eq!((f["snapshot"].clone(), f["trustedInput"].clone(), f["frames"].clone(), f["network"].clone(), f["isolatedWorld"].clone()), (json!(true), json!(true), json!(true), json!("full"), json!(true)), "{f}");
-    assert_eq!(f["inspect"], false);
+    assert_eq!(f["inspect"], true, "the engine can inspect; developer mode decides whether it does");
+    assert_eq!(reg["developerMode"], false);
+    assert_eq!(reg["developerModeAllowed"], true);
 
     // A React-style controlled input: fill reaches the framework's state.
     let id = t.open(&t.page("/react.html"), true).await;
@@ -479,9 +481,135 @@ async fn snapshot_fill_frames_console_and_network() {
         let r = t.req("POST", &format!("/api/v1/cap/host.webview/{op}"), &t.other.clone(), Some(body)).await;
         assert_eq!(r.status, 403, "{op}: {}", r.body);
     }
-    // Inspecting is not available, and says so.
+    // Inspecting needs developer mode, and says so.
     let r = t.wv("inspect", json!({ "id": id })).await;
-    assert_eq!((r.status, r.code().as_str()), (422, "unsupported"), "{}", r.body);
+    assert_eq!((r.status, r.code().as_str()), (403, "forbidden"), "{}", r.body);
+    assert_eq!(r.body["error"]["detail"]["reason"], "developer_mode_off", "{}", r.body);
+    // The built-in engine's pages are gated by the same door, before the window is asked anything.
+    let r = t.wv("inspect", json!({ "id": "wv_builtin" })).await;
+    assert_eq!((r.status, r.body["error"]["detail"]["reason"].clone()), (403, json!("developer_mode_off")), "{}", r.body);
+    // The setting is the person's alone: an app cannot write it, and only a boolean is accepted.
+    let r = t.req("PUT", "/api/v1/settings", &t.tok.clone(), Some(json!({ "developer.mode": true }))).await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    let r = t.req("PUT", "/api/v1/settings", &t.shell.clone(), Some(json!({ "developer.mode": "yes" }))).await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    // The desktop-only ops are not for apps
+    for op in ["devtools.window", "devtools.mode"] {
+        let r = t.wv(op, json!({ "enabled": true, "url": "http://127.0.0.1:1/devtools/inspector.html" })).await;
+        // headless there is no such op at all (404); with a window it is forbidden (403, tested in mini-desktop)
+        assert!(matches!(r.status, 403 | 404), "{op}: {}", r.body);
+    }
+}
+
+/// The flags of a running browser, read from the process (Linux).
+fn browser_args(pid: u64) -> Vec<String> {
+    std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default().split(|b| *b == 0).map(|a| String::from_utf8_lossy(a).to_string()).collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn developer_mode_restarts_the_browser_with_one_exact_origin_and_back() {
+    if !ready() || !cfg!(target_os = "linux") {
+        return;
+    }
+    let mut t = start().await;
+    let running = |reg: &Value| reg["engines"].as_array().unwrap().iter().find(|e| e["id"] == PACK).unwrap()["running"].as_array().unwrap().first().cloned().unwrap();
+    let id = t.open(&t.page("/react.html"), true).await;
+    t.loaded(&id, "/react.html").await;
+    let reg = t.req("GET", "/api/v1/engines", &t.shell.clone(), None).await.body;
+    let before = browser_args(running(&reg)["pid"].as_u64().unwrap());
+    assert!(before.contains(&"--remote-debugging-port=0".to_string()), "{before:?}");
+    assert!(!before.iter().any(|a| a.starts_with("--remote-allow-origins")), "no origin is allowed while developer mode is off: {before:?}");
+    // an app cannot turn it on, whatever it sends
+    let r = t.req("PUT", "/api/v1/settings", &t.tok.clone(), Some(json!({ "developer.mode": true }))).await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    // the person can
+    let r = t.req("PUT", "/api/v1/settings", &t.shell.clone(), Some(json!({ "developer.mode": true }))).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["developer.mode"], true);
+    let mut args = Vec::new();
+    for _ in 0..100 {
+        let reg = t.req("GET", "/api/v1/engines", &t.shell.clone(), None).await.body;
+        assert_eq!(reg["developerMode"], true);
+        if let Some(b) = reg["engines"].as_array().unwrap().iter().find(|e| e["id"] == PACK).unwrap()["running"].as_array().unwrap().first() {
+            args = browser_args(b["pid"].as_u64().unwrap());
+            if args.iter().any(|a| a.starts_with("--remote-allow-origins")) {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let port: u16 = args.iter().find_map(|a| a.strip_prefix("--remote-debugging-port=")).and_then(|p| p.parse().ok()).unwrap_or(0);
+    assert!(port > 0, "a fixed port was chosen: {args:?}");
+    let allow: Vec<&String> = args.iter().filter(|a| a.starts_with("--remote-allow-origins")).collect();
+    assert_eq!(allow, [&format!("--remote-allow-origins=http://127.0.0.1:{port}")], "exactly the browser's own origin, never *");
+    // the page is still ours, under the same id (it reloaded)
+    t.loaded(&id, "/react.html").await;
+    let list = t.ok("list", json!({})).await;
+    assert!(list["webviews"].as_array().unwrap().iter().any(|w| w["id"] == id.as_str()), "{list}");
+
+    // Chrome itself: a socket from the allowed origin connects, any other origin is refused.
+    let http = format!("http://127.0.0.1:{port}/json/list");
+    let body = reqwest_like_get(&http).await;
+    let ws_url = body.as_array().unwrap().iter().find_map(|p| p["webSocketDebuggerUrl"].as_str().filter(|_| p["type"] == "page")).expect("a page target").to_string();
+    let connect = |origin: &str| {
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let mut req = ws_url.as_str().into_client_request().unwrap();
+        req.headers_mut().insert("Origin", origin.parse().unwrap());
+        async move { tokio::time::timeout(Duration::from_secs(5), tokio_tungstenite::connect_async(req)).await.expect("no hang").map(|_| ()) }
+    };
+    assert!(connect(&format!("http://127.0.0.1:{port}")).await.is_ok(), "the allowed origin connects");
+    for bad in ["http://evil.example", "https://127.0.0.1", &format!("http://127.0.0.1:{}", port.wrapping_add(1)), &format!("http://localhost:{port}"), "null"] {
+        assert!(connect(bad).await.is_err(), "{bad} must be refused");
+    }
+
+    // Off again: the browser restarts without the flags.
+    let r = t.req("PUT", "/api/v1/settings", &t.shell.clone(), Some(json!({ "developer.mode": false }))).await;
+    assert_eq!(r.body["developer.mode"], false);
+    let mut off = false;
+    for _ in 0..100 {
+        let reg = t.req("GET", "/api/v1/engines", &t.shell.clone(), None).await.body;
+        if let Some(b) = reg["engines"].as_array().unwrap().iter().find(|e| e["id"] == PACK).unwrap()["running"].as_array().unwrap().first() {
+            let a = browser_args(b["pid"].as_u64().unwrap());
+            if a.contains(&"--remote-debugging-port=0".to_string()) && !a.iter().any(|x| x.starts_with("--remote-allow-origins")) {
+                off = true;
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(off, "the browser came back without the inspector flags");
+    // and the change is in Activity
+    let act = t.req("GET", "/api/v1/activity?limit=50", &t.shell.clone(), None).await.body;
+    let rows = act.as_array().cloned().or_else(|| act["events"].as_array().cloned()).unwrap_or_default();
+    assert_eq!(rows.iter().filter(|r| r["kind"] == "settings.developerMode").count(), 2, "{act}");
+}
+
+/// A plain GET of a JSON document from the browser's own debugging port (no Origin header, like any local tool).
+async fn reqwest_like_get(url: &str) -> Value {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let rest = url.strip_prefix("http://").unwrap();
+    let (host, path) = rest.split_once('/').unwrap();
+    let mut s = tokio::net::TcpStream::connect(host).await.unwrap();
+    s.write_all(format!("GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+    // Chrome's debugging server may keep the connection open: read the head, then exactly Content-Length bytes.
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let (head_end, len) = loop {
+        let n = tokio::time::timeout(Duration::from_secs(10), s.read(&mut chunk)).await.expect("the debugging port answers").unwrap();
+        assert!(n > 0, "closed before the head");
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&buf[..i]).to_ascii_lowercase();
+            let len = head.lines().find_map(|l| l.strip_prefix("content-length:")).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
+            break (i + 4, len);
+        }
+    };
+    while buf.len() < head_end + len {
+        let n = tokio::time::timeout(Duration::from_secs(10), s.read(&mut chunk)).await.expect("the body arrives").unwrap();
+        assert!(n > 0, "closed in the body");
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    serde_json::from_slice(&buf[head_end..head_end + len]).unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -689,4 +817,47 @@ async fn auth_permissions_file_choosers_and_cookie_policy() {
     t.until(&id, "document.title === 'clicked trusted=true'", "a click through the overlay").await;
     t.ok("overlay", json!({ "id": id, "clear": true })).await;
     assert_eq!(t.wv("overlay", json!({ "id": id })).await.code(), "bad_args");
+}
+
+/// An agent op issued while a dialog is open must not hang until the 20 s CDP limit or the 60 s backstop: through the router it
+/// answers at once (`conflict` / `dialog_open`) for everything that needs the paused page, and ops that read host-side buffers work.
+/// (The Browser app turns this into `blocked_by_dialog` before it calls any op; see apps/browser/src/agentPrompts.ts.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ops_issued_during_an_open_dialog_return_promptly() {
+    if !ready() {
+        return;
+    }
+    let mut t = start().await;
+    let id = t.open(&t.page("/dialogs.html"), false).await;
+    t.loaded(&id, "/dialogs.html").await;
+    let snap = t.snapshot(&id).await;
+    let go = find(&snap, "button", "Confirm");
+    t.ok("input", json!({ "id": id, "action": "click", "ref": go })).await;
+    let d = t.wait("dialog", 10, |e| e["event"] == "dialog").await;
+    let rq = d["requestId"].as_str().unwrap().to_string();
+
+    let quick = Duration::from_secs(2);
+    for (op, body) in [
+        ("snapshot", json!({ "id": id })),
+        ("frames", json!({ "id": id })),
+        ("capture", json!({ "id": id })),
+        ("input", json!({ "id": id, "action": "hover", "point": {"x": 5, "y": 5} })),
+        ("input", json!({ "id": id, "action": "fill", "ref": find(&snap, "button", "Alert"), "text": "x" })),
+    ] {
+        let started = Instant::now();
+        let r = t.wv(op, body).await;
+        assert!(started.elapsed() < quick, "{op} waited {:?} behind the dialog", started.elapsed());
+        assert_eq!((r.status, r.body["error"]["detail"]["reason"].clone()), (409, json!("dialog_open")), "{op}: {}", r.body);
+    }
+    // Host-side buffers do not need the paused page.
+    for (op, body) in [("console", json!({ "id": id })), ("network", json!({ "id": id }))] {
+        let started = Instant::now();
+        let r = t.wv(op, body).await;
+        assert!(started.elapsed() < quick, "{op} waited {:?} behind the dialog", started.elapsed());
+        assert_eq!(r.status, 200, "{op}: {}", r.body);
+    }
+    // Known engine gap, measured with this scenario: `overlay` and `eval` (Runtime.evaluate) have no `dialog_open` guard, so
+    // they wait for the 20 s CDP limit behind an open dialog. They are not asserted here (each would add 20 s to the suite).
+    // The Browser never sends them while a dialog is open (it answers `blocked_by_dialog` first), but other callers can.
+    t.ok("answerDialog", json!({ "id": id, "requestId": rq, "accept": false })).await;
 }

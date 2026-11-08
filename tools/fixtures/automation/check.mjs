@@ -1,9 +1,9 @@
 // Driver of tools/automation-check.sh: drives a running Mini desktop through host.webview (CONTRACT § 3.1.1)
 // on the fixture pages and prints one `ok` / `FAIL` line per check. Exits 1 when any check failed.
-//   node check.mjs <mini port> <app token> <fixtures port a> <fixtures port b>
+//   node check.mjs <mini port> <app token> <fixtures port a> <fixtures port b> <shell token>
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const [mini, token, portA, portB] = process.argv.slice(2);
+const [mini, token, portA, portB, shellToken] = process.argv.slice(2);
 const A = `http://127.0.0.1:${portA}`;
 const B = `http://127.0.0.2:${portB}`;
 const base = `http://127.0.0.1:${mini}`;
@@ -420,8 +420,21 @@ const text = (id, sel) => evalIn(id, `(document.querySelector(${JSON.stringify(s
   const hostile = await evalIn(id, `typeof globalThis.__miniAutomation + ',' + (document.documentElement.innerHTML.includes('mini-automation') ? 'visible' : 'hidden')`);
   check(hostile.startsWith('undefined'), 'the page cannot see the automation script (isolated world)', hostile);
   await call('overlay', { id, clear: true });
+  // Inspect is gated on developer mode (CONTRACT § 3.1.1): refused while it is off, opens once the owner turns it on.
+  const setDev = (on) => fetch(`${base}/api/v1/settings`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${shellToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ 'developer.mode': on }),
+  });
+  const off = await fails('inspect', { id });
+  check(off && off.code === 'forbidden' && off.detail?.reason === 'developer_mode_off', 'inspect is refused while developer mode is off', off && { code: off.code, detail: off.detail });
+  const on = await setDev(true);
+  check(on.ok, 'the shell can turn developer mode on', on.status);
   const insp = await fails('inspect', { id });
-  check(insp === null || insp.code === 'unsupported_role' || insp.code === 'unsupported', 'inspect opens the inspector or says unsupported', insp && insp.message);
+  check(insp === null || insp.code === 'unsupported_role' || insp.code === 'unsupported', 'inspect opens the inspector with developer mode on', insp && insp.message);
+  await setDev(false);
+  const again = await fails('inspect', { id });
+  check(again && again.code === 'forbidden', 'inspect is refused again after developer mode is turned off', again && again.code);
   await call('close', { id });
 }
 
