@@ -4,12 +4,13 @@ import { useEffect } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { columns } from "../state/layout";
 import {
-  closeView, confirmDlg, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, moveDialogFor, navigate, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId,
+  closeView, confirmDlg, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, moveDialogFor, navigate, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId, incomingReviewId,
   setMode, shortcutsOpen, sidebarMode, sidebarSheet, sidebarWidth, titles, activeLabel, islandOpen, resolvedTheme,
 } from "../state/store";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
 import "./native.css";
 import { resolvePage } from "../state/pages";
+import { IncomingReview } from "./IncomingReview";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
@@ -62,6 +63,7 @@ export function Overlays() {
       {paletteOpen.value && <Palette />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}
+      {incomingReviewId.value && <IncomingReview id={incomingReviewId.value} />}
       {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
       {confirmDlg.value && <ConfirmDialog />}

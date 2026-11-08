@@ -9,6 +9,7 @@ import { coerceInput, initialValues, isReady, schemaToFields, type Field, type F
 import { getPages } from "../state/pages";
 import { agentApp, catalogVersion, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
 import { occlude } from "../state/occlusion";
+import { PALETTE_COMMANDS, runCommand } from "./commands";
 
 const SCOPES: { value: Scope; label: string }[] = [{ value: "all", label: "All" }, { value: "actions", label: "Actions" }, { value: "apps", label: "Apps" }, { value: "views", label: "Views" }, { value: "settings", label: "Settings" }];
 const SETTINGS_SECTIONS: [string, string, string[]][] = [
@@ -35,6 +36,7 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
       out.push({ id: `view:${a.id}/${v.id}`, kind: "view", title: `${a.manifest.name} · ${v.title}`, sub: `${a.id}/${v.id}`, data: { appId: a.id, viewId: v.id } });
     }
   }
+  for (const c of PALETTE_COMMANDS) if (c.available()) out.push({ id: `command:${c.name}`, kind: "view", title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, data: { command: c.name } });
   const pages = getPages().filter((p) => p.palette);
   const have = new Set(pages.map((p) => p.id));
   for (const p of pages) {
@@ -147,7 +149,7 @@ export function Palette() {
         close(); void runAction(a, payload); return;
       }
       case "app": close(); openView({ appId: (item.data as any).appId }); return;
-      case "view": { close(); const d = item.data as { appId?: string; viewId?: string; route?: string }; if (d.route) navigate(d.route); else openView({ appId: d.appId!, viewId: d.viewId }); return; }
+      case "view": { close(); const d = item.data as { appId?: string; viewId?: string; route?: string; command?: string }; if (d.command) runCommand(d.command); else if (d.route) navigate(d.route); else openView({ appId: d.appId!, viewId: d.viewId }); return; }
       case "setting": close(); navigate((item.data as { route: string }).route); return;
       case "agent": close(); askAgent((item.data as { text: string }).text); return;
     }

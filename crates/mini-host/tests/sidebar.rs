@@ -16,7 +16,7 @@ struct T {
 
 async fn start() -> T {
     let dir = tempfile::tempdir().unwrap();
-    let host = HostBuilder::new(dir.path().join("profile")).port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+    let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
     let shell = host.shell_token.clone();
     let pkgs = dir.path().join("pkgs");
     std::fs::create_dir_all(&pkgs).unwrap();

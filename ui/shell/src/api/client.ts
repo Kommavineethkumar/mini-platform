@@ -177,6 +177,28 @@ export function mergeCatalogEngines(list: EngineInfo[], catalog: unknown): Engin
   return extra.length ? [...list, ...extra] : list;
 }
 
+
+// ---------------------------------------------------------------- data protection (D7, D13; HOST_API "Data protection")
+export interface RecoveryDoc { key: string; fingerprint: string; clipboard: string; sheet: string; fileName: string; mime: string }
+export interface DataProtectionStatus {
+  /** `ready`, `locked` (a key exists but is not available) or `needs_setup` (no keychain: choose a passphrase). */
+  state: "ready" | "locked" | "needs_setup";
+  reason?: "needs_passphrase" | "os_key_lost" | "os_access_denied" | "keyring_lost";
+  why?: string;
+  unlockedBy?: "os" | "recovery" | "passphrase";
+  protection?: "Strong" | "Standard" | "Passphrase" | "Weak";
+  keystore: { backend: string; level: string; available: boolean };
+  recovery?: { acknowledged: boolean; fingerprint?: string | null };
+  recoveryPending: boolean;
+  hasPassphrase?: boolean; hasOsSlot?: boolean;
+  canUsePassphrase?: boolean; canUseRecovery?: boolean; canRetryOs?: boolean; keyringLost?: boolean;
+  migration: { needed: boolean; unsealed: number; running: boolean; state?: { mode: string; done: boolean; fraction: number; sealed: number; total: number } | null };
+}
+export type RetentionClass = "transcripts" | "audit" | "history";
+export interface RetentionInfo { days: number; personDays: number; default: number; source: "default" | "setting" | "org_max" | "org_hold"; orgMax: number | null; orgMin: number | null; locked: boolean }
+export interface RetentionView { classes: Record<RetentionClass, RetentionInfo>; preview: { count: number; answered: string | null }; lastSweep: number | null }
+export interface SealedInfo { sealed: { id: string; label: string; where: string }[]; visible: string[]; notProtected: string[] }
+
 export const api = {
   status: () => req<{ version: string; role: string; profile: string; uptimeMs: number; portals: { id: string; url: string; status: string }[] }>("GET", "/api/v1/status"),
 
@@ -255,6 +277,21 @@ export const api = {
   deleteProvider: (id: string) => req("DELETE", `/api/v1/models/providers/${id}`),
   routing: () => req<Record<string, string>>("GET", "/api/v1/models/routing"),
   saveRouting: (r: Record<string, string>) => req("PUT", "/api/v1/models/routing", r),
+  dpStatus: () => req<DataProtectionStatus>("GET", "/api/v1/data-protection/status"),
+  dpSetup: (passphrase: string) => req<DataProtectionStatus>("POST", "/api/v1/data-protection/setup", { passphrase }),
+  dpUnlock: (b: { passphrase?: string; recoveryKey?: string; retryOs?: boolean }) => req<DataProtectionStatus>("POST", "/api/v1/data-protection/unlock", b),
+  dpRecoveryKey: () => req<{ pending: boolean; recovery?: RecoveryDoc }>("GET", "/api/v1/data-protection/recovery-key"),
+  dpAcknowledge: () => req<DataProtectionStatus>("POST", "/api/v1/data-protection/recovery-key/acknowledge"),
+  dpRegenerate: (rotate = true) => req<{ recovery: RecoveryDoc }>("POST", "/api/v1/data-protection/recovery-key/regenerate", { rotate }),
+  dpSetPassphrase: (passphrase: string) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/passphrase", { passphrase }),
+  dpRemovePassphrase: () => req<DataProtectionStatus>("DELETE", "/api/v1/data-protection/passphrase"),
+  dpErase: () => req<DataProtectionStatus>("POST", "/api/v1/data-protection/erase", { confirm: "erase" }),
+  dpSealed: () => req<SealedInfo>("GET", "/api/v1/data-protection/sealed"),
+  dpRetention: () => req<RetentionView>("GET", "/api/v1/data-protection/retention"),
+  dpSaveRetention: (days: Partial<Record<RetentionClass, number>>) => req<RetentionView>("PUT", "/api/v1/data-protection/retention", days),
+  dpRetentionAnswer: (choice: "keep" | "delete") => req<RetentionView>("POST", "/api/v1/data-protection/retention/answer", { choice }),
+  dpExport: () => req<Record<string, unknown>>("POST", "/api/v1/data/export", {}),
+  clearBrowsingHistory: (b: { since?: number; agentOnly?: boolean } = {}) => req<{ cleared: number }>("POST", "/api/v1/data/clear-browsing", b),
   vaultStatus: () => req<{ initialized: boolean; locked: boolean; itemCount: number }>("GET", "/api/v1/vault/status"),
   vaultUnlock: (passphrase?: string) => req("POST", "/api/v1/vault/unlock", { passphrase }),
   vaultItems: () => req<VaultItemMeta[]>("GET", "/api/v1/vault/items"),
@@ -271,6 +308,8 @@ export const api = {
     const catalog = await req<unknown>("GET", `/api/v1/catalog${q({ context: "current" })}`).catch(() => []);
     return mergeCatalogEngines(list, catalog);
   },
+  /** The raw body of `GET /api/v1/engines` (developer mode and running pages included). */
+  enginesRaw: () => req<unknown>("GET", "/api/v1/engines"),
   /** Start or resume an engine pack's download. Progress arrives as `engine.progress` events. */
   downloadEngine: (id: string) => req<unknown>("POST", `/api/v1/engines/${encodeURIComponent(id)}/download`),
   /** Cancel a running download, or free the downloaded files (the pack stays installed). */

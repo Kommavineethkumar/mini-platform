@@ -8,12 +8,12 @@ import "./voice.css";
 import { useEffect, useRef } from "preact/hooks";
 import { effect } from "@preact/signals";
 import { AppFrame } from "../AppFrame";
-import { frameById, framesOf, post, waitReady } from "../bridge";
+import { frameById, post, tapFrameMessages, waitReady } from "../bridge";
 import { micActive, micBridge } from "../micRuntime";
 import { api } from "../../api/client";
 import { appById, apps, hooks, islandEntries, paletteOpen, sidebarMode, sidebarWidth, toast, winH, winW } from "../../state/store";
-import { ISLAND_ID, VOICE_ID, VOICE_ISLAND_ID, parseModeRequest, takeoverApp, voiceCommandApp, voiceSessionApp, type TakeoverMode } from "../../state/island";
-import { occlude, postDesktop } from "../../state/occlusion";
+import { ISLAND_ID, VOICE_ID, VOICE_ISLAND_ID, takeoverApp, voiceCommandApp, voiceSessionApp, type TakeoverMode } from "../../state/island";
+import { occlude, postDesktop, whenOcclusionReady } from "../../state/occlusion";
 import { activityNow, activityState, buildPresented, routeAct } from "../../state/islandActivities";
 import { presenter, wireIsland } from "../../state/islandWire";
 import { criticallyDamped, sampleCurve } from "./curve";
@@ -93,7 +93,8 @@ function domEnv(wrap: () => HTMLDivElement | null, post: (msg: Record<string, un
     },
     occlude,
     post,
-    frames,
+    // Two frames, and (on the desktop) until the pictures of the native pages are up: the stage starts when both are true.
+    frames: (n) => Promise.all([frames(n), whenOcclusionReady()]).then(() => undefined),
     visible,
     mode: (m) => { takeover.value = m; },
   };
@@ -162,30 +163,25 @@ export function IslandHost() {
       lastSig = sig;
       pushState();
     });
-    const onMessage = (ev: MessageEvent) => {
-      const d = ev.data as { mini?: number; type?: string; w?: unknown; h?: unknown; op?: unknown; key?: unknown; action?: unknown } | null;
-      if (!d || d.mini !== 1 || typeof d.type !== "string" || !ev.source || !islandId) return;
-      const known = framesOf(islandId).find((c) => c.win === ev.source);
-      if (!known || (ev.origin !== "null" && ev.origin !== known.hostOrigin)) return; // only the app's own frames
+    // The shell's one message dispatcher (frame/bridge.ts) validates `island.*` and `hello`; this only acts on the Island app's own frames.
+    const offTap = tapFrameMessages((ctx, msg) => {
+      if (!islandId || ctx.appId !== islandId) return;
       const host = frameById(ISLAND_ITEM_ID);
-      if (d.type === "island.mode" && host && ev.source === host.win) {
-        const req = parseModeRequest(d);
-        if (req) void ctrl.request(req.mode, req.id);
-      } else if (d.type === "hello" && host && ev.source === host.win) {
+      const fromHost = !!host && ctx === host;
+      if (msg.type === "island.mode" && fromHost) {
+        void ctrl.request(msg.mode, msg.id);
+      } else if (msg.type === "hello" && fromHost) {
         // A (re)loaded app does not know where things stand: tell it as soon as it has its `init`.
-        void waitReady(host, 8000).then((ok) => { if (ok) { ctrl.sync(); lastSig = ""; pushState(); } });
-      } else if (d.type === "island.start") {
+        void waitReady(host!, 8000).then((ok) => { if (ok) { ctrl.sync(); lastSig = ""; pushState(); } });
+      } else if (msg.type === "island.start") {
         startVoice("home");
-      } else if (d.type === "island.dock" && host && ev.source === host.win) {
-        const n = (v: unknown, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(max, Math.round(v))) : 0);
-        const next = { w: n(d.w, 560), h: n(d.h, 440) };
-        if (next.h > 0 && next.h <= 48 && next.w > 0) pillW.value = next.w;
-        if (next.w !== dock.value.w || next.h !== dock.value.h) dock.value = next.w && next.h ? next : { w: 0, h: 0 };
-      } else if (d.type === "island.act" && host && ev.source === host.win && typeof d.op === "string" && typeof d.key === "string") {
-        routeAct(routeEnv, d.op, d.key.slice(0, 160), typeof d.action === "string" ? d.action.slice(0, 64) : undefined, activityState.value, islandEntries.value);
+      } else if (msg.type === "island.dock" && fromHost) {
+        if (msg.h > 0 && msg.h <= 48 && msg.w > 0) pillW.value = msg.w;
+        if (msg.w !== dock.value.w || msg.h !== dock.value.h) dock.value = msg.w && msg.h ? { w: msg.w, h: msg.h } : { w: 0, h: 0 };
+      } else if (msg.type === "island.act" && fromHost) {
+        routeAct(routeEnv, msg.op, msg.key, msg.action, activityState.value, islandEntries.value);
       }
-    };
-    window.addEventListener("message", onMessage);
+    });
 
     // ---- layout changes: keep the wrapper on the band / stage / dock slot
     const stopLayout = effect(() => {
@@ -269,8 +265,6 @@ export function IslandHost() {
     const shell = (window as unknown as { __MINI_SHELL__?: Shell }).__MINI_SHELL__;
     const saved = shell ? { command: shell.command, shortcut: shell.shortcut, shortcutResult: shell.shortcutResult, globalShortcuts: shell.globalShortcuts } : null;
     if (shell && saved) {
-      const prevCommand = saved.command;
-      shell.command = (name: string) => (name === "voice" ? (startVoice("native"), true) : prevCommand.call(shell, name));
       // Press and release from the operating system: the same flow as the key in the window.
       shell.shortcut = (name, phase) => {
         if (name !== "voice") return false;
@@ -303,7 +297,7 @@ export function IslandHost() {
 
     return () => {
       alive = false;
-      window.removeEventListener("message", onMessage);
+      offTap();
       window.removeEventListener("keydown", onDown, true);
       window.removeEventListener("keyup", onUp, true);
       window.removeEventListener("blur", onBlur);

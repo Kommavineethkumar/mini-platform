@@ -1,6 +1,8 @@
 // Validation of messages that arrive from app iframes (CONTRACT § 5). Pure: callers pass in the expected source.
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
 import type { Slot } from "@mini/types";
+import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
+import { parseModeRequest, type TakeoverMode } from "./island";
 import { parseMicMessage, type MicMessage } from "./mic";
 
 export type AppMessage =
@@ -15,6 +17,14 @@ export type AppMessage =
   | { type: "contextMenu"; id?: string; items: MenuSpec[]; x?: number; y?: number }
   | { type: "commandResult"; re: string; output?: unknown; error?: { code?: string; message?: string } }
   | { type: "intent.send"; id: string; intent: string; data: Record<string, unknown>; choose: boolean }
+  // The Island app (CONTRACT § 5 "Island takeover"). Only that app's frames are acted on: frame/voice/IslandHost.tsx checks the sender.
+  | { type: "island.mode"; id?: string; mode: TakeoverMode }
+  | { type: "island.dock"; w: number; h: number }
+  | { type: "island.act"; op: string; key: string; action?: string }
+  | { type: "island.start" }
+  // App links (docs/INTEGRATION.md): validated by `@mini/sdk/link`, brokered by state/islandLink.ts.
+  | LinkIn
+  | { type: "developerMode.ask"; id: string }
   | MicMessage;
 
 export interface MenuSpec { id: string; label: string; icon?: string; danger?: boolean; separator?: boolean; disabled?: boolean }
@@ -23,6 +33,8 @@ export const SLOTS: readonly string[] = ["full-page", "pane", "dock", "sidebar-p
 const LIMITS = { title: 200, text: 500, id: 200, items: 30 };
 /** Largest intent `data` the shell passes on (serialised JSON); the host checks the shape (CONTRACT § 3.8). */
 export const INTENT_DATA_MAX = 3 * 1024 * 1024;
+/** The most the Island app may ask for in the band (px). */
+export const DOCK_MAX = { w: 560, h: 440 };
 const INTENT_NAME = /^[a-z0-9][a-z0-9._-]{1,98}[a-z0-9]$/;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -103,8 +115,28 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (size > INTENT_DATA_MAX) return null;
       return { type: "intent.send", id, intent: d.intent, data: d.data, choose: d.choose === true };
     }
+    case "developerMode.ask": // the Browser's Inspect Element while developer mode is off: the shell asks the person
+      return id ? { type: "developerMode.ask", id } : null;
     case "mic.start": case "mic.stop": case "mic.cancel": case "mic.devices":
       return parseMicMessage(d); // needs an id (every answer is addressed to it)
+    case "island.mode": {
+      const r = parseModeRequest(d);
+      return r ? { type: "island.mode", id: r.id, mode: r.mode } : null;
+    }
+    case "island.dock": { // the size the presenter wants in the band's centre (px, capped)
+      const w = num(d.w), h = num(d.h);
+      if (w === undefined || h === undefined) return null;
+      return { type: "island.dock", w: Math.max(0, Math.min(DOCK_MAX.w, Math.round(w))), h: Math.max(0, Math.min(DOCK_MAX.h, Math.round(h))) };
+    }
+    case "island.act": {
+      const key = str(d.key, 160), op = str(d.op, 20), action = optStr(d.action, 64);
+      if (!key || !op || action === null) return null;
+      return { type: "island.act", op, key, action };
+    }
+    case "island.start":
+      return { type: "island.start" };
+    case "link.hello": case "link.bye": case "link.ping": case "link.publish": case "link.call":
+      return parseLinkMessage(d);
     default:
       return null; // includes messages meant for the app (init, theme …) bounced back at us
   }

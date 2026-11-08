@@ -1,4 +1,6 @@
-//! `host.fs` — files inside granted roots only.
+//! `host.fs` — files inside granted roots only (CONTRACT § 3).
+//!
+//! `watch` polls (no extra dependency, same behaviour on every OS): see [`watch`].
 use crate::roots::Roots;
 use crate::util::*;
 use base64::Engine;
@@ -11,16 +13,20 @@ pub const MAX_WRITE: usize = 10 * 1024 * 1024;
 
 pub struct FsCap;
 
+mod watch;
+
 impl Capability for FsCap {
     fn id(&self) -> &'static str {
         "host.fs"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["read", "write", "list", "stat", "mkdir", "remove", "watch"]
+        &[
+            "read", "write", "list", "stat", "mkdir", "remove", "rename", "watch", "unwatch",
+        ]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
-            "write" | "mkdir" => SideEffect::Local,
+            "write" | "mkdir" | "rename" => SideEffect::Local,
             "remove" => SideEffect::Destructive,
             _ => SideEffect::None,
         }
@@ -54,23 +60,91 @@ fn decode_content(args: &Value) -> MiniResult<Vec<u8>> {
 }
 
 fn run(call: CapCall) -> MiniResult<Value> {
-    if call.op == "watch" {
-        return Err(MiniError::new(
-            ErrorCode::UnsupportedRole,
-            "host.fs watch is not supported yet",
-        ));
-    }
     if !FsCap.ops().contains(&call.op.as_str()) {
         return Err(unknown_op("host.fs", &call.op));
+    }
+    if call.op == "unwatch" {
+        let id = arg_str(&call.args, "watchId")?;
+        return Ok(json!({ "ok": true, "stopped": watch::stop(&app_id_of(&call), id) }));
     }
     let env = call.env.as_ref();
     let ctx = &call.context;
     let roots = Roots::from_constraints(&call.constraints, env, ctx, true)?.expect("default roots");
-    let raw = arg_str(&call.args, "path")?;
+    // `rename {from, to}` (CR IDE2); `path` is accepted for `from` so every op can say `path`.
+    let raw = match (call.op.as_str(), opt_str(&call.args, "from")) {
+        ("rename", Some(f)) => f,
+        _ => arg_str(&call.args, "path")?,
+    };
     let user = roots.user_path(raw, env, ctx)?;
     let args = &call.args;
 
     match call.op.as_str() {
+        "watch" => {
+            let (path, exists) = roots.resolve(&user)?;
+            if !exists {
+                return Err(MiniError::not_found("nothing to watch at that path"));
+            }
+            let owner = app_id_of(&call);
+            watch::start(call.env.clone(), &owner, path, raw)
+        }
+        "rename" => {
+            roots.require_write()?;
+            let to_raw = arg_str(args, "to")?;
+            let to_user = roots.user_path(to_raw, env, ctx)?;
+            let (from, from_exists) = roots.resolve_nofollow(&user)?;
+            let (to, to_exists) = roots.resolve_nofollow(&to_user)?;
+            if roots.is_root(&from) || roots.is_root(&to) {
+                return Err(MiniError::forbidden(
+                    "a granted folder itself cannot be renamed or replaced",
+                ));
+            }
+            if !from_exists {
+                return Err(MiniError::not_found("nothing to rename at that path"));
+            }
+            if from == to {
+                return Ok(json!({ "ok": true }));
+            }
+            let from_md = std::fs::symlink_metadata(&from).map_err(|e| io_err(e, "path"))?;
+            if from_md.is_dir() && to.starts_with(&from) {
+                return Err(MiniError::invalid("a folder cannot be moved into itself"));
+            }
+            if to_exists {
+                let to_md = std::fs::symlink_metadata(&to).map_err(|e| io_err(e, "path"))?;
+                // Replacing is only atomic file-over-file (what rename(2) and MoveFileEx guarantee).
+                if !opt_bool(args, "overwrite").unwrap_or(false) {
+                    return Err(MiniError::new(
+                        ErrorCode::Conflict,
+                        "something already exists at the destination (pass overwrite to replace a file)",
+                    )
+                    .with_detail(json!({ "reason": "destination_exists" })));
+                }
+                if from_md.is_dir() || to_md.is_dir() {
+                    return Err(MiniError::new(
+                        ErrorCode::Conflict,
+                        "only a file can replace a file; folders are never overwritten",
+                    )
+                    .with_detail(json!({ "reason": "destination_exists" })));
+                }
+            } else if let Some(parent) = to.parent() {
+                if !parent.is_dir() {
+                    return Err(MiniError::not_found(
+                        "the destination folder does not exist",
+                    ));
+                }
+            }
+            std::fs::rename(&from, &to).map_err(|e| {
+                // EXDEV: not the same volume, which cannot be atomic. Never fall back to copy+delete.
+                if e.raw_os_error() == Some(libc::EXDEV) {
+                    MiniError::invalid(
+                        "the destination is on a different drive; rename needs the same one",
+                    )
+                    .with_detail(json!({ "reason": "cross_device" }))
+                } else {
+                    io_err(e, "path")
+                }
+            })?;
+            Ok(json!({ "ok": true }))
+        }
         "read" => {
             let (path, exists) = roots.resolve(&user)?;
             if !exists {

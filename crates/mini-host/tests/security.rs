@@ -94,7 +94,7 @@ async fn start_with(dev: bool, seed: impl FnOnce(&Path)) -> T {
     let profile = dir.path().join("profile");
     std::fs::create_dir_all(&profile).unwrap();
     seed(&profile);
-    let host = HostBuilder::new(&profile)
+    let host = HostBuilder::new(&profile).memory_keystore()
         .port(0)
         .dev(dev)
         .capability(Arc::new(StubKv))

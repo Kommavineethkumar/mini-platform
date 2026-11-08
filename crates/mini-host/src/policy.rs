@@ -31,6 +31,12 @@ pub const ENFORCEMENT: &[(&str, &str)] = &[
     ("data.allowExport", "none"),
     ("data.syncEnabled", "none"),
     ("data.blockSecretsInPrompts", "none"),
+    ("data.retention.transcripts.maxDays", "host"),
+    ("data.retention.transcripts.minDays", "host"),
+    ("data.retention.audit.maxDays", "host"),
+    ("data.retention.audit.minDays", "host"),
+    ("data.retention.history.maxDays", "host"),
+    ("data.retention.history.minDays", "host"),
     ("models.allowedProviders", "host"),
     ("models.allowOwnKeys", "host"),
     ("models.defaultModel", "none"),
@@ -39,6 +45,7 @@ pub const ENFORCEMENT: &[(&str, &str)] = &[
     ("devices.blockAfterDays", "none"),
     ("devices.requireEncryption", "none"),
     ("devices.approval", "none"),
+    ("devices.allowDeveloperMode", "host"),
     ("dashboard.startPage", "app"),
     ("dashboard.inlineApprovals", "app"),
     ("publishing.publishRequires", "portal"),
@@ -63,6 +70,12 @@ impl Effective {
     pub fn flag(&self, area: &str, key: &str) -> Option<bool> {
         self.area(area)?.get(key)?.as_bool()
     }
+}
+
+/// `devices.allowDeveloperMode` (default true): may developer mode (Inspect Element on every engine) be turned on?
+/// A key the org has not published allows it; only an explicit `false` locks developer mode off.
+pub fn developer_mode_allowed(eff: &Effective) -> bool {
+    eff.flag("devices", "allowDeveloperMode") != Some(false)
 }
 
 /// The policy that applies in `ctx`: empty outside an org.
@@ -348,6 +361,22 @@ mod tests {
         assert!(high_risk(&e, &Actor::User, "mail.send.v1", &json!({})).is_none(), "people are not subject to the agent rules");
         let g = eff("guest", e.area("agent").map(|a| Value::Object(a.clone())).unwrap());
         assert_eq!(high_risk(&g, &ag, "files.delete.v1", &json!({})).unwrap().decision, RiskDecision::Blocked);
+    }
+
+    #[test]
+    fn developer_mode_is_allowed_unless_the_org_says_no() {
+        let devices = |v: Value| {
+            let mut areas = Map::new();
+            areas.insert("devices".into(), v);
+            Effective { org: Some("o".into()), areas, ..Default::default() }
+        };
+        assert!(developer_mode_allowed(&Effective::default()), "outside an org nothing is enforced");
+        assert!(developer_mode_allowed(&devices(json!({}))), "an unpublished key is not enforced");
+        assert!(developer_mode_allowed(&devices(json!({"allowDeveloperMode": true}))));
+        assert!(!developer_mode_allowed(&devices(json!({"allowDeveloperMode": false}))));
+        // only a real boolean locks it: a mistyped value never silently locks people out
+        assert!(developer_mode_allowed(&devices(json!({"allowDeveloperMode": "no"}))));
+        assert!(ENFORCEMENT.contains(&("devices.allowDeveloperMode", "host")));
     }
 
     #[test]

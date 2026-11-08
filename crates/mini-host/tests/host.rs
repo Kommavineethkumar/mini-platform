@@ -88,7 +88,7 @@ struct T {
 
 async fn start(worker: bool) -> T {
     let dir = tempfile::tempdir().unwrap();
-    let mut b = HostBuilder::new(dir.path().join("profile")).port(0).capability(Arc::new(StubKv)).ui_dir(None);
+    let mut b = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).capability(Arc::new(StubKv)).ui_dir(None);
     if worker {
         b = b.worker(Arc::new(StubWorker));
     }
@@ -875,7 +875,7 @@ async fn dev_mode_shell_token_and_port_fallback() {
     std::fs::create_dir_all(ui.join("assets")).unwrap();
     std::fs::write(ui.join("index.html"), "<!doctype html><title>Shell from disk</title>").unwrap();
     std::fs::write(ui.join("assets/app.js"), "console.log(1)").unwrap();
-    let a = HostBuilder::new(dir.path().join("a")).port(0).dev(true).ui_dir(Some(ui)).write_runtime_file(false).build().unwrap().serve().await.unwrap();
+    let a = HostBuilder::new(dir.path().join("a")).memory_keystore().port(0).dev(true).ui_dir(Some(ui)).write_runtime_file(false).build().unwrap().serve().await.unwrap();
     for p in ["/", "/index.html", "/settings/models"] {
         let (st, body) = call("GET", format!("{}{p}", a.url()), None, None).await;
         assert_eq!(st, 200, "{p}");
@@ -889,7 +889,7 @@ async fn dev_mode_shell_token_and_port_fallback() {
     assert_eq!(st, 200);
     assert_eq!(r["token"], a.shell_token);
     // port fallback: ask for a's port, get the next free one
-    let b = HostBuilder::new(dir.path().join("b")).port(a.addr.port()).write_runtime_file(false).build().unwrap().serve().await.unwrap();
+    let b = HostBuilder::new(dir.path().join("b")).memory_keystore().port(a.addr.port()).write_runtime_file(false).build().unwrap().serve().await.unwrap();
     assert_ne!(a.addr.port(), b.addr.port());
     a.stop().await.unwrap();
     b.stop().await.unwrap();
@@ -947,7 +947,7 @@ async fn response_header(url: String, name: &'static str) -> (u16, Option<String
 async fn settings_csp_sessions_stop_and_live_events() {
     let dir = tempfile::tempdir().unwrap();
     let worker = HangWorker::default();
-    let host = HostBuilder::new(dir.path().join("profile"))
+    let host = HostBuilder::new(dir.path().join("profile")).memory_keystore()
         .port(0)
         .capabilities(mini_host::default_capabilities())
         .worker(Arc::new(worker.clone()))

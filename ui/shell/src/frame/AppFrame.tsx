@@ -2,12 +2,12 @@
 import { effect, signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { InstalledApp, Slot } from "@mini/types";
-import { AppIcon, Button, Icon, Spinner } from "@mini/kit";
+import { AppIcon, Button, Icon, Spinner, getMotion } from "@mini/kit";
 import { api, explain, hostUrl } from "../api/client";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
-import { contexts, dragging, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
+import { contexts, dragging, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
 import { occlude } from "../state/occlusion";
 import { sameRect, shellZoom, toWindowRect, type Rect } from "./rect";
 import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
@@ -130,6 +130,9 @@ export function AppFrame({ item, app, hidden, slotOverride, layered }: { item: V
             setPhase("ready");
             post(reg.ctx, { type: "visibility", visible: !hid && document.visibilityState === "visible" });
             post(reg.ctx, { type: "lifecycle", state: lifecycleOf(hid) });
+            // A frame that loads after the setting or the layout changed still starts from the right values.
+            post(reg.ctx, { type: "motion", motion: getMotion() });
+            post(reg.ctx, { type: "sidebar", visible: sidebarShown.value });
           } catch (e) { setErr(explain(e)); setPhase("error"); }
           break;
         }

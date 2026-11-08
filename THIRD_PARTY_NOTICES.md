@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 310 components that ship in Mini's downloads: 275 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 33 JavaScript packages built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own.
+It covers 356 components that ship in Mini's downloads: 321 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 33 JavaScript packages built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -11,12 +11,13 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 
 | Licence relied on | Rust crates | JavaScript packages | Native | Total |
 | --- | ---: | ---: | ---: | ---: |
-| MIT | 242 | 33 | 0 | 275 |
+| MIT | 286 | 33 | 0 | 319 |
 | Unicode-3.0 | 15 | 0 | 0 | 15 |
 | Apache-2.0 | 3 | 0 | 0 | 3 |
 | BSD-3-Clause | 1 | 0 | 1 | 2 |
 | BSD-3-Clause AND MIT | 2 | 0 | 0 | 2 |
 | ISC | 2 | 0 | 0 | 2 |
+| MIT AND Unicode-3.0 | 2 | 0 | 0 | 2 |
 | Zlib | 2 | 0 | 0 | 2 |
 | 0BSD | 1 | 0 | 0 | 1 |
 | Apache-2.0 AND ISC | 1 | 0 | 0 | 1 |
@@ -27,7 +28,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | CDLA-Permissive-2.0 | 1 | 0 | 0 | 1 |
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
-| **Total** | 275 | 33 | 2 | 310 |
+| **Total** | 321 | 33 | 2 | 356 |
 
 ## Components under file-level copyleft
 
@@ -39,7 +40,7 @@ These are under the Mozilla Public License 2.0. Mini ships them unmodified. Unde
 
 ### MIT
 
-279 components, 7 versions of the text.
+325 components, 7 versions of the text.
 
 #### MIT text 1 of 7
 
@@ -100,11 +101,19 @@ Applies to:
 * @xterm/addon-fit 0.11.0 - Copyright (c) 2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
 * @xterm/xterm 6.0.0 - Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js); Copyright (c) 2014-2016, SourceLair Private Company (https://www.sourcelair.com); Copyright (c) 2012-2013, Christopher Jeffrey (https://github.com/chjj/)
 * aead 0.6.1 - Copyright (c) 2019-2026 The RustCrypto Project Developers; Copyright (c) 2019 MobileCoin, LLC
+* aes 0.9.4 (linux only) - Copyright (c) 2018-2024 The RustCrypto Project Developers; Copyright (c) 2018 Artyom Pavlov
 * aho-corasick 1.1.5 [LICENSE-MIT] - Copyright (c) 2015 Andrew Gallant
 * allocator-api2 0.2.21
 * anyhow 1.0.104
 * argon2 0.6.0 - Copyright (c) 2021-2026 The RustCrypto Project Developers
+* async-broadcast 0.7.2 (linux only) - Copyright (c) 2020 Yoshua Wuyts
+* async-channel 2.5.0 (linux only)
+* async-executor 1.14.1 (linux only)
+* async-io 2.6.0 (linux only)
 * async-lock 3.5.0
+* async-process 2.5.0 (linux only)
+* async-signal 0.2.14 (linux only)
+* async-task 4.7.1 (linux only)
 * atk 0.18.2 (linux only) [LICENSE]
 * atk-sys 0.18.2 (linux only)
 * atomic-waker 1.1.2 [LICENSE-MIT]
@@ -120,16 +129,19 @@ Applies to:
 * block-buffer 0.12.1 - Copyright (c) 2018-2025 The RustCrypto Project Developers
 * block-padding 0.4.2 - Copyright (c) 2018-2025 The RustCrypto Project Developers
 * block2 0.6.2 (macos only) - Copyright (c) Mads Marquart
+* blocking 1.7.0 (linux only)
 * bumpalo 3.20.3 - Copyright (c) 2019 Nick Fitzgerald
 * bytes 1.12.1 - Copyright (c) 2018 Carl Lerche
 * cairo-rs 0.18.5 (linux only) [LICENSE]
 * cairo-sys-rs 0.18.2 (linux only)
+* cbc 0.2.1 (linux only) - Copyright (c) 2018-2022 RustCrypto Developers; Copyright (c) 2018 Artyom Pavlov
 * cfg-if 1.0.5 - Copyright (c) 2014 Alex Crichton
 * chacha20 0.10.2 - Copyright (c) 2019-2026 The RustCrypto Project Developers
 * chacha20poly1305 0.11.0 - Copyright (c) 2019-2026 The RustCrypto Project Developers
 * cipher 0.5.2 - Copyright (c) 2016-2025 RustCrypto Developers
 * cmov 0.5.4 - Copyright (c) 2022-2026 The RustCrypto Project Developers
 * codemirror 6.0.2 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* concurrent-queue 2.5.0 (linux only)
 * const-oid 0.10.2 - Copyright (c) 2020-2026 The RustCrypto Project Developers
 * cookie 0.18.2 - Copyright (c) 2017 Sergio Benitez; Copyright (c) 2014 Alex Crichton
 * cookie_store 0.22.1 - Copyright (c) 2017
@@ -138,6 +150,7 @@ Applies to:
 * core-graphics 0.25.0 (macos only) [LICENSE-MIT] - Copyright (c) 2012-2013 Mozilla Foundation
 * core-graphics-types 0.2.0 (macos only) - Copyright (c) 2012-2013 Mozilla Foundation
 * core_detect 1.0.0 (linux, windows only) - Copyright (c) 2017-2020 The Rust Project Developers
+* cpubits 0.1.1 (linux only) - Copyright (c) 2023-2026 The RustCrypto Project Developers
 * cpufeatures 0.2.17 - Copyright (c) 2020-2025 The RustCrypto Project Developers
 * cpufeatures 0.3.1 (linux, windows only) - Copyright (c) 2020-2026 The RustCrypto Project Developers
 * crc32fast 1.5.4 - Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
@@ -158,12 +171,15 @@ Applies to:
 * dlopen2 0.8.2 (linux only) - Copyright (c) Szymon Wieloch, Ahmed Masud, OpenByte
 * downcast-rs 1.2.1 - Copyright (c) 2020 Ashish Myles and contributors
 * encoding_rs 0.8.44 [LICENSE-MIT] - Copyright Mozilla Foundation
+* endi 1.1.1 (linux only)
+* enumflags2 0.7.12 (linux only) - Copyright (c) 2017-2023 Maik Klein, Maja Kądziołka
 * equivalent 1.0.3 - Copyright (c) 2016--2023
 * errno 0.3.14 (linux, macos only) - Copyright (c) 2014 Chris Wong
 * event-listener 5.4.2
 * event-listener-strategy 0.5.4
 * fallible-iterator 0.3.0 - Copyright (c) 2015 The rust-openssl-verify Developers
 * fallible-streaming-iterator 0.1.9 - Copyright (c) 2016 The fallible-streaming-iterator Developers
+* fastrand 2.5.0 (linux only)
 * field-offset 0.3.6 (linux only) - Copyright (c) 2016-2021 Diggory Blake, and other contributors.
 * filedescriptor 0.8.3 - Copyright (c) 2018 Wez Furlong
 * flate2 1.1.11 - Copyright (c) 2014-2026 Alex Crichton
@@ -174,6 +190,7 @@ Applies to:
 * futures-core 0.3.34 - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
 * futures-executor 0.3.34 (linux only) - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
 * futures-io 0.3.34 (linux only) - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
+* futures-lite 2.6.1 (linux only) [LICENSE-MIT]
 * futures-sink 0.3.34 - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
 * futures-task 0.3.34 - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
 * futures-util 0.3.34 - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
@@ -198,6 +215,8 @@ Applies to:
 * gtk-sys 0.18.2 (linux only)
 * hashbrown 0.17.1 - Copyright (c) 2016 Amanieu d'Antras
 * hex 0.4.3 - Copyright (c) 2013-2014 The Rust Project Developers.; Copyright (c) 2015-2020 The rust-hex Developers
+* hkdf 0.13.0 (linux only) - Copyright (c) 2015-2018 Vlad Filippov; Copyright (c) 2018-2021 RustCrypto Developers
+* hmac 0.13.0 (linux only) - Copyright (c) 2017 Artyom Pavlov
 * http 1.5.0 - Copyright (c) 2017 http-rs authors
 * http-body 1.1.0 - Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
 * http-body-util 0.1.5 - Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
@@ -219,6 +238,7 @@ Applies to:
 * libc 0.2.191 - Copyright (c) The Rust Project Developers
 * libdbus-sys 0.2.7 (linux only) - Copyright (c) 2014-2018 David Henningsson <diwic@ubuntu.com> and other contributors
 * libsqlite3-sys 0.39.1 - Copyright (c) 2014 The rusqlite developers
+* linux-raw-sys 0.12.1 (linux only) [LICENSE-MIT]
 * lock_api 0.4.14 (linux, windows only) - Copyright (c) 2016 The Rust Project Developers
 * log 0.4.35 - Copyright (c) 2014 The Rust Project Developers
 * matchers 0.2.0 - Copyright (c) 2019 Eliza Weisman
@@ -234,7 +254,14 @@ Applies to:
 * nix 0.28.0 - Copyright (c) 2015 Carl Lerche + nix-rust Authors
 * nix 0.31.3 (macos only) - Copyright (c) 2015 Carl Lerche + nix-rust Authors
 * nu-ansi-term 0.50.3 - Copyright (c) 2014 Benjamin Sago; Copyright (c) 2021-2022 The Nushell Project Developers
+* num 0.4.3 (linux only) - Copyright (c) 2014 The Rust Project Developers
+* num-bigint 0.4.8 (linux only) - Copyright (c) 2014 The Rust Project Developers
+* num-complex 0.4.6 (linux only) - Copyright (c) 2014 The Rust Project Developers
 * num-conv 0.2.2 - Copyright (c) Jacob Pratt
+* num-integer 0.1.47 (linux only) - Copyright (c) 2014 The Rust Project Developers
+* num-iter 0.1.46 (linux only) - Copyright (c) 2014 The Rust Project Developers
+* num-rational 0.4.2 (linux only) - Copyright (c) 2014 The Rust Project Developers
+* num-traits 0.2.19 (linux only) - Copyright (c) 2014 The Rust Project Developers
 * objc2 0.6.5 (macos only) - Copyright (c) Mads Marquart
 * objc2-app-kit 0.3.2 (macos only) - Copyright (c) the objc2-app-kit authors
 * objc2-core-foundation 0.3.2 (macos only) - Copyright (c) the objc2-core-foundation authors
@@ -244,6 +271,7 @@ Applies to:
 * objc2-quartz-core 0.3.2 (macos only) - Copyright (c) the objc2-quartz-core authors
 * objc2-web-kit 0.3.2 (macos only) - Copyright (c) the objc2-web-kit authors
 * once_cell 1.21.4
+* ordered-stream 0.2.0 (linux only)
 * pango 0.18.3 (linux only) [LICENSE]
 * pango-sys 0.18.0 (linux only)
 * parking 2.2.1 [LICENSE-MIT]
@@ -253,11 +281,15 @@ Applies to:
 * percent-encoding 2.3.2 - Copyright (c) 2013-2025 The rust-url developers
 * phc 0.6.1 - Copyright (c) 2021-2026 The RustCrypto Project Developers
 * pin-project-lite 0.2.17
+* piper 0.2.5 (linux only)
+* polling 3.11.0 (linux only)
 * poly1305 0.9.1 - Copyright (c) 2015-2026 The RustCrypto Project Developers
 * portable-pty 0.9.0 - Copyright (c) 2018 Wez Furlong
 * powerfmt 0.2.1 - Copyright (c) 2023 Jacob Pratt et al.
 * ppv-lite86 0.2.21 - Copyright (c) 2019 The CryptoCorrosion Contributors
 * preact 10.29.8 - Copyright (c) 2015-present Jason Miller
+* proc-macro2 1.0.107 (linux only)
+* quote 1.0.47 (linux only)
 * rand 0.9.5 [LICENSE-MIT] - Copyright 2018 Developers of the Rand project; Copyright (c) 2014 The Rust Project Developers
 * rand_chacha 0.9.0 [LICENSE-MIT] - Copyright 2018 Developers of the Rand project; Copyright (c) 2014 The Rust Project Developers
 * rand_core 0.9.5 [LICENSE-MIT] - Copyright 2018 Developers of the Rand project; Copyright (c) 2014 The Rust Project Developers
@@ -270,9 +302,13 @@ Applies to:
 * rquickjs-core 0.14.0 - Copyright (c) Mees Delzenne, K.
 * rquickjs-sys 0.14.0 [quickjs/LICENSE] - Copyright (c) 2017-2026 Fabrice Bellard; Copyright (c) 2017-2024 Charlie Gordon; Copyright (c) 2023-2026 Ben Noordhuis; Copyright (c) 2023-2026 Saúl Ibarra Corretgé
 * rusqlite 0.41.1 - Copyright (c) 2014 The rusqlite developers
+* rustix 1.1.6 (linux only) [LICENSE-MIT]
 * rustls 0.23.46 - Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
 * rustls-pki-types 1.15.1 - Copyright (c) 2023 Dirkjan Ochtman <dirkjan@ochtman.nl>
 * scopeguard 1.2.0 - Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and scopeguard developers
+* secret-service 5.2.0 (linux only) - Copyright (c) 2025 secret-service Developers
+* security-framework 3.7.0 (macos only) - Copyright (c) 2015 Steven Fackler
+* security-framework-sys 2.17.0 (macos only) - Copyright (c) 2015 Steven Fackler
 * semver 1.0.28
 * serde 1.0.229
 * serde_core 1.0.229
@@ -281,6 +317,7 @@ Applies to:
 * serde_urlencoded 0.7.1 - Copyright (c) 2016 Anthony Ramine
 * sha1 0.10.7 - Copyright (c) 2006-2009 Graydon Hoare; Copyright (c) 2009-2013 Mozilla Foundation; Copyright (c) 2016 Artyom Pavlov
 * sha2 0.10.9 - Copyright (c) 2006-2009 Graydon Hoare; Copyright (c) 2009-2013 Mozilla Foundation; Copyright (c) 2016 Artyom Pavlov
+* sha2 0.11.1 (linux only) - Copyright (c) 2016-2026 The RustCrypto Project Developers; Copyright (c) 2016 Artyom Pavlov; Copyright (c) 2009-2013 Mozilla Foundation; Copyright (c) 2006-2009 Graydon Hoare
 * sharded-slab 0.1.7 - Copyright (c) 2019 Eliza Weisman
 * shared_library 0.1.9 (windows only) - Copyright (c) 2017 Pierre Krieger
 * shell-words 1.1.1 - Copyright (c) 2016 Tomasz Miąsko
@@ -294,11 +331,13 @@ Applies to:
 * spin 0.9.9 - Copyright (c) 2014 Mathijs van de Nes
 * stable_deref_trait 1.2.1 - Copyright (c) 2017 Robert Grosse
 * style-mod 4.1.4 - Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* syn 3.0.9 (linux only)
 * thiserror 1.0.69
 * thiserror 2.0.21
 * thread_local 1.1.10 - Copyright (c) 2016 The Rust Project Developers
 * time 0.3.55 - Copyright (c) Jacob Pratt et al.
 * time-core 0.1.9 - Copyright (c) Jacob Pratt et al.
+* tinyvec 1.13.3
 * tokio 1.54.1 - Copyright (c) Tokio Contributors
 * tokio-tungstenite 0.29.0 - Copyright (c) 2017 Daniel Abramov; Copyright (c) 2017 Alexey Galakhov
 * tower 0.5.3 - Copyright (c) 2019 Tower Contributors
@@ -313,6 +352,8 @@ Applies to:
 * typed-path 0.13.0
 * typenum 1.20.1 [LICENSE-MIT] - Copyright (c) 2014 Paho Lurie-Gregg
 * unicase 2.10.0 - Copyright (c) 2014-2026 Sean McArthur
+* unicode-ident 1.0.27 (linux only) [LICENSE-MIT]
+* unicode-normalization 0.1.26 [LICENSE-MIT] - Copyright (c) 2015 The Rust Project Developers
 * unicode-segmentation 1.13.3 (windows only) [LICENSE-MIT] - Copyright (c) 2015 The Rust Project Developers
 * universal-hash 0.6.1 - Copyright (c) 2019-2025 RustCrypto Developers
 * ureq 3.5.1 - Copyright (c) 2019 Martin Algesten
@@ -329,14 +370,20 @@ Applies to:
 * webview2-com-sys 0.39.1 (windows only) - Copyright (c) the webview2-com-sys authors
 * winapi 0.3.9 (windows only) - Copyright (c) 2015-2018 The winapi-rs Developers
 * window-vibrancy 0.8.1 (windows only) [LICENSE-MIT] - Copyright (c) 2020-2022 Tauri Programme within The Commons Conservancy
+* winnow 1.0.5 (linux only)
 * winreg 0.10.1 (windows only) - Copyright (c) 2015 Igor Shaula
 * wry 0.57.1 [LICENSE-MIT] - Copyright (c) 2020-2023 Ngo Iok Ui & Tauri Programme within The Commons Conservancy
 * x11 2.21.0 (linux only)
 * x11-dl 2.21.0 (linux only)
+* zbus 5.19.0 (linux only) - Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
+* zbus_names 4.3.5 (linux only) - Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
+* zcheapstr 1.2.0 (linux only) - Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
 * zerocopy 0.8.63 - Copyright 2023 The Fuchsia Authors
 * zeroize 1.9.1 - Copyright (c) 2018-2026 The RustCrypto Project Developers
 * zip 9.4.1 - Copyright (c) 2014 Mathijs van de Nes
 * zmij 1.0.23
+* zvariant 5.15.1 (linux only) - Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
+* zvariant_utils 4.2.0 (linux only)
 
 #### MIT text 2 of 7
 
@@ -375,6 +422,56 @@ Applies to:
 * windows-version 0.1.7 (windows only) - Copyright (c) Microsoft Corporation.
 
 #### MIT text 3 of 7
+
+```text
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+	http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+===============================================================================
+
+Copyright (c) 2016 Alex Crichton
+Copyright (c) 2017 The Tokio Authors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+Applies to:
+
+* atomic-waker 1.1.2 [LICENSE-THIRD-PARTY] - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
+* futures-lite 2.6.1 (linux only) [LICENSE-THIRD-PARTY] - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
+
+#### MIT text 4 of 7
 
 ```text
 rust-lang/libm as a whole is available for use under the MIT license:
@@ -434,7 +531,7 @@ Applies to:
 
 * dpi 0.1.2 [LICENSE-LIBM-MIT]
 
-#### MIT text 4 of 7
+#### MIT text 5 of 7
 
 ```text
 MIT License
@@ -462,7 +559,7 @@ Applies to:
 
 * simdutf8 0.1.5
 
-#### MIT text 5 of 7
+#### MIT text 6 of 7
 
 ```text
 This work is derived in part from the `linked-hash-map` crate, Copyright (c)
@@ -496,55 +593,6 @@ DEALINGS IN THE SOFTWARE.
 Applies to:
 
 * hashlink 0.12.2
-
-#### MIT text 6 of 7
-
-```text
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-	http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-
-===============================================================================
-
-Copyright (c) 2016 Alex Crichton
-Copyright (c) 2017 The Tokio Authors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-Applies to:
-
-* atomic-waker 1.1.2 [LICENSE-THIRD-PARTY] - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
 
 #### MIT text 7 of 7
 
@@ -933,21 +981,21 @@ Applies to:
 2 components.
 
 ```text
-This software is provided 'as-is', without any express or implied
-warranty. In no event will the authors be held liable for any damages
-arising from the use of this software.
+This software is provided 'as-is', without any express or implied warranty. In
+no event will the authors be held liable for any damages arising from the use of
+this software.
 
-Permission is granted to anyone to use this software for any purpose,
-including commercial applications, and to alter it and redistribute it
-freely, subject to the following restrictions:
+Permission is granted to anyone to use this software for any purpose, including
+commercial applications, and to alter it and redistribute it freely, subject to
+the following restrictions:
 
-1. The origin of this software must not be misrepresented; you must not
-   claim that you wrote the original software. If you use this software
-   in a product, an acknowledgment in the product documentation would be
-   appreciated but is not required.
+1. The origin of this software must not be misrepresented; you must not claim
+    that you wrote the original software. If you use this software in a product,
+    an acknowledgment in the product documentation would be appreciated but is
+    not required.
 
 2. Altered source versions must be plainly marked as such, and must not be
-   misrepresented as being the original software.
+    misrepresented as being the original software.
 
 3. This notice may not be removed or altered from any source distribution.
 ```
@@ -959,7 +1007,9 @@ Applies to:
 
 ### Unicode-3.0
 
-15 components.
+17 components, 2 versions of the text.
+
+#### Unicode-3.0 text 1 of 2
 
 ```text
 UNICODE LICENSE V3
@@ -1027,6 +1077,55 @@ Applies to:
 * zerofrom 0.1.8
 * zerotrie 0.2.5
 * zerovec 0.11.9
+
+#### Unicode-3.0 text 2 of 2
+
+```text
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2023 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+```
+
+Applies to:
+
+* unicode-ident 1.0.27 (linux only) [LICENSE-UNICODE]
+* unicode-normalization 0.1.26 [LICENSE-UNICODE]
 
 ### Unicode-DFS-2016
 
@@ -1758,9 +1857,9 @@ Applies to:
 
 ### Other notices and licences
 
-28 components, 17 versions of the text.
+31 components, 19 versions of the text.
 
-#### Notice text 1 of 17
+#### Notice text 1 of 19
 
 ```text
 The gtk-rs Project is licensed under the MIT license, see the LICENSE file or
@@ -1791,7 +1890,25 @@ Applies to:
 * gtk 0.18.2 (linux only) [COPYRIGHT]
 * pango 0.18.3 (linux only) [COPYRIGHT]
 
-#### Notice text 2 of 17
+#### Notice text 2 of 19
+
+```text
+Licensed under the Apache License, Version 2.0
+<LICENSE-APACHE or
+http://www.apache.org/licenses/LICENSE-2.0> or the MIT
+license <LICENSE-MIT or http://opensource.org/licenses/MIT>,
+at your option. All files in the project carrying such
+notice may not be copied, modified, or distributed except
+according to those terms.
+```
+
+Applies to:
+
+* core-graphics 0.25.0 (macos only) [COPYRIGHT]
+* unicode-normalization 0.1.26 [COPYRIGHT]
+* unicode-segmentation 1.13.3 (windows only) [COPYRIGHT]
+
+#### Notice text 3 of 19
 
 ```text
 Copyrights in the Rand project are retained by their contributors. No
@@ -1814,22 +1931,7 @@ Applies to:
 * rand_chacha 0.9.0 [COPYRIGHT]
 * rand_core 0.9.5 [COPYRIGHT]
 
-#### Notice text 3 of 17
-
-```text
-Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
-http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
-<LICENSE-MIT or http://opensource.org/licenses/MIT>, at your
-option. All files in the project carrying such notice may not be
-copied, modified, or distributed except according to those terms.
-```
-
-Applies to:
-
-* core-graphics 0.25.0 (macos only) [COPYRIGHT]
-* unicode-segmentation 1.13.3 (windows only) [COPYRIGHT]
-
-#### Notice text 4 of 17
+#### Notice text 4 of 19
 
 ```text
 This project is dual-licensed under the Unlicense and MIT licenses.
@@ -1842,7 +1944,7 @@ Applies to:
 * aho-corasick 1.1.5 [COPYING]
 * memchr 2.8.3 [COPYING]
 
-#### Notice text 5 of 17
+#### Notice text 5 of 19
 
 ```text
 Copyrights in the Rand project are retained by their contributors. No
@@ -1860,7 +1962,44 @@ Applies to:
 
 * rand_core 0.10.1 [COPYRIGHT]
 
-#### Notice text 6 of 17
+#### Notice text 6 of 19
+
+```text
+Short version for non-lawyers:
+
+`linux-raw-sys` is triple-licensed under Apache 2.0 with the LLVM Exception,
+Apache 2.0, and MIT terms.
+
+Longer version:
+
+Copyrights in the `linux-raw-sys` project are retained by their contributors.
+No copyright assignment is required to contribute to the `linux-raw-sys`
+project.
+
+Some files include code derived from Rust's `libstd`; see the comments in
+the code for details.
+
+Except as otherwise noted (below and/or in individual files), `linux-raw-sys`
+is licensed under:
+
+ - the Apache License, Version 2.0, with the LLVM Exception
+   <LICENSE-Apache-2.0_WITH_LLVM-exception> or
+   <http://llvm.org/foundation/relicensing/LICENSE.txt>
+ - the Apache License, Version 2.0
+   <LICENSE-APACHE> or
+   <http://www.apache.org/licenses/LICENSE-2.0>,
+ - or the MIT license
+   <LICENSE-MIT> or
+   <http://opensource.org/licenses/MIT>,
+
+at your option.
+```
+
+Applies to:
+
+* linux-raw-sys 0.12.1 (linux only) [COPYRIGHT]
+
+#### Notice text 7 of 19
 
 ```text
 encoding_rs is copyright Mozilla Foundation.
@@ -1886,7 +2025,7 @@ Applies to:
 
 * encoding_rs 0.8.44 [COPYRIGHT]
 
-#### Notice text 7 of 17
+#### Notice text 8 of 19
 
 ```text
 Copyright Mozilla Foundation
@@ -1915,7 +2054,7 @@ Applies to:
 
 * utf_types 1.0.0 [COPYRIGHT]
 
-#### Notice text 8 of 17
+#### Notice text 9 of 19
 
 ```text
 SPDXVersion: SPDX-2.1
@@ -1943,7 +2082,7 @@ Applies to:
 
 * window-vibrancy 0.8.1 (windows only) [LICENSE.spdx]
 
-#### Notice text 9 of 17
+#### Notice text 10 of 19
 
 ```text
 ===============================================================================
@@ -1961,7 +2100,7 @@ Applies to:
 
 * parking 2.2.1 [LICENSE-THIRD-PARTY]
 
-#### Notice text 10 of 17
+#### Notice text 11 of 19
 
 ```text
 SPDXVersion: SPDX-2.1
@@ -1990,7 +2129,7 @@ Applies to:
 
 * wry 0.57.1 [LICENSE.spdx]
 
-#### Notice text 11 of 17
+#### Notice text 12 of 19
 
 ```text
 // Copyright 2015-2016 Brian Smith.
@@ -2012,7 +2151,7 @@ Applies to:
 
 * untrusted 0.9.0 [LICENSE.txt]
 
-#### Notice text 12 of 17
+#### Notice text 13 of 19
 
 ```text
 *ring* uses an "ISC" license, like BoringSSL used to use, for new code
@@ -2030,7 +2169,7 @@ Applies to:
 
 * ring 0.17.14 [LICENSE]
 
-#### Notice text 13 of 17
+#### Notice text 14 of 19
 
 ```text
 Copyright Mozilla Foundation
@@ -2081,7 +2220,7 @@ Applies to:
 
 * utf8_iter 1.1.0 [COPYRIGHT]
 
-#### Notice text 14 of 17
+#### Notice text 15 of 19
 
 ```text
 MIT OR Apache-2.0
@@ -2091,7 +2230,7 @@ Applies to:
 
 * typenum 1.20.1 [LICENSE]
 
-#### Notice text 15 of 17
+#### Notice text 16 of 19
 
 ```text
 The Apache License, Version 2.0 (Apache-2.0)
@@ -2115,7 +2254,7 @@ Applies to:
 
 * ring 0.17.14 [third_party/fiat/LICENSE]
 
-#### Notice text 16 of 17
+#### Notice text 17 of 19
 
 ```text
 SPDXVersion: SPDX-2.1
@@ -2142,7 +2281,7 @@ Applies to:
 
 * tao 0.37.2 [LICENSE.spdx]
 
-#### Notice text 17 of 17
+#### Notice text 18 of 19
 
 ```text
 Copyright 2021, Maarten de Vries <maarten@de-vri.es>
@@ -2163,6 +2302,43 @@ limitations under the License.
 Applies to:
 
 * serial2 0.2.39 [LICENSE-APACHE]
+
+#### Notice text 19 of 19
+
+```text
+Short version for non-lawyers:
+
+`rustix` is triple-licensed under Apache 2.0 with the LLVM Exception,
+Apache 2.0, and MIT terms.
+
+Longer version:
+
+Copyrights in the `rustix` project are retained by their contributors.
+No copyright assignment is required to contribute to the `rustix`
+project.
+
+Some files include code derived from Rust's `libstd`; see the comments in
+the code for details.
+
+Except as otherwise noted (below and/or in individual files), `rustix`
+is licensed under:
+
+ - the Apache License, Version 2.0, with the LLVM Exception
+   <LICENSE-Apache-2.0_WITH_LLVM-exception> or
+   <http://llvm.org/foundation/relicensing/LICENSE.txt>
+ - the Apache License, Version 2.0
+   <LICENSE-APACHE> or
+   <http://www.apache.org/licenses/LICENSE-2.0>,
+ - or the MIT license
+   <LICENSE-MIT> or
+   <http://opensource.org/licenses/MIT>,
+
+at your option.
+```
+
+Applies to:
+
+* rustix 1.1.6 (linux only) [COPYRIGHT]
 
 ## Bundled native code
 
@@ -2187,11 +2363,19 @@ Every component, with the licence it declares. Packages are listed by name and v
 | --- | --- | --- | --- | --- | --- |
 | adler2 | 2.0.1 | Rust crate | 0BSD OR MIT OR Apache-2.0 | 0BSD | all |
 | aead | 0.6.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
+| aes | 0.9.4 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | aho-corasick | 1.1.5 | Rust crate | Unlicense OR MIT | MIT | all |
 | allocator-api2 | 0.2.21 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | anyhow | 1.0.104 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | argon2 | 0.6.0 | Rust crate | MIT OR Apache-2.0 | MIT | all |
+| async-broadcast | 0.7.2 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| async-channel | 2.5.0 | Rust crate | Apache-2.0 OR MIT | MIT | linux |
+| async-executor | 1.14.1 | Rust crate | Apache-2.0 OR MIT | MIT | linux |
+| async-io | 2.6.0 | Rust crate | Apache-2.0 OR MIT | MIT | linux |
 | async-lock | 3.5.0 | Rust crate | Apache-2.0 OR MIT | MIT | all |
+| async-process | 2.5.0 | Rust crate | Apache-2.0 OR MIT | MIT | linux |
+| async-signal | 0.2.14 | Rust crate | Apache-2.0 OR MIT | MIT | linux |
+| async-task | 4.7.1 | Rust crate | Apache-2.0 OR MIT | MIT | linux |
 | atk | 0.18.2 | Rust crate | MIT | MIT | linux |
 | atk-sys | 0.18.2 | Rust crate | MIT | MIT | linux |
 | atomic-waker | 1.1.2 | Rust crate | Apache-2.0 OR MIT | MIT | all |
@@ -2207,15 +2391,18 @@ Every component, with the licence it declares. Packages are listed by name and v
 | block-buffer | 0.12.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | block-padding | 0.4.2 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | block2 | 0.6.2 | Rust crate | MIT | MIT | macos |
+| blocking | 1.7.0 | Rust crate | Apache-2.0 OR MIT | MIT | linux |
 | bumpalo | 3.20.3 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | bytes | 1.12.1 | Rust crate | MIT | MIT | all |
 | cairo-rs | 0.18.5 | Rust crate | MIT | MIT | linux |
 | cairo-sys-rs | 0.18.2 | Rust crate | MIT | MIT | linux |
+| cbc | 0.2.1 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | cfg-if | 1.0.5 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | chacha20 | 0.10.2 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | chacha20poly1305 | 0.11.0 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | cipher | 0.5.2 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | cmov | 0.5.4 | Rust crate | Apache-2.0 OR MIT | MIT | all |
+| concurrent-queue | 2.5.0 | Rust crate | Apache-2.0 OR MIT | MIT | linux |
 | const-oid | 0.10.2 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | cookie | 0.18.2 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | cookie_store | 0.22.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -2224,6 +2411,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | core-graphics | 0.25.0 | Rust crate | MIT OR Apache-2.0 | MIT | macos |
 | core-graphics-types | 0.2.0 | Rust crate | MIT OR Apache-2.0 | MIT | macos |
 | core_detect | 1.0.0 | Rust crate | MIT/Apache-2.0 | MIT | linux, windows |
+| cpubits | 0.1.1 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | cpufeatures | 0.2.17 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | cpufeatures | 0.3.1 | Rust crate | MIT OR Apache-2.0 | MIT | linux, windows |
 | crc32fast | 1.5.4 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -2245,12 +2433,15 @@ Every component, with the licence it declares. Packages are listed by name and v
 | dpi | 0.1.2 | Rust crate | Apache-2.0 AND MIT | Apache-2.0 AND MIT | all |
 | dunce | 1.0.5 | Rust crate | CC0-1.0 OR MIT-0 OR Apache-2.0 | CC0-1.0 | windows |
 | encoding_rs | 0.8.44 | Rust crate | (Apache-2.0 OR MIT) AND BSD-3-Clause | BSD-3-Clause AND MIT | all |
+| endi | 1.1.1 | Rust crate | MIT | MIT | linux |
+| enumflags2 | 0.7.12 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | equivalent | 1.0.3 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | errno | 0.3.14 | Rust crate | MIT OR Apache-2.0 | MIT | linux, macos |
 | event-listener | 5.4.2 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | event-listener-strategy | 0.5.4 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | fallible-iterator | 0.3.0 | Rust crate | MIT/Apache-2.0 | MIT | all |
 | fallible-streaming-iterator | 0.1.9 | Rust crate | MIT/Apache-2.0 | MIT | all |
+| fastrand | 2.5.0 | Rust crate | Apache-2.0 OR MIT | MIT | linux |
 | field-offset | 0.3.6 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | filedescriptor | 0.8.3 | Rust crate | MIT | MIT | all |
 | flate2 | 1.1.11 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -2262,6 +2453,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | futures-core | 0.3.34 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | futures-executor | 0.3.34 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | futures-io | 0.3.34 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| futures-lite | 2.6.1 | Rust crate | Apache-2.0 OR MIT | MIT | linux |
 | futures-sink | 0.3.34 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | futures-task | 0.3.34 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | futures-util | 0.3.34 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -2287,6 +2479,8 @@ Every component, with the licence it declares. Packages are listed by name and v
 | hashbrown | 0.17.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | hashlink | 0.12.2 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | hex | 0.4.3 | Rust crate | MIT OR Apache-2.0 | MIT | all |
+| hkdf | 0.13.0 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| hmac | 0.13.0 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | http | 1.5.0 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | http-body | 1.1.0 | Rust crate | MIT | MIT | all |
 | http-body-util | 0.1.5 | Rust crate | MIT | MIT | all |
@@ -2315,6 +2509,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | libc | 0.2.191 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | libdbus-sys | 0.2.7 | Rust crate | Apache-2.0/MIT | MIT | linux |
 | libsqlite3-sys | 0.39.1 | Rust crate | MIT | MIT | all |
+| linux-raw-sys | 0.12.1 | Rust crate | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT | linux |
 | litemap | 0.8.3 | Rust crate | Unicode-3.0 | Unicode-3.0 | all |
 | lock_api | 0.4.14 | Rust crate | MIT OR Apache-2.0 | MIT | linux, windows |
 | log | 0.4.35 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -2330,7 +2525,14 @@ Every component, with the licence it declares. Packages are listed by name and v
 | nix | 0.28.0 | Rust crate | MIT | MIT | all |
 | nix | 0.31.3 | Rust crate | MIT | MIT | macos |
 | nu-ansi-term | 0.50.3 | Rust crate | MIT | MIT | all |
+| num | 0.4.3 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| num-bigint | 0.4.8 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| num-complex | 0.4.6 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | num-conv | 0.2.2 | Rust crate | MIT OR Apache-2.0 | MIT | all |
+| num-integer | 0.1.47 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| num-iter | 0.1.46 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| num-rational | 0.4.2 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| num-traits | 0.2.19 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | objc2 | 0.6.5 | Rust crate | MIT | MIT | macos |
 | objc2-app-kit | 0.3.2 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
 | objc2-core-foundation | 0.3.2 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
@@ -2341,6 +2543,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | objc2-web-kit | 0.3.2 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
 | once_cell | 1.21.4 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | option-ext | 0.2.0 | Rust crate | MPL-2.0 | MPL-2.0 | linux, macos |
+| ordered-stream | 0.2.0 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | pango | 0.18.3 | Rust crate | MIT | MIT | linux |
 | pango-sys | 0.18.0 | Rust crate | MIT | MIT | linux |
 | parking | 2.2.1 | Rust crate | Apache-2.0 OR MIT | MIT | all |
@@ -2350,11 +2553,15 @@ Every component, with the licence it declares. Packages are listed by name and v
 | percent-encoding | 2.3.2 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | phc | 0.6.1 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | pin-project-lite | 0.2.17 | Rust crate | Apache-2.0 OR MIT | MIT | all |
+| piper | 0.2.5 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| polling | 3.11.0 | Rust crate | Apache-2.0 OR MIT | MIT | linux |
 | poly1305 | 0.9.1 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | portable-pty | 0.9.0 | Rust crate | MIT | MIT | all |
 | potential_utf | 0.1.6 | Rust crate | Unicode-3.0 | Unicode-3.0 | all |
 | powerfmt | 0.2.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | ppv-lite86 | 0.2.21 | Rust crate | MIT OR Apache-2.0 | MIT | all |
+| proc-macro2 | 1.0.107 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| quote | 1.0.47 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | rand | 0.9.5 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | rand_chacha | 0.9.0 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | rand_core | 0.9.5 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -2368,11 +2575,15 @@ Every component, with the licence it declares. Packages are listed by name and v
 | rquickjs-core | 0.14.0 | Rust crate | MIT | MIT | all |
 | rquickjs-sys | 0.14.0 | Rust crate | MIT | MIT | all |
 | rusqlite | 0.41.1 | Rust crate | MIT | MIT | all |
+| rustix | 1.1.6 | Rust crate | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT | linux |
 | rustls | 0.23.46 | Rust crate | Apache-2.0 OR ISC OR MIT | MIT | all |
 | rustls-pki-types | 1.15.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | rustls-webpki | 0.103.16 | Rust crate | ISC | ISC | all |
 | ryu | 1.0.23 | Rust crate | Apache-2.0 OR BSL-1.0 | BSL-1.0 | all |
 | scopeguard | 1.2.0 | Rust crate | MIT OR Apache-2.0 | MIT | all |
+| secret-service | 5.2.0 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
+| security-framework | 3.7.0 | Rust crate | MIT OR Apache-2.0 | MIT | macos |
+| security-framework-sys | 2.17.0 | Rust crate | MIT OR Apache-2.0 | MIT | macos |
 | semver | 1.0.28 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | serde | 1.0.229 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | serde_core | 1.0.229 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -2382,6 +2593,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | serial2 | 0.2.39 | Rust crate | BSD-2-Clause OR Apache-2.0 | BSD-2-Clause | all |
 | sha1 | 0.10.7 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | sha2 | 0.10.9 | Rust crate | MIT OR Apache-2.0 | MIT | all |
+| sha2 | 0.11.1 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | sharded-slab | 0.1.7 | Rust crate | MIT | MIT | all |
 | shared_library | 0.1.9 | Rust crate | Apache-2.0/MIT | MIT | windows |
 | shell-words | 1.1.1 | Rust crate | MIT/Apache-2.0 | MIT | all |
@@ -2396,6 +2608,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | spin | 0.9.9 | Rust crate | MIT | MIT | all |
 | stable_deref_trait | 1.2.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | subtle | 2.6.1 | Rust crate | BSD-3-Clause | BSD-3-Clause | all |
+| syn | 3.0.9 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
 | sync_wrapper | 1.0.2 | Rust crate | Apache-2.0 | Apache-2.0 | all |
 | tao | 0.37.2 | Rust crate | Apache-2.0 | Apache-2.0 | all |
 | thiserror | 1.0.69 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -2404,6 +2617,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | time | 0.3.55 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | time-core | 0.1.9 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | tinystr | 0.8.5 | Rust crate | Unicode-3.0 | Unicode-3.0 | all |
+| tinyvec | 1.13.3 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | all |
 | tokio | 1.54.1 | Rust crate | MIT | MIT | all |
 | tokio-tungstenite | 0.29.0 | Rust crate | MIT | MIT | all |
 | tower | 0.5.3 | Rust crate | MIT | MIT | all |
@@ -2417,6 +2631,8 @@ Every component, with the licence it declares. Packages are listed by name and v
 | typed-path | 0.13.0 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | typenum | 1.20.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | unicase | 2.10.0 | Rust crate | MIT OR Apache-2.0 | MIT | all |
+| unicode-ident | 1.0.27 | Rust crate | (MIT OR Apache-2.0) AND Unicode-3.0 | MIT AND Unicode-3.0 | linux |
+| unicode-normalization | 0.1.26 | Rust crate | (MIT OR Apache-2.0) AND Unicode-3.0 | MIT AND Unicode-3.0 | all |
 | unicode-segmentation | 1.13.3 | Rust crate | MIT OR Apache-2.0 | MIT | windows |
 | universal-hash | 0.6.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | untrusted | 0.9.0 | Rust crate | ISC | ISC | all |
@@ -2445,12 +2661,16 @@ Every component, with the licence it declares. Packages are listed by name and v
 | windows-sys | 0.61.2 | Rust crate | MIT OR Apache-2.0 | MIT | windows |
 | windows-threading | 0.2.1 | Rust crate | MIT OR Apache-2.0 | MIT | windows |
 | windows-version | 0.1.7 | Rust crate | MIT OR Apache-2.0 | MIT | windows |
+| winnow | 1.0.5 | Rust crate | MIT | MIT | linux |
 | winreg | 0.10.1 | Rust crate | MIT | MIT | windows |
 | writeable | 0.6.4 | Rust crate | Unicode-3.0 | Unicode-3.0 | all |
 | wry | 0.57.1 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | x11 | 2.21.0 | Rust crate | MIT | MIT | linux |
 | x11-dl | 2.21.0 | Rust crate | MIT | MIT | linux |
 | yoke | 0.8.4 | Rust crate | Unicode-3.0 | Unicode-3.0 | all |
+| zbus | 5.19.0 | Rust crate | MIT | MIT | linux |
+| zbus_names | 4.3.5 | Rust crate | MIT | MIT | linux |
+| zcheapstr | 1.2.0 | Rust crate | MIT | MIT | linux |
 | zerocopy | 0.8.63 | Rust crate | BSD-2-Clause OR Apache-2.0 OR MIT | MIT | all |
 | zerofrom | 0.1.8 | Rust crate | Unicode-3.0 | Unicode-3.0 | all |
 | zeroize | 1.9.1 | Rust crate | Apache-2.0 OR MIT | MIT | all |
@@ -2460,6 +2680,8 @@ Every component, with the licence it declares. Packages are listed by name and v
 | zlib-rs | 0.6.8 | Rust crate | Zlib | Zlib | all |
 | zmij | 1.0.23 | Rust crate | MIT | MIT | all |
 | zopfli | 0.8.4 | Rust crate | Apache-2.0 | Apache-2.0 | all |
+| zvariant | 5.15.1 | Rust crate | MIT | MIT | linux |
+| zvariant_utils | 4.2.0 | Rust crate | MIT | MIT | linux |
 | @codemirror/autocomplete | 6.20.4 | JavaScript | MIT | MIT | all |
 | @codemirror/commands | 6.11.1 | JavaScript | MIT | MIT | all |
 | @codemirror/lang-css | 6.3.1 | JavaScript | MIT | MIT | all |

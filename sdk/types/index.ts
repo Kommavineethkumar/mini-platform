@@ -18,6 +18,10 @@ export interface ActionDef {
   id: string; title: string; description?: string;
   input?: unknown; output?: unknown;
   sideEffect: SideEffect; handler: Handler; timeoutMs?: number;
+  /** The view that answers a `handler: "ui"` action (a view id; CONTRACT § 5). The shell asks that view's frame first. */
+  view?: string;
+  /** `"sealed"`: returns the person's sealed content; CLI, MCP and cross-app callers need an approval (D7). */
+  reads?: "sealed";
 }
 export interface CapabilityRequest { id: CapabilityId; reason?: string; [constraint: string]: unknown }
 export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret"; title: string; description?: string; options?: string[]; default?: unknown }
@@ -219,7 +223,13 @@ export interface ApprovalRequest {
   createdAt: number; expiresAt: number; decidedBy?: string; decidedAt?: number; routedTo: string;
   /** A `question` request's stored answer (also at `detail.answer`). */
   answer?: QuestionAnswer;
+  /** How the call reached the host outside the shell: `cli`, `mcp` or `integration` (data protection, D7). */
+  via?: "cli" | "mcp" | "integration";
 }
+
+/** Who made a browsing-history visit (D7). A private tab is never recorded, so there is no `private` value. */
+export interface HistoryActor { kind: "person" | "agent"; run?: string; app?: string }
+export interface HostHistoryEntry { id: string; url: string; title: string; visitedAt: number; actor: HistoryActor }
 
 export interface ActivityEvent {
   id: string; at: number; actor: Actor; appId?: string; kind: string; action?: string; summary: string;
@@ -227,6 +237,24 @@ export interface ActivityEvent {
 }
 
 export interface MiniEvent { type: string; at: number; appId?: string; [k: string]: unknown }
+
+/** Payloads of host events an app can subscribe to with `mini.on(type, cb)` (CONTRACT § 7; the shell and CLI see more). */
+export interface HostEventMap {
+  "apps.changed": { appId: string; change: "installed" | "uninstalled" | "enabled" | "disabled" | "stopped" };
+  "sessions.changed": { appId?: string };
+  "sidebar.changed": { appId: string; workspace?: string };
+  "schedule.fired": { id: string; status: string; at: number };
+  "schedule.paused": { id: string; reason: string; failures: number };
+  "service.exited": { appId: string; id: string; code: number | null; signal: string | null; expected: boolean };
+  "pty.exit": { id: string; exitCode: number | null };
+  "mcp.changed": { server: string };
+  "models.changed": { provider: string; deleted?: boolean };
+  "rules.changed": { rule: string };
+  "vault.status": { locked: boolean };
+  "install.review": { review: Record<string, unknown> };
+}
+/** A host event with its typed payload: `HostEvent<"service.exited">`. */
+export type HostEvent<K extends keyof HostEventMap = keyof HostEventMap> = MiniEvent & { type: K } & HostEventMap[K];
 
 // Contexts tree (GET /api/v1/contexts)
 export interface ProjectNode { id: string; name: string; role: string }
@@ -249,6 +277,9 @@ export interface Layout {
   sidebarPanel?: { appId: string; viewId: string } | null;
 }
 
+/** A rectangle in window CSS pixels. */
+export interface BridgeRect { x: number; y: number; w: number; h: number }
+
 // Bridge messages (app iframe <-> shell)
 export type BridgeMessage =
   | { mini: 1; type: "hello"; id?: string }
@@ -264,13 +295,29 @@ export type BridgeMessage =
   | { mini: 1; type: "visibility"; visible: boolean }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
-  | { mini: 1; type: "command"; name: string; args?: unknown; id?: string }
+  // shell → app. A frame that is hidden is `lifecycle: hidden`; `discarding` gives it about 300 ms to save.
+  | { mini: 1; type: "lifecycle"; state: "active" | "hidden" | "discarding" }
+  // The view moved to another slot (the iframe is not reloaded) / the app token was renewed (24 h lifetime): use it for later calls and WebSockets.
+  | { mini: 1; type: "slot"; slot: Slot }
+  | { mini: 1; type: "token"; token: string }
+  // The shell sidebar was shown or hidden (`visible: false` also in a narrow window where it is a sheet).
+  | { mini: 1; type: "sidebar"; visible: boolean }
+  // Settings › General › Motion; `@mini/kit` applies it to the frame.
+  | { mini: 1; type: "motion"; motion: "system" | "full" | "reduced" }
+  // `command`: UI-handled actions (`name` = action id, `args` = input, answered with `commandResult`), `toast.action`, `view.params`
+  // (`args.params` = the full params, an object's fields are also spread into `args`), `palette.ask`, `status.click`, `status.menu`,
+  // `sidebar.*`, `voice.*`, `island.collapse`, link commands. A frame with no handler for a command that carries an `id` answers `not_found`.
+  | { mini: 1; type: "command"; name: string; args?: unknown; id?: string; task?: string; invocation?: string; actor?: Actor; context?: Context }
   | { mini: 1; type: "commandResult"; re: string; output?: unknown; error?: MiniError }
+  // App → shell: pop-up room over native pages (CONTRACT § 5, "Pop-ups over native pages").
+  | { mini: 1; type: "occlude"; on: boolean }
+  // App → shell: a context menu at `x`,`y` (iframe coordinates, default 24,24). With an `id` the shell answers `commandResult {re: id, output: {selected: <item id> | null}}`.
+  | { mini: 1; type: "contextMenu"; id?: string; items: { id?: string; label?: string; icon?: string; danger?: boolean; disabled?: boolean; separator?: boolean }[]; x?: number; y?: number }
   // Intents (CONTRACT § 3.8): the shell shows its chooser and answers with intent.result.
   | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean }
   | { mini: 1; type: "intent.result"; re: string; ok: boolean; handler: string | null; output?: unknown; error?: MiniError; status?: string }
   // Microphone bridge (CONTRACT § 5): apps declaring `device.microphone` (and holding an allow grant) record through the shell.
-  | { mini: 1; type: "mic.start"; id: string; deviceId?: string; maxMs?: number }
+  | { mini: 1; type: "mic.start"; id: string; deviceId?: string; maxMs?: number; levelHz?: number }
   | { mini: 1; type: "mic.stop"; id: string }
   | { mini: 1; type: "mic.cancel"; id: string }
   | { mini: 1; type: "mic.devices"; id: string }
@@ -278,6 +325,12 @@ export type BridgeMessage =
   | { mini: 1; type: "island.mode"; id: string; mode: "rest" | "bar" | "stage" }
   | { mini: 1; type: "island.dock"; w: number; h: number }
   | { mini: 1; type: "island.start" }
+  // Developer mode (Browser Inspect Element): the app asks, the shell answers with whether it is on now.
+  | { mini: 1; type: "developerMode.ask"; id: string }
+  // shell → Island app: the answer to `island.mode` (`phase` start | end | refused), the ordered activities to draw, and an app → shell press on an entry.
+  | { mini: 1; type: "island.mode"; re?: string; mode: "rest" | "bar" | "stage"; from?: string; phase: "start" | "end" | "refused"; reason?: string; durationMs?: number; reduceMotion?: boolean; bar?: BridgeRect; stage?: BridgeRect; safeLeft?: number; chip?: { right: number; width: number } }
+  | { mini: 1; type: "island.state"; v: number; now: number; items: Record<string, unknown>[]; reduceMotion: boolean }
+  | { mini: 1; type: "island.act"; op: "action" | "open" | "dismiss"; key: string; action?: string }
   // App links (docs/INTEGRATION.md): provider/consumer handshake, state and signal stream, calls. Always through the shell.
   | { mini: 1; type: "link.hello"; link: string; role: "provider"; version: string; features?: string[] }
   | { mini: 1; type: "link.hello"; link: string; role: "consumer"; range: string; features?: string[] }
@@ -288,6 +341,7 @@ export type BridgeMessage =
   | { mini: 1; type: "link.result"; re: string; ok: boolean; output?: unknown; error?: MiniError }
   | { mini: 1; type: "link.status"; link: string; state: "up" | "down"; reason?: string; peer?: { appId: string; version: string; features: string[] } }
   | { mini: 1; type: "link.data"; link: string; kind: "state" | "signal"; data: unknown }
+  | { mini: 1; type: "developerMode.result"; re: string; enabled: boolean; reason?: "declined" | "locked" | "error"; message?: string }
   | { mini: 1; type: "mic.pending"; re: string }
   | { mini: 1; type: "mic.started"; re: string; mime: string }
   | { mini: 1; type: "mic.level"; value: number }

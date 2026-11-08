@@ -73,7 +73,7 @@ describe("mini.status", () => {
     off();
     shell.send({ type: "command", name: "status.click", id: "s3" });
     await tick(20);
-    expect(shell.fromApp.find((m) => m.re === "s3")).toBeUndefined(); // no handler: the shell tries the next frame
+    expect(shell.fromApp.find((m) => m.re === "s3")?.error).toMatchObject({ code: "not_found" }); // no handler: the shell tries the next frame
   });
 });
 

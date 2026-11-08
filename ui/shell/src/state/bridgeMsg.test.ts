@@ -68,3 +68,23 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "requestRect", id: "r1" })).toEqual({ type: "requestRect", id: "r1" });
   });
 });
+
+describe("island and link messages (one dispatcher for the shell, PL-22)", () => {
+  it("validates island.mode, island.dock, island.act and island.start", () => {
+    expect(ok({ mini: 1, type: "island.mode", mode: "bogus" })).toBeNull();
+    expect(ok({ mini: 1, type: "island.mode", id: "", mode: "bar" })).toBeNull();
+    expect(ok({ mini: 1, type: "island.dock", w: "x", h: 3 })).toBeNull();
+    expect(ok({ mini: 1, type: "island.dock", w: 99999, h: -5 })).toEqual({ type: "island.dock", w: 560, h: 0 });
+    expect(ok({ mini: 1, type: "island.act", op: "", key: "k" })).toBeNull();
+    expect(ok({ mini: 1, type: "island.act", op: "tap", key: "k", action: 5 })).toBeNull();
+    expect(ok({ mini: 1, type: "island.act", op: "tap", key: "k", action: "pause" })).toEqual({ type: "island.act", op: "tap", key: "k", action: "pause" });
+    expect(ok({ mini: 1, type: "island.start" })).toEqual({ type: "island.start" });
+  });
+  it("hands link.* to the link parser and drops malformed ones", () => {
+    expect(ok({ mini: 1, type: "link.hello", link: "island.activities", role: "provider", version: "1.0.0", features: ["compact"] }))
+      .toMatchObject({ type: "link.hello", role: "provider" });
+    expect(ok({ mini: 1, type: "link.hello", link: "island.activities", role: "nobody" })).toBeNull();
+    expect(ok({ mini: 1, type: "link.call", link: "island.activities", id: "", name: "x" })).toBeNull();
+    expect(ok({ mini: 1, type: "link.publish", link: "island.activities", kind: "other", data: 1 })).toBeNull();
+  });
+});

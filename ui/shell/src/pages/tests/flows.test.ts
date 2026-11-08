@@ -8,19 +8,21 @@ const e = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packag
 describe("onboarding", () => {
   it("walks each flow", () => {
     expect(nextStep("me", "welcome")).toBe("workspace");
-    expect(nextStep("me", "workspace")).toBe("engine");
+    expect(nextStep("me", "workspace")).toBe("recovery");
+    expect(nextStep("me", "recovery")).toBe("engine");
     expect(nextStep("me", "engine")).toBe("apps");
     expect(nextStep("me", "apps")).toBe("model");
     expect(nextStep("me", "model")).toBe("done");
-    expect(nextStep("org", "workspace")).toBe("account");
+    expect(nextStep("org", "workspace")).toBe("recovery");
+    expect(nextStep("org", "recovery")).toBe("account");
     expect(nextStep("org", "managed")).toBe("engine");
     expect(nextStep("portal", "portal")).toBe("account");
     expect(prevStep("me", "welcome")).toBeUndefined();
     expect(prevStep("me", "model")).toBe("apps");
     expect(prevStep("me", "done")).toBe("model");
-    expect(stepInfo("me", "apps")).toEqual({ index: 4, total: 5 });
-    expect(stepInfo("me", "done")).toEqual({ index: 5, total: 5 });
-    expect(FLOWS.portal).toHaveLength(8);
+    expect(stepInfo("me", "apps")).toEqual({ index: 5, total: 6 });
+    expect(stepInfo("me", "done")).toEqual({ index: 6, total: 6 });
+    expect(FLOWS.portal).toHaveLength(9);
     for (const f of Object.values(FLOWS)) expect(f.slice(0, 2)).toEqual(["welcome", "workspace"]);
   });
   it("resumes from stored progress and ignores anything stale", () => {

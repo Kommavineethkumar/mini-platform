@@ -84,7 +84,8 @@ impl Roots {
         if roots.is_empty() {
             return Err(MiniError::forbidden(
                 "no folder is available for this app (the workspace has no folder, or the granted folders do not exist)",
-            ));
+            )
+            .with_detail(serde_json::json!({ "reason": "no_workspace_folder" })));
         }
         let write = constraints.get("mode").and_then(Value::as_str) == Some("rw");
         Ok(Some(Roots { roots, write }))

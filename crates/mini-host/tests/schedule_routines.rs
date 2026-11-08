@@ -96,7 +96,7 @@ struct T {
 async fn start() -> T {
     let dir = tempfile::tempdir().unwrap();
     let k = Knobs { fail: Arc::new(AtomicBool::new(false)), gate: Arc::new(Semaphore::new(0)), started: Arc::new(Notify::new()) };
-    let host = HostBuilder::new(dir.path().join("profile"))
+    let host = HostBuilder::new(dir.path().join("profile")).memory_keystore()
         .port(0)
         .capability(Arc::new(StubKv))
         .worker(Arc::new(StubWorker(k.clone())))

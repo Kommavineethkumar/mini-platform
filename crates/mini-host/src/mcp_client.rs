@@ -681,6 +681,7 @@ impl McpHub {
             handler: Handler::Worker,
             timeout_ms: Some(cfg.timeout_ms),
             view: None,
+            reads: None,
         })
     }
 

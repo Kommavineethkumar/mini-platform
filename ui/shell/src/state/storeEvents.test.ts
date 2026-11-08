@@ -63,4 +63,62 @@ describe("host events in the shell store", () => {
     await vi.advanceTimersByTimeAsync(400);
     expect(s.sessions.value).toEqual([]);
   });
+  it("models.changed, rules.changed, mcp.changed and vault.status bump the ticks Settings pages watch (PL-19)", async () => {
+    const s = await import("./store");
+    const t0 = [s.modelsTick.value, s.rulesTick.value, s.mcpTick.value, s.vaultTick.value];
+    s.handleEvent(ev("models.changed"));
+    s.handleEvent(ev("rules.changed"));
+    s.handleEvent(ev("rules.changed"));
+    s.handleEvent(ev("mcp.changed"));
+    s.handleEvent(ev("vault.status", { locked: true }));
+    expect([s.modelsTick.value, s.rulesTick.value, s.mcpTick.value, s.vaultTick.value]).toEqual([t0[0]! + 1, t0[1]! + 2, t0[2]! + 1, t0[3]! + 1]);
+    expect(s.vaultLocked.value).toBe(true);
+    s.handleEvent(ev("vault.status", { locked: false }));
+    expect(s.vaultLocked.value).toBe(false);
+    s.handleEvent(ev("vault.status", {})); // no lock state: keep what we know
+    expect(s.vaultLocked.value).toBe(false);
+  });
+
+  it("an install.review nobody here started is offered after a moment, and answered when the app is installed", async () => {
+    const s = await import("./store");
+    const review = (id: string) => ({ review: { id, appId: "dev.cli.tool", name: "CLI Tool", version: "1.2.0", capabilities: [] } });
+    s.handleEvent(ev("install.review", review("rev_cli")));
+    expect(s.incomingReviews.value).toEqual([]); // not before the grace period
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(s.incomingReviews.value.map((r) => r.id)).toEqual(["rev_cli"]);
+    expect(s.toasts.value.some((t) => t.action === "Review" && t.text.includes("CLI Tool"))).toBe(true);
+    s.toasts.value.find((t) => t.action === "Review")!.onAction!();
+    expect(s.incomingReviewId.value).toBe("rev_cli");
+    s.handleEvent(ev("apps.changed", { appId: "dev.cli.tool", change: "installed" }));
+    expect(s.incomingReviews.value).toEqual([]);
+    expect(s.incomingReviewId.value).toBeNull();
+  });
+
+  it("a review this window claimed (its own install) is not offered again", async () => {
+    const s = await import("./store");
+    s.claimInstallReview("rev_own");
+    s.handleEvent(ev("install.review", { review: { id: "rev_own", appId: "dev.own", name: "Own", version: "1", capabilities: [] } }));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(s.incomingReviews.value.map((r) => r.id)).not.toContain("rev_own");
+  });
+
+  it("api.install is wrapped once and claims the review it returns", async () => {
+    const s = await import("./store");
+    const fake = { install: async () => ({ status: "review", review: { reviewId: "rev_w" } }) };
+    s.trackOwnInstalls(fake);
+    const wrapped = fake.install;
+    s.trackOwnInstalls(fake);
+    expect(fake.install).toBe(wrapped); // idempotent
+    await fake.install();
+    s.handleEvent(ev("install.review", { review: { id: "rev_w", appId: "dev.w", name: "W", version: "1", capabilities: [] } }));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(s.incomingReviews.value.map((r) => r.id)).not.toContain("rev_w");
+  });
+
+  it("the sidebar is 252 px by default and is shown only as a full sidebar or an open sheet", async () => {
+    const s = await import("./store");
+    expect(s.SIDEBAR_WIDTH_DEFAULT).toBe(252);
+    expect(s.sidebarWidth.value).toBe(252);
+    expect(s.sidebarShown.value).toBe(s.sidebarMode.value === "full" || s.sidebarSheet.value);
+  });
 });

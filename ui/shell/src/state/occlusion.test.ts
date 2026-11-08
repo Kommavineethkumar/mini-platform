@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLink, HEARTBEAT_MS, moveSnapshot, occlude, occluded, occlusionReasons, parseOcclusionMsg, RELEASE_DELAY_MS, snapshots } from "./occlusion";
+import { createLink, createReadiness, HEARTBEAT_MS, moveSnapshot, occlude, occluded, occlusionReasons, parseOcclusionMsg, RELEASE_DELAY_MS, snapshots } from "./occlusion";
 
 function fakeTimers() {
   let now = 0; let seq = 0;
@@ -91,5 +91,46 @@ describe("app → shell occlude message", () => {
     expect(parseAppMessage(ev({ mini: 1, type: "occlude", on: false }), src)).toEqual({ type: "occlude", on: false });
     expect(parseAppMessage(ev({ mini: 1, type: "occlude", on: "yes" }), src)).toBeNull();
     expect(parseAppMessage(ev({ mini: 1, type: "occlude" }), src)).toBeNull();
+  });
+});
+
+describe("createReadiness (the voice stage waits for the pictures)", () => {
+  it("resolves at once when nothing is held or the pictures are already up", async () => {
+    const ft = fakeTimers();
+    const r = createReadiness(ft.deps, 700);
+    await r.wait();
+    r.hold();
+    r.paint();
+    await r.wait();
+  });
+  it("waits for paint, and releases the waiter when it comes", async () => {
+    const ft = fakeTimers();
+    const r = createReadiness(ft.deps, 700);
+    r.hold();
+    let done = false;
+    void r.wait().then(() => { done = true; });
+    await Promise.resolve();
+    expect(done).toBe(false);
+    r.paint();
+    await Promise.resolve();
+    expect(done).toBe(true);
+  });
+  it("gives up after the timeout (a hidden window never paints) and when the last overlay closes", async () => {
+    const ft = fakeTimers();
+    const r = createReadiness(ft.deps, 700);
+    r.hold();
+    let a = false, b = false;
+    void r.wait().then(() => { a = true; });
+    ft.advance(699);
+    await Promise.resolve();
+    expect(a).toBe(false);
+    ft.advance(2);
+    await Promise.resolve();
+    expect(a).toBe(true);
+    r.hold();
+    void r.wait().then(() => { b = true; });
+    r.release();
+    await Promise.resolve();
+    expect(b).toBe(true);
   });
 });

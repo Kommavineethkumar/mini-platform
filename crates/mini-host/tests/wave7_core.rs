@@ -88,7 +88,7 @@ impl T {
     async fn start() -> T {
         let dir = tempfile::tempdir().unwrap();
         let webview = Arc::new(FakeWebview::default());
-        let host = HostBuilder::new(dir.path().join("profile")).port(0).ui_dir(None).worker(Arc::new(Ok200)).capability(Arc::new(WebviewCap(webview.clone()))).build().unwrap().serve().await.unwrap();
+        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).worker(Arc::new(Ok200)).capability(Arc::new(WebviewCap(webview.clone()))).build().unwrap().serve().await.unwrap();
         std::fs::create_dir_all(dir.path().join("pkgs")).unwrap();
         T { shell: host.shell_token.clone(), host, dir, webview }
     }

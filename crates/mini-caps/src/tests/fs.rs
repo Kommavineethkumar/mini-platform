@@ -348,14 +348,7 @@ async fn modes_roots_and_limits() {
         1024
     );
 
-    // watch is not supported yet, unknown ops are rejected
-    assert_eq!(
-        f.call("watch", json!({"path": "."}))
-            .await
-            .unwrap_err()
-            .code,
-        ErrorCode::UnsupportedRole
-    );
+    // unknown ops are rejected (watch is covered by its own test)
     assert_eq!(
         f.call("chmod", json!({"path": "."}))
             .await
@@ -363,4 +356,164 @@ async fn modes_roots_and_limits() {
             .code,
         ErrorCode::InvalidInput
     );
+}
+
+// ---------------------------------------------------------------- rename, watch, no-folder reason (PL-5, PL-15)
+
+#[tokio::test]
+async fn rename_is_atomic_within_roots_and_guards_overwrite() {
+    let f = fx();
+    f.call("write", json!({"path": "a.txt", "content": "new"}))
+        .await
+        .unwrap();
+    f.call("write", json!({"path": "b.txt", "content": "old"}))
+        .await
+        .unwrap();
+    // Existing destination without overwrite: conflict with a reason, both files untouched.
+    let e = f
+        .call("rename", json!({"from": "a.txt", "to": "b.txt"}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(e.detail.as_ref().unwrap()["reason"], "destination_exists");
+    assert_eq!(std::fs::read_to_string(f.ws.join("b.txt")).unwrap(), "old");
+    // With overwrite the file replaces the destination.
+    f.call(
+        "rename",
+        json!({"path": "a.txt", "to": "b.txt", "overwrite": true}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read_to_string(f.ws.join("b.txt")).unwrap(), "new");
+    assert!(!f.ws.join("a.txt").exists());
+    // Plain move into an existing folder; missing destination folder is not_found.
+    f.call("mkdir", json!({"path": "sub"})).await.unwrap();
+    f.call("rename", json!({"from": "b.txt", "to": "sub/c.txt"}))
+        .await
+        .unwrap();
+    assert!(f.ws.join("sub/c.txt").is_file());
+    let e = f
+        .call("rename", json!({"from": "sub/c.txt", "to": "nope/c.txt"}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotFound);
+    // Folders are never overwritten and cannot move into themselves.
+    f.call("mkdir", json!({"path": "d1"})).await.unwrap();
+    f.call("mkdir", json!({"path": "d2"})).await.unwrap();
+    let e = f
+        .call(
+            "rename",
+            json!({"from": "d1", "to": "d2", "overwrite": true}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    let e = f
+        .call("rename", json!({"from": "d1", "to": "d1/inner"}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+}
+
+#[tokio::test]
+async fn rename_cannot_leave_the_roots_or_touch_a_root_or_write_read_only() {
+    let f = fx();
+    f.call("write", json!({"path": "a.txt", "content": "x"}))
+        .await
+        .unwrap();
+    let out = s(&f.outside.join("stolen.txt"));
+    let e = f
+        .call("rename", json!({"from": "a.txt", "to": out}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    let e = f
+        .call(
+            "rename",
+            json!({"from": s(&f.outside.join("secret.txt")), "to": "in.txt"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert!(f.outside.join("secret.txt").exists());
+    let e = f
+        .call("rename", json!({"from": s(&f.ws), "to": "x"}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    let e = f
+        .call_with(
+            "rename",
+            json!({"from": "a.txt", "to": "b.txt"}),
+            json!({"roots": ["${workspace}"], "mode": "r"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert!(f.ws.join("a.txt").exists());
+}
+
+#[tokio::test]
+async fn no_folder_error_carries_a_reason() {
+    let f = fx();
+    *f.env.workspace.lock().unwrap() = None;
+    let e = f.call("list", json!({"path": "."})).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert_eq!(e.detail.as_ref().unwrap()["reason"], "no_workspace_folder");
+}
+
+#[tokio::test]
+async fn watch_reports_file_and_folder_changes_and_unwatch_stops_them() {
+    use std::time::Duration;
+    let f = fx();
+    f.call("write", json!({"path": "n.txt", "content": "1"}))
+        .await
+        .unwrap();
+    let w = f.call("watch", json!({"path": "n.txt"})).await.unwrap();
+    let wid = w["watchId"].as_str().unwrap().to_string();
+    std::fs::write(f.ws.join("n.txt"), "changed, longer").unwrap();
+    let ev = f
+        .env
+        .wait_event("fs.changed", Duration::from_secs(5))
+        .expect("file change event");
+    assert_eq!(ev.app_id.as_deref(), Some("dev.fs"));
+    assert_eq!(ev.payload["watchId"], wid);
+    assert_eq!(ev.payload["changes"][0]["kind"], "modified");
+    f.call("unwatch", json!({"watchId": wid})).await.unwrap();
+
+    f.env.events.lock().unwrap().clear();
+    let d = f.call("watch", json!({"path": "."})).await.unwrap();
+    std::fs::write(f.ws.join("fresh.txt"), "x").unwrap();
+    let ev = f
+        .env
+        .wait_event("fs.changed", Duration::from_secs(5))
+        .expect("folder change event");
+    assert_eq!(ev.payload["changes"][0]["name"], "fresh.txt");
+    assert_eq!(ev.payload["changes"][0]["kind"], "created");
+    let stopped = f
+        .call("unwatch", json!({"watchId": d["watchId"]}))
+        .await
+        .unwrap();
+    assert_eq!(stopped["stopped"], true);
+    // Stopped watches stay quiet.
+    std::thread::sleep(Duration::from_millis(700));
+    f.env.events.lock().unwrap().clear();
+    std::fs::write(f.ws.join("later.txt"), "x").unwrap();
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(f.env.events_of("fs.changed").is_empty());
+}
+
+#[tokio::test]
+async fn watch_refuses_paths_outside_roots_and_missing_paths() {
+    let f = fx();
+    let e = f
+        .call("watch", json!({"path": s(&f.outside)}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    let e = f
+        .call("watch", json!({"path": "missing.txt"}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotFound);
 }

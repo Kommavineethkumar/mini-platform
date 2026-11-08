@@ -335,6 +335,58 @@ pub fn activity_event(args: &Value) -> MiniResult<(Value, Vec<String>)> {
     Ok((payload, ignored))
 }
 
+/// `undo {action, input?}`: clicking the toast button invokes that action (CONTRACT § 7 `toast`).
+fn toast_undo(args: &Value) -> MiniResult<Option<Value>> {
+    let Some(u) = args.get("undo").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let action = u
+        .get("action")
+        .and_then(Value::as_str)
+        .filter(|a| !a.is_empty() && a.len() <= 128)
+        .ok_or_else(|| MiniError::invalid("`undo.action` must be an action id"))?;
+    let mut out = json!({ "action": action });
+    if let Some(input) = u.get("input").filter(|v| !v.is_null()) {
+        if input.to_string().len() > 8 * 1024 {
+            return Err(MiniError::invalid("`undo.input` is larger than 8 KB"));
+        }
+        out["input"] = input.clone();
+    }
+    Ok(Some(out))
+}
+
+/// `view {appId?, viewId?, slot?, params?}`: clicking opens that view. `appId` defaults to the caller,
+/// and an app may only point at its own views (opening another app's view is `shell.views`' job).
+fn toast_view(args: &Value, caller: &str) -> MiniResult<Option<Value>> {
+    let Some(v) = args.get("view").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    if !v.is_object() {
+        return Err(MiniError::invalid("`view` must be an object"));
+    }
+    let app = v.get("appId").and_then(Value::as_str).unwrap_or(caller);
+    if app != caller {
+        return Err(MiniError::forbidden(
+            "a toast can only open a view of the app that shows it",
+        ));
+    }
+    let mut out = json!({ "appId": app });
+    for key in ["viewId", "slot"] {
+        match v.get(key) {
+            None | Some(Value::Null) => {}
+            Some(Value::String(s)) if !s.is_empty() && s.len() <= 128 => out[key] = json!(s),
+            Some(_) => return Err(MiniError::invalid(format!("`view.{key}` must be a short string"))),
+        }
+    }
+    if let Some(p) = v.get("params").filter(|p| !p.is_null()) {
+        if p.to_string().len() > 8 * 1024 {
+            return Err(MiniError::invalid("`view.params` is larger than 8 KB"));
+        }
+        out["params"] = p.clone();
+    }
+    Ok(Some(out))
+}
+
 impl Capability for NotifyCap {
     fn id(&self) -> &'static str {
         "notify"
@@ -379,13 +431,15 @@ impl Capability for NotifyCap {
                 "toast" => {
                     let text = text_of(&call.args)?;
                     let action = call.args.get("action").cloned().unwrap_or(Value::Null);
-                    call.env.emit(
-                        Event::new(
-                            "toast",
-                            json!({ "appId": app, "text": text, "action": action }),
-                        )
-                        .for_app(&app),
-                    );
+                    let mut payload = json!({ "appId": app, "text": text, "action": action });
+                    if let Some(undo) = toast_undo(&call.args)? {
+                        payload["undo"] = undo;
+                    }
+                    if let Some(view) = toast_view(&call.args, &app)? {
+                        payload["view"] = view;
+                    }
+                    call.env
+                        .emit(Event::new("toast", payload).for_app(&app));
                 }
                 "badge" => {
                     let count = call

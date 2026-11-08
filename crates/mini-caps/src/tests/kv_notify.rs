@@ -352,3 +352,24 @@ fn activity_at_every_field_limit_still_fits_in_4kb() {
     // within every field limit and still under 4 KB: accepted
     assert!(crate::notify::activity_event(&call).is_ok());
 }
+
+#[tokio::test]
+async fn notify_toast_carries_undo_and_view_and_rejects_foreign_views() {
+    let env = FakeEnv::temp();
+    let toast = |args: serde_json::Value| {
+        let env = env.clone();
+        async move { call_cap(&env, &NotifyCap, Some("dev.t"), "w", "toast", args, json!({})).await }
+    };
+    toast(json!({"text": "Deleted", "action": "Undo", "undo": {"action": "notes.restore.v1", "input": {"id": 7}}}))
+        .await
+        .unwrap();
+    toast(json!({"text": "Done", "action": "Open", "view": {"viewId": "main", "params": {"a": 1}}}))
+        .await
+        .unwrap();
+    let evs = env.events_of("toast");
+    assert_eq!(evs[0].payload["undo"], json!({"action": "notes.restore.v1", "input": {"id": 7}}));
+    assert_eq!(evs[1].payload["view"], json!({"appId": "dev.t", "viewId": "main", "params": {"a": 1}}));
+    assert!(evs[1].payload.get("undo").is_none());
+    assert_eq!(toast(json!({"text": "x", "view": {"appId": "dev.other"}})).await.unwrap_err().code, ErrorCode::Forbidden);
+    assert_eq!(toast(json!({"text": "x", "undo": {}})).await.unwrap_err().code, ErrorCode::InvalidInput);
+}

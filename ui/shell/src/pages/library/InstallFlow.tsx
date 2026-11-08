@@ -139,7 +139,7 @@ export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onTo
   );
 }
 
-function ReviewDialog(props: {
+export function ReviewDialog(props: {
   target: InstallTarget; review: InstallReview; lines: ReviewLine[]; tree: ContextsTree | undefined; updating: boolean; busy: boolean; error?: string;
   onChange: (l: ReviewLine[]) => void; onConfirm: (l: ReviewLine[]) => void; onClose: () => void;
 }) {

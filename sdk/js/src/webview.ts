@@ -4,7 +4,25 @@ import type { CapCaller } from "./caps";
 
 export interface Bounds { x: number; y: number; w: number; h: number }
 
-export interface WebviewEvent { id: string; kind: string; url?: string; title?: string; loading?: boolean; [k: string]: unknown }
+/**
+ * What the host sends as `webview.event` (CONTRACT § 3.1): `event` names it (`navigated`, `title`, `loading`, `loaded`,
+ * `newWindow`, `download`, `closed`, `permission`, `authRequest`, `dialog`, `fileChooser`, `console` …). `kind` is the same
+ * value under the name older SDK versions used; read `event`.
+ */
+export interface WebviewEvent {
+  id: string;
+  event: string;
+  /** Same as `event`. */
+  kind: string;
+  url?: string; title?: string; loading?: boolean;
+  /** `navigated`. */
+  canGoBack?: boolean; canGoForward?: boolean;
+  /** `download`: started | completed | failed. */
+  state?: string; filename?: string | null; path?: string | null;
+  /** `permission`, `authRequest`, `dialog` and `fileChooser`: the page waits for the matching `answer*` op (CONTRACT § 3.1.1). */
+  requestId?: string;
+  [k: string]: unknown;
+}
 
 export interface WebviewCreateOptions {
   url: string;
@@ -12,7 +30,22 @@ export interface WebviewCreateOptions {
   bounds?: Bounds;
   /** Element the webview should cover. Native webviews follow its rectangle; without a desktop host an `<iframe>` is created inside it. */
   container?: HTMLElement;
+  /** A private page: its own non-persistent data store. */
+  private?: boolean;
+  /** An agent page: the separate persistent store the agent browses with. */
+  agent?: boolean;
+  /** The view instance that owns the page. Defaults to this view's `init.view.instance`, which keeps the page in the window of a pop-out (CONTRACT § 3.1, W2). */
+  viewInstance?: string;
+  /** `"system"` or an engine pack id (CONTRACT § 3.6); omit for the person's `browser.engine`. */
+  engine?: string;
+  /** Pixel ratio for off-screen engines. */
+  scale?: number;
+  thirdPartyCookies?: "allow" | "block";
 }
+
+/** A page of this app as `host.webview/list` reports it. */
+export interface WebviewInfo { id: string; url: string; title?: string; loading?: boolean }
+export interface FindResult { found: boolean; count?: number; index?: number }
 
 export interface Webview {
   readonly id: string;
@@ -26,8 +59,23 @@ export interface Webview {
   back(): Promise<void>;
   forward(): Promise<void>;
   reload(): Promise<void>;
+  /** Stop loading. */
+  stop(): Promise<void>;
+  /** Page zoom, 1 = 100 %. */
+  zoom(factor: number): Promise<void>;
+  /** Find text in the page; resolves with whether it was found (and where, when the engine says). */
+  find(text: string, backwards?: boolean): Promise<FindResult>;
+  /** Evaluate an expression in the page (synchronous; the result must be JSON-serialisable). Native pages only. */
+  eval<T = unknown>(script: string): Promise<T>;
+  /** The page as it is on screen: base64 PNG (`png`/`data`). Native pages only. */
+  capture(opts?: { area?: unknown; format?: "png" | "jpeg"; quality?: number }): Promise<{ png?: string; data?: string; mime?: string; width?: number; height?: number; scale?: number }>;
+  /**
+   * Any other `host.webview` op on this page with its id filled in (`snapshot`, `input`, `console`, `network`,
+   * `answerPermission` … CONTRACT § 3.1.1). An op the engine cannot do rejects `unsupported_role`.
+   */
+  call<T = unknown>(op: string, args?: Record<string, unknown>): Promise<T>;
   close(): Promise<void>;
-  /** Navigation events: "navigated" | "title" | "loading" | "closed" | … (whatever the host emits as `webview.event`). */
+  /** Page events: `e.event` is "navigated" | "title" | "loading" | "loaded" | "closed" | … (whatever the host emits as `webview.event`). */
   on(cb: (e: WebviewEvent) => void): () => void;
 }
 
@@ -39,6 +87,8 @@ export interface WebviewDeps extends CapCaller {
   /** Subscribe to shell `rect` pushes. */
   onRect(cb: (r: Bounds) => void): () => void;
   getDocument?: () => Document | undefined;
+  /** This view's instance id (`init.view.instance`), passed as `viewInstance` unless the caller gives one. */
+  viewInstance?: () => string | undefined;
 }
 
 const FALLBACK_CODES = new Set(["unsupported_role"]);
@@ -56,14 +106,20 @@ export function makeWebview(d: WebviewDeps) {
   async function create(opts: WebviewCreateOptions): Promise<Webview> {
     let id: string;
     try {
-      const r = await d.cap<{ id: string }>("host.webview", "create", { url: opts.url, bounds: await boundsOf(opts.container, opts.bounds) });
+      const viewInstance = opts.viewInstance ?? d.viewInstance?.();
+      const r = await d.cap<{ id: string }>("host.webview", "create", {
+        url: opts.url, bounds: await boundsOf(opts.container, opts.bounds),
+        ...(opts.private !== undefined ? { private: !!opts.private } : {}), ...(opts.agent !== undefined ? { agent: !!opts.agent } : {}),
+        ...(viewInstance ? { viewInstance } : {}),
+        ...(opts.engine ? { engine: opts.engine } : {}), ...(opts.scale ? { scale: opts.scale } : {}), ...(opts.thirdPartyCookies ? { thirdPartyCookies: opts.thirdPartyCookies } : {}),
+      });
       id = String(r.id);
     } catch (e) {
       if (e instanceof MiniApiError && FALLBACK_CODES.has(e.code) && opts.container) return iframeWebview(opts);
       throw e;
     }
     const subs = new Set<(e: WebviewEvent) => void>();
-    const offEvents = d.hostEvent("webview.event", (e) => { if (e.id === id) subs.forEach((cb) => cb(e as unknown as WebviewEvent)); });
+    const offEvents = d.hostEvent("webview.event", (e) => { if (e.id === id) { const ev = withKind(e); subs.forEach((cb) => cb(ev)); } });
     let offRo: (() => void) | undefined;
     // Keep the native view glued to the container: resize/scroll of the container and shell-reported moves of the iframe.
     if (opts.container && !opts.bounds) {
@@ -73,13 +129,19 @@ export function makeWebview(d: WebviewDeps) {
       const offRect = d.onRect(sync);
       offRo = () => { ro?.disconnect(); offRect(); };
     }
-    const call = (op: string, args: Record<string, unknown> = {}) => d.cap<void>("host.webview", op, { id, ...args }).then(() => undefined);
+    const callRaw = <T = unknown>(op: string, args: Record<string, unknown> = {}) => d.cap<T>("host.webview", op, { ...args, id });
+    const call = (op: string, args: Record<string, unknown> = {}) => callRaw(op, args).then(() => undefined);
     return {
       id, native: true,
       navigate: (url) => call("navigate", { url }),
       setBounds: (bounds) => call("setBounds", { bounds }),
       show: () => call("show"), hide: () => call("hide"),
-      back: () => call("back"), forward: () => call("forward"), reload: () => call("reload"),
+      back: () => call("back"), forward: () => call("forward"), reload: () => call("reload"), stop: () => call("stop"),
+      zoom: (factor) => call("zoom", { factor }),
+      find: async (text, backwards) => { const r = await callRaw<Partial<FindResult> | null>("find", { text, ...(backwards !== undefined ? { backwards } : {}) }); return { ...r, found: !!r?.found }; },
+      eval: async <T = unknown>(script: string) => (await callRaw<{ result: T }>("eval", { script })).result,
+      capture: (o = {}) => callRaw("capture", o as Record<string, unknown>),
+      call: callRaw,
       async close() { offRo?.(); offEvents(); subs.clear(); await call("close"); },
       on(cb) { subs.add(cb); return () => { subs.delete(cb); }; },
     };
@@ -94,23 +156,39 @@ export function makeWebview(d: WebviewDeps) {
     const subs = new Set<(e: WebviewEvent) => void>();
     const id = `iframe_${Math.random().toString(36).slice(2, 8)}`;
     let current = opts.url;
-    const emit = (e: Partial<WebviewEvent>) => subs.forEach((cb) => cb({ id, kind: "navigated", url: current, ...e } as WebviewEvent));
-    frame.addEventListener("load", () => emit({ kind: "loading", loading: false }));
+    const emit = (e: { event: string } & Partial<WebviewEvent>) => subs.forEach((cb) => cb({ id, kind: e.event, url: current, ...e } as WebviewEvent));
+    frame.addEventListener("load", () => emit({ event: "loading", loading: false }));
     frame.src = opts.url;
     opts.container!.appendChild(frame);
     const unsupported = (what: string) => Promise.reject(new MiniApiError("unsupported_role", `${what} is not available for the iframe fallback (it needs the Mini desktop app).`));
     return {
       id, native: false, iframe: frame,
-      async navigate(url) { current = url; frame.src = url; emit({ kind: "navigated", url }); },
+      async navigate(url) { current = url; frame.src = url; emit({ event: "navigated", url }); },
       async setBounds() { /* the iframe follows its container */ },
       async show() { frame.style.display = "block"; },
       async hide() { frame.style.display = "none"; },
       back: () => unsupported("back()"), forward: () => unsupported("forward()"),
       async reload() { const s = frame.src; frame.src = "about:blank"; frame.src = s; },
+      async stop() { try { frame.contentWindow?.stop(); } catch { /* cross-origin: nothing to stop */ } },
+      zoom: () => unsupported("zoom()"), find: () => unsupported("find()"), eval: () => unsupported("eval()"), capture: () => unsupported("capture()"),
+      call: (op) => unsupported(`The "${op}" op`),
       async close() { subs.clear(); frame.remove(); },
       on(cb) { subs.add(cb); return () => { subs.delete(cb); }; },
     };
   }
 
-  return { create };
+  /** The pages this app has open (`host.webview/list`). */
+  async function list(): Promise<WebviewInfo[]> {
+    const r = await d.cap<{ webviews?: WebviewInfo[] } | WebviewInfo[]>("host.webview", "list", {});
+    return Array.isArray(r) ? r : r?.webviews ?? [];
+  }
+
+  return { create, list };
+}
+
+/** The host sends `event`; older SDK code read `kind`. Deliver both. */
+function withKind(e: MiniEvent): WebviewEvent {
+  const raw = e as unknown as { event?: unknown; kind?: unknown };
+  const name = typeof raw.event === "string" ? raw.event : typeof raw.kind === "string" ? raw.kind : "";
+  return { ...(e as unknown as WebviewEvent), event: name, kind: name };
 }

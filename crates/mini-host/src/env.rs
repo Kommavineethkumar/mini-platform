@@ -153,7 +153,9 @@ impl ActionGateway for HostGateway {
 
     fn invoke(&self, actor: Actor, request: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>> {
         let state = self.state.clone();
-        Box::pin(async move { dispatch::invoke(&state, actor, request).await })
+        // The gateway serves MCP clients: external agents reach sealed content only through an approval.
+        let via = matches!(actor, Actor::External { .. }).then_some("mcp");
+        Box::pin(async move { dispatch::invoke_via(&state, actor, request, None, via).await })
     }
 
     fn list_apps(&self, _actor: Actor) -> BoxFuture<'static, MiniResult<Value>> {

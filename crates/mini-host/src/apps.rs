@@ -277,6 +277,7 @@ fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "actions.invoke" if as_agent => "Can act as your agent".into(),
         "actions.invoke" => "Can use actions of other apps".into(),
         "storage.kv" => "Keep its own data".into(),
+        "storage.person" => "Keep notes that follow you into every workspace (never shared with an organization)".into(),
         "host.fs" => {
             let mode = c.constraints.get("mode").and_then(|v| v.as_str()).unwrap_or("r");
             let roots = c.constraints.get("roots").map(|v| v.to_string()).unwrap_or_else(|| "[]".into());

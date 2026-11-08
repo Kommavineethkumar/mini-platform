@@ -58,7 +58,7 @@ render(<p>Opened {count + 1} times</p>, document.getElementById("app")!);
 What you get after `ready()`:
 
 * `mini.context`, `mini.app`, `mini.view` (`{id, slot, params}`), `mini.theme` (`"light" | "dark"`), `mini.settings`, `mini.hostUrl`.
-* `mini.on("theme" | "context" | "visibility" | "rect" | "settings" | "command", fn)`. Also host events (for example `"apps.changed"`); the first one you subscribe to opens the events WebSocket lazily. Returns an unsubscribe function.
+* `mini.on("theme" | "context" | "visibility" | "rect" | "settings" | "command" | "intent" | "slot" | "token" | "sidebar", fn)`. The SDK keeps `mini.view.slot` current after a move, replaces the app token when the shell renews it (for `fetch` and every new WebSocket; the events socket reconnects by itself), and answers a `command` that no `mini.handle` handler claims with `not_found`; `mini.sidebarVisible` says whether the shell sidebar is on screen. Also host events (for example `"apps.changed"`); the first one you subscribe to opens the events WebSocket lazily. Returns an unsubscribe function.
 * `mini.kv.get/set/delete/list`.
 * `mini.fs.list/read/write/stat/mkdir/remove` for `host.fs`.
 * `mini.pty.spawn/list/write/resize/kill` and `mini.pty.connect(id)` for `host.pty`.
@@ -105,7 +105,7 @@ export default defineWorker<MyActions>({
 });
 ```
 
-Workers have no DOM, no `fetch`, no Node. They reach the world only through `ctx.cap(capability, op, args)` and `ctx.invoke(action, input)`. `ctx.actor`, `ctx.context`, `ctx.task`, `ctx.settings` and `ctx.log` are also available. Throw an `Error` with a message that makes sense to a person: it is shown as-is.
+Workers have no DOM, no `fetch`, no Node. They reach the world only through `ctx.cap(capability, op, args)` and `ctx.invoke(action, input)` (typed `invoke<T = unknown>(action, input?): Promise<T>`: name the output type at the call, `await ctx.invoke<{ n: number }>("count")`). `ctx.actor`, `ctx.context`, `ctx.task`, `ctx.settings` and `ctx.log` are also available. Throw an `Error` with a message that makes sense to a person: it is shown as-is.
 
 ### 5. The Vite preset (`vite.config.ts`)
 

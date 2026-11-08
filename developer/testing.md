@@ -183,3 +183,7 @@ Layer 3 needs Chrome (`CHROME=/path/to/chrome`, with `--no-sandbox` already set 
 ## What to leave to humans
 
 Look at your app yourself in light and dark, narrow and wide, with Reduce Motion on, and with the keyboard only. Automated checks tell you it works; only you can tell whether it feels like Mini. See [UI guidelines](ui-guidelines.md).
+
+## Inspecting Mini's own frames
+
+Turn on Settings > Developer > Developer mode (an organisation can lock it off). With it on, right-click Inspect Element works in the shell and in your app's frames, so you can use the platform inspector on your UI in the real host. Inspect on a Browser page asks to turn it on if it is off. Agents can never turn it on.

@@ -7,9 +7,16 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 /** Thin authenticated client for the host API (docs/HOST_API.md). */
 export class HostClient {
   readonly hostUrl: string;
-  constructor(hostUrl: string, readonly token: string, private f: FetchLike) {
+  private tok: string;
+  constructor(hostUrl: string, token: string, private f: FetchLike) {
     this.hostUrl = hostUrl.replace(/\/+$/, "");
+    this.tok = token;
   }
+
+  /** The current app token. The shell renews it before the 24 h lifetime ends (`token` message); every later call and new WebSocket uses the new one. */
+  get token(): string { return this.tok; }
+  /** Replace the token (the shell's `token` message, CONTRACT § 5). */
+  setToken(token: string): void { this.tok = token; }
 
   url(path: string, query?: Record<string, string | number | boolean | undefined>): string {
     let q = "";
@@ -22,15 +29,28 @@ export class HostClient {
   }
 
   wsUrl(path: string, query: Record<string, string | number | undefined> = {}): string {
-    return this.url(path, { ...query, token: this.token }).replace(/^http/, "ws");
+    return this.url(path, { ...query, token: this.tok }).replace(/^http/, "ws");
   }
 
   /** Low-level request: returns the Response even for non-2xx (the caller decides). Network failures become MiniApiError. */
   async raw(method: string, path: string, body?: unknown, init: RequestInit = {}): Promise<Response> {
-    const headers: Record<string, string> = { Authorization: `Bearer ${this.token}`, ...(init.headers as Record<string, string> | undefined) };
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const headers: Record<string, string> = { Authorization: `Bearer ${this.tok}`, ...(init.headers as Record<string, string> | undefined) };
+    // A `FormData`, `Blob`, bytes or `URLSearchParams` body goes as it is (fetch sets the content type, with the multipart boundary); anything else is JSON.
+    const rawBody = isRawBody(body);
+    if (body !== undefined && !rawBody) headers["Content-Type"] = "application/json";
+    return this.send(path, { ...init, method, headers, body: body === undefined ? undefined : rawBody ? (body as BodyInit) : JSON.stringify(body) });
+  }
+
+  /** `fetch` against the host with the app token added: the escape hatch for responses that are not JSON (downloads, streams, multipart). `path` is a host path such as `/api/v1/status`; a full URL is refused, so the token never leaves the host. */
+  async fetch(path: string, init: RequestInit = {}): Promise<Response> {
+    const headers: Record<string, string> = { Authorization: `Bearer ${this.tok}`, ...(init.headers as Record<string, string> | undefined) };
+    return this.send(path, { ...init, headers });
+  }
+
+  private async send(path: string, init: RequestInit): Promise<Response> {
+    if (!isHostPath(path)) throw new MiniApiError("invalid_input", `"${String(path).slice(0, 60)}" is not a host path: use a path that starts with "/", such as "/api/v1/status".`);
     try {
-      return await this.f(this.url(path), { ...init, method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+      return await this.f(this.url(path), init);
     } catch (e) {
       if ((e as Error)?.name === "AbortError") throw e;
       throw new MiniApiError("network_error", `Could not reach the Mini host at ${this.hostUrl}. ${(e as Error)?.message ?? ""}`.trim());
@@ -42,6 +62,17 @@ export class HostClient {
     const r = await this.raw(method, path, body, init);
     return (await readJson(r)) as T;
   }
+}
+
+/** A path on the host: starts with one `/` (not `//`, which a URL parser reads as another host). */
+export const isHostPath = (p: unknown): p is string => typeof p === "string" && p.startsWith("/") && !p.startsWith("//") && !p.includes("\\");
+
+/** Bodies that must not be JSON-encoded. */
+function isRawBody(b: unknown): boolean {
+  if (b === null || typeof b !== "object") return false;
+  const g = globalThis as Record<string, unknown>;
+  const is = (name: string) => typeof g[name] === "function" && b instanceof (g[name] as new (...a: never[]) => object);
+  return is("FormData") || is("Blob") || is("URLSearchParams") || is("ReadableStream") || b instanceof ArrayBuffer || ArrayBuffer.isView(b);
 }
 
 export async function readJson(r: Response): Promise<unknown> {

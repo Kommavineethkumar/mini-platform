@@ -19,6 +19,12 @@ export interface MiniUi extends OccludeUi {
   contextMenu(items: ContextMenuItem[], at?: { x: number; y: number }): Promise<string | null>;
   /** The iframe's rectangle in window coordinates. */
   rect(): Promise<Bounds>;
+  /**
+   * Ask the shell to offer "Turn on developer mode?" (a shell dialog, never the app's own). Resolves with whether developer
+   * mode is on afterwards; `reason` says why not (`declined`, `locked` by the organization, or `error`). Only the person can
+   * turn it on; the app learns nothing else.
+   */
+  askDeveloperMode(): Promise<{ enabled: boolean; reason?: "declined" | "locked" | "error" }>;
 }
 
 export function makeUi(bridge: Bridge): MiniUi {
@@ -30,9 +36,15 @@ export function makeUi(bridge: Bridge): MiniUi {
     openView: (o) => bridge.post("openView", { ...o }),
     focus: () => bridge.post("focus"),
     async contextMenu(items, at) {
-      const r = await bridge.request("contextMenu", { items, ...(at ? { x: at.x, y: at.y, at } : {}) }, 60_000);
-      const item = (r as any).item ?? (r as any).output?.selected ?? (r as any).output?.item ?? (r as any).output?.id;
+      // The shell answers `commandResult {re, output: {selected: <item id> | null}}` (CONTRACT § 5).
+      const r = await bridge.request("contextMenu", { items, ...(at ? { x: at.x, y: at.y } : {}) }, 60_000);
+      const item = (r as any).output?.selected ?? (r as any).item ?? (r as any).output?.item ?? (r as any).output?.id;
       return typeof item === "string" ? item : null;
+    },
+    async askDeveloperMode() {
+      // The person may take a while to answer.
+      const r = (await bridge.request("developerMode.ask", {}, 10 * 60_000)) as any;
+      return r.enabled === true ? { enabled: true } : { enabled: false, reason: r.reason === "locked" || r.reason === "error" ? r.reason : "declined" };
     },
     async rect() {
       const r = (await bridge.request("requestRect")) as any;

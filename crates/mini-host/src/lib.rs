@@ -8,24 +8,32 @@
 
 pub use mini_contract;
 pub use mini_store;
+/// The sealing library, for tests and tools that bring their own keystore.
+pub use mini_seal as seal;
 
 mod api;
 pub mod apps;
 mod assets;
+pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
 pub mod auth;
 pub mod backends;
 #[cfg(feature = "caps")]
 mod caps_adapters;
 pub mod caps;
 pub mod dispatch;
+mod dataapi;
 pub mod engines;
 pub mod env;
 pub mod error;
 pub mod intents;
 pub mod mcp_client;
 pub mod orgdata;
+pub mod personscope;
 pub mod policy;
 pub mod portal;
+pub mod protect;
+pub mod release;
+pub mod retention;
 pub mod schedule;
 pub mod service;
 pub mod sidebar;
@@ -78,6 +86,8 @@ pub struct HostBuilder {
     pub ui_dir: Option<PathBuf>,
     /// Write `<profile>/runtime.json` (default true).
     pub write_runtime_file: bool,
+    /// The keystore for the keyring; default is the OS one (or `MINI_KEYSTORE`).
+    pub os_keystore: Option<Box<dyn mini_seal::OsKeyStore>>,
 }
 
 impl HostBuilder {
@@ -102,6 +112,7 @@ impl HostBuilder {
             routes_with: None,
             ui_dir,
             write_runtime_file: true,
+            os_keystore: None,
         }
     }
     pub fn port(mut self, port: u16) -> Self {
@@ -151,6 +162,15 @@ impl HostBuilder {
         self.ui_dir = dir;
         self
     }
+    /// Use this keystore instead of the OS one (tests, embedders).
+    pub fn os_keystore(mut self, k: impl mini_seal::OsKeyStore + 'static) -> Self {
+        self.os_keystore = Some(Box::new(k));
+        self
+    }
+    /// A keystore that lives in memory: nothing touches the real keychain, keys are lost at exit. For tests.
+    pub fn memory_keystore(self) -> Self {
+        self.os_keystore(mini_seal::osstore::MemoryKeyStore::new())
+    }
     pub fn write_runtime_file(mut self, yes: bool) -> Self {
         self.write_runtime_file = yes;
         self
@@ -160,7 +180,10 @@ impl HostBuilder {
     pub fn build(mut self) -> anyhow::Result<Host> {
         std::fs::create_dir_all(&self.profile_dir)?;
         restrict_dir(&self.profile_dir);
-        let store = Arc::new(Store::open(&self.profile_dir.join("mini.db")).map_err(|e| anyhow::anyhow!(e.message))?);
+        let store = Arc::new(Store::open_protected(&self.profile_dir.join("mini.db")).map_err(|e| anyhow::anyhow!(e.message))?);
+        let keystore = self.os_keystore.take().unwrap_or_else(|| protect::keystore_from_env(&self.profile_dir.join("keys")));
+        let protection = Arc::new(protect::DataProtection::start(&store, &self.profile_dir, keystore));
+        protection.try_passphrase_file(&store);
         #[cfg(feature = "caps")]
         {
             if self.vault.is_none() {
@@ -181,6 +204,9 @@ impl HostBuilder {
         for c in self.capabilities.drain(..) {
             caps.insert(c.id().to_string(), c);
         }
+        // Person-wide storage for apps (`storage.person`, personscope.rs).
+        let person_cap = Arc::new(personscope::PersonCap::default());
+        caps.entry(personscope::CAPABILITY.to_string()).or_insert_with(|| person_cap.clone() as Arc<dyn Capability>);
         // The host's own scheduler provider (`schedule`), unless the caller brought one.
         let schedule_cap = Arc::new(schedule::ScheduleCap::default());
         caps.entry(schedule::CAPABILITY.to_string()).or_insert_with(|| schedule_cap.clone() as Arc<dyn Capability>);
@@ -212,6 +238,7 @@ impl HostBuilder {
         let cli_token = session_token(TokenKind::Cli, "mcli")?;
         let state = Arc::new(HostState {
             store,
+            protection,
             profile: self.profile_dir.clone(),
             port: AtomicU16::new(0),
             dev: self.dev,
@@ -235,6 +262,7 @@ impl HostBuilder {
         });
         state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
         schedule_cap.bind(&state);
+        person_cap.bind(&state);
         services.bind(&state);
         engines.bind(&state);
         sidebar_cap.bind(&state);
@@ -293,6 +321,7 @@ impl Host {
         let app = app
             .merge(service::router(state.clone(), self.services.clone()))
             .merge(engines::router(state.clone(), self.engines.clone()))
+            .merge(dataapi::router(state.clone()))
             .layer(cors);
 
         let runtime_file = state.profile.join("runtime.json");
@@ -326,6 +355,25 @@ impl Host {
                     if n.is_multiple_of(120) {
                         let _ = s.store.tokens_delete_expired();
                         portal::refresh_all(&s).await;
+                    }
+                }
+            });
+        }
+        // Data protection: seal legacy plaintext (once the recovery key is saved) and run the daily retention job.
+        spawn_migration(state.clone());
+        {
+            let s = state.clone();
+            let mut stop = stop_rx.clone();
+            tokio::spawn(async move {
+                let mut tick = tokio::time::interval(Duration::from_secs(3600));
+                loop {
+                    tokio::select! {
+                        _ = tick.tick() => {}
+                        _ = stop.changed() => break,
+                    }
+                    if s.protection.is_unlocked() && retention::due(&s, mini_contract::now_ms()) {
+                        let s2 = s.clone();
+                        let _ = tokio::task::spawn_blocking(move || retention::sweep(&s2, mini_contract::now_ms())).await;
                     }
                 }
             });
@@ -505,4 +553,27 @@ pub fn default_profile_dir() -> PathBuf {
     } else {
         std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share")).join("mini")
     }
+}
+
+/// Seal legacy plaintext or finish a rotation in the background; resumable, so calling it again is harmless.
+/// Also runs the first retention sweep when the keys are available.
+pub fn spawn_migration(s: S) {
+    if !s.protection.is_unlocked() {
+        return;
+    }
+    tokio::task::spawn_blocking(move || {
+        let st = s.clone();
+        let progress = move |v: &serde_json::Value| st.emit(mini_contract::Event::new("dataProtection.progress", v.clone()));
+        match s.protection.migrate(&s.store, mini_seal::migrate::DEFAULT_BATCH, None, &progress) {
+            Ok((done, report)) => {
+                if done {
+                    s.emit(mini_contract::Event::new("dataProtection.progress", serde_json::json!({ "done": true, "report": report })));
+                }
+            }
+            Err(e) => tracing::warn!(error = %e.message, "sealing existing data stopped; it resumes at the next start"),
+        }
+        if retention::due(&s, mini_contract::now_ms()) {
+            let _ = retention::sweep(&s, mini_contract::now_ms());
+        }
+    });
 }

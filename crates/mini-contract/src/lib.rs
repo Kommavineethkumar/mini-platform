@@ -362,6 +362,10 @@ pub struct ActionDef {
     /// first and mounts it (hidden) when none is open. Defaults to the app's main view (`views[0]`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<String>,
+    /// `"sealed"` marks an action that returns the person's sealed content (chats, terminal text, history,
+    /// memory). CLI, MCP and cross-app callers then need an approval (data protection, D7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reads: Option<String>,
 }
 
 fn empty_object_schema() -> Value {
@@ -398,6 +402,7 @@ pub struct SettingDef {
 /// Every capability id the host knows. Unknown ids in a manifest are an install error.
 pub const CAPABILITIES: &[&str] = &[
     "storage.kv",
+    "storage.person",
     "host.fs",
     "host.pty",
     "host.process",
@@ -913,6 +918,10 @@ pub struct ApprovalRequest {
     /// The person's answer to a `question` request: `{choiceId?, text?, done?}` (also kept in `detail.answer`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<Value>,
+    /// How the call reached the host when it did not come from the shell or an app's own UI: `cli`, `mcp` or
+    /// `integration` (data protection, D7). Set by the host from the token, never from the request body.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
 }
 
 // ---------------------------------------------------------------- activity

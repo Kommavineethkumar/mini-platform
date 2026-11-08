@@ -209,9 +209,10 @@ export function ConfirmDialog() {
   const [busy, setBusy] = useState(false);
   if (!c) return null;
   const close = () => { confirmDlg.value = null; };
+  const cancel = () => { c.cancel?.(); close(); };
   return (
-    <Dialog title={c.title} width={420} onClose={close}
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind={c.danger ? "danger" : "primary"} disabled={busy} onClick={async () => { setBusy(true); try { await c.run(); } finally { close(); } }}>{c.confirm}</Button></>}>
+    <Dialog title={c.title} width={420} onClose={cancel}
+      footer={<><Button kind="ghost" onClick={cancel}>Cancel</Button><Button kind={c.danger ? "danger" : "primary"} disabled={busy} onClick={async () => { setBusy(true); try { await c.run(); } finally { close(); } }}>{c.confirm}</Button></>}>
       <div style={{ fontSize: 13 }}>{c.body}</div>
     </Dialog>
   );

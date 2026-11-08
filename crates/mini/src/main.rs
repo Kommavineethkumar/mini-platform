@@ -3,11 +3,16 @@
 //! ```text
 //! mini serve [--port N] [--profile DIR] [--dev]
 //! mini call <action> [json-input] [--as-agent NAME] [--no-wait] [--profile DIR]
-//! mini app install <file.minipkg> [--scope user|workspace] [--yes] [--profile DIR]
+//! mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--profile DIR]
+//! mini app new <name> [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
+//! mini app pack <built-folder> [--out FILE]
+//! mini --licenses
 //! mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo]
 //! mini mcp [--name NAME] [--profile DIR]
 //! mini --version
 //! ```
+
+mod appdev;
 
 use anyhow::{anyhow, bail, Context as _, Result};
 use lexopt::prelude::*;
@@ -21,12 +26,17 @@ const USAGE: &str = "Usage:
   mini serve [--port N] [--profile DIR] [--dev]       run the host headless on 127.0.0.1
   mini call <action> [json-input] [--as-agent NAME] [--no-wait]
                                                      invoke an action on the running host
-  mini app install <file.minipkg> [--scope user|workspace] [--yes]
+  mini export --out FILE [--profile DIR]            save your own data, decrypted by the running host after you approve it in Mini
+  mini app install <file.minipkg> [--scope user|workspace|project] [--yes]
+  mini app new <name> [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
+                                                     scaffold a new mini app
+  mini app pack <built-folder> [--out FILE]          zip a built app into a .minipkg
   mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo]
                                                      run a Portal server (default 127.0.0.1:7420)
   mini mcp [--name NAME]                             MCP over stdio for an external agent
   mini [--profile DIR] [--dev]                       open the desktop app (default)
   mini --version
+  mini --licenses                                    print Mini's licence, notice and third-party licences
 
 Options: --profile DIR (default $MINI_HOME or the platform data dir)";
 
@@ -59,6 +69,13 @@ fn run() -> Result<()> {
             desktop(Some(profile), dev)
         }
         Long("dev") => desktop(None, true),
+        Long("licenses") | Long("licences") => {
+            match print_licenses(&mut std::io::stdout().lock()) {
+                // `mini --licenses | head` closes the pipe early: not an error.
+                Err(e) if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::BrokenPipe) => Ok(()),
+                other => other,
+            }
+        }
         Long("version") | Short('V') => {
             println!("mini {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -70,6 +87,7 @@ fn run() -> Result<()> {
         Value(cmd) => match cmd.string()?.as_str() {
             "serve" => serve(p),
             "call" => call(p),
+            "export" => export(p),
             "app" => app(p),
             "portal" => portal(p),
             "mcp" => mcp(p),
@@ -78,6 +96,36 @@ fn run() -> Result<()> {
         other => Err(other.unexpected().into()),
     }
 }
+
+// ---------------------------------------------------------------- licences
+
+/// `mini --licenses`: the same embedded files About > Licences shows (docs/LICENSING.md).
+fn print_licenses(out: &mut impl Write) -> Result<()> {
+    let v: Value = serde_json::from_str(mini_host::THIRD_PARTY_JSON).context("embedded third-party-licenses.json is invalid")?;
+    writeln!(out, "{}\n\n{}\n", mini_host::LICENSE_TEXT.trim_end(), mini_host::NOTICE_TEXT.trim_end())?;
+    writeln!(out, "Third-party software ({} components)\n", v["components"].as_array().map_or(0, Vec::len))?;
+    for c in v["components"].as_array().into_iter().flatten() {
+        writeln!(out, "{} {}  [{}]", c["name"].as_str().unwrap_or("?"), c["version"].as_str().unwrap_or(""), c["declaredLicense"].as_str().unwrap_or("?"))?;
+        for line in c["copyright"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            writeln!(out, "    {line}")?;
+        }
+    }
+    writeln!(out, "\nLicence texts\n")?;
+    if let Some(texts) = v["texts"].as_object() {
+        for (id, t) in texts {
+            writeln!(out, "---- {} ({id})\n{}\n", t["license"].as_str().unwrap_or(""), t["text"].as_str().unwrap_or("").trim_end())?;
+        }
+    }
+    writeln!(out, "Not bundled (provided by the system)\n")?;
+    for n in v["notBundled"].as_array().into_iter().flatten() {
+        writeln!(out, "{} [{}] on {}: {}", n["name"].as_str().unwrap_or("?"), n["license"].as_str().unwrap_or("?"), n["where"].as_str().unwrap_or("?"), n["how"].as_str().unwrap_or(""))?;
+    }
+    writeln!(out, "\nChrome for Testing (Chromium engine pack): {}", CHROMIUM_NOTICE)?;
+    Ok(())
+}
+
+/// Same wording as About > Licences > Engine packs (ui/shell/src/pages/settings/About.tsx).
+const CHROMIUM_NOTICE: &str = "downloaded by you from Google, never shipped by Mini. It is Google software under Google's terms; its open-source notices open at chrome://credits in the engine.";
 
 // ---------------------------------------------------------------- serve
 
@@ -303,10 +351,10 @@ fn call(mut p: lexopt::Parser) -> Result<()> {
         Some(s) => serde_json::from_str(s).context("input is not valid JSON")?,
     };
     let mut client = Client::from_profile(profile)?;
-    let agentic = as_agent.is_some();
     client.as_agent = as_agent;
     let body = json!({ "action": action, "input": input, "waitMs": if wait { 10 * 60 * 1000 } else { 0 } });
-    if wait && agentic {
+    if wait {
+        // Private content (messages, history, terminal output) is only released after an approval in the Mini window.
         eprintln!("(if Mini asks for approval, decide in the Mini window)");
     }
     let (status, r) = client.send("POST", "/api/v1/actions/invoke", Some(&body))?;
@@ -323,18 +371,62 @@ fn call(mut p: lexopt::Parser) -> Result<()> {
     }
 }
 
+// ---------------------------------------------------------------- export
+
+/// `mini export --out FILE`: the person's own data, decrypted by the running host. The host raises an approval
+/// request (via = cli) and waits; this process never opens the database or holds a key.
+fn export(mut p: lexopt::Parser) -> Result<()> {
+    let mut out: Option<PathBuf> = None;
+    let mut profile = None;
+    while let Some(arg) = p.next()? {
+        match arg {
+            Long("profile") => profile = Some(p.value()?.into()),
+            Long("out") | Short('o') => out = Some(p.value()?.into()),
+            other => return Err(other.unexpected().into()),
+        }
+    }
+    let out = out.ok_or_else(|| anyhow!("missing --out FILE\n\n{USAGE}"))?;
+    let client = Client::from_profile(profile)?;
+    eprintln!("Waiting for your approval in the Mini window...");
+    let (status, r) = client.send("POST", "/api/v1/data/export", Some(&json!({ "waitMs": 10 * 60 * 1000 })))?;
+    match status {
+        200 => {
+            std::fs::write(&out, serde_json::to_vec_pretty(&r)?).with_context(|| format!("cannot write {}", out.display()))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o600));
+            }
+            eprintln!("Saved {}. It is not encrypted: keep it as private as the data in it.", out.display());
+            Ok(())
+        }
+        202 => {
+            eprintln!("waiting for approval: request {}", r["request"].as_str().unwrap_or("?"));
+            std::process::exit(2);
+        }
+        _ => bail!("{}", error_text(&r)),
+    }
+}
+
 // ---------------------------------------------------------------- app
 
 fn app(mut p: lexopt::Parser) -> Result<()> {
     let sub = match p.next()? {
         Some(Value(v)) => v.string()?,
-        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace]"),
+        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace|project] | new <name> | pack <folder>"),
     };
     match sub.as_str() {
         "install" => app_install(p),
-        // todo(integrator/sdk): new, dev, pack, publish
+        "new" => app_new(p),
+        "pack" => app_pack(p),
+        // todo(integrator/sdk): dev, publish
         other => bail!("`mini app {other}` is not available yet"),
     }
+}
+
+/// The install review sends the publisher as a string; older hosts sent `{id, name}`.
+fn publisher_name(p: &Value) -> &str {
+    p.as_str().or_else(|| p["name"].as_str()).filter(|s| !s.is_empty()).unwrap_or("an unknown publisher")
 }
 
 fn app_install(mut p: lexopt::Parser) -> Result<()> {
@@ -367,7 +459,7 @@ fn app_install(mut p: lexopt::Parser) -> Result<()> {
     }
     let app = if r["status"] == "review" {
         let review = &r["review"];
-        println!("{} {} by {} asks for:", review["name"].as_str().unwrap_or("?"), review["version"].as_str().unwrap_or(""), review["publisher"]["name"].as_str().unwrap_or("?"));
+        println!("{} {} by {} asks for:", review["name"].as_str().unwrap_or("?"), review["version"].as_str().unwrap_or(""), publisher_name(&review["publisher"]));
         let mut asked = Vec::new();
         for c in review["capabilities"].as_array().into_iter().flatten() {
             if c["autoGranted"] == true {
@@ -400,4 +492,70 @@ fn app_install(mut p: lexopt::Parser) -> Result<()> {
     };
     println!("Installed {} {} ({})", app["name"].as_str().unwrap_or("?"), app["version"].as_str().unwrap_or(""), app["scope"]["kind"].as_str().unwrap_or(""));
     Ok(())
+}
+
+fn app_new(mut p: lexopt::Parser) -> Result<()> {
+    let mut spec = appdev::NewApp { name: String::new(), id: None, title: None, publisher: None };
+    let mut dir = PathBuf::from(".");
+    let mut named = false;
+    while let Some(arg) = p.next()? {
+        match arg {
+            Long("id") => spec.id = Some(p.value()?.string()?),
+            Long("title") => spec.title = Some(p.value()?.string()?),
+            Long("publisher") => spec.publisher = Some(p.value()?.string()?),
+            Long("dir") => dir = p.value()?.into(),
+            Value(v) if !named => {
+                spec.name = v.string()?;
+                named = true;
+            }
+            other => return Err(other.unexpected().into()),
+        }
+    }
+    if !named {
+        bail!("missing <name>\n\nusage: mini app new <name> [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]");
+    }
+    let (target, files) = appdev::scaffold(&spec, &dir)?;
+    println!("Created {}:\n  {}\n\nNext: build it, then `mini app pack <folder holding manifest.json>` and `mini app install <file>`.", target.display(), files.join("\n  "));
+    Ok(())
+}
+
+fn app_pack(mut p: lexopt::Parser) -> Result<()> {
+    let mut dir: Option<PathBuf> = None;
+    let mut out: Option<PathBuf> = None;
+    while let Some(arg) = p.next()? {
+        match arg {
+            Long("out") | Short('o') => out = Some(p.value()?.into()),
+            Value(v) if dir.is_none() => dir = Some(v.into()),
+            other => return Err(other.unexpected().into()),
+        }
+    }
+    let dir = dir.ok_or_else(|| anyhow!("missing <built-folder>\n\nusage: mini app pack <built-folder> [--out FILE]"))?;
+    let r = appdev::pack(&dir, out.as_deref())?;
+    println!("{}@{}  {:.1} KB  sha256 {}\n-> {}", r.id, r.version, r.size as f64 / 1024.0, r.sha256, r.path.display());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn licenses_print_licence_notice_components_and_texts() {
+        let mut out = Vec::new();
+        print_licenses(&mut out).unwrap();
+        let s = String::from_utf8(out).unwrap();
+        assert!(s.contains("Apache License"));
+        assert!(s.contains("Third-party software ("));
+        assert!(s.contains("option-ext 0.2.0  [MPL-2.0]"));
+        assert!(s.contains("Licence texts"));
+        assert!(s.contains("Not bundled"));
+        assert!(s.contains("chrome://credits"));
+    }
+
+    #[test]
+    fn publisher_name_reads_a_string_or_an_object() {
+        assert_eq!(publisher_name(&json!("Acme")), "Acme");
+        assert_eq!(publisher_name(&json!({"id": "a", "name": "Acme"})), "Acme");
+        assert_eq!(publisher_name(&Value::Null), "an unknown publisher");
+    }
 }

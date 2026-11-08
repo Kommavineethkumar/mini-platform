@@ -20,6 +20,12 @@ const central = new Map<string, (ctx: FrameCtx, msg: AppMessage) => void>();
 export function handleCentrally<T extends AppMessage["type"]>(type: T, fn: (ctx: FrameCtx, msg: Extract<AppMessage, { type: T }>) => void) {
   central.set(type, fn as (ctx: FrameCtx, msg: AppMessage) => void);
 }
+/** Listeners for every validated message of every registered frame (the Island host reads `island.*` and `hello` here instead of keeping a second `window` listener). */
+const taps = new Set<(ctx: FrameCtx, msg: AppMessage) => void>();
+export function tapFrameMessages(fn: (ctx: FrameCtx, msg: AppMessage) => void): () => void {
+  taps.add(fn);
+  return () => { taps.delete(fn); };
+}
 const pending = new Map<string, { ctx: FrameCtx; resolve: (r: { output?: unknown; error?: { code?: string; message?: string } }) => void; timer: ReturnType<typeof setTimeout> }>();
 let listening = false;
 let seq = 0;
@@ -38,6 +44,7 @@ function onMessage(ev: MessageEvent) {
     }
     return;
   }
+  for (const t of taps) { try { t(ctx, msg); } catch (e) { console.error("[mini] bridge tap failed", e); } }
   const c = central.get(msg.type);
   try { if (c) c(ctx, msg); else ctx.handler(msg); } catch (e) { console.error("[mini] bridge handler failed", e); }
 }

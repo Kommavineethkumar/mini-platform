@@ -135,7 +135,7 @@ async fn connect_tree_templates_catalog_proxy_publish_offline() {
     let pkg = pkg_bytes(dir.path(), "dev.acme.board");
     let seen = Arc::new(Mutex::new(Seen::default()));
     let (portal_url, stop_portal) = fake_portal(pkg, seen.clone()).await;
-    let host = HostBuilder::new(dir.path().join("profile")).port(0).build().unwrap().serve().await.unwrap();
+    let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).build().unwrap().serve().await.unwrap();
     let base = host.url();
     let sh = host.shell_token.clone();
     let u = |p: &str| format!("{base}{p}");

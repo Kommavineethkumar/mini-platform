@@ -10,6 +10,22 @@ use std::path::{Component, PathBuf};
 
 static SHELL: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../../ui/shell/dist");
 
+// About > Licences and `mini --licenses` (docs/LICENSING.md): the repository's own notices, embedded so the
+// screen works in the desktop window and in `mini serve` without any file on disk.
+pub const LICENSE_TEXT: &str = include_str!("../../../LICENSE");
+pub const NOTICE_TEXT: &str = include_str!("../../../NOTICE");
+pub const THIRD_PARTY_JSON: &str = include_str!("../../../third-party-licenses.json");
+
+/// `GET /licenses/{name}`: the embedded notice files. `None` for any other path.
+pub fn notice_file(rel: &str) -> Option<(&'static str, &'static str)> {
+    match rel {
+        "licenses/LICENSE" => Some(("text/plain; charset=utf-8", LICENSE_TEXT)),
+        "licenses/NOTICE" => Some(("text/plain; charset=utf-8", NOTICE_TEXT)),
+        "licenses/third-party-licenses.json" => Some(("application/json", THIRD_PARTY_JSON)),
+        _ => None,
+    }
+}
+
 fn safe_rel(path: &str) -> Option<PathBuf> {
     let p = std::path::Path::new(path);
     let mut out = PathBuf::new();
@@ -40,6 +56,15 @@ pub async fn shell(State(s): State<S>, uri: Uri) -> Response {
     let rel = if raw.is_empty() { "index.html".to_string() } else { raw.to_string() };
     let Some(rel_path) = safe_rel(&rel) else { return not_found() };
     let rel_str = rel_path.to_string_lossy().replace('\\', "/");
+    if let Some((ctype, body)) = notice_file(&rel_str) {
+        return Response::builder()
+            .header("content-type", ctype)
+            .header("cache-control", "max-age=3600")
+            .header("x-content-type-options", "nosniff")
+            .header("content-security-policy", "frame-ancestors 'none'")
+            .body(Body::from(body))
+            .unwrap();
+    }
     let is_route = !rel_str.rsplit('/').next().unwrap_or("").contains('.');
 
     let (bytes, name): (Vec<u8>, String) = if let Some(dir) = &s.ui_dir {
@@ -128,4 +153,24 @@ pub async fn app_asset(State(s): State<S>, Path((id, version, path)): Path<(Stri
         .header("cache-control", cache)
         .body(Body::from(bytes))
         .unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notices_are_embedded_and_served_only_by_exact_name() {
+        let (ct, lic) = notice_file("licenses/LICENSE").unwrap();
+        assert!(ct.starts_with("text/plain") && lic.contains("Apache License"));
+        assert!(!notice_file("licenses/NOTICE").unwrap().1.trim().is_empty());
+        let (ct, json) = notice_file("licenses/third-party-licenses.json").unwrap();
+        assert_eq!(ct, "application/json");
+        let v: serde_json::Value = serde_json::from_str(json).unwrap();
+        assert!(v["components"].as_array().unwrap().len() > 100);
+        assert!(v["texts"].is_object() && v["notBundled"].is_array());
+        for bad in ["licenses/", "licenses/../Cargo.toml", "licenses/other", "LICENSE"] {
+            assert!(notice_file(bad).is_none(), "{bad}");
+        }
+    }
 }

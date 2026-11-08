@@ -401,6 +401,7 @@ pub fn new_request(
         decided_at: None,
         routed_to: "user".into(),
         answer: None,
+        via: None,
     }
 }
 
@@ -1028,17 +1029,24 @@ pub async fn invoke(state: &S, actor: Actor, req: InvokeRequest) -> MiniResult<I
 
 /// `mode`: optional stricter agent mode for this call (CR A4), applied to agent/external actors only.
 pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>) -> MiniResult<InvokeResponse> {
-    invoke_inner(state, actor, req, mode, false).await
+    invoke_inner(state, actor, req, mode, false, None).await
+}
+
+/// Like [`invoke_with_mode`], for a call that reached the host through `via` (`cli` or `mcp`, decided from
+/// the token by the caller, never from the request body). Actions that return sealed content then need an
+/// approval (data protection, D7; see `release.rs`).
+pub async fn invoke_via(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via: Option<&'static str>) -> MiniResult<InvokeResponse> {
+    invoke_inner(state, actor, req, mode, false, via).await
 }
 
 /// Deliver an intent (CONTRACT § 3.8) to the handler action the person picked, as the **sending app**:
 /// the receiver's rules, approvals and input checks apply as for any app call, but the sender needs no
 /// `actions.invoke` grant (the person chose the handler in the chooser). See intents.rs.
 pub async fn invoke_for_intent(state: &S, sender: Actor, req: InvokeRequest) -> MiniResult<InvokeResponse> {
-    invoke_inner(state, sender, req, None, true).await
+    invoke_inner(state, sender, req, None, true, None).await
 }
 
-async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via_intent: bool) -> MiniResult<InvokeResponse> {
+async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via_intent: bool, via: Option<&'static str>) -> MiniResult<InvokeResponse> {
     let actor = effective_actor(state, actor, req.task.as_deref())?;
     let ctx = effective_context(state, &actor, req.context.as_ref())?;
     let invocation = new_id("inv");
@@ -1097,6 +1105,13 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             }
         }
     }
+    // Data protection (D7): sealed content reaches the CLI, MCP and other apps only after an approval.
+    let via = crate::release::effective_via(via, &actor, &app.id);
+    if let Some(v) = via {
+        if crate::release::reads_sealed(&def) {
+            verdict = crate::release::gate(state, v, &actor, &def, target.as_deref(), &ctx, verdict)?;
+        }
+    }
     let log_ctx = Some(&ctx);
     let mut approved_by: Option<String> = None;
     match verdict {
@@ -1137,6 +1152,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                     detail["whereKind"] = json!(if site.is_some() { "site" } else { "path" });
                 }
                 let mut nr = new_request(RequestKind::Action, &actor, Some(&app.id), Some(&def.id), None, summarize(&app, &def, &actor), detail, risk_for(def.side_effect), task);
+                if let Some(v) = via {
+                    crate::release::mark_request(&mut nr, v, crate::release::reads_sealed(&def));
+                }
                 if let Some((policy_detail, org)) = &routed {
                     let sla = policy_detail["slaMinutes"].as_i64().unwrap_or(30).clamp(1, 24 * 60);
                     nr.routed_to = format!("org:{org}");

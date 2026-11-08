@@ -3,6 +3,7 @@ import { Button, Icon } from "@mini/kit";
 import { Frame, Gate, PopWindow, hasOnboardingPage } from "./frame/Frame";
 import { installUiInvoke } from "./frame/uiInvoke";
 import { IntentChooser, installIntents } from "./frame/IntentChooser";
+import "./state/developerMode"; // answers the bridge message `developerMode.ask`
 import { pushAllSettings, pushSettingsNow } from "./frame/settingsPush";
 import { boot, firstRun, hooks, init, popMode } from "./state/store";
 

@@ -1,13 +1,13 @@
 // Runtime wiring of the island's moving parts to the real shell: the link broker (state/islandLink.ts) to the app frames, the activity
 // registry (state/islandActivities.ts) to host events. Kept apart from the pure modules so those run under plain vitest.
 import { effect, signal, untracked } from "@preact/signals";
-import { parseLinkMessage } from "@mini/sdk/link";
 import type { BrokerApp, BrokerFrame } from "./islandLink";
 import { LinkBroker } from "./islandLink";
 import { activityState, forgetApp, receiveActivity, sweepNow } from "./islandActivities";
 import { ISLAND_ID } from "./island";
 import { apps, eventTaps } from "./store";
-import { callFrame, frameById, framesOf, post, type FrameCtx } from "../frame/bridge";
+import { callFrame, frameById, handleCentrally, post, type FrameCtx } from "../frame/bridge";
+import type { AppMessage } from "./bridgeMsg";
 
 /** What the shell's built-in presenter can do; the Island app advertises its own list. */
 export const BUILTIN_PRESENTER = { link: "island.activities", version: "1.0.0", features: ["actions", "compact", "expanded"] };
@@ -39,23 +39,8 @@ export const broker = new LinkBroker({
 export const presenter = signal<"app" | "builtin">("builtin");
 broker.onChange = () => { presenter.value = broker.provider("island.activities")?.appId === ISLAND_ID ? "app" : "builtin"; };
 
-const ctxCache = new WeakMap<Window, FrameCtx>();
-function ctxOf(source: MessageEventSource | null): FrameCtx | undefined {
-  if (!source) return undefined;
-  const hit = ctxCache.get(source as Window);
-  if (hit && frameById(hit.itemId) === hit) return hit;
-  for (const a of apps.value) for (const c of framesOf(a.id)) if (c.win === source) { ctxCache.set(source as Window, c); return c; }
-  return undefined;
-}
-
-/** The shell's own `message` listener for `link.*` (the bridge drops types it does not know). Only frames the shell mounted are heard. */
-export function onLinkMessage(ev: MessageEvent) {
-  const d = ev.data as { mini?: number; type?: unknown } | null;
-  if (!d || d.mini !== 1 || typeof d.type !== "string" || !d.type.startsWith("link.")) return;
-  const ctx = ctxOf(ev.source);
-  if (!ctx || (ev.origin !== "null" && ev.origin !== ctx.hostOrigin)) return;
-  const m = parseLinkMessage(d);
-  if (!m) { broker.stats.dropped++; return; }
+/** `link.*` messages from app frames, validated by the shell's one dispatcher (frame/bridge.ts, state/bridgeMsg.ts). */
+export function onLinkMessage(ctx: FrameCtx, m: Extract<AppMessage, { type: `link.${string}` }>) {
   switch (m.type) {
     case "link.hello": broker.hello(toFrame(ctx), m); break;
     case "link.bye": broker.bye(ctx.itemId, m.link, m.role); break;
@@ -70,7 +55,7 @@ let wired = false;
 export function wireIsland() {
   if (wired) return;
   wired = true;
-  window.addEventListener("message", onLinkMessage);
+  for (const t of ["link.hello", "link.bye", "link.ping", "link.publish", "link.call"] as const) handleCentrally(t, onLinkMessage);
   eventTaps.add((ev) => {
     if (ev.type === "island.activity") receiveActivity(ev as unknown as Record<string, unknown>);
     else if (ev.type === "apps.changed" && ev.appId && ["stopped", "disabled", "uninstalled"].includes(String(ev.change))) forgetApp(String(ev.appId));

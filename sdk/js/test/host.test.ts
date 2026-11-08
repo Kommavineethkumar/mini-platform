@@ -233,7 +233,7 @@ describe("webview", () => {
     shell.send({ type: "rect", x: 100, y: 50, w: 900, h: 600, re: rq.id });
     const wv = await p;
     expect(wv.native).toBe(true);
-    expect(calls[0]!.body).toEqual({ url: "https://example.com", bounds: { x: 110, y: 70, w: 300, h: 200 } });
+    expect(calls[0]!.body).toEqual({ url: "https://example.com", bounds: { x: 110, y: 70, w: 300, h: 200 }, viewInstance: "i1" });
     await wv.navigate("https://example.org/");
     await wv.setBounds({ x: 1, y: 2, w: 3, h: 4 });
     await wv.close();

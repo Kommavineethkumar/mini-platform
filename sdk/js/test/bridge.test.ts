@@ -145,8 +145,10 @@ describe("mini.ready and the shell messages", () => {
     s.send({ type: "command", name: "unknown.v1", id: "c3" });
     await tick(20);
     const results = s.fromApp.filter((m) => m.type === "commandResult");
-    expect(results).toHaveLength(2);
+    expect(results).toHaveLength(3);
     expect(results.find((r) => r.re === "c1")).toMatchObject({ output: { ok: true, cwd: "/tmp" } });
+    // No handler for an action the shell asked about: answer `not_found` at once so it can try the app's next frame.
+    expect(results.find((r) => r.re === "c3").error).toMatchObject({ code: "not_found" });
     expect(results.find((r) => r.re === "c2").error).toMatchObject({ code: "internal", message: "nope" });
     expect(seenCmd).toEqual(["terminal.start.v1", "boom.v1", "unknown.v1"]);
     expect(calls.find((c) => c.url.endsWith("/actions/ui-result"))?.body).toMatchObject({ invocation: "inv_9", error: { message: "nope" } });

@@ -53,7 +53,7 @@ All messages carry `mini: 1`. App → shell:
 | `link.publish {link, kind: "signal", data: number[]}` | 1 to 16 finite numbers, merged to one message per animation frame |
 | `link.call {id, link, name, args}` | consumer asks the provider to do something (args at most 4 KB) |
 
-Shell → app: `link.status {link, state: "up"|"down"|"opening", provider?, version?, features?, reason?}`, `link.data {link, kind, data}` (state and signal, consumers only), `link.result {re, ok, output?|error}` and, to a provider, the commands `link.open`, `link.close`, `link.call` (answered like any command within 2.5 s).
+Shell → app: `link.status {link, state: "up"|"down", peer?: {appId, version, features}, reason?}`, `link.data {link, kind, data}` (state and signal, consumers only), `link.result {re, ok, output?|error}` and, to a provider, the commands `link.open`, `link.close`, `link.call` (answered like any command within 2.5 s).
 
 Reasons a link is down: `no_provider` (nothing installed that provides it), `disabled` (installed but turned off), `incompatible` (versions do not overlap), `missing_features` (a required feature is absent), `timeout` (the provider did not answer `link.open`), `stopped` (the provider's app was stopped), `crashed` (its frame went silent), `no_handler` (it does not implement this call), `refused` (it said no). The broker keeps the most specific reason and retries with a growing delay, trying another provider first.
 

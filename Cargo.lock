@@ -2025,6 +2025,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "embed-resource",
+ "hex",
+ "include_dir",
  "lexopt",
  "mini-contract",
  "mini-desktop",
@@ -2033,10 +2035,13 @@ dependencies = [
  "mini-portal",
  "mini-runtime",
  "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "ureq",
+ "zip",
 ]
 
 [[package]]
@@ -2122,6 +2127,7 @@ dependencies = [
  "mime_guess",
  "mini-caps",
  "mini-contract",
+ "mini-seal",
  "mini-store",
  "rand",
  "semver",
@@ -2135,6 +2141,7 @@ dependencies = [
  "tower-http",
  "tracing",
  "ureq",
+ "zeroize",
  "zip",
 ]
 
@@ -2225,6 +2232,7 @@ name = "mini-store"
 version = "0.1.0"
 dependencies = [
  "mini-contract",
+ "mini-seal",
  "rusqlite",
  "serde",
  "serde_json",

@@ -9,7 +9,7 @@ import { api } from "../api/client";
 import { sidePanelOf } from "../state/layout";
 import {
   activeLabel, askConfirm, badges, contexts, contextFor, dragging, focusView, focused, island, islands, launchable, layout, newWorkspaceOpen, openCore, openView,
-  paletteOpen, sidebarCollapsed, sidebarMode, sidebarSheet, sidebarWidth, signOut, slotsOf, switchContext, toggleAgentPanel as toAgent, toast,
+  paletteOpen, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarMode, sidebarSheet, sidebarWidth, signOut, slotsOf, switchContext, toggleAgentPanel as toAgent, toast,
 } from "../state/store";
 import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
 import { LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
@@ -252,7 +252,7 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
 
       {!sheet && !rail && <div class="sb-grip" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabIndex={0} onPointerDown={dragResize as any}
         onKeyDown={(e) => { if (e.key === "ArrowLeft") sidebarWidth.value = Math.max(200, sidebarWidth.value - 16); if (e.key === "ArrowRight") sidebarWidth.value = Math.min(320, sidebarWidth.value + 16); }}
-        onDblClick={() => { sidebarWidth.value = 238; }} />}
+        onDblClick={() => { sidebarWidth.value = SIDEBAR_WIDTH_DEFAULT; }} />}
 
       {menu?.kind === "ctx" && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "acct" && <AccountMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}

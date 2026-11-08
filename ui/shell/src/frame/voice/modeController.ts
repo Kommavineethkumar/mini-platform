@@ -19,7 +19,7 @@ export interface ModeEnv {
   play(step: { plan: ModePlan; from: number; to: number }, done: () => void): PlayHandle;
   occlude(reason: string): () => void;
   post(msg: Record<string, unknown>): void;
-  /** Resolves after `n` animation frames (the native pages need a moment to be swapped for snapshots). */
+  /** Resolves after `n` animation frames and, on the desktop, once the native pages have been swapped for snapshots (`whenOcclusionReady`). */
   frames(n: number): Promise<void>;
   /** Tell the app whether it can be seen (it stops animating when it cannot). */
   visible(on: boolean): void;

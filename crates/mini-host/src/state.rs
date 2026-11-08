@@ -37,6 +37,8 @@ pub struct PendingReview {
 
 pub struct HostState {
     pub store: Arc<Store>,
+    /// Keyring, lock state and the migration of sealed data (protect.rs).
+    pub protection: Arc<crate::protect::DataProtection>,
     pub profile: PathBuf,
     pub port: AtomicU16,
     pub dev: bool,

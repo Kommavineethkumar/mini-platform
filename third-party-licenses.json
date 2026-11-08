@@ -28,9 +28,9 @@
     ]
   },
   "summary": {
-    "components": 310,
+    "components": 356,
     "byEcosystem": {
-      "rust": 275,
+      "rust": 321,
       "js": 33,
       "native": 2
     },
@@ -47,20 +47,23 @@
       "CDLA-Permissive-2.0": 1,
       "ISC": 2,
       "LicenseRef-PublicDomain-SQLite": 1,
-      "MIT": 275,
+      "MIT": 319,
+      "MIT AND Unicode-3.0": 2,
       "MPL-2.0": 1,
       "Unicode-3.0": 15,
       "Zlib": 2
     },
     "byDeclaredExpression": {
       "(Apache-2.0 OR MIT) AND BSD-3-Clause": 1,
+      "(MIT OR Apache-2.0) AND Unicode-3.0": 2,
       "0BSD OR MIT OR Apache-2.0": 1,
       "Apache-2.0": 3,
       "Apache-2.0 AND ISC": 1,
       "Apache-2.0 AND MIT": 1,
       "Apache-2.0 OR BSL-1.0": 1,
       "Apache-2.0 OR ISC OR MIT": 1,
-      "Apache-2.0 OR MIT": 22,
+      "Apache-2.0 OR MIT": 33,
+      "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": 2,
       "Apache-2.0/MIT": 3,
       "BSD-2-Clause OR Apache-2.0": 1,
       "BSD-2-Clause OR Apache-2.0 OR MIT": 1,
@@ -69,9 +72,9 @@
       "CDLA-Permissive-2.0": 1,
       "ISC": 2,
       "LicenseRef-PublicDomain-SQLite": 1,
-      "MIT": 110,
+      "MIT": 117,
       "MIT AND BSD-3-Clause": 1,
-      "MIT OR Apache-2.0": 118,
+      "MIT OR Apache-2.0": 141,
       "MIT OR Apache-2.0 OR Zlib": 1,
       "MIT OR Zlib OR Apache-2.0": 1,
       "MIT/Apache-2.0": 10,
@@ -79,9 +82,9 @@
       "Unicode-3.0": 15,
       "Unlicense OR MIT": 2,
       "Zlib": 2,
-      "Zlib OR Apache-2.0 OR MIT": 6
+      "Zlib OR Apache-2.0 OR MIT": 7
     },
-    "buildTimeOnlyCrates": 119
+    "buildTimeOnlyCrates": 73
   },
   "components": [
     {
@@ -124,6 +127,27 @@
       "copyright": [
         "Copyright (c) 2019-2026 The RustCrypto Project Developers",
         "Copyright (c) 2019 MobileCoin, LLC"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "aes",
+      "version": "0.9.4",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/RustCrypto/block-ciphers",
+      "copyright": [
+        "Copyright (c) 2018-2024 The RustCrypto Project Developers",
+        "Copyright (c) 2018 Artyom Pavlov"
       ],
       "texts": [
         "56959050891f"
@@ -219,6 +243,80 @@
     },
     {
       "kind": "rust",
+      "name": "async-broadcast",
+      "version": "0.7.2",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/smol-rs/async-broadcast",
+      "copyright": [
+        "Copyright (c) 2020 Yoshua Wuyts"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "async-channel",
+      "version": "2.5.0",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/smol-rs/async-channel",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "async-executor",
+      "version": "1.14.1",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/smol-rs/async-executor",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "async-io",
+      "version": "2.6.0",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/smol-rs/async-io",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "async-lock",
       "version": "3.5.0",
       "declaredLicense": "Apache-2.0 OR MIT",
@@ -232,6 +330,60 @@
       ],
       "source": "crates.io",
       "repository": "https://github.com/smol-rs/async-lock",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "async-process",
+      "version": "2.5.0",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/smol-rs/async-process",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "async-signal",
+      "version": "0.2.14",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/smol-rs/async-signal",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "async-task",
+      "version": "4.7.1",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/smol-rs/async-task",
       "copyright": [],
       "texts": [
         "56959050891f"
@@ -571,6 +723,24 @@
     },
     {
       "kind": "rust",
+      "name": "blocking",
+      "version": "1.7.0",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/smol-rs/blocking",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "bumpalo",
       "version": "3.20.3",
       "declaredLicense": "MIT OR Apache-2.0",
@@ -648,6 +818,27 @@
       "repository": "https://github.com/gtk-rs/gtk-rs-core",
       "homepage": "https://gtk-rs.org/",
       "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "cbc",
+      "version": "0.2.1",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/RustCrypto/block-modes",
+      "copyright": [
+        "Copyright (c) 2018-2022 RustCrypto Developers",
+        "Copyright (c) 2018 Artyom Pavlov"
+      ],
       "texts": [
         "56959050891f"
       ]
@@ -759,6 +950,24 @@
       "copyright": [
         "Copyright (c) 2022-2026 The RustCrypto Project Developers"
       ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "concurrent-queue",
+      "version": "2.5.0",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/smol-rs/concurrent-queue",
+      "copyright": [],
       "texts": [
         "56959050891f"
       ]
@@ -931,6 +1140,26 @@
       "homepage": "https://github.com/thomcc/core_detect",
       "copyright": [
         "Copyright (c) 2017-2020 The Rust Project Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "cpubits",
+      "version": "0.1.1",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/RustCrypto/utils",
+      "copyright": [
+        "Copyright (c) 2023-2026 The RustCrypto Project Developers"
       ],
       "texts": [
         "56959050891f"
@@ -1397,6 +1626,44 @@
     },
     {
       "kind": "rust",
+      "name": "endi",
+      "version": "1.1.1",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/zeenix/endi",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "enumflags2",
+      "version": "0.7.12",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/meithecatte/enumflags2",
+      "copyright": [
+        "Copyright (c) 2017-2023 Maik Klein, Maja Kądziołka"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "equivalent",
       "version": "1.0.3",
       "declaredLicense": "Apache-2.0 OR MIT",
@@ -1518,6 +1785,24 @@
       "copyright": [
         "Copyright (c) 2016 The fallible-streaming-iterator Developers"
       ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "fastrand",
+      "version": "2.5.0",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/smol-rs/fastrand",
+      "copyright": [],
       "texts": [
         "56959050891f"
       ]
@@ -1759,6 +2044,29 @@
       ],
       "texts": [
         "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "futures-lite",
+      "version": "2.6.1",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/smol-rs/futures-lite",
+      "homepage": "https://github.com/smol-rs/futures-lite",
+      "copyright": [
+        "Copyright (c) 2016 Alex Crichton",
+        "Copyright (c) 2017 The Tokio Authors"
+      ],
+      "texts": [
+        "56959050891f",
+        "8f7689ac7538"
       ]
     },
     {
@@ -2279,6 +2587,48 @@
       "copyright": [
         "Copyright (c) 2013-2014 The Rust Project Developers.",
         "Copyright (c) 2015-2020 The rust-hex Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "hkdf",
+      "version": "0.13.0",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/RustCrypto/KDFs/",
+      "homepage": "https://github.com/RustCrypto/KDFs/",
+      "copyright": [
+        "Copyright (c) 2015-2018 Vlad Filippov",
+        "Copyright (c) 2018-2021 RustCrypto Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "hmac",
+      "version": "0.13.0",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/RustCrypto/MACs",
+      "copyright": [
+        "Copyright (c) 2017 Artyom Pavlov"
       ],
       "texts": [
         "56959050891f"
@@ -2890,6 +3240,25 @@
     },
     {
       "kind": "rust",
+      "name": "linux-raw-sys",
+      "version": "0.12.1",
+      "declaredLicense": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/sunfishcode/linux-raw-sys",
+      "copyright": [],
+      "texts": [
+        "1e3ba2e37335",
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "litemap",
       "version": "0.8.3",
       "declaredLicense": "Unicode-3.0",
@@ -3226,6 +3595,69 @@
     },
     {
       "kind": "rust",
+      "name": "num",
+      "version": "0.4.3",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/rust-num/num",
+      "homepage": "https://github.com/rust-num/num",
+      "copyright": [
+        "Copyright (c) 2014 The Rust Project Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "num-bigint",
+      "version": "0.4.8",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/rust-num/num-bigint",
+      "homepage": "https://github.com/rust-num/num-bigint",
+      "copyright": [
+        "Copyright (c) 2014 The Rust Project Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "num-complex",
+      "version": "0.4.6",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/rust-num/num-complex",
+      "homepage": "https://github.com/rust-num/num-complex",
+      "copyright": [
+        "Copyright (c) 2014 The Rust Project Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "num-conv",
       "version": "0.2.2",
       "declaredLicense": "MIT OR Apache-2.0",
@@ -3241,6 +3673,90 @@
       "repository": "https://github.com/jhpratt/num-conv",
       "copyright": [
         "Copyright (c) Jacob Pratt"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "num-integer",
+      "version": "0.1.47",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/rust-num/num-integer",
+      "homepage": "https://github.com/rust-num/num-integer",
+      "copyright": [
+        "Copyright (c) 2014 The Rust Project Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "num-iter",
+      "version": "0.1.46",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/rust-num/num-iter",
+      "homepage": "https://github.com/rust-num/num-iter",
+      "copyright": [
+        "Copyright (c) 2014 The Rust Project Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "num-rational",
+      "version": "0.4.2",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/rust-num/num-rational",
+      "homepage": "https://github.com/rust-num/num-rational",
+      "copyright": [
+        "Copyright (c) 2014 The Rust Project Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "num-traits",
+      "version": "0.2.19",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/rust-num/num-traits",
+      "homepage": "https://github.com/rust-num/num-traits",
+      "copyright": [
+        "Copyright (c) 2014 The Rust Project Developers"
       ],
       "texts": [
         "56959050891f"
@@ -3451,6 +3967,24 @@
     },
     {
       "kind": "rust",
+      "name": "ordered-stream",
+      "version": "0.2.0",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/danieldg/ordered-stream",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "pango",
       "version": "0.18.3",
       "declaredLicense": "MIT",
@@ -3640,6 +4174,42 @@
     },
     {
       "kind": "rust",
+      "name": "piper",
+      "version": "0.2.5",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/smol-rs/piper",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "polling",
+      "version": "3.11.0",
+      "declaredLicense": "Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/smol-rs/polling",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "poly1305",
       "version": "0.9.1",
       "declaredLicense": "Apache-2.0 OR MIT",
@@ -3743,6 +4313,42 @@
       "copyright": [
         "Copyright (c) 2019 The CryptoCorrosion Contributors"
       ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "proc-macro2",
+      "version": "1.0.107",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/dtolnay/proc-macro2",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "quote",
+      "version": "1.0.47",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/dtolnay/quote",
+      "copyright": [],
       "texts": [
         "56959050891f"
       ]
@@ -4061,6 +4667,25 @@
     },
     {
       "kind": "rust",
+      "name": "rustix",
+      "version": "1.1.6",
+      "declaredLicense": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/bytecodealliance/rustix",
+      "copyright": [],
+      "texts": [
+        "effe4320a811",
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "rustls",
       "version": "0.23.46",
       "declaredLicense": "Apache-2.0 OR ISC OR MIT",
@@ -4162,6 +4787,69 @@
       "repository": "https://github.com/bluss/scopeguard",
       "copyright": [
         "Copyright (c) 2016-2019 Ulrik Sverdrup \"bluss\" and scopeguard developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "secret-service",
+      "version": "5.2.0",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/hwchen/secret-service-rs.git",
+      "homepage": "https://github.com/hwchen/secret-service-rs.git",
+      "copyright": [
+        "Copyright (c) 2025 secret-service Developers"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "security-framework",
+      "version": "3.7.0",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "macos"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/kornelski/rust-security-framework",
+      "homepage": "https://lib.rs/crates/security_framework",
+      "copyright": [
+        "Copyright (c) 2015 Steven Fackler"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "security-framework-sys",
+      "version": "2.17.0",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "macos"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/kornelski/rust-security-framework",
+      "homepage": "https://lib.rs/crates/security-framework-sys",
+      "copyright": [
+        "Copyright (c) 2015 Steven Fackler"
       ],
       "texts": [
         "56959050891f"
@@ -4357,6 +5045,29 @@
         "Copyright (c) 2006-2009 Graydon Hoare",
         "Copyright (c) 2009-2013 Mozilla Foundation",
         "Copyright (c) 2016 Artyom Pavlov"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "sha2",
+      "version": "0.11.1",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/RustCrypto/hashes",
+      "copyright": [
+        "Copyright (c) 2016-2026 The RustCrypto Project Developers",
+        "Copyright (c) 2016 Artyom Pavlov",
+        "Copyright (c) 2009-2013 Mozilla Foundation",
+        "Copyright (c) 2006-2009 Graydon Hoare"
       ],
       "texts": [
         "56959050891f"
@@ -4669,6 +5380,24 @@
     },
     {
       "kind": "rust",
+      "name": "syn",
+      "version": "3.0.9",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/dtolnay/syn",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "sync_wrapper",
       "version": "1.0.2",
       "declaredLicense": "Apache-2.0",
@@ -4834,6 +5563,26 @@
       "copyright": [],
       "texts": [
         "94356e345251"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "tinyvec",
+      "version": "1.13.3",
+      "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/Lokathor/tinyvec",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
       ]
     },
     {
@@ -5133,6 +5882,52 @@
       ],
       "texts": [
         "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "unicode-ident",
+      "version": "1.0.27",
+      "declaredLicense": "(MIT OR Apache-2.0) AND Unicode-3.0",
+      "licenseRelied": [
+        "MIT",
+        "Unicode-3.0"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/dtolnay/unicode-ident",
+      "copyright": [],
+      "texts": [
+        "56959050891f",
+        "941dd4bfdea0"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "unicode-normalization",
+      "version": "0.1.26",
+      "declaredLicense": "(MIT OR Apache-2.0) AND Unicode-3.0",
+      "licenseRelied": [
+        "MIT",
+        "Unicode-3.0"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/unicode-rs/unicode-normalization",
+      "homepage": "https://github.com/unicode-rs/unicode-normalization",
+      "copyright": [
+        "Copyright (c) 2015 The Rust Project Developers"
+      ],
+      "texts": [
+        "58e47e3197fc",
+        "56959050891f",
+        "941dd4bfdea0"
       ]
     },
     {
@@ -5722,6 +6517,24 @@
     },
     {
       "kind": "rust",
+      "name": "winnow",
+      "version": "1.0.5",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/winnow-rs/winnow",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
       "name": "winreg",
       "version": "0.10.1",
       "declaredLicense": "MIT",
@@ -5837,6 +6650,66 @@
       "copyright": [],
       "texts": [
         "94356e345251"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "zbus",
+      "version": "5.19.0",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/z-galaxy/zbus/",
+      "copyright": [
+        "Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "zbus_names",
+      "version": "4.3.5",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/z-galaxy/zbus/",
+      "copyright": [
+        "Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "zcheapstr",
+      "version": "1.2.0",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/z-galaxy/zcheapstr/",
+      "copyright": [
+        "Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors"
+      ],
+      "texts": [
+        "56959050891f"
       ]
     },
     {
@@ -6029,6 +6902,44 @@
       ],
       "texts": [
         "95cef6332b35"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "zvariant",
+      "version": "5.15.1",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/z-galaxy/zbus/",
+      "copyright": [
+        "Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "zvariant_utils",
+      "version": "4.2.0",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/z-galaxy/zbus/",
+      "copyright": [],
+      "texts": [
+        "56959050891f"
       ]
     },
     {
@@ -6971,6 +7882,10 @@
       "license": null,
       "text": "Copyrights in the Rand project are retained by their contributors. No\ncopyright assignment is required to contribute to the Rand project.\n\nFor full authorship information, see the version control history.\n\nExcept as otherwise noted (below and/or in individual files), Rand is\nlicensed under the Apache License, Version 2.0 <LICENSE-APACHE> or\n<http://www.apache.org/licenses/LICENSE-2.0> or the MIT license\n<LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option."
     },
+    "1e3ba2e37335": {
+      "license": null,
+      "text": "Short version for non-lawyers:\n\n`linux-raw-sys` is triple-licensed under Apache 2.0 with the LLVM Exception,\nApache 2.0, and MIT terms.\n\nLonger version:\n\nCopyrights in the `linux-raw-sys` project are retained by their contributors.\nNo copyright assignment is required to contribute to the `linux-raw-sys`\nproject.\n\nSome files include code derived from Rust's `libstd`; see the comments in\nthe code for details.\n\nExcept as otherwise noted (below and/or in individual files), `linux-raw-sys`\nis licensed under:\n\n - the Apache License, Version 2.0, with the LLVM Exception\n   <LICENSE-Apache-2.0_WITH_LLVM-exception> or\n   <http://llvm.org/foundation/relicensing/LICENSE.txt>\n - the Apache License, Version 2.0\n   <LICENSE-APACHE> or\n   <http://www.apache.org/licenses/LICENSE-2.0>,\n - or the MIT license\n   <LICENSE-MIT> or\n   <http://opensource.org/licenses/MIT>,\n\nat your option."
+    },
     "2db1e51be765": {
       "license": null,
       "text": "encoding_rs is copyright Mozilla Foundation.\n\nLicensed under the Apache License, Version 2.0\n<LICENSE-APACHE or\nhttps://www.apache.org/licenses/LICENSE-2.0> or the MIT\nlicense <LICENSE-MIT or https://opensource.org/licenses/MIT>,\nat your option. All files in the project carrying such\nnotice may not be copied, modified, or distributed except\naccording to those terms.\n\nThis crate includes data derived from the data files supplied\nwith the WHATWG Encoding Standard, which, when incorporated into\nsource code, are licensed under the BSD 3-Clause License\n<LICENSE-WHATWG>.\n\nTest code within encoding_rs is dedicated to the Public Domain when so\ndesignated (see the individual files for PD/CC0-dedicated sections)."
@@ -7001,7 +7916,7 @@
     },
     "58e47e3197fc": {
       "license": null,
-      "text": "Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or\nhttp://www.apache.org/licenses/LICENSE-2.0> or the MIT license\n<LICENSE-MIT or http://opensource.org/licenses/MIT>, at your\noption. All files in the project carrying such notice may not be\ncopied, modified, or distributed except according to those terms."
+      "text": "Licensed under the Apache License, Version 2.0\n<LICENSE-APACHE or\nhttp://www.apache.org/licenses/LICENSE-2.0> or the MIT\nlicense <LICENSE-MIT or http://opensource.org/licenses/MIT>,\nat your option. All files in the project carrying such\nnotice may not be copied, modified, or distributed except\naccording to those terms."
     },
     "59575e80591d": {
       "license": null,
@@ -7034,6 +7949,10 @@
     "8f7689ac7538": {
       "license": "MIT",
       "text": "Licensed under the Apache License, Version 2.0 (the \"License\");\nyou may not use this file except in compliance with the License.\nYou may obtain a copy of the License at\n\n\thttp://www.apache.org/licenses/LICENSE-2.0\n\nUnless required by applicable law or agreed to in writing, software\ndistributed under the License is distributed on an \"AS IS\" BASIS,\nWITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\nSee the License for the specific language governing permissions and\nlimitations under the License.\n\n===============================================================================\n\nCopyright (c) 2016 Alex Crichton\nCopyright (c) 2017 The Tokio Authors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE."
+    },
+    "941dd4bfdea0": {
+      "license": "Unicode-3.0",
+      "text": "UNICODE LICENSE V3\n\nCOPYRIGHT AND PERMISSION NOTICE\n\nCopyright © 1991-2023 Unicode, Inc.\n\nNOTICE TO USER: Carefully read the following legal agreement. BY\nDOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR\nSOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE\nTERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT\nDOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.\n\nPermission is hereby granted, free of charge, to any person obtaining a\ncopy of data files and any associated documentation (the \"Data Files\") or\nsoftware and any associated documentation (the \"Software\") to deal in the\nData Files or Software without restriction, including without limitation\nthe rights to use, copy, modify, merge, publish, distribute, and/or sell\ncopies of the Data Files or Software, and to permit persons to whom the\nData Files or Software are furnished to do so, provided that either (a)\nthis copyright and permission notice appear with all copies of the Data\nFiles or Software, or (b) this copyright and permission notice appear in\nassociated Documentation.\n\nTHE DATA FILES AND SOFTWARE ARE PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY\nKIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF\nMERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF\nTHIRD PARTY RIGHTS.\n\nIN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE\nBE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,\nOR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,\nWHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,\nARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA\nFILES OR SOFTWARE.\n\nExcept as contained in this notice, the name of a copyright holder shall\nnot be used in advertising or otherwise to promote the sale, use or other\ndealings in these Data Files or Software without prior written\nauthorization of the copyright holder."
     },
     "94356e345251": {
       "license": "Unicode-3.0",
@@ -7093,7 +8012,7 @@
     },
     "e55faa763bcd": {
       "license": "Zlib",
-      "text": "This software is provided 'as-is', without any express or implied\nwarranty. In no event will the authors be held liable for any damages\narising from the use of this software.\n\nPermission is granted to anyone to use this software for any purpose,\nincluding commercial applications, and to alter it and redistribute it\nfreely, subject to the following restrictions:\n\n1. The origin of this software must not be misrepresented; you must not\n   claim that you wrote the original software. If you use this software\n   in a product, an acknowledgment in the product documentation would be\n   appreciated but is not required.\n\n2. Altered source versions must be plainly marked as such, and must not be\n   misrepresented as being the original software.\n\n3. This notice may not be removed or altered from any source distribution."
+      "text": "This software is provided 'as-is', without any express or implied warranty. In\nno event will the authors be held liable for any damages arising from the use of\nthis software.\n\nPermission is granted to anyone to use this software for any purpose, including\ncommercial applications, and to alter it and redistribute it freely, subject to\nthe following restrictions:\n\n1. The origin of this software must not be misrepresented; you must not claim\n    that you wrote the original software. If you use this software in a product,\n    an acknowledgment in the product documentation would be appreciated but is\n    not required.\n\n2. Altered source versions must be plainly marked as such, and must not be\n    misrepresented as being the original software.\n\n3. This notice may not be removed or altered from any source distribution."
     },
     "e67a28b98bc4": {
       "license": "BSD-3-Clause",
@@ -7102,6 +8021,10 @@
     "eb2c5993b7be": {
       "license": "MIT",
       "text": "Permission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHOR OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE."
+    },
+    "effe4320a811": {
+      "license": null,
+      "text": "Short version for non-lawyers:\n\n`rustix` is triple-licensed under Apache 2.0 with the LLVM Exception,\nApache 2.0, and MIT terms.\n\nLonger version:\n\nCopyrights in the `rustix` project are retained by their contributors.\nNo copyright assignment is required to contribute to the `rustix`\nproject.\n\nSome files include code derived from Rust's `libstd`; see the comments in\nthe code for details.\n\nExcept as otherwise noted (below and/or in individual files), `rustix`\nis licensed under:\n\n - the Apache License, Version 2.0, with the LLVM Exception\n   <LICENSE-Apache-2.0_WITH_LLVM-exception> or\n   <http://llvm.org/foundation/relicensing/LICENSE.txt>\n - the Apache License, Version 2.0\n   <LICENSE-APACHE> or\n   <http://www.apache.org/licenses/LICENSE-2.0>,\n - or the MIT license\n   <LICENSE-MIT> or\n   <http://opensource.org/licenses/MIT>,\n\nat your option."
     },
     "f52eb42d5a35": {
       "license": "LicenseRef-PublicDomain-SQLite",

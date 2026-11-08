@@ -104,7 +104,7 @@ The file is also re-read when it changes on disk (checked on each of these calls
 `POST /api/v1/cap/{capability}/{op}` — body = op args, response = op result. Examples:
 
 * `storage.kv/get {key}` → `{value}`; `set {key, value}`; `delete {key}`; `list {prefix}` → `{keys}`
-* `host.fs/read {path, encoding?}` → `{content}`; `write {path, content}`; `list {path}` → `{entries:[{name, kind, size, mtime}]}`; `stat`; `mkdir`; `remove`
+* `host.fs/read {path, encoding?}` → `{content}`; `write {path, content}`; `list {path}` → `{entries:[{name, kind, size, mtime}]}`; `stat`; `mkdir`; `remove`; `rename {from, to, overwrite?}` (atomic within one volume); `watch {path}` → `{watchId}` then `fs.changed {watchId, path, changes}` events; `unwatch {watchId}` (CONTRACT § 3.12)
 * `host.pty/spawn {cwd?, shell?, cols, rows, env?}` → `{id}`; then WS `/api/v1/ws/pty/{id}?token=` (binary frames in/out; JSON `{type:"resize",cols,rows}`); `kill {id}`; `list` → sessions (W3)
 * `host.process/run {command, args, cwd, timeoutMs}` → `{code, signal, stdout, stderr, timedOut, truncated:{stdout,stderr}}` (timeout is a normal result)
 * `host.fs/stat {path}` → `{exists, name?, kind?, size?, mtime?, readonly?}` (missing path → `exists:false`)
@@ -129,7 +129,7 @@ Optional fields (PAR8, PAR15; details in `crates/mini-caps/src/model/mod.rs`):
 - `cache?: boolean` (default true) puts Anthropic `cache_control` breakpoints on the last tool, the system prompt and the last block; `promptCacheKey?` becomes OpenAI's `prompt_cache_key`. `usage` adds `cachedInputTokens`, `cacheWriteInputTokens` and `reasoningTokens` when the provider reports them; `inputTokens` is always the whole prompt.
 - Retries: 408, 429, 5xx (including 529 overloaded), dropped connections and overloaded or rate-limit errors before any output are retried after 2, 6 and 15 s, or after `Retry-After` when longer (at most 60 s); the wait ends when the caller goes away. Errors after output has started are not retried.
 * `actions.invoke/invoke {action, input}` → as § 4 with actor = calling app (or `agent:<run>` if the call carries a run token)
-* `notify/activity {op: start|update|end, id, …}` (typed island activities, CONTRACT § 3.11); `notify/island {state, text, progress?}` (the old call, still supported); `notify/toast {text}`
+* `notify/activity {op: start|update|end, id, …}` (typed island activities, CONTRACT § 3.11); `notify/island {state, text, progress?}` (the old call, still supported); `notify/toast {text, action?, undo?: {action, input?}, view?: {appId, viewId?, slot?, params?}}` (`action` is the button label; `undo` makes a click invoke that action, `view` makes it open that view, CONTRACT § 7 `toast`; `@mini/sdk` has `mini.toast(text | {text, action, undo, view})` and `mini.notify`)
 * `schedule/set {id, action, input?, label?, enabled?, tzOffsetMinutes?, every | daily (+days | weekdays) | cron}` → `{schedule}`; `schedule/list` → `{schedules}`; `schedule/remove {id}` → `{removed}`. The app's own worker actions only, per app × workspace; the host fires due entries once a minute as `Actor::App` through the dispatcher and logs `schedule.run` in activity (CONTRACT § 3.3). App tokens only (`forbidden` for the shell, agents and other apps)
 * `host.service/start {id, command, args?, readyTimeoutMs?}` → `{service}` (`${port}`, `${dataDir}` filled in; waits for the port); `host.service/stop {id}` → `{stopped}`; `host.service/status {id?, log?}` → `{service}` / `{services}`; `host.service/probe` → `{commands:[{command, path}], dataDir}`. Helpers are owned by the app and die with it (CONTRACT § 3.5)
 * `host.webview/create {bounds, url, engine?}` → `{id}`; `navigate {id, url}`; `setBounds {id, bounds}`; `close {id}`; events arrive on the events WS as `webview.event`. Pages of an engine pack (ids `cr_…`, CONTRACT § 3.6) also stream `webview.frame` and take `frameAck {id, seq}` and `input {id, events}`
@@ -145,6 +145,26 @@ Optional fields (PAR8, PAR15; details in `crates/mini-caps/src/model/mod.rs`):
 | POST | `/engines/switch` | S | `{to, migrate?}` → `{from, to, cookies: {moved, skipped}, notMoved, warnings}` |
 
 Core setting `browser.engine` (default `"system"`) is validated against the usable engines.
+
+## Data protection and history (design/data-protection.md § 11)
+
+All under `/api/v1`. Sealed reads while the key is missing answer 409 with `detail.reason = "sealed_locked"`.
+
+| Route | Who | What |
+| --- | --- | --- |
+| `GET data-protection/status` | shell | `state` (ready / locked / needsSetup), `unlockedBy` (os / recovery / passphrase), keystore backend and level, slots, migration progress, recovery fingerprint |
+| `POST data-protection/setup` `{passphrase}` | shell | first passphrase when there is no OS keystore |
+| `POST data-protection/unlock` `{passphrase}` or `{recoveryKey}` or `{retryOs:true}` | shell | unlock; a recovery key also repairs the OS slot |
+| `GET data-protection/recovery-key`, `POST .../acknowledge` | shell | show once, then confirm saved (migration starts after this) |
+| `POST data-protection/recovery-key/regenerate` `{rotate}` | shell | new recovery key; `rotate` re-seals under new data keys and retires the old ones |
+| `PUT / DELETE data-protection/passphrase` | shell | add or remove the passphrase slot |
+| `POST data-protection/migrate`, `POST data-protection/erase`, `GET data-protection/sealed` | shell | resume or start migration; erase sealed data after a lost key; what is sealed |
+| `GET / PUT data-protection/retention`, `POST .../retention/answer`, `POST .../retention/sweep` | shell | effective retention per class (person value, org limit, hold), upgrade preview (`keep` / `delete`), run a sweep |
+| `GET / POST / DELETE history` | shell, Browser app, agent | entries have `actor: {kind: "person" \| "agent", run?, app?}`; private visits return `recorded: false`; DELETE takes `since`, `run`, `agent` or `id` |
+| `POST data/clear-browsing` `{since, ...}` | shell | Delete Browsing Data across the host table and the Browser app list |
+| `POST data/export` | shell, CLI, MCP | `mini-export.v1` JSON, decrypted by the host; CLI and MCP callers get a High-risk request and wait for approval |
+
+Requests carry `via` (`cli`, `mcp`, `integration`; absent for the shell and for an app acting for itself). The release setting is `privacy.release.<via>` (ask, allow, deny). Retention settings: `retention.transcripts.days` (30), `retention.audit.days` (90), `retention.history.days` (0). Org policy keys: `data.retention.<class>.maxDays` and `.minDays`. Env: `MINI_KEYSTORE`, `MINI_PASSPHRASE_FILE`.
 
 ## Settings, models, vault, agents
 

@@ -23,11 +23,55 @@ export const occluded = computed(() => holders.value.size > 0);
 /** Reasons currently holding occlusion (for debugging and tests). */
 export const occlusionReasons = computed(() => [...holders.value.values()]);
 
+// ---------------------------------------------------------------- "are the pictures up yet?"
+
+export interface ReadinessTimers { setTimeout(fn: () => void, ms: number): unknown; clearTimeout(t: unknown): void }
+
+/**
+ * Tracks whether the native pages have been swapped for pictures since the last overlay opened, for callers that must
+ * not start (the voice stage unfolding over the pages) until they have. Pure: the shell wires it to `occlude`, the
+ * snapshot acknowledgement and the platform.
+ */
+export function createReadiness(timers: ReadinessTimers, timeoutMs = 700) {
+  let held = false;
+  let painted = false;
+  let waiters: (() => void)[] = [];
+  const flush = () => { const w = waiters; waiters = []; w.forEach((f) => f()); };
+  return {
+    /** The first overlay opened. */
+    hold() { if (!held) { held = true; painted = false; } },
+    /** The pictures are on screen and the desktop has been told (or there were no pages to swap). */
+    paint() { painted = true; flush(); },
+    /** The last overlay closed, or the desktop has put the pages back: nobody is waiting for pictures any more. */
+    release() { held = false; flush(); },
+    /** Resolves when the pictures are up; at once when nothing is held; after `timeoutMs` at the latest (a hidden window never paints). */
+    wait(): Promise<void> {
+      if (!held || painted) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        const t = timers.setTimeout(() => done(), timeoutMs);
+        const done = () => { timers.clearTimeout(t); resolve(); };
+        waiters.push(done);
+      });
+    },
+  };
+}
+const readiness = createReadiness({ setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) });
+
+/**
+ * Resolves once the native pages have been swapped for pictures after the latest `occlude()`: the moment something may
+ * safely cover them (the voice stage starts its animation here instead of guessing two frames). Resolves at once outside
+ * the desktop window, when nothing holds occlusion, and after 700 ms at the latest.
+ */
+export function whenOcclusionReady(): Promise<void> {
+  return isDesktop() ? readiness.wait() : Promise.resolve();
+}
+
 /** Hold occlusion while an overlay is open; call the returned function once when it closes. */
 export function occlude(reason: string): () => void {
   // peek(): overlays call this from inside effects; reading `.value` there would subscribe the
   // effect to the holders it writes, a "Cycle detected" loop.
   const key = Symbol(reason);
+  if (holders.peek().size === 0) readiness.hold();
   const next = new Map(holders.peek());
   next.set(key, reason);
   holders.value = next;
@@ -38,6 +82,7 @@ export function occlude(reason: string): () => void {
     const after = new Map(holders.peek());
     after.delete(key);
     holders.value = after;
+    if (after.size === 0) readiness.release();
   };
 }
 
@@ -129,7 +174,7 @@ async function acknowledge(seq: number, pages: SnapshotPage[]) {
   const imgs = pages.map((p) => document.querySelector<HTMLImageElement>(`img[data-occlusion="${CSS.escape(p.id)}"]`));
   await Promise.all(imgs.map((i) => (i && i.decode ? i.decode().catch(() => {}) : Promise.resolve())));
   await new Promise<void>((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())));
-  if (snapshots.value?.seq === seq) postDesktop({ type: "occlusionPainted", seq });
+  if (snapshots.value?.seq === seq) { postDesktop({ type: "occlusionPainted", seq }); readiness.paint(); }
 }
 
 /** Called by the desktop with snapshots (or `done`). Exposed as `window.__MINI_SHELL__.occlusion`. */
@@ -138,6 +183,7 @@ export function receiveOcclusion(raw: unknown): boolean {
   if (!m) return false;
   if (m.done) {
     if (!snapshots.value || snapshots.value.seq <= m.seq) snapshots.value = null;
+    readiness.release();
     return true;
   }
   snapshots.value = { seq: m.seq, pages: m.pages };

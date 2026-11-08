@@ -1,6 +1,7 @@
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal } from "@preact/signals";
 import type { ApprovalRequest, Context, ContextsTree, InstalledApp, MiniEvent, Slot } from "@mini/types";
+import { getMotion, onMotion, setMotion } from "@mini/kit";
 import { api, bootstrap, explain, hostUrl, shellToken, type SessionInfo } from "../api/client";
 import { broadcast, frameById, post } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
@@ -12,6 +13,8 @@ import {
 import { pageIcon, pageTitle } from "./pages";
 import { desktopWindowId, isDesktop, openNativeWindow, paramsFit, popUrl, shouldAnswerUi, windowsSupported } from "./popWindows";
 import { viewParamsCommand } from "./viewParams";
+import { createMotionSync } from "./motion";
+import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -35,6 +38,21 @@ export const catalogVersion = signal(0);
 /** Bumped on every `activity.appended` event, so pages can refresh live. */
 export const activityTick = signal(0);
 export const badges = signal<Record<string, number>>({});
+/**
+ * Bumped by host events that Settings pages watch to refresh when something changes behind their back (the CLI, another
+ * window, an agent): `models.changed`, `rules.changed`, `mcp.changed`, `vault.status` (CONTRACT § 7). A page reloads on its
+ * tick the way Activity does on `activityTick`.
+ */
+export const modelsTick = signal(0);
+export const rulesTick = signal(0);
+export const mcpTick = signal(0);
+export const vaultTick = signal(0);
+/** The vault's lock state from the last `vault.status` event (null until one arrives). */
+export const vaultLocked = signal<boolean | null>(null);
+/** Install reviews that came from outside this window (`mini app install` in a terminal) and are waiting for an answer. */
+export const incomingReviews = signal<PendingReview[]>([]);
+/** The incoming review whose dialog is open. */
+export const incomingReviewId = signal<string | null>(null);
 /** Running sessions (terminals) of the apps in the active context, for the sidebar (CR F4). */
 export const sessions = signal<SessionInfo[]>([]);
 export const route = signal("");
@@ -59,13 +77,18 @@ export const newWorkspaceOpen = signal(false);
 export const dragging = signal<string | null>(null);
 export const sidebarSheet = signal(false);
 export const sidebarCollapsed = signal<boolean>(ls.get("mini.sidebarCollapsed", false));
-export const sidebarWidth = signal<number>(Math.max(200, Math.min(320, ls.get("mini.sidebarWidth", 238))));
+/** The sidebar's width when the person has not dragged it (the design's 252 px; releases before 0.2 stored 238). */
+export const SIDEBAR_WIDTH_DEFAULT = 252;
+const storedSidebarWidth = ls.get<number>("mini.sidebarWidth", SIDEBAR_WIDTH_DEFAULT);
+export const sidebarWidth = signal<number>(Math.max(200, Math.min(320, storedSidebarWidth === 238 ? SIDEBAR_WIDTH_DEFAULT : storedSidebarWidth)));
 export const winW = signal(window.innerWidth);
 export const winH = signal(window.innerHeight);
-export const confirmDlg = signal<{ title: string; body: string; confirm: string; danger?: boolean; run: () => void | Promise<void> } | null>(null);
+export const confirmDlg = signal<{ title: string; body: string; confirm: string; danger?: boolean; run: () => void | Promise<void>; /** Called when the person cancels or closes the dialog. */ cancel?: () => void } | null>(null);
 
 export type SidebarMode = "full" | "rail" | "hidden";
 export const sidebarMode = computed<SidebarMode>(() => (winW.value < 800 ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
+/** Is the sidebar's list on screen: full width, or opened as a sheet in a narrow window (not the icon rail). Apps hear it as `sidebar {visible}` (CONTRACT § 5). */
+export const sidebarShown = computed(() => sidebarMode.value === "full" || sidebarSheet.value);
 export const maxPanes = computed(() => maxPanesFor(winW.value));
 
 // ------------------------------------------------------------------ theme
@@ -453,6 +476,50 @@ export async function signOut(accountId: string) {
   } catch (e) { toast(explain(e), { icon: "warn" }); }
 }
 
+// ------------------------------------------------------------------ motion
+/** Settings › General › Motion: the core setting `general.motion` is read back so a new profile or device follows it (PL-20). */
+const motionSync = createMotionSync({ get: getMotion, set: setMotion, onChange: onMotion });
+// Apps follow the shell's choice (the kit in each app frame listens for this message).
+motionSync.listen((p) => broadcast({ type: "motion", motion: p }));
+
+// ------------------------------------------------------------------ install reviews from elsewhere
+const reviews = new ReviewTracker();
+/** This window's own install flow got its review from the host: do not offer it a second time as a foreign one. */
+export function claimInstallReview(id: string) { reviews.claim(id); incomingReviews.value = reviews.list(); }
+/** Wrap `api.install` so every review this window starts is claimed (Library, onboarding, anything later). Idempotent. */
+export function trackOwnInstalls(a: { install: (...args: any[]) => Promise<any> }) {
+  const f = a.install as ((...args: any[]) => Promise<any>) & { claims?: true };
+  if (f.claims) return;
+  const wrapped = (async (...args: any[]) => {
+    const r = await f.apply(a, args);
+    const id = r?.status === "review" ? r.review?.reviewId ?? r.review?.id : undefined;
+    if (typeof id === "string") claimInstallReview(id);
+    return r;
+  }) as typeof f;
+  wrapped.claims = true;
+  a.install = wrapped;
+}
+function offerReviews() {
+  const fresh = reviews.due(Date.now());
+  if (!fresh.length) return;
+  incomingReviews.value = reviews.list();
+  for (const p of fresh) {
+    toast(`${p.name}${p.version ? ` ${p.version}` : ""} is waiting to be installed. Check what it asks for first.`, { icon: "shield", action: "Review", onAction: () => { incomingReviewId.value = p.id; }, ttl: 20_000 });
+  }
+}
+function settleReviews(appId: string) {
+  const gone = reviews.settled(appId);
+  if (!gone.length) return;
+  incomingReviews.value = reviews.list();
+  if (incomingReviewId.value && gone.includes(incomingReviewId.value)) incomingReviewId.value = null;
+}
+/** The person answered (or closed) an incoming review. */
+export function closeIncomingReview(id: string, forget = false) {
+  if (forget) reviews.forget(id);
+  incomingReviews.value = reviews.list();
+  if (incomingReviewId.value === id) incomingReviewId.value = null;
+}
+
 // ------------------------------------------------------------------ events
 export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: () => void; pushSettings: (appId: string | undefined, settings: unknown) => void; appChanged: (appId: string, change: string) => void;
   /** Frame lifecycle (state/frames.ts): the person closed these views; a parked frame that can take an open. */
@@ -474,6 +541,7 @@ export function handleEvent(ev: MiniEvent) {
       // Act on stop/disable/remove at once (the microphone is let go), not after the debounce below.
       const appId = s(ev.appId), change = s(ev.change);
       if (appId && change) hooks.appChanged(appId, change);
+      if (appId && change === "installed") settleReviews(appId); // somebody confirmed the install: the review is answered
       later("apps", async () => { await refreshApps(); hooks.afterApps(); });
       break;
     }
@@ -516,7 +584,17 @@ export function handleEvent(ev: MiniEvent) {
       break;
     }
     case "app.settings": hooks.pushSettings(s(ev.appId), ev.settings); break;
-    case "settings.changed": later("settings", async () => { const t = themeFromSettings(await api.coreSettings()); if (t && t !== themePref.value) { themePref.value = t; ls.set("mini.theme", t); } }); break;
+    case "settings.changed": later("settings", async () => {
+      const cs = await api.coreSettings();
+      const t = themeFromSettings(cs);
+      if (t && t !== themePref.value) { themePref.value = t; ls.set("mini.theme", t); }
+      motionSync.sync(cs);
+    }); break;
+    case "models.changed": modelsTick.value++; break;
+    case "rules.changed": rulesTick.value++; break;
+    case "mcp.changed": mcpTick.value++; break;
+    case "vault.status": if (typeof ev.locked === "boolean") vaultLocked.value = ev.locked; vaultTick.value++; break;
+    case "install.review": if (reviews.add(ev, Date.now())) setTimeout(offerReviews, CLAIM_GRACE_MS + 60); break;
     case "contexts.changed": later("contexts", refreshContexts); break;
     case "events.lagged": later("resync", async () => { await Promise.all([refreshApps(), refreshRequests(), refreshContexts(), refreshSessions()]); }, 0); break;
     case "action.ui_invoke":
@@ -541,6 +619,8 @@ export async function init() {
     status.value = st;
     const t = themeFromSettings(settings);
     if (t) { themePref.value = t; ls.set("mini.theme", t); }
+    motionSync.sync(settings);
+    trackOwnInstalls(api as never);
     await loadContext();
     boot.value = { state: "ready" };
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
@@ -577,6 +657,8 @@ effect(() => {
   document.documentElement.style.colorScheme = resolvedTheme.value;
   broadcast({ type: "theme", theme: resolvedTheme.value });
 });
+// Apps hear when the sidebar is shown or hidden (the Browser draws its own tab strip only while it is hidden).
+effect(() => { broadcast({ type: "sidebar", visible: sidebarShown.value }); });
 effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });
 effect(() => { ls.set("mini.sidebarWidth", sidebarWidth.value); });
 

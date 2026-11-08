@@ -847,7 +847,13 @@ async fn list_actions(State(s): State<S>, _c: Caller, Query(q): Q) -> ApiResult<
 async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
     let mode = body.get("mode").and_then(|m| m.as_str()).map(String::from);
     let req: InvokeRequest = serde_json::from_value(body).map_err(|e| err(ErrorCode::InvalidInput, format!("Request body is not valid: {e}")))?;
-    let resp = dispatch::invoke_with_mode(&s, c.actor.clone(), req, mode).await?;
+    // Data protection (D7): the channel comes from the token, so a caller cannot claim to be the shell.
+    let via = match c.kind {
+        TokenKind::Cli => Some("cli"),
+        TokenKind::External => Some("mcp"),
+        _ => None,
+    };
+    let resp = dispatch::invoke_via(&s, c.actor.clone(), req, mode, via).await?;
     let code = match &resp {
         InvokeResponse::Ok { .. } => StatusCode::OK,
         InvokeResponse::Pending { .. } => StatusCode::ACCEPTED,
@@ -1171,6 +1177,10 @@ async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     all.entry("general.startPage").or_insert(json!("home"));
     all.entry("onboarding").or_insert(json!({ "done": false }));
     all.entry(crate::engines::SETTING).or_insert(json!(crate::engines::SYSTEM));
+    // Developer mode (D21): what the person chose, forced off while the organisation locks it (`devices.allowDeveloperMode`).
+    let locked = !crate::engines::devmode::allowed(&s);
+    all.insert(crate::engines::devmode::SETTING.into(), json!(crate::engines::devmode::setting_on(&s) && !locked));
+    all.insert("developer.modeLocked".into(), json!(locked));
     ok(Value::Object(all))
 }
 
@@ -1190,13 +1200,38 @@ async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<
         if k == crate::engines::SETTING && !v.is_null() {
             crate::engines::validate_setting(&s, v)?;
         }
+        // Settings pages save the whole object they read, so an unchanged `true` is not a new request to turn it on.
+        if k == crate::engines::devmode::SETTING && !(v.as_bool() == Some(true) && crate::engines::devmode::setting_on(&s)) {
+            crate::engines::devmode::validate_setting(&s, v)?;
+        }
     }
+    let dev_before = crate::engines::devmode::setting_on(&s);
     for (k, v) in obj {
+        // `developer.modeLocked` is read-only (it follows the organization's policy); an echo of it is not stored.
+        if k == "developer.modeLocked" {
+            continue;
+        }
         if v.is_null() {
             s.store.setting_delete(k)?;
         } else {
             s.store.setting_set(k, v)?;
         }
+    }
+    // Turning developer mode on or off is a security-relevant choice: it is written to Activity.
+    let dev_after = crate::engines::devmode::setting_on(&s);
+    if dev_after != dev_before {
+        let ctx = s.current_context().ok();
+        s.log(
+            &Actor::User,
+            None,
+            "settings.developerMode",
+            None,
+            if dev_after { "Turned developer mode on (Inspect Element is available)" } else { "Turned developer mode off" },
+            "ok",
+            json!({ "enabled": dev_after }),
+            None,
+            ctx.as_ref(),
+        );
     }
     s.emit(Event::new("settings.changed", json!({ "keys": obj.keys().collect::<Vec<_>>() })));
     get_core_settings(State(s), c).await

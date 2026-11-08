@@ -16,6 +16,8 @@ caps = []
 mini-contract = { workspace = true }
 mini-store = { workspace = true }
 mini-caps = { workspace = true }
+mini-seal = { path = "../mini-seal" }
+zeroize = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

@@ -1,11 +1,11 @@
-import type { Actor, Context, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo } from "@mini/types";
+import type { Actor, Context, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, Slot } from "@mini/types";
 import { Bridge, BridgeEnv, windowEnv } from "./bridge";
-import { makeActivity, makeFs, makeKv, makeModel, makeNet, makePortal, makeVault, CapCaller } from "./caps";
+import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, CapCaller } from "./caps";
 import { EventsSocket, WSCtor } from "./events";
 import { MiniApiError, toMiniError } from "./errors";
-import { FetchLike, HostClient, errorFrom, readJson } from "./http";
+import { FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
 import { makePty } from "./pty";
-import { Envelope, InitInfo, Theme, isRecord } from "./protocol";
+import { Envelope, InitInfo, SLOTS, Theme, isRecord } from "./protocol";
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
 import { makeUi, MiniUi } from "./ui";
@@ -27,8 +27,14 @@ export interface MiniEventMap {
   command: { name: string; args?: unknown };
   /** A view handler got an intent (CONTRACT § 3.8): at open (`init.view.params`) and on later hand-offs. */
   intent: IntentDelivery;
+  /** The person moved this view to another slot (CONTRACT § 5 `slot`); `mini.view.slot` already shows it. */
+  slot: Slot;
+  /** The shell renewed the app token (CONTRACT § 5 `token`). The SDK already uses it for every later call and WebSocket; listen only to reopen sockets of your own. */
+  token: { at: number };
+  /** The shell's sidebar was shown or hidden (CONTRACT § 5 `sidebar`); `mini.sidebarVisible` has the current state. */
+  sidebar: { visible: boolean };
 }
-const LOCAL_EVENTS = new Set(["theme", "context", "visibility", "rect", "settings", "command", "intent"]);
+const LOCAL_EVENTS = new Set(["theme", "context", "visibility", "rect", "settings", "command", "intent", "slot", "token", "sidebar"]);
 
 /** Second argument of a `mini.handle` function: who is calling and under which org policy (`policy` is fetched only when the function declares this parameter). */
 export interface UiHandlerCtx {
@@ -88,6 +94,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const notReady = () => new MiniApiError("not_ready", "mini is not ready yet: `await mini.ready()` before using it.");
   const need = (): InitInfo => { if (!state) throw notReady(); return state; };
   const http = (): HostClient => { if (!client) throw notReady(); return client; };
+  /** Is the shell's sidebar on screen? Unknown (assumed shown) until the shell says. */
+  let sidebarVisible = true;
   const emit = <K extends keyof MiniEventMap>(k: K, v: MiniEventMap[K]) => local.get(k)?.forEach((cb) => { try { cb(v); } catch (e) { console.error("[mini] listener failed", e); } });
 
   function applyTheme(t: Theme) {
@@ -99,9 +107,31 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     b.on("theme", (m) => { if (m.theme === "light" || m.theme === "dark") { need().theme = m.theme; applyTheme(m.theme); emit("theme", m.theme); } });
     b.on("context", (m) => { if (isRecord(m.context)) { need().context = m.context as unknown as Context; emit("context", need().context); } });
     b.on("visibility", (m) => emit("visibility", !!m.visible));
+    b.on("sidebar", (m) => {
+      if (typeof m.visible !== "boolean" || m.visible === sidebarVisible) return;
+      sidebarVisible = m.visible;
+      emit("sidebar", { visible: m.visible });
+    });
     b.on("rect", (m) => emit("rect", { x: Number(m.x), y: Number(m.y), w: Number(m.w), h: Number(m.h) }));
     b.on("settings", (m) => { if (isRecord(m.settings)) { need().settings = m.settings; emit("settings", m.settings); } });
     b.on("command", (m) => void onCommand(b, m));
+    b.on("slot", (m) => {
+      if (typeof m.slot !== "string" || !SLOTS.has(m.slot)) return;
+      const slot = m.slot as Slot;
+      if (need().view.slot === slot) return;
+      need().view = { ...need().view, slot };
+      emit("slot", slot);
+    });
+    // Tokens last 24 h and the shell pushes a new one about an hour before the old one expires. A view that stays open
+    // keeps its host access only if the new token replaces the old one for fetch and for every later WebSocket, and the
+    // live events socket (opened with the old token) moves over.
+    b.on("token", (m) => {
+      if (typeof m.token !== "string" || m.token.length < 8 || !client) return;
+      client.setToken(m.token);
+      need().token = m.token;
+      events?.reconnect();
+      emit("token", { at: Date.now() });
+    });
   }
 
   /** Run context for a `handler: "ui"` action (CONTRACT § 4 "Run context in handlers"). The shell may pass `actor`,
@@ -127,7 +157,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (it) { initialIntentSeen = true; emit("intent", it); }
     }
     const h = handlers.get(name);
-    if (!h) return; // not a `handler: "ui"` action of ours: leave it to `mini.on("command")` listeners
+    if (!h) {
+      // Not a `handler: "ui"` action of ours (`mini.on("command")` listeners are notifications; answer a command with `mini.handle`).
+      // A command that expects an answer gets one: a view with no handler says `not_found` at once, so the shell tries the
+      // app's next frame instead of waiting for a timeout (CONTRACT § 5).
+      if (m.id) b.reply(m.id, "commandResult", { error: { code: "not_found", message: `This view does not handle "${name}".` } satisfies MiniError });
+      return;
+    }
     let output: unknown, error: MiniError | undefined;
     try { output = (await h(m.args, await handlerCtx(m, h.length > 1))) ?? null; } catch (e) { error = toMiniError(e); }
     if (m.id) b.reply(m.id, "commandResult", error ? { error } : { output });
@@ -145,7 +181,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       let init: InitInfo;
       if (opts.standalone) {
         const s = opts.standalone;
-        init = { hostUrl: s.hostUrl, token: s.token, app: s.app ?? { id: "dev.local", version: "0.0.0" }, view: s.view ?? { id: "main", instance: "dev", slot: "full-page" }, context: s.context ?? { workspace: "local:dev" }, theme: s.theme ?? "light", settings: s.settings ?? {} };
+        init = { hostUrl: s.hostUrl.replace(/\/+$/, ""), token: s.token, app: s.app ?? { id: "dev.local", version: "0.0.0" }, view: s.view ?? { id: "main", instance: "dev", slot: "full-page" }, context: s.context ?? { workspace: "local:dev" }, theme: s.theme ?? "light", settings: s.settings ?? {} };
       } else {
         init = await bridge.handshake(opts.timeoutMs ?? 4000);
       }
@@ -273,10 +309,27 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     get app() { return need().app; },
     get view() { return need().view; },
     get theme(): Theme { return need().theme; },
+    get sidebarVisible(): boolean { return sidebarVisible; },
     get settings(): Record<string, unknown> { return need().settings; },
     get hostUrl() { return need().hostUrl; },
 
     cap, capStream, invoke, invokeOrWait, call, typed, on,
+
+    /**
+     * Call the host API with the app token: `await mini.request("GET", "/api/v1/status")`. JSON in, JSON out; a `FormData`,
+     * `Blob` or bytes body is sent as it is (multipart uploads). Non-2xx answers throw `MiniApiError`. `path` starts with "/".
+     */
+    request: <T = unknown>(method: string, path: string, body?: unknown, init?: RequestInit) => http().request<T>(method, path, body, init),
+    /** Like `fetch`, against the host, with the app token added. For answers that are not JSON (downloads, streams). `path` starts with "/". */
+    hostFetch: (path: string, init?: RequestInit): Promise<Response> => http().fetch(path, init),
+    /**
+     * A `ws://` URL for a host WebSocket (`/api/v1/ws/pty/{id}`, `/api/v1/service/{app}/{id}/…`), carrying the current app
+     * token. Call it again when you reconnect: after a `token` renewal it holds the new token.
+     */
+    wsUrl: (path: string, query?: Record<string, string | number | undefined>): string => {
+      if (!isHostPath(path)) throw new MiniApiError("invalid_input", `"${String(path).slice(0, 60)}" is not a host path: use a path that starts with "/".`);
+      return http().wsUrl(path, query);
+    },
 
     /** Answer a `handler: "ui"` action. Returns an unsubscribe function. */
     handle<I = any, O = any>(actionId: string, fn: (input: I, ctx: UiHandlerCtx) => O | Promise<O>): () => void {
@@ -305,7 +358,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     portal: makePortal({ ...callerBase }),
     activity: makeActivity({ ...callerBase }),
     pty: makePty({ ...callerBase, wsUrl: (p) => http().wsUrl(p), openSocket: (u) => { const W = getEnv().WebSocket; if (!W) throw new MiniApiError("unsupported_role", "WebSocket is not available in this environment."); return new W(u); } }),
-    webview: makeWebview({ ...callerBase, hostEvent, rect: () => uiProxy.rect(), onRect: (cb) => on("rect", cb), getDocument: () => getEnv().document }),
+    webview: makeWebview({ ...callerBase, hostEvent, rect: () => uiProxy.rect(), onRect: (cb) => on("rect", cb), getDocument: () => getEnv().document, viewInstance: () => state?.view.instance }),
+    /** `notify` without writing the call by hand: `mini.notify.toast({ text, undo })`, `island`, `badge`. Status items and activities have `mini.status` and `mini.activities`. */
+    notify: makeNotify({ ...callerBase }),
     ui: uiProxy,
     /** Take over the top bar or the voice stage: `mini.island.setMode("bar")`. CONTRACT § 5, "Island takeover". */
     island: makeIsland(),

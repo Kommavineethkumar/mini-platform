@@ -64,7 +64,7 @@ struct T {
 
 async fn start() -> T {
     let dir = tempfile::tempdir().unwrap();
-    let host = HostBuilder::new(dir.path().join("profile"))
+    let host = HostBuilder::new(dir.path().join("profile")).memory_keystore()
         .port(0)
         .capability(Arc::new(StubKv))
         .worker(Arc::new(StubWorker))

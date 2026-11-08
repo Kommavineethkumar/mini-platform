@@ -102,6 +102,30 @@ export const makeVault = (c: CapCaller) => ({
   fill: (args: { webviewId: string; itemId: string }) => c.cap<void>("vault", "fill", args),
 });
 
+// ------------------------------------------------------------------ notify
+export interface ToastOptions {
+  text: string;
+  /** Button label. A click runs `undo`, opens `view`, or (with neither) is sent to the app as `command toast.action`. */
+  action?: string;
+  /** Run this action when the button is pressed (Undo after a destructive action). */
+  undo?: { action: string; input?: unknown };
+  /** Open one of this app's views when the button is pressed. */
+  view?: { viewId?: string; slot?: string; params?: unknown };
+}
+export interface Notify {
+  /** A toast in the shell (`notify/toast`, CONTRACT § 7). `undo` and `view` make the button do something. */
+  toast(textOrOptions: string | ToastOptions): Promise<void>;
+  /** The old one-line top-bar island (`notify/island`); `mini.activities` is the richer way. `progress` is 0..1. */
+  island(state: string, text: string, progress?: number): Promise<void>;
+  /** The badge on the app's icon; `0` clears it. */
+  badge(count: number): Promise<void>;
+}
+export const makeNotify = (c: CapCaller): Notify => ({
+  async toast(t) { await c.cap("notify", "toast", typeof t === "string" ? { text: t } : t); },
+  async island(state, text, progress) { await c.cap("notify", "island", { state, text, ...(progress !== undefined ? { progress } : {}) }); },
+  async badge(count) { await c.cap("notify", "badge", { count }); },
+});
+
 // ------------------------------------------------------------------ portal + activity + actions
 export const makePortal = (c: CapCaller) => ({
   /** Call the portal API as the signed-in person (capability `portal.api`, first-party Portal app). */
