@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { CatalogEntry, InstalledApp, WidgetInfo } from "@mini/types";
+import { redactWidgetOutput, type CatalogEntry, type InstalledApp, type WidgetInfo } from "@mini/types";
 import {
   addSidebarWidget, buttonAllowed, filterGallery, galleryWidgets, instanceKey, moveSidebarWidget, parseSidebarWidgets, prerequisite, removeSidebarWidget, SIDEBAR_WIDGETS_MAX,
-  statusLine, targetsFor, teamLayoutRef, widgetsOfApp,
+  addTopbarWidget, parseTopbarWidgets, statusLine, targetsFor, teamLayoutRef, TOPBAR_WIDGETS_MAX, topbarChip, widgetsOfApp,
 } from "./widgetsModel";
 
 const gw = (o: Partial<ReturnType<typeof galleryWidgets>[number]> = {}) => ({ key: "a/w", appId: "a", appName: "A", widget: "w", title: "W", description: "", sizes: ["m"], defaultSize: "m", placements: ["dashboard"], availability: "installed", needsInput: false, ...o }) as ReturnType<typeof galleryWidgets>[number];
@@ -88,5 +88,41 @@ describe("states", () => {
     expect(buttonAllowed(a, "notes.open")).toBe(true);
     expect(buttonAllowed(a, "notes.delete")).toBe(false);
     expect(buttonAllowed(undefined, "notes.open")).toBe(false);
+  });
+});
+
+describe("top-bar widgets", () => {
+  const top = (o = {}) => gw({ placements: ["topbar", "dashboard"], ...o });
+  it("offers Add to top bar only to a widget that declares the placement", () => {
+    const o = { teamLayout: false, canEditTeam: false };
+    expect(targetsFor(gw(), o).map((t) => t.target)).toEqual(["sidebar", "dashboard"]);
+    expect(targetsFor(top(), o).map((t) => t.target)).toEqual(["topbar", "sidebar", "dashboard"]);
+    expect(targetsFor(top(), o)[0]).toMatchObject({ label: "Add to top bar", enabled: true });
+  });
+  it("disables it when already there or when the band is full, and says why", () => {
+    const o = { teamLayout: false, canEditTeam: false };
+    expect(targetsFor(top(), { ...o, alreadyInTopbar: true })[0]).toMatchObject({ enabled: false, why: "Already in the top bar." });
+    expect(targetsFor(top(), { ...o, topbarFull: true })[0]!.why).toContain(`at most ${TOPBAR_WIDGETS_MAX}`);
+  });
+  it("keeps at most three, once each, and reads the setting leniently", () => {
+    let l = parseTopbarWidgets(null);
+    for (const w of ["a", "b", "c", "d"]) l = addTopbarWidget(l, { app: "x", widget: w });
+    expect(l.map((x) => x.widget)).toEqual(["a", "b", "c"]);
+    expect(addTopbarWidget(l, { app: "x", widget: "a" })).toBe(l);
+    expect(parseTopbarWidgets({ items: [{ app: "x", widget: "a", size: "m" }, { nope: 1 }] })).toEqual([expect.not.objectContaining({ size: "m" })]);
+  });
+  it("draws a chip only from a glance, whoever looks, and nothing when hidden", () => {
+    const data = { kind: "list", title: "Tasks", items: [{ title: "Pay rent" }], glance: { text: "3 tasks due today and more words", icon: "check", tint: "warn" } };
+    for (const ctx of [{}, { presenting: true }, { locked: true }, { locked: true, widgetsWhenLocked: "show" as const }]) {
+      const c = topbarChip(redactWidgetOutput(data, "private", { ...ctx, surface: "topbar" }), "Tasks");
+      expect(c).toMatchObject({ icon: "check", tint: "warn" });
+      expect(Array.from(c!.text!).length).toBeLessThanOrEqual(24);
+      expect(JSON.stringify(c)).not.toContain("Pay rent");
+    }
+    expect(topbarChip(redactWidgetOutput(data, "private", { surface: "topbar", locked: true, widgetsWhenLocked: "hide" }), "Tasks")).toBeNull();
+    expect(topbarChip(redactWidgetOutput(data, "public", { surface: "topbar", presenting: true, policy: { presenting: "hidden" } }), "Tasks")).toBeNull();
+  });
+  it("falls back to the widget's own icon and title when it sent no glance", () => {
+    expect(topbarChip(redactWidgetOutput({ kind: "metric", value: "9" }, "private", { surface: "topbar" }), "Counter", "box")).toEqual({ icon: "box", text: undefined, tint: undefined, label: "Counter" });
   });
 });

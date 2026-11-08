@@ -553,7 +553,7 @@ pub fn check(path: &Path) -> Result<CheckReport> {
             // AK8: a widget without a preview shows an empty card in the Widget Gallery; without placements it is Dashboard-only.
             let bare = o.get("widgets").and_then(Value::as_array).map_or(0, |w| w.iter().filter(|w| w.get("preview").is_none()).count());
             if bare > 0 {
-                report.notes.push(format!("{bare} widget(s) have no \"preview\": the Widget Gallery shows them without a sample. Add `preview` (sample WidgetData) and `placements` (sidebar, dashboard)."));
+                report.notes.push(format!("{bare} widget(s) have no \"preview\": the Widget Gallery shows them without a sample. Add `preview` (sample WidgetData) and `placements` (topbar, sidebar, dashboard)."));
             }
         }
     }

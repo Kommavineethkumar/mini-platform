@@ -14,6 +14,11 @@ describe("Dashboard widgets", () => {
     expect(w.subtitle).toBe("Mini: 12% CPU · 640 MB memory · 2.29 GB");
     expect(w.footer!.open).toEqual({ app: "dev.mini.sysmon", view: "diagnostics" });
   });
+  it("System use carries a glance for the top bar: short, with the CPU figure", () => {
+    const w = summaryWidget(snapshot(), hist(10));
+    expect(w.glance).toEqual({ text: "CPU 12%", icon: "cpu" });
+    expect(w.glance!.text!.length).toBeLessThanOrEqual(24);
+  });
   it("still draws something valid with no history, and says when the disk is not counted", () => {
     const s = snapshot();
     s.disk = { ...s.disk, scannedAt: null, totalBytes: 0, categories: [] };

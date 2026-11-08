@@ -7,7 +7,7 @@ import type { CatalogEntry, ContextsTree, WidgetData, WidgetSize } from "@mini/t
 import { api, explain } from "../../api/client";
 import { WidgetView } from "../../frame/WidgetView";
 import { apps as appsSignal, catalogVersion } from "../../state";
-import { placeWidget, sidebarFull, sidebarWidgets, teamTarget } from "../../state/widgets";
+import { placeWidget, removeFromTopbar, sidebarFull, sidebarWidgets, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
 import { galleryWidgets, prerequisite, targetsFor, type GalleryWidget, type Target } from "../../state/widgetsModel";
 import { useContexts } from "../common/data";
 import { useLoad } from "../common/hooks";
@@ -35,7 +35,10 @@ function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: 
   const targets = targetsFor(w, {
     teamLayout: !!team, canEditTeam: !!team?.canEdit, sidebarFull: sidebarFull.value,
     alreadyInSidebar: sidebarWidgets.value.some((x) => x.app === w.appId && x.widget === w.widget && !x.input),
+    topbarFull: topbarFull.value,
+    alreadyInTopbar: topbarWidgets.value.some((x) => x.app === w.appId && x.widget === w.widget && !x.input),
   });
+  const inTopbar = topbarWidgets.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
   const pre = prerequisite(w);
   return (
     <article class="wg-card" aria-label={`${w.title}, ${w.appName}`} data-widget={w.key}>
@@ -57,9 +60,10 @@ function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: 
             <Button size="sm" kind={t.target === "dashboard" && t.enabled ? "primary" : ""} disabled={!t.enabled || busy} onClick={() => onAdd(w, t.target, size)}>{t.label}</Button>
           </span>
         ))}
+        {inTopbar && <Button size="sm" kind="ghost" onClick={() => removeFromTopbar(inTopbar.id)}>Remove from top bar</Button>}
       </div>
       {pre.kind !== "none" && <div class="wg-note"><Icon name="info" size={12} /> {pre.label}. Adding it does that first.</div>}
-      {targets.filter((t) => !t.enabled && t.why).map((t) => <div key={t.target} class="wg-note">{t.why}</div>)}
+      {targets.filter((t) => !t.enabled && t.why && !(t.target === "topbar" && inTopbar)).map((t) => <div key={t.target} class="wg-note">{t.why}</div>)}
     </article>
   );
 }

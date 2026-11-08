@@ -79,8 +79,8 @@
   ],
   "widgets": [
     { "id": "summary", "title": "System use", "description": "Mini's processor use over the last minutes, with its memory and disk", "action": "sysmon.widget.summary.v1", "sizes": ["m", "l"], "defaultSize": "m", "refreshSec": 30,
-      "placements": ["dashboard"],
-      "preview": { "kind": "chart", "chart": "area", "title": "System use", "subtitle": "Mini: 4% CPU · 612 MB memory · 1.2 GB disk", "series": [{ "name": "Processor use (% of one core)", "points": [["10:00", 2], ["10:01", 5], ["10:02", 3], ["10:03", 8], ["10:04", 4]] }] } },
+      "placements": ["topbar", "dashboard"],
+      "preview": { "kind": "chart", "glance": { "text": "CPU 4%", "icon": "cpu" }, "chart": "area", "title": "System use", "subtitle": "Mini: 4% CPU · 612 MB memory · 1.2 GB disk", "series": [{ "name": "Processor use (% of one core)", "points": [["10:00", 2], ["10:01", 5], ["10:02", 3], ["10:03", 8], ["10:04", 4]] }] } },
     { "id": "groups", "title": "Biggest users", "description": "The parts of Mini that use the most memory", "action": "sysmon.widget.groups.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 30,
       "placements": ["sidebar", "dashboard"],
       "preview": { "kind": "list", "title": "Biggest users", "subtitle": "612 MB of memory in all", "items": [{ "title": "Agent", "subtitle": "3% CPU · 2 processes", "badge": "210 MB" }, { "title": "Browser", "subtitle": "1% CPU · 4 processes", "badge": "180 MB" }, { "title": "Mini", "subtitle": "0% CPU · 1 process", "badge": "95 MB" }] } }

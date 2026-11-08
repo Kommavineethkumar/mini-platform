@@ -3,6 +3,7 @@
 import "./widgetView.css";
 import { Icon } from "@mini/kit";
 import type { WidgetData, WidgetItem } from "@mini/types";
+import { lockLines } from "../state/lockWidgets";
 
 export interface WidgetViewProps {
   data: WidgetData;
@@ -103,4 +104,22 @@ export function WidgetView(p: WidgetViewProps) {
 
 function Empty({ text, action, onAction }: { text: string; action?: WidgetItem["action"]; onAction?: WidgetViewProps["onAction"] }) {
   return <div class="wv wv-empty">{text}{action && onAction && <button type="button" class="wv-act" onClick={() => onAction(action)}>{action.label}</button>}</div>;
+}
+
+/**
+ * A widget at the `redacted` level (Presenting, a locked or shared screen): the lines the app did not mark private, a bar where something
+ * private was, and one sentence saying why. The data is the output of the shared redaction function; nothing here is a button.
+ */
+export function RedactedView({ data, limitedBy, rows = 3 }: { data: Record<string, unknown>; limitedBy?: string; rows?: number }) {
+  const lines = lockLines(data).slice(0, rows);
+  const count = typeof data.count === "number" ? data.count : undefined;
+  const why = limitedBy === "locked" ? "locked" : limitedBy === "team" ? "on a team display" : "presenting";
+  return (
+    <div class="wv wv-rd">
+      {lines.length > 0
+        ? lines.map((l) => (l.text !== undefined ? <div class="wv-rd-line">{l.text}</div> : <div class="wv-rd-bar" aria-hidden="true" />))
+        : <div class="wv-rd-bar" aria-hidden="true" />}
+      <div class="wv-cap">{count !== undefined ? `${count} ${count === 1 ? "item" : "items"}, hidden while ${why}` : `Hidden while ${why}`}</div>
+    </div>
+  );
 }

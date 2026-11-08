@@ -10,6 +10,7 @@ import { act } from "preact/test-utils";
 import type { CatalogEntry, InstalledApp, WidgetInfo, WidgetState } from "@mini/types";
 import { api, bootstrap } from "../../api/client";
 import { apps } from "../../state/store";
+import { presenting } from "../../state/audience";
 import { sidebarWidgets, widgetNow, widgetStates } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
 import { SidebarWidgets } from "../../frame/sidebar/Widgets";
@@ -144,6 +145,20 @@ describe("the sidebar widget block", () => {
     expect(root.textContent).toContain("12");
     expect(root.querySelector(".sw")?.getAttribute("aria-label")).toBe("Recent notes");
     expect(root.querySelectorAll("iframe")).toHaveLength(0);
+  });
+
+  it("shows bars and a reason, not 'Nothing here', while presenting, and no private title", async () => {
+    const list = { kind: "list", title: "Recent notes", items: [{ title: "Secret plan", private: true }, { title: "Public thing", private: false }] };
+    presenting.value = true;
+    try {
+      await mountBlock(st({ data: list as never }));
+      expect(root.textContent).not.toContain("Secret plan");
+      expect(root.textContent).not.toContain("Nothing here");
+      expect(root.textContent).toContain("Public thing");
+      expect(root.textContent).toContain("2 items, hidden while presenting");
+      expect(root.querySelectorAll(".wv-rd-bar")).toHaveLength(1);
+      expect(root.querySelectorAll(".sw button.wv-act, .sw .wv-row button")).toHaveLength(0);
+    } finally { presenting.value = false; }
   });
 
   it("says how old stale data is and keeps showing it", async () => {

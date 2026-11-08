@@ -270,8 +270,10 @@ export class Store {
     void this.host.widgetWatch(list).catch(() => { this.watchSig = ""; });
   }
 
-  refresh(id: string): void { this.scheduler.refresh(id); }
-  refreshAll(): void { this.scheduler.refreshAll(); void this.pullInbox(); }
+  /** Instances whose next read was asked for by the person (Refresh, Retry): the host runs them now instead of answering from its cache. */
+  private readonly forced = new Set<string>();
+  refresh(id: string): void { this.forced.add(id); this.scheduler.refresh(id); }
+  refreshAll(): void { for (const id of this.registered.keys()) this.forced.add(id); this.scheduler.refreshAll(); void this.pullInbox(); }
 
   private async load1(id: string): Promise<void> {
     const inst = this.doc.value?.items.find((i) => i.id === id); if (!inst) return;
@@ -313,7 +315,7 @@ export class Store {
    */
   async readApp(d: WidgetDecl, input: Record<string, unknown> | undefined, instId?: string): Promise<unknown> {
     const viaHost = this.host.widgetRead && (d.action === "" || this.runtime !== "absent")
-      ? await this.host.widgetRead(d.appId, d.id, input).catch((e) => {
+      ? await this.host.widgetRead(d.appId, d.id, input, instId ? this.forced.delete(instId) : false).catch((e) => {
         if (asDashError(e).code === "not_found" && d.action) { this.runtime = "absent"; return null; }
         throw e;
       })

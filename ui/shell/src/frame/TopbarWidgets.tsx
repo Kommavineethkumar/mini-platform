@@ -1,0 +1,83 @@
+// Widgets placed in the top bar (docs/design/app-kinds.md §§ 7.0, 7.4; AK8): compact chips next to the action strip, added from the Widget
+// Gallery ("Add to top bar"). A chip is an icon and at most 24 characters, drawn from the widget's `glance` after the shared redaction
+// function (`surface: "topbar"`, so never more than a glance, whoever is looking). No app frame opens for it. Nothing is drawn while
+// Mini is locked, like the action strip. One tab stop for the group; arrow keys, Home and End move inside; the context-menu key (or
+// Shift+F10, or a right click) opens "Open" and "Remove from top bar".
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon, MenuItem, Popover } from "@mini/kit";
+import { openCore } from "../state/store";
+import { lockedNow } from "../state/audience";
+import { audienceFilter } from "../state/widgetAudience";
+import { appById, openWidgetTarget, removeFromTopbar, topbarWidgets, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "../state/widgets";
+import { instanceKey, topbarChip, type SidebarWidget } from "../state/widgetsModel";
+import "./intents.css";
+import "./topbarActions.css";
+
+const HOLDER = "topbar";
+
+export function TopbarWidgets() {
+  useEffect(() => { wireWidgets(); }, []);
+  const list = topbarWidgets.value;
+  const locked = lockedNow.value;
+  const sig = locked ? "" : list.map((w) => instanceKey(w.app, w.widget, w.input)).join("|");
+  // Tell the host which widgets are on screen: nothing refreshes for a hidden or locked top bar.
+  useEffect(() => {
+    if (!sig) { void unwatchWidgets(HOLDER); return; }
+    void watchWidgets(HOLDER, list.map((w) => ({ app: w.app, widget: w.widget, input: w.input })));
+    return () => { void unwatchWidgets(HOLDER); };
+  }, [sig]);
+  const [cur, setCur] = useState(0);
+  const [menu, setMenu] = useState<{ x: number; y: number; w: SidebarWidget; title: string } | null>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  if (locked || !list.length) return null;
+
+  const chips = list.flatMap((w) => {
+    const app = appById.value.get(w.app);
+    const def = app?.manifest.widgets?.find((x) => x.id === w.widget);
+    const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
+    if (!app || !def || !st || st.status === "off" || !st.data) return [];
+    const chip = topbarChip(audienceFilter(st.data, def.privacy, "topbar"), def.title);
+    return chip ? [{ w, def, chip, state: st.status }] : [];
+  });
+  if (!chips.length) return null;
+  const at = Math.min(cur, chips.length - 1);
+
+  const move = (to: number) => {
+    const all = bar.current?.querySelectorAll<HTMLButtonElement>("button[data-tbwg]");
+    if (!all?.length) return;
+    const i = (to + all.length) % all.length;
+    setCur(i);
+    all[i]!.focus();
+  };
+  const openMenu = (el: HTMLElement, w: SidebarWidget, title: string) => { const r = el.getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 220), y: r.bottom + 6, w, title }); };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "ArrowRight") { e.preventDefault(); move(at + 1); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); move(at - 1); }
+    else if (e.key === "Home") { e.preventDefault(); move(0); }
+    else if (e.key === "End") { e.preventDefault(); move(chips.length - 1); }
+  };
+  const go = (w: SidebarWidget, detail?: { view: string; params?: unknown }) => openWidgetTarget({ app: w.app, view: detail?.view, params: detail?.params });
+
+  return (
+    <div ref={bar} class="tb-wgs nodrag" role="toolbar" aria-label="Widgets" data-testid="topbar-widgets" onKeyDown={onKeyDown as never}>
+      {chips.map(({ w, def, chip, state }, i) => (
+        <button key={w.id} type="button" class="tb-st tb-wg" data-tbwg={w.id} data-widget={`${w.app}/${w.widget}`} data-tint={chip.tint} data-state={state === "ok" ? undefined : state}
+          aria-label={chip.label} title={`${chip.label}${state === "stale" ? " (out of date)" : state === "paused" ? " (paused)" : state === "error" ? " (could not refresh)" : ""}`}
+          aria-haspopup="menu" tabIndex={i === at ? 0 : -1} onFocus={() => setCur(i)}
+          onClick={() => go(w, def.detail)}
+          onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget as HTMLElement, w, def.title); }}
+          onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); e.stopPropagation(); openMenu(e.currentTarget as HTMLElement, w, def.title); } }}>
+          {chip.icon && <Icon name={chip.icon} size={14} />}
+          {chip.text && <span class="tb-st-t">{chip.text}</span>}
+        </button>
+      ))}
+      {menu && (
+        <Popover x={menu.x} y={menu.y} width={220} label={`${menu.title} options`} onClose={() => setMenu(null)}>
+          <MenuItem icon="link" onClick={() => { const m = menu; setMenu(null); go(m.w); }}>Open {appById.value.get(menu.w.app)?.manifest.name ?? "app"}</MenuItem>
+          <MenuItem icon="layers" onClick={() => { setMenu(null); openCore("widgets"); }}>Widget gallery</MenuItem>
+          <MenuItem icon="trash" onClick={() => { const m = menu; setMenu(null); removeFromTopbar(m.w.id); }}>Remove from top bar</MenuItem>
+        </Popover>
+      )}
+    </div>
+  );
+}

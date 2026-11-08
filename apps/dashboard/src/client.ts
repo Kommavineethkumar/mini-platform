@@ -23,7 +23,8 @@ export interface HostApi {
   /** Run an action because the person pressed a button: waits for approvals. */
   invokePerson(action: string, input: unknown): Promise<unknown>;
   /** What the host's widget runtime (AK19) knows of an app widget: runs it when due, applies its budgets, and says if it is stale, paused or off. */
-  widgetRead?(app: string, widget: string, input?: Record<string, unknown>): Promise<HostWidget>;
+  /** `force`: run the widget now instead of answering from the host's cache (a manual Refresh or Retry). */
+  widgetRead?(app: string, widget: string, input?: Record<string, unknown>, force?: boolean): Promise<HostWidget>;
   /** The app widgets on screen now (an empty list when hidden): the host refreshes those only. */
   widgetWatch?(list: { app: string; widget: string; input?: Record<string, unknown> }[]): Promise<void>;
   activity(limit: number): Promise<ActivityRow[]>;

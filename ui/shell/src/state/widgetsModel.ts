@@ -2,7 +2,7 @@
 // (docs/design/app-kinds.md §§ 7.0, 7.1, 7.6; AK8, AK19). No signals, no DOM: unit-tested (widgetsModel.test.ts).
 import {
   placementsOf, PLACEMENT_LABEL, supportsPlacement, updatedAgo, WIDGET_BUDGET,
-  type CatalogEntry, type CatalogWidget, type InstalledApp, type WidgetData, type WidgetInfo, type WidgetPlacement, type WidgetSize, type WidgetState,
+  type CatalogEntry, type CatalogWidget, type InstalledApp, type RedactedWidget, type WidgetData, type WidgetInfo, type WidgetPlacement, type WidgetSize, type WidgetState,
 } from "@mini/types";
 
 /** The core setting that keeps the person's sidebar widgets (per person, in the order shown). */
@@ -107,8 +107,8 @@ export function filterGallery(all: GalleryWidget[], q: string, placement: Widget
 // ---------------------------------------------------------------- the add flow
 
 /** Where a widget can be added. `team` is the organisation's Dashboard layout (D4) and is offered to people who may change it. */
-export type Target = "sidebar" | "dashboard" | "team";
-export const TARGET_LABEL: Record<Target, string> = { sidebar: "Add to sidebar", dashboard: "Add to Dashboard", team: "Add to team layout" };
+export type Target = "topbar" | "sidebar" | "dashboard" | "team";
+export const TARGET_LABEL: Record<Target, string> = { topbar: "Add to top bar", sidebar: "Add to sidebar", dashboard: "Add to Dashboard", team: "Add to team layout" };
 
 export interface TargetChoice { target: Target; label: string; enabled: boolean; why?: string }
 
@@ -116,9 +116,17 @@ export interface TargetChoice { target: Target; label: string; enabled: boolean;
  * The buttons for one gallery card. A widget cannot be placed where it lists no placement, and that is said in words, not by hiding
  * the button. `canEditTeam` is true for an administrator of the active organisation; `teamLayout` false outside an organisation.
  */
-export function targetsFor(w: GalleryWidget, o: { teamLayout: boolean; canEditTeam: boolean; sidebarFull?: boolean; alreadyInSidebar?: boolean }): TargetChoice[] {
+export function targetsFor(w: GalleryWidget, o: { teamLayout: boolean; canEditTeam: boolean; sidebarFull?: boolean; alreadyInSidebar?: boolean; topbarFull?: boolean; alreadyInTopbar?: boolean }): TargetChoice[] {
   const out: TargetChoice[] = [];
   const no = (p: WidgetPlacement) => `${w.title} cannot be placed in the ${PLACEMENT_LABEL[p].toLowerCase()}.`;
+  // The top bar is offered only to widgets that declare it: most widgets never do, and a disabled button on every card would be noise.
+  if (w.placements.includes("topbar")) {
+    out.push({
+      target: "topbar", label: TARGET_LABEL.topbar,
+      enabled: !o.topbarFull && !o.alreadyInTopbar && !w.needsInput,
+      why: o.alreadyInTopbar ? "Already in the top bar." : o.topbarFull ? `The top bar holds at most ${TOPBAR_WIDGETS_MAX} widgets.` : w.needsInput ? `${w.title} needs settings first. Add it to the Dashboard to set it up.` : undefined,
+    });
+  }
   out.push({
     target: "sidebar", label: TARGET_LABEL.sidebar,
     enabled: supportsPlacement({ placements: w.placements }, "sidebar") && !o.sidebarFull && !o.alreadyInSidebar && !w.needsInput,
@@ -175,9 +183,9 @@ function newId(seen: Set<string>): string {
 export const serializeSidebarWidgets = (items: SidebarWidget[]) => ({ items: items.map((i) => ({ ...i })) });
 
 /** Add (at the end). The same widget with the same settings is added once. */
-export function addSidebarWidget(list: SidebarWidget[], w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m" }): SidebarWidget[] {
+export function addSidebarWidget(list: SidebarWidget[], w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m" }, max = SIDEBAR_WIDGETS_MAX): SidebarWidget[] {
   const dupe = list.find((x) => x.app === w.app && x.widget === w.widget && JSON.stringify(x.input ?? {}) === JSON.stringify(w.input ?? {}));
-  if (dupe || list.length >= SIDEBAR_WIDGETS_MAX) return list;
+  if (dupe || list.length >= max) return list;
   return [...list, { id: newId(new Set(list.map((x) => x.id))), ...w }];
 }
 export const removeSidebarWidget = (list: SidebarWidget[], id: string) => list.filter((x) => x.id !== id);
@@ -190,6 +198,31 @@ export function moveSidebarWidget(list: SidebarWidget[], id: string, delta: numb
   const [it] = next.splice(i, 1);
   next.splice(j, 0, it!);
   return next;
+}
+
+// ---------------------------------------------------------------- top-bar widgets
+
+/** The core setting that keeps the person's top-bar widgets (per person, in the order shown): `{items:[{id, app, widget, input?}]}`. */
+export const TOPBAR_WIDGETS_KEY = "topbar.widgets";
+/** The band is narrow and the action strip comes first: at most this many compact widgets. */
+export const TOPBAR_WIDGETS_MAX = 3;
+
+/** Read `topbar.widgets` leniently (same shape as the sidebar's list, no sizes): anything else is dropped. */
+export const parseTopbarWidgets = (v: unknown): SidebarWidget[] => parseSidebarWidgets(v).slice(0, TOPBAR_WIDGETS_MAX).map(({ size: _s, ...w }) => w);
+export const addTopbarWidget = (list: SidebarWidget[], w: { app: string; widget: string; input?: Record<string, unknown> }) => addSidebarWidget(list, w, TOPBAR_WIDGETS_MAX);
+
+/** One compact widget in the top band: an icon and at most 24 characters. `null` = draw nothing. */
+export interface TopbarChip { icon?: string; text?: string; tint?: string; /** The accessible name: title and text. */ label: string }
+
+/**
+ * What a top-bar widget draws from the output of the shared redaction function (`surface: "topbar"`, so never above `glance`). Hidden
+ * (locked with "hide", a policy that hides it) draws nothing. A widget that sent no glance shows its own icon alone: never a guess.
+ */
+export function topbarChip(red: RedactedWidget, title: string, fallbackIcon?: string): TopbarChip | null {
+  if (red.level !== "glance") return null; // the topbar surface is never above glance; anything else is not drawn
+  const g = red.glance ?? {};
+  const text = g.text;
+  return { icon: g.icon ?? fallbackIcon, text, tint: g.tint, label: text ? `${title}: ${text}` : title };
 }
 
 /** The instance key the host knows a widget by: `app`, `widget` and its settings. */

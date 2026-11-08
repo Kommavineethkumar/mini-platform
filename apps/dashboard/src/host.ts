@@ -59,8 +59,8 @@ export function createHost(bridge: Bridge): HostApi {
         throw asDashError(e);
       }
     },
-    async widgetRead(app, widget, input) {
-      try { return await post("/api/v1/widgets/read", { app, widget, ...(input && Object.keys(input).length ? { input } : {}) }); }
+    async widgetRead(app, widget, input, force) {
+      try { return await post("/api/v1/widgets/read", { app, widget, ...(input && Object.keys(input).length ? { input } : {}), ...(force ? { force: true } : {}) }); }
       catch (e) { throw asDashError(e); }
     },
     async widgetWatch(list) { try { await post("/api/v1/widgets/watch", { holder: "dashboard", keys: list }); } catch { /* an older host: nothing to watch */ } },

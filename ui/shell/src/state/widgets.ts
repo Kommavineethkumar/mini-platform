@@ -4,24 +4,27 @@
 // Refresh is the host's: this file only says which widgets are on screen (`watch`, per holder) and reads their state; a widget nobody
 // watches is not refreshed (hiding a placement stops its refresh). `widget.changed` events carry the news, so there is no polling here
 // besides a clock that keeps "Updated 14 min ago" honest.
-import { computed, effect, signal } from "@preact/signals";
+import { computed, effect, signal, untracked } from "@preact/signals";
 import type { MiniEvent, WidgetState } from "@mini/types";
 import { api, explain, HostError } from "../api/client";
 import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, toast } from "./store";
 import {
-  addSidebarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, removeSidebarWidget, serializeSidebarWidgets, SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX,
-  teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
+  addSidebarWidget, addTopbarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets,
+  SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
 } from "./widgetsModel";
 
 export const DASHBOARD_APP = "dev.mini.dashboard";
 
 /** The person's sidebar widgets, in order. */
 export const sidebarWidgets = signal<SidebarWidget[]>([]);
+/** The person's top-bar widgets, in order (at most `TOPBAR_WIDGETS_MAX`). */
+export const topbarWidgets = signal<SidebarWidget[]>([]);
 /** The last state the shell has seen of each widget instance on screen, by `instanceKey`. */
 export const widgetStates = signal<Record<string, WidgetState>>({});
 /** Clock for "Updated 14 min ago". */
 export const widgetNow = signal(Date.now());
 export const sidebarFull = computed(() => sidebarWidgets.value.length >= SIDEBAR_WIDGETS_MAX);
+export const topbarFull = computed(() => topbarWidgets.value.length >= TOPBAR_WIDGETS_MAX);
 
 const setState = (k: string, s: WidgetState) => { widgetStates.value = { ...widgetStates.value, [k]: s }; };
 const keyOf = (w: { app: string; widget: string; input?: unknown }) => instanceKey(w.app, w.widget, w.input);
@@ -71,7 +74,12 @@ let loaded = false;
 export async function loadSidebarWidgets(): Promise<void> {
   try {
     const s = await api.coreSettings();
-    sidebarWidgets.value = parseSidebarWidgets(readSetting<unknown>(s as Record<string, unknown>, SIDEBAR_WIDGETS_KEY, null));
+    // Assign only a change: a new, equal array would wake every effect that reads the list (the wiring effect below reloads when the
+    // lists are empty, so an unconditional assignment made it request the settings again and again).
+    const side = parseSidebarWidgets(readSetting<unknown>(s as Record<string, unknown>, SIDEBAR_WIDGETS_KEY, null));
+    const top = parseTopbarWidgets(readSetting<unknown>(s as Record<string, unknown>, TOPBAR_WIDGETS_KEY, null));
+    if (JSON.stringify(side) !== JSON.stringify(sidebarWidgets.peek())) sidebarWidgets.value = side;
+    if (JSON.stringify(top) !== JSON.stringify(topbarWidgets.peek())) topbarWidgets.value = top;
     loaded = true;
   } catch { /* offline: keep what is shown */ }
 }
@@ -82,6 +90,13 @@ function save(next: SidebarWidget[]): void {
   api.saveCoreSettings({ [SIDEBAR_WIDGETS_KEY]: serializeSidebarWidgets(next) }).catch((e) => { sidebarWidgets.value = before; toast(explain(e), { icon: "warn" }); });
 }
 
+function saveTopbar(next: SidebarWidget[]): void {
+  const before = topbarWidgets.value;
+  topbarWidgets.value = next;
+  api.saveCoreSettings({ [TOPBAR_WIDGETS_KEY]: serializeSidebarWidgets(next) }).catch((e) => { topbarWidgets.value = before; toast(explain(e), { icon: "warn" }); });
+}
+export const addToTopbar = (w: { app: string; widget: string; input?: Record<string, unknown> }) => saveTopbar(addTopbarWidget(topbarWidgets.value, w));
+export const removeFromTopbar = (id: string) => saveTopbar(topbarWidgets.value.filter((x) => x.id !== id));
 export const addToSidebar = (w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m" }) => save(addSidebarWidget(sidebarWidgets.value, w));
 export const removeFromSidebar = (id: string) => save(removeSidebarWidget(sidebarWidgets.value, id));
 export const moveInSidebar = (id: string, delta: number) => save(moveSidebarWidget(sidebarWidgets.value, id, delta));
@@ -128,8 +143,13 @@ async function addToTeam(r: PlaceRequest): Promise<void> {
  * A widget cannot go where it lists no placement: that is refused here as well as in the gallery's buttons.
  */
 export async function placeWidget(r: PlaceRequest): Promise<string> {
-  const need = r.target === "sidebar" ? "sidebar" : "dashboard";
-  if (!r.widget.placements.includes(need)) throw new Error(`${r.widget.title} cannot be placed in the ${need === "sidebar" ? "sidebar" : "Dashboard"}.`);
+  const need = r.target === "sidebar" ? "sidebar" : r.target === "topbar" ? "topbar" : "dashboard";
+  if (!r.widget.placements.includes(need)) throw new Error(`${r.widget.title} cannot be placed in the ${need === "sidebar" ? "sidebar" : need === "topbar" ? "top bar" : "Dashboard"}.`);
+  if (r.target === "topbar") {
+    if (topbarFull.value) throw new Error(`The top bar holds at most ${TOPBAR_WIDGETS_MAX} widgets.`);
+    addToTopbar({ app: r.widget.appId, widget: r.widget.widget });
+    return `${r.widget.title} added to the top bar`;
+  }
   if (r.target === "sidebar") {
     if (sidebarFull.value) throw new Error(`The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets.`);
     addToSidebar({ app: r.widget.appId, widget: r.widget.widget, size: r.size === "s" ? "s" : "m" });
@@ -164,16 +184,17 @@ export function wireWidgets(): void {
       }
     } else if (ev.type === "settings.changed") {
       const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
-      if (!keys.length || keys.includes(SIDEBAR_WIDGETS_KEY)) void loadSidebarWidgets();
+      if (!keys.length || keys.includes(SIDEBAR_WIDGETS_KEY) || keys.includes(TOPBAR_WIDGETS_KEY)) void loadSidebarWidgets();
     } else if (ev.type === "apps.changed") {
-      for (const w of sidebarWidgets.value) void readWidget(w);
+      for (const w of [...sidebarWidgets.value, ...topbarWidgets.value]) void readWidget(w);
     }
   });
   effect(() => {
     if (boot.value.state !== "ready") return;
     void activeWorkspaceId.value;
     void apps.value;
-    if (!loaded || sidebarWidgets.value.length === 0) void loadSidebarWidgets();
+    // The lists are read untracked: this effect runs when the shell, the workspace or the app list changes, never because a list did.
+    untracked(() => { if (!loaded || (sidebarWidgets.peek().length === 0 && topbarWidgets.peek().length === 0)) void loadSidebarWidgets(); });
   });
   setInterval(() => { widgetNow.value = Date.now(); }, 30_000);
 }

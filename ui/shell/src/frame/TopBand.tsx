@@ -9,6 +9,7 @@ import { appName } from "../state/sidebar";
 import { statusView, wireStatus, type ShownStatus } from "../state/status";
 import { appCommand } from "./appCommand";
 import { TopbarActions } from "./TopbarActions";
+import { TopbarWidgets } from "./TopbarWidgets";
 import { presenting, setPresenting } from "../state/audience";
 import "./intents.css";
 
@@ -105,6 +106,7 @@ export function TopBand() {
       <span style={{ flex: 1 }} />
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
       <TopbarActions />
+      <TopbarWidgets />
       <StatusItems />
       <PresentingSwitch />
       <div class="tb-layouts" role="group" aria-label="Layout">

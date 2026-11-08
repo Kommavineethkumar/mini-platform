@@ -24,7 +24,7 @@ export function isEnvelope(x: unknown): x is Envelope {
   return isRecord(x) && x.mini === PROTOCOL && typeof x.type === "string" && (x.id === undefined || typeof x.id === "string") && (x.re === undefined || typeof x.re === "string");
 }
 
-export const SLOTS: ReadonlySet<string> = new Set(["full-page", "pane", "dock", "sidebar-panel", "topbar-island", "window"]);
+export const SLOTS: ReadonlySet<string> = new Set(["full-page", "pane", "dock", "sidebar-panel", "topbar-island", "window", "settings-page"]);
 
 /** Validate the shell's `init` message. Returns the typed info or a human-readable problem. */
 export function parseInit(m: Envelope): { ok: true; init: InitInfo } | { ok: false; problem: string } {

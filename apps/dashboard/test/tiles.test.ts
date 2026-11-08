@@ -145,6 +145,21 @@ describe("app widgets through the host's widget runtime", () => {
     s.dispose();
   });
 
+  it("asks the host to run the widget now on a manual Refresh or Retry, and lets it answer from its cache otherwise", async () => {
+    const forced: (boolean | undefined)[] = [];
+    const h = host({ async widgetRead(_a, _w, _i, force) { forced.push(force); return w({}); } }, [decl()]);
+    const s = make(h, memoryKv({ [DOC_KEY]: doc([inst]) }));
+    await s.load();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(forced).toEqual([false]);
+    s.refreshAll();
+    await new Promise((r) => setTimeout(r, 0));
+    s.refresh("i1");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(forced).toEqual([false, true, true]);
+    s.dispose();
+  });
+
   it("keeps the data of a stale widget and says it is out of date; a paused one says why", async () => {
     let next = w({ status: "stale", updatedAt: 123 });
     const h = host({ async widgetRead() { return next; } }, [decl()]);

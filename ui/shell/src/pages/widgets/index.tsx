@@ -18,10 +18,10 @@ export function WidgetsPage(props: PageProps) {
   return (
     <Page>
       <Body max={1180}>
-        <PageHead icon="layers" title="Widget gallery" sub="Small, live views from your apps. Add them to the sidebar or the Dashboard." />
+        <PageHead icon="layers" title="Widget gallery" sub="Small, live views from your apps. Add them to the top bar, the sidebar or the Dashboard." />
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <Segmented<Where> label="Where a widget can go" value={where} onChange={setWhere} items={[
-            { value: "all", label: "All" }, { value: "sidebar", label: "Sidebar" }, { value: "dashboard", label: "Dashboard" },
+            { value: "all", label: "All" }, { value: "topbar", label: "Top bar" }, { value: "sidebar", label: "Sidebar" }, { value: "dashboard", label: "Dashboard" },
           ]} />
           <span style={{ flex: 1 }} />
           <Field width={240} icon="search" value={q} onInput={setQ} placeholder="Search widgets" />

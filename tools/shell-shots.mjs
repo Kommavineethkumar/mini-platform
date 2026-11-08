@@ -287,15 +287,33 @@ try {
     check(r.body?.status === "installed", "install dev.mini.sysmon", r.body);
     // Open its status view (the sidebar panel) and its Diagnostics page; the app publishes its sidebar rows while a view is open.
     await api("POST", "/api/v1/views/open", { appId: "dev.mini.sysmon", viewId: "diagnostics" });
-    await page.waitForTimeout(4500);
+    // The app's own rows (published while a view is open) and, separately, AK7: its usage line is a status surface at the sidebar
+    // footer, "CPU 12% · 214 MB", looked at by the shell through the host.
+    await page.waitForFunction(() => /System Monitor/i.test(document.querySelector("aside.sidebar")?.textContent ?? ""), null, { timeout: 15000 }).catch(() => {});
+    const own = await page.locator("aside.sidebar").innerText();
+    check(/System Monitor/i.test(own) && /(MB|GB|%)/.test(own), "System Monitor shows its rows in the sidebar", own.slice(0, 400));
+    await page.waitForFunction(() => /CPU \d+(\.\d+)?% · [\d.]+ (MB|GB)/.test(document.querySelector("aside.sidebar")?.textContent ?? ""), null, { timeout: 15000 }).catch(() => {});
     const rows = await page.locator("aside.sidebar").innerText();
-    check(/System Monitor/i.test(rows) && /(MB|GB|%)/.test(rows), "System Monitor shows its rows in the sidebar", rows.slice(0, 400));
+    check(/CPU \d+(\.\d+)?% · [\d.]+ (MB|GB)/.test(rows), "System Monitor shows its usage line at the sidebar footer", rows.slice(0, 400));
     await snap("12f-sidebar-system-monitor");
     await openCore("settings", { section: "diagnostics" });
     await page.getByText(/Diagnostics/).first().waitFor({ timeout: 8000 });
+    // The System Monitor page inside Settings is the app's own view in a `settings-page` slot: it must finish its handshake and draw.
+    const sysFrameText = async () => (await page.frames().find((f) => f.url().includes("/apps/dev.mini.sysmon/") && f !== page.mainFrame())?.evaluate(() => document.body.innerText).catch(() => "")) ?? "";
+    for (let i = 0; i < 40 && !/Processor/i.test(await sysFrameText()); i++) await sleep(250);
     const diag = await page.locator("main, .settings, body").first().innerText();
     check(/log/i.test(diag), "Settings → Diagnostics shows the log actions", diag.slice(0, 300));
+    check(!/invalid init|did not answer/i.test(diag), "the System Monitor settings page loads without a handshake error", diag.slice(0, 300));
+    check(/Processor/i.test(await sysFrameText()), "the System Monitor settings page draws its charts inside Settings", (await sysFrameText()).slice(0, 200));
     await snap("12g-settings-diagnostics");
+    // The surface picker: where this app's places are switched on and off (Library page of the app).
+    await openCore("library", { appId: "dev.mini.sysmon" });
+    await page.waitForSelector('[data-testid="surface-picker"]', { timeout: 8000 }).catch(() => {});
+    await page.locator('[data-testid="surface-picker"]').scrollIntoViewIfNeeded().catch(() => {});
+    await sleep(300);
+    const picker = await page.locator('[data-testid="surface-picker"]').innerText().catch(() => "");
+    check(/Usage in the sidebar footer/.test(picker) && /Diagnostics/.test(picker), "the surface picker lists System Monitor's sidebar-footer status and its Settings page", picker.slice(0, 300));
+    await snap("12h-surface-picker");
   }
 
   await page.click('button.app-btn[aria-label="Portal"]').catch(() => {});
@@ -365,6 +383,7 @@ try {
     await page.keyboard.press("Control+k");
     await page.waitForSelector(".palette");
     check(await menus() === 0, "opening the palette closes the menu");
+    await page.waitForSelector(".palette input:focus", { timeout: 5000 }).catch(() => {}); // Escape is heard by the focus scope: wait for focus to be inside it
     await page.keyboard.press("Escape");
     await page.waitForSelector(".palette", { state: "detached" });
 
@@ -532,6 +551,36 @@ try {
     await sleep(800);
   }
 
+  // ---- AK8: a widget that declares the top bar is added from the gallery and drawn compactly next to the action strip
+  {
+    await openCore("widgets");
+    await page.waitForSelector('.wg-card[data-widget="dev.mini.sysmon/summary"]', { timeout: 8000 }).catch(() => {});
+    const add = page.locator('.wg-card[data-widget="dev.mini.sysmon/summary"] button', { hasText: "Add to top bar" });
+    check((await add.count()) === 1, "the gallery offers Add to top bar for a widget that declares the top bar");
+    check((await page.locator('.wg-card[data-widget="dev.mini.notes/recent"] button', { hasText: "Add to top bar" }).count()) === 0, "and not for a widget that does not");
+    await add.click();
+    const chip = page.locator('[data-testid="topbar-widgets"] button[data-tbwg]');
+    await page.waitForFunction(() => /CPU \d/.test(document.querySelector('[data-testid="topbar-widgets"]')?.textContent ?? ""), null, { timeout: 15000 }).catch(() => {});
+    const chipText = (await chip.first().innerText().catch(() => "")).trim();
+    check(/^CPU \d/.test(chipText) && chipText.length <= 24, "the top bar shows the System use widget as a short glance next to the strip", chipText);
+    check((await page.locator('[data-testid="topbar-widgets"] iframe').count()) === 0, "the top bar widget opens no frame");
+    await page.click('button.app-btn[aria-label="Notes"]');
+    await page.waitForSelector('[data-testid="topbar-actions"][data-app="dev.mini.notes"]', { timeout: 8000 }).catch(() => {});
+    check((await page.locator('[data-testid="topbar-actions"]').count()) === 1 && (await chip.count()) === 1, "the action strip and the widget chip sit together in the top band");
+    await snap("37-topbar-strip-and-widget");
+    // Keyboard: the chip is reachable, and the context-menu key offers Remove.
+    await chip.first().focus();
+    await page.keyboard.press("Shift+F10");
+    check((await page.getByRole("menuitem", { name: "Remove from top bar" }).count()) === 1, "the keyboard opens the chip's menu with Remove from top bar");
+    await page.keyboard.press("Escape");
+    // Presenting: still only the glance (a widget with no privacy is private; the chip never shows more than a glance anyway).
+    await page.click("button.tb-pres");
+    await sleep(500);
+    check(/^CPU \d/.test((await chip.first().innerText().catch(() => "")).trim()) && !/memory|MB/.test(await page.locator('[data-testid="topbar-widgets"]').innerText()), "while presenting the chip is still the glance and nothing more");
+    await page.click("button.tb-pres");
+    await sleep(400);
+  }
+
   // ---- AK9: the Dashboard in Presenting mode (a widget with no `privacy` counts as private)
   {
     // A pinned note in the current workspace, so the Notes widgets have something private to show.
@@ -590,6 +639,7 @@ try {
   check(await page.locator('[data-testid="lock-screen"]').count() === 1, "the lock screen covers the shell");
   await page.waitForTimeout(400);
   check(await page.locator('[data-testid="topbar-actions"]').count() === 0, "the action strip is hidden while Mini is locked");
+  check(await page.locator('[data-testid="topbar-widgets"]').count() === 0, "the top bar widgets are hidden while Mini is locked");
   if (hadWidgets) {
     check(await page.locator('[data-testid="lock-widgets"]').count() === 1, "the lock screen shows the widgets, reduced");
     check(await page.locator('[data-testid="lock-widgets"] button, [data-testid="lock-widgets"] a').count() === 0, "widget actions are inactive on the lock screen");

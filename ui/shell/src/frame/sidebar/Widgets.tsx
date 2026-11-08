@@ -11,7 +11,7 @@ import {
   appById, moveInSidebar, openWidgetTarget, readWidget, removeFromSidebar, resizeInSidebar, resumeWidget, sidebarWidgets, unwatchWidgets, watchWidgets, widgetNow, widgetStates,
 } from "../../state/widgets";
 import { buttonAllowed, instanceKey, statusLine, type SidebarWidget } from "../../state/widgetsModel";
-import { WidgetView } from "../WidgetView";
+import { RedactedView, WidgetView } from "../WidgetView";
 
 const HOLDER = "sidebar";
 
@@ -33,7 +33,7 @@ function Detail({ w, title, onClose }: { w: SidebarWidget; title: string; onClos
   const f = st?.data ? audienceFilter(st.data, appById.value.get(w.app)?.manifest.widgets?.find((x) => x.id === w.widget)?.privacy, "sidebar") : null;
   return (
     <Sheet title={title} onClose={onClose} width={420}>
-      {err ? <p class="muted">{err}</p> : !st ? <p class="muted">Loading</p> : f?.data ? <WidgetView data={f.data as unknown as WidgetData} rows={20} interactive={f.interactive} onOpen={openWidgetTarget} onAction={(a) => void runWidgetButton(w.app, a, () => undefined)} /> : <p class="muted">Nothing to show right now.</p>}
+      {err ? <p class="muted">{err}</p> : !st ? <p class="muted">Loading</p> : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={20} /> : f?.data ? <WidgetView data={f.data as unknown as WidgetData} rows={20} interactive={f.interactive} onOpen={openWidgetTarget} onAction={(a) => void runWidgetButton(w.app, a, () => undefined)} /> : <p class="muted">Nothing to show right now.</p>}
     </Sheet>
   );
 }
@@ -76,6 +76,8 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
           <div class="wv wv-empty">Hidden while Mini is locked or presenting.</div>
         ) : drawn ? (
           <div class="wv wv-empty">{drawn.icon && <Icon name={drawn.icon} size={13} />} {drawn.text ?? ""}</div>
+        ) : f?.level === "redacted" && f.data ? (
+          <RedactedView data={f.data} limitedBy={f.limitedBy} rows={size === "s" ? 2 : 4} />
         ) : f?.data ? (
           <WidgetView data={f.data as unknown as WidgetData} rows={size === "s" ? 2 : 4} interactive={f.interactive} onOpen={openWidgetTarget} onAction={(a) => void runWidgetButton(w.app, a, () => void readWidget(w, true))} />
         ) : (

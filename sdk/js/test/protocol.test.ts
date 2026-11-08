@@ -28,6 +28,10 @@ describe("message validation", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.problem).toContain(name === "slot" ? "slot" : "init.");
   });
+  it("accepts the settings-page slot (a surface drawn inside Settings, CONTRACT § 3.14)", () => {
+    const r = parseInit({ ...good, view: { id: "diagnostics", instance: "i", slot: "settings-page" } } as any);
+    expect(r.ok && r.init.view.slot).toBe("settings-page");
+  });
   it("defaults settings to {}", () => {
     const { settings, ...rest } = good;
     const r = parseInit(rest as any);

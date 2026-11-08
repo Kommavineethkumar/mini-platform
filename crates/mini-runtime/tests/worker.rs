@@ -138,6 +138,13 @@ fn ctx() -> Context {
     Context { workspace: "local:ws_1".into(), ..Default::default() }
 }
 
+/// Tests that burn CPU or measure it must not run beside each other: on a two-core machine a spinning test takes a core from the
+/// "calls overlap in time" and "a trivial call uses almost no CPU" assertions. They hold this lock for their whole run.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 async fn run(exec: &QuickJsExecutor, a: &App, action: &str, input: Value, env: Arc<FakeEnv>) -> MiniResult<Value> {
     exec.run(a.app.clone(), action.into(), input, Actor::User, ctx(), Some("run_1".into()), env).await
 }
@@ -193,6 +200,7 @@ async fn ctx_settings_merge_saved_values_over_defaults() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stop_cancels_running_calls_of_the_app() {
+    let _serial = serial();
     let a = app(
         r#"export default {
             async "calc.hang.v1"() { await new Promise(() => {}); },
@@ -344,6 +352,7 @@ async fn exceptions_map_to_worker_error() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn timeout_on_infinite_loop() {
+    let _serial = serial();
     let a = app(
         r#"export default {
             async "calc.spin.v1"() { for (;;) {} },
@@ -369,6 +378,7 @@ async fn timeout_on_infinite_loop() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn memory_limit_on_huge_allocation() {
+    let _serial = serial();
     let a = app(
         r#"export default {
             async "calc.hog.v1"() { const a = []; for (;;) a.push(new Array(1 << 20).fill(1.5)); },
@@ -387,6 +397,7 @@ async fn memory_limit_on_huge_allocation() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn concurrent_calls_run_in_parallel() {
+    let _serial = serial();
     let a = app(
         r#"export default {
             async "calc.slow.v1"(input) { await new Promise(r => setTimeout(r, 400)); return input.n * 2; },
@@ -439,6 +450,7 @@ async fn cache_invalidates_on_change_and_paths_are_confined() {
 /// `ctx.widgets.update` reaches the host.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn run_measured_reports_cpu_not_waiting_and_widget_push_reaches_the_host() {
+    let _serial = serial();
     let a = app(
         r#"export default {
             async "calc.fast.v1"() { return { kind: "metric", value: 1 }; },

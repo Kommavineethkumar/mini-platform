@@ -15,6 +15,10 @@ button.wv-row:hover { background: var(--fill2); }
 .wv-badge { font-size: 11px; color: var(--muted); flex: none; }
 .wv-act { border: 0; background: var(--fill); color: var(--ink); border-radius: 6px; font: inherit; font-size: 11.5px; padding: 2px 8px; flex: none; }
 .wv-act:hover { background: var(--fill2); }
+.wv-rd { display: flex; flex-direction: column; gap: 5px; }
+.wv-rd-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wv-rd-bar { height: 8px; border-radius: 4px; background: var(--fill2); width: 82%; }
+.wv-rd-bar:nth-child(2n) { width: 62%; }
 .wv-chart svg { width: 100%; height: 32px; display: block; }
 .wv-table { display: flex; flex-direction: column; gap: 2px; }
 .wv-tr { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
