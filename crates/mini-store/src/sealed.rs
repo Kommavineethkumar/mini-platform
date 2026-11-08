@@ -279,7 +279,7 @@ impl Store {
     }
 }
 
-fn hist_aad(id: &str, column: &str) -> Aad {
+pub(crate) fn hist_aad(id: &str, column: &str) -> Aad {
     Aad::new("history", "history", column).key(id)
 }
 

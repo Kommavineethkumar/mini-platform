@@ -78,6 +78,14 @@ pub enum SealError {
     #[error("Unsupported key-derivation settings.")]
     BadKdf,
 
+    // ---- backups (.minibackup)
+    #[error("This is not a Mini backup, or it is damaged: {0}.")]
+    BadBackup(&'static str),
+    #[error("This backup was made by a newer version of Mini (format {found}). Update Mini to restore it.")]
+    BackupTooNew { found: u32 },
+    #[error("Could not open this backup: the passphrase or recovery key is wrong, or the file is damaged.")]
+    BackupOpenFailed,
+
     // ---- plumbing
     #[error("Could not read or write the key file: {0}.")]
     Io(String),
@@ -97,6 +105,9 @@ pub enum LockReason {
     OsAccessDenied,
     /// The key file is missing or damaged while sealed data exists.
     KeyringLost,
+    /// The person (or auto-lock on idle or sleep) locked Mini on purpose: the keys were dropped from memory and
+    /// the OS slot is not tried again by itself. Unlock with the passphrase or the recovery key.
+    UserLocked,
 }
 
 impl SealError {
@@ -132,6 +143,9 @@ impl SealError {
             OsStore(_) => "os_store",
             RecoveryKey(_) => "recovery_key_format",
             BadKdf => "bad_kdf",
+            BadBackup(_) => "bad_backup",
+            BackupTooNew { .. } => "backup_too_new",
+            BackupOpenFailed => "backup_open_failed",
             Io(_) => "io",
             Source(_) => "source",
         }

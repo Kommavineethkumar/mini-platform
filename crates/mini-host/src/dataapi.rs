@@ -26,6 +26,8 @@ pub fn router(state: S) -> Router {
         .route("/api/v1/data-protection/recovery-key/acknowledge", post(acknowledge))
         .route("/api/v1/data-protection/recovery-key/regenerate", post(regenerate))
         .route("/api/v1/data-protection/passphrase", put(set_passphrase).delete(remove_passphrase))
+        .route("/api/v1/data-protection/lock", post(lock_now))
+        .route("/api/v1/data-protection/auto-lock", put(auto_lock_put))
         .route("/api/v1/data-protection/migrate", post(migrate_now))
         .route("/api/v1/data-protection/erase", post(erase))
         .route("/api/v1/data-protection/sealed", get(sealed_list))
@@ -55,6 +57,13 @@ fn passphrase_of(b: &Value) -> Result<String, ApiError> {
 /// After a key becomes available: sealing of legacy data, the daily sweep.
 fn after_unlock(s: &S) {
     s.emit(Event::new("dataProtection.changed", json!({ "state": "ready" })));
+    // The vault follows the keyring: looking at it now migrates a version 1 vault and leaves no old key behind.
+    if let Some(v) = &s.vault {
+        let v = v.clone();
+        tokio::task::spawn_blocking(move || {
+            let _ = v.status();
+        });
+    }
     crate::spawn_migration(s.clone());
 }
 
@@ -145,6 +154,33 @@ async fn remove_passphrase(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     let st = s.clone();
     dp_blocking(move || st.protection.remove_passphrase()).await?;
     s.log(&Actor::User, None, "dataProtection.passphrase_removed", None, "Passphrase removed", "ok", json!({}), None, None);
+    Ok(Json(s.protection.status(&s.store)))
+}
+
+/// Lock now: the Lock button, auto-lock on idle or sleep. The sealed stores and the vault answer `sealed_locked`
+/// until the passphrase or the recovery key is entered. Shell only.
+async fn lock_now(State(s): State<S>, c: Caller, body: Option<Json<Value>>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let why = body.and_then(|b| b.0["reason"].as_str().map(String::from)).filter(|r| matches!(r.as_str(), "manual" | "idle" | "sleep")).unwrap_or_else(|| "manual".into());
+    let st = s.clone();
+    dp_blocking(move || st.protection.lock_now(&st.store)).await?;
+    s.log(&Actor::User, None, "dataProtection.locked", None, "Mini locked", "ok", json!({ "reason": why }), None, None);
+    s.emit(Event::new("dataProtection.changed", json!({ "state": "locked", "reason": "user_locked" })));
+    Ok(Json(s.protection.status(&s.store)))
+}
+
+/// `{idleMinutes: 0..1440 (0 = off), onSleep: bool}`.
+async fn auto_lock_put(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    if let Some(v) = b.get("idleMinutes") {
+        let n = v.as_i64().filter(|n| (0..=1440).contains(n)).ok_or_else(|| err(ErrorCode::InvalidInput, "idleMinutes is a number of minutes from 0 (off) to 1440."))?;
+        s.store.setting_set("privacy.autoLock.idleMinutes", &json!(n))?;
+    }
+    if let Some(v) = b.get("onSleep") {
+        let on = v.as_bool().ok_or_else(|| err(ErrorCode::InvalidInput, "onSleep is true or false."))?;
+        s.store.setting_set("privacy.autoLock.onSleep", &json!(on))?;
+    }
+    s.emit(Event::new("dataProtection.changed", json!({ "autoLock": true })));
     Ok(Json(s.protection.status(&s.store)))
 }
 
@@ -271,6 +307,11 @@ async fn history_record(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> 
         }
         _ => HistoryActor { kind: "person".into(), run: None, app: None },
     };
+    if let (Some(run), Some(name)) = (actor.run.as_deref(), b["actor"]["runName"].as_str().or(b["runName"].as_str())) {
+        if actor.kind == "agent" {
+            retention::remember_run_name(&s, run, name);
+        }
+    }
     if actor.kind == "agent" && s.store.setting_get("browser.history.agent")?.and_then(|v| v.as_str().map(String::from)).as_deref() == Some("off") {
         return Ok(Json(json!({ "recorded": false, "reason": "agent_history_off" })));
     }
@@ -300,7 +341,21 @@ async fn history_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
         limit: q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(50),
     };
     let entries = s.store.history_query(&hq)?;
-    Ok(Json(json!({ "entries": entries })))
+    // Agent visits carry the run's name (`actor.runName`) when the Browser told the host one.
+    let mut names: HashMap<String, Option<String>> = HashMap::new();
+    let mut out = Vec::with_capacity(entries.len());
+    for e in entries {
+        let run = e.actor.run.clone();
+        let mut v = serde_json::to_value(&e).map_err(|e| err(ErrorCode::Internal, e.to_string()))?;
+        if let Some(run) = run {
+            let name = names.entry(run.clone()).or_insert_with(|| retention::run_name(&s, &run)).clone();
+            if let Some(n) = name {
+                v["actor"]["runName"] = json!(n);
+            }
+        }
+        out.push(v);
+    }
+    Ok(Json(json!({ "entries": out })))
 }
 
 async fn history_delete(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
@@ -329,38 +384,60 @@ async fn clear_browsing(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> 
 
 // ---------------------------------------------------------------- export
 
-/// The person's own data, unsealed through the host. The shell gets it at once (the person confirmed in the
-/// UI); the CLI and external agents raise an approval request first and wait for the shell to decide.
-async fn export(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<axum::response::Response> {
+/// What a release gate decided.
+pub(crate) enum Gate {
+    /// Go ahead; `Some(via)` when the CLI or an external agent asked and the person allowed it.
+    Pass(Option<&'static str>),
+    /// An approval is pending (`waitMs` 0, or still undecided when the wait ended): answer with this.
+    Pending(axum::response::Response),
+}
+
+/// The approval a non-shell caller needs before the host hands out, or takes in, the person's private data: the shell
+/// passes at once, the CLI and external agents raise a High-risk request (`via` marks the channel) and wait for the shell
+/// to decide, `privacy.release.<via>` = `deny` refuses, and apps cannot ask at all. `bind` is hashed into the request so an
+/// allow-once covers exactly this operation. `allow_mcp` false refuses external agents (backups and restores).
+pub(crate) async fn release_gate(s: &S, c: &Caller, b: &Value, action: &str, summary: &str, action_title: &str, bind: Value, allow_mcp: bool) -> Result<Gate, ApiError> {
     use axum::response::IntoResponse;
     let via = match c.kind {
         TokenKind::Shell => None,
         TokenKind::Cli => Some("cli"),
-        TokenKind::External => Some("mcp"),
-        _ => return Err(forbidden("Apps cannot export the person's data.")),
+        TokenKind::External if allow_mcp => Some("mcp"),
+        TokenKind::External => return Err(forbidden("External agents cannot do this. Use the Mini window or the command line.")),
+        _ => return Err(forbidden("Apps cannot do this with the person's data.")),
     };
     if let Some(v) = via {
-        if crate::release::mode(&s, v) == "deny" {
+        if crate::release::mode(s, v) == "deny" {
             return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Mini does not hand your private content to this channel (Settings, Privacy and data).").with_detail(json!({ "via": v }))));
         }
         let wait = b["waitMs"].as_u64().unwrap_or(10 * 60 * 1000);
-        let hash = crate::dispatch::input_hash(&json!({ "export": b["include"] }));
-        let allowed = crate::dispatch::has_allowance(&s, &c.actor, "data.export", None, Some(&hash))?;
+        let hash = crate::dispatch::input_hash(&bind);
+        let allowed = crate::dispatch::has_allowance(s, &c.actor, action, None, Some(&hash))?;
         if !allowed {
-            let mut nr = crate::dispatch::new_request(RequestKind::Action, &c.actor, None, Some("data.export"), None, "Export all your Mini data (decrypted)".into(), json!({ "actionTitle": "Export my data", "appName": "Mini", "input": b["include"], "where": null }), Risk::High, None);
+            let mut nr = crate::dispatch::new_request(RequestKind::Action, &c.actor, None, Some(action), None, summary.to_string(), json!({ "actionTitle": action_title, "appName": "Mini", "input": bind, "where": null }), Risk::High, None);
             crate::release::mark_request(&mut nr, v, true);
-            let req = crate::dispatch::create_request_bound(&s, nr, Some(&hash))?;
+            let req = crate::dispatch::create_request_bound(s, nr, Some(&hash))?;
             if wait == 0 {
-                return Ok((axum::http::StatusCode::ACCEPTED, Json(json!({ "status": "pending", "request": req.id }))).into_response());
+                return Ok(Gate::Pending((axum::http::StatusCode::ACCEPTED, Json(json!({ "status": "pending", "request": req.id }))).into_response()));
             }
-            let d = crate::dispatch::wait_request(&s, &req.id, wait).await?;
+            let d = crate::dispatch::wait_request(s, &req.id, wait).await?;
             match d.status {
-                RequestStatus::Allowed if d.decision != Some(Decision::Deny) => crate::dispatch::use_decided(&s, &d)?,
-                RequestStatus::Pending => return Ok((axum::http::StatusCode::ACCEPTED, Json(json!({ "status": "pending", "request": d.id }))).into_response()),
-                _ => return Err(err(ErrorCode::RequestDenied, "The export was not approved.")),
+                RequestStatus::Allowed if d.decision != Some(Decision::Deny) => crate::dispatch::use_decided(s, &d)?,
+                RequestStatus::Pending => return Ok(Gate::Pending((axum::http::StatusCode::ACCEPTED, Json(json!({ "status": "pending", "request": d.id }))).into_response())),
+                _ => return Err(err(ErrorCode::RequestDenied, "The request was not approved.")),
             }
         }
     }
+    Ok(Gate::Pass(via))
+}
+
+/// The person's own data, unsealed through the host. The shell gets it at once (the person confirmed in the
+/// UI); the CLI and external agents raise an approval request first and wait for the shell to decide.
+async fn export(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<axum::response::Response> {
+    use axum::response::IntoResponse;
+    let via = match release_gate(&s, &c, &b, "data.export", "Export all your Mini data (decrypted)", "Export my data", json!({ "export": b["include"] }), true).await? {
+        Gate::Pending(r) => return Ok(r),
+        Gate::Pass(v) => v,
+    };
     let st = s.clone();
     let doc = dp_blocking(move || build_export(&st)).await?;
     s.log(&c.actor, None, "data.export", Some("data.export"), "Exported the person's data", "ok", json!({ "via": via }), None, None);

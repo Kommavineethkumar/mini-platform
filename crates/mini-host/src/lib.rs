@@ -17,6 +17,7 @@ mod assets;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
 pub mod auth;
 pub mod backends;
+pub mod backup;
 #[cfg(feature = "caps")]
 mod caps_adapters;
 pub mod caps;
@@ -25,6 +26,7 @@ mod dataapi;
 pub mod engines;
 pub mod env;
 pub mod error;
+pub mod hygiene;
 pub mod intents;
 pub mod mcp_client;
 pub mod orgdata;
@@ -39,6 +41,8 @@ pub mod service;
 pub mod sidebar;
 pub mod skills;
 pub mod state;
+#[cfg(feature = "caps")]
+mod vaultkeys;
 pub mod widgets;
 mod ws;
 
@@ -186,6 +190,8 @@ impl HostBuilder {
         protection.try_passphrase_file(&store);
         #[cfg(feature = "caps")]
         {
+            // The vault follows the keyring: locked when it is, opened (and a version 1 vault migrated) when it opens.
+            vaultkeys::register(&protection, &self.profile_dir);
             if self.vault.is_none() {
                 self.vault = caps_adapters::open_vault(&self.profile_dir);
             }
@@ -253,6 +259,7 @@ impl HostBuilder {
             ui_pending: Mutex::new(HashMap::new()),
             reviews: Mutex::new(HashMap::new()),
             ended_tasks: Mutex::new(Default::default()),
+            app_sessions: Mutex::new(Default::default()),
             task_owners: Mutex::new(Default::default()),
             shell_token,
             cli_token,
@@ -322,6 +329,7 @@ impl Host {
             .merge(service::router(state.clone(), self.services.clone()))
             .merge(engines::router(state.clone(), self.engines.clone()))
             .merge(dataapi::router(state.clone()))
+            .merge(backup::router(state.clone()))
             .layer(cors);
 
         let runtime_file = state.profile.join("runtime.json");

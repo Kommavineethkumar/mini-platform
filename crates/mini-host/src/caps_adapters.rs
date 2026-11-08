@@ -1,7 +1,7 @@
 //! Adapters from the host's JSON-shaped seams to `mini_caps` (feature `caps`, on by default).
 
 use crate::backends::{PtyApi, PtyAttachment, PtyInput, VaultApi};
-use mini_caps::vault::{NewVaultItem, Vault, VaultItemPatch};
+use mini_caps::vault::{NewVaultItem, Vault, VaultItem, VaultItemPatch};
 use mini_contract::{MiniError, MiniResult};
 use serde_json::Value;
 use std::path::Path;
@@ -56,6 +56,13 @@ impl VaultApi for CapsVault {
     }
     fn secret(&self, id: &str, field: &str) -> MiniResult<String> {
         self.0.secret(id, field)
+    }
+    fn export_all(&self) -> MiniResult<Vec<Value>> {
+        self.0.export_all()?.iter().map(to_json).collect()
+    }
+    fn import_item(&self, item: Value) -> MiniResult<bool> {
+        let item: VaultItem = serde_json::from_value(item).map_err(bad_item)?;
+        self.0.import_item(item)
     }
 }
 

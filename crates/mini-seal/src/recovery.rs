@@ -173,6 +173,17 @@ impl RecoveryKey {
         Zeroizing::new(h.finalize().into())
     }
 
+    /// The key for a `.minibackup` sealed with this recovery key: a domain-tagged hash of the key and the
+    /// backup's random salt, so two backups never share a key and the raw key is never a cipher key.
+    pub(crate) fn backup_key(&self, salt: &[u8]) -> Zeroizing<[u8; 32]> {
+        let mut h = Sha256::new();
+        h.update(b"mini.backup.recovery.v1");
+        h.update((salt.len() as u32).to_le_bytes());
+        h.update(salt);
+        h.update(self.0.as_slice());
+        Zeroizing::new(h.finalize().into())
+    }
+
     /// A short public identifier, `8F2A-61C0`, to match a printed sheet to the keyring. It is 32 bits of a
     /// hash of the key: enough to tell sheets apart, useless for guessing the key.
     pub fn fingerprint(&self) -> String {

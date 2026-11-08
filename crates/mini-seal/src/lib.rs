@@ -10,6 +10,7 @@
 //! | [`osstore`] | `OsKeyStore` and the macOS Keychain, Windows DPAPI, Linux Secret Service, memory and key-file stores | § 10 |
 //! | [`recovery`], [`export`] | recovery key format with typo detection; Copy and Download text (D13) | §§ 9, 12 |
 //! | [`kdf`] | Argon2id for the passphrase slot | § 10 |
+//! | [`backup`] | the `.minibackup` container: versioned, chunked, authenticated, sealed with a key from a passphrase or the recovery key | § 9 |
 //! | [`migrate`] | resumable sealing of plaintext and re-sealing after rotation | § 9 |
 //!
 //! A first-run sequence:
@@ -37,6 +38,7 @@
 #![deny(unsafe_code)]
 
 pub mod aad;
+pub mod backup;
 pub mod envelope;
 pub mod error;
 pub mod export;

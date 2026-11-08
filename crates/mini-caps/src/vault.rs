@@ -2,14 +2,23 @@
 //!
 //! Layout under `<profile>/vault/`:
 //!
-//! * `vault.json.enc` — JSON envelope `{version, cipher, kdf, wrappedKey, items:[{id, nonce, ct}]}` written atomically (0600).
-//!   Every item is its own XChaCha20-Poly1305 ciphertext (random 24-byte nonce, the item id as associated data),
-//!   so names, sites and usernames are encrypted too. Only the item count and ids are visible on disk.
-//! * Master key (32 random bytes):
-//!   * no passphrase → macOS login Keychain (`security add-generic-password -s mini.vault …`), or `master.key` (0600) elsewhere
-//!     or if the Keychain call fails;
-//!   * passphrase → stored only wrapped inside `vault.json.enc` with an Argon2id-derived key; the vault is locked until
-//!     [`Vault::unlock`] and nothing key-like is written anywhere else.
+//! * `vault.json.enc` — JSON envelope `{version: 2, cipher, mode, kdf?, wrappedKey?, items:[{id, sealed}]}` written
+//!   atomically (0600). Every item is its own `mini-seal` envelope (`mini-seal:1:<kid>:…`, XChaCha20-Poly1305,
+//!   random 24-byte nonce) bound to the store `vault` and the item id, so names, sites and usernames are
+//!   encrypted too and an item cannot be moved to another id. Only the item count and ids are visible on disk.
+//! * Keys (data-protection DP2, docs/design/data-protection.md § 4):
+//!   * `mode: "keyring"` (default) — the items are sealed with the `vault` data key of the profile's mini-seal
+//!     keyring (`<profile>/keys/keyring.json`). The host registers a [`VaultKeySource`]; the vault is locked
+//!     exactly when the keyring is locked (lost key, user lock, auto-lock) and opens again when it does.
+//!     Nothing key-like is stored by the vault itself.
+//!   * `mode: "passphrase"` — an extra lock the person chose: the items are sealed with a random vault key that
+//!     exists only wrapped inside `vault.json.enc` by an Argon2id-derived key. The vault is locked until
+//!     [`Vault::unlock`] and the keyring does not open it.
+//!   * Without a registered source (tools and tests that use `mini-caps` alone) the key is a `master.key` file
+//!     (0600) next to the vault: the same behaviour as the old vault, labelled weak, never used by the host.
+//! * Version 1 files (master key in the macOS Keychain item `mini.vault` or in `master.key`, or wrapped by a
+//!   passphrase) are migrated on first use: items are re-sealed under the new key, the file is replaced
+//!   atomically, and only then the old key (Keychain item and `master.key`, overwritten first) is removed.
 //!
 //! Handles returned by [`Vault::open`] for the same directory share one state, so the lock state seen by the host's
 //! REST layer and by the `vault` capability is always the same. Drop every handle to re-read the files.
@@ -18,6 +27,7 @@ use base64::Engine;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use mini_contract::*;
+use mini_seal::{Aad, DataKey, KeyId, Sealer, XChaChaSealer};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -28,6 +38,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 const FILE_NAME: &str = "vault.json.enc";
 const KEY_FILE: &str = "master.key";
+/// The Keychain item older versions kept the master key in (read and deleted by the migration only).
 const KEYCHAIN_SERVICE: &str = "mini.vault";
 const MAX_FIELD: usize = 16 * 1024;
 const MAX_TEXT: usize = 256 * 1024;
@@ -35,6 +46,9 @@ const MAX_ITEMS: usize = 10_000;
 const ARGON_M_KIB: u32 = 19 * 1024;
 const ARGON_T: u32 = 2;
 const ARGON_P: u32 = 1;
+
+/// The key domain of the vault inside the profile keyring.
+pub const KEYRING_STORE: &str = "vault";
 
 // ------------------------------------------------------------------ public types
 
@@ -257,6 +271,117 @@ impl VaultItem {
     }
 }
 
+// ------------------------------------------------------------------ key sources
+
+/// Why a key source cannot give a sealer now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VaultKeyError {
+    /// The data keys are not held (locked keyring).
+    Locked,
+    /// There is no key and none may be made (for example a missing key file next to existing items).
+    Unavailable(String),
+}
+
+/// Where the vault's item key comes from when it is in `keyring` mode. The host implements this over its
+/// unlocked keyring; the default is a key file (see the module documentation).
+pub trait VaultKeySource: Send + Sync {
+    /// A sealer that seals with the active vault key and opens with any key still held.
+    fn sealer(&self) -> Result<Arc<dyn Sealer>, VaultKeyError>;
+    /// Like [`sealer`](Self::sealer), but may start a new key: the vault is empty or is leaving its own passphrase,
+    /// so no sealed item depends on a key that might have been lost.
+    fn new_sealer(&self) -> Result<Arc<dyn Sealer>, VaultKeyError> {
+        self.sealer()
+    }
+    /// The key is a file next to the vault (`master.key`): a version 1 `master.key` is then the key itself.
+    fn is_file(&self) -> bool {
+        false
+    }
+    /// The vault moved to its own passphrase: forget anything stored for it (the file source removes `master.key`).
+    fn release(&self) {}
+}
+
+fn sources() -> &'static Mutex<HashMap<PathBuf, Arc<dyn VaultKeySource>>> {
+    static R: OnceLock<Mutex<HashMap<PathBuf, Arc<dyn VaultKeySource>>>> = OnceLock::new();
+    R.get_or_init(Default::default)
+}
+
+fn vault_dir(profile_dir: &Path) -> PathBuf {
+    let d = profile_dir.join("vault");
+    std::path::absolute(&d).unwrap_or(d)
+}
+
+/// Register where the vault of this profile gets its key (call before the first [`Vault::open`] use).
+pub fn set_key_source(profile_dir: &Path, source: Arc<dyn VaultKeySource>) {
+    lock(sources()).insert(vault_dir(profile_dir), source);
+}
+
+fn source_for(dir: &Path) -> Arc<dyn VaultKeySource> {
+    if let Some(s) = lock(sources()).get(dir) {
+        return s.clone();
+    }
+    Arc::new(FileKeySource { dir: dir.to_path_buf() })
+}
+
+/// `master.key` next to the vault: for tools and tests without a keyring. Never created over existing items.
+struct FileKeySource {
+    dir: PathBuf,
+}
+
+impl FileKeySource {
+    fn load(&self, may_create: bool) -> Result<Arc<dyn Sealer>, VaultKeyError> {
+        let key = match read_key_file(&self.dir) {
+            Some(k) => k,
+            None if !may_create => {
+                return Err(VaultKeyError::Unavailable("the vault's master key is missing (master.key was removed), so the vault cannot be opened".into()))
+            }
+            None => {
+                let k = random_key();
+                std::fs::create_dir_all(&self.dir).map_err(|e| VaultKeyError::Unavailable(format!("could not create the vault folder: {e}")))?;
+                write_private(&self.dir.join(KEY_FILE), hex::encode(&k[..]).as_bytes()).map_err(|e| VaultKeyError::Unavailable(e.message))?;
+                k
+            }
+        };
+        Ok(single_sealer(&key))
+    }
+}
+
+impl VaultKeySource for FileKeySource {
+    fn sealer(&self) -> Result<Arc<dyn Sealer>, VaultKeyError> {
+        self.load(false)
+    }
+    fn new_sealer(&self) -> Result<Arc<dyn Sealer>, VaultKeyError> {
+        self.load(true)
+    }
+    fn is_file(&self) -> bool {
+        true
+    }
+    fn release(&self) {
+        wipe_file(&self.dir.join(KEY_FILE));
+    }
+}
+
+fn single_sealer(key: &Key) -> Arc<dyn Sealer> {
+    Arc::new(XChaChaSealer::single(KeyId(1), &DataKey::from_bytes(**key)).expect("a 32-byte key"))
+}
+
+fn read_key_file(dir: &Path) -> Option<Key> {
+    let hexed = Zeroizing::new(std::fs::read_to_string(dir.join(KEY_FILE)).ok()?.trim().to_string());
+    let bytes = Zeroizing::new(hex::decode(hexed.as_bytes()).ok()?);
+    let arr: [u8; 32] = bytes.as_slice().try_into().ok()?;
+    Some(Zeroizing::new(arr))
+}
+
+/// Overwrite with zeros, then remove. Best effort (SSDs may keep the old blocks: disk encryption covers that).
+fn wipe_file(path: &Path) {
+    if let Ok(meta) = std::fs::metadata(path) {
+        if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(path) {
+            let _ = f.write_all(&vec![0u8; meta.len() as usize]);
+            let _ = f.sync_all();
+        }
+    }
+    let _ = std::fs::remove_file(path);
+}
+
 // ------------------------------------------------------------------ on-disk format
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -277,7 +402,13 @@ struct Sealed {
 #[derive(Clone, Serialize, Deserialize)]
 struct EncItem {
     id: String,
+    /// Version 2: a `mini-seal` envelope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sealed: Option<String>,
+    /// Version 1 (read only, for the migration): nonce and ciphertext under the old master key.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     nonce: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     ct: String,
 }
 
@@ -285,10 +416,36 @@ struct EncItem {
 struct VaultFile {
     version: u32,
     cipher: String,
+    /// `keyring` or `passphrase` (version 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mode: Option<String>,
     kdf: Option<KdfParams>,
     #[serde(rename = "wrappedKey")]
     wrapped_key: Option<Sealed>,
     items: Vec<EncItem>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Keyring,
+    Passphrase,
+    /// Version 1, master key in the Keychain or `master.key`.
+    LegacyKey,
+    /// Version 1, master key wrapped by a passphrase.
+    LegacyPassphrase,
+}
+
+fn mode_of(f: &VaultFile) -> Mode {
+    match (f.version, f.mode.as_deref(), f.kdf.is_some()) {
+        (2, Some("passphrase"), _) => Mode::Passphrase,
+        (2, _, _) => Mode::Keyring,
+        (_, _, true) => Mode::LegacyPassphrase,
+        _ => Mode::LegacyKey,
+    }
+}
+
+fn new_file(mode: &str) -> VaultFile {
+    VaultFile { version: 2, cipher: "xchacha20poly1305".into(), mode: Some(mode.into()), kdf: None, wrapped_key: None, items: vec![] }
 }
 
 type Key = Zeroizing<[u8; 32]>;
@@ -296,8 +453,15 @@ type Key = Zeroizing<[u8; 32]>;
 struct Inner {
     dir: PathBuf,
     file: Option<VaultFile>,
-    key: Option<Key>,
+    /// Passphrase mode: the sealer made from the unwrapped vault key, held while unlocked.
+    pass: Option<Arc<dyn Sealer>>,
+    /// `lock()` was called in keyring mode; `unlock(None)` clears it.
+    manual_lock: bool,
     meta: Vec<VaultItemMeta>,
+    meta_ready: bool,
+    /// A version 1 vault that could not be migrated (key missing): why.
+    stuck: Option<String>,
+    cleaned: bool,
 }
 
 struct Shared {
@@ -326,6 +490,7 @@ fn unb64(s: &str) -> MiniResult<Vec<u8>> {
         .map_err(|_| MiniError::internal("the vault file is damaged"))
 }
 
+/// The passphrase wrap of the vault key and the version 1 item format.
 fn seal(key: &[u8], aad: &[u8], plaintext: &[u8]) -> MiniResult<Sealed> {
     let cipher =
         XChaCha20Poly1305::new_from_slice(key).map_err(|_| MiniError::internal("bad vault key"))?;
@@ -356,8 +521,14 @@ fn open_sealed(key: &[u8], aad: &[u8], nonce: &str, ct: &str) -> Result<Zeroizin
         .map_err(|_| ())
 }
 
-fn item_aad(id: &str) -> Vec<u8> {
+/// Version 1 item context (migration only).
+fn legacy_item_aad(id: &str) -> Vec<u8> {
     [b"mini.vault.item.v1:".as_slice(), id.as_bytes()].concat()
+}
+
+/// Version 2 item context: store `vault`, the item id.
+fn item_aad(id: &str) -> Aad {
+    Aad::new(KEYRING_STORE, "vault_items", "item").key(id)
 }
 
 fn wrap_aad(kdf: &KdfParams) -> Vec<u8> {
@@ -401,7 +572,11 @@ fn wrong_passphrase() -> MiniError {
     MiniError::forbidden("that passphrase is not correct")
 }
 
-// ------------------------------------------------------------------ master key storage
+fn locked() -> MiniError {
+    MiniError::forbidden("the vault is locked")
+}
+
+// ------------------------------------------------------------------ version 1 master key (migration only)
 
 fn keychain_enabled() -> bool {
     cfg!(target_os = "macos")
@@ -410,7 +585,7 @@ fn keychain_enabled() -> bool {
             .unwrap_or(true)
 }
 
-/// One Keychain account per vault directory, so a dev profile can never overwrite another profile's key.
+/// One Keychain account per vault directory (how version 1 named it).
 fn keychain_account(dir: &Path) -> String {
     use sha2::{Digest, Sha256};
     let h = Sha256::digest(dir.to_string_lossy().as_bytes());
@@ -421,22 +596,7 @@ fn keychain_account(dir: &Path) -> String {
 mod keychain {
     use std::process::Command;
     const SECURITY: &str = "/usr/bin/security";
-    pub fn set(service: &str, account: &str, hex: &str) -> bool {
-        Command::new(SECURITY)
-            .args([
-                "add-generic-password",
-                "-U",
-                "-s",
-                service,
-                "-a",
-                account,
-                "-w",
-                hex,
-            ])
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
-    }
+    /// Read the old item (it only prints it to our pipe; nothing is ever put on a command line).
     pub fn get(service: &str, account: &str) -> Option<String> {
         let o = Command::new(SECURITY)
             .args(["find-generic-password", "-s", service, "-a", account, "-w"])
@@ -454,9 +614,6 @@ mod keychain {
 }
 #[cfg(not(target_os = "macos"))]
 mod keychain {
-    pub fn set(_: &str, _: &str, _: &str) -> bool {
-        false
-    }
     pub fn get(_: &str, _: &str) -> Option<String> {
         None
     }
@@ -491,16 +648,7 @@ fn write_private(path: &Path, data: &[u8]) -> MiniResult<()> {
     res.map_err(|e| MiniError::internal(format!("could not write the vault: {e}")))
 }
 
-fn store_master_key(dir: &Path, key: &Key) -> MiniResult<()> {
-    let hexed = Zeroizing::new(hex::encode(&key[..]));
-    if keychain_enabled() && keychain::set(KEYCHAIN_SERVICE, &keychain_account(dir), &hexed) {
-        let _ = std::fs::remove_file(dir.join(KEY_FILE));
-        return Ok(());
-    }
-    write_private(&dir.join(KEY_FILE), hexed.as_bytes())
-}
-
-fn load_master_key(dir: &Path) -> MiniResult<Key> {
+fn load_legacy_key(dir: &Path) -> MiniResult<Key> {
     let mut found: Option<Zeroizing<String>> = None;
     if keychain_enabled() {
         found = keychain::get(KEYCHAIN_SERVICE, &keychain_account(dir)).map(Zeroizing::new);
@@ -524,8 +672,9 @@ fn load_master_key(dir: &Path) -> MiniResult<Key> {
     Ok(Zeroizing::new(arr))
 }
 
-fn remove_master_key(dir: &Path) {
-    let _ = std::fs::remove_file(dir.join(KEY_FILE));
+/// Remove every trace of a version 1 master key: the file (overwritten first) and the Keychain item.
+fn remove_legacy_key(dir: &Path) {
+    wipe_file(&dir.join(KEY_FILE));
     if keychain_enabled() {
         keychain::delete(KEYCHAIN_SERVICE, &keychain_account(dir));
     }
@@ -555,33 +704,36 @@ impl Inner {
         write_private(&self.path(), &data)
     }
 
-    fn decrypt_item(&self, key: &Key, e: &EncItem) -> MiniResult<VaultItem> {
-        let pt = open_sealed(&key[..], &item_aad(&e.id), &e.nonce, &e.ct).map_err(|_| {
+    fn open_item(&self, s: &Arc<dyn Sealer>, e: &EncItem) -> MiniResult<VaultItem> {
+        let sealed = e.sealed.as_deref().ok_or_else(|| MiniError::internal("a vault item is damaged"))?;
+        let pt = s.open_text(sealed, &item_aad(&e.id)).map_err(|_| {
             MiniError::internal("a vault item could not be decrypted (wrong key or damaged file)")
         })?;
-        let mut item: VaultItem = serde_json::from_slice(&pt)
+        let mut item: VaultItem = serde_json::from_str(&pt)
             .map_err(|_| MiniError::internal("a vault item is damaged"))?;
         item.id = e.id.clone();
         Ok(item)
     }
 
-    fn encrypt_item(&self, key: &Key, item: &VaultItem) -> MiniResult<EncItem> {
-        let pt = Zeroizing::new(
-            serde_json::to_vec(item).map_err(|e| MiniError::internal(e.to_string()))?,
-        );
-        let s = seal(&key[..], &item_aad(&item.id), &pt)?;
-        Ok(EncItem {
-            id: item.id.clone(),
-            nonce: s.nonce,
-            ct: s.ct,
-        })
+    fn seal_item(&self, s: &Arc<dyn Sealer>, item: &VaultItem) -> MiniResult<EncItem> {
+        let pt = Zeroizing::new(serde_json::to_string(item).map_err(|e| MiniError::internal(e.to_string()))?);
+        let sealed = s
+            .seal_text(&pt, &item_aad(&item.id))
+            .map_err(|_| MiniError::internal("could not encrypt vault data"))?;
+        Ok(EncItem { id: item.id.clone(), sealed: Some(sealed), nonce: String::new(), ct: String::new() })
     }
 
-    fn rebuild_meta(&mut self) {
+    /// Every item opened with `from` and sealed again with `to` (the active key of `to`).
+    fn reseal_items(&self, from: &Arc<dyn Sealer>, to: &Arc<dyn Sealer>) -> MiniResult<Vec<EncItem>> {
+        let file = self.file.as_ref().ok_or_else(|| MiniError::internal("vault not initialized"))?;
+        file.items.iter().map(|e| self.seal_item(to, &self.open_item(from, e)?)).collect()
+    }
+
+    fn rebuild_meta(&mut self, s: &Arc<dyn Sealer>) {
         let mut meta = Vec::new();
-        if let (Some(file), Some(key)) = (&self.file, &self.key) {
+        if let Some(file) = &self.file {
             for e in &file.items {
-                match self.decrypt_item(key, e) {
+                match self.open_item(s, e) {
                     Ok(item) => meta.push(item.meta()),
                     Err(_) => {
                         tracing::warn!(item = %e.id, "skipping a vault item that cannot be decrypted")
@@ -596,46 +748,131 @@ impl Inner {
                 .then(a.id.cmp(&b.id))
         });
         self.meta = meta;
+        self.meta_ready = true;
     }
 
-    fn unlocked_key(&self) -> MiniResult<&Key> {
-        self.key
-            .as_ref()
-            .ok_or_else(|| MiniError::forbidden("the vault is locked"))
+    /// The sealer that is usable right now, if any (no migration here).
+    fn current(&self) -> Option<Arc<dyn Sealer>> {
+        let f = self.file.as_ref()?;
+        match mode_of(f) {
+            Mode::Passphrase => self.pass.clone(),
+            Mode::Keyring | Mode::LegacyKey => {
+                if self.manual_lock {
+                    None
+                } else {
+                    source_for(&self.dir).sealer().ok()
+                }
+            }
+            Mode::LegacyPassphrase => None,
+        }
     }
 
-    /// First use without a passphrase: create the master key and an empty vault.
+    /// Bring the cached state in line with the key source. Runs before every operation, so a locked keyring
+    /// locks the vault at once and an unlocked one opens it, and a version 1 vault is migrated.
+    fn sync(&mut self) {
+        let Some(cur) = self.current() else {
+            self.meta.clear();
+            self.meta_ready = false;
+            return;
+        };
+        if self.file.as_ref().is_some_and(|f| mode_of(f) == Mode::LegacyKey) {
+            match self.migrate_legacy_key(&cur) {
+                Ok(()) => self.stuck = None,
+                Err(e) => {
+                    self.stuck = Some(e.message);
+                    self.meta.clear();
+                    self.meta_ready = false;
+                    return;
+                }
+            }
+        }
+        if !self.meta_ready {
+            self.rebuild_meta(&cur);
+        }
+        if !self.cleaned && self.file.as_ref().is_some_and(|f| mode_of(f) == Mode::Keyring) && !source_for(&self.dir).is_file() {
+            // A `master.key` or Keychain item next to a vault that no longer uses it is a leftover of an interrupted migration.
+            remove_legacy_key(&self.dir);
+            self.cleaned = true;
+        }
+    }
+
+    /// Whether items can be read and written now.
+    fn usable(&mut self) -> bool {
+        self.sync();
+        self.file.as_ref().is_some_and(|f| matches!(mode_of(f), Mode::Keyring | Mode::Passphrase)) && self.current().is_some()
+    }
+
+    fn sealer(&mut self) -> MiniResult<Arc<dyn Sealer>> {
+        self.sync();
+        match self.file.as_ref().map(mode_of) {
+            Some(Mode::Keyring | Mode::Passphrase) => self.current().ok_or_else(locked),
+            Some(Mode::LegacyKey) => Err(match &self.stuck {
+                Some(m) => MiniError::internal(m.clone()),
+                None => locked(),
+            }),
+            _ => Err(locked()),
+        }
+    }
+
+    /// Version 1 key-mode vault: re-seal every item under the key source, replace the file, then drop the old key.
+    fn migrate_legacy_key(&mut self, to: &Arc<dyn Sealer>) -> MiniResult<()> {
+        let old = load_legacy_key(&self.dir)?;
+        let file = self.file.clone().ok_or_else(|| MiniError::internal("vault not initialized"))?;
+        let mut items = Vec::with_capacity(file.items.len());
+        let mut dropped = 0usize;
+        for e in &file.items {
+            let item = open_sealed(&old[..], &legacy_item_aad(&e.id), &e.nonce, &e.ct)
+                .ok()
+                .and_then(|pt| serde_json::from_slice::<VaultItem>(&pt).ok());
+            match item {
+                Some(mut item) => {
+                    item.id = e.id.clone();
+                    items.push(self.seal_item(to, &item)?);
+                }
+                None => dropped += 1,
+            }
+        }
+        let mut nf = file;
+        nf.version = 2;
+        nf.mode = Some("keyring".into());
+        nf.kdf = None;
+        nf.wrapped_key = None;
+        nf.items = items;
+        let prev = self.file.replace(nf);
+        if let Err(e) = self.save() {
+            self.file = prev;
+            return Err(e);
+        }
+        if dropped > 0 {
+            tracing::warn!(dropped, "vault migration left out items that were already damaged");
+        }
+        // The new file is on disk: only now remove the old key. A file-key source keeps `master.key`: it is the key.
+        if !source_for(&self.dir).is_file() {
+            remove_legacy_key(&self.dir);
+        }
+        self.cleaned = true;
+        self.meta_ready = false;
+        Ok(())
+    }
+
+    /// First use without a passphrase: an empty vault in keyring mode, sealed by the key source.
     fn ensure_initialized(&mut self) -> MiniResult<()> {
         if self.file.is_some() {
             return Ok(());
         }
-        let key = match load_master_key(&self.dir) {
-            Ok(k) => k, // a key from an interrupted earlier setup: reuse, never overwrite
-            Err(_) => {
-                std::fs::create_dir_all(&self.dir).map_err(|e| {
-                    MiniError::internal(format!("could not create the vault folder: {e}"))
-                })?;
-                let k = random_key();
-                store_master_key(&self.dir, &k)?;
-                k
-            }
-        };
-        self.file = Some(VaultFile {
-            version: 1,
-            cipher: "xchacha20poly1305".into(),
-            kdf: None,
-            wrapped_key: None,
-            items: vec![],
-        });
-        self.key = Some(key);
+        // Sealing happens only if the key source works: a locked keyring cannot start a vault.
+        source_for(&self.dir).new_sealer().map_err(key_error)?;
+        self.file = Some(new_file("keyring"));
+        self.manual_lock = false;
         self.save().inspect_err(|_| {
             self.file = None;
-            self.key = None;
-        })
+        })?;
+        self.meta_ready = false;
+        Ok(())
     }
 
-    fn find(&self, id: &str) -> MiniResult<(usize, VaultItem)> {
-        let key = self.unlocked_key()?;
+    fn find(&mut self, id: &str) -> MiniResult<(usize, VaultItem)> {
+        let s = self.sealer()?;
         let file = self
             .file
             .as_ref()
@@ -645,7 +882,14 @@ impl Inner {
             .iter()
             .position(|e| e.id == id)
             .ok_or_else(|| MiniError::not_found("no such vault item"))?;
-        Ok((idx, self.decrypt_item(key, &file.items[idx])?))
+        Ok((idx, self.open_item(&s, &file.items[idx])?))
+    }
+}
+
+fn key_error(e: VaultKeyError) -> MiniError {
+    match e {
+        VaultKeyError::Locked => locked(),
+        VaultKeyError::Unavailable(m) => MiniError::internal(m),
     }
 }
 
@@ -678,13 +922,13 @@ fn matches_filter(m: &VaultItemMeta, filter: &str) -> bool {
         && (fh == sh || fh.ends_with(&format!(".{sh}")) || sh.ends_with(&format!(".{fh}")))
 }
 
+
 // ------------------------------------------------------------------ public API
 
 impl Vault {
     /// Open (or prepare) the vault in `<profile_dir>/vault/`. Nothing is created on disk until first use.
     pub fn open(profile_dir: &Path) -> MiniResult<Vault> {
-        let dir = std::path::absolute(profile_dir.join("vault"))
-            .unwrap_or_else(|_| profile_dir.join("vault"));
+        let dir = vault_dir(profile_dir);
         let mut reg = lock(registry());
         reg.retain(|_, w| w.strong_count() > 0);
         if let Some(shared) = reg.get(&dir).and_then(Weak::upgrade) {
@@ -695,7 +939,7 @@ impl Vault {
             Ok(bytes) => {
                 let f: VaultFile = serde_json::from_slice(&bytes)
                     .map_err(|_| MiniError::internal("the vault file is damaged"))?;
-                if f.version != 1 {
+                if f.version != 1 && f.version != 2 {
                     return Err(MiniError::internal(
                         "the vault file was made by a newer version of Mini",
                     ));
@@ -712,14 +956,14 @@ impl Vault {
         let mut inner = Inner {
             dir: dir.clone(),
             file,
-            key: None,
+            pass: None,
+            manual_lock: false,
             meta: vec![],
+            meta_ready: false,
+            stuck: None,
+            cleaned: false,
         };
-        if matches!(&inner.file, Some(f) if f.kdf.is_none()) {
-            // Passphrase-less: the key is in the Keychain / master.key, so the vault is open straight away.
-            inner.key = load_master_key(&dir).ok();
-            inner.rebuild_meta();
-        }
+        inner.sync();
         let shared = Arc::new(Shared {
             inner: Mutex::new(inner),
         });
@@ -732,24 +976,26 @@ impl Vault {
     }
 
     pub fn status(&self) -> VaultStatus {
-        let i = self.inner();
+        let mut i = self.inner();
+        let usable = i.usable();
         VaultStatus {
             initialized: i.file.is_some(),
-            locked: i.file.is_some() && i.key.is_none(),
+            locked: i.file.is_some() && !usable,
             item_count: i.file.as_ref().map(|f| f.items.len()).unwrap_or(0),
         }
     }
 
-    /// Whether a passphrase protects the master key.
+    /// Whether the vault has its own passphrase (instead of following the profile keyring).
     pub fn has_passphrase(&self) -> bool {
         self.inner()
             .file
             .as_ref()
-            .map(|f| f.kdf.is_some())
+            .map(|f| matches!(mode_of(f), Mode::Passphrase | Mode::LegacyPassphrase))
             .unwrap_or(false)
     }
 
-    /// Unlock. On a vault that does not exist yet this creates it (with the passphrase, if given).
+    /// Unlock. On a vault that does not exist yet this creates it (with the passphrase, if given). A vault
+    /// that follows the profile keyring needs no passphrase: it is open whenever the keyring is.
     pub fn unlock(&self, passphrase: Option<&str>) -> MiniResult<()> {
         let mut i = self.inner();
         if i.file.is_none() {
@@ -758,17 +1004,29 @@ impl Vault {
                 None => i.ensure_initialized(),
             };
         }
-        let kdf = i.file.as_ref().and_then(|f| f.kdf.clone());
-        let key = match kdf {
-            Some(kdf) => {
+        let mode = i.file.as_ref().map(mode_of).expect("checked");
+        match mode {
+            Mode::Keyring | Mode::LegacyKey => {
+                i.manual_lock = false;
+                if i.usable() {
+                    return Ok(());
+                }
+                Err(match i.stuck.clone() {
+                    Some(m) => MiniError::internal(m),
+                    None => MiniError::forbidden("the vault is locked because Mini's data keys are locked: unlock Mini first"),
+                })
+            }
+            Mode::Passphrase | Mode::LegacyPassphrase => {
                 let p = passphrase.ok_or_else(|| {
                     MiniError::invalid("a passphrase is required to unlock the vault")
                 })?;
-                let wk = i
-                    .file
-                    .as_ref()
-                    .and_then(|f| f.wrapped_key.clone())
-                    .ok_or_else(|| MiniError::internal("the vault file is damaged"))?;
+                let (kdf, wk) = {
+                    let f = i.file.as_ref().expect("checked");
+                    (
+                        f.kdf.clone().ok_or_else(|| MiniError::internal("the vault file is damaged"))?,
+                        f.wrapped_key.clone().ok_or_else(|| MiniError::internal("the vault file is damaged"))?,
+                    )
+                };
                 let dk = derive(p, &kdf)?;
                 let raw = open_sealed(&dk[..], &wrap_aad(&kdf), &wk.nonce, &wk.ct)
                     .map_err(|_| wrong_passphrase())?;
@@ -776,23 +1034,52 @@ impl Vault {
                     .as_slice()
                     .try_into()
                     .map_err(|_| MiniError::internal("the vault file is damaged"))?;
-                Zeroizing::new(arr)
+                let key = Zeroizing::new(arr);
+                let s = single_sealer(&key);
+                if mode == Mode::LegacyPassphrase {
+                    // Version 1 items were sealed directly under this key: re-seal them in the new format.
+                    let file = i.file.clone().expect("checked");
+                    let mut items = Vec::with_capacity(file.items.len());
+                    for e in &file.items {
+                        let item = open_sealed(&key[..], &legacy_item_aad(&e.id), &e.nonce, &e.ct)
+                            .ok()
+                            .and_then(|pt| serde_json::from_slice::<VaultItem>(&pt).ok());
+                        if let Some(mut item) = item {
+                            item.id = e.id.clone();
+                            items.push(i.seal_item(&s, &item)?);
+                        }
+                    }
+                    let mut nf = file;
+                    nf.version = 2;
+                    nf.mode = Some("passphrase".into());
+                    nf.items = items;
+                    let prev = i.file.replace(nf);
+                    if let Err(e) = i.save() {
+                        i.file = prev;
+                        return Err(e);
+                    }
+                }
+                i.pass = Some(s);
+                i.meta_ready = false;
+                i.sync();
+                Ok(())
             }
-            None => load_master_key(&i.dir)?,
-        };
-        i.key = Some(key);
-        i.rebuild_meta();
-        Ok(())
+        }
     }
 
-    /// Forget the key in memory. Passphrase vaults then need [`Vault::unlock`] again.
+    /// Forget the key in memory. A passphrase vault then needs [`Vault::unlock`] with the passphrase; one that
+    /// follows the keyring needs `unlock(None)`.
     pub fn lock(&self) {
         let mut i = self.inner();
-        i.key = None;
+        i.pass = None;
+        i.manual_lock = true;
         i.meta.clear();
+        i.meta_ready = false;
     }
 
-    /// Set, change or (with `None`) remove the passphrase. The vault must be unlocked; items are not re-encrypted.
+    /// Set, change or (with `None`) remove the vault's own passphrase. The vault must be unlocked. Setting one
+    /// re-seals the items under a new random key that only the passphrase can open; removing it re-seals them
+    /// under the profile keyring's vault key.
     pub fn set_passphrase(&self, passphrase: Option<&str>) -> MiniResult<()> {
         let mut i = self.inner();
         if i.file.is_none() {
@@ -801,7 +1088,8 @@ impl Vault {
                 None => i.ensure_initialized(),
             };
         }
-        let key = Zeroizing::new(**i.unlocked_key()?);
+        let cur = i.sealer()?;
+        let mode = i.file.as_ref().map(mode_of).expect("checked");
         let old = i.file.clone().expect("checked");
         match passphrase {
             Some(p) => {
@@ -810,33 +1098,74 @@ impl Vault {
                 }
                 let kdf = new_kdf();
                 let dk = derive(p, &kdf)?;
-                let wk = seal(&dk[..], &wrap_aad(&kdf), &key[..])?;
+                // Always a fresh random vault key, wrapped by the passphrase; the items are re-sealed under it.
+                let k = random_key();
+                let new_sealer = single_sealer(&k);
+                let wrapped = seal(&dk[..], &wrap_aad(&kdf), &k[..])?;
+                let items = i.reseal_items(&cur, &new_sealer)?;
                 let f = i.file.as_mut().expect("checked");
+                f.mode = Some("passphrase".into());
                 f.kdf = Some(kdf);
-                f.wrapped_key = Some(wk);
+                f.wrapped_key = Some(wrapped);
+                f.items = items;
                 if let Err(e) = i.save() {
                     i.file = Some(old);
                     return Err(e);
                 }
-                remove_master_key(&i.dir);
+                i.pass = Some(new_sealer);
+                i.meta_ready = false;
+                source_for(&i.dir).release();
             }
             None => {
-                store_master_key(&i.dir, &key)?;
+                if mode != Mode::Passphrase {
+                    return Ok(());
+                }
+                let to = source_for(&i.dir).new_sealer().map_err(key_error)?;
+                let items = i.reseal_items(&cur, &to)?;
                 let f = i.file.as_mut().expect("checked");
+                f.mode = Some("keyring".into());
                 f.kdf = None;
                 f.wrapped_key = None;
+                f.items = items;
                 if let Err(e) = i.save() {
                     i.file = Some(old);
                     return Err(e);
                 }
+                i.pass = None;
+                i.manual_lock = false;
+                i.meta_ready = false;
             }
         }
+        i.sync();
         Ok(())
+    }
+
+    /// Re-seal every item with the active key (after the profile keyring rotated the vault key). Returns how many.
+    pub fn reseal_all(&self) -> MiniResult<usize> {
+        let mut i = self.inner();
+        if i.file.is_none() {
+            return Ok(0);
+        }
+        // Maintenance by the host, not a read by the person: an explicit `lock()` does not stop it.
+        let s = match i.file.as_ref().map(mode_of) {
+            Some(Mode::Keyring) => source_for(&i.dir).sealer().map_err(key_error)?,
+            _ => i.sealer()?,
+        };
+        let items = i.reseal_items(&s, &s)?;
+        let n = items.len();
+        let old = i.file.clone().expect("checked");
+        i.file.as_mut().expect("checked").items = items;
+        if let Err(e) = i.save() {
+            i.file = Some(old);
+            return Err(e);
+        }
+        Ok(n)
     }
 
     /// Metadata only. Empty while locked. `filter` matches name, site/provider, or a site's host (subdomains included).
     pub fn list(&self, filter: Option<&str>) -> Vec<VaultItemMeta> {
-        let i = self.inner();
+        let mut i = self.inner();
+        i.sync();
         match filter {
             Some(f) => i
                 .meta
@@ -854,7 +1183,7 @@ impl Vault {
         if i.file.is_none() {
             i.ensure_initialized()?;
         }
-        let key = Zeroizing::new(**i.unlocked_key()?);
+        let s = i.sealer()?;
         if i.file.as_ref().map(|f| f.items.len()).unwrap_or(0) >= MAX_ITEMS {
             return Err(MiniError::new(ErrorCode::Conflict, "the vault is full"));
         }
@@ -874,7 +1203,7 @@ impl Vault {
             updated_at: now,
             data: item.data,
         };
-        let enc = i.encrypt_item(&key, &full)?;
+        let enc = i.seal_item(&s, &full)?;
         let meta = full.meta();
         i.file.as_mut().expect("initialized").items.push(enc);
         if let Err(e) = i.save() {
@@ -894,7 +1223,7 @@ impl Vault {
     pub fn update(&self, id: &str, patch: VaultItemPatch) -> MiniResult<VaultItemMeta> {
         let mut i = self.inner();
         let (idx, item) = i.find(id)?;
-        let key = Zeroizing::new(**i.unlocked_key()?);
+        let s = i.sealer()?;
         let mut fields = patch.fields;
         for banned in ["kind", "id", "createdAt", "updatedAt"] {
             if fields.contains_key(banned) {
@@ -929,14 +1258,15 @@ impl Vault {
             updated_at: now_ms().max(item.updated_at),
             data,
         };
-        let enc = i.encrypt_item(&key, &updated)?;
+        let enc = i.seal_item(&s, &updated)?;
         let prev = std::mem::replace(&mut i.file.as_mut().expect("initialized").items[idx], enc);
         if let Err(e) = i.save() {
             i.file.as_mut().expect("initialized").items[idx] = prev;
             return Err(e);
         }
         let meta = updated.meta();
-        i.rebuild_meta();
+        i.meta_ready = false;
+        i.sync();
         Ok(meta)
     }
 
@@ -959,6 +1289,42 @@ impl Vault {
     /// Everything about an item, secrets included. For the shell's explicit "reveal" only.
     pub fn reveal(&self, id: &str) -> MiniResult<VaultItem> {
         self.inner().find(id).map(|(_, it)| it)
+    }
+
+    /// Every item with its secrets, for an encrypted backup (the host seals the result at once). Needs an unlocked vault.
+    pub fn export_all(&self) -> MiniResult<Vec<VaultItem>> {
+        let mut i = self.inner();
+        if i.file.is_none() {
+            return Ok(vec![]);
+        }
+        let s = i.sealer()?;
+        let file = i.file.as_ref().expect("checked");
+        file.items.iter().map(|e| i.open_item(&s, e)).collect()
+    }
+
+    /// Add an item from a backup, keeping its id and times. An id that is already here is left alone (`false`).
+    pub fn import_item(&self, item: VaultItem) -> MiniResult<bool> {
+        item.data.validate()?;
+        let mut i = self.inner();
+        if i.file.is_none() {
+            i.ensure_initialized()?;
+        }
+        let s = i.sealer()?;
+        if i.file.as_ref().is_some_and(|f| f.items.iter().any(|e| e.id == item.id)) {
+            return Ok(false);
+        }
+        if i.file.as_ref().map(|f| f.items.len()).unwrap_or(0) >= MAX_ITEMS {
+            return Err(MiniError::new(ErrorCode::Conflict, "the vault is full"));
+        }
+        let enc = i.seal_item(&s, &item)?;
+        i.file.as_mut().expect("initialized").items.push(enc);
+        if let Err(e) = i.save() {
+            i.file.as_mut().expect("initialized").items.pop();
+            return Err(e);
+        }
+        i.meta_ready = false;
+        i.sync();
+        Ok(true)
     }
 
     /// One field of an item (`password`, `username`, `key`, `token`, `totpSecret`, `notes`, `text`, `site`, …).
@@ -986,19 +1352,19 @@ fn init_with_passphrase(i: &mut Inner, passphrase: &str) -> MiniResult<()> {
     let kdf = new_kdf();
     let dk = derive(passphrase, &kdf)?;
     let wk = seal(&dk[..], &wrap_aad(&kdf), &key[..])?;
-    i.file = Some(VaultFile {
-        version: 1,
-        cipher: "xchacha20poly1305".into(),
-        kdf: Some(kdf),
-        wrapped_key: Some(wk),
-        items: vec![],
-    });
+    let mut f = new_file("passphrase");
+    f.kdf = Some(kdf);
+    f.wrapped_key = Some(wk);
+    i.file = Some(f);
     if let Err(e) = i.save() {
         i.file = None;
         return Err(e);
     }
-    i.key = Some(key);
+    i.pass = Some(single_sealer(&key));
+    i.manual_lock = false;
     i.meta.clear();
+    i.meta_ready = false;
+    i.sync();
     Ok(())
 }
 
@@ -1007,4 +1373,5 @@ fn _assert_send_sync() {
     fn is<T: Send + Sync>() {}
     is::<Vault>();
     let _ = json!({});
+    let _ = Map::<String, Value>::new();
 }

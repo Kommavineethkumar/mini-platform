@@ -27,6 +27,7 @@ export function passphraseProblem(pass: string, again: string): string | undefin
 /** Plain words for a lock reason (Locked screen). */
 export function lockText(reason: DataProtectionStatus["reason"], why?: string): { title: string; sub: string } {
   switch (reason) {
+    case "user_locked": return { title: "Mini is locked", sub: "Your data is closed. Enter your passphrase or your recovery key to open it." };
     case "os_key_lost": return { title: "Mini cannot open your data", sub: "The key in this computer's keychain is missing, for example after a reset or on a new computer. Enter your recovery key." };
     case "os_access_denied": return { title: "The keychain said no", sub: "Mini needs the keychain to open your data. Try again and choose Allow, or enter your recovery key." };
     case "keyring_lost": return { title: "The key file is missing", sub: "Your data is still encrypted and Mini will not make a new key over it. Restore the key file from a backup, then enter your recovery key." };

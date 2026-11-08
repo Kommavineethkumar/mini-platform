@@ -84,7 +84,8 @@ describe("Settings: Privacy and data", () => {
     await settle();
     expect(text()).toContain("Privacy and data");
     expect(text()).toContain("Standard");
-    expect(text()).toContain("Unlocked with this computer's keychain");
+    expect(text()).toContain("Unlocked with this computer's keyring (Secret Service).");
+    expect(text()).not.toMatch(/keychain.*Weak|Weak.*keychain/);
     expect(text()).toContain("Key check 8F2A-61C0");
     expect(button("Make a new recovery key")).toBeDefined();
     expect(button("Add passphrase")).toBeDefined();

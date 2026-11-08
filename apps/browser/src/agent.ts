@@ -17,15 +17,25 @@ import { clearPermits } from "./live";
 import { clearAgentStep } from "./live";
 import { setFrame } from "./overlay";
 import { takeNotes } from "./agentNotes";
+import { assertAllowed } from "./orgPolicy";
 
-async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: string; runId?: string; incognito?: boolean }) {
+/** The run an agent call belongs to, for History (`runId`, and `runName` when the Agent sends the task's name). */
+export function runOf(input: { runId?: string; runName?: string } | undefined): { id: string; name?: string } | undefined {
+  const id = typeof input?.runId === "string" ? input.runId.trim().slice(0, 80) : "";
+  if (!id) return undefined;
+  const name = typeof input?.runName === "string" ? input.runName.trim().slice(0, 120) : "";
+  return name ? { id, name } : { id };
+}
+
+async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: string; runId?: string; runName?: string; incognito?: boolean }) {
   await assertNotStopped();
   const url = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null;
   if (!url) throw new MiniApiError("invalid_input", "url must be a web address such as https://example.com.");
+  assertAllowed(url, { agent: true });
   let tab: Tab | undefined;
   if (!input.newTab) {
     try { tab = await pickTab(input); } catch (e) { if (input.tabId) throw e; }
-    if (tab) { mustBeDriving(tab); assertNotBlocked(tab); }
+    if (tab) { mustBeDriving(tab, { navigating: true }); assertNotBlocked(tab); }
     // A per-task Incognito run needs a private agent tab: a normal one is left alone and a new private one is opened.
     if (tab && input.incognito === true && !tab.private) tab = undefined;
   }
@@ -36,7 +46,7 @@ async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: s
     // A follow-up agent tab nests under the agent tab it grew from.
     const parent = [...agentTabs()].sort((a, b) => b.lastActive - a.lastActive)[0]?.id;
     const incognito = input.incognito === true;
-    await dispatch({ type: "open", id, url, agent: true, private: incognito, activate: !act?.private, now: Date.now(), parentId: parent ?? null });
+    await dispatch({ type: "open", id, url, agent: true, private: incognito, activate: !act?.private, now: Date.now(), parentId: parent ?? null, ...(runOf(input) ? { run: runOf(input) } : {}) });
     void mini.cap("notify", "toast", { text: `The agent opened ${hostOf(url)} in its own ${incognito ? "private " : ""}tab` }).catch(() => {});
     tab = tabs.value.tabs.find((t) => t.id === id)!;
     // A tab that isn't on screen has no page yet: create it (hidden) and wait for it.
@@ -45,6 +55,8 @@ async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: s
     await waitLoaded(id, 20000);
   } else {
     noteTab(input, tab.id);
+    // The visits that follow belong to this run (a tab can be reused by a later run).
+    if (tab.agent && runOf(input) && (tab.run?.id !== input.runId || tab.run?.name !== input.runName)) await dispatch({ type: "update", id: tab.id, patch: { run: runOf(input) } });
     await dispatch({ type: "touch", id: tab.id, now: Date.now() }, { type: "unsnooze", id: tab.id, now: Date.now() });
     await navigate(tab.id, url);
     await waitLoaded(tab.id, 20000);

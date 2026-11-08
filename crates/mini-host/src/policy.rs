@@ -3,7 +3,12 @@
 //!
 //! A policy is the **published** JSON the org's portal serves (`orgdata.rs` caches it). A key the org has not
 //! published is not enforced. Model limits are applied by the model capability, which reads the same data
-//! through `HostEnv::org_policy`; `browser.*` and `dashboard.*` are for those apps to enforce.
+//! through `HostEnv::org_policy`; `browser.*` and `dashboard.*` are for those apps to enforce (their readers are
+//! `apps/browser/src/orgPolicy.ts` and `apps/dashboard/src/core/orgPolicy.ts`). `devices.approval` is the portal's.
+//!
+//! **Every key has exactly one honest label** (PL-42): `host` or `app` means a reader and a test exist; `none`
+//! is shown as "Not enforced yet". A key may not be relabelled without both (the `ENFORCEMENT` table is
+//! mirrored in `apps/portal/src/policy.ts`, and a portal test compares the two).
 
 use crate::dispatch::glob_match;
 use crate::orgdata;
@@ -22,15 +27,15 @@ pub const ENFORCEMENT: &[(&str, &str)] = &[
     ("agent.allowRead", "host"),
     ("agent.fullModeForGuests", "host"),
     ("agent.highRisk", "host"),
-    ("agent.domains", "none"),
+    ("agent.domains", "host"),
     ("browser.allowExtensions", "none"),
     ("browser.httpsOnly", "app"),
     ("browser.downloads", "app"),
     ("browser.blockedDomains", "app"),
-    ("data.auditRetentionDays", "none"),
+    ("data.auditRetentionDays", "host"),
     ("data.allowExport", "none"),
     ("data.syncEnabled", "none"),
-    ("data.blockSecretsInPrompts", "none"),
+    ("data.blockSecretsInPrompts", "host"),
     ("data.retention.transcripts.maxDays", "host"),
     ("data.retention.transcripts.minDays", "host"),
     ("data.retention.audit.maxDays", "host"),
@@ -39,12 +44,12 @@ pub const ENFORCEMENT: &[(&str, &str)] = &[
     ("data.retention.history.minDays", "host"),
     ("models.allowedProviders", "host"),
     ("models.allowOwnKeys", "host"),
-    ("models.defaultModel", "none"),
+    ("models.defaultModel", "host"),
     ("models.maxTokensPerRun", "host"),
     ("devices.minVersion", "warn"),
     ("devices.blockAfterDays", "none"),
     ("devices.requireEncryption", "none"),
-    ("devices.approval", "none"),
+    ("devices.approval", "portal"),
     ("devices.allowDeveloperMode", "host"),
     ("dashboard.startPage", "app"),
     ("dashboard.inlineApprovals", "app"),
@@ -76,6 +81,40 @@ impl Effective {
 /// A key the org has not published allows it; only an explicit `false` locks developer mode off.
 pub fn developer_mode_allowed(eff: &Effective) -> bool {
     eff.flag("devices", "allowDeveloperMode") != Some(false)
+}
+
+/// `agent.domains`: the sites an agent may act on. `None` when the org has not published a non-empty list.
+pub fn agent_domains(eff: &Effective) -> Option<Vec<String>> {
+    if eff.org.is_none() {
+        return None;
+    }
+    let list: Vec<String> = eff
+        .area("agent")?
+        .get("domains")?
+        .as_array()?
+        .iter()
+        .filter_map(|v| v.as_str())
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    (!list.is_empty()).then_some(list)
+}
+
+/// Is `host` covered by a domain list (`example.com`, `*.example.com`, optionally with a `/path` that is ignored
+/// here: the host cannot see paths)? `example.com` is exactly that host and `*.example.com` its subdomains, like
+/// `net.fetch` hosts; with `plain_includes_subdomains` (block lists) `example.com` also covers its subdomains and
+/// `*.example.com` also covers the bare domain, because a blocked site must stay blocked one label down.
+pub fn domain_listed(list: &[String], host: &str, plain_includes_subdomains: bool) -> bool {
+    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    list.iter().any(|entry| {
+        let e = entry.trim().to_ascii_lowercase();
+        let e = e.split('/').next().unwrap_or("");
+        if let Some(rest) = e.strip_prefix("*.") {
+            host.ends_with(&format!(".{rest}")) || (plain_includes_subdomains && host == rest)
+        } else {
+            host == e || (plain_includes_subdomains && host.ends_with(&format!(".{e}")))
+        }
+    })
 }
 
 /// The policy that applies in `ctx`: empty outside an org.
@@ -377,6 +416,44 @@ mod tests {
         // only a real boolean locks it: a mistyped value never silently locks people out
         assert!(developer_mode_allowed(&devices(json!({"allowDeveloperMode": "no"}))));
         assert!(ENFORCEMENT.contains(&("devices.allowDeveloperMode", "host")));
+    }
+
+    #[test]
+    fn agent_domains_and_domain_lists() {
+        let eff = |list: Value| {
+            let mut areas = Map::new();
+            areas.insert("agent".into(), json!({ "domains": list }));
+            Effective { org: Some("o".into()), areas, ..Default::default() }
+        };
+        assert_eq!(agent_domains(&eff(json!([]))), None, "an empty list allows any site");
+        assert_eq!(agent_domains(&Effective::default()), None, "outside an org nothing is enforced");
+        assert_eq!(agent_domains(&eff(json!([" Shop.Example ", "*.docs.example", 3]))), Some(vec!["shop.example".to_string(), "*.docs.example".to_string()]));
+        let allow = vec!["shop.example".to_string(), "*.docs.example/guides".to_string()];
+        assert!(domain_listed(&allow, "shop.example", false));
+        assert!(!domain_listed(&allow, "www.shop.example", false), "plain entries are that host only");
+        assert!(domain_listed(&allow, "a.docs.example", false));
+        assert!(!domain_listed(&allow, "docs.example", false), "a wildcard is for subdomains");
+        let block = vec!["bad.example".to_string(), "*.worse.example".to_string()];
+        assert!(domain_listed(&block, "bad.example", true));
+        assert!(domain_listed(&block, "cdn.bad.example", true), "a blocked site stays blocked one label down");
+        assert!(domain_listed(&block, "worse.example", true));
+        assert!(!domain_listed(&block, "notbad.example", true), "no accidental suffix matches");
+    }
+
+    #[test]
+    fn every_key_has_one_label_and_none_is_honest() {
+        let label = |k: &str| ENFORCEMENT.iter().find(|(n, _)| *n == k).map(|(_, v)| *v);
+        for k in ["agent.domains", "data.auditRetentionDays", "data.blockSecretsInPrompts", "models.defaultModel"] {
+            assert_eq!(label(k), Some("host"), "{k} has a host reader");
+        }
+        assert_eq!(label("devices.approval"), Some("portal"));
+        for k in ["browser.allowExtensions", "data.allowExport", "data.syncEnabled", "devices.blockAfterDays", "devices.requireEncryption"] {
+            assert_eq!(label(k), Some("none"), "{k} is not enforced yet and says so");
+        }
+        let mut names: Vec<&str> = ENFORCEMENT.iter().map(|(k, _)| *k).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), ENFORCEMENT.len(), "no key is listed twice");
     }
 
     #[test]

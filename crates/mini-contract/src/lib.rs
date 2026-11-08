@@ -163,6 +163,29 @@ pub struct Manifest {
     /// Interfaces this app can use when another app offers them: `{id, range, optional?, features?}`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub consumes: Vec<Consume>,
+    /// How long the app's own stored data may be kept, per data class (CONTRACT § 2 "Retention"): `{prefix, class, days?}`.
+    /// The host's retention sweep honours it within the person's and the organisation's limits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retention: Vec<RetentionDecl>,
+}
+
+/// Data classes an app can declare for its `storage.kv` keys (the same classes as the person's retention settings).
+pub const RETENTION_CLASSES: &[&str] = &["transcripts", "history"];
+/// Most `retention` entries an app may declare.
+pub const RETENTION_MAX: usize = 32;
+/// Longest period an app may ask for, in days (the settings go to 3650).
+pub const RETENTION_MAX_DAYS: u32 = 3650;
+
+/// One data class of an app: the `storage.kv` keys that start with `prefix` hold `class` data. `days` is how long the app
+/// wants to keep them at most; the person's setting and the organisation's `maxDays`/`minDays` still apply (the sweep uses
+/// the shortest of the person's and the app's period, never below an organisation hold, never longer than an organisation cap).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RetentionDecl {
+    pub prefix: String,
+    pub class: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<u32>,
 }
 
 /// An interface one app offers to others (docs/INTEGRATION.md). `id` is namespaced (`voice.session`), `version` is semver:
@@ -485,6 +508,30 @@ impl Manifest {
         self.validate_intents()?;
         self.validate_skills()?;
         self.validate_links()?;
+        self.validate_retention()?;
+        Ok(())
+    }
+
+    /// CONTRACT § 2 "Retention": known class, a non-empty key prefix without control characters, a sane period, no repeats, bounded.
+    fn validate_retention(&self) -> MiniResult<()> {
+        if self.retention.len() > RETENTION_MAX {
+            return Err(MiniError::invalid(format!("an app may declare at most {RETENTION_MAX} retention entries")));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for r in &self.retention {
+            if !RETENTION_CLASSES.contains(&r.class.as_str()) {
+                return Err(MiniError::invalid(format!("retention class `{}` must be one of {}", r.class, RETENTION_CLASSES.join(", "))));
+            }
+            if r.prefix.is_empty() || r.prefix.len() > 100 || r.prefix.chars().any(|c| c.is_control()) {
+                return Err(MiniError::invalid("retention prefix must be 1 to 100 characters of a storage key, without control characters"));
+            }
+            if matches!(r.days, Some(0)) || r.days.is_some_and(|d| d > RETENTION_MAX_DAYS) {
+                return Err(MiniError::invalid(format!("retention days for `{}` must be from 1 to {RETENTION_MAX_DAYS} (leave it out to follow the person's setting)", r.prefix)));
+            }
+            if !seen.insert(r.prefix.clone()) {
+                return Err(MiniError::invalid(format!("duplicate retention prefix `{}`", r.prefix)));
+            }
+        }
         Ok(())
     }
 
@@ -1292,5 +1339,38 @@ mod tests {
         let v = serde_json::to_value(&a).unwrap();
         assert_eq!(v["kind"], "external");
         assert_eq!(v["agentId"], "ag_1");
+    }
+
+    #[test]
+    fn retention_declarations_are_optional_validated_and_round_trip() {
+        let mut m = sample();
+        assert!(m.retention.is_empty());
+        assert!(serde_json::to_value(&m).unwrap().get("retention").is_none(), "absent stays absent");
+        m.retention = vec![
+            RetentionDecl { prefix: "conv:".into(), class: "transcripts".into(), days: Some(14) },
+            RetentionDecl { prefix: "visits:".into(), class: "history".into(), days: None },
+        ];
+        m.validate().unwrap();
+        let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+        assert_eq!(back, m);
+        let bad = |mutate: &dyn Fn(&mut Manifest)| {
+            let mut m = sample();
+            mutate(&mut m);
+            m.validate().unwrap_err().message
+        };
+        let one = |p: &str, c: &str, d: Option<u32>| vec![RetentionDecl { prefix: p.into(), class: c.into(), days: d }];
+        assert!(bad(&|m| m.retention = one("a:", "audit", None)).contains("must be one of"), "audit rows are the host's, not an app's");
+        assert!(bad(&|m| m.retention = one("", "transcripts", None)).contains("prefix"));
+        assert!(bad(&|m| m.retention = one("a\nb", "transcripts", None)).contains("control"));
+        assert!(bad(&|m| m.retention = one("a:", "transcripts", Some(0))).contains("from 1 to 3650"));
+        assert!(bad(&|m| m.retention = one("a:", "transcripts", Some(4000))).contains("from 1 to 3650"));
+        assert!(bad(&|m| m.retention = [one("a:", "transcripts", None), one("a:", "history", None)].concat()).contains("duplicate"));
+        assert!(bad(&|m| m.retention = (0..33).map(|i| RetentionDecl { prefix: format!("p{i}:"), class: "history".into(), days: None }).collect()).contains("at most 32"));
+        // an older manifest without the field still parses
+        let raw = serde_json::json!({"schema": "mini.app/v1", "id": "dev.t.x", "name": "X", "version": "1.0.0", "publisher": {"id": "t", "name": "T"},
+            "retention": [{"prefix": "chat:", "class": "transcripts", "days": 7}]});
+        let m: Manifest = serde_json::from_value(raw).unwrap();
+        m.validate().unwrap();
+        assert_eq!(m.retention[0].days, Some(7));
     }
 }

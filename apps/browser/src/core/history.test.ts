@@ -74,3 +74,33 @@ describe("search and titles", () => {
     expect(g.map((x) => x.label)).toEqual(["Today", "Yesterday"]);
   });
 });
+
+describe("agent visits carry their run", () => {
+  it("records the run and its name on agent visits only", () => {
+    const a = recordVisit([], { url: "https://example.com/a", at: T0 }, { by: "agent", run: "run_1", runName: "Find a flight" });
+    expect(a[0]).toEqual({ url: "https://example.com/a", title: "", visitedAt: T0, by: "agent", run: "run_1", runName: "Find a flight" });
+    const you = recordVisit([], { url: "https://example.com/a", at: T0 }, { by: "you", run: "run_1", runName: "x" });
+    expect(you[0]).not.toHaveProperty("run");
+    expect(you[0]).not.toHaveProperty("runName");
+  });
+
+  it("does not fold a visit of another run into the entry of the first", () => {
+    let l = recordVisit([], { url: "https://example.com/a", at: T0 }, { by: "agent", run: "run_1", runName: "One" });
+    l = recordVisit(l, { url: "https://example.com/a", at: T0 + 1000 }, { by: "agent", run: "run_2", runName: "Two" });
+    expect(l.map((e) => e.run)).toEqual(["run_1", "run_2"]);
+    l = recordVisit(l, { url: "https://example.com/a", at: T0 + 2000 }, { by: "agent", run: "run_2", runName: "Two (renamed)" });
+    expect(l).toHaveLength(2);
+    expect(l[1]).toMatchObject({ run: "run_2", runName: "Two (renamed)" });
+  });
+
+  it("finds an agent visit by the name of its run, but never matches a person's visit on it", () => {
+    let l = recordVisit([], { url: "https://example.com/a", title: "Fares", at: T0 }, { by: "agent", run: "run_1", runName: "Find a flight" });
+    l = recordVisit(l, { url: "https://example.com/b", title: "Blog", at: T0 + 1 });
+    expect(searchHistory(l, "flight").map((e) => e.url)).toEqual(["https://example.com/a"]);
+    expect(searchHistory(l, "flight", 25, "you")).toEqual([]);
+  });
+
+  it("private tabs still never record, with or without a run", () => {
+    expect(recordVisit([], { url: "https://example.com/a", at: T0 }, { private: true, by: "agent", run: "run_1" })).toEqual([]);
+  });
+});

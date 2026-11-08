@@ -22,6 +22,8 @@ export interface Tab {
   parentId?: string | null;
   /** Hidden from every list until this time (ms); the tab then comes back. */
   snoozedUntil?: number | null;
+  /** Agent tabs: the run that drives the tab now, so its visits carry the run's name in History. */
+  run?: { id: string; name?: string };
   /** Engine the person picked for this tab ("Reopen in Chromium"): `"system"` or an engine pack's id. Null/absent = the usual rules. */
   engine?: string | null;
 }
@@ -35,7 +37,11 @@ export interface TabsState {
   rev: number;
 }
 
-export interface HistoryEntry { url: string; title: string; visitedAt: number; by: "you" | "agent" }
+/**
+ * One visit. `run` / `runName` say which agent run opened it (agent visits only; `runName` is the task's name when the
+ * Agent sent one). `id` is the host history entry's id, set on entries that came from the host's history API (data-protection.md DP12).
+ */
+export interface HistoryEntry { url: string; title: string; visitedAt: number; by: "you" | "agent"; run?: string; runName?: string; id?: string }
 
 export interface BookmarkFolder { id: string; name: string }
 export interface Bookmark { id: string; url: string; title: string; folder: string | null; addedAt: number }

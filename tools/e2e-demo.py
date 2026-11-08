@@ -283,6 +283,35 @@ def run(tmp, procs):
     s, r, _ = http("GET", P + "/portal/v1/orgs/" + org["id"] + "/audit", None, r["token"])
     check(s == 403, "a member cannot read the org audit log", r)
 
+    # ---- org policy: the admin publishes it, the host serves it, and a new device waits for approval
+    s, adm, _ = http("POST", P + "/portal/v1/auth/login", {"email": "admin@acme.test", "password": admin_pw})
+    check(s == 200 and adm.get("token"), "the org admin signs in to the portal directly", adm)
+    A = adm["token"]
+    for area, body in (("browser", {"blockedDomains": ["blocked.example"], "httpsOnly": True, "downloads": "block"}),
+                       ("devices", {"approval": "manual"}),
+                       ("agent", {"domains": ["*.acme.test"]})):
+        s, r, _ = http("PUT", P + f"/portal/v1/orgs/{org['id']}/policies/{area}", {"json": body}, A)
+        s2, r2, _ = http("POST", P + f"/portal/v1/orgs/{org['id']}/policies/{area}/publish", {}, A)
+        check(s == 200 and s2 == 200, f"the admin publishes the {area} policy", (r, r2))
+    s, pol = api("POST", "/api/v1/policy/refresh?context=current")
+    check(s == 200 and pol["policy"]["browser"]["blockedDomains"] == ["blocked.example"] and pol["policy"]["browser"]["httpsOnly"] is True
+          and pol["policy"]["browser"]["downloads"] == "block",
+          "the host serves the published Browser policy (what the Browser app enforces)", pol.get("policy"))
+    check(pol["enforcement"]["agent.domains"] == "host" and pol["enforcement"]["devices.approval"] == "portal"
+          and pol["enforcement"]["browser.allowExtensions"] == "none", "every key says honestly who enforces it", pol.get("enforcement"))
+    s, r, _ = http("POST", P + "/portal/v1/auth/login", {"email": "rahul@acme.test", "password": rahul_pw,
+                   "device": {"name": "New laptop", "os": "linux", "miniVersion": "9.9.9"}})
+    check(s == 200 and r["device"]["status"] == "pending", "with approval set to manual a new device starts pending", r)
+    new_device, new_token = r["device"]["id"], r["token"]
+    s, r, _ = http("GET", P + "/portal/v1/me", None, new_token)
+    check(s == 200, "a pending device can still ask who it is (to show \"waiting for approval\")", r)
+    s, r, _ = http("GET", P + "/portal/v1/orgs", None, new_token)
+    check(s == 403 and r["error"]["detail"]["code"] == "device_pending", "a pending device is refused with device_pending, not a bare 403", r)
+    s, r, _ = http("POST", P + f"/portal/v1/orgs/{org['id']}/devices/{new_device}/approve", {}, A)
+    check(s == 200, "an admin approves the device", r)
+    s, r, _ = http("GET", P + "/portal/v1/orgs", None, new_token)
+    check(s == 200, "the approved device works with the token it already had", r)
+
     # ---- back to the local workspace
     s, r = api("PUT", "/api/v1/contexts/active", {"workspace": local_ws})
     s, apps = api("GET", "/api/v1/apps?context=current")
@@ -303,6 +332,111 @@ def run(tmp, procs):
             if canary.encode() in open(os.path.join(tmp, "home", name), "rb").read():
                 found.append(name)
     check(not found, "no canary in the SQLite file or its WAL", found)
+
+    # ---- data protection: encrypted backup through the CLI, restored on a second machine, and no secret in any log
+    secrets = ["CANARY-e2e-7f3a9c1d"]
+    vault_pw = "E2E-VAULT-PW-2b9f41-hunter2"
+    backup_pw = "e2e backup phrase 51c7d0"
+    s, rk = api("GET", "/api/v1/data-protection/recovery-key")
+    check(s == 200 and rk.get("pending") and rk["recovery"]["key"], "the recovery key is shown once (keyfile profile)", {k: v for k, v in rk.items() if k != "recovery"})
+    recovery_key = rk["recovery"]["key"]
+    api("POST", "/api/v1/data-protection/recovery-key/acknowledge", {})
+    secrets += [vault_pw, backup_pw, recovery_key, recovery_key.replace("-", "")]
+    s, it = api("POST", "/api/v1/vault/items", {"kind": "login", "title": "E2E bank", "site": "bank.example", "username": "me", "secret": vault_pw})
+    check(s == 200 and vault_pw not in json.dumps(it), "a vault item is saved on the keyring without echoing its secret", it)
+    vault_id = it["id"]
+    s, r = api("POST", "/api/v1/actions/invoke", {"action": "notes.create.v1", "input": {"text": "Backup note " + secrets[0]}})
+    check(s == 200 and r.get("status") == "ok", "a note with the canary is saved before the backup", r)
+    s, sealed = api("GET", "/api/v1/data-protection/status")
+    check(s == 200 and sealed["keystore"]["backend"] == "key-file" and sealed["protection"] == "Weak", "the status says key file and Weak (so the page cannot say keychain)", sealed.get("keystore"))
+    hdir = os.path.join(tmp, "home")
+    vdir = os.path.join(hdir, "vault")
+    on_disk = b"".join(open(os.path.join(dp, f), "rb").read() for dp, _, fs in os.walk(vdir) for f in fs)
+    check(on_disk and vault_pw.encode() not in on_disk, "the vault file holds no plaintext password", len(on_disk))
+
+    cli_out = []
+
+    def cli(args, stdin_text, approve, profile, expect_ok=True):
+        """Run `mini <args>` as the person's terminal would and approve its request in the 'Mini window' (the shell token)."""
+        p = subprocess.Popen([BIN] + args + ["--profile", profile], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True)
+        p.stdin.write(stdin_text + "\n")
+        p.stdin.close()
+        decided = None
+        if approve:
+            for _ in range(200):
+                if p.poll() is not None:
+                    break
+                _, reqs = http("GET", approve[0] + "/api/v1/requests?status=pending", None, approve[1])[:2]
+                lst = reqs if isinstance(reqs, list) else reqs.get("requests", [])
+                mine = [q for q in lst if q.get("via") == "cli" and q.get("kind") == "action"]
+                if mine:
+                    decided = mine[0]
+                    http("POST", approve[0] + f"/api/v1/requests/{mine[0]['id']}/decide", {"decision": "allow_once"}, approve[1])
+                    break
+                time.sleep(0.1)
+        try:
+            out = p.communicate(timeout=120)[0]
+        except subprocess.TimeoutExpired:
+            p.kill()
+            out = p.communicate()[0]
+        cli_out.append(out)
+        return p.returncode, out, decided
+
+    bfile = os.path.join(tmp, "e2e.minibackup")
+    rc, out, req = cli(["backup", "--out", bfile, "--passphrase-stdin"], backup_pw, (H, T), hdir)
+    check(rc == 0 and os.path.exists(bfile), "`mini backup` waits for an approval in Mini, then writes the file", out)
+    check(req and req.get("risk") == "high" and backup_pw not in json.dumps(req), "the approval is High risk and never carries the passphrase", req)
+    raw = open(bfile, "rb").read()
+    check(raw.startswith(b"MINIBACKUP\n") and all(x.encode() not in raw for x in [secrets[0], vault_pw, "bank.example", "Backup note"]),
+          "the .minibackup is versioned and readable by nobody without the passphrase", len(raw))
+    check(oct(os.stat(bfile).st_mode & 0o777) == "0o600", "the backup file is private to the person (0600)")
+    rc, out, _ = cli(["backup", "--out", bfile, "--passphrase-stdin"], backup_pw, None, hdir)
+    check(rc != 0 and "exists already" in out, "`mini backup` does not overwrite a file by accident", out)
+
+    # a second machine: another profile, another keystore, the same binary
+    home2 = os.path.join(tmp, "home2")
+    env2 = dict(env, MINI_HOME=home2)
+    h2port = free_port()
+    H2 = f"http://127.0.0.1:{h2port}"
+    h2log = os.path.join(tmp, "host2.log")
+    procs.append(subprocess.Popen([BIN, "serve", "--port", str(h2port), "--profile", home2, "--dev"], stdout=open(h2log, "w"), stderr=subprocess.STDOUT, env=env2))
+    wait_up(H2 + "/api/v1/status", procs[-1], h2log)
+    s, t2, _ = http("GET", H2 + "/api/v1/dev/shell-token")
+    T2 = t2["token"]
+    api2 = lambda m, p, d=None: http(m, H2 + p, d, T2)[:2]
+    s, st2 = api2("GET", "/api/v1/data-protection/status")
+    check(s == 200 and st2["state"] == "ready", "the second machine starts with its own keys", st2.get("state"))
+    rc, out, _ = cli(["restore", bfile, "--passphrase-stdin"], "not the right phrase at all", (H2, T2), home2)
+    check(rc != 0, "`mini restore` with the wrong passphrase fails", out)
+    s, ex = api2("POST", "/api/v1/data/export", {})
+    check(s == 200 and secrets[0] not in json.dumps(ex), "a failed restore wrote nothing", None)
+    rc, out, req = cli(["restore", bfile, "--passphrase-stdin"], backup_pw, (H2, T2), home2)
+    check(rc == 0 and "Restored" in out, "`mini restore` adds the data to the other machine after an approval", out)
+    s, ex = api2("POST", "/api/v1/data/export", {})
+    check(s == 200 and "Backup note " + secrets[0] in json.dumps(ex), "the note is on the second machine", None)
+    s, rv = api2("POST", f"/api/v1/vault/items/{vault_id}/reveal", {})
+    check(s == 200 and rv.get("secret") == vault_pw, "the vault item opens on the second machine with its own keys", rv if s != 200 else None)
+    rc, out, _ = cli(["restore", bfile, "--passphrase-stdin"], backup_pw, (H2, T2), home2)
+    check(rc == 0 and "Left as they were" in out, "restoring twice adds nothing and overwrites nothing", out)
+    s, st2 = api2("GET", "/api/v1/data-protection/status")
+    check(s == 200 and st2["state"] == "ready", "the second machine stays unlocked and sealed", st2.get("state"))
+    s, r = api("POST", "/api/v1/data-protection/lock", {"reason": "manual"})
+    check(s == 200 and r["state"] == "locked" and r["reason"] == "user_locked", "Lock now locks the host (the shell shows its lock screen)", r)
+    s, rv = api("POST", f"/api/v1/vault/items/{vault_id}/reveal", {})
+    check(s in (403, 409) and vault_pw not in json.dumps(rv), "the vault is locked with it", rv)
+    s, r = api("POST", "/api/v1/data-protection/unlock", {"recoveryKey": recovery_key})
+    check(s == 200 and r["state"] == "ready", "the recovery key opens it again", r)
+
+    # nothing secret in any log or any command output of the whole run
+    time.sleep(0.3)
+    logs = {"host": hlog, "portal": plog, "host2": h2log}
+    leaked = [(n, x[:8]) for n, f in logs.items() for x in secrets if x.encode() in open(f, "rb").read()]
+    leaked += [("cli", x[:8]) for x in secrets for o in cli_out if x in o]
+    check(not leaked, "no canary, vault password, passphrase or recovery key in any log or CLI output", leaked)
+    check(all(b"mini-seal:1:" not in open(f, "rb").read() for f in logs.values()), "no sealed envelope text in any log")
+    for name in os.listdir(home2):
+        if name.startswith("mini.db"):
+            check(secrets[0].encode() not in open(os.path.join(home2, name), "rb").read(), "no canary in the second machine's database files")
 
     print(f"\nall {passed} checks passed")
 

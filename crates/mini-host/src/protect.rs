@@ -14,12 +14,18 @@ use mini_seal::osstore::{default_os_store, KeyFileStore, NoKeystore, OsKeyStore}
 use mini_seal::recovery::RecoveryKey;
 use mini_seal::{LockReason, SealError};
 use mini_store::protect::STORES;
+use std::sync::Arc;
 use mini_store::{SealColumn, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use zeroize::Zeroizing;
+
+/// The vault's key domain in the keyring, next to the `STORES` the database uses.
+pub const VAULT_STORE: &str = "vault";
+/// Every key domain a new keyring gets.
+const ALL_STORES: [&str; 5] = ["kv", "activity", "requests", "history", VAULT_STORE];
 
 const NS: &str = "core:sealMigration";
 const KEY: &str = "state";
@@ -48,12 +54,13 @@ fn lock_name(r: LockReason) -> &'static str {
         LockReason::OsKeyLost => "os_key_lost",
         LockReason::OsAccessDenied => "os_access_denied",
         LockReason::KeyringLost => "keyring_lost",
+        LockReason::UserLocked => "user_locked",
     }
 }
 
-fn map(e: SealError) -> MiniError {
+pub(crate) fn map(e: SealError) -> MiniError {
     let code = match &e {
-        SealError::WrongPassphrase | SealError::WrongRecoveryKey | SealError::RecoveryKey(_) | SealError::PassphraseTooShort { .. } | SealError::NeedsPassphrase(_) => ErrorCode::InvalidInput,
+        SealError::WrongPassphrase | SealError::WrongRecoveryKey | SealError::RecoveryKey(_) | SealError::PassphraseTooShort { .. } | SealError::NeedsPassphrase(_) | SealError::BadBackup(_) | SealError::BackupTooNew { .. } | SealError::BackupOpenFailed => ErrorCode::InvalidInput,
         SealError::Io(_) | SealError::Crypto(_) => ErrorCode::Internal,
         _ => ErrorCode::Conflict,
     };
@@ -122,7 +129,7 @@ impl DataProtection {
     }
 
     fn create(&self, passphrase: Option<&str>) -> Result<Unlocked, SealError> {
-        let mut o = CreateOptions::new(&STORES);
+        let mut o = CreateOptions::new(&ALL_STORES);
         o.passphrase = passphrase;
         let created = Keyring::create(&self.dir, &o, &*self.os)?;
         *self.pending.lock().unwrap() = Some(created.recovery_key.to_text());
@@ -130,7 +137,11 @@ impl DataProtection {
         Ok(created.unlocked)
     }
 
-    fn apply(&self, store: &Store, phase: Phase) {
+    fn apply(&self, store: &Store, mut phase: Phase) {
+        if let Phase::Unlocked { u, .. } = &mut phase {
+            // A keyring made before the vault moved onto it has no `vault` domain yet.
+            ensure_vault_store(u);
+        }
         match &phase {
             Phase::Unlocked { u, .. } => {
                 if store.protection().install(u).is_err() {
@@ -263,6 +274,7 @@ impl DataProtection {
                 for s in STORES {
                     u.rotate_data_key(s)?;
                 }
+                u.rotate_data_key(VAULT_STORE)?;
             }
             Ok(k)
         })?;
@@ -271,11 +283,79 @@ impl DataProtection {
                 store.protection().install(u)?;
             }
             write_state(store, &MigDoc::new("reseal"))?;
+            self.reseal_vault();
         }
         *self.created_ms.lock().unwrap() = now_ms() as u64;
         let text = key.to_text().to_string();
         *self.pending.lock().unwrap() = Some(Zeroizing::new(text.clone()));
         Ok(self.doc_for(&text))
+    }
+
+    /// After a rotation the vault is re-sealed under the new key at once (it is small), then the old key is retired.
+    /// A vault with its own passphrase does not use the keyring's key and is left alone.
+    fn reseal_vault(&self) {
+        let Some(profile) = self.dir.parent() else { return };
+        let Ok(v) = mini_caps::vault::Vault::open(profile) else { return };
+        if !v.has_passphrase() {
+            if let Err(e) = v.reseal_all() {
+                tracing::warn!(error = %e.message, "the vault could not be re-sealed after the key rotation; the old vault key is kept");
+                return;
+            }
+        }
+        let _ = self.need_unlocked(|u| {
+            let st = u.status();
+            if let Some(info) = st.stores.iter().find(|x| x.name == VAULT_STORE) {
+                for kid in info.kids.iter().filter(|k| **k != info.active_kid) {
+                    u.retire_data_key(VAULT_STORE, mini_seal::KeyId(*kid))?;
+                }
+            }
+            Ok(())
+        });
+    }
+
+    // ------------------------------------------------------------ vault key, lock, backup helpers
+
+    /// The sealer for the vault's data key, or `None` while locked (the vault is then locked too).
+    pub fn vault_sealer(&self) -> Option<Arc<dyn mini_seal::Sealer>> {
+        match &mut *self.phase.lock().unwrap() {
+            Phase::Unlocked { u, .. } => {
+                ensure_vault_store(u);
+                u.sealer(VAULT_STORE).ok().map(|s| Arc::new(s) as Arc<dyn mini_seal::Sealer>)
+            }
+            _ => None,
+        }
+    }
+
+    /// Lock on purpose (the Lock button, auto-lock on idle or sleep): the keys leave memory, the sealed stores and
+    /// the vault answer `sealed_locked`, and the OS slot is not retried by itself, so unlocking needs the
+    /// passphrase or the recovery key. Already locked is fine.
+    pub fn lock_now(&self, store: &Store) -> MiniResult<()> {
+        let mut p = self.phase.lock().unwrap();
+        match &*p {
+            Phase::Unlocked { .. } => {}
+            Phase::Locked { .. } => return Ok(()),
+            Phase::NeedsSetup { .. } => return Err(MiniError::new(ErrorCode::Conflict, "Nothing to lock yet: choose a passphrase first.").with_detail(json!({ "reason": "needs_setup" }))),
+        }
+        let kr = Keyring::open(&self.dir).map_err(map)?;
+        // Dropping the old phase wipes the keys; the store forgets its sealers at once.
+        *p = Phase::Locked { reason: LockReason::UserLocked, keyring: Some(kr) };
+        drop(p);
+        *self.pending.lock().unwrap() = None;
+        store.protection().set_locked(lock_name(LockReason::UserLocked));
+        Ok(())
+    }
+
+    /// The public fingerprint of the recovery key this keyring was made with (`8F2A-61C0`), while unlocked.
+    pub fn recovery_fingerprint(&self) -> Option<String> {
+        match &*self.phase.lock().unwrap() {
+            Phase::Unlocked { u, .. } => u.status().slots.iter().find(|s| s.kind == SlotKind::Recovery).and_then(|s| s.fingerprint.clone()),
+            _ => None,
+        }
+    }
+
+    /// Whether `key` is the recovery key of this computer's keyring (so a backup sealed with it can be opened later).
+    pub fn is_my_recovery_key(&self, key: &RecoveryKey) -> bool {
+        self.recovery_fingerprint().is_some_and(|f| f == key.fingerprint())
     }
 
     // ------------------------------------------------------------ passphrase slot
@@ -312,12 +392,15 @@ impl DataProtection {
                 "reason": lock_name(*reason),
                 "canUsePassphrase": keyring.as_ref().is_some_and(|k| k.has_slot(SlotKind::Passphrase)),
                 "canUseRecovery": keyring.is_some(),
-                "canRetryOs": keyring.as_ref().is_some_and(|k| k.has_slot(SlotKind::Os)),
+                // A deliberate lock is not undone by the keychain: that would make locking pointless.
+                "canRetryOs": *reason != LockReason::UserLocked && keyring.as_ref().is_some_and(|k| k.has_slot(SlotKind::Os)),
                 "keyringLost": keyring.is_none(),
+                "hasOsSlot": keyring.as_ref().is_some_and(|k| k.has_slot(SlotKind::Os)),
             })),
             Phase::NeedsSetup { why } => ("needs_setup", json!({ "reason": "needs_passphrase", "why": why })),
         };
         v["state"] = json!(state);
+        v["autoLock"] = auto_lock(store, v["hasOsSlot"].as_bool());
         v["keystore"] = json!({ "backend": backend, "level": self.os.level().label(), "available": matches!(self.os.availability(), mini_seal::osstore::Availability::Available) });
         v["migration"] = json!({ "needed": unsealed > 0, "unsealed": unsealed, "columns": counts, "running": *self.migrating.lock().unwrap(), "state": mig.map(|m| m.summary()) });
         v["recoveryPending"] = json!(self.pending.lock().unwrap().is_some());
@@ -483,6 +566,22 @@ impl MigDoc {
         let damaged: u64 = self.columns.values().map(|c| c.damaged).sum();
         json!({ "mode": self.mode, "done": self.done, "scanned": scanned, "sealed": sealed, "total": total, "damaged": damaged,
                 "fraction": if total == 0 { 1.0 } else { (scanned as f64 / total as f64).min(1.0) }, "startedAt": self.started_at, "finishedAt": self.finished_at })
+    }
+}
+
+/// Auto-lock settings as the shell uses them: `{idleMinutes, onSleep, custom}`. Off by default when the OS keystore
+/// unlocks Mini (the keychain would just open it again); with no OS slot (passphrase only) locking on sleep is on.
+pub fn auto_lock(store: &Store, has_os_slot: Option<bool>) -> Value {
+    let get = |k: &str| store.setting_get(k).ok().flatten();
+    let idle = get("privacy.autoLock.idleMinutes").and_then(|v| v.as_i64()).filter(|n| (0..=1440).contains(n));
+    let sleep = get("privacy.autoLock.onSleep").and_then(|v| v.as_bool());
+    let os = has_os_slot.unwrap_or(true);
+    json!({ "idleMinutes": idle.unwrap_or(0), "onSleep": sleep.unwrap_or(!os), "custom": idle.is_some() || sleep.is_some() })
+}
+
+fn ensure_vault_store(u: &mut Unlocked) {
+    if matches!(u.sealer(VAULT_STORE), Err(SealError::UnknownStore(_))) && u.add_store(VAULT_STORE).is_err() {
+        tracing::warn!("could not add the vault key domain to the key file");
     }
 }
 

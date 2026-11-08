@@ -77,9 +77,9 @@ export function PassphraseSetup({ why, onDone, cta = "Set passphrase" }: { why?:
 }
 
 /** The Locked screen: passphrase, recovery key, retry the keychain, and (last, with a warning) erase. */
-export function LockedPanel({ st, onUnlocked }: { st: DataProtectionStatus; onUnlocked: (st: DataProtectionStatus) => void }) {
+export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataProtectionStatus; onUnlocked: (st: DataProtectionStatus) => void; allowErase?: boolean }) {
   const [pass, setPass] = useState(""); const [rk, setRk] = useState("");
-  const [mode, setMode] = useState<"pass" | "key">(st.reason === "needs_passphrase" && st.canUsePassphrase !== false ? "pass" : "key");
+  const [mode, setMode] = useState<"pass" | "key">((st.reason === "needs_passphrase" || st.reason === "user_locked") && st.canUsePassphrase ? "pass" : "key");
   const [suggest, setSuggest] = useState<string | undefined>();
   const [erase, setErase] = useState(false);
   const act = useAction();
@@ -110,7 +110,7 @@ export function LockedPanel({ st, onUnlocked }: { st: DataProtectionStatus; onUn
           ? <Button kind="primary" onClick={() => void unlock({ passphrase: pass })} disabled={act.busy || !pass}>{act.busy ? "Unlocking..." : "Unlock"}</Button>
           : st.canUseRecovery && <Button kind="primary" onClick={() => void unlock({ recoveryKey: rk })} disabled={act.busy || !rk.trim()}>{act.busy ? "Unlocking..." : "Unlock with recovery key"}</Button>}
         {st.canRetryOs && <Button onClick={() => void unlock({ retryOs: true })} disabled={act.busy}>Try the keychain again</Button>}
-        <Button kind="ghost" onClick={() => setErase(!erase)}>Erase sealed data</Button>
+        {allowErase && <Button kind="ghost" onClick={() => setErase(!erase)}>Erase sealed data</Button>}
       </div>
       {suggest && <div class="muted" style={{ fontSize: 12 }}>Did you mean <b>{suggest}</b>?</div>}
       {erase && (

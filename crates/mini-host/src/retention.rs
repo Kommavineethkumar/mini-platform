@@ -28,6 +28,49 @@ pub const TRANSCRIPT_PREFIXES: &[(&str, &str)] = &[
     ("dev.mini.terminal", "history"),
     ("dev.mini.voice", "transcript"),
 ];
+/// One declared piece of an app's storage: `storage.kv` keys starting with `prefix` hold `class` data; `days` is the
+/// app's own limit (manifest `retention`, CONTRACT § 2 "Retention"). Built-in transcript prefixes have no `days`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declared {
+    pub app: String,
+    pub prefix: String,
+    pub class: &'static str,
+    pub days: Option<u32>,
+}
+
+/// The built-in list plus what installed (enabled or not) apps declare in their manifests. An app's own declaration
+/// wins over the built-in entry for the same prefix. One entry per `(app, prefix)`.
+pub fn declared(state: &HostState) -> Vec<Declared> {
+    let mut out: Vec<Declared> = TRANSCRIPT_PREFIXES.iter().map(|(a, p)| Declared { app: (*a).into(), prefix: (*p).into(), class: "transcripts", days: None }).collect();
+    for app in state.store.app_list().unwrap_or_default() {
+        for r in &app.manifest.retention {
+            let class = if r.class == "history" { "history" } else { "transcripts" };
+            let d = Declared { app: app.id.clone(), prefix: r.prefix.clone(), class, days: r.days };
+            match out.iter_mut().find(|x| x.app == d.app && x.prefix == d.prefix) {
+                Some(e) => *e = d,
+                None => out.push(d),
+            }
+        }
+    }
+    out
+}
+
+/// The period that applies to one declared prefix, given the class's effective period (`effective()[class]`).
+/// The shortest of the person's/organisation's and the app's wins; an organisation hold (`orgMin`) is a floor and the
+/// organisation cap is already inside `days`. A person who explicitly chose "until I delete" (0) is not overridden by an app.
+pub fn declared_days(class_eff: &Value, app_days: Option<u32>) -> i64 {
+    let days = class_eff["days"].as_i64().unwrap_or(0);
+    let Some(a) = app_days.map(i64::from) else { return days };
+    if days == 0 && class_eff["source"] == "setting" {
+        return 0;
+    }
+    let mut d = if days == 0 { a } else { days.min(a) };
+    if let Some(hold) = class_eff["orgMin"].as_i64().filter(|h| *h > 0) {
+        d = d.max(hold);
+    }
+    d
+}
+
 const BROWSER_APP: &str = "dev.mini.browser";
 const BROWSER_HISTORY_KEY: &str = "browser.history";
 
@@ -79,12 +122,19 @@ fn preview_doc(state: &HostState) -> Value {
 
 /// Conversations and other transcript rows older than the current limit: what the upgrade question shows.
 pub fn transcripts_older(state: &HostState, now: i64) -> i64 {
-    let days = days_of(state, "transcripts");
-    if days <= 0 {
-        return 0;
-    }
-    let cutoff = now - days * DAY_MS;
-    TRANSCRIPT_PREFIXES.iter().map(|(a, p)| state.store.kv_count_older(a, p, cutoff).unwrap_or(0)).sum()
+    let eff = effective(state);
+    declared(state)
+        .iter()
+        .filter(|d| d.class == "transcripts")
+        .map(|d| {
+            let days = declared_days(&eff["transcripts"], d.days);
+            if days <= 0 {
+                0
+            } else {
+                state.store.kv_count_older(&d.app, &d.prefix, now - days * DAY_MS).unwrap_or(0)
+            }
+        })
+        .sum()
 }
 
 /// The upgrade question: `{count, answered, firstSeenAt, graceEndsAt}`.
@@ -124,26 +174,40 @@ pub fn sweep(state: &HostState, now: i64) -> MiniResult<Value> {
     }
     let mut report = json!({ "at": now, "transcripts": 0, "audit": 0, "requests": 0, "history": 0, "heldBackTranscripts": 0 });
     let eff = effective(state);
-    let t_days = eff["transcripts"]["days"].as_i64().unwrap_or(0);
-    if t_days > 0 {
-        let mut cutoff = now - t_days * DAY_MS;
+    let decls = declared(state);
+    // Transcripts: the upgrade question and the "keep what exists" answer cover every transcript prefix, built in or declared.
+    let any_transcript_limit = decls.iter().any(|d| d.class == "transcripts" && declared_days(&eff["transcripts"], d.days) > 0);
+    if any_transcript_limit {
         let answered = doc["answered"].as_str();
         let grace_over = now >= doc["firstSeenAt"].as_i64().unwrap_or(now) + PREVIEW_GRACE_MS;
         let had_old = transcripts_older(state, now) > 0 && doc["sweptOnce"].is_null();
-        if answered == Some("keep") {
-            // Only rows older than the limit that were also written after the answer can expire.
-            cutoff = cutoff.min(doc["keepBefore"].as_i64().unwrap_or(cutoff));
-        }
         if answered.is_none() && !grace_over && had_old {
             report["heldBackTranscripts"] = json!(transcripts_older(state, now));
         } else {
             let mut n = 0;
-            for (a, p) in TRANSCRIPT_PREFIXES {
-                n += state.store.kv_delete_older(a, p, cutoff)?;
+            for d in decls.iter().filter(|d| d.class == "transcripts") {
+                let days = declared_days(&eff["transcripts"], d.days);
+                if days <= 0 {
+                    continue;
+                }
+                let mut cutoff = now - days * DAY_MS;
+                if answered == Some("keep") {
+                    // Only rows older than the limit that were also written after the answer can expire.
+                    cutoff = cutoff.min(doc["keepBefore"].as_i64().unwrap_or(cutoff));
+                }
+                n += state.store.kv_delete_older(&d.app, &d.prefix, cutoff)?;
             }
             report["transcripts"] = json!(n);
             doc["sweptOnce"] = json!(true);
             state.store.kv_set(NS, "preview", &doc)?;
+        }
+    }
+    // Apps' own visit lists (class `history`).
+    let mut app_history = 0;
+    for d in decls.iter().filter(|d| d.class == "history") {
+        let days = declared_days(&eff["history"], d.days);
+        if days > 0 {
+            app_history += state.store.kv_delete_older(&d.app, &d.prefix, now - days * DAY_MS)?;
         }
     }
     let a_days = eff["audit"]["days"].as_i64().unwrap_or(0);
@@ -157,7 +221,10 @@ pub fn sweep(state: &HostState, now: i64) -> MiniResult<Value> {
         let cutoff = now - h_days * DAY_MS;
         let mut n = state.store.history_delete_before(cutoff)?;
         n += prune_browser_kv(state, |at| at < cutoff)?;
-        report["history"] = json!(n);
+        report["history"] = json!(n + app_history);
+        forget_run_names(state);
+    } else if app_history > 0 {
+        report["history"] = json!(app_history);
     }
     let total: i64 = ["transcripts", "audit", "requests", "history"].iter().map(|k| report[*k].as_i64().unwrap_or(0)).sum();
     if total > 0 {
@@ -221,9 +288,36 @@ pub fn clear_history(state: &HostState, since: Option<i64>, agent_only: bool, ru
             state.store.kv_set(&ns, BROWSER_HISTORY_KEY, &Value::Array(keep))?;
         }
     }
+    forget_run_names(state);
     let _ = state.store.checkpoint();
     state.log(&Actor::User, None, "history.cleared", None, "Browsing history cleared", "ok", json!({ "host": host, "app": app, "agentOnly": agent_only, "since": since }), None, None);
     Ok(json!({ "cleared": host + app, "host": host, "browserApp": app }))
+}
+
+/// Names of agent runs that visited pages (so the Browser can say "Agent: <run name>") live in a sealed kv namespace,
+/// key = run id. They go when the visits of the run go.
+pub const RUN_NAMES_NS: &str = "core:historyRuns";
+
+pub fn run_name(state: &HostState, run: &str) -> Option<String> {
+    state.store.kv_get(RUN_NAMES_NS, run).ok().flatten().and_then(|v| v["name"].as_str().map(String::from))
+}
+
+pub fn remember_run_name(state: &HostState, run: &str, name: &str) {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+    if name.trim().is_empty() || run.len() > 100 {
+        return;
+    }
+    let _ = state.store.kv_set(RUN_NAMES_NS, run, &json!({ "name": name.trim(), "at": now_ms() }));
+}
+
+/// Drop the names of runs that have no visit left in the history table.
+pub fn forget_run_names(state: &HostState) {
+    let keep: std::collections::HashSet<String> = state.store.history_run_ids().unwrap_or_default().into_iter().collect();
+    for k in state.store.kv_list(RUN_NAMES_NS, "").unwrap_or_default() {
+        if !keep.contains(&k) {
+            let _ = state.store.kv_delete(RUN_NAMES_NS, &k);
+        }
+    }
 }
 
 pub fn history_count(state: &HostState) -> i64 {
@@ -238,4 +332,34 @@ pub fn due(state: &HostState, now_ms_: i64) -> bool {
 #[allow(dead_code)]
 fn _unused() -> i64 {
     now_ms()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::declared_days;
+    use serde_json::json;
+
+    #[test]
+    fn an_app_can_shorten_but_never_lengthen_or_override_a_hold() {
+        // Default period 30: an app asking for 7 gets 7, asking for 90 gets 30, asking for nothing gets 30.
+        let eff = json!({ "days": 30, "source": "default" });
+        assert_eq!(declared_days(&eff, Some(7)), 7);
+        assert_eq!(declared_days(&eff, Some(90)), 30);
+        assert_eq!(declared_days(&eff, None), 30);
+        // The person's default "until I delete" (0): the app's period applies.
+        let keep = json!({ "days": 0, "source": "default" });
+        assert_eq!(declared_days(&keep, Some(14)), 14);
+        assert_eq!(declared_days(&keep, None), 0);
+        // A person who explicitly chose "until I delete" is not overridden by an app.
+        let chosen = json!({ "days": 0, "source": "setting" });
+        assert_eq!(declared_days(&chosen, Some(14)), 0);
+        // An organisation hold is a floor: the app cannot go under it.
+        let hold = json!({ "days": 30, "source": "default", "orgMin": 20 });
+        assert_eq!(declared_days(&hold, Some(7)), 20);
+        assert_eq!(declared_days(&hold, Some(25)), 25);
+        // An organisation cap arrives as `days`: the app cannot go over it.
+        let cap = json!({ "days": 10, "source": "org_max", "orgMax": 10 });
+        assert_eq!(declared_days(&cap, Some(60)), 10);
+        assert_eq!(declared_days(&cap, Some(3)), 3);
+    }
 }

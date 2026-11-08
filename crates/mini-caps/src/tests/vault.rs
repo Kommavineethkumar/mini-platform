@@ -288,10 +288,12 @@ fn files_are_encrypted_private_and_persistent() {
     // a flipped ciphertext bit is detected, not decrypted into garbage
     let path = tmp.path().join("vault/vault.json.enc");
     let mut j: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    let ct = j["items"][0]["ct"].as_str().unwrap().to_string();
-    let mut raw = base64_decode(&ct);
-    raw[0] ^= 1;
-    j["items"][0]["ct"] = json!(base64_encode(&raw));
+    let sealed = j["items"][0]["sealed"].as_str().unwrap().to_string();
+    let (head, body) = sealed.rsplit_once(':').unwrap();
+    let mut raw = base64_decode(body);
+    let last = raw.len() - 1;
+    raw[last] ^= 1;
+    j["items"][0]["sealed"] = json!(format!("{head}:{}", base64_encode(&raw)));
     std::fs::write(&path, serde_json::to_vec(&j).unwrap()).unwrap();
     let v = Vault::open(tmp.path()).unwrap();
     let bad = j["items"][0]["id"].as_str().unwrap().to_string();
@@ -306,7 +308,7 @@ fn files_are_encrypted_private_and_persistent() {
     drop(v);
     let mut j: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     let (a, b) = (j["items"][0].clone(), j["items"][1].clone());
-    j["items"][0] = json!({"id": a["id"], "nonce": b["nonce"], "ct": b["ct"]});
+    j["items"][0] = json!({"id": a["id"], "sealed": b["sealed"]});
     std::fs::write(&path, serde_json::to_vec(&j).unwrap()).unwrap();
     let v = Vault::open(tmp.path()).unwrap();
     assert!(v.reveal(a["id"].as_str().unwrap()).is_err());
@@ -623,4 +625,261 @@ fn vault_ops_have_sane_side_effects() {
     let c = VaultCap;
     assert_eq!(c.op_side_effect("list"), SideEffect::None);
     assert_eq!(c.op_side_effect("fill"), SideEffect::External);
+}
+
+// ------------------------------------------------------------------ keyring mode and the version 1 migration
+
+mod keyring_mode {
+    use super::*;
+    use mini_seal::{DataKey, KeyId, Sealer, XChaChaSealer};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    /// A stand-in for the host's keyring: locks and unlocks on demand.
+    struct Source {
+        locked: AtomicBool,
+        key: DataKey,
+    }
+    impl VaultKeySource for Source {
+        fn sealer(&self) -> Result<Arc<dyn Sealer>, VaultKeyError> {
+            if self.locked.load(Ordering::SeqCst) {
+                return Err(VaultKeyError::Locked);
+            }
+            Ok(Arc::new(XChaChaSealer::single(KeyId(1), &self.key).unwrap()))
+        }
+    }
+    fn with_source(dir: &std::path::Path) -> Arc<Source> {
+        let s = Arc::new(Source { locked: AtomicBool::new(false), key: DataKey::generate().unwrap() });
+        set_key_source(dir, s.clone());
+        s
+    }
+    fn all_bytes(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+        fn walk(p: &std::path::Path, out: &mut Vec<(String, Vec<u8>)>) {
+            for e in std::fs::read_dir(p).unwrap() {
+                let e = e.unwrap();
+                if e.path().is_dir() {
+                    walk(&e.path(), out);
+                } else {
+                    out.push((e.path().display().to_string(), std::fs::read(e.path()).unwrap()));
+                }
+            }
+        }
+        let mut v = vec![];
+        walk(dir, &mut v);
+        v
+    }
+
+    /// A version 1 file as the old vault wrote it (master key in `master.key`), made here with the old format.
+    fn write_v1_key_vault(dir: &std::path::Path, items: &[(&str, Value)]) -> Vec<u8> {
+        use base64::Engine;
+        use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+        use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+        let key = [7u8; 32];
+        let vdir = dir.join("vault");
+        std::fs::create_dir_all(&vdir).unwrap();
+        std::fs::write(vdir.join("master.key"), hex::encode(key)).unwrap();
+        let b = base64::engine::general_purpose::STANDARD;
+        let cipher = XChaCha20Poly1305::new_from_slice(&key).unwrap();
+        let enc: Vec<Value> = items
+            .iter()
+            .map(|(id, body)| {
+                let nonce = [3u8; 24];
+                let aad = [b"mini.vault.item.v1:".as_slice(), id.as_bytes()].concat();
+                let ct = cipher.encrypt(&XNonce::from(nonce), Payload { msg: &serde_json::to_vec(body).unwrap(), aad: &aad }).unwrap();
+                json!({"id": id, "nonce": b.encode(nonce), "ct": b.encode(ct)})
+            })
+            .collect();
+        let file = json!({"version": 1, "cipher": "xchacha20poly1305", "kdf": null, "wrappedKey": null, "items": enc});
+        std::fs::write(vdir.join("vault.json.enc"), serde_json::to_vec_pretty(&file).unwrap()).unwrap();
+        key.to_vec()
+    }
+
+    fn login_body(id: &str, site: &str, pw: &str) -> Value {
+        json!({"id": id, "name": site, "createdAt": 1, "updatedAt": 2, "kind": "login", "site": site, "username": "u", "password": pw})
+    }
+
+    #[test]
+    fn the_vault_follows_the_keyring_lock_and_unlock_and_keeps_no_key_of_its_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = with_source(tmp.path());
+        let v = Vault::open(tmp.path()).unwrap();
+        let id = v.create(login("keyring.example", "ann", "pw-in-keyring-mode-77")).unwrap().id;
+        assert_eq!(v.status(), VaultStatus { initialized: true, locked: false, item_count: 1 });
+
+        // the keyring locks (auto-lock, lost key): the vault is locked at once, lists nothing, refuses everything
+        src.locked.store(true, Ordering::SeqCst);
+        assert!(v.status().locked);
+        assert!(v.list(None).is_empty());
+        assert_eq!(v.reveal(&id).unwrap_err().code, ErrorCode::Forbidden);
+        assert_eq!(v.create(login("x.example", "x", "pw")).unwrap_err().code, ErrorCode::Forbidden);
+        assert_eq!(v.unlock(None).unwrap_err().code, ErrorCode::Forbidden, "unlocking the vault cannot open a locked keyring");
+
+        // the keyring opens again: the vault opens with it, nothing else to do
+        src.locked.store(false, Ordering::SeqCst);
+        assert!(!v.status().locked);
+        assert_eq!(v.secret(&id, "password").unwrap(), "pw-in-keyring-mode-77");
+
+        // an explicit lock needs unlock(None), like the old keychain mode
+        v.lock();
+        assert!(v.status().locked);
+        v.unlock(None).unwrap();
+        assert!(!v.status().locked);
+
+        // no key and no plaintext on disk
+        for (name, bytes) in all_bytes(tmp.path()) {
+            assert!(!name.ends_with("master.key"), "no key file in keyring mode: {name}");
+            assert!(!contains(&bytes, "pw-in-keyring-mode-77") && !contains(&bytes, "keyring.example"), "{name}");
+        }
+        let j: Value = serde_json::from_slice(&std::fs::read(tmp.path().join("vault/vault.json.enc")).unwrap()).unwrap();
+        assert_eq!((j["version"].as_u64(), j["mode"].as_str()), (Some(2), Some("keyring")));
+        assert!(j["items"][0]["sealed"].as_str().unwrap().starts_with("mini-seal:1:1:"));
+        // another process (a reopened handle) with the right source still reads it
+        drop(v);
+        let v = Vault::open(tmp.path()).unwrap();
+        assert_eq!(v.secret(&id, "password").unwrap(), "pw-in-keyring-mode-77");
+    }
+
+    #[test]
+    fn a_version_1_key_vault_is_migrated_and_the_old_key_is_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old_key = write_v1_key_vault(tmp.path(), &[("vit_a", login_body("vit_a", "old.example", "old-secret-one-55")), ("vit_b", login_body("vit_b", "two.example", "old-secret-two-66"))]);
+        let _src = with_source(tmp.path());
+        let v = Vault::open(tmp.path()).unwrap();
+        // migrated on open: both items readable, same ids, same fields
+        assert_eq!(v.status(), VaultStatus { initialized: true, locked: false, item_count: 2 });
+        assert_eq!(v.secret("vit_a", "password").unwrap(), "old-secret-one-55");
+        assert_eq!(v.reveal("vit_b").unwrap().created_at, 1);
+        assert_eq!(v.list(Some("two.example")).len(), 1);
+        // the old key is gone, nothing on disk holds it or a secret
+        assert!(!tmp.path().join("vault/master.key").exists());
+        let hexed = hex::encode(&old_key);
+        for (name, bytes) in all_bytes(tmp.path()) {
+            assert!(!contains(&bytes, &hexed) && !contains(&bytes, "old-secret-one-55"), "{name}");
+        }
+        let j: Value = serde_json::from_slice(&std::fs::read(tmp.path().join("vault/vault.json.enc")).unwrap()).unwrap();
+        assert_eq!(j["version"], 2);
+        assert!(j["items"][0].get("ct").is_none() && j["items"][0]["sealed"].is_string());
+        // idempotent
+        drop(v);
+        let v = Vault::open(tmp.path()).unwrap();
+        assert_eq!(v.list(None).len(), 2);
+    }
+
+    #[test]
+    fn a_migration_waits_for_the_keyring_and_never_loses_items() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_v1_key_vault(tmp.path(), &[("vit_a", login_body("vit_a", "wait.example", "waiting-secret-12"))]);
+        let src = with_source(tmp.path());
+        src.locked.store(true, Ordering::SeqCst);
+        let v = Vault::open(tmp.path()).unwrap();
+        assert!(v.status().locked, "locked keyring: the version 1 file is untouched");
+        assert!(tmp.path().join("vault/master.key").exists());
+        src.locked.store(false, Ordering::SeqCst);
+        assert_eq!(v.secret("vit_a", "password").unwrap(), "waiting-secret-12");
+        assert!(!tmp.path().join("vault/master.key").exists(), "removed once the new file is safely written");
+    }
+
+    #[test]
+    fn a_stray_master_key_next_to_a_keyring_vault_is_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _src = with_source(tmp.path());
+        let v = Vault::open(tmp.path()).unwrap();
+        v.create(login("s.example", "u", "pw-stray-1")).unwrap();
+        drop(v);
+        // an interrupted migration left a key behind
+        std::fs::write(tmp.path().join("vault/master.key"), "00".repeat(32)).unwrap();
+        let v = Vault::open(tmp.path()).unwrap();
+        assert_eq!(v.list(None).len(), 1);
+        assert!(!tmp.path().join("vault/master.key").exists());
+    }
+
+    #[test]
+    fn a_version_1_passphrase_vault_keeps_its_passphrase_and_is_converted_at_unlock() {
+        let tmp = tempfile::tempdir().unwrap();
+        // make a v2 passphrase vault, then rewrite its file in the version 1 shape (items under the wrapped key directly)
+        let _src = with_source(tmp.path());
+        {
+            use base64::Engine;
+            use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+            use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+            let vdir = tmp.path().join("vault");
+            std::fs::create_dir_all(&vdir).unwrap();
+            let b = base64::engine::general_purpose::STANDARD;
+            let key = [9u8; 32];
+            let salt = b.encode([5u8; 16]);
+            let kdf = json!({"alg": "argon2id", "salt": salt, "m": 19456, "t": 2, "p": 1});
+            let aad = format!("mini.vault.key.v1:argon2id:19456:2:1:{salt}");
+            let mut dk = [0u8; 32];
+            argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, argon2::Params::new(19456, 2, 1, Some(32)).unwrap())
+                .hash_password_into(b"v1 passphrase 123", &[5u8; 16], &mut dk)
+                .unwrap();
+            let wrap = XChaCha20Poly1305::new_from_slice(&dk).unwrap().encrypt(&XNonce::from([1u8; 24]), Payload { msg: &key, aad: aad.as_bytes() }).unwrap();
+            let item_aad = [b"mini.vault.item.v1:".as_slice(), b"vit_p"].concat();
+            let ct = XChaCha20Poly1305::new_from_slice(&key).unwrap().encrypt(&XNonce::from([2u8; 24]), Payload { msg: &serde_json::to_vec(&login_body("vit_p", "pp.example", "pp-secret-99")).unwrap(), aad: &item_aad }).unwrap();
+            let file = json!({"version": 1, "cipher": "xchacha20poly1305", "kdf": kdf, "wrappedKey": {"nonce": b.encode([1u8; 24]), "ct": b.encode(wrap)}, "items": [{"id": "vit_p", "nonce": b.encode([2u8; 24]), "ct": b.encode(ct)}]});
+            std::fs::write(vdir.join("vault.json.enc"), serde_json::to_vec(&file).unwrap()).unwrap();
+        }
+        let v = Vault::open(tmp.path()).unwrap();
+        assert!(v.status().locked && v.has_passphrase());
+        assert_eq!(v.unlock(Some("wrong")).unwrap_err().code, ErrorCode::Forbidden);
+        v.unlock(Some("v1 passphrase 123")).unwrap();
+        assert_eq!(v.secret("vit_p", "password").unwrap(), "pp-secret-99");
+        let j: Value = serde_json::from_slice(&std::fs::read(tmp.path().join("vault/vault.json.enc")).unwrap()).unwrap();
+        assert_eq!((j["version"].as_u64(), j["mode"].as_str()), (Some(2), Some("passphrase")));
+        drop(v);
+        let v = Vault::open(tmp.path()).unwrap();
+        assert!(v.status().locked, "a passphrase vault stays locked until its passphrase is entered, whatever the keyring does");
+        v.unlock(Some("v1 passphrase 123")).unwrap();
+        assert_eq!(v.list(None).len(), 1);
+    }
+
+    #[test]
+    fn moving_between_keyring_mode_and_a_vault_passphrase_reseals_without_leaving_plaintext() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = with_source(tmp.path());
+        let v = Vault::open(tmp.path()).unwrap();
+        let id = v.create(login("mv.example", "u", "move-secret-31")).unwrap().id;
+        v.set_passphrase(Some("my own vault passphrase")).unwrap();
+        assert!(v.has_passphrase());
+        // the keyring locking no longer matters: the passphrase vault is independent of it
+        src.locked.store(true, Ordering::SeqCst);
+        assert!(!v.status().locked);
+        assert_eq!(v.secret(&id, "password").unwrap(), "move-secret-31");
+        // ...and it needs its passphrase after a lock
+        v.lock();
+        assert_eq!(v.unlock(None).unwrap_err().code, ErrorCode::InvalidInput);
+        v.unlock(Some("my own vault passphrase")).unwrap();
+        // back to following the keyring (needs the keyring to be open to re-seal)
+        assert!(v.set_passphrase(None).is_err());
+        src.locked.store(false, Ordering::SeqCst);
+        v.set_passphrase(None).unwrap();
+        assert!(!v.has_passphrase());
+        for (name, bytes) in all_bytes(tmp.path()) {
+            assert!(!contains(&bytes, "move-secret-31") && !name.ends_with("master.key"), "{name}");
+        }
+        assert_eq!(v.secret(&id, "password").unwrap(), "move-secret-31");
+    }
+
+    #[test]
+    fn reseal_all_moves_items_to_the_active_key_and_import_keeps_ids() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _src = with_source(tmp.path());
+        let v = Vault::open(tmp.path()).unwrap();
+        let id = v.create(login("r.example", "u", "reseal-secret-8")).unwrap().id;
+        assert_eq!(v.reseal_all().unwrap(), 1);
+        assert_eq!(v.secret(&id, "password").unwrap(), "reseal-secret-8");
+        // backup round trip into a second vault keeps id, times and secrets; a second import is a no-op
+        let all = v.export_all().unwrap();
+        let tmp2 = tempfile::tempdir().unwrap();
+        let _s2 = with_source(tmp2.path());
+        let w = Vault::open(tmp2.path()).unwrap();
+        for it in all {
+            let json = serde_json::to_value(&it).unwrap();
+            let it: VaultItem = serde_json::from_value(json.clone()).unwrap();
+            assert!(w.import_item(it).unwrap());
+            let again: VaultItem = serde_json::from_value(json).unwrap();
+            assert!(!w.import_item(again).unwrap());
+        }
+        assert_eq!(w.secret(&id, "password").unwrap(), "reseal-secret-8");
+    }
 }

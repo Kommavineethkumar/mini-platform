@@ -21,6 +21,7 @@ import { wv, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
 import { kindOf, needsAsk, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
+import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
 import { attachCanvas, closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 
 export type Mode = "unknown" | "native" | "iframe";
@@ -201,6 +202,8 @@ export async function takePage(tabId: string) {
 /** Make sure `tab` has a live page (webview or iframe entry). Safe to call repeatedly. */
 export function ensurePage(tab: Tab): Promise<void> {
   if (isInternal(tab.url) || !isWebUrl(tab.url) || tab.sleeping || tab.snoozedUntil) return Promise.resolve();
+  // The organization's policy decides before any page is opened (a new tab, a restored one, a pop-up): a blocked tab gets a card, not a page.
+  if (enforceTab(tab)) { if (pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) void closePage(tab.id); return Promise.resolve(); }
   if (held(tab.id)) return Promise.resolve();
   const inflight = creating.get(tab.id);
   if (inflight) return inflight;
@@ -360,7 +363,22 @@ export function startPageEffects() {
       const live = new Set(tabs.value.tabs.filter((t) => !t.snoozedUntil).map((t) => t.id));
       for (const id of Object.keys(pages.value)) if (!live.has(id)) void closePage(id);
       for (const id of Object.keys(iframeSrc.value)) if (!live.has(id)) void closePage(id);
+      for (const id of Object.keys(blockedTabs.value)) if (!tabs.value.tabs.some((t) => t.id === id)) forgetBlocked(id);
       dropThumbs(new Set(tabs.value.tabs.map((t) => t.id)));
+    }),
+    // The organization changed its policy (or the person moved to another org's workspace): open tabs are checked again. A page that is
+    // now blocked is closed; a tab that was blocked and no longer is gets its page.
+    effect(() => {
+      const p = orgPolicy.value;
+      untracked(() => {
+        for (const t of tabs.value.tabs) {
+          if (!isWebUrl(t.url)) continue;
+          const was = !!blockedTabs.value[t.id];
+          const now = enforceTab(t, p);
+          if (now && (pages.value[t.id]?.wvId || iframeSrc.value[t.id])) void closePage(t.id);
+          else if (!now && was && t.id === activeTab.value?.id) void ensurePage(t);
+        }
+      });
     }),
   ];
 }
@@ -372,7 +390,8 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
   if (!tab) return;
   await dispatch({ type: "update", id: tabId, patch: { url } }, { type: "wake", id: tabId });
   const t = tabs.value.tabs.find((x) => x.id === tabId)!;
-  if (isInternal(url)) return;
+  if (isInternal(url)) { forgetBlocked(tabId); return; }
+  if (enforceTab(t)) { if (pages.value[tabId]?.wvId || iframeSrc.value[tabId]) await closePage(tabId); return; }
   if (pages.value[tabId]?.failed) setPage(tabId, { failed: undefined });
   // `mini serve` has no native views, so Built-in pages are frames; an engine that streams its pages (Chromium) still runs through the host.
   if (mode.value === "iframe" && !isOff(pages.value[tabId]) && targetFor(t).kind === "native") {
@@ -629,6 +648,8 @@ function onEvent(e: WebviewEvent) {
       if (typeof e.canGoBack === "boolean" || typeof e.canGoForward === "boolean") setPage(tabId, { canBack: e.canGoBack, canForward: e.canGoForward });
       if (e.url && e.url !== tab.url) {
         void dispatch({ type: "update", id: tabId, patch: { url: e.url } });
+        // A redirect or a followed link can land somewhere the organization blocks: the page goes and the card takes its place.
+        if (isWebUrl(e.url) && enforceTab({ id: tabId, url: e.url, agent: tab.agent })) { void closePage(tabId); dropTabPrompts(tabId); break; }
         if (isWebUrl(e.url)) noteVisit(tab, e.url);
         dropTabPrompts(tabId);
       } else if (e.url && isWebUrl(e.url)) noteVisit(tab, e.url);
@@ -656,14 +677,19 @@ function onEvent(e: WebviewEvent) {
         // when the person is looking at the opener (they most likely clicked it); agent and background pages stay quiet.
         const id = uid("t");
         const front = !tab.agent && visible.value && activeTab.value?.id === tabId;
-        void dispatch({ type: "open", id, url: e.url, private: tab.private, agent: tab.agent, activate: front, now: Date.now(), after: tabId, parentId: tabId });
+        void dispatch({ type: "open", id, url: e.url, private: tab.private, agent: tab.agent, activate: front, now: Date.now(), after: tabId, parentId: tabId, ...(tab.agent && tab.run ? { run: tab.run } : {}) });
         const host = hostOf(e.url) || "a page";
         quietToast(front ? `${host} opened in a new tab` : `${host} opened a pop-up in the background`, front ? { label: "Back", run: () => { void dispatch({ type: "activate", id: tabId, now: Date.now() }); } } : { label: "Show", run: () => { void dispatch({ type: "activate", id, now: Date.now() }); } });
       }
       break;
     case "download": {
-      const row = noteDownload(e, { private: tab.private, tabId });
-      if (e.state === "completed") quietToast(`${row.name} downloaded`);
+      const policy = downloadVerdict(orgPolicy.value, hostOf(e.url ?? ""));
+      const row = noteDownload(e, { private: tab.private, tabId, blocked: policy.rule === "block" });
+      if (policy.rule === "block") {
+        if (e.state === "started") void wv.stop(e.id).catch(() => {});
+        if (e.state !== "failed") quietToast(`${row.name} was blocked. ${policy.note}`);
+      } else if (e.state === "started" && policy.rule === "ask" && policy.note) quietToast(policy.note);
+      else if (e.state === "completed") quietToast(`${row.name} downloaded`);
       else if (e.state === "failed") quietToast(`${row.name} didn't download`);
       else quietToast(`Downloading ${row.name}`);
       break;

@@ -498,11 +498,16 @@ impl Bridge {
         } else {
             text.to_string()
         };
+        // What an app prints can be the person's own content (a chat, a page). The host log gets the text only
+        // when asked for (`MINI_LOG_APP_CONSOLE=1`, developing an app); otherwise a line with the length. The
+        // caller still receives the full `logs` of the call (data protection, log hygiene).
+        let shown: &str = if app_console_in_log() { &text } else { "(text withheld from the host log)" };
+        let len = text.chars().count();
         match level {
-            "error" => tracing::error!(target: "mini_worker", app = %self.app_id, "{text}"),
-            "warn" => tracing::warn!(target: "mini_worker", app = %self.app_id, "{text}"),
-            "debug" => tracing::debug!(target: "mini_worker", app = %self.app_id, "{text}"),
-            _ => tracing::info!(target: "mini_worker", app = %self.app_id, "{text}"),
+            "error" => tracing::error!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}"),
+            "warn" => tracing::warn!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}"),
+            "debug" => tracing::debug!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}"),
+            _ => tracing::info!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}"),
         }
         if let Ok(mut logs) = self.logs.lock() {
             if logs.len() < self.max_log_lines {
@@ -834,4 +839,9 @@ async fn execute(
     let value: Value = serde_json::from_str(&out)
         .map_err(|e| MiniError::new(ErrorCode::WorkerError, format!("worker returned invalid JSON: {e}")))?;
     Ok((value, compiled))
+}
+
+/// `MINI_LOG_APP_CONSOLE=1`: let worker `console.*` text reach the host log (off by default, see `log`).
+fn app_console_in_log() -> bool {
+    std::env::var("MINI_LOG_APP_CONSOLE").is_ok_and(|v| v == "1")
 }

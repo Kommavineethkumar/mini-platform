@@ -1,0 +1,140 @@
+// Settings, Privacy and data: the words and rules that do not need a screen (unit tested in tests/privacy.model.test.ts).
+import type { AutoLock, BackupInfo, DataProtectionStatus, RestoreReport } from "../../api/client";
+
+type Keystore = DataProtectionStatus["keystore"];
+
+/** The host's `keystore.backend` ids (mini-seal osstore) in plain words. */
+export function storeName(backend: string): string {
+  switch (backend) {
+    case "macos-keychain": return "this Mac's keychain";
+    case "windows-dpapi": return "Windows data protection (your Windows account)";
+    case "secret-service": return "this computer's keyring (Secret Service)";
+    case "key-file": return "a key file in Mini's data folder";
+    case "memory": return "a temporary key store (testing)";
+    case "none": return "no keystore";
+    default: return `the key store "${backend}"`;
+  }
+}
+
+/**
+ * What unlocked Mini, said from the slot that actually did it and the keystore behind that slot. The "os" slot is
+ * whatever this computer provides: a keychain on a Mac, DPAPI on Windows, the Secret Service on Linux, or (the weak
+ * test setting `MINI_KEYSTORE=keyfile`) a plain key file, which must never be called a keychain.
+ */
+export function unlockText(s: Pick<DataProtectionStatus, "state" | "reason" | "unlockedBy" | "keystore" | "hasOsSlot">): string {
+  if (s.state === "needs_setup") return "Locked until you choose a passphrase.";
+  if (s.state === "locked") {
+    switch (s.reason) {
+      case "user_locked": return "Locked. Enter your passphrase or recovery key to open it.";
+      case "needs_passphrase": return "Locked. Your passphrase opens it.";
+      case "os_key_lost": return `Locked. The key in ${storeName(s.keystore.backend)} is missing.`;
+      case "os_access_denied": return `Locked. ${capital(storeName(s.keystore.backend))} did not give Mini the key.`;
+      case "keyring_lost": return "Locked. The key file is missing.";
+      default: return "Locked.";
+    }
+  }
+  switch (s.unlockedBy ?? "os") {
+    case "passphrase": return "Unlocked with your passphrase.";
+    case "recovery": return "Unlocked with your recovery key.";
+    default: return `Unlocked with ${storeName(s.keystore.backend)}.`;
+  }
+}
+
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/** One sentence under the level badge, matching the keystore. */
+export function levelNote(level: string, ks: Keystore): string {
+  const where = storeName(ks.backend);
+  switch (level) {
+    case "Strong": return `The key is in ${where} and only Mini can ask for it.`;
+    case "Standard": return `The key is in ${where}. Other programs you run could ask for it too.`;
+    case "Passphrase": return "Your passphrase guards the key. It is as strong as the passphrase.";
+    case "Weak":
+      return ks.backend === "key-file"
+        ? "The key sits in a file next to your data. This only stops other user accounts. Use a passphrase or a keychain."
+        : "This computer has no keychain Mini can use. Use a passphrase.";
+    default: return "";
+  }
+}
+
+// ---------------------------------------------------------------- auto-lock (DP9)
+
+export const IDLE_CHOICES: { minutes: number; label: string }[] = [
+  { minutes: 0, label: "Never" }, { minutes: 5, label: "5 minutes" }, { minutes: 15, label: "15 minutes" },
+  { minutes: 30, label: "30 minutes" }, { minutes: 60, label: "1 hour" }, { minutes: 240, label: "4 hours" },
+];
+export const idleLabel = (m: number) => IDLE_CHOICES.find((c) => c.minutes === m)?.label ?? `${m} minutes`;
+
+/** Said under the auto-lock settings: what happens after Mini locks, depending on how it can be opened again. */
+export function unlockHint(s: Pick<DataProtectionStatus, "hasPassphrase" | "hasOsSlot">): string {
+  if (s.hasPassphrase) return "To open Mini again you enter your passphrase or your recovery key.";
+  return "To open Mini again you enter your recovery key. Add a passphrase below for a quicker way.";
+}
+
+/** The idle clock. Pure, so tests can drive it without timers. */
+export interface IdleState { lastActive: number; lastTick: number }
+/** A gap this long between two ticks of a short timer means the computer slept (timers stop while it sleeps). */
+export const SLEEP_GAP_MS = 45_000;
+export const TICK_MS = 10_000;
+
+export type LockDecision = "none" | "idle" | "sleep";
+
+/** What the tick at `now` should do. Pure: the caller keeps `IdleState` and sets it with `advance`. */
+export function lockDecision(st: IdleState, now: number, al: Pick<AutoLock, "idleMinutes" | "onSleep"> | undefined): LockDecision {
+  if (!al) return "none";
+  if (al.onSleep && now - st.lastTick > SLEEP_GAP_MS) return "sleep";
+  if (al.idleMinutes > 0 && now - st.lastActive >= al.idleMinutes * 60_000) return "idle";
+  return "none";
+}
+export const advance = (st: IdleState, now: number, active: boolean): IdleState => ({ lastActive: active ? now : st.lastActive, lastTick: now });
+
+// ---------------------------------------------------------------- backup (DP8)
+
+export const BACKUP_EXT = ".minibackup";
+export const backupFileName = (d = new Date()) => `mini-backup-${d.toISOString().slice(0, 10)}${BACKUP_EXT}`;
+
+export const MIN_BACKUP_PASSPHRASE = 8;
+/** A message for the backup passphrase form, or `undefined` when it can be used. */
+export function backupSecretProblem(pass: string, again: string): string | undefined {
+  if (pass.length < MIN_BACKUP_PASSPHRASE) return `Use at least ${MIN_BACKUP_PASSPHRASE} characters.`;
+  if (pass !== again) return "The two passphrases are not the same.";
+  return undefined;
+}
+
+export function sizeLabel(bytes: number): string {
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+}
+
+/** What the file needs to open it, in words, before the person is asked for anything. */
+export function backupNeeds(info: BackupInfo): string {
+  return info.wrap === "recovery"
+    ? `This backup is sealed with a recovery key${info.recoveryFingerprint ? ` (key check ${info.recoveryFingerprint})` : ""}. Enter that recovery key.`
+    : "This backup is sealed with a passphrase. Enter the passphrase you chose when you made it.";
+}
+
+/** The result of a restore in one sentence. */
+export function restoreSummary(r: RestoreReport): string {
+  const n = (k: keyof RestoreReport) => r[k]?.restored ?? 0;
+  const skipped = (["kv", "activity", "requests", "history", "vault"] as const).reduce((t, k) => t + (r[k]?.skipped ?? 0), 0);
+  const parts = [
+    [n("kv"), "items"], [n("history"), "history entries"], [n("activity"), "activity entries"], [n("requests"), "requests"], [n("vault"), "vault items"],
+  ].filter(([c]) => (c as number) > 0).map(([c, w]) => `${c} ${w}`);
+  const added = parts.length ? `Added ${parts.join(", ")}.` : "Nothing new was added.";
+  return skipped > 0 ? `${added} ${skipped} already here and left as they are.` : added;
+}
+
+// ---------------------------------------------------------------- bytes <-> base64 (no big strings in one call)
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(out);
+}
+export function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}

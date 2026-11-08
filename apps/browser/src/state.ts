@@ -2,6 +2,7 @@
 import { computed, signal } from "@preact/signals";
 import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark } from "./core/bookmarks";
 import { recordVisit, updateTitle } from "./core/history";
+import { fromHost, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { emptyTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
 import { INTERNAL_SCHEME } from "./core/url";
@@ -15,6 +16,10 @@ export const uid = (p: string) => `${p}_${Date.now().toString(36)}${Math.random(
 
 export const tabs = signal<TabsState>(emptyTabs());
 export const history = signal<HistoryEntry[]>([]);
+/** The host's own list of visits (`/api/v1/history`): who opened each page, and for the agent which run. Empty when the host has none or is out of reach. */
+export const hostHistory = signal<HistoryEntry[]>([]);
+/** What the History page lists: the host's rows plus the Browser's older entries (see core/hostHistory.ts). */
+export const allHistory = computed(() => mergeHistory(history.value, hostHistory.value));
 export const bookmarks = signal<BookmarksState>(emptyBookmarks());
 export const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 export const ready = signal(false);
@@ -103,14 +108,14 @@ export async function refreshTabs() {
 
 // ---------------------------------------------------------------- history
 
-let pendingVisits: { url: string; title?: string; at: number; by: "you" | "agent" }[] = [];
+let pendingVisits: { url: string; title?: string; at: number; by: "you" | "agent"; run?: string; runName?: string }[] = [];
 let pendingTitles: { url: string; title: string }[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** Record a visit. Private tabs are dropped here and nowhere else gets to see them. */
+/** Record a visit. Private tabs are dropped here and nowhere else gets to see them (not the Browser's list, not the host's). */
 export function noteVisit(tab: Tab, url: string, title?: string) {
   if (tab.private) return;
-  pendingVisits.push({ url, title, at: Date.now(), by: tab.agent ? "agent" : "you" });
+  pendingVisits.push({ url, title, at: Date.now(), by: tab.agent ? "agent" : "you", ...(tab.agent && tab.run ? { run: tab.run.id, runName: tab.run.name } : {}) });
   schedule();
 }
 export function noteTitle(tab: Tab, url: string, title: string) {
@@ -128,25 +133,63 @@ export function flushHistory(): Promise<void> {
     let list: HistoryEntry[] = [];
     try { list = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? []; } catch { list = history.value; }
     // visits and title patches were queued in time order; replay: titles after the visits they belong to
-    for (const v of visits) list = recordVisit(list, { url: v.url, title: v.title, at: v.at }, { by: v.by });
+    for (const v of visits) list = recordVisit(list, { url: v.url, title: v.title, at: v.at }, { by: v.by, run: v.run, runName: v.runName });
     for (const t of titles) list = updateTitle(list, t.url, t.title);
     history.value = list;
     try { await mini.kv.set(KV.history, list); } catch (e) { console.warn("history not saved", e); }
+    await mirrorToHost(visits, titles);
   });
+}
+
+/** Tell the host about each visit, so its history (sealed, with who opened it) is complete. Failures are not the Browser's problem. */
+async function mirrorToHost(visits: typeof pendingVisits, titles: typeof pendingTitles) {
+  if (!visits.length) return;
+  const latestTitle = new Map(titles.map((t) => [t.url, t.title] as const));
+  const posted: HistoryEntry[] = [];
+  for (const v of visits) {
+    try {
+      const r = await mini.request<{ recorded?: boolean; entry?: HostHistoryRow }>("POST", "/api/v1/history", toHostBody({ ...v, title: latestTitle.get(v.url) ?? v.title }));
+      if (r?.recorded && r.entry) posted.push(fromHost(r.entry));
+    } catch { return; /* no host, locked, or an older host: the Browser's own list still has it */ }
+  }
+  if (posted.length) hostHistory.value = [...hostHistory.value, ...posted];
 }
 
 if (typeof window !== "undefined") window.addEventListener("pagehide", () => { void flushHistory(); });
 
 export async function loadHistory() {
   history.value = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];
+  await loadHostHistory();
 }
 
+/** The host's list, newest 400 (what the page can list). Left as it was when the host cannot answer. */
+export async function loadHostHistory() {
+  try {
+    const r = await mini.request<{ entries?: HostHistoryRow[] }>("GET", "/api/v1/history?limit=400");
+    hostHistory.value = (r?.entries ?? []).map(fromHost).sort((a, b) => a.visitedAt - b.visitedAt);
+  } catch { /* standalone, locked or an older host */ }
+}
+
+/**
+ * Delete browsing data from the Browser: with no `pred`, everything here and on the host (the same as Settings, Privacy and
+ * data, Delete Browsing Data); with one, the matching entries of the Browser's own list and the host's rows with those ids.
+ */
 export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
   return enqueue(async () => {
     const cur = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];
     const next = pred ? cur.filter((h) => !pred(h)) : [];
     history.value = next;
     await mini.kv.set(KV.history, next);
+    if (!pred) {
+      try { await mini.request("POST", "/api/v1/data/clear-browsing", {}); hostHistory.value = []; } catch { /* the host list stays; the page still shows it */ }
+      return;
+    }
+    const gone = hostHistory.value.filter(pred);
+    for (const g of gone) {
+      if (!g.id) continue;
+      try { await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(g.id)}`); } catch { return; }
+    }
+    if (gone.length) { const ids = new Set(gone.map((g) => g.id)); hostHistory.value = hostHistory.value.filter((h) => !ids.has(h.id)); }
   });
 }
 

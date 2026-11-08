@@ -21,6 +21,14 @@ pub trait VaultApi: Send + Sync {
     fn delete(&self, id: &str) -> MiniResult<()>;
     fn reveal(&self, id: &str) -> MiniResult<Value>;
     fn secret(&self, id: &str, field: &str) -> MiniResult<String>;
+    /// Every item with its secrets, for an encrypted backup. Needs the vault unlocked.
+    fn export_all(&self) -> MiniResult<Vec<Value>> {
+        Err(vault_unavailable())
+    }
+    /// Add an item from a backup (JSON as `export_all` gave it) keeping its id; `false` when the id exists.
+    fn import_item(&self, _item: Value) -> MiniResult<bool> {
+        Err(vault_unavailable())
+    }
 }
 
 /// Mirror of `mini_caps::pty::PtyInput`.

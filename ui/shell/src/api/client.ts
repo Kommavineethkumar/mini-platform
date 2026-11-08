@@ -35,6 +35,9 @@ export function explain(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** Fired on `window` when a host call is refused because the sealed data is locked (data-protection.md DP9). */
+export const SEALED_LOCKED_EVENT = "mini:sealed-locked";
+
 let base = "";
 let token = "";
 
@@ -64,7 +67,11 @@ async function req<T>(method: string, path: string, body?: unknown, init?: Reque
   });
   const text = await r.text();
   const data = text ? JSON.parse(text) : null;
-  if (!r.ok) throw new HostError(r.status, data?.error ?? { code: "internal", message: r.statusText });
+  if (!r.ok) {
+    // The lock screen listens: a call that finds Mini locked means the status changed behind our back.
+    if ((data?.error?.detail as { reason?: string } | undefined)?.reason === "sealed_locked") { try { window.dispatchEvent(new Event(SEALED_LOCKED_EVENT)); } catch { /* no window */ } }
+    throw new HostError(r.status, data?.error ?? { code: "internal", message: r.statusText });
+  }
   return data as T;
 }
 
@@ -183,7 +190,7 @@ export interface RecoveryDoc { key: string; fingerprint: string; clipboard: stri
 export interface DataProtectionStatus {
   /** `ready`, `locked` (a key exists but is not available) or `needs_setup` (no keychain: choose a passphrase). */
   state: "ready" | "locked" | "needs_setup";
-  reason?: "needs_passphrase" | "os_key_lost" | "os_access_denied" | "keyring_lost";
+  reason?: "needs_passphrase" | "os_key_lost" | "os_access_denied" | "keyring_lost" | "user_locked";
   why?: string;
   unlockedBy?: "os" | "recovery" | "passphrase";
   protection?: "Strong" | "Standard" | "Passphrase" | "Weak";
@@ -192,8 +199,16 @@ export interface DataProtectionStatus {
   recoveryPending: boolean;
   hasPassphrase?: boolean; hasOsSlot?: boolean;
   canUsePassphrase?: boolean; canUseRecovery?: boolean; canRetryOs?: boolean; keyringLost?: boolean;
+  /** Lock when idle / asleep (DP9). `idleMinutes` 0 is off; `custom` is false while the defaults apply. */
+  autoLock?: AutoLock;
   migration: { needed: boolean; unsealed: number; running: boolean; state?: { mode: string; done: boolean; fraction: number; sealed: number; total: number } | null };
 }
+export interface AutoLock { idleMinutes: number; onSleep: boolean; custom: boolean }
+/** What the header of a `.minibackup` says (readable without the secret). `wrap` is how it is sealed. */
+export interface BackupInfo { version: number; createdAt: number; wrap: "passphrase" | "recovery"; recoveryFingerprint?: string | null; producer: string }
+export interface BackupResult { file: string; bytes: number; counts: Record<string, number>; info: BackupInfo }
+export type RestoreSection = { restored: number; skipped: number };
+export interface RestoreReport { kv?: RestoreSection; activity?: RestoreSection; requests?: RestoreSection; history?: RestoreSection; vault?: RestoreSection }
 export type RetentionClass = "transcripts" | "audit" | "history";
 export interface RetentionInfo { days: number; personDays: number; default: number; source: "default" | "setting" | "org_max" | "org_hold"; orgMax: number | null; orgMin: number | null; locked: boolean }
 export interface RetentionView { classes: Record<RetentionClass, RetentionInfo>; preview: { count: number; answered: string | null }; lastSweep: number | null }
@@ -290,6 +305,13 @@ export const api = {
   dpRetention: () => req<RetentionView>("GET", "/api/v1/data-protection/retention"),
   dpSaveRetention: (days: Partial<Record<RetentionClass, number>>) => req<RetentionView>("PUT", "/api/v1/data-protection/retention", days),
   dpRetentionAnswer: (choice: "keep" | "delete") => req<RetentionView>("POST", "/api/v1/data-protection/retention/answer", { choice }),
+  /** Lock Mini now (DP9). `reason` is only for the activity log: the person pressed the button, or the idle timer / sleep did. */
+  dpLock: (reason: "manual" | "idle" | "sleep" = "manual") => req<DataProtectionStatus>("POST", "/api/v1/data-protection/lock", { reason }),
+  dpAutoLock: (b: Partial<Pick<AutoLock, "idleMinutes" | "onSleep">>) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/auto-lock", b),
+  /** An encrypted backup (DP8). Exactly one of `passphrase` / `recoveryKey`. `file` comes back as base64. */
+  dpBackup: (b: { passphrase?: string; recoveryKey?: string; includeVault?: boolean }) => req<BackupResult>("POST", "/api/v1/data/backup", b),
+  dpBackupInspect: (file: string) => req<BackupInfo>("POST", "/api/v1/data/backup/inspect", { file }),
+  dpRestore: (file: string, secret: { passphrase?: string; recoveryKey?: string }) => req<{ restored: RestoreReport }>("POST", "/api/v1/data/restore", { file, ...secret }),
   dpExport: () => req<Record<string, unknown>>("POST", "/api/v1/data/export", {}),
   clearBrowsingHistory: (b: { since?: number; agentOnly?: boolean } = {}) => req<{ cleared: number }>("POST", "/api/v1/data/clear-browsing", b),
   vaultStatus: () => req<{ initialized: boolean; locked: boolean; itemCount: number }>("GET", "/api/v1/vault/status"),

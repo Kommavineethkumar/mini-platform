@@ -1,5 +1,6 @@
 // Settings, Privacy and data (D7, D13): what protects your data and how well, the recovery key, passphrase,
-// who may receive private content, how long things are kept, what is sealed, export and Delete Browsing Data.
+// lock and auto-lock, backup and restore, who may receive private content, how long things are kept, what is sealed,
+// export and Delete Browsing Data.
 import { useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionClass } from "../../api/client";
@@ -9,6 +10,9 @@ import type { PageProps } from "../common/shell";
 import { LockedPanel, PassphraseSetup, RecoveryKeyBox, downloadText } from "../onboarding/Recovery";
 import { daysLabel, parseDays, passphraseProblem } from "../onboarding/recoveryModel";
 import { SectionHead } from "./SettingsUi";
+import { LockSection } from "./PrivacyLock";
+import { BackupSection } from "./PrivacyBackup";
+import { levelNote, unlockText } from "./privacyModel";
 
 type Release = "ask" | "allow" | "deny";
 const RELEASE: { key: "cli" | "mcp" | "integration"; title: string; sub: string }[] = [
@@ -47,23 +51,17 @@ function Card({ title, sub, children }: { title: string; sub?: string; children?
   );
 }
 
-const LEVEL_NOTE: Record<string, string> = {
-  Strong: "The key is in this computer's keychain and only Mini can ask for it.",
-  Standard: "The key is in this computer's keychain. Other programs you run could ask for it too.",
-  Passphrase: "Your passphrase guards the key. It is as strong as the passphrase.",
-  Weak: "The key sits in a file next to your data. This only stops other user accounts. Use a passphrase or a keychain.",
-};
-const SLOT: Record<string, string> = { os: "this computer's keychain", recovery: "your recovery key", passphrase: "your passphrase" };
-
 function Ready({ s, reload }: { s: DataProtectionStatus; reload: () => void }) {
   return (
     <>
       <Status s={s} />
       <RecoverySection s={s} reload={reload} />
       <PassphraseSection s={s} reload={reload} />
+      <LockSection s={s} reload={reload} Card={Card} />
       <ReleaseSection />
       <RetentionSection />
       <SealedSection />
+      <BackupSection Card={Card} />
       <ExportSection />
     </>
   );
@@ -76,9 +74,9 @@ function Status({ s }: { s: DataProtectionStatus }) {
     <Card title="Status">
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <Pill kind={level === "Weak" ? "warn" : "ok"} dot>{level}</Pill>
-        <span style={{ fontSize: 13 }}>Unlocked with {SLOT[s.unlockedBy ?? "os"]}.</span>
+        <span style={{ fontSize: 13 }}>{unlockText(s)}</span>
       </div>
-      <div class="muted" style={{ fontSize: 12.5 }}>{LEVEL_NOTE[level] ?? ""} Keystore: {s.keystore.backend}{s.keystore.available ? "" : " (not available now)"}.</div>
+      <div class="muted" style={{ fontSize: 12.5 }}>{levelNote(level, s.keystore)}{s.keystore.available ? "" : " The keystore is not available now."}</div>
       {m.running || (m.needed && m.state) ? (
         <div>
           <div style={{ fontSize: 12.5, marginBottom: 4 }}>{m.running ? "Sealing existing data..." : "Sealing existing data is paused."} {m.state ? `${m.state.sealed} of ${m.state.total} values` : ""}</div>

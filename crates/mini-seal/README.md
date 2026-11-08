@@ -2,7 +2,7 @@
 
 Sealing for Mini's personal data at rest. This is the library foundation of the data-protection plan
 (decision D7; `docs/design/data-protection.md`, change requests DP1, DP2, parts of DP4). It has no SQLite,
-no HTTP and no host types. `mini-store` and `mini-host` use it in the next wave; nothing calls it yet.
+no HTTP and no host types. `mini-store`, `mini-host` and `mini-caps` (the vault) use it.
 
 ## What it provides
 
@@ -13,6 +13,7 @@ no HTTP and no host types. `mini-store` and `mini-host` use it in the next wave;
 | `osstore` | `OsKeyStore` trait; macOS Keychain, Windows DPAPI, Linux Secret Service, in-memory fake, opt-in key file. |
 | `recovery`, `export` | Recovery key: 56 Crockford base32 characters with a 24-bit check, typo detection and a "did you mean" repair. Copy text, a printable sheet and a download file (D13). |
 | `kdf` | Argon2id for the passphrase slot (64 MiB, t = 3, p = 1), NFKC-normalised, parameters stored and authenticated in the slot. |
+| `backup` | The `.minibackup` container (DP8): magic, versioned header, 1 MiB XChaCha20-Poly1305 frames whose associated data binds the header and the frame number, a final-frame flag against truncation. `seal`, `open`, `inspect` (header only, no secret). Sealed with an Argon2id key from a passphrase or a domain-tagged hash of the recovery key. It carries opaque bytes: what is inside (the host's JSON document) is the host's business. |
 | `migrate` | Resumable, batched sealing of plaintext and re-sealing after a data-key rotation, against a `RowSource` the store implements. Compare-and-swap updates, read-back verification, progress callback, serializable state. |
 
 Rules the code enforces (each has a test): never a new key over existing sealed data (`KeyringExists`,
@@ -108,6 +109,15 @@ Windows (compiled for `x86_64-pc-windows-gnu` only):
 Linux: the Secret Service code was exercised only against "no service" (this machine has no keyring). The
 conformance test in `osstore/secret_service.rs` runs automatically when a service is present; run it once
 on a GNOME and a KDE desktop (`dbus-run-session -- gnome-keyring-daemon --unlock`), including the locked-collection prompt.
+
+## Backups
+
+`backup::seal(plain, secret, opts)` and `backup::open(file, secret)`. The header (format, version, producer,
+wrap, KDF parameters, salt, chunk size) is authenticated by every frame, so changing it, reordering or dropping
+frames, or cutting the file short fails with one `BackupOpenFailed`. A file with a newer `version` fails with
+`BackupTooNew` before any secret is asked for. `inspect` returns `BackupInfo` (version, time, `wrap`, the
+recovery key's public fingerprint) so a caller knows what to ask for. Nothing about the keyring, SQLite or the
+machine is in the file: a restore re-seals the data under the new machine's keys.
 
 ## Recovery key
 

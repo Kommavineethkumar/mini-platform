@@ -51,7 +51,18 @@ export interface Manifest {
   provides?: LinkProvide[];
   /** Interfaces this app can use when another app offers them; optional unless it says `optional: false`. */
   consumes?: LinkConsume[];
+  /** How long the app's own `storage.kv` data may be kept, per data class (CONTRACT § 2 "Retention"). */
+  retention?: RetentionDecl[];
 }
+
+/** Data classes an app can declare; the same ones the person sets in Settings, Privacy and data. Audit rows belong to the host. */
+export type RetentionClass = "transcripts" | "history";
+/**
+ * The `storage.kv` keys that start with `prefix` hold `class` data. `days` is the longest the app wants to keep them (1 to 3650);
+ * the person's setting and the organisation's limits still apply: the sweep uses the shortest of the person's and the app's
+ * period, never below an organisation hold and never beyond an organisation cap. Leave `days` out to follow the person's setting.
+ */
+export interface RetentionDecl { prefix: string; class: RetentionClass; days?: number }
 
 /** `id` is namespaced (`voice.session`), `version` is semver; a minor release only adds. */
 export interface LinkProvide { id: string; version: string; features?: string[] }

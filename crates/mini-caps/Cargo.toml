@@ -26,6 +26,7 @@ tracing = { workspace = true }
 # Both are already in the dependency tree (portable-pty / chacha20poly1305); declared here because we call them directly.
 libc = "0.2"
 zeroize = "1"
+mini-seal = { path = "../mini-seal", default-features = false }
 
 [dev-dependencies]
 tempfile = { workspace = true }

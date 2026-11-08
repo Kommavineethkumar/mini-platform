@@ -6,6 +6,7 @@
 pub use mini_contract;
 
 pub mod protect;
+mod restore;
 mod sealed;
 pub use protect::Protection;
 pub use sealed::{HistoryActor, HistoryEntry, HistoryQuery, SealColumn, SealSource};
