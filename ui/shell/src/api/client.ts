@@ -320,6 +320,8 @@ export const api = {
   // settings, models, vault, agents
   coreSettings: () => req<Record<string, unknown>>("GET", "/api/v1/settings"),
   saveCoreSettings: (s: Record<string, unknown>) => req("PUT", "/api/v1/settings", s),
+  background: () => req<unknown>("GET", "/api/v1/background"),
+  backgroundResume: () => req("POST", "/api/v1/background/resume"),
   providers: () => req<ModelProvider[]>("GET", "/api/v1/models/providers"),
   addProvider: (p: Omit<ModelProvider, "id" | "apiKeyItem"> & { apiKey?: string }) => req<ModelProvider>("POST", "/api/v1/models/providers", p),
   deleteProvider: (id: string) => req("DELETE", `/api/v1/models/providers/${id}`),

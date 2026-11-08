@@ -1323,6 +1323,12 @@ async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     let locked = !crate::engines::devmode::allowed(&s);
     all.insert(crate::engines::devmode::SETTING.into(), json!(crate::engines::devmode::setting_on(&s) && !locked));
     all.insert("developer.modeLocked".into(), json!(locked));
+    // Background Mini (AK20): what the person chose, forced off while the organization locks it (`background.allow`). The
+    // desktop's facts (tray, login item status) are in `GET /api/v1/background`.
+    let bg = crate::background::prefs(&s);
+    all.insert(crate::background::KEEP_SETTING.into(), json!(bg.keep_running));
+    all.insert(crate::background::LOGIN_SETTING.into(), json!(bg.start_at_login));
+    all.insert("background.locked".into(), json!(!bg.allowed));
     ok(Value::Object(all))
 }
 
@@ -1369,6 +1375,10 @@ async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<
         if k == crate::engines::SETTING && !v.is_null() {
             crate::engines::validate_setting(&s, v)?;
         }
+        // Background Mini: turning one on is refused while the organization locks it or this computer shows no icon. An unchanged `true` is not a new request.
+        if (k == crate::background::KEEP_SETTING || k == crate::background::LOGIN_SETTING) && !(v.as_bool() == Some(true) && crate::background::stored(&s, k)) {
+            crate::background::validate_setting(&s, k, v)?;
+        }
         // Settings pages save the whole object they read, so an unchanged `true` is not a new request to turn it on.
         if k == crate::engines::devmode::SETTING && !(v.as_bool() == Some(true) && crate::engines::devmode::setting_on(&s)) {
             crate::engines::devmode::validate_setting(&s, v)?;
@@ -1377,7 +1387,7 @@ async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<
     let dev_before = crate::engines::devmode::setting_on(&s);
     for (k, v) in obj {
         // `developer.modeLocked` is read-only (it follows the organization's policy); an echo of it is not stored.
-        if k == "developer.modeLocked" || k == "general.startPageLocked" {
+        if k == "developer.modeLocked" || k == "general.startPageLocked" || k == "background.locked" {
             continue;
         }
         // While the organization fixes the start page, an echo of the enforced value is not stored as the person's own.

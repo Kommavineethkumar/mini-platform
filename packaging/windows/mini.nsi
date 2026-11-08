@@ -215,5 +215,7 @@ Section "Uninstall"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${UNINST_KEY}"
   DeleteRegKey HKCU "Software\${APP}"
+  ; Background Mini (AK20): "Start Mini at login" lives in the per-user Run key.
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Mini"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd

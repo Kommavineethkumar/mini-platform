@@ -10,15 +10,17 @@ How it is enforced: `node tools/third-party-notices.mjs --check` and `cargo deny
 
 "Ships" means: linked into the `mini` binary (normal dependencies only; no dev-dependencies, build scripts or proc-macros) for `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin` and `x86_64-pc-windows-msvc` (what `release.yml` builds, default features), plus the production dependencies pnpm resolves for `ui/shell`, `ui/kit`, `sdk/*` and every app in `apps/*`, plus bundled native code that no manifest declares.
 
-310 components ship: 275 Rust crates, 33 JavaScript packages, 2 native (SQLite, the WebView2 loader). Another 119 crates are build-time only and are not judged. Where a component offers a choice ("MIT OR Apache-2.0") Mini relies on the allowed side that asks least; the table is by that licence.
+383 components ship: 344 Rust crates (the tray and background-Mini crates are in), 37 JavaScript packages, 2 native (SQLite, the WebView2 loader). Build-time-only crates are not judged. Where a component offers a choice ("MIT OR Apache-2.0") Mini relies on the allowed side that asks least; the table is by that licence.
 
 | Licence relied on | Rust | JS | Native | Total |
 | --- | ---: | ---: | ---: | ---: |
-| MIT | 242 | 33 | 0 | 275 |
+| MIT | 305 | 37 | 0 | 342 |
 | Unicode-3.0 (the `icu_*` family and similar) | 15 | 0 | 0 | 15 |
-| Apache-2.0 | 3 | 0 | 0 | 3 |
+| Apache-2.0 | 4 | 0 | 0 | 4 |
+| Unlicense (`ksni`; `aho-corasick` and `memchr` offer Unlicense OR MIT and are now relied on as Unlicense, the side that asks least) | 3 | 0 | 0 | 3 |
 | BSD-3-Clause | 1 | 0 | 1 | 2 |
 | BSD-3-Clause AND MIT | 2 | 0 | 0 | 2 |
+| MIT AND Unicode-3.0 | 2 | 0 | 0 | 2 |
 | ISC | 2 | 0 | 0 | 2 |
 | Zlib | 2 | 0 | 0 | 2 |
 | 0BSD, BSD-2-Clause, BSL-1.0, CC0-1.0 (one each) | 4 | 0 | 0 | 4 |
@@ -54,7 +56,7 @@ No GPL, LGPL, AGPL, SSPL, BUSL or unknown licence is in the shipped set. The Jav
 | Family | What it asks of someone who ships the binary | How Mini meets it |
 | --- | --- | --- |
 | MIT, ISC, BSD-2/3, Unicode-3.0 | Keep the copyright notice and licence text with copies; BSD-3 and the Microsoft text forbid using the authors' names to endorse Mini. | `THIRD_PARTY_NOTICES.md`: one text per wording, every package with its copyright line, in every archive and installer. |
-| Zlib, BSL-1.0, 0BSD, CC0, public domain | Almost nothing for binaries. | Listed anyway. |
+| Zlib, BSL-1.0, 0BSD, CC0, Unlicense, public domain | Almost nothing for binaries. The Unlicense is permissive and public-domain-style, OSI-approved and compatible with Apache-2.0 (owner decision D33, 2026-11-08); today only `ksni` relies on it (the Linux tray backend of `tray-icon`). | Listed anyway. |
 | Apache-2.0 (3 crates; others where MIT was chosen) | Give recipients the licence, keep NOTICE text, mark modified files. | Licence in the notices; the tool includes any NOTICE file it finds (none today); Mini modifies no third-party code. |
 | MPL-2.0 (1 crate) | Keep MPL files under MPL; tell binary recipients where the source is. | Source link in the notices; unmodified. |
 | CDLA-Permissive-2.0 | Include the agreement text when sharing the data. | Text in the notices. |

@@ -173,6 +173,9 @@ def main():
     raw = Image.open(png / "flat" / "icon_128.png").convert("RGBA")
     (HERE / "mini-window-128.rgba").write_bytes(raw.tobytes())
 
+    # raw RGBA of the macOS menu-bar template (36 x 36 = 18 pt at 2x) for background Mini (crates/mini-desktop/src/tray.rs)
+    (HERE / "mini-tray-template-36.rgba").write_bytes(Image.open(tr / "mini-trayTemplate@2x.png").convert("RGBA").tobytes())
+
     contact_sheet(svg)
     print("ok")
 

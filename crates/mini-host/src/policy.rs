@@ -451,6 +451,21 @@ mod tests {
     }
 
     #[test]
+    fn background_mini_is_allowed_unless_the_org_says_no() {
+        let bg = |v: Value| {
+            let mut areas = Map::new();
+            areas.insert("background".into(), v);
+            Effective { org: Some("o".into()), areas, ..Default::default() }
+        };
+        assert!(background_allowed(&Effective::default()), "outside an org nothing is enforced");
+        assert!(background_allowed(&bg(json!({}))), "an unpublished key is not enforced");
+        assert!(background_allowed(&bg(json!({"allow": true}))));
+        assert!(!background_allowed(&bg(json!({"allow": false}))));
+        assert!(background_allowed(&bg(json!({"allow": "no"}))), "a wrongly typed value is not an explicit false");
+        assert!(ENFORCEMENT.contains(&("background.allow", "host")));
+    }
+
+    #[test]
     fn agent_domains_and_domain_lists() {
         let eff = |list: Value| {
             let mut areas = Map::new();

@@ -96,6 +96,8 @@ fn run() -> Result<()> {
             desktop(Some(profile), dev)
         }
         Long("dev") => desktop(None, true),
+        // The login entry (`mini [--profile DIR] --background`): the desktop reads the flag itself (mini_desktop::login).
+        Long("background") => desktop(None, false),
         Long("licenses") | Long("licences") => {
             match print_licenses(&mut std::io::stdout().lock()) {
                 // `mini --licenses | head` closes the pipe early: not an error.

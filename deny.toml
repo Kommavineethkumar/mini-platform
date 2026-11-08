@@ -46,6 +46,7 @@ allow = [
   "CC0-1.0",
   "BSL-1.0",
   "0BSD",
+  "Unlicense",      # Public-domain dedication, OSI-approved, compatible with Apache-2.0 (D33). Today: ksni 0.3.7, the Linux tray backend of tray-icon.
 ]
 
 # Accepted for one crate only, with the reason:

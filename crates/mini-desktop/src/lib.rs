@@ -11,6 +11,7 @@ pub use mini_contract;
 pub mod automation;
 pub mod autoshared;
 pub mod autostate;
+pub mod background;
 pub mod cap;
 pub mod cookies;
 pub mod drive;
@@ -18,6 +19,7 @@ pub mod edge;
 pub mod events;
 pub mod geometry;
 pub mod ipc;
+pub mod login;
 pub mod mackeys;
 pub mod occlusion;
 pub mod ops;
@@ -45,6 +47,10 @@ mod auto_win;
 mod win;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod icon;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod bgrun;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod tray;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod app;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]

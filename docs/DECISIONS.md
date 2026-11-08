@@ -2,6 +2,12 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-11-08: Unlicense allowed for dependencies
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D33 | Unlicense for dependencies | The Unlicense is on the licence allow-list. It is permissive and public-domain-style, OSI-approved and compatible with Apache-2.0. It is used today by `ksni` (the Linux tray backend of `tray-icon`, background Mini). | `Unlicense` added to `allow` in `deny.toml` and to `POLICY.allow` in `tools/third-party-notices.mjs` (kept identical); noted in `docs/LICENSING.md` § 2; notices regenerated. |
+
 ## 2026-11-08: widgets, top-bar actions and the app-kinds answers (see `docs/design/app-kinds.md`)
 
 | # | Topic | Decision | Consequence |

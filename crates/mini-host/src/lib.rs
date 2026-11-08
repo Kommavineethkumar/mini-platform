@@ -16,6 +16,7 @@ pub mod apps;
 mod assets;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
 pub mod auth;
+pub mod background;
 pub mod backends;
 pub mod backup;
 #[cfg(feature = "caps")]
@@ -274,6 +275,7 @@ impl HostBuilder {
             ui_dir: self.ui_dir.clone(),
             org_cache: Mutex::new(Default::default()),
             mcp: mcp_client::McpHub::new(&self.profile_dir),
+            background: background::Shared::default(),
         });
         state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
         schedule_cap.bind(&state);
@@ -334,7 +336,9 @@ impl Host {
             });
             app = app.merge(f(gateway, auth));
         }
+        let background = background::Background::new(state.clone(), self.services.clone());
         let app = app
+            .merge(background::router(state.clone(), background.clone()))
             .merge(service::router(state.clone(), self.services.clone()))
             .merge(engines::router(state.clone(), self.engines.clone()))
             .merge(dataapi::router(state.clone()))
@@ -436,6 +440,7 @@ impl Host {
             join,
             state,
             scheduler,
+            background,
         })
     }
 }
@@ -457,9 +462,14 @@ pub struct RunningHost {
     join: tokio::task::JoinHandle<anyhow::Result<()>>,
     state: S,
     scheduler: schedule::Scheduler,
+    background: background::Background,
 }
 
 impl RunningHost {
+    /// Background Mini (AK20): the settings in force, the icon menu's glance model, pause and resume, requests to show a window.
+    pub fn background(&self) -> background::Background {
+        self.background.clone()
+    }
     pub fn url(&self) -> String {
         format!("http://{}", self.addr)
     }

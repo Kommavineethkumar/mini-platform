@@ -13,6 +13,19 @@ pub fn window_icon() -> Option<tao::window::Icon> {
     tao::window::Icon::from_rgba(WINDOW_RGBA.to_vec(), WINDOW_SIDE, WINDOW_SIDE).ok()
 }
 
+/// The icon of background Mini's menu-bar extra, tray icon or StatusNotifierItem: `(rgba, side, is_template)`. macOS gets the black
+/// template mark (the menu bar tints it for light, dark and highlighted states); Windows and Linux get the coloured Mini icon,
+/// which reads on both light and dark panels and which the OS scales to its own size.
+pub fn tray_rgba() -> (Vec<u8>, u32, bool) {
+    /// 36 x 36 = 18 pt at 2x, black on transparent (`assets/brand/tray/mini-trayTemplate@2x.png`).
+    const TEMPLATE_RGBA: &[u8] = include_bytes!("../../../assets/brand/mini-tray-template-36.rgba");
+    if cfg!(target_os = "macos") {
+        (TEMPLATE_RGBA.to_vec(), 36, true)
+    } else {
+        (WINDOW_RGBA.to_vec(), WINDOW_SIDE, false)
+    }
+}
+
 /// macOS: set the Dock icon of a bare binary. A bundled `Mini.app` is left alone, so its `Info.plist` icon wins.
 #[cfg(target_os = "macos")]
 pub fn set_macos_app_icon() {
@@ -38,5 +51,19 @@ mod tests {
     fn the_window_icon_is_a_complete_rgba_image() {
         assert_eq!(super::WINDOW_RGBA.len() as u32, super::WINDOW_SIDE * super::WINDOW_SIDE * 4);
         assert!(super::window_icon().is_some());
+    }
+
+    #[test]
+    fn the_tray_icon_is_a_complete_rgba_image() {
+        let (rgba, side, _) = super::tray_rgba();
+        assert_eq!(rgba.len() as u32, side * side * 4);
+        assert!(rgba.chunks(4).any(|p| p[3] > 0), "not an empty image");
+    }
+
+    #[test]
+    fn the_template_mark_is_black_on_transparent() {
+        const T: &[u8] = include_bytes!("../../../assets/brand/mini-tray-template-36.rgba");
+        assert_eq!(T.len(), 36 * 36 * 4);
+        assert!(T.chunks(4).all(|p| p[3] == 0 || p[..3].iter().all(|c| *c < 8)), "a template image carries its shape in alpha only");
     }
 }

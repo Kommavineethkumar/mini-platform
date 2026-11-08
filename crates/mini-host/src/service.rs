@@ -167,6 +167,14 @@ impl Services {
         self.map.lock().unwrap().values().filter(|s| s.running()).count()
     }
 
+    /// The apps that have a helper (running or not): "Pause background work" stops them all (background.rs).
+    pub fn app_ids(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.map.lock().unwrap().values().map(|s| s.app_id.clone()).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
     /// Stop every helper of an app (stop, disable, uninstall). Returns how many were running.
     pub async fn stop_app(&self, app_id: &str) -> usize {
         let list = self.of_app(app_id);
@@ -412,6 +420,9 @@ fn free_port() -> MiniResult<u16> {
 
 async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &Value) -> MiniResult<Value> {
     let id = service_id(args)?;
+    if svcs.state.get().and_then(Weak::upgrade).is_some_and(|st| crate::background::paused(&st)) {
+        return Err(MiniError::new(ErrorCode::Conflict, "Background work is paused. Resume it from Mini's icon menu or in Settings > General > Background, then start the service.").with_detail(json!({ "reason": "background_paused" })));
+    }
     let command = args.get("command").and_then(Value::as_str).ok_or_else(|| MiniError::invalid("`command` is required"))?;
     let allowed = allowlist(constraints);
     if !allowed.iter().any(|c| c == command) {

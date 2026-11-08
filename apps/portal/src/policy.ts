@@ -1,7 +1,7 @@
 // Policy areas as structured forms. A policy is stored on the portal as a JSON object per area;
 // the form is declared as data (FIELDS), so the same table drives the editor, validation, defaults and diffs.
 
-export type PolicyArea = "agent" | "browser" | "data" | "models" | "devices" | "publishing" | "dashboard";
+export type PolicyArea = "agent" | "browser" | "data" | "models" | "devices" | "publishing" | "dashboard" | "background" | "apps";
 
 export const AREAS: { id: PolicyArea; label: string; blurb: string }[] = [
   { id: "agent", label: "Agent", blurb: "Which agent modes members may use, who decides high-risk actions, and where agents may act." },
@@ -11,6 +11,8 @@ export const AREAS: { id: PolicyArea; label: string; blurb: string }[] = [
   { id: "devices", label: "Devices", blurb: "Minimum version, encryption and approval of new devices." },
   { id: "publishing", label: "Publishing", blurb: "Who may publish apps and who may approve organisation-wide listings. The portal enforces this one itself." },
   { id: "dashboard", label: "Dashboard", blurb: "Where members land and whether the Dashboard may show approvals inline." },
+  { id: "background", label: "Background", blurb: "Whether Mini may keep running with no window open and start when members sign in to their computer." },
+  { id: "apps", label: "Apps", blurb: "How apps on members' devices update, and which version of an app to stay on." },
 ];
 
 /** Who acts on a key. `none` is shown as "Not enforced yet". Mirrors `ENFORCEMENT` in crates/mini-host/src/policy.rs (a test compares them). */
@@ -25,6 +27,8 @@ export const ENFORCEMENT: Record<string, Enforcer> = {
   "devices.minVersion": "warn", "devices.blockAfterDays": "none", "devices.requireEncryption": "none", "devices.approval": "portal",
   "devices.allowDeveloperMode": "host",
   "dashboard.startPage": "app", "dashboard.inlineApprovals": "app",
+  "apps.autoUpdate": "host", "apps.pins": "host",
+  "background.allow": "host",
   "publishing.publishRequires": "portal", "publishing.approverCanApproveOrg": "portal",
 };
 const ENFORCER_NOTE: Record<Enforcer, string> = {
@@ -63,6 +67,7 @@ export type FieldSpec =
   | { kind: "rules"; key: string; title: string; sub?: string; default: RiskRule[] };
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
+const PIN = /^[a-z0-9][a-z0-9.-]{2,99}@\d+\.\d+\.\d+$/;
 const DOMAIN = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(\/[^\s]*)?$/i;
 
 export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
@@ -108,6 +113,13 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
   dashboard: [
     { kind: "select", key: "startPage", title: "Start page", sub: "Where Mini opens for members. Dashboard fixes it for them; New tab keeps the Dashboard from opening first.", options: [{ value: "person", label: "Each person chooses" }, { value: "dashboard", label: "Dashboard" }, { value: "newtab", label: "New tab" }], default: "person" },
     { kind: "select", key: "inlineApprovals", title: "Approvals on the Dashboard", sub: "Whether Approve and Deny buttons show on the Dashboard. Off sends members to Requests to decide.", options: [{ value: "person", label: "Each person chooses" }, { value: "on", label: "Always on" }, { value: "off", label: "Off" }], default: "person" },
+  ],
+  background: [
+    { kind: "toggle", key: "allow", title: "Background Mini", sub: "Members may keep Mini running in the background (its icon stays in the menu bar, notification area or tray) and start it at login. Off locks both settings off for everyone.", default: true },
+  ],
+  apps: [
+    { kind: "select", key: "autoUpdate", title: "Updating apps", sub: "Each person chooses lets members pick for every app (click to update by default). The other choices decide for everyone: Click to update shows the update icon and installs on a click; Automatic installs updates that add no new permissions after they have been out for 12 hours; Off stops updates, including from the Library.", options: [{ value: "person", label: "Each person chooses" }, { value: "click", label: "Click to update" }, { value: "auto-safe", label: "Automatic when safe" }, { value: "off", label: "Off" }], default: "person" },
+    { kind: "tags", key: "pins", title: "Pinned versions", sub: "An app listed as id@version stays on that version: newer ones are not offered and cannot be installed as updates. Example: dev.mini.notes@1.2.0.", placeholder: "dev.mini.notes@1.2.0", default: [] },
   ],
   // Keys read by the portal server (crates/mini-portal/src/perm.rs `org_policy`).
   publishing: [
@@ -196,6 +208,9 @@ export function validate(area: PolicyArea, values: Values): Record<string, strin
       if (typeof v !== "number" || !Number.isFinite(v) || !Number.isInteger(v) || v < f.min || v > f.max) errors[f.key] = `Enter a whole number from ${f.min} to ${f.max}.`;
     } else if (f.kind === "text" && f.pattern) {
       if (typeof v === "string" && v.trim() && !f.pattern.test(v.trim())) errors[f.key] = f.patternHint ?? "Not a valid value.";
+    } else if (f.kind === "tags" && f.key === "pins") {
+      const bad = ((v as string[]) ?? []).find((d) => !PIN.test(d));
+      if (bad) errors[f.key] = `"${bad}" is not an app id and version such as dev.mini.notes@1.2.0.`;
     } else if (f.kind === "tags" && (f.key === "domains" || f.key === "blockedDomains")) {
       const bad = ((v as string[]) ?? []).find((d) => !DOMAIN.test(d));
       if (bad) errors[f.key] = `"${bad}" is not a valid domain.`;

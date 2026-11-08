@@ -1,0 +1,161 @@
+//! The icon of background Mini: a menu-bar extra on macOS (`NSStatusItem`), a notification-area icon on Windows
+//! (`Shell_NotifyIcon`), a StatusNotifierItem on Linux (D-Bus), all through the `tray-icon` crate (MIT or Apache-2.0).
+//!
+//! * The icon exists exactly while background Mini is on (`app.rs` creates and drops it from the snapshot), and the app never
+//!   offers a way to hide it: the person who wants it gone turns the setting off, which also lets Mini quit with its last window.
+//! * A click on the icon opens the main window (macOS and Windows: left click; the right click shows the menu; Linux: the
+//!   host's "activate", usually the left click, and its own menu gesture).
+//! * The menu is [`crate::background::menu_model`] drawn as native items; the tooltip is the constant `Mini`.
+//! * Linux uses the pure-Rust `ksni` backend of `tray-icon` (a D-Bus StatusNotifierItem), so there is no libappindicator to load. It
+//!   needs a tray host on the session bus (KDE, XFCE, Cinnamon, MATE, Budgie, and GNOME with the AppIndicator extension):
+//!   [`host_available`] asks, and Settings greys the option out with the reason when there is none.
+
+use crate::app::UserEvent;
+use crate::background::{menu_model, MenuEntry, TrayCommand, TOOLTIP};
+use mini_host::background::Snapshot;
+use std::sync::Mutex;
+use tao::event_loop::EventLoopProxy;
+use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+
+/// The one icon.
+pub struct Tray {
+    icon: TrayIcon,
+    shown: Vec<MenuEntry>,
+}
+
+impl Tray {
+    /// Create the icon. Must run on the main thread, after the event loop has started (macOS and Windows need that).
+    pub fn new(proxy: &EventLoopProxy<UserEvent>, snap: &Snapshot) -> Result<Tray, String> {
+        install_handlers(proxy);
+        let (rgba, side, template) = crate::icon::tray_rgba();
+        let icon = Icon::from_rgba(rgba, side, side).map_err(|e| format!("The tray icon image is invalid: {e}"))?;
+        let entries = menu_model(snap);
+        let menu = build_menu(&entries);
+        let b = TrayIconBuilder::new().with_id("mini").with_tooltip(TOOLTIP);
+        // `with_icon_as_template` is deprecated on macOS in favour of a macOS-only method; this one exists on every OS.
+        #[allow(deprecated)]
+        let b = b.with_icon(icon).with_icon_as_template(template);
+        let built = b
+            .with_menu(Box::new(menu))
+            .with_menu_on_left_click(false)
+            .with_menu_on_right_click(true)
+            .build()
+            .map_err(|e| format!("Mini could not put its icon in the {}: {e}", area_name()))?;
+        Ok(Tray { icon: built, shown: entries })
+    }
+
+    /// Redraw the menu when the snapshot changed what it says.
+    pub fn update(&mut self, snap: &Snapshot) {
+        let entries = menu_model(snap);
+        if entries != self.shown {
+            self.icon.set_menu(Some(Box::new(build_menu(&entries))));
+            self.shown = entries;
+        }
+    }
+
+    /// The text of the menu now, for tests and the log.
+    #[allow(dead_code)]
+    pub fn entries(&self) -> &[MenuEntry] {
+        &self.shown
+    }
+}
+
+pub fn area_name() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "menu bar"
+    } else if cfg!(windows) {
+        "notification area"
+    } else {
+        "system tray"
+    }
+}
+
+fn build_menu(entries: &[MenuEntry]) -> Menu {
+    let menu = Menu::new();
+    for e in entries {
+        match e {
+            MenuEntry::Item { command, label } => {
+                let _ = menu.append(&MenuItem::with_id(MenuId::new(command.id()), label, true, None));
+            }
+            MenuEntry::Info(text) => {
+                let _ = menu.append(&MenuItem::new(text, false, None));
+            }
+            MenuEntry::Separator => {
+                let _ = menu.append(&PredefinedMenuItem::separator());
+            }
+        }
+    }
+    menu
+}
+
+/// Route icon and menu events to the event loop. The handlers are process-wide in `tray-icon`; installing them again replaces them.
+fn install_handlers(proxy: &EventLoopProxy<UserEvent>) {
+    let click = Mutex::new(proxy.clone());
+    TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+            let _ = click.lock().unwrap_or_else(|p| p.into_inner()).send_event(UserEvent::Tray(TrayCommand::Open));
+        }
+    }));
+    let menu = Mutex::new(proxy.clone());
+    MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+        if let Some(cmd) = TrayCommand::from_id(e.id().as_ref()) {
+            let _ = menu.lock().unwrap_or_else(|p| p.into_inner()).send_event(UserEvent::Tray(cmd));
+        }
+    }));
+}
+
+/// Is there something to show an icon in? macOS and Windows always have a menu bar or notification area. Linux needs a
+/// StatusNotifierWatcher on the session bus; `MINI_TRAY_HOST=assume` skips the question (tests under a bare session bus) and
+/// `MINI_TRAY_HOST=none` answers no (to see the disabled option).
+pub fn host_available() -> Result<(), String> {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        match std::env::var("MINI_TRAY_HOST").ok().as_deref() {
+            Some("assume") => return Ok(()),
+            Some("none") => return Err(crate::background::NO_TRAY_HOST.to_string()),
+            _ => {}
+        }
+        if linux_watcher_present() {
+            Ok(())
+        } else {
+            Err(crate::background::NO_TRAY_HOST.to_string())
+        }
+    }
+}
+
+/// Does the session bus have a StatusNotifierWatcher (the program that draws the tray)?
+#[cfg(target_os = "linux")]
+fn linux_watcher_present() -> bool {
+    use zbus::blocking::{fdo::DBusProxy, Connection};
+    let Ok(conn) = Connection::session() else { return false };
+    let Ok(bus) = DBusProxy::new(&conn) else { return false };
+    ["org.kde.StatusNotifierWatcher", "org.freedesktop.StatusNotifierWatcher"].iter().any(|name| {
+        zbus::names::BusName::try_from(*name).ok().and_then(|n| bus.name_has_owner(n).ok()).unwrap_or(false)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_area_has_a_name() {
+        assert!(["menu bar", "notification area", "system tray"].contains(&area_name()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_env_override_decides_the_tray_host() {
+        // single-threaded env use: this is the only test that touches MINI_TRAY_HOST
+        std::env::set_var("MINI_TRAY_HOST", "assume");
+        assert!(host_available().is_ok());
+        std::env::set_var("MINI_TRAY_HOST", "none");
+        assert!(host_available().unwrap_err().contains("tray"));
+        std::env::remove_var("MINI_TRAY_HOST");
+    }
+}

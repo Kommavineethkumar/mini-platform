@@ -20,11 +20,16 @@ tao = { workspace = true }
 global-hotkey = "0.9"
 # PNG snapshots (occlusion, `capture`) travel as base64; already a workspace dependency.
 base64 = { workspace = true }
+# The menu-bar extra (macOS NSStatusItem), the notification-area icon (Windows) and the StatusNotifierItem (Linux) of
+# background Mini (AK20). MIT OR Apache-2.0. Default features are off: the Linux build uses the pure-Rust `ksni` backend
+# (a StatusNotifierItem over D-Bus, no libappindicator or GTK menu library to dlopen), added below.
+tray-icon = { version = "0.26", default-features = false }
 
 # Linux: the shell and the child webviews live in a GtkOverlay inside tao's window (wry's `build_gtk`).
 # Same version wry/tao already use (gtk 0.18.2 in Cargo.lock).
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
+tray-icon = { version = "0.26", default-features = false, features = ["ksni"] }
 # `webkit_web_view_get_snapshot` for occlusion and `capture`: the exact version wry already links (Cargo.lock).
 webkit2gtk = { version = "=2.0.2", features = ["v2_40"] }
 # `evaluate_javascript` hands back a JavaScriptCore value; the same crate webkit2gtk already uses.
@@ -37,6 +42,8 @@ zbus = { version = "5.19", default-features = false, features = ["blocking-api",
 # macOS: the menu bar (no muda: hand-rolled NSMenu is ~150 lines and avoids a new dependency tree) and
 # native in-page search. Versions are exactly the ones already pinned in Cargo.lock for wry/tao.
 [target.'cfg(target_os = "macos")'.dependencies]
+# utmpx (when the person signed in, for a Mini started by the login item) and nothing else; already in Cargo.lock.
+libc = "0.2"
 objc2 = "0.6.5"
 block2 = "0.6.2"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSObject", "NSURL", "NSThread", "NSGeometry", "NSData", "NSDictionary", "NSError", "NSArray", "NSDate", "NSHTTPCookie", "NSUUID", "NSEnumerator", "NSValue", "objc2-core-foundation"] }
@@ -93,6 +100,7 @@ windows = { version = "0.62", features = [
   "Win32_Security_Cryptography",
   "Win32_System_Com",
   "Win32_System_Console",
+  "Win32_System_Registry",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",
   "Win32_UI_WindowsAndMessaging",

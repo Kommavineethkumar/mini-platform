@@ -346,6 +346,41 @@ Windows
 4. A Chromium pack started from a signed artifact with `publisher` set: the PowerShell Authenticode check passes; a changed binary refuses
    to start with reason `signature`.
 
+## Background Mini (AK20, D27)
+
+Settings > General > Background has two switches, both **off** by default: *Keep Mini running in the background* and *Start Mini at login*. The org policy `background.allow` (`false`) locks both off. Code: `background.rs` (decisions, icon menu model), `login.rs` (login items), `tray.rs` (the icon, `tray-icon` crate, MIT or Apache-2.0), `bgrun.rs` (watcher and main-thread glue), `mini-host/src/background.rs` (settings, policy, glance counts, pause).
+
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Icon | menu-bar extra (`NSStatusItem`, template image) | notification-area icon | StatusNotifierItem over D-Bus (`ksni` backend; needs a tray host; GNOME needs the AppIndicator extension) |
+| Click | left click opens the main window, right click shows the menu | same | the host's "activate" opens the window; the host draws the menu |
+| Start at login | `SMAppService.mainApp` (macOS 13+); LaunchAgent plist `~/Library/LaunchAgents/dev.mini.Mini.login.plist` only when `SMAppService` cannot work | `HKCU\...\Run` value `Mini` = `mini.exe [--profile DIR] --background` | `$XDG_CONFIG_HOME/autostart/mini.desktop` |
+| Dock | hidden (activation policy accessory) while no window is open, back with the next window | - | - |
+| Tested here | compile-only (`aarch64-apple-darwin`) | compile-only (`x86_64-pc-windows-gnu`) | run under Xvfb (process lifetime, schedule fires), file formats on disk |
+
+* **Closing the last window** with the setting on and the icon up hides the main window (its shell and pages stay alive, so showing it again restores everything and reloads nothing); pop-outs stay open. With the setting off, or no icon on screen, Mini quits as before. "Quit Mini" in the icon menu (and Cmd-Q, SIGTERM) ends the host, helpers and workers.
+* **The icon cannot be hidden** while the setting is on: the app has no switch for it. If the desktop has no tray host (Linux), the switch is disabled with the reason, and a stored `true` makes Mini quit with its last window rather than run invisibly.
+* **Icon menu** (`background::menu_model`): Open Mini, a status line (counts of routines and helpers), approvals waiting, Pause background work for 1 hour / Resume, Settings, Quit Mini. Counts only; while Mini is locked only Open, "Mini is locked" and Quit. The tooltip is the constant `Mini`. Pause: routines skip their turns, helpers are stopped and cannot start, until the hour ends or Resume (in memory, so Quit ends it).
+* **Login launch**: Windows, Linux and the LaunchAgent pass `--background`; with the setting on Mini then opens with no window. `SMAppService.mainApp` cannot pass an argument, so on macOS Mini counts as login-launched when the item is enabled and the process started within 2 minutes of the console login (`utmpx`). A wrong guess is safe (a window shows, or Mini waits in the menu bar).
+* **Unregistering**: turning the switch off removes the entry. `mini` has no uninstall hook of its own: the Windows installer deletes the Run value, `install.sh --uninstall` deletes the autostart file, and for macOS a removed `Mini.app` takes its `SMAppService` item with it (a LaunchAgent plist, if the fallback was used, is removed by turning the switch off before uninstalling; the Homebrew formula has no hook for it).
+* **`SMAppService` and signing.** Apple's pages (SMAppService, `mainApp`, `register()`, `Status`, read 2026-11-08) say that `mainApp` is macOS 13+, that the app launches at later logins "subject to user approval", that `register()` throws `kSMErrorAlreadyRegistered` / `kSMErrorLaunchDeniedByUser`, and that `requiresApproval` means the person must act in System Settings. They say **nothing** about ad-hoc or self-signed apps; a third-party implementation reports it needs a real `.app` bundle. Mini therefore calls it only from inside a `.app` bundle, shows `requiresApproval` as "Allow Mini in System Settings > General > Login Items", and falls back to the LaunchAgent when the class is missing, Mini is not in a bundle, or the service is `notFound`. How an ad-hoc or self-signed build behaves is not verified: check it (list below).
+* **Notifications with no window.** The host has no OS-notification channel yet, so none is added here; toasts and activities are held by the shell, which stays alive hidden. OS notifications for background Mini are a follow-up (design § 9.1a "Notifications from background Mini").
+
+### Checks for background Mini
+
+Automated: `cargo test -p mini-desktop --lib` (close decision, Dock rule, icon menu, login rules per backend, file formats, policy lock in `mini-host`), and `crates/mini-desktop/scripts/background-linux.sh` (Xvfb + a private session bus; `MINI_TRAY_HOST=assume`).
+
+Manual on a Mac (a signed `Mini.app`; repeat with an ad-hoc signed build):
+1. Settings > General > Background: both switches are off. Turn on *Keep Mini running*; the Mini mark appears in the menu bar. Close the window: the Dock icon disappears, the menu-bar icon stays. Left click the icon: the window returns exactly as it was (no reload) and the Dock icon returns. Right click: the menu shows counts only.
+2. With a routine due, close the window and wait: it still runs (Settings > Activity later). *Pause background work for 1 hour* then Resume. *Quit Mini* ends the process (Activity Monitor).
+3. Turn on *Start Mini at login*: Mini is listed in System Settings > General > Login Items & Extensions. Switch it off there: Settings shows "Allow Mini...". Log out and in with Keep running on: Mini starts with no window. Turn the switch off: the item is gone from Login Items.
+4. Org `background.allow = false` (Portal > Policies > Background): both switches are locked off, and closing the window quits.
+5. Launch Mini again (Spotlight) while it is hidden: the window opens.
+
+Manual on Windows: the same, with the icon in the notification area (Win11 may put it in the overflow; drag it out), left click opens, right click shows the menu; Startup apps (Settings > Apps > Startup) lists Mini; uninstall removes the Run value (`reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Mini` fails afterwards); the window opens hidden after sign-in with the setting on; WebView2 works in a window that was never shown.
+
+Manual on a Linux desktop: KDE/XFCE/Cinnamon show the icon; on stock GNOME the switch is disabled with the reason, and works after installing the AppIndicator extension; `~/.config/autostart/mini.desktop` exists exactly while *Start at login* is on.
+
 ## Threads
 
 Capability calls arrive on tokio threads. Each is validated and ownership-checked there, then sent through the

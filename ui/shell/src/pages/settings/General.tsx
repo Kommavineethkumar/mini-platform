@@ -13,6 +13,7 @@ import { Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
 import { SectionHead } from "./SettingsUi";
+import { Background } from "./Background";
 
 export function General(props: PageProps) {
   const cs = useCoreSettings();
@@ -55,6 +56,7 @@ export function General(props: PageProps) {
           <SettingRow title="Welcome tour" sub="Run first-time setup again to add apps, a model or an organisation." control={<Button onClick={() => props.navigate("onboarding")}>Open</Button>} />
         </div>
       )}
+      <Background toast={props.toast} />
       <ErrorNote error={act.error ?? cs.error} />
     </>
   );

@@ -38,7 +38,7 @@ const OUT_JSON = join(ROOT, "third-party-licenses.json");
 export const POLICY = {
   allow: [
     "MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib",
-    "Unicode-3.0", "Unicode-DFS-2016", "MPL-2.0", "CC0-1.0", "BSL-1.0", "0BSD",
+    "Unicode-3.0", "Unicode-DFS-2016", "MPL-2.0", "CC0-1.0", "BSL-1.0", "0BSD", "Unlicense",
   ],
   // Licence families that are refused outright (and reported as such, not just as "unknown").
   deny: [/^A?GPL-/, /^LGPL-/, /^GPL/, /^AGPL/, /^LGPL/, /^SSPL-/, /^BUSL-/, /^Elastic-/, /^CC-BY-NC/, /^CC-BY-ND/, /^Commons-Clause/, /^Sleepycat/, /^OSL-/, /^EUPL-/, /^CPAL-/, /^RPL-/, /^QPL-/],

@@ -68,6 +68,8 @@ pub struct HostState {
     pub org_cache: Mutex<crate::orgdata::OrgCache>,
     /// MCP servers the host uses as a client (mcp_client.rs).
     pub mcp: Arc<crate::mcp_client::McpHub>,
+    /// Background Mini: the pause, what the desktop reported, requests to show a window (background.rs).
+    pub background: crate::background::Shared,
 }
 
 pub fn random_token(prefix: &str) -> String {

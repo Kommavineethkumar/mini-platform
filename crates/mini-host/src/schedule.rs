@@ -418,6 +418,11 @@ fn next_due(state: &HostState) -> MiniResult<Option<i64>> {
     Ok(state.store.kv_get(NAMESPACE, NEXT_KEY)?.and_then(|v| v["at"].as_i64()))
 }
 
+/// How many routines are switched on (the icon menu of background Mini shows only this count).
+pub fn enabled_count(state: &HostState) -> usize {
+    all_keys(state, "e").map(|keys| keys.iter().filter(|k| load(state, k).ok().flatten().is_some_and(|e| e.enabled)).count()).unwrap_or(0)
+}
+
 // ---------------------------------------------------------------- ops
 
 fn str_arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {
@@ -694,12 +699,17 @@ impl Scheduler {
             _ => return Ok(Vec::new()),
         }
         let mut handles = Vec::new();
+        // "Pause background work" (background.rs): due routines skip this turn and move on; they do not pile up for later.
+        let paused = crate::background::paused(&self.state);
         for k in all_keys(&self.state, "e")? {
             let Some(mut e) = load(&self.state, &k)? else { continue };
             let Some(due) = e.next_at.filter(|n| e.enabled && *n <= now + 1_000) else { continue };
             // Move on before running, so a crash or a slow run never fires it twice.
             e.next_at = next_after(&e.spec, e.tz_offset_minutes, now.max(due));
             save(&self.state, &e)?;
+            if paused {
+                continue;
+            }
             if !self.running.lock().unwrap().insert(k.clone()) {
                 self.state.log(&Actor::App { app_id: e.app_id.clone() }, Some(&e.app_id), "schedule.run", Some(&e.action), format!("Skipped {}: the previous run is still going", title_of(&e)), "error", json!({ "schedule": e.id, "skipped": true, "scheduledFor": due }), None, Some(&e.context));
                 continue;

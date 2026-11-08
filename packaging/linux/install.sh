@@ -24,6 +24,9 @@ files=$(cd "$here" && find bin share -type f | sort)
 
 if [ -n "$uninstall" ]; then
   for f in $files; do rm -f "$prefix/$f"; done
+  # Background Mini (AK20): the "Start Mini at login" entry, if it is ours.
+  autostart=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/mini.desktop
+  if [ -f "$autostart" ] && grep -q '^X-Mini-Login=1' "$autostart"; then rm -f "$autostart"; fi
   echo "Removed Mini from $prefix. Your data in ~/.local/share/mini was not touched."
 else
   for f in $files; do

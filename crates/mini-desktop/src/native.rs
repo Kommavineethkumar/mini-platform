@@ -258,6 +258,9 @@ pub struct Native {
     keepers: HashMap<Store, Keeper>,
     /// `main` first, then pop-outs by id.
     windows: BTreeMap<String, WinCtx>,
+    /// Background Mini: the main window is hidden (closed with the process kept). It keeps its shell and pages, so showing it
+    /// again restores the state with nothing reloaded.
+    main_hidden: std::cell::Cell<bool>,
     contexts: Contexts,
     /// tao's window ids to ours.
     by_tao: HashMap<WindowId, String>,
@@ -418,6 +421,7 @@ impl Native {
             #[cfg(any(target_os = "linux", windows))]
             keepers: HashMap::new(),
             windows,
+            main_hidden: std::cell::Cell::new(false),
             contexts,
             by_tao,
             next_window: 1,
@@ -582,12 +586,36 @@ impl Native {
         !self.children.is_empty() || self.pop_states_dirty || self.windows.values().any(|w| matches!(&w.kind, WinKind::Pop(p) if p.dirty))
     }
 
-    /// Bring the main window to the front (a pop-out asked for something in it).
+    /// Bring the main window to the front (a pop-out asked for something in it). A hidden main window (background Mini) is shown.
     pub fn focus_main(&self) {
         let w = &self.windows[MAIN_WINDOW];
+        if self.main_hidden.replace(false) {
+            w.window.set_visible(true);
+        }
         w.window.set_minimized(false);
         w.window.set_focus();
         let _ = w.main.focus();
+    }
+
+    /// Background Mini: close the main window without ending the process. The window, its shell and its pages stay alive, only hidden.
+    pub fn hide_main(&self) {
+        self.main_hidden.set(true);
+        self.windows[MAIN_WINDOW].window.set_visible(false);
+    }
+
+    /// Is the main window on screen (not hidden by background Mini)?
+    pub fn main_visible(&self) -> bool {
+        !self.main_hidden.get()
+    }
+
+    /// How many pop-out windows are open (they count as windows for the Dock icon and for "the last window").
+    pub fn pop_count(&self) -> usize {
+        self.windows.values().filter(|w| matches!(w.kind, WinKind::Pop(_))).count()
+    }
+
+    /// The start of a login-item launch: the window exists (the shell loads in it) but is not shown.
+    pub fn start_hidden(&self) {
+        self.hide_main();
     }
 
     /// Open `req` in its own window, or bring the one it already has to the front.
@@ -693,8 +721,10 @@ impl Native {
         ctx.window.set_visible(false);
         drop(ctx);
         let main = &self.windows[MAIN_WINDOW];
-        main.window.set_focus();
-        let _ = main.main.focus();
+        if self.main_visible() {
+            main.window.set_focus();
+            let _ = main.main.focus();
+        }
         tracing::debug!(window = %id, "pop-out window closed");
         Some(closed)
     }

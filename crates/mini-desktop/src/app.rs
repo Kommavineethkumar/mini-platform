@@ -1,5 +1,7 @@
 //! The desktop process: host on a tokio runtime (background threads), Tao event loop on the main thread.
 
+use crate::background::{self, CloseDecision, TrayCommand};
+use crate::bgrun::{self, BgRuntime};
 use crate::cap::{janitor, Core, MainThread, NativeCmd, Timeouts, WebviewCap};
 use crate::events::{EventSink, HostSink};
 use crate::ipc::{self, ShellIpc, WindowOp};
@@ -9,6 +11,7 @@ use crate::window_state::{MonitorRect, WindowState, MIN_HEIGHT, MIN_WIDTH};
 use crate::{scripts, DesktopOptions};
 use anyhow::Context as _;
 use mini_contract::{BoxFuture, Capability, Event as HostEvent, HostEnv, MiniError, MiniResult};
+use mini_host::background::{Background, Snapshot};
 use mini_host::{HostBuilder, RunningHost};
 use serde_json::{json, Value};
 use std::rc::{Rc, Weak};
@@ -49,6 +52,14 @@ pub(crate) enum UserEvent {
     Shortcut(crate::shortcuts::Note),
     /// Tests and tools: look at the window from another thread.
     Probe(Probe),
+    /// Background Mini (AK20): the host's settings or counts changed.
+    Background(Snapshot),
+    /// A click on the icon menu.
+    Tray(TrayCommand),
+    /// Show the main window: a second launch, or the CLI, asked.
+    OpenRequest,
+    /// The main window asked to close: quit, or hide it and keep running (background Mini).
+    CloseMain,
     Quit,
 }
 
@@ -88,9 +99,20 @@ pub struct Ready {
     pub shell_token: String,
     quit: Arc<dyn Fn() + Send + Sync>,
     proxy: Mutex<EventLoopProxy<UserEvent>>,
+    background: Background,
 }
 
 impl Ready {
+    /// Background Mini's handle: the settings in force, the icon menu's counts, pause and resume (tests and tools).
+    pub fn background(&self) -> Background {
+        self.background.clone()
+    }
+
+    /// Do what the main window's close button does: quit, or, with background Mini on, hide the window and keep running.
+    pub fn close_main_window(&self) {
+        let _ = self.proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::CloseMain);
+    }
+
     /// Run a script in the shell page and get its JSON result text (tests and tools only).
     pub async fn shell_eval(&self, script: &str) -> Option<String> {
         self.shell_eval_in(MAIN_WINDOW, script).await
@@ -179,6 +201,17 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     }
     tracing::info!(url = %host_url, "Mini host is up; opening the window");
 
+    // Background Mini (AK20): what the OS can do (tray, login item) is reported to the host so Settings can say it; a launch by the
+    // login item (`--background`) with the setting on opens without a window.
+    let bg_handle = running.background();
+    let bg_paths = bgrun::paths(&profile);
+    let facts: bgrun::SharedFacts = Arc::new(Mutex::new(bgrun::initial_facts(&bg_paths)));
+    facts.lock().unwrap_or_else(|e| e.into_inner()).report(&bg_handle);
+    let initial = bg_handle.snapshot();
+    let icon_possible = facts.lock().unwrap_or_else(|e| e.into_inner()).tray.is_ok();
+    let login_launch = background::background_flag(std::env::args()) || crate::bgrun::launched_by_login_item(&facts);
+    let start_hidden = background::start_hidden(login_launch, &initial.prefs, icon_possible);
+
     // Window.
     let monitors: Vec<MonitorRect> = event_loop
         .available_monitors()
@@ -194,7 +227,8 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
         .with_title(opts.title.clone())
         .with_inner_size(LogicalSize::new(saved.width, saved.height))
         .with_min_inner_size(LogicalSize::new(MIN_WIDTH, MIN_HEIGHT))
-        .with_maximized(saved.maximized);
+        .with_maximized(saved.maximized)
+        .with_visible(!start_hidden);
     if let (Some(x), Some(y)) = (saved.x, saved.y) {
         wb = wb.with_position(LogicalPosition::new(x, y));
     }
@@ -244,9 +278,10 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                         w.set_maximized(!w.is_maximized());
                     }
                 }
-                // Closing the main window quits; a pop-out closes alone (handled in the event loop).
+                // Closing the main window quits, or hides it when background Mini is on (decided in the event loop);
+                // a pop-out closes alone.
                 Ok(ShellIpc::Window(WindowOp::Close)) if win_id == MAIN_WINDOW => {
-                    let _ = proxy.send_event(UserEvent::Quit);
+                    let _ = proxy.send_event(UserEvent::CloseMain);
                 }
                 Ok(ShellIpc::Window(WindowOp::StartDrag)) => {
                     if let Some(w) = window.upgrade() {
@@ -309,8 +344,23 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 let _ = quit_proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Quit);
             }),
             proxy: Mutex::new(proxy.clone()),
+            background: bg_handle.clone(),
         });
     }
+
+    let mut bgrt = BgRuntime::new(proxy.clone(), bg_handle.clone(), facts.clone(), initial);
+    if start_hidden {
+        native.start_hidden();
+        #[cfg(target_os = "macos")]
+        {
+            // No Dock icon until a window opens (the icon in the menu bar is the way back).
+            use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+            event_loop.set_activation_policy(ActivationPolicy::Accessory);
+            bgrt.started_without_dock();
+        }
+    }
+    rt.spawn(bgrun::watch(bg_handle.clone(), proxy.clone(), facts, bg_paths));
+    let rt_handle = rt.handle().clone();
 
     let mut finisher = Finisher { running: Some(running), rt: rt.handle().clone(), profile: profile.clone(), done: false };
     let mut last_normal = saved;
@@ -449,6 +499,39 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     }
                 }
             }
+            // The main window's close: quit, or (background Mini on, icon up) hide it and keep running.
+            Event::UserEvent(UserEvent::CloseMain) => {
+                if bgrt.close_main(&native) == CloseDecision::Quit {
+                    let _ = proxy.send_event(UserEvent::Quit);
+                }
+            }
+            Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } if native.window_id_of(window_id) == Some(MAIN_WINDOW) => {
+                if bgrt.close_main(&native) == CloseDecision::Quit {
+                    let _ = proxy.send_event(UserEvent::Quit);
+                }
+            }
+            Event::UserEvent(UserEvent::Background(snap)) => bgrt.apply(snap),
+            Event::UserEvent(UserEvent::OpenRequest) => bgrt.open(&native, target),
+            // macOS: the app was opened again (Spotlight, Launchpad, the Dock) while it had no window.
+            #[cfg(target_os = "macos")]
+            Event::Reopen { .. } => bgrt.open(&native, target),
+            Event::UserEvent(UserEvent::Tray(cmd)) => match cmd {
+                TrayCommand::Open => bgrt.open(&native, target),
+                TrayCommand::Settings => {
+                    bgrt.open(&native, target);
+                    let _ = proxy.send_event(UserEvent::Menu(MenuAction::Settings));
+                }
+                TrayCommand::PauseOneHour => {
+                    let bg = bg_handle.clone();
+                    rt_handle.spawn(async move {
+                        bg.pause(background::PAUSE_MINUTES).await;
+                    });
+                }
+                TrayCommand::Resume => bg_handle.resume(),
+                TrayCommand::Quit => {
+                    let _ = proxy.send_event(UserEvent::Quit);
+                }
+            },
             Event::UserEvent(UserEvent::Quit) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 last_normal = capture_state(native.window(), last_normal);
                 finisher.finish(&mut native, last_normal);
@@ -495,6 +578,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             *control_flow = ControlFlow::Exit;
             return;
         }
+        bgrt.sync_dock(&native, target);
         native.tick_occlusion();
         let now = Instant::now();
         if now >= next_tick {
@@ -521,7 +605,8 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
 
     #[cfg(target_os = "macos")]
     drop(menu_target);
-    // Views, then window, then the runtime.
+    // The icon first (it must not outlive the process on any OS), then views, then window, then the runtime.
+    drop(bgrt);
     drop(native);
     rt.shutdown_timeout(Duration::from_secs(2));
     Ok(())

@@ -127,6 +127,20 @@ describe("devices.allowDeveloperMode", () => {
   });
 });
 
+describe("background.allow", () => {
+  it("is a toggle that defaults to allowed and is enforced by the host", () => {
+    const f = FIELDS.background.find((x) => x.key === "allow")!;
+    expect(f.kind).toBe("toggle");
+    expect(defaultValues("background").allow).toBe(true);
+    expect(enforcerOf("background", "allow")).toBe("host");
+    expect(AREAS.some((a) => a.id === "background")).toBe(true);
+    // an organisation that switches it off publishes a real false, which the host reads (both Background settings lock off)
+    const f2 = jsonToForm("background", { allow: false });
+    expect(f2.warnings).toEqual([]);
+    expect(formToJson("background", f2.values)).toEqual({ allow: false });
+  });
+});
+
 describe("every policy key says who enforces it", () => {
   const keys = AREAS.flatMap((a) => FIELDS[a.id].map((f) => `${a.id}.${f.key}`));
   it("has an entry for each form field and no entry without a field", () => {
