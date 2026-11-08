@@ -106,6 +106,17 @@ describe("island takeover requests", () => {
 
 describe("which app shows the island and which answers voice", () => {
   const mk = (id: string, view: string, over: Record<string, unknown> = {}) => ({ id, enabled: true, manifest: { entry: { ui: "x" }, views: [{ id: view, slots: ["topbar-island"] }] }, ...over });
+  it("takes the island only from an app the host says came from Mini (source, not the id or publisher in a manifest)", async () => {
+    const { islandApp, takeoverApp, voiceCommandApp, voiceSessionApp, ISLAND_ID, VOICE_ID } = await import("./island");
+    expect(takeoverApp([mk(ISLAND_ID, "bar", { firstParty: true })])?.id).toBe(ISLAND_ID);
+    expect(takeoverApp([mk(ISLAND_ID, "bar")])?.id).toBe(ISLAND_ID); // an older host sends no flag: it only installs first-party ids
+    expect(islandApp([mk(ISLAND_ID, "bar", { firstParty: false })])).toBeNull();
+    expect(takeoverApp([mk(VOICE_ISLAND_ID, "bar", { firstParty: false })])).toBeNull();
+    expect(voiceSessionApp([mk(VOICE_ID, "session", { firstParty: false })])).toBeNull();
+    expect(voiceCommandApp([mk(VOICE_ID, "session", { firstParty: false }), mk(VOICE_ISLAND_ID, "bar", { firstParty: false })])).toBeNull();
+    // a first-party copy still wins over a non-first-party one listed before it
+    expect((islandApp([mk(ISLAND_ID, "bar", { firstParty: false }), mk(ISLAND_ID, "bar", { firstParty: true })]) as { firstParty?: boolean } | null)?.firstParty).toBe(true);
+  });
   it("prefers the Island app, then the retired Voice Island", async () => {
     const { islandApp, takeoverApp, voiceCommandApp, voiceSessionApp, ISLAND_ID, VOICE_ID } = await import("./island");
     const isl = mk(ISLAND_ID, "bar"), voice = mk(VOICE_ID, "session"), old = mk(VOICE_ISLAND_ID, "bar");

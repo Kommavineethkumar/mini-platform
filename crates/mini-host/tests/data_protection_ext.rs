@@ -133,7 +133,7 @@ impl T {
         t
     }
     async fn boot(&mut self) {
-        let host = HostBuilder::new(self.profile()).os_keystore(self.keys.clone()).port(0).ui_dir(None).write_runtime_file(false).worker(Arc::new(Echo)).build().unwrap().serve().await.unwrap();
+        let host = HostBuilder::new(self.profile()).os_keystore(self.keys.clone()).port(0).dev(true).ui_dir(None).write_runtime_file(false).worker(Arc::new(Echo)).build().unwrap().serve().await.unwrap();
         self.shell = host.shell_token.clone();
         self.host = Some(host);
     }

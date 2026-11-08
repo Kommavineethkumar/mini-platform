@@ -183,10 +183,15 @@ impl TestPortal {
 
 /// Builds a package by zipping a temp folder.
 fn package(id: &str, version: &str, extra: &[(&str, &[u8])]) -> Vec<u8> {
+    package_by(id, "test", version, extra)
+}
+
+/// The same with the publisher id the manifest declares.
+fn package_by(id: &str, publisher: &str, version: &str, extra: &[(&str, &[u8])]) -> Vec<u8> {
     let dir = tempfile::tempdir().unwrap();
     let manifest = json!({
         "schema": "mini.app/v1", "id": id, "name": format!("App {id}"), "version": version,
-        "publisher": {"id": "test", "name": "Test"}, "description": "A test app", "icon": "icon.svg",
+        "publisher": {"id": publisher, "name": "Test"}, "description": "A test app", "icon": "icon.svg",
         "category": "productivity", "entry": {"ui": "ui/index.html"},
         "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
         "capabilities": [{"id": "storage.kv", "reason": "state"}],
@@ -1116,4 +1121,37 @@ fn package_ids_cannot_be_taken_over_but_org_members_may_continue_org_packages() 
     let v2 = v2["token"].as_str().unwrap();
     assert_eq!(p.upload(v2, &package(id, "1.3.0", &[]), &[("scopeKind", "public")]).0, 409);
     let _ = vinny;
+}
+
+/// Mini's namespace (`dev.mini.*` as app id or publisher id) is published by the portal's operator only; an org admin or developer
+/// is told why and can publish under an id of their own. (The host refuses such packages from a portal in any case: mini-host
+/// `apps::check_namespace`.)
+#[test]
+fn the_first_party_namespace_is_published_by_the_operator_only() {
+    let p = start();
+    let w = world(&p); // op = operator + owner of Acme
+    let (admin, _) = p.join(&w.op, &w.org, "ann@acme.test", "admin", &[&w.eng]);
+    let (dev, _) = p.join(&w.op, &w.org, "dan@acme.test", "developer", &[&w.eng]);
+    let org = [("scopeKind", "org"), ("scopeId", w.org.as_str())];
+    for who in [&admin, &dev] {
+        for pkg in [
+            package_by("dev.mini.notes", "mini", "9.0.0", &[]),
+            package_by("dev.mini.notes", "dev.mini", "9.0.0", &[]),
+            package_by("dev.acme.crm", "dev.mini", "1.0.0", &[]),
+            package_by("dev.acme.crm", "dev.mini.team", "1.0.0", &[]),
+        ] {
+            let r = p.upload(who, &pkg, &org);
+            assert_eq!(r.0, 403, "{}", r.1);
+            assert!(r.1.to_string().contains("reserved for apps that come with Mini"), "{}", r.1);
+        }
+    }
+    let q = format!("?org={}", w.org);
+    assert!(p.catalog_ids(&admin, &q).iter().all(|i| !i.starts_with("dev.mini.") && i != "dev.acme.crm"), "nothing was published");
+    // An id of their own is fine, and so is a publisher id that only looks like Mini's.
+    p.ok(p.upload(&admin, &package_by("com.acme.crm", "acme", "1.0.0", &[]), &org));
+    p.ok(p.upload(&dev, &package_by("com.acme.mini", "mini", "1.0.0", &[]), &org));
+    // The operator publishes Mini's own.
+    let r = p.ok(p.upload(&w.op, &package_by("dev.mini.notes", "mini", "1.0.0", &[]), &org));
+    assert_eq!(r["listing"]["status"], "approved", "{r}");
+    assert!(p.catalog_ids(&admin, &q).contains(&"dev.mini.notes".to_string()));
 }

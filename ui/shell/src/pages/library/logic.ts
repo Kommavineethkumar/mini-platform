@@ -127,7 +127,7 @@ export function entryStatus(e: CatalogEntry, tree: ContextsTree | undefined): St
 }
 
 export function entryByline(e: CatalogEntry, tree: ContextsTree | undefined): string {
-  const first = e.source === "local" && e.publisher.toLowerCase() === "mini";
+  const first = e.source === "local"; // the bundled catalogue is Mini's; the publisher in a manifest proves nothing
   const where = first ? "first party"
     : e.scopeKind === "org" ? "org"
     : e.scopeKind === "workspace" ? "workspace"
@@ -138,7 +138,13 @@ export function entryByline(e: CatalogEntry, tree: ContextsTree | undefined): st
   return `${pub} · ${where}`;
 }
 
+/** The host turned an install off for using a name reserved for apps that come with Mini (it did not come from Mini). Nothing was deleted. */
+export interface NamespaceNotice { scope?: { kind: string; id?: string }; version?: string; source?: string; kind: string; message: string }
+/** `notices` on an installed row (`GET /api/v1/apps`): one per install of the app that was turned off for that reason. */
+export const noticesOf = (a: InstalledApp): NamespaceNotice[] => ((a as { notices?: NamespaceNotice[] }).notices ?? []).filter((n) => n && typeof n.message === "string");
+
 export function installedStatus(a: InstalledApp): Status {
+  if (noticesOf(a).length) return { kind: "warn", text: "Turned off: reserved name" };
   if (a.source === "dev") return { kind: "warn", text: "Dev build" };
   if (!a.enabled) return { kind: "neutral", text: "Disabled" };
   if (a.required) return { kind: "progress", text: "Required" };

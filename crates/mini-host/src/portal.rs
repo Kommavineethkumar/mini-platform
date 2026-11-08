@@ -583,8 +583,15 @@ pub async fn apply_templates(state: &S, ctx: &Context) -> MiniResult<Value> {
             if present {
                 continue;
             }
-            match download(state, &acct_id, pid, it["version"].as_str()).await {
-                Ok(bytes) => match apps::begin_install(state, bytes, scope.clone(), &format!("portal:{acct_id}"), true, true) {
+            // Mini's own ids (`dev.mini.*`) never install from a portal: the template asks for the app, and Mini supplies it from
+            // the bundled catalogue (apps::check_namespace). Everything else comes from the portal, as before.
+            let fetched = if mini_contract::namespace::id_is_reserved(pid) {
+                apps::local_package_bytes(pid).map(|b| (b, "local".to_string()))
+            } else {
+                download(state, &acct_id, pid, it["version"].as_str()).await.map(|b| (b, format!("portal:{acct_id}")))
+            };
+            match fetched {
+                Ok((bytes, source)) => match apps::begin_install(state, bytes, scope.clone(), &source, true, true) {
                     Ok(_) => installed.push(pid.to_string()),
                     Err(e) => tracing::warn!(package = pid, error = %e.message, "required app install failed"),
                 },

@@ -117,7 +117,7 @@ fn constraint_within(prev: Option<&Value>, next: &Value) -> bool {
 }
 
 fn caps_of(manifest: &Value) -> Vec<(String, Map<String, Value>, Option<String>)> {
-    manifest["capabilities"]
+    let mut out: Vec<_> = manifest["capabilities"]
         .as_array()
         .into_iter()
         .flatten()
@@ -128,7 +128,38 @@ fn caps_of(manifest: &Value) -> Vec<(String, Map<String, Value>, Option<String>)
             let reason = rest.remove("reason").and_then(|r| r.as_str().map(String::from));
             Some((id, rest, reason))
         })
-        .collect()
+        .collect();
+    // AK18: a version that starts to declare proactive triggers adds the "alerts in the top bar" line, so the update asks first.
+    if let Ok(m) = serde_json::from_value::<mini_contract::Manifest>(manifest.clone()) {
+        if mini_contract::topbar_activities::has_triggers(&m) {
+            out.push((mini_contract::topbar_activities::CONSENT_ID.into(), Map::new(), Some(mini_contract::topbar_activities::consent_reason(&m)).filter(|s| !s.is_empty())));
+        }
+    }
+    out
+}
+
+/// [`permissions_added`] for an installed app. Mini's own apps never ask for the "alerts in the top bar" line (AK18) and are
+/// trusted with background work (AK11). For any other app, alerts or background work that CHANGED since the installed version are
+/// asked about again (new ones already are: the alerts line is a capability line, see `caps_of`); unchanged ones keep the answer.
+fn added_for(prev: &InstalledApp, next: &Value) -> Vec<Value> {
+    let mut added = permissions_added(&serde_json::to_value(&prev.manifest).unwrap_or(Value::Null), next);
+    if crate::apps::is_first_party(prev) {
+        added.retain(|a| a["id"] != mini_contract::topbar_activities::CONSENT_ID);
+        return added;
+    }
+    if let Ok(m) = serde_json::from_value::<mini_contract::Manifest>(next.clone()) {
+        let alerts = mini_contract::topbar_activities::CONSENT_ID;
+        let had_alerts = mini_contract::topbar_activities::has_triggers(&prev.manifest);
+        if had_alerts && crate::apps::alerts_new_or_changed(Some(&prev.manifest), &m) && !added.iter().any(|a| a["id"] == alerts) {
+            let reason = Some(mini_contract::topbar_activities::consent_reason(&m)).filter(|s| !s.is_empty());
+            added.push(json!({ "id": alerts, "label": mini_contract::topbar_activities::CONSENT_LABEL, "reason": reason, "change": "wider" }));
+        }
+        if crate::apps::background_new_or_changed(Some(&prev.manifest), &m) {
+            let change = if prev.manifest.background.is_some() { "wider" } else { "new" };
+            added.push(json!({ "id": "background", "label": "Works in the background (stays off until you turn it on)", "reason": Value::Null, "change": change }));
+        }
+    }
+    added
 }
 
 /// The permissions `next` asks for that `prev` did not: a capability that is new, or one whose limits grew (more hosts, more
@@ -294,14 +325,19 @@ pub fn decorate(state: &HostState, eff: &policy::Effective, visible: &[Installed
             v["whatsNew"] = Value::Null;
         }
     }
-    let newer = installed.map(|a| apps::semver_gt(&version, &a.version)).unwrap_or(false);
+    // A portal entry in Mini's namespace (an org listing a first-party app, e.g. in its template) is a mirror of the bundled app:
+    // it is shown (with its availability, "required by Acme"), but it is never an update of the bundled app and a request to install
+    // it installs the bundled copy (apps::catalog_entry_allowed, api::install).
+    let mirror = !apps::catalog_entry_allowed(&v);
+    let newer = !mirror && installed.map(|a| apps::semver_gt(&version, &a.version)).unwrap_or(false);
     let allowed = pin.as_ref().map(|p| *p == version).unwrap_or(true);
+    v["firstPartyMirror"] = json!(mirror);
     v["updateAvailable"] = json!(newer && allowed);
     v["pinned"] = json!(pin);
     let pol = effective_policy(state, eff, &pid);
     v["updatePolicy"] = pol.to_json();
     let added = match installed {
-        Some(a) if newer && allowed => permissions_added(&serde_json::to_value(&a.manifest).unwrap_or(Value::Null), &v["manifest"]),
+        Some(a) if newer && allowed => added_for(a, &v["manifest"]),
         _ => Vec::new(),
     };
     v["permissionsAdded"] = json!(added);
@@ -417,10 +453,18 @@ pub enum UpdateOutcome {
 /// `auto`: the host is updating on its own (`auto-safe`): an update that needs the review is never installed.
 pub fn begin_update(state: &HostState, bytes: Vec<u8>, scope: Scope, source: &str, auto: bool) -> MiniResult<UpdateOutcome> {
     let pkg = apps::parse_package(bytes)?;
+    // Mini's namespace only updates from a first-party source, whatever the package says about its publisher.
+    apps::check_namespace(&pkg.manifest, source, true)?;
     let prev = state
         .store
         .app_get(&pkg.manifest.id, &scope)?
         .ok_or_else(|| MiniError::not_found("That app is not installed there, so there is nothing to update."))?;
+    // An update comes from the source the install came from; first-party sources count as one. A package cannot become the update
+    // of an app by declaring the same id and publisher: the recorded source decides (the publisher id below is a second guard).
+    if apps::is_first_party_source(&prev.source) != apps::is_first_party_source(source) {
+        return Err(MiniError::new(ErrorCode::Conflict, format!("{} came from another source than this package, so it was not used as an update.", prev.manifest.name))
+            .with_detail(json!({ "reason": "source_changed", "installedSource": prev.source, "source": source })));
+    }
     if prev.manifest.publisher.id != pkg.manifest.publisher.id {
         return Err(MiniError::new(ErrorCode::Conflict, format!("This package comes from {} but {} is from {}, so it was not used as an update.", pkg.manifest.publisher.name, prev.manifest.name, prev.manifest.publisher.name))
             .with_detail(json!({ "reason": "publisher_changed" })));
@@ -428,7 +472,7 @@ pub fn begin_update(state: &HostState, bytes: Vec<u8>, scope: Scope, source: &st
     if !apps::semver_gt(&pkg.manifest.version, &prev.version) && pkg.manifest.version != prev.version {
         return Err(MiniError::invalid(format!("{} {} is not newer than the {} you have.", pkg.manifest.name, pkg.manifest.version, prev.version)));
     }
-    let added = permissions_added(&serde_json::to_value(&prev.manifest).unwrap_or(Value::Null), &serde_json::to_value(&pkg.manifest).unwrap_or(Value::Null));
+    let added = added_for(&prev, &serde_json::to_value(&pkg.manifest).unwrap_or(Value::Null));
     if added.is_empty() {
         let via = if auto { "auto" } else { "click" };
         let app = apps::finish_update(state, pkg, scope, source, prev.required, UpdateInfo { from: prev.version.clone(), added, via: via.into() })?;

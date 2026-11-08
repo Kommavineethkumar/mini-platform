@@ -65,6 +65,15 @@ pub fn check_publish(tx: &mut dyn Tx, user: &User, scan: &ScanResult, input: &Pu
     let m = scan.manifest.as_ref().ok_or_else(|| MiniError::invalid("Package has no valid manifest."))?;
     let scope_id = normalized_scope_id(user, input)?;
     let target_org = scope_org(tx, input.scope_kind, scope_id.as_deref())?;
+    // `dev.mini.*` (app id or publisher id) is Mini's namespace: only the portal's operator, who owns the instance, publishes it
+    // (the seed does). Clients refuse such packages from a portal anyway (mini-host `apps::check_namespace`); refusing the upload
+    // here keeps them out of the catalogue and tells the author why.
+    if mini_contract::namespace::manifest_claims(m) && !user.is_operator {
+        return Err(MiniError::forbidden(format!(
+            "{} uses a name reserved for apps that come with Mini ({}). Only the portal operator can publish those; pick your own id, like com.yourcompany.app.",
+            m.name, m.id
+        )));
+    }
     perm::require(tx, user, Perm::Publish, &Target::Scope(input.scope_kind, scope_id.clone()))?;
     if input.availability == Availability::Required {
         if !matches!(input.scope_kind, ScopeKind::Org | ScopeKind::Workspace) {

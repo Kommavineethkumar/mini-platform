@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogEntry, ContextsTree, SettingDef } from "@mini/types";
 import type { InstallReview } from "../../api/client";
-import { acceptedIds, agentAccess, buildSettings, entryByline, entryStatus, filterCatalog, grantUntil, initialValues, installSource, matchesQuery, reviewLines, scopeFilterOptions, settingsChanged, sourceFrom } from "../library/logic";
+import { acceptedIds, agentAccess, buildSettings, entryByline, entryStatus, filterCatalog, grantUntil, initialValues, installedStatus, installSource, matchesQuery, noticesOf, reviewLines, scopeFilterOptions, settingsChanged, sourceFrom } from "../library/logic";
 import { validateFolderPath, validatePackagePath } from "../library/paths";
 import { publishOutcome } from "../library/publish";
 
@@ -43,6 +43,17 @@ describe("catalog", () => {
     expect(entryStatus(e({ installed: true }), tree)?.text).toBe("Installed");
     expect(entryByline(list[0]!, tree)).toBe("Mini · first party");
     expect(entryByline(list[1]!, tree)).toBe("Acme · org");
+  });
+  it("calls an entry first party from its source, never from the publisher it declares", () => {
+    expect(entryByline(e({ source: "portal:acct_1", publisher: "Mini", scopeKind: "public" }), tree)).toBe("Mini · portal");
+    expect(entryByline(e({ source: "local", publisher: "Whoever" }), tree)).toBe("Whoever · first party");
+  });
+  it("shows an install the host turned off for using a reserved name", () => {
+    const row = { id: "dev.mini.island", enabled: false, source: "portal:acct_1", required: false, notices: [{ kind: "reserved_namespace", message: "Island was turned off." }] };
+    expect(noticesOf(row as never)).toHaveLength(1);
+    expect(installedStatus(row as never)).toEqual({ kind: "warn", text: "Turned off: reserved name" });
+    expect(noticesOf({ id: "x", enabled: true } as never)).toEqual([]);
+    expect(installedStatus({ id: "x", enabled: false, source: "local", required: false } as never).text).toBe("Disabled");
   });
 });
 

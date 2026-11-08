@@ -164,20 +164,21 @@ export function planMode(from: TakeoverMode, to: TakeoverMode, reduceMotion: boo
 /** The topband (title, layout buttons …) is covered and must not be reachable by keyboard while the app owns it. */
 export const takesOverBand = (mode: TakeoverMode) => mode !== "rest";
 
-export interface TakeoverApp { id: string; enabled: boolean; manifest: { entry?: { ui?: string }; views?: { id: string; slots?: string[] }[] } }
+/** `firstParty` is the host's word, from where the install came from (never from the manifest's publisher): only a first-party app may take over the top band. A host that does not send it is an older host, which only installs first-party ids. */
+export interface TakeoverApp { id: string; enabled: boolean; firstParty?: boolean; manifest: { entry?: { ui?: string }; views?: { id: string; slots?: string[] }[] } }
 /** The Voice Island app, when it is installed, enabled and has a `topbar-island` view. */
 export function voiceIslandApp<T extends TakeoverApp>(apps: readonly T[]): T | null {
-  return apps.find((a) => a.id === VOICE_ISLAND_ID && a.enabled && a.manifest.entry?.ui && a.manifest.views?.some((v) => v.slots?.includes("topbar-island"))) ?? null;
+  return apps.find((a) => a.id === VOICE_ISLAND_ID && a.enabled && a.firstParty !== false && a.manifest.entry?.ui && a.manifest.views?.some((v) => v.slots?.includes("topbar-island"))) ?? null;
 }
 
 const hasSlotView = (a: TakeoverApp, id: string) => !!a.manifest.entry?.ui && !!a.manifest.views?.some((v) => v.id === id && v.slots?.includes("topbar-island"));
 /** The Island app, when it is installed, enabled and has its `bar` view. */
 export function islandApp<T extends TakeoverApp>(apps: readonly T[]): T | null {
-  return apps.find((a) => a.id === ISLAND_ID && a.enabled && hasSlotView(a, "bar")) ?? null;
+  return apps.find((a) => a.id === ISLAND_ID && a.enabled && a.firstParty !== false && hasSlotView(a, "bar")) ?? null;
 }
 /** The Voice app, when it is installed, enabled and has its `session` view (the part that holds the microphone and the session). */
 export function voiceSessionApp<T extends TakeoverApp>(apps: readonly T[]): T | null {
-  return apps.find((a) => a.id === VOICE_ID && a.enabled && hasSlotView(a, "session")) ?? null;
+  return apps.find((a) => a.id === VOICE_ID && a.enabled && a.firstParty !== false && hasSlotView(a, "session")) ?? null;
 }
 /** Who shows the island in the band: the Island app, else the retired Voice Island app (unless the new Voice is there, which it would only get in the way of). */
 export function takeoverApp<T extends TakeoverApp>(apps: readonly T[]): T | null {

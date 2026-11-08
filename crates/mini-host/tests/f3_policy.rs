@@ -84,6 +84,7 @@ impl T {
         let host = HostBuilder::new(dir.path().join("profile"))
             .memory_keystore()
             .port(0)
+            .dev(true) // the synthetic Dashboard below uses a dev.mini.* id: a file like that installs only in developer mode, as source `dev`
             .ui_dir(None)
             .worker(Arc::new(Ok200))
             .capability(Arc::new(mini_caps::notify::NotifyCap))
