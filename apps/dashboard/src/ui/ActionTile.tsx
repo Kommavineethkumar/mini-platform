@@ -1,0 +1,33 @@
+// A pinned action on the Dashboard (AK8): a tile with one button. Pressing it runs the action as whoever is looking at this Dashboard,
+// so on a team layout each member runs it with their own permissions. A destructive action asks every time (ConfirmTile).
+import { Button, Dialog, Icon } from "@mini/kit";
+import type { Instance } from "../core/types";
+import { useStore } from "./ctx";
+
+export function ActionTileView({ inst }: { inst: Instance }) {
+  const store = useStore();
+  if (inst.ref.t !== "action") return null;
+  const t = inst.ref;
+  const ran = store.ran.value[inst.id];
+  const appName = store.decls.value.find((d) => d.appId === t.app)?.appName ?? t.app.split(".").pop() ?? t.app;
+  return (
+    <div class="act-tile">
+      <Button kind="primary" icon="zap" disabled={ran?.text === "Running" || inst.id === "preview"} onClick={() => void store.pressTile(inst.id)}>{t.label}</Button>
+      <div class="muted act-sub">{appName}</div>
+      <div class={`act-ran${ran && !ran.ok ? " bad-t" : ""}`} role="status" aria-live="polite">{ran ? <>{ran.ok ? <Icon name="check" size={12} /> : <Icon name="warn" size={12} />} {ran.text}</> : null}</div>
+    </div>
+  );
+}
+
+/** Asks before a destructive pinned action runs; it is asked at every press, with no "don't ask again". */
+export function ConfirmTile() {
+  const store = useStore();
+  const c = store.confirming.value;
+  if (!c) return null;
+  return (
+    <Dialog title={`${c.label}?`} sub="This cannot be undone." width={440} onClose={() => { store.confirming.value = null; }}
+      footer={<><Button onClick={() => { store.confirming.value = null; }}>Cancel</Button><Button kind="danger" onClick={() => void store.runTile(c.id)}>{c.label}</Button></>}>
+      <p class="muted">{c.body}</p>
+    </Dialog>
+  );
+}

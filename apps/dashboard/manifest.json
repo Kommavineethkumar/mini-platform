@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.dashboard",
   "name": "Dashboard",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own.",
   "icon": "icon.svg",
@@ -35,6 +35,36 @@
       "handler": "worker"
     },
     {
+      "id": "dashboard.tile.add.v1",
+      "title": "Add a tile to the Dashboard",
+      "description": "Puts an app's widget, or a pinned action, on the Dashboard. Use kind \"widget\" with the app and widget ids, or kind \"action\" with the app and action ids; a pinned action runs when pressed, as whoever presses it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "enum": ["widget", "action"] },
+          "app": { "type": "string", "description": "Id of the app" },
+          "widget": { "type": "string", "description": "Widget id (kind widget)" },
+          "action": { "type": "string", "description": "Action id (kind action)" },
+          "label": { "type": "string", "description": "Button text for a pinned action" },
+          "input": { "type": "object", "description": "Input the pinned action is run with", "additionalProperties": true },
+          "size": { "type": "string", "enum": ["s", "m", "l", "xl"] }
+        },
+        "required": ["kind", "app"]
+      },
+      "output": { "type": "object", "properties": { "queued": { "type": "boolean" }, "id": { "type": "string" } }, "required": ["queued"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "dashboard.widget.activity.v1",
+      "title": "Recent activity widget",
+      "description": "The latest things that happened in Mini, as a widget.",
+      "input": { "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 20 } } },
+      "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "dashboard.widgets.list.v1",
       "title": "List Dashboard widgets",
       "description": "Lists the widgets on the Dashboard of this workspace (their titles and sources).",
@@ -50,6 +80,20 @@
     { "id": "activity.read", "reason": "Show recent activity on your dashboard" },
     { "id": "shell.views", "reason": "Open an app's view when you click a widget, and hand questions to the Agent" }
   ],
+  "widgets": [
+    {
+      "id": "activity",
+      "title": "Recent activity",
+      "description": "The latest things that happened in Mini: who did what, and whether it worked",
+      "action": "dashboard.widget.activity.v1",
+      "sizes": ["s", "m"],
+      "defaultSize": "s",
+      "refreshSec": 30,
+      "placements": ["sidebar"],
+      "privacy": "private",
+      "preview": { "kind": "list", "title": "Recent activity", "items": [{ "title": "Notes created a note", "icon": "history" }, { "title": "Agent finished a task", "icon": "history" }, { "title": "Terminal started a session", "icon": "history" }] }
+    }
+  ],
   "settings": [
     {
       "key": "inlineApprovals",
@@ -64,7 +108,7 @@
       "key": "layout",
       "type": "json",
       "title": "Team layout",
-      "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock and summary; an app's widget is app:<appId>:<widgetId>. An empty list means no team layout.",
+      "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock and summary; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
       "default": { "items": [] }
     },
     {

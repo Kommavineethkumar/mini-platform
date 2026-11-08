@@ -4,10 +4,12 @@ import { builtinSpec } from "../core/builtins";
 import type { Instance, WidgetData } from "../core/types";
 import { SIZES } from "../core/types";
 import type { WState } from "../store";
+import { ActionTileView } from "./ActionTile";
 import { BuiltinView } from "./builtins";
 import { modal, pure, useStore } from "./ctx";
 import { GridCtl } from "./gridctl";
-import { WidgetView, type Actions } from "./render";
+import { AudienceView } from "./Redacted";
+import { type Actions } from "./render";
 
 export function Grid() {
   const store = useStore();
@@ -39,7 +41,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const label = `${title}, ${{ s: "small", m: "medium", l: "large", xl: "extra large" }[inst.size]}, ${index + 1} of ${total}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it." : ""}`;
   const act = useMemo<Actions>(() => ({ open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a) }), [store, inst.id]);
 
-  const iconUrl = decl?.icon ? (decl.icon.startsWith("http") ? decl.icon : store.host.appIconUrl(decl.appId)) : custom?.appId ? store.host.appIconUrl(custom.appId) : undefined;
+  const iconUrl = decl?.icon ? (decl.icon.startsWith("http") ? decl.icon : store.host.appIconUrl(decl.appId)) : custom?.appId ? store.host.appIconUrl(custom.appId) : inst.ref.t === "action" ? store.host.appIconUrl(inst.ref.app) : undefined;
   return (
     <section
       class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => ctl.register(inst.id, el)} data-id={inst.id} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
@@ -86,7 +88,10 @@ export function Body({ inst, st, act, retry }: { inst: Instance; st: WState; act
     <>
       {inst.ref.t === "builtin"
         ? <BuiltinView inst={inst} state={st} id={inst.ref.id} preview={inst.id === "preview"} />
-        : <WidgetView data={st.data as WidgetData} act={act} />}
+        : inst.ref.t === "action" ? <ActionTileView inst={inst} />
+        : <AudienceView data={st.data as WidgetData} privacy={store.decl(inst)?.privacy} act={act} />}
+      {st.host?.status === "stale" && st.status !== "error" && <div class="stale" role="status"><Icon name="clock" size={12} /><span>{st.host.updatedAt ? `Out of date. Last updated ${ago(st.host.updatedAt)}.` : "Out of date."}</span><button type="button" class="link" onClick={doRetry}>Refresh</button></div>}
+      {st.host?.status === "paused" && <div class="stale" role="status"><Icon name="pause" size={12} /><span>{st.host.reason ?? "Paused: used too much"}. Resume it in Settings, Diagnostics.</span></div>}
       {st.status === "error" && <div class="stale" role="alert"><Icon name="warn" size={12} /><span>Couldn't refresh: {st.error}</span><button type="button" class="link" onClick={doRetry}>Retry</button></div>}
     </>
   );

@@ -1,0 +1,236 @@
+// Widgets in the shell: the Widget Gallery's model, the sidebar widget list and the words for each state of a widget
+// (docs/design/app-kinds.md §§ 7.0, 7.1, 7.6; AK8, AK19). No signals, no DOM: unit-tested (widgetsModel.test.ts).
+import {
+  placementsOf, PLACEMENT_LABEL, supportsPlacement, updatedAgo, WIDGET_BUDGET,
+  type CatalogEntry, type CatalogWidget, type InstalledApp, type WidgetData, type WidgetInfo, type WidgetPlacement, type WidgetSize, type WidgetState,
+} from "@mini/types";
+
+/** The core setting that keeps the person's sidebar widgets (per person, in the order shown). */
+export const SIDEBAR_WIDGETS_KEY = "sidebar.widgets";
+/** At most this many widgets in the sidebar: it is a small column. */
+export const SIDEBAR_WIDGETS_MAX = 6;
+/** The sidebar draws widgets at these sizes only: a compact one and a taller one. */
+export const SIDEBAR_SIZES: WidgetSize[] = ["s", "m"];
+
+export type Availability = "installed" | "disabled" | "catalog";
+
+/** One card of the Widget Gallery: a widget of an installed app, of a switched-off app, or of an app in the Library that is not installed. */
+export interface GalleryWidget {
+  /** `appId/widgetId`. */
+  key: string;
+  appId: string;
+  appName: string;
+  icon?: string;
+  widget: string;
+  title: string;
+  description: string;
+  sizes: WidgetSize[];
+  defaultSize: WidgetSize;
+  placements: WidgetPlacement[];
+  /** Static sample data; never fetched. */
+  preview?: WidgetData | null;
+  availability: Availability;
+  /** The Library entry, for a widget of an app that is not installed. */
+  catalog?: CatalogEntry;
+  /** The widget needs settings before it shows anything (its action has an input schema with required fields). */
+  needsInput: boolean;
+  privacy?: string;
+}
+
+const SIZES: WidgetSize[] = ["s", "m", "l", "xl"];
+const sizesOf = (v: unknown): WidgetSize[] => {
+  const s = Array.isArray(v) ? v.filter((x): x is WidgetSize => SIZES.includes(x as WidgetSize)) : [];
+  return s.length ? s : ["m"];
+};
+const requiresInput = (schema: unknown): boolean => {
+  const r = (schema as { required?: unknown } | null | undefined)?.required;
+  return Array.isArray(r) && r.length > 0;
+};
+
+/**
+ * Everything a person can choose from: the widgets the host lists for the installed, switched-on apps (`GET /widgets`), those of
+ * installed apps that are switched off, and the widgets of Library apps that are not installed (`CatalogEntry.widgets`), each with
+ * its preview. Sorted by app name, then widget title. Nothing here calls an action.
+ */
+export function galleryWidgets(apps: InstalledApp[], listed: WidgetInfo[], catalog: CatalogEntry[]): GalleryWidget[] {
+  const out: GalleryWidget[] = [];
+  const have = new Set<string>();
+  for (const w of listed) {
+    have.add(w.key);
+    out.push({
+      key: w.key, appId: w.appId, appName: w.appName, icon: w.icon, widget: w.id, title: w.title, description: w.description ?? "",
+      sizes: sizesOf(w.sizes), defaultSize: w.defaultSize ?? "m", placements: placementsOf(w), preview: w.preview ?? null,
+      availability: "installed", needsInput: requiresInput(w.input), privacy: w.privacy,
+    });
+  }
+  const installedIds = new Set(apps.map((a) => a.id));
+  for (const a of apps) {
+    for (const w of a.manifest.widgets ?? []) {
+      const key = `${a.id}/${w.id}`;
+      if (have.has(key) || a.enabled) continue;
+      have.add(key);
+      out.push({
+        key, appId: a.id, appName: a.manifest.name, icon: a.manifest.icon, widget: w.id, title: w.title, description: w.description ?? "",
+        sizes: sizesOf(w.sizes), defaultSize: w.defaultSize ?? "m", placements: placementsOf(w), preview: w.preview ?? null,
+        availability: "disabled", needsInput: requiresInput(w.input), privacy: w.privacy,
+      });
+    }
+  }
+  for (const e of catalog) {
+    if (installedIds.has(e.packageId) || e.installed) continue;
+    for (const w of e.widgets ?? []) {
+      const key = `${e.packageId}/${w.id}`;
+      if (have.has(key)) continue;
+      have.add(key);
+      out.push(fromCatalog(e, w));
+    }
+  }
+  return out.sort((a, b) => a.appName.localeCompare(b.appName) || a.title.localeCompare(b.title));
+}
+
+function fromCatalog(e: CatalogEntry, w: CatalogWidget): GalleryWidget {
+  return {
+    key: `${e.packageId}/${w.id}`, appId: e.packageId, appName: e.name, icon: e.icon, widget: w.id, title: w.title, description: w.description ?? "",
+    sizes: sizesOf(w.sizes), defaultSize: w.defaultSize ?? "m", placements: placementsOf(w), preview: w.preview ?? null, availability: "catalog", catalog: e, needsInput: false,
+  };
+}
+
+/** Only the widgets of one app (the app's Library page). */
+export const widgetsOfApp = (all: GalleryWidget[], appId: string) => all.filter((w) => w.appId === appId);
+
+/** Search over title, description and app name. */
+export function filterGallery(all: GalleryWidget[], q: string, placement: WidgetPlacement | "all" = "all"): GalleryWidget[] {
+  const t = q.trim().toLowerCase();
+  return all.filter((w) => (placement === "all" || w.placements.includes(placement)) && (!t || `${w.title} ${w.description} ${w.appName}`.toLowerCase().includes(t)));
+}
+
+// ---------------------------------------------------------------- the add flow
+
+/** Where a widget can be added. `team` is the organisation's Dashboard layout (D4) and is offered to people who may change it. */
+export type Target = "sidebar" | "dashboard" | "team";
+export const TARGET_LABEL: Record<Target, string> = { sidebar: "Add to sidebar", dashboard: "Add to Dashboard", team: "Add to team layout" };
+
+export interface TargetChoice { target: Target; label: string; enabled: boolean; why?: string }
+
+/**
+ * The buttons for one gallery card. A widget cannot be placed where it lists no placement, and that is said in words, not by hiding
+ * the button. `canEditTeam` is true for an administrator of the active organisation; `teamLayout` false outside an organisation.
+ */
+export function targetsFor(w: GalleryWidget, o: { teamLayout: boolean; canEditTeam: boolean; sidebarFull?: boolean; alreadyInSidebar?: boolean }): TargetChoice[] {
+  const out: TargetChoice[] = [];
+  const no = (p: WidgetPlacement) => `${w.title} cannot be placed in the ${PLACEMENT_LABEL[p].toLowerCase()}.`;
+  out.push({
+    target: "sidebar", label: TARGET_LABEL.sidebar,
+    enabled: supportsPlacement({ placements: w.placements }, "sidebar") && !o.sidebarFull && !o.alreadyInSidebar && !w.needsInput,
+    why: !w.placements.includes("sidebar") ? no("sidebar") : o.alreadyInSidebar ? "Already in the sidebar." : o.sidebarFull ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets.`
+      : w.needsInput ? `${w.title} needs settings first. Add it to the Dashboard to set it up.` : undefined,
+  });
+  out.push({ target: "dashboard", label: TARGET_LABEL.dashboard, enabled: w.placements.includes("dashboard"), why: w.placements.includes("dashboard") ? undefined : no("dashboard") });
+  if (o.teamLayout && o.canEditTeam) {
+    out.push({ target: "team", label: TARGET_LABEL.team, enabled: w.placements.includes("dashboard"), why: w.placements.includes("dashboard") ? undefined : no("dashboard") });
+  }
+  return out;
+}
+
+/** What to do before a widget of this app can be placed: nothing, turn the app on, or install it ("Install X to use"). */
+export function prerequisite(w: GalleryWidget): { kind: "none" } | { kind: "enable"; label: string } | { kind: "install"; label: string } {
+  if (w.availability === "installed") return { kind: "none" };
+  if (w.availability === "disabled") return { kind: "enable", label: `Turn on ${w.appName} to use` };
+  return { kind: "install", label: `Install ${w.appName} to use` };
+}
+
+/** An id for a Dashboard team-layout row: `app:<appId>:<widgetId>`. */
+export const teamLayoutRef = (appId: string, widget: string) => `app:${appId}:${widget}`;
+
+// ---------------------------------------------------------------- sidebar widgets
+
+export interface SidebarWidget { id: string; app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m" }
+
+/** Read `sidebar.widgets` leniently: anything else is dropped. */
+export function parseSidebarWidgets(v: unknown): SidebarWidget[] {
+  const items = Array.isArray((v as { items?: unknown } | null)?.items) ? ((v as { items: unknown[] }).items) : Array.isArray(v) ? v : [];
+  const out: SidebarWidget[] = [];
+  const seen = new Set<string>();
+  for (const raw of items) {
+    const r = raw as Partial<SidebarWidget> | null;
+    if (!r || typeof r !== "object" || typeof r.app !== "string" || typeof r.widget !== "string" || !r.app || !r.widget) continue;
+    const id = typeof r.id === "string" && /^[\w-]{1,40}$/.test(r.id) && !seen.has(r.id) ? r.id : newId(seen);
+    seen.add(id);
+    const w: SidebarWidget = { id, app: r.app, widget: r.widget };
+    if (r.input && typeof r.input === "object" && !Array.isArray(r.input) && Object.keys(r.input).length) w.input = r.input;
+    if (r.size === "s" || r.size === "m") w.size = r.size;
+    out.push(w);
+    if (out.length >= SIDEBAR_WIDGETS_MAX) break;
+  }
+  return out;
+}
+
+let counter = 0;
+function newId(seen: Set<string>): string {
+  let id: string;
+  do { id = `sw${Date.now().toString(36)}${(counter++).toString(36)}`; } while (seen.has(id));
+  return id;
+}
+
+export const serializeSidebarWidgets = (items: SidebarWidget[]) => ({ items: items.map((i) => ({ ...i })) });
+
+/** Add (at the end). The same widget with the same settings is added once. */
+export function addSidebarWidget(list: SidebarWidget[], w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m" }): SidebarWidget[] {
+  const dupe = list.find((x) => x.app === w.app && x.widget === w.widget && JSON.stringify(x.input ?? {}) === JSON.stringify(w.input ?? {}));
+  if (dupe || list.length >= SIDEBAR_WIDGETS_MAX) return list;
+  return [...list, { id: newId(new Set(list.map((x) => x.id))), ...w }];
+}
+export const removeSidebarWidget = (list: SidebarWidget[], id: string) => list.filter((x) => x.id !== id);
+/** Move by `delta` places (-1 up, +1 down), staying inside the list. */
+export function moveSidebarWidget(list: SidebarWidget[], id: string, delta: number): SidebarWidget[] {
+  const i = list.findIndex((x) => x.id === id);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= list.length) return list;
+  const next = list.slice();
+  const [it] = next.splice(i, 1);
+  next.splice(j, 0, it!);
+  return next;
+}
+
+/** The instance key the host knows a widget by: `app`, `widget` and its settings. */
+export const instanceKey = (app: string, widget: string, input?: unknown) => `${app}/${widget}/${stable(input ?? {})}`;
+function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(",")}}`;
+  return JSON.stringify(v) ?? "null";
+}
+
+// ---------------------------------------------------------------- states
+
+/** What a widget shows besides its data, in words. `null` = nothing extra (it is simply fine). */
+export interface StatusLine {
+  tone: "info" | "warn" | "danger";
+  text: string;
+  /** The button beside it, if any. */
+  action?: "resume" | "retry" | "install" | "enable";
+  actionLabel?: string;
+}
+
+/**
+ * The state line of a widget: `Updated 14 min ago` when stale, the reason and a Resume button when paused, the error with Retry,
+ * and why an app that is off shows nothing new. A widget keeps its last data underneath a line (the app being off or closed never
+ * blanks it, D29), except `off`, which has none to show.
+ */
+export function statusLine(s: Pick<WidgetState, "status" | "updatedAt" | "reason" | "error" | "throttled"> | undefined, now: number, appName = "This app"): StatusLine | null {
+  if (!s) return null;
+  switch (s.status) {
+    case "stale": return { tone: "warn", text: updatedAgo(s.updatedAt, now) || "Out of date" };
+    case "paused": return { tone: "warn", text: s.reason || WIDGET_BUDGET.pausedReason, action: "resume", actionLabel: "Resume" };
+    case "error": return { tone: "danger", text: s.error ? `Could not refresh: ${s.error}` : "Could not refresh", action: "retry", actionLabel: "Retry" };
+    case "off":
+      return s.reason === "not_installed" ? { tone: "info", text: `${appName} is not installed.`, action: "install", actionLabel: "Install" }
+        : s.reason === "disabled" ? { tone: "info", text: `${appName} is off.`, action: "enable", actionLabel: "Turn on" }
+        : { tone: "info", text: "This widget is no longer available." };
+    default: return s.throttled ? { tone: "info", text: "Refreshing less often to save power" } : null;
+  }
+}
+
+/** Whether a widget button may call this action: only the app's own declared actions (a widget cannot call an undeclared one). */
+export function buttonAllowed(app: InstalledApp | undefined, actionId: string): boolean {
+  return !!app && (app.manifest.actions ?? []).some((a) => a.id === actionId);
+}

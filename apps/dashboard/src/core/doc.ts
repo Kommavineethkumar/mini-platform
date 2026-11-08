@@ -15,7 +15,7 @@ export function uid(prefix = "w"): string {
   return `${prefix}_${rnd}${(counter++).toString(36)}`;
 }
 
-export const refKey = (r: WidgetRef): string => (r.t === "builtin" ? `builtin:${r.id}` : r.t === "app" ? `app:${r.app}:${r.widget}` : `custom:${r.id}`);
+export const refKey = (r: WidgetRef): string => (r.t === "builtin" ? `builtin:${r.id}` : r.t === "app" ? `app:${r.app}:${r.widget}` : r.t === "action" ? `action:${r.app}:${r.action}` : `custom:${r.id}`);
 
 /** Apps whose widgets belong on a first dashboard, with the words that pick the right one of their widgets. */
 export const DEFAULT_APP_WIDGETS: { app: string; match: RegExp }[] = [
@@ -119,6 +119,9 @@ function cleanRef(v: unknown): WidgetRef | null {
   if (v.t === "builtin" && typeof v.id === "string" && builtinSpec(v.id)) return { t: "builtin", id: v.id };
   if (v.t === "app" && typeof v.app === "string" && typeof v.widget === "string") return { t: "app", app: v.app.slice(0, 200), widget: v.widget.slice(0, 200) };
   if (v.t === "custom" && typeof v.id === "string") return { t: "custom", id: v.id.slice(0, 100) };
+  if (v.t === "action" && typeof v.app === "string" && typeof v.action === "string" && v.app && v.action) {
+    return { t: "action", app: v.app.slice(0, 200), action: v.action.slice(0, 200), label: s(v.label, 60) ?? v.action.slice(0, 60), ...(isObj(v.input) ? { input: v.input } : {}) };
+  }
   return null;
 }
 

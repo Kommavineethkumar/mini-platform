@@ -8,12 +8,13 @@
     log: g.__mini_log,
     cap: g.__mini_cap,
     invoke: g.__mini_invoke,
+    widgetUpdate: g.__mini_widget_update,
     sleep: g.__mini_sleep,
     uuid: g.__mini_uuid,
     random: g.__mini_random,
     utf8: g.__mini_utf8,
   };
-  for (const k of ["__mini_log", "__mini_cap", "__mini_invoke", "__mini_sleep", "__mini_uuid", "__mini_random", "__mini_utf8"]) {
+  for (const k of ["__mini_log", "__mini_cap", "__mini_invoke", "__mini_widget_update", "__mini_sleep", "__mini_uuid", "__mini_random", "__mini_utf8"]) {
     delete g[k];
   }
   // No string evaluation of code from the worker.
@@ -163,6 +164,11 @@
       cap: async (capability, op, args) => unwrap(await bridge.cap(String(capability), String(op), toJson(args))),
       invoke: async (target, input) => unwrap(await bridge.invoke(String(target), toJson(input))),
       log: (...args) => bridge.log("info", fmt(args)),
+      // Push new WidgetData for one of this app's own widgets (AK19): `await ctx.widgets.update("pinned", data)`. The host checks
+      // the data and the 5 s rate limit and answers {accepted, reason?}.
+      widgets: Object.freeze({
+        update: async (widget, data, input) => unwrap(bridge.widgetUpdate(String(widget), input === undefined ? "" : toJson(input), toJson(data))),
+      }),
     });
     const out = await fn.call(self, JSON.parse(inputJson), ctx);
     const s = JSON.stringify(out === undefined ? null : out);

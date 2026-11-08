@@ -541,6 +541,20 @@ pub fn check(path: &Path) -> Result<CheckReport> {
             if o.get("description").and_then(Value::as_str).is_none_or(|d| d.trim().is_empty()) {
                 report.warnings.push("manifest.json has no description: the Library shows an empty line.".into());
             }
+            // AK17 / AK9: what the person will see of the new fields (the host's parser below judges their validity).
+            let strip = o.get("topbar").and_then(|t| t["actions"].as_array()).map_or(0, Vec::len);
+            if strip > mini_contract::topbar::TOPBAR_MAX_VISIBLE {
+                report.notes.push(format!("topbar.actions: {strip} actions; the strip shows {} and the rest wait behind \"More\".", mini_contract::topbar::TOPBAR_MAX_VISIBLE));
+            }
+            let unmarked = o.get("widgets").and_then(Value::as_array).map_or(0, |w| w.iter().filter(|w| w.get("privacy").is_none()).count());
+            if unmarked > 0 {
+                report.notes.push(format!("{unmarked} widget(s) have no \"privacy\": they count as private (hidden from Presenting mode and the lock screen unless the data marks what is public)."));
+            }
+            // AK8: a widget without a preview shows an empty card in the Widget Gallery; without placements it is Dashboard-only.
+            let bare = o.get("widgets").and_then(Value::as_array).map_or(0, |w| w.iter().filter(|w| w.get("preview").is_none()).count());
+            if bare > 0 {
+                report.notes.push(format!("{bare} widget(s) have no \"preview\": the Widget Gallery shows them without a sample. Add `preview` (sample WidgetData) and `placements` (sidebar, dashboard)."));
+            }
         }
     }
 
@@ -712,6 +726,40 @@ mod tests {
         std::fs::write(d.join("manifest.json"), "{ nope").unwrap();
         assert!(check(&d).unwrap().errors[0].1.starts_with("manifest.json is not valid"));
         assert!(check(&tmp.path().join("missing")).is_err());
+    }
+
+    /// `check` knows `topbar.actions` (AK17) and widget `privacy` (AK9): the install errors name the path, the notes say what the person will see.
+    #[test]
+    fn check_knows_topbar_actions_and_widget_privacy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let act = |id: &str, handler: &str| json!({"id": id, "title": id, "description": "d", "input": {"type": "object"}, "output": {"type": "object"}, "sideEffect": "local", "handler": handler});
+        let run = |name: &str, extra: Value| {
+            let mut m = json!({"schema": "mini.app/v1", "id": "dev.t.x", "name": "X", "version": "1.0.0", "publisher": {"id": "t", "name": "T"},
+                "entry": {"ui": "ui/index.html"}, "views": [{"id": "m", "title": "M", "slots": ["pane"]}],
+                "actions": [act("x.one.v1", "ui"), {"id": "x.read.v1", "title": "r", "description": "d", "input": {"type": "object"}, "output": {"type": "object"}, "sideEffect": "none", "handler": "ui"}]});
+            m.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let dir = tmp.path().join(name);
+            std::fs::create_dir_all(dir.join("ui")).unwrap();
+            std::fs::write(dir.join("manifest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+            std::fs::write(dir.join("ui/index.html"), "x").unwrap();
+            check(&dir).unwrap()
+        };
+        let ok = run("ok", json!({"topbar": {"actions": [{"id": "one", "title": "One", "icon": "plus", "action": "x.one.v1"}]}}));
+        assert!(ok.ok(), "{:?}", ok.errors);
+        let bad = run("bad", json!({"topbar": {"actions": [{"id": "one", "title": "One", "icon": "plus", "action": "x.nope.v1"}]}}));
+        assert!(bad.errors.iter().any(|(_, m)| m.contains("topbar.actions[0].action")), "{:?}", bad.errors);
+        assert!(bad.warnings.iter().all(|w| !w.contains("topbar")), "topbar is a known field: {:?}", bad.warnings);
+        let many: Vec<Value> = (0..7).map(|i| json!({"id": format!("a{i}"), "title": "A", "icon": "plus", "action": "x.one.v1"})).collect();
+        let r = run("many", json!({"topbar": {"actions": many}}));
+        assert!(r.notes.iter().any(|n| n.contains("More")), "{:?} {:?}", r.errors, r.notes);
+        let w = run("widget", json!({"widgets": [{"id": "w", "title": "W", "action": "x.read.v1", "privacy": "private"}]}));
+        assert!(w.errors.is_empty() || w.errors.iter().all(|(_, m)| !m.contains("privacy")), "{:?}", w.errors);
+        assert!(w.notes.iter().any(|n| n.contains("preview")), "a widget with no preview is noted: {:?}", w.notes);
+        let p = run("preview", json!({"widgets": [{"id": "w", "title": "W", "action": "x.read.v1", "placements": ["sidebar", "dashboard"], "preview": {"kind": "metric", "value": 3}}]}));
+        assert!(p.notes.iter().all(|n| !n.contains("preview")), "{:?}", p.notes);
+        assert!(p.warnings.iter().all(|w| !w.contains("placements") && !w.contains("preview")), "the new widget fields are known: {:?}", p.warnings);
+        let bad = run("badplace", json!({"widgets": [{"id": "w", "title": "W", "action": "x.read.v1", "placements": ["sidebar", "lock"]}]}));
+        assert!(bad.errors.iter().any(|(_, m)| m.contains("unknown placement lock")), "{:?}", bad.errors);
     }
 
     #[test]

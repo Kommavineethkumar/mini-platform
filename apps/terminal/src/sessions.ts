@@ -26,6 +26,17 @@ export function toView(s: PtySession): SessionView {
   return { id: s.id, title: titleFor(s), cwd: String(s.cwd ?? ""), pid: typeof s.pid === "number" ? s.pid : undefined, ended, exitCode: typeof s.exitCode === "number" ? s.exitCode : null, ...(at > 0 ? { startedAt: at } : {}) };
 }
 
+/** The running shells as a widget list (AK8): title, folder and when each started. Ended sessions are not "running", so they are left out. */
+export function sessionsWidget(list: PtySession[], now = Date.now()) {
+  const running = list.map(toView).filter((v) => !v.ended);
+  if (!running.length) return { kind: "empty" as const, title: "Running sessions", updatedAt: now, empty: { text: "No shells are running." } };
+  return {
+    kind: "list" as const, title: "Running sessions", subtitle: `${running.length} running`, updatedAt: now,
+    items: running.slice(0, 8).map((v) => ({ id: v.id, title: v.title, ...(v.cwd ? { subtitle: v.cwd } : {}), icon: "term", ...(v.startedAt ? { time: v.startedAt } : {}), open: { app: "dev.mini.terminal", view: "main" } })),
+    footer: { text: "Open Terminal", open: { app: "dev.mini.terminal", view: "main" } },
+  };
+}
+
 /** Running sessions first, then ended ones; stable by creation order. */
 export function orderSessions(list: PtySession[]): SessionView[] {
   return list.map((s, i) => ({ v: toView(s), i, at: Number(s.startedAt ?? s.createdAt ?? 0) })).sort((a, b) => Number(a.v.ended) - Number(b.v.ended) || a.at - b.at || a.i - b.i).map((x) => x.v);

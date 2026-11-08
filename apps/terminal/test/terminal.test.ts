@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { checkWidgetData } from "@mini/sdk";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { agentPrompt, basename, lastLines, orderSessions, shortCwd, subline, titleFor, toView } from "../src/sessions";
@@ -42,9 +43,23 @@ describe("terminal manifest and worker", () => {
     expect(Object.keys(worker)).toEqual(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id));
   });
   it("ui actions are the ones the view answers", () => {
-    expect(manifest.actions.filter((a) => a.handler === "ui").map((a) => a.id).sort()).toEqual(["terminal.output.v1", "terminal.start.v1"]);
+    expect(manifest.actions.filter((a) => a.handler === "ui").map((a) => a.id).sort()).toEqual(["terminal.clear.v1", "terminal.output.v1", "terminal.start.v1"]);
   });
   it("asks only for host.pty, shell.views for the Ask-agent hand-off and shell.sidebar for its sessions", () => expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "shell.views", "shell.sidebar"]));
+
+  it("the sessions widget lists the running shells with their folders, and says so when there are none (AK8)", async () => {
+    const sessions = [{ id: "pty_1", pid: 9, cwd: "/w/mini", shell: "/bin/bash", status: "running", startedAt: 5 }, { id: "pty_2", status: "exited", exitCode: 1 }];
+    const ctx = (reply: unknown) => ({ cap: async () => reply }) as unknown as WorkerCtx;
+    const w = await worker["terminal.widget.sessions.v1"]({}, ctx({ sessions }));
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.kind).toBe("list");
+    expect((w as { items: { id: string; subtitle?: string }[] }).items.map((i) => [i.id, i.subtitle])).toEqual([["pty_1", "/w/mini"]]);
+    const none = await worker["terminal.widget.sessions.v1"]({}, ctx([]));
+    expect(none.kind).toBe("empty");
+    const wd = manifest.widgets[0] as { placements: string[]; preview: unknown };
+    expect(wd.placements).toEqual(["sidebar", "dashboard"]);
+    expect(checkWidgetData(wd.preview)).toBeNull();
+  });
 
   it("terminal.sessions.v1 reads host.pty/list through ctx.cap (array or {sessions})", async () => {
     const calls: unknown[][] = [];

@@ -89,6 +89,11 @@ impl HostEnv for HostEnvImpl {
         crate::policy::areas_value(&crate::policy::effective(&self.state, context))
     }
 
+    fn widget_push(&self, app_id: &str, context: &Context, widget: &str, input: &Value, data: Value) -> MiniResult<Value> {
+        let input = input.as_object().filter(|m| !m.is_empty()).map(|_| input);
+        crate::widgetrt::push(&self.state, context, app_id, widget, input, data)
+    }
+
     fn ask(&self, request: ApprovalRequest, wait_ms: u64) -> BoxFuture<'static, MiniResult<ApprovalRequest>> {
         let state = self.state.clone();
         Box::pin(async move {

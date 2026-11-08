@@ -117,6 +117,7 @@ The file is also re-read when it changes on disk (checked on each of these calls
 * `host.fs/stat {path}` → `{exists, name?, kind?, size?, mtime?, readonly?}` (missing path → `exists:false`)
 * `host.pty/list` → `{sessions:[{id, cwd, shell, pid, cols, rows, startedAt, status, exitCode?}]}`
 * `host.metrics/snapshot {wait?}` → Mini's own processes by group (host, web view, engine packs, services, terminals) with CPU % and resident memory, totals, uptime, health (event-loop lag, open sockets, requests, pending approvals) and disk use by category; `history {since?}` → up to 150 samples; `disk {refresh?, wait?}` → disk by category; with the manifest constraint `manage: true`, `reveal {category:"caches"}` and `clearCache {category:"caches"}`. 40 calls per 10 s per app (`conflict`, `detail.reason: "rate_limited"`, `retryAfterMs`). Never reports other programs (CONTRACT § 3.13)
+* `system.read/read {fields, top?, cmd?}` → `cpu`, `mem`, `disk`, `net`, `procs` for the whole computer, read only, only the declared fields; no command lines unless `procs` and `cmd: true`; 40 calls per 10 s per app (CONTRACT § 3.14)
 * `model/models` → `{models:[{provider, kind, id, default}]}`; `model/complete` with `stream:false` → `{text, toolUses, stopReason, usage}`
 * `net.fetch/request {method, url, headers, body}` → `{status, url, headers, body | bodyBase64}` (`url` = final URL after redirects)
 * `model/complete {provider?, model?, system?, messages, tools?, maxTokens?, stream:true}` → SSE stream of `{type:"text"|"tool_use"|"done"|"error", ...}` (keys injected by host)
@@ -142,6 +143,13 @@ Optional fields (PAR8, PAR15; details in `crates/mini-caps/src/model/mod.rs`):
 * `host.service/start {id, command, args?, readyTimeoutMs?}` → `{service}` (`${port}`, `${dataDir}` filled in; waits for the port); `host.service/stop {id}` → `{stopped}`; `host.service/status {id?, log?}` → `{service}` / `{services}`; `host.service/probe` → `{commands:[{command, path}], dataDir}`. Helpers are owned by the app and die with it (CONTRACT § 3.5)
 * `host.webview/create {bounds, url, engine?}` → `{id}`; `navigate {id, url}`; `setBounds {id, bounds}`; `close {id}`; events arrive on the events WS as `webview.event`. Pages of an engine pack (ids `cr_…`, CONTRACT § 3.6) also stream `webview.frame` and take `frameAck {id, seq}` and `input {id, events}`
 * `browser.data/history.list {q, limit}` …
+
+## Surfaces (CONTRACT § 3.14, `crates/mini-host/src/surfaces.rs`)
+
+* `GET /surfaces` (shell token) → `[{appId, name, surfaces: [{id, type, title, view?, section?, privacy, refreshSec, placements, placement, on, defaultOn, placed, needs}]}]` for the enabled apps of the current context, with the person's choices applied.
+* `PUT /apps/{id}/surfaces/{surface}` `{on?, placement?}` (shell token) → the surface as above; emits `surfaces.changed {appId, surface, on}`. Turning a surface off drops its cached status.
+* `POST /apps/{id}/token {view, instance, surface?}` with `surface` mints a token claimed for that surface (`conflict`, `detail.reason: "surface_off"` when it is off). A surface token reaches `cap/*`, `actions/invoke`, `actions/ui-result`, `events`, `status`, `policy`, `requests/{id}/wait` and `GET /apps/{its id}/settings`; elsewhere `forbidden`. A capability the surface does not list is `forbidden` with `detail.reason` `surface_not_declared`, `surface_field_not_declared` or `surface_manage_not_declared`.
+* `POST /surfaces/{app}/{surface}/status` (shell token) → `{data: StatusData, cached}`. Runs the surface's own action under its claim; at most one run per half of `refreshSec` (at least 1 s).
 
 ## Browser engines (CONTRACT § 3.6, `crates/mini-host/src/engines/`)
 

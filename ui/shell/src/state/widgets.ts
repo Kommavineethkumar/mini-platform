@@ -1,0 +1,181 @@
+// Widgets in the shell (AK8, AK19): the sidebar's widget list, the live state of every widget on screen, and the add flow of the Widget
+// Gallery. The widgets are drawn by the shell from `WidgetData` the host runtime fetched; no app frame is opened for any of them.
+//
+// Refresh is the host's: this file only says which widgets are on screen (`watch`, per holder) and reads their state; a widget nobody
+// watches is not refreshed (hiding a placement stops its refresh). `widget.changed` events carry the news, so there is no polling here
+// besides a clock that keeps "Updated 14 min ago" honest.
+import { computed, effect, signal } from "@preact/signals";
+import type { MiniEvent, WidgetState } from "@mini/types";
+import { api, explain, HostError } from "../api/client";
+import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, toast } from "./store";
+import {
+  addSidebarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, removeSidebarWidget, serializeSidebarWidgets, SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX,
+  teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
+} from "./widgetsModel";
+
+export const DASHBOARD_APP = "dev.mini.dashboard";
+
+/** The person's sidebar widgets, in order. */
+export const sidebarWidgets = signal<SidebarWidget[]>([]);
+/** The last state the shell has seen of each widget instance on screen, by `instanceKey`. */
+export const widgetStates = signal<Record<string, WidgetState>>({});
+/** Clock for "Updated 14 min ago". */
+export const widgetNow = signal(Date.now());
+export const sidebarFull = computed(() => sidebarWidgets.value.length >= SIDEBAR_WIDGETS_MAX);
+
+const setState = (k: string, s: WidgetState) => { widgetStates.value = { ...widgetStates.value, [k]: s }; };
+const keyOf = (w: { app: string; widget: string; input?: unknown }) => instanceKey(w.app, w.widget, w.input);
+
+// ---------------------------------------------------------------- reading
+
+/** Read one instance (the host answers from its cache unless `force`) and keep the answer. Never throws: a failed read becomes an `error` state. */
+export async function readWidget(w: { app: string; widget: string; input?: Record<string, unknown> }, force = false): Promise<WidgetState | null> {
+  const k = keyOf(w);
+  try {
+    const s = await api.widgetRead(w.app, w.widget, w.input, force);
+    setState(k, s);
+    return s;
+  } catch (e) {
+    if (e instanceof HostError && e.status === 404) { // the app or the widget went away: show the "off" state
+      const s = { key: k, appId: w.app, widget: w.widget, status: "off", data: null, updatedAt: null, refreshSec: 0, effectiveRefreshSec: 0, throttled: false, visible: false, reason: "no_widget" } as WidgetState;
+      setState(k, s);
+      return s;
+    }
+    const prev = widgetStates.value[k];
+    setState(k, { ...(prev ?? { key: k, appId: w.app, widget: w.widget, data: null, updatedAt: null, refreshSec: 0, effectiveRefreshSec: 0, throttled: false, visible: false }), status: "error", error: explain(e) } as WidgetState);
+    return null;
+  }
+}
+
+/** The Resume button of a paused widget. */
+export async function resumeWidget(w: { app: string; widget: string; input?: Record<string, unknown> }): Promise<void> {
+  try { setState(keyOf(w), await api.widgetResume(w.app, w.widget, w.input)); }
+  catch (e) { toast(explain(e), { icon: "warn" }); }
+}
+
+/**
+ * Say which widgets are on screen. Holder names are the caller's own: `""` clears the list (the host stops refreshing what nobody
+ * watches). The first read of each is immediate, then the host pushes `widget.changed`.
+ */
+export async function watchWidgets(holder: string, list: { app: string; widget: string; input?: Record<string, unknown> }[]): Promise<void> {
+  try {
+    await api.widgetWatch(holder, list);
+    await Promise.all(list.map((w) => readWidget(w)));
+  } catch (e) { console.warn("[mini] could not watch widgets", e); }
+}
+export const unwatchWidgets = (holder: string) => api.widgetWatch(holder, []).catch(() => { /* host gone or restarting */ });
+
+// ---------------------------------------------------------------- the sidebar list
+
+let loaded = false;
+export async function loadSidebarWidgets(): Promise<void> {
+  try {
+    const s = await api.coreSettings();
+    sidebarWidgets.value = parseSidebarWidgets(readSetting<unknown>(s as Record<string, unknown>, SIDEBAR_WIDGETS_KEY, null));
+    loaded = true;
+  } catch { /* offline: keep what is shown */ }
+}
+
+function save(next: SidebarWidget[]): void {
+  const before = sidebarWidgets.value;
+  sidebarWidgets.value = next;
+  api.saveCoreSettings({ [SIDEBAR_WIDGETS_KEY]: serializeSidebarWidgets(next) }).catch((e) => { sidebarWidgets.value = before; toast(explain(e), { icon: "warn" }); });
+}
+
+export const addToSidebar = (w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m" }) => save(addSidebarWidget(sidebarWidgets.value, w));
+export const removeFromSidebar = (id: string) => save(removeSidebarWidget(sidebarWidgets.value, id));
+export const moveInSidebar = (id: string, delta: number) => save(moveSidebarWidget(sidebarWidgets.value, id, delta));
+export const resizeInSidebar = (id: string, size: "s" | "m") => save(sidebarWidgets.value.map((x) => (x.id === id ? { ...x, size } : x)));
+
+// ---------------------------------------------------------------- the add flow
+
+/** Install the app of a catalogue-only widget through the Library's flow; resolves when it is installed. Set by the page that owns the dialog. */
+export interface PlaceRequest { widget: GalleryWidget; target: Target; size: "s" | "m" | "l" | "xl" }
+
+/** The Dashboard (an app) turns these into tiles: the shell asks its headless action, which queues them in its inbox. */
+async function addToDashboard(r: PlaceRequest): Promise<void> {
+  const res = await api.invoke({ action: "dashboard.tile.add.v1", input: { kind: "widget", app: r.widget.appId, widget: r.widget.widget, size: r.size } });
+  if (res.status === "denied") throw new Error(res.error.message);
+  if (res.status === "pending") throw new Error("The Dashboard needs your approval first. Check Requests.");
+}
+
+/** The active organisation, when the person may change its team layout (D4: the portal's Dashboard layout). */
+export const teamTarget = computed(() => {
+  const t = contexts.value;
+  const act = t?.active;
+  if (!t || !act?.account || !act.org) return null;
+  const acct = t.accounts.find((a) => a.id === act.account);
+  const org = acct?.orgs.find((o) => o.id === act.org);
+  if (!acct || !org) return null;
+  return { account: acct.id, org: org.id, orgName: org.name, canEdit: org.role === "owner" || org.role === "admin" };
+});
+
+type Layout = { items: { widget: string; size?: string }[] };
+
+async function addToTeam(r: PlaceRequest): Promise<void> {
+  const t = teamTarget.value;
+  if (!t?.canEdit) throw new Error("Only an administrator can change the team layout.");
+  const path = `orgs/${encodeURIComponent(t.org)}/apps/${DASHBOARD_APP}/config`;
+  const cur = await api.portal<{ values?: { layout?: Partial<Layout> } }>(t.account, "GET", path);
+  const items = Array.isArray(cur.values?.layout?.items) ? cur.values!.layout!.items! : [];
+  const ref = teamLayoutRef(r.widget.appId, r.widget.widget);
+  if (items.some((i) => (typeof i === "string" ? i : i.widget) === ref)) return;
+  await api.portal(t.account, "PUT", path, { values: { layout: { items: [...items, { widget: ref, size: r.size }] } } });
+}
+
+/**
+ * Place a widget. The caller has already made the app available (the "Install X to use" flow). Returns the sentence to toast.
+ * A widget cannot go where it lists no placement: that is refused here as well as in the gallery's buttons.
+ */
+export async function placeWidget(r: PlaceRequest): Promise<string> {
+  const need = r.target === "sidebar" ? "sidebar" : "dashboard";
+  if (!r.widget.placements.includes(need)) throw new Error(`${r.widget.title} cannot be placed in the ${need === "sidebar" ? "sidebar" : "Dashboard"}.`);
+  if (r.target === "sidebar") {
+    if (sidebarFull.value) throw new Error(`The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets.`);
+    addToSidebar({ app: r.widget.appId, widget: r.widget.widget, size: r.size === "s" ? "s" : "m" });
+    return `${r.widget.title} added to the sidebar`;
+  }
+  if (r.target === "dashboard") { await addToDashboard(r); return `${r.widget.title} added to the Dashboard`; }
+  await addToTeam(r);
+  return `${r.widget.title} added to the team layout`;
+}
+
+/** Click on a widget with a view to open. */
+export const openWidgetTarget = (o: { app: string; view?: string; params?: unknown }) => { openView({ appId: o.app, viewId: o.view, params: o.params }); };
+
+// ---------------------------------------------------------------- wiring
+
+let wired = false;
+export function wireWidgets(): void {
+  if (wired) return;
+  wired = true;
+  eventTaps.add((ev: MiniEvent) => {
+    if (ev.type === "widget.changed") {
+      const app = typeof ev.appId === "string" ? ev.appId : "";
+      const widget = typeof ev.widget === "string" ? ev.widget : "";
+      const key = typeof ev.key === "string" ? ev.key : "";
+      for (const [k, s] of Object.entries(widgetStates.value)) {
+        if (s.key === key || (s.appId === app && s.widget === widget)) {
+          const [a, w, ...rest] = k.split("/");
+          let input: Record<string, unknown> | undefined;
+          try { input = rest.length ? (JSON.parse(rest.join("/")) as Record<string, unknown>) : undefined; } catch { input = undefined; }
+          if (a && w) void readWidget({ app: a, widget: w, input: input && Object.keys(input).length ? input : undefined });
+        }
+      }
+    } else if (ev.type === "settings.changed") {
+      const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+      if (!keys.length || keys.includes(SIDEBAR_WIDGETS_KEY)) void loadSidebarWidgets();
+    } else if (ev.type === "apps.changed") {
+      for (const w of sidebarWidgets.value) void readWidget(w);
+    }
+  });
+  effect(() => {
+    if (boot.value.state !== "ready") return;
+    void activeWorkspaceId.value;
+    void apps.value;
+    if (!loaded || sidebarWidgets.value.length === 0) void loadSidebarWidgets();
+  });
+  setInterval(() => { widgetNow.value = Date.now(); }, 30_000);
+}
+
+export { appById };

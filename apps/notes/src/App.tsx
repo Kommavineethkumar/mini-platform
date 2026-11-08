@@ -146,6 +146,19 @@ export function App() {
   };
   const back = async () => { await flush(); setSel({ kind: "none" }); selRef.current = { kind: "none" }; };
 
+  // Top-bar actions (AK17): "New note" and "Search" in the strip run these through the UI-handled actions below.
+  const acts = useRef({ startNew, back });
+  acts.current = { startNew, back };
+  useEffect(() => {
+    const offNew = mini.handle("notes.new.v1", async () => { await acts.current.startNew(); return { started: true }; });
+    const offFind = mini.handle("notes.search.open.v1", async () => {
+      if (selRef.current.kind !== "none") await acts.current.back();
+      setTimeout(() => { const f = rootRef.current?.querySelector<HTMLInputElement>(".list-head input"); f?.focus(); f?.select(); }, 0);
+      return { focused: true };
+    });
+    return () => { offNew(); offFind(); };
+  }, []);
+
   const current = sel.kind === "note" ? notes?.find((n) => n.id === sel.id) : undefined;
   const togglePin = async () => {
     if (!current) return;

@@ -70,6 +70,8 @@ pub struct HostState {
     pub mcp: Arc<crate::mcp_client::McpHub>,
     /// Background Mini: the pause, what the desktop reported, requests to show a window (background.rs).
     pub background: crate::background::Shared,
+    /// The lightweight widget runtime: data, watchers and budgets of every widget on screen (widgetrt.rs).
+    pub widgets: crate::widgetrt::Hub,
 }
 
 pub fn random_token(prefix: &str) -> String {

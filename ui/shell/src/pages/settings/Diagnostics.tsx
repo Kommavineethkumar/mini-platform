@@ -1,6 +1,8 @@
 // Settings › Diagnostics: a doorway to the System Monitor app (apps/sysmon), which draws the live charts, the disk use and the
-// "Copy diagnostics" report. Installed: open its Diagnostics page. Not installed: install it from here. The numbers live in the
-// app, so there is one place to look and one place that asks for permission to read them.
+// "Copy diagnostics" report. When the app has a Diagnostics page surface that is on (`settings-page`, `section: "diagnostics"`,
+// CONTRACT § 3.14), the page is drawn here, in the Settings layout. Otherwise: installed, open its Diagnostics page; not
+// installed, install it from here. The numbers live in the app, so there is one place to look and one place that asks for
+// permission to read them. The logs below are Mini's own and stay here either way.
 import { useState } from "preact/hooks";
 import { Button, Section } from "@mini/kit";
 import { api } from "../../api/client";
@@ -11,15 +13,19 @@ import { useContexts } from "../common/data";
 import { useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { LogActions } from "./LogActions";
+import { WidgetCosts } from "./WidgetCosts";
 import { VerboseLogs } from "./VerboseLogs";
 import { SectionHead } from "./SettingsUi";
 import { diagnosticsOffer, SYSMON_ID, SYSMON_VIEW } from "./diagnosticsModel";
+import { replacement, surfaces } from "../../state/surfaces";
+import { SurfacePage } from "./SurfacePage";
 
 export function Diagnostics(props: PageProps) {
   const tree = useContexts();
   const catalog = useLoad(() => api.catalog().catch(() => [] as unknown[]), [catalogVersion.value, appsSignal.value]);
   const [flow, setFlow] = useState<InstallTarget | undefined>();
   const offer = diagnosticsOffer(appsSignal.value ?? [], catalog.data);
+  const page = replacement(surfaces.value, "diagnostics");
 
   const install = () => {
     if (offer.kind !== "install") return;
@@ -30,7 +36,12 @@ export function Diagnostics(props: PageProps) {
   return (
     <>
       <SectionHead title="Diagnostics" sub="How much memory, processor and disk space Mini itself uses, and its log files. Only Mini is measured, never your other programs." />
-      <Section title="System Monitor" sub="Live charts, disk use by folder, and a report you can copy for support, with no addresses, file names or personal data.">
+      {page && (
+        <Section title={page.appName} sub="Live charts, disk use by folder, and a report you can copy for support, with no addresses, file names or personal data.">
+          <SurfacePage page={page} />
+        </Section>
+      )}
+      {!page && <Section title="System Monitor" sub="Live charts, disk use by folder, and a report you can copy for support, with no addresses, file names or personal data.">
         {offer.kind === "open" && (
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <Button kind="primary" icon="cpu" onClick={() => props.openApp(SYSMON_ID, SYSMON_VIEW)}>Open Diagnostics</Button>
@@ -55,7 +66,8 @@ export function Diagnostics(props: PageProps) {
             <span class="muted" style={{ fontSize: 12.5 }}>System Monitor is not in the library this Mini can see.</span>
           </div>
         )}
-      </Section>
+      </Section>}
+      <WidgetCosts />
       <Section title="Logs" sub="For when something goes wrong and you want to send support what Mini wrote down.">
         <LogActions />
         <VerboseLogs />

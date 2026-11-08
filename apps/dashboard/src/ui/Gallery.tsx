@@ -16,12 +16,18 @@ import type { Actions } from "./render";
 
 export const DASH_APP = "dev.mini.dashboard";
 
-interface Entry { key: string; ref: WidgetRef; title: string; description: string; appId: string; appName: string; iconUrl?: string; builtinIcon?: string; sizes: Size[]; defaultSize: Size; schema?: JsonSchema; decl?: WidgetDecl }
+interface Entry { key: string; ref: WidgetRef; title: string; description: string; appId: string; appName: string; iconUrl?: string; builtinIcon?: string; sizes: Size[]; defaultSize: Size; schema?: JsonSchema; decl?: WidgetDecl; /** A pinned action: its side effect. */ pinned?: string }
 
 export function entriesOf(store: Store): Entry[] {
   const builtins: Entry[] = BUILTINS.map((b) => ({ key: `b:${b.id}`, ref: { t: "builtin", id: b.id }, title: b.title, description: b.description, appId: DASH_APP, appName: "Dashboard", builtinIcon: b.icon, sizes: b.sizes, defaultSize: b.defaultSize, schema: b.schema }));
-  const apps: Entry[] = store.decls.value.map((w) => ({ key: `a:${w.appId}:${w.id}`, ref: { t: "app", app: w.appId, widget: w.id }, title: w.title, description: w.description ?? "", appId: w.appId, appName: w.appName, iconUrl: store.host.appIconUrl(w.appId), sizes: w.sizes, defaultSize: w.defaultSize, schema: w.input, decl: w }));
-  return [...builtins, ...apps];
+  const apps: Entry[] = store.decls.value.filter((w) => !w.placements || w.placements.includes("dashboard")).map((w) => ({ key: `a:${w.appId}:${w.id}`, ref: { t: "app", app: w.appId, widget: w.id }, title: w.title, description: w.description ?? "", appId: w.appId, appName: w.appName, iconUrl: store.host.appIconUrl(w.appId), sizes: w.sizes, defaultSize: w.defaultSize, schema: w.input, decl: w }));
+  // Pinned actions (AK8): any action that does something, as a tile with one button.
+  const pins: Entry[] = store.pinnable.value.map((a) => ({
+    key: `p:${a.appId}:${a.id}`, ref: { t: "action", app: a.appId, action: a.id, label: a.title.slice(0, 60) }, title: a.title, description: a.description ?? "",
+    appId: a.appId, appName: store.decls.value.find((d) => d.appId === a.appId)?.appName ?? a.appId.split(".").pop() ?? a.appId, iconUrl: store.host.appIconUrl(a.appId),
+    sizes: ["s", "m"], defaultSize: "s", schema: a.input, pinned: a.sideEffect,
+  }));
+  return [...builtins, ...apps, ...pins];
 }
 
 /** Load a widget once for a preview: the real data, the same way the Dashboard would. */
@@ -35,7 +41,8 @@ export function usePreview(store: Store, entry: Entry | undefined, input: Record
     setSt({ status: "loading" });
     (async () => {
       try {
-        const data = entry.ref.t === "builtin" ? await store.loadBuiltin(entry.ref.id) : normalizeWidgetData(await store.host.invokeRead(entry.decl!.action, input ?? {}));
+        // A pinned action has no data and is never run for a preview.
+        const data = entry.ref.t === "builtin" ? await store.loadBuiltin(entry.ref.id) : entry.ref.t === "action" ? null : await store.readApp(entry.decl!, input);
         if (my === seq.current) setSt({ status: "ok", data, at: Date.now() });
       } catch (e) { if (my === seq.current) setSt({ status: "error", error: asDashError(e).message }); }
     })();
@@ -63,7 +70,8 @@ export const noActions: Actions = { open: () => {}, run: async () => false };
 
 export function Gallery() {
   const store = useStore();
-  const all = useMemo(() => entriesOf(store), [store.decls.value]);
+  useEffect(() => { void store.loadPinnable(); }, []);
+  const all = useMemo(() => entriesOf(store), [store.decls.value, store.pinnable.value]);
   const [q, setQ] = useState("");
   const [app, setApp] = useState<string>("*");
   const [sel, setSel] = useState<Entry | undefined>(undefined);
@@ -84,7 +92,9 @@ export function Gallery() {
   const add = () => {
     if (!sel) return;
     if (Object.keys(built.errors).length) return;
-    store.add({ ref: sel.ref, size, ...(input && Object.keys(input).length ? { input } : {}) });
+    // A pinned action keeps its input on the tile; a widget keeps its settings on the instance.
+    if (sel.ref.t === "action") store.add({ ref: input && Object.keys(input).length ? { ...sel.ref, input } : sel.ref, size });
+    else store.add({ ref: sel.ref, size, ...(input && Object.keys(input).length ? { input } : {}) });
     store.say(`${sel.title} added to your dashboard.`);
     modal.value = null;
   };
@@ -118,7 +128,7 @@ export function Gallery() {
             <button type="button" role="option" aria-selected={sel?.key === e.key} class="gc" onClick={() => choose(e)} onDblClick={() => { choose(e); }}>
               <span class="gc-ic">{e.builtinIcon ? <Icon name={e.builtinIcon} size={16} /> : <AppIcon src={e.iconUrl!} size={16} />}</span>
               <span class="gc-tx"><span class="gc-t">{e.title}</span><span class="gc-d">{e.description || e.appName}</span></span>
-              <span class="gc-s">{e.sizes.map((s) => s.toUpperCase()).join(" ")}</span>
+              <span class="gc-s">{e.pinned ? "Action" : e.sizes.map((s) => s.toUpperCase()).join(" ")}</span>
             </button>
           ))}
         </div>

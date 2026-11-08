@@ -46,9 +46,12 @@ pub mod service;
 pub mod sidebar;
 pub mod skills;
 pub mod state;
+pub mod surfaces; // AK7: the person's surface picker, status data, surface tokens
+pub mod sysread; // AK7b: `system.read`
 pub mod updates;
 #[cfg(feature = "caps")]
 mod vaultkeys;
+pub mod widgetrt;
 pub mod widgets;
 mod ws;
 
@@ -232,6 +235,7 @@ impl HostBuilder {
         // Mini's own resource use (`host.metrics`, metrics.rs).
         let metrics_cap = Arc::new(metrics::MetricsCap::new(&self.profile_dir, services.clone(), engines.clone()));
         caps.entry(metrics::CAPABILITY.to_string()).or_insert_with(|| metrics_cap.clone() as Arc<dyn Capability>);
+        caps.entry(sysread::CAPABILITY.to_string()).or_insert_with(|| Arc::new(sysread::SystemReadCap::default()) as Arc<dyn Capability>);
         let sidebar_cap = Arc::new(sidebar::SidebarCap::default());
         caps.entry(sidebar::CAPABILITY.to_string()).or_insert_with(|| sidebar_cap.clone() as Arc<dyn Capability>);
         let session_token = |kind: TokenKind, prefix: &str| -> anyhow::Result<String> {
@@ -276,6 +280,7 @@ impl HostBuilder {
             org_cache: Mutex::new(Default::default()),
             mcp: mcp_client::McpHub::new(&self.profile_dir),
             background: background::Shared::default(),
+            widgets: widgetrt::Hub::default(),
         });
         state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
         schedule_cap.bind(&state);
@@ -340,10 +345,12 @@ impl Host {
         let app = app
             .merge(background::router(state.clone(), background.clone()))
             .merge(service::router(state.clone(), self.services.clone()))
+            .merge(surfaces::router(state.clone()))
             .merge(engines::router(state.clone(), self.engines.clone()))
             .merge(dataapi::router(state.clone()))
             .merge(logs_api::router(state.clone()))
             .merge(backup::router(state.clone()))
+            .merge(widgetrt::router(state.clone()))
             .layer(axum::middleware::from_fn(metrics::track_http))
             .layer(cors);
 
@@ -406,6 +413,8 @@ impl Host {
         scheduler.spawn(stop_rx.clone());
         // Auto-safe app updates (updates.rs): a pass 1 minute after start, then every 30 minutes.
         updates::spawn(state.clone(), stop_rx.clone());
+        // Widgets (AK19): the watched ones refresh, within their budgets.
+        widgetrt::spawn(state.clone(), stop_rx.clone());
         // Helpers die with their app (stop/disable/uninstall) and with the host.
         self.services.watch(state.clone(), stop_rx.clone());
         self.engines.watch(state.clone(), stop_rx.clone());
@@ -472,6 +481,11 @@ impl RunningHost {
     }
     pub fn url(&self) -> String {
         format!("http://{}", self.addr)
+    }
+    /// For tests: move the widget runtime's clock forward, to see a widget go stale without waiting (AK19).
+    #[doc(hidden)]
+    pub fn widgets_skew(&self, ms: i64) {
+        self.state.widgets.skew(ms)
     }
     pub fn env(&self) -> Arc<dyn HostEnv> {
         env::host_env(&self.state)

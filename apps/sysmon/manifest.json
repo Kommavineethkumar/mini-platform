@@ -2,14 +2,14 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.sysmon",
   "name": "System Monitor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "How much memory, processor and disk space Mini itself uses: a small status in the sidebar, a Dashboard widget and a full Diagnostics page you can copy for support. It only ever looks at Mini, never at your other programs.",
+  "description": "How much memory, processor and disk space Mini itself uses: a small status in the sidebar footer, a Dashboard widget and a Diagnostics page in Settings that you can copy for support. It only ever looks at Mini, never at your other programs.",
   "icon": "icon.svg",
   "category": "admin",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
   "views": [
-    { "id": "diagnostics", "title": "Diagnostics", "slots": ["full-page", "pane", "window"], "default": "full-page" },
+    { "id": "diagnostics", "title": "Diagnostics", "slots": ["full-page", "pane", "window", "settings-page"], "default": "full-page" },
     { "id": "status", "title": "System status", "slots": ["sidebar-panel", "pane", "dock", "window"], "default": "sidebar-panel" }
   ],
   "actions": [
@@ -50,6 +50,15 @@
       "handler": "worker"
     },
     {
+      "id": "sysmon.status.v1",
+      "title": "Sidebar status line",
+      "description": "One short line with Mini's processor and memory use, for the status in the sidebar footer.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "sysmon.widget.summary.v1",
       "title": "System use widget",
       "description": "Mini's processor use over the last minutes, with memory and disk in the subtitle.",
@@ -69,8 +78,16 @@
     }
   ],
   "widgets": [
-    { "id": "summary", "title": "System use", "description": "Mini's processor use over the last minutes, with its memory and disk", "action": "sysmon.widget.summary.v1", "sizes": ["m", "l"], "defaultSize": "m", "refreshSec": 30 },
-    { "id": "groups", "title": "Biggest users", "description": "The parts of Mini that use the most memory", "action": "sysmon.widget.groups.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 30 }
+    { "id": "summary", "title": "System use", "description": "Mini's processor use over the last minutes, with its memory and disk", "action": "sysmon.widget.summary.v1", "sizes": ["m", "l"], "defaultSize": "m", "refreshSec": 30,
+      "placements": ["dashboard"],
+      "preview": { "kind": "chart", "chart": "area", "title": "System use", "subtitle": "Mini: 4% CPU · 612 MB memory · 1.2 GB disk", "series": [{ "name": "Processor use (% of one core)", "points": [["10:00", 2], ["10:01", 5], ["10:02", 3], ["10:03", 8], ["10:04", 4]] }] } },
+    { "id": "groups", "title": "Biggest users", "description": "The parts of Mini that use the most memory", "action": "sysmon.widget.groups.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 30,
+      "placements": ["sidebar", "dashboard"],
+      "preview": { "kind": "list", "title": "Biggest users", "subtitle": "612 MB of memory in all", "items": [{ "title": "Agent", "subtitle": "3% CPU · 2 processes", "badge": "210 MB" }, { "title": "Browser", "subtitle": "1% CPU · 4 processes", "badge": "180 MB" }, { "title": "Mini", "subtitle": "0% CPU · 1 process", "badge": "95 MB" }] } }
+  ],
+  "surfaces": [
+    { "id": "status", "type": "status", "title": "Usage in the sidebar footer", "description": "One line with Mini's processor and memory use.", "action": "sysmon.status.v1", "placement": ["sidebar-footer"], "defaultOn": true, "refreshSec": 5, "privacy": "public", "needs": ["host.metrics"] },
+    { "id": "diagnostics", "type": "settings-page", "title": "Diagnostics", "description": "Live charts, disk use and the support report, in Settings.", "view": "diagnostics", "section": "diagnostics", "defaultOn": true, "privacy": "public", "needs": ["host.metrics:manage"] }
   ],
   "capabilities": [
     { "id": "host.metrics", "manage": true, "reason": "Read how much memory, processor and disk space Mini uses, and open or clear the caches Mini can rebuild" },

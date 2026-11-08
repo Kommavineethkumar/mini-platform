@@ -15,6 +15,8 @@ pub struct Caller {
     /// App identity of app and agent-run tokens.
     pub app_id: Option<String>,
     pub token_hash: String,
+    /// App tokens minted for one surface (`POST /apps/{id}/token {surface}`): the surface id. Such a token is narrowed (surfaces.rs).
+    pub surface: Option<String>,
 }
 
 impl Caller {
@@ -113,7 +115,8 @@ pub fn resolve(state: &S, token: &str) -> Result<Caller, ApiError> {
             Actor::External { agent_id, name: agent.name }
         }
     };
-    Ok(Caller { actor, kind: row.kind, app_id: row.app_id, token_hash: hash })
+    let surface = row.meta.get("surface").and_then(|v| v.as_str()).map(String::from);
+    Ok(Caller { actor, kind: row.kind, app_id: row.app_id, token_hash: hash, surface })
 }
 
 impl FromRequestParts<S> for Caller {
@@ -122,6 +125,7 @@ impl FromRequestParts<S> for Caller {
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let token = token_from_parts(parts).ok_or_else(unauthenticated)?;
         let mut caller = resolve(state, &token)?;
+        crate::surfaces::guard_route(&caller, parts)?;
         // `mini call --as-agent`: the CLI token may act as an external agent named in the header.
         if caller.kind == TokenKind::Cli {
             if let Some(name) = parts.headers.get("x-mini-as-agent").and_then(|v| v.to_str().ok()) {

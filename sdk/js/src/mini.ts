@@ -1,4 +1,5 @@
-import type { Actor, Context, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, Slot } from "@mini/types";
+import type { Actor, AudienceContext, Context, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, Slot, WidgetSurface } from "@mini/types";
+import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
 import { Bridge, BridgeEnv, windowEnv } from "./bridge";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, CapCaller } from "./caps";
 import { EventsSocket, WSCtor } from "./events";
@@ -33,8 +34,10 @@ export interface MiniEventMap {
   token: { at: number };
   /** The shell's sidebar was shown or hidden (CONTRACT § 5 `sidebar`); `mini.sidebarVisible` has the current state. */
   sidebar: { visible: boolean };
+  /** Who is looking at widgets changed (CONTRACT § 5 `audience`: locked, presenting, ...); `mini.audience` has the current state. */
+  audience: AudienceContext;
 }
-const LOCAL_EVENTS = new Set(["theme", "context", "visibility", "rect", "settings", "command", "intent", "slot", "token", "sidebar"]);
+const LOCAL_EVENTS = new Set(["theme", "context", "visibility", "rect", "settings", "command", "intent", "slot", "token", "sidebar", "audience"]);
 
 /** Second argument of a `mini.handle` function: who is calling and under which org policy (`policy` is fetched only when the function declares this parameter). */
 export interface UiHandlerCtx {
@@ -96,6 +99,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const http = (): HostClient => { if (!client) throw notReady(); return client; };
   /** Is the shell's sidebar on screen? Unknown (assumed shown) until the shell says. */
   let sidebarVisible = true;
+  /** Who is looking at widgets (locked, presenting, ...). Not locked, not presenting until the shell says. */
+  let audience: AudienceContext = {};
   const emit = <K extends keyof MiniEventMap>(k: K, v: MiniEventMap[K]) => local.get(k)?.forEach((cb) => { try { cb(v); } catch (e) { console.error("[mini] listener failed", e); } });
 
   function applyTheme(t: Theme) {
@@ -111,6 +116,16 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (typeof m.visible !== "boolean" || m.visible === sidebarVisible) return;
       sidebarVisible = m.visible;
       emit("sidebar", { visible: m.visible });
+    });
+    b.on("audience", (m) => {
+      const a = m.audience;
+      if (!isRecord(a)) return;
+      audience = {
+        locked: a.locked === true, presenting: a.presenting === true,
+        widgetsWhenLocked: a.widgetsWhenLocked === "hide" || a.widgetsWhenLocked === "show" ? a.widgetsWhenLocked : "redact",
+        policy: audiencePolicyOf(a.policy),
+      };
+      emit("audience", audience);
     });
     b.on("rect", (m) => emit("rect", { x: Number(m.x), y: Number(m.y), w: Number(m.w), h: Number(m.h) }));
     b.on("settings", (m) => { if (isRecord(m.settings)) { need().settings = m.settings; emit("settings", m.settings); } });
@@ -310,6 +325,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     get view() { return need().view; },
     get theme(): Theme { return need().theme; },
     get sidebarVisible(): boolean { return sidebarVisible; },
+    /** Who is looking at widgets right now (AK9). Pass widget output through `mini.redactWidget` before drawing it. */
+    get audience(): AudienceContext { return audience; },
+    /** The one call every widget output goes through before it is drawn: `redactWidgetOutput` with the shell's current audience. */
+    redactWidget: (data: unknown, privacy: string | undefined, surface: WidgetSurface = "dashboard"): RedactedWidget => redactWidgetOutput(data, privacy, { ...audience, surface }),
     get settings(): Record<string, unknown> { return need().settings; },
     get hostUrl() { return need().hostUrl; },
 

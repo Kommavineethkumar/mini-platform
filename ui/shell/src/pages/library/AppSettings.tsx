@@ -10,6 +10,8 @@ import { apps as appsSignal } from "../../state";
 import { scopeLabel, scopeParam } from "../common/scopes";
 import { AppIcon, BackLink, Body, Chips, ConfirmDialog, ErrorState, Loading, Page } from "../common/ui";
 import { Screenshots } from "./Screenshots";
+import { AppWidgets } from "../widgets/Gallery";
+import { SurfacePicker } from "../common/SurfacePicker";
 import { POLICY_OPTIONS, historyText, policyText, policyValue, type HistoryRow } from "../../state/updatesModel";
 import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
@@ -81,7 +83,10 @@ export function AppSettings(props: {
         {m.description && <div class="muted" style={{ fontSize: 13, marginTop: -6 }}>{m.description}</div>}
 
         {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
+        {(m.widgets?.length ?? 0) > 0 && <Section title="Widgets" sub="Small live views of this app. Add them to the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section>}
         {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: 18, fontSize: 12.5 }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
+
+        <SurfacePicker appId={a.id} toast={props.toast} />
 
         <Section title="Updates" sub={policyText(policy)}>
           <div class="card" style={{ padding: "2px 16px" }}>

@@ -37,6 +37,7 @@ function item(v: unknown): WidgetItem | null {
   if (typeof v.tint === "string" && (TINTS as string[]).includes(v.tint)) it.tint = v.tint as Tint;
   const o = open(v.open); if (o) it.open = o;
   const a = action(v.action); if (a) it.action = a;
+  if (typeof v.private === "boolean") it.private = v.private;
   return it;
 }
 
@@ -50,6 +51,14 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
   const title = str(raw.title, 200); if (title) d.title = title;
   const subtitle = str(raw.subtitle, 300); if (subtitle) d.subtitle = subtitle;
   const updatedAt = fin(raw.updatedAt); if (updatedAt !== undefined) d.updatedAt = updatedAt;
+  if (typeof raw.private === "boolean") d.private = raw.private;
+  if (isObj(raw.glance)) {
+    const g: NonNullable<WidgetData["glance"]> = {};
+    const t = str(raw.glance.text, 80); if (t) g.text = t;
+    const gi = str(raw.glance.icon, 40); if (gi) g.icon = gi;
+    if (typeof raw.glance.tint === "string" && (TINTS as string[]).includes(raw.glance.tint)) g.tint = raw.glance.tint as Tint;
+    if (g.text || g.icon) d.glance = g;
+  }
   if (isObj(raw.footer)) { const t = str(raw.footer.text, 200); if (t) d.footer = { text: t, open: open(raw.footer.open) }; }
   switch (kind) {
     case "metric": {

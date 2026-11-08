@@ -18,6 +18,13 @@ pub type BoxStream<'a, T> = Pin<Box<dyn futures_core::Stream<Item = T> + Send + 
 mod kinds;
 pub mod schema;
 pub use kinds::{kind_of_json, AppKind, Extends, PackBlock, PACK_TYPES};
+pub mod surfaces; // AK7, AK7b: the `surfaces` block, per-surface needs, `system.read` fields
+pub use surfaces::SurfaceDef;
+pub mod widgets;
+pub use widgets::{RunStats, WidgetClaim, WidgetDetail, WidgetExt, WidgetSource};
+pub mod redaction; // AK9: presentation levels, the one redaction function for widget output
+pub mod topbar; // AK17: the `topbar` block, fixed top-bar actions
+pub use topbar::{TopbarAction, TopbarBlock};
 
 pub const MANIFEST_SCHEMA: &str = "mini.app/v1";
 pub const HOST_API_VERSION: &str = "v1";
@@ -193,6 +200,12 @@ pub struct Manifest {
     /// Services: background triggers (design § 9.1). Raw JSON until AK11.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<Value>,
+    /// Where the app shows up and what each place may use (AK7, `surfaces.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub surfaces: Vec<SurfaceDef>,
+    /// Fixed top-bar actions shown while the app is focused (AK17, `topbar.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topbar: Option<TopbarBlock>,
 }
 
 /// Data classes an app can declare for its `storage.kv` keys (the same classes as the person's retention settings).
@@ -307,7 +320,9 @@ pub struct WidgetDef {
     pub title: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
-    /// One of this app's own actions, side effect `none`, returning `WidgetData`.
+    /// One of this app's own actions, side effect `none`, returning `WidgetData`. May be empty when `source` says
+    /// where the data comes from (AK19).
+    #[serde(default)]
     pub action: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sizes: Vec<String>,
@@ -319,6 +334,12 @@ pub struct WidgetDef {
     /// JSON schema of per-instance settings (the action's input).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<Value>,
+    /// `public`, `private` (default) or `secret`: how much of the widget shows when Mini is locked, shared or on a team display (AK9, `redaction.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy: Option<String>,
+    /// Placements, preview, detail, source and needs (AK8, AK19): `widgets.rs`.
+    #[serde(flatten)]
+    pub ext: WidgetExt,
 }
 
 /// An intent the app handles (CONTRACT § 3.8): exactly one of `action` (run headless, `data` is the
@@ -475,6 +496,7 @@ pub const CAPABILITIES: &[&str] = &[
     "shell.sidebar",
     "host.service",
     "host.metrics",
+    "system.read",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
@@ -499,7 +521,7 @@ impl Manifest {
         self.validate_kind()?;
         for v in &self.views {
             for s in &v.slots {
-                if !SLOTS.contains(&s.as_str()) {
+                if !SLOTS.contains(&s.as_str()) && s != surfaces::SETTINGS_PAGE_SLOT {
                     return Err(MiniError::invalid(format!("unknown slot {s} in view {}", v.id)));
                 }
             }
@@ -538,6 +560,9 @@ impl Manifest {
         self.validate_skills()?;
         self.validate_links()?;
         self.validate_retention()?;
+        self.validate_surfaces()?;
+        self.validate_topbar()?;
+        self.validate_widget_privacy()?;
         Ok(())
     }
 
@@ -635,11 +660,13 @@ impl Manifest {
             if w.title.trim().is_empty() || w.title.chars().count() > 100 {
                 return Err(MiniError::invalid(format!("widget {} needs a title of at most 100 characters", w.id)));
             }
-            let Some(a) = self.action(&w.action) else {
-                return Err(MiniError::invalid(format!("widget {} names {}, which is not one of this app's actions", w.id, w.action)));
-            };
-            if a.side_effect != SideEffect::None {
-                return Err(MiniError::invalid(format!("widget {}: action {} must have side effect none", w.id, w.action)));
+            if !(w.action.is_empty() && w.ext.source.is_some()) {
+                let Some(a) = self.action(&w.action) else {
+                    return Err(MiniError::invalid(format!("widget {} names {}, which is not one of this app's actions", w.id, w.action)));
+                };
+                if a.side_effect != SideEffect::None {
+                    return Err(MiniError::invalid(format!("widget {}: action {} must have side effect none", w.id, w.action)));
+                }
             }
             if let Some(s) = w.sizes.iter().find(|s| !WIDGET_SIZES.contains(&s.as_str())) {
                 return Err(MiniError::invalid(format!("widget {}: unknown size {s} (s, m, l, xl)", w.id)));
@@ -656,6 +683,7 @@ impl Manifest {
             if w.input.as_ref().is_some_and(|i| !i.is_object()) {
                 return Err(MiniError::invalid(format!("widget {}: input must be a JSON schema object", w.id)));
             }
+            widgets::validate_widget(self, w)?;
         }
         Ok(())
     }
@@ -1130,6 +1158,12 @@ pub trait HostEnv: Send + Sync {
     fn org_policy(&self, _context: &Context) -> Value {
         Value::Object(Default::default())
     }
+
+    /// `ctx.widgets.update(widgetId, data)` from a worker (AK19): push new `WidgetData` for one of the app's own widgets.
+    /// Answers `{accepted: bool, reason?}`; a host without the widget runtime keeps the default.
+    fn widget_push(&self, _app_id: &str, _context: &Context, _widget: &str, _input: &Value, _data: Value) -> MiniResult<Value> {
+        Err(MiniError::new(ErrorCode::UnsupportedRole, "This host has no widget runtime."))
+    }
 }
 
 // ---------------------------------------------------------------- worker seam
@@ -1143,6 +1177,15 @@ pub trait WorkerExecutor: Send + Sync {
     /// Returns how many calls were told to stop. Executors that cannot cancel keep the default.
     fn stop(&self, _app_id: &str) -> usize {
         0
+    }
+
+    /// Like `run`, and also reports what the call cost (`RunStats`): the widget runtime's budgets (AK19) read it.
+    /// Executors that cannot measure keep the default, which reports zero.
+    #[allow(clippy::too_many_arguments)]
+    fn run_measured(&self, app: InstalledApp, action: String, input: Value, actor: Actor, context: Context, task: Option<String>, env: Arc<dyn HostEnv>)
+        -> BoxFuture<'static, MiniResult<(Value, RunStats)>> {
+        let f = self.run(app, action, input, actor, context, task, env);
+        Box::pin(async move { f.await.map(|v| (v, RunStats::default())) })
     }
 }
 

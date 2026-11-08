@@ -8,7 +8,9 @@ import { fakeCtx } from "./fake-ctx";
 describe("Notes widgets and intents", () => {
   it("the manifest's widgets and intents are valid", () => {
     expect(checkManifest(manifest)).toEqual([]);
-    expect(manifest.widgets.map((w) => [w.id, w.action])).toEqual([["pinned", "notes.widget.pinned.v1"]]);
+    expect(manifest.widgets.map((w) => [w.id, w.action])).toEqual([["pinned", "notes.widget.pinned.v1"], ["recent", "notes.widget.recent.v1"]]);
+    // AK8: both can go in the sidebar and on the Dashboard, and each ships a preview for the Widget Gallery.
+    for (const w of manifest.widgets) { expect(w.placements).toEqual(["sidebar", "dashboard"]); expect(checkWidgetData(w.preview)).toBeNull(); }
     expect(manifest.intents.map((i) => i.intent).sort()).toEqual(["create.note", "share.text", "share.url"]);
     for (const i of manifest.intents) expect(i.action).toBe("notes.create.v1");
   });
@@ -32,6 +34,23 @@ describe("Notes widgets and intents", () => {
     expect(all.items!.map((i) => i.id)).toEqual([b.id, a.id]);
     expect(all.items![1]!.subtitle).toBe("flights and hotels");
     await expect(worker["notes.widget.pinned.v1"]({ limit: 0 }, ctx)).rejects.toThrow(/limit/);
+  });
+
+  it("Recent notes: the notes edited last, pinned or not, and a plain empty state", async () => {
+    const { ctx } = fakeCtx();
+    const empty = await worker["notes.widget.recent.v1"](undefined, ctx);
+    expect(checkWidgetData(empty)).toBeNull();
+    expect(empty.kind).toBe("empty");
+    const a = await worker["notes.create.v1"]({ text: "Older\nbody" }, ctx);
+    await new Promise((r) => setTimeout(r, 2));
+    const b = await worker["notes.create.v1"]({ text: "Newest", pinned: true }, ctx);
+    const w = await worker["notes.widget.recent.v1"]({ limit: 1 }, ctx);
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.items!.map((i) => [i.id, i.icon])).toEqual([[b.id, "pin"]]);
+    expect(w.footer!.text).toBe("1 more");
+    const all = await worker["notes.widget.recent.v1"](undefined, ctx);
+    expect(all.items!.map((i) => i.id)).toEqual([b.id, a.id]);
+    expect(all.items![1]!.icon).toBe("note");
   });
 
   it("a shared link arrives as the mapped note text (share.url map)", async () => {

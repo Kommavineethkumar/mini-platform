@@ -8,14 +8,14 @@
 //! Top-level and nested objects accept unknown fields on purpose: an older host ignores what it does not know (design principle 1),
 //! and `mini app check` lists unknown top-level fields as warnings.
 
-use crate::{AppKind, CAPABILITIES, LINKS_MAX, PACK_TYPES, RETENTION_CLASSES, RETENTION_MAX, SLOTS, WIDGET_SIZES};
+use crate::{AppKind, CAPABILITIES, LINKS_MAX, PACK_TYPES, RETENTION_CLASSES, RETENTION_MAX, WIDGET_SIZES};
 use serde_json::{json, Value};
 
 /// Top-level manifest fields this version of Mini knows. `mini app check` warns about any other.
 pub const KNOWN_FIELDS: &[&str] = &[
     "$schema", "schema", "id", "name", "version", "publisher", "description", "icon", "category", "entry", "views", "actions", "capabilities",
-    "settings", "orgSettings", "roles", "minHost", "engine", "widgets", "intents", "skills", "provides", "consumes", "retention", "kind",
-    "extends", "contributes", "webExtension", "pack", "background",
+    "settings", "orgSettings", "roles", "minHost", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind",
+    "extends", "contributes", "webExtension", "pack", "background", "topbar",
 ];
 
 const SEMVER: &str = r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$";
@@ -62,8 +62,8 @@ pub fn manifest_json_schema() -> Value {
                 "type": "object", "required": ["id", "title"],
                 "properties": {
                     "id": { "type": "string" }, "title": { "type": "string" },
-                    "slots": { "type": "array", "items": { "enum": SLOTS } },
-                    "default": { "enum": SLOTS },
+                    "slots": { "type": "array", "items": { "enum": crate::surfaces::view_slots() } },
+                    "default": { "enum": crate::surfaces::view_slots() },
                     "keepAlive": { "type": "boolean" }
                 }
             } },
@@ -98,7 +98,8 @@ pub fn manifest_json_schema() -> Value {
             "roles": { "type": "array", "items": { "enum": ["desktop", "server"] } },
             "minHost": { "type": "string", "pattern": SEMVER },
             "widgets": { "type": "array", "items": {
-                "type": "object", "required": ["id", "title", "action"],
+                "type": "object", "required": ["id", "title"],
+                "anyOf": [ { "required": ["action"] }, { "required": ["source"] } ],
                 "properties": {
                     "id": { "type": "string", "pattern": r"^[A-Za-z0-9._-]{1,100}$" },
                     "title": { "type": "string", "minLength": 1, "maxLength": 100 }, "description": { "type": "string" },
@@ -106,7 +107,17 @@ pub fn manifest_json_schema() -> Value {
                     "sizes": { "type": "array", "items": { "enum": WIDGET_SIZES } },
                     "defaultSize": { "enum": WIDGET_SIZES },
                     "refreshSec": { "type": "integer", "minimum": 30 },
-                    "input": { "type": "object" }
+                    "input": { "type": "object" },
+                    "privacy": { "enum": crate::redaction::Privacy::ALL, "description": "How much of the widget shows when Mini is locked, shared or on a team display. Default private." },
+                    "placements": { "type": "array", "uniqueItems": true, "items": { "enum": crate::widgets::PLACEMENTS }, "description": "Where the widget may be placed. Default: dashboard only." },
+                    "preview": { "type": "object", "required": ["kind"], "description": "Sample WidgetData for the Widget Gallery (static, at most 8 KB)." },
+                    "detailAction": string("A second action with sideEffect none returning WidgetData, drawn in a detail sheet."),
+                    "detail": { "type": "object", "required": ["view"], "properties": { "view": { "type": "string" }, "params": {} }, "description": "A view of the app to open on a click." },
+                    "source": { "type": "object", "description": "Where the data comes from: exactly one of action, kv or url.", "properties": {
+                        "action": { "type": "string" }, "app": { "type": "string" }, "input": { "type": "object" },
+                        "kv": { "type": "string", "maxLength": 200 }, "url": { "type": "string", "pattern": "^https://" }
+                    } },
+                    "needs": { "type": "array", "items": { "type": "string" }, "description": "Capabilities the widget's runs may use: fewer than the app has, never more." }
                 }
             } },
             "intents": { "type": "array", "items": {
@@ -120,6 +131,8 @@ pub fn manifest_json_schema() -> Value {
                 },
                 "oneOf": [ { "required": ["action"], "not": { "required": ["view"] } }, { "required": ["view"], "not": { "anyOf": [ { "required": ["action"] }, { "required": ["map"] } ] } } ]
             } },
+            "surfaces": crate::surfaces::json_schema(),
+            "topbar": crate::topbar::topbar_schema(),
             "skills": string("Folder inside the package with the app's SKILL.md skills, for example skills/."),
             "provides": { "type": "array", "maxItems": LINKS_MAX, "items": {
                 "type": "object", "required": ["id", "version"],
@@ -212,7 +225,7 @@ mod tests {
         let Manifest {
             schema: _, id: _, name: _, version: _, publisher: _, description: _, icon: _, category: _, entry: _, views: _, actions: _,
             capabilities: _, settings: _, org_settings: _, roles: _, min_host: _, engine: _, widgets: _, intents: _, skills: _,
-            provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _,
+            provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _,
         } = Manifest::default();
         let schema = manifest_json_schema();
         let mut props: Vec<&str> = schema["properties"].as_object().unwrap().keys().map(String::as_str).collect();
@@ -220,13 +233,13 @@ mod tests {
         props.sort();
         known.sort();
         assert_eq!(props, known);
-        assert_eq!(known.len(), 30, "29 manifest fields plus $schema");
+        assert_eq!(known.len(), 32, "31 manifest fields plus $schema");
     }
 
     #[test]
     fn the_schema_uses_the_contract_constants() {
         let s = manifest_json_schema();
-        assert_eq!(s["properties"]["views"]["items"]["properties"]["slots"]["items"]["enum"].as_array().unwrap().len(), SLOTS.len());
+        assert_eq!(s["properties"]["views"]["items"]["properties"]["slots"]["items"]["enum"].as_array().unwrap().len(), crate::surfaces::view_slots().len());
         assert_eq!(s["properties"]["capabilities"]["items"]["properties"]["id"]["enum"].as_array().unwrap().len(), CAPABILITIES.len());
         assert_eq!(s["properties"]["kind"]["enum"], serde_json::json!(["app", "plugin", "service", "pack", "extension"]));
         assert_eq!(s["properties"]["pack"]["properties"]["type"]["enum"], serde_json::json!(PACK_TYPES));

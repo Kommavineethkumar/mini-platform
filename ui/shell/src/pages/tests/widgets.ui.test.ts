@@ -1,0 +1,191 @@
+// @vitest-environment happy-dom
+// The Widget Gallery and the sidebar widget block, rendered (AK8, AK19): the gallery lists the widgets of three installed apps and of
+// one Library app that is not installed, with previews and without calling any action; a widget is added to the sidebar and to the
+// Dashboard; one that lists no sidebar placement cannot be added there; an uninstalled app's widget asks to install first; the
+// sidebar block shows the stale, paused and app-off states and draws no iframe.
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import "../../frame/AppFrame";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { CatalogEntry, InstalledApp, WidgetInfo, WidgetState } from "@mini/types";
+import { api, bootstrap } from "../../api/client";
+import { apps } from "../../state/store";
+import { sidebarWidgets, widgetNow, widgetStates } from "../../state/widgets";
+import { instanceKey } from "../../state/widgetsModel";
+import { SidebarWidgets } from "../../frame/sidebar/Widgets";
+import { WidgetsPage } from "../widgets";
+
+const metric = (value: string, caption: string) => ({ kind: "metric", value, caption });
+const def = (id: string, title: string, o: Record<string, unknown> = {}) => ({ id, title, action: `${id}.read`, sizes: ["s", "m"], defaultSize: "s", refreshSec: 60, ...o });
+const app = (id: string, name: string, widgets: unknown[], enabled = true): InstalledApp => ({
+  id, version: "1.0.0", enabled, required: false, scope: { kind: "user" }, source: "test", sha256: "", installedAt: 0, dir: "",
+  manifest: { schema: "mini.app/v1", id, name, version: "1.0.0", entry: { worker: "w.js" }, views: [{ id: "main", title: name, slots: ["full-page"] }], capabilities: [], widgets,
+    actions: widgets.map((w) => ({ id: (w as { action: string }).action, title: "x", sideEffect: "none", handler: "worker" })) },
+}) as unknown as InstalledApp;
+const info = (a: InstalledApp, w: Record<string, any>, preview: unknown): WidgetInfo => ({
+  key: `${a.id}/${w.id}`, appId: a.id, appName: a.manifest.name, icon: "", description: w.description ?? "", id: w.id, title: w.title, action: w.action,
+  sizes: w.sizes, defaultSize: w.defaultSize, refreshSec: 60, input: undefined, placements: w.placements ?? ["dashboard"], preview,
+}) as unknown as WidgetInfo;
+
+const NOTES = app("dev.test.notes", "Notes", [def("recent", "Recent notes", { placements: ["sidebar", "dashboard"], preview: metric("12", "notes this week") })]);
+const SYS = app("dev.test.sysmon", "System monitor", [def("cpu", "Memory use", { placements: ["sidebar", "dashboard"], preview: metric("38%", "of memory") })]);
+const BOARD = app("dev.test.board", "Team board", [def("due", "Due soon", { placements: ["dashboard"], preview: metric("4", "tasks due") })]);
+const CATALOG: CatalogEntry = {
+  packageId: "dev.test.weather", version: "1.0.0", name: "Weather", publisher: "Mini", description: "Forecast", category: "utilities", scopeKind: "public", availability: "available",
+  installed: false, updateAvailable: false, source: "local",
+  widgets: [{ id: "now", title: "Weather now", description: "The temperature outside.", sizes: ["s"], defaultSize: "s", placements: ["sidebar", "dashboard"], preview: metric("18", "degrees and clear") }],
+} as CatalogEntry;
+const listed = () => [NOTES, SYS, BOARD].map((a) => info(a, a.manifest.widgets![0] as never, (a.manifest.widgets![0] as { preview: unknown }).preview));
+
+beforeAll(async () => {
+  (window as unknown as Record<string, unknown>).__MINI__ = Object.freeze({ token: "shell-token", hostUrl: "http://127.0.0.1:7410", desktop: false, platform: "linux" });
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+  await bootstrap();
+});
+
+let root: HTMLDivElement;
+let invoke: ReturnType<typeof vi.fn>;
+let read: ReturnType<typeof vi.fn>;
+let save: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+  root = document.createElement("div"); document.body.appendChild(root);
+  apps.value = [NOTES, SYS, BOARD];
+  sidebarWidgets.value = []; widgetStates.value = {};
+  invoke = vi.fn(async () => ({ status: "ok", output: { queued: true }, invocation: "i1" }));
+  read = vi.fn(async () => { throw new Error("no read expected"); });
+  save = vi.fn(async () => ({}));
+  vi.spyOn(api, "widgets").mockResolvedValue(listed());
+  vi.spyOn(api, "catalog").mockResolvedValue([CATALOG]);
+  vi.spyOn(api, "invoke").mockImplementation(invoke as never);
+  vi.spyOn(api, "widgetRead").mockImplementation(read as never);
+  vi.spyOn(api, "saveCoreSettings").mockImplementation(save as never);
+  vi.spyOn(api, "contexts").mockResolvedValue({ local: [{ id: "w", name: "W" }], accounts: [], active: { workspace: "w" } } as never);
+});
+afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); apps.value = []; });
+const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)); }); };
+const props = () => ({ params: {}, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }) as never;
+const card = (key: string) => root.querySelector<HTMLElement>(`[data-widget="${key}"]`)!;
+const button = (el: Element, label: string) => Array.from(el.querySelectorAll("button")).find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
+
+describe("the Widget Gallery", () => {
+  it("lists the widgets of three installed apps and one that is not installed, with previews, and runs no action to do it", async () => {
+    await act(async () => { render(h(WidgetsPage, props()), root); });
+    await settle();
+    const cards = Array.from(root.querySelectorAll(".wg-card"));
+    expect(cards.map((c) => c.getAttribute("data-widget")).sort()).toEqual(["dev.test.board/due", "dev.test.notes/recent", "dev.test.sysmon/cpu", "dev.test.weather/now"]);
+    expect(card("dev.test.notes/recent").textContent).toContain("notes this week");
+    expect(card("dev.test.weather/now").textContent).toContain("degrees and clear");
+    expect(card("dev.test.weather/now").textContent).toContain("Not installed");
+    expect(invoke).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    expect(root.querySelectorAll("iframe")).toHaveLength(0);
+  });
+
+  it("adds one widget to the sidebar and another to the Dashboard", async () => {
+    await act(async () => { render(h(WidgetsPage, props()), root); });
+    await settle();
+    await act(async () => { button(card("dev.test.notes/recent"), "Add to sidebar")!.click(); });
+    await settle();
+    expect(sidebarWidgets.value.map((w) => `${w.app}/${w.widget}`)).toEqual(["dev.test.notes/recent"]);
+    expect(save).toHaveBeenCalledWith({ "sidebar.widgets": { items: [expect.objectContaining({ app: "dev.test.notes", widget: "recent" })] } });
+    await act(async () => { button(card("dev.test.sysmon/cpu"), "Add to Dashboard")!.click(); });
+    await settle();
+    expect(invoke).toHaveBeenCalledWith({ action: "dashboard.tile.add.v1", input: { kind: "widget", app: "dev.test.sysmon", widget: "cpu", size: "s" } });
+  });
+
+  it("draws twenty widgets of one app with zero iframes and no action run", async () => {
+    const many = app("dev.test.many", "Many", Array.from({ length: 20 }, (_, i) => def(`w${i}`, `Widget ${i}`, { placements: ["sidebar", "dashboard"], preview: metric(String(i), "sample") })));
+    apps.value = [many];
+    vi.mocked(api.widgets).mockResolvedValue(Array.from({ length: 20 }, (_, i) => info(many, many.manifest.widgets![i] as never, metric(String(i), "sample"))));
+    vi.mocked(api.catalog).mockResolvedValue([]);
+    await act(async () => { render(h(WidgetsPage, props()), root); });
+    await settle();
+    expect(root.querySelectorAll(".wg-card")).toHaveLength(20);
+    expect(root.querySelectorAll("iframe")).toHaveLength(0);
+    expect(invoke).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("does not let a widget go where it lists no placement", async () => {
+    await act(async () => { render(h(WidgetsPage, props()), root); });
+    await settle();
+    const b = button(card("dev.test.board/due"), "Add to sidebar")!;
+    expect(b.disabled).toBe(true);
+    expect(card("dev.test.board/due").textContent).toContain("cannot be placed in the sidebar");
+    expect(button(card("dev.test.board/due"), "Add to Dashboard")!.disabled).toBe(false);
+  });
+
+  it("asks to install an app that is not installed before it places its widget", async () => {
+    await act(async () => { render(h(WidgetsPage, props()), root); });
+    await settle();
+    expect(card("dev.test.weather/now").textContent).toContain("Install Weather to use");
+    await act(async () => { button(card("dev.test.weather/now"), "Add to sidebar")!.click(); });
+    await settle();
+    expect(document.body.textContent).toContain("Weather");
+    expect(sidebarWidgets.value).toHaveLength(0);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+});
+
+describe("the sidebar widget block", () => {
+  const st = (o: Partial<WidgetState>): WidgetState => ({ key: "k", appId: NOTES.id, widget: "recent", status: "ok", data: metric("12", "notes") as never, updatedAt: Date.now(), refreshSec: 60, effectiveRefreshSec: 60, throttled: false, visible: true, ...o });
+  const mountBlock = async (state: WidgetState) => {
+    sidebarWidgets.value = [{ id: "a", app: NOTES.id, widget: "recent" }];
+    widgetStates.value = { [instanceKey(NOTES.id, "recent")]: state };
+    vi.spyOn(api, "widgetWatch").mockResolvedValue({ watching: 1 });
+    read.mockImplementation(async () => state);
+    await act(async () => { render(h(SidebarWidgets, {}), root); });
+    await settle();
+  };
+
+  it("draws the data compactly with no frame", async () => {
+    await mountBlock(st({}));
+    expect(root.textContent).toContain("12");
+    expect(root.querySelector(".sw")?.getAttribute("aria-label")).toBe("Recent notes");
+    expect(root.querySelectorAll("iframe")).toHaveLength(0);
+  });
+
+  it("says how old stale data is and keeps showing it", async () => {
+    const at = Date.now() - 14 * 60_000;
+    widgetNow.value = Date.now();
+    await mountBlock(st({ status: "stale", updatedAt: at }));
+    expect(root.textContent).toContain("Updated 14 min ago");
+    expect(root.textContent).toContain("12");
+  });
+
+  it("shows why a widget was paused and resumes it", async () => {
+    const resume = vi.spyOn(api, "widgetResume").mockResolvedValue(st({}));
+    await mountBlock(st({ status: "paused", reason: "Paused: used too much" }));
+    expect(root.textContent).toContain("Paused: used too much");
+    await act(async () => { button(root, "Resume")!.click(); });
+    await settle();
+    expect(resume).toHaveBeenCalledWith(NOTES.id, "recent", undefined);
+  });
+
+  it("keeps its place when the app is off and offers to turn it on", async () => {
+    await mountBlock(st({ status: "off", reason: "disabled", data: null }));
+    expect(root.querySelector(".sw")).not.toBeNull();
+    expect(root.textContent).toContain("Notes is off.");
+    expect(button(root, "Turn on")).toBeDefined();
+  });
+
+  it("stops the host refreshing when the block goes away", async () => {
+    await mountBlock(st({}));
+    const w = vi.mocked(api.widgetWatch);
+    w.mockClear();
+    await act(async () => { render(null, root); });
+    expect(w).toHaveBeenCalledWith("sidebar", []);
+  });
+});
+
+describe("the widgets list from the host", () => {
+  it("is read from {widgets: [...]}, as the host sends it, and from a bare list", async () => {
+    vi.restoreAllMocks();
+    const row = listed()[0];
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ widgets: [row] }), { status: 200, headers: { "content-type": "application/json" } }));
+    expect(await api.widgets()).toEqual([row]);
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify([row]), { status: 200, headers: { "content-type": "application/json" } }));
+    expect(await api.widgets()).toEqual([row]);
+  });
+});

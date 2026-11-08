@@ -5,6 +5,16 @@ export const MANIFEST_SCHEMA = "mini.app/v1";
 // App kinds, the `pack` block and `extends` (docs/design/app-kinds.md; AK1, AK13): derivation and validation in ./kinds.
 import type { AppKind, Extends, PackBlock } from "./kinds";
 export * from "./kinds";
+import type { CatalogWidget, WidgetExt } from "./widgets";
+export * from "./widgets";
+// Surfaces and `system.read` (AK7, AK7b): the `surfaces` block, per-surface needs, StatusData. Rules in ./surfaces.
+import type { SurfaceDef } from "./surfaces";
+export * from "./surfaces";
+// Fixed top-bar actions (AK17) and presentation levels of widgets (AK9): ./topbar, ./redaction.
+import type { TopbarBlock } from "./topbar";
+export * from "./topbar";
+import type { AudienceContext, WidgetPrivacy } from "./redaction";
+export * from "./redaction";
 
 export type ErrorCode =
   | "unauthenticated" | "forbidden" | "not_found" | "invalid_input" | "capability_not_declared"
@@ -13,7 +23,7 @@ export type ErrorCode =
 
 export interface MiniError { code: ErrorCode; message: string; detail?: unknown }
 
-export type Slot = "full-page" | "pane" | "dock" | "sidebar-panel" | "topbar-island" | "window";
+export type Slot = "full-page" | "pane" | "dock" | "sidebar-panel" | "topbar-island" | "window" | "settings-page";
 export type SideEffect = "none" | "local" | "external" | "destructive";
 export type Handler = "worker" | "ui";
 
@@ -33,7 +43,7 @@ export interface SettingDef { key: string; type: "string" | "number" | "boolean"
 export type CapabilityId =
   | "storage.kv" | "host.fs" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model"
   | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data"
-  | "schedule" | "device.microphone" | "shell.sidebar" | "host.service" | "host.metrics";
+  | "schedule" | "device.microphone" | "shell.sidebar" | "host.service" | "host.metrics" | "system.read";
 
 export interface Manifest {
   schema: "mini.app/v1";
@@ -69,6 +79,10 @@ export interface Manifest {
   pack?: PackBlock;
   /** Services: background triggers (AK11). */
   background?: Record<string, unknown>;
+  /** Where the app shows up (status line, settings page, ...) and what each place may use (AK7; `./surfaces`). */
+  surfaces?: SurfaceDef[];
+  /** Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). */
+  topbar?: TopbarBlock;
   /** Engine packs, the older way: the engine block at the top level. New packs use `pack.engine`; read it with `engineBlock(manifest)`. */
   engine?: Record<string, unknown>;
 }
@@ -90,19 +104,28 @@ export interface LinkConsume { id: string; range: string; optional?: boolean; fe
 // ---------------------------------------------------------------- widgets (CONTRACT § 3.7)
 
 export type WidgetSize = "s" | "m" | "l" | "xl";
-export interface WidgetDef {
+export interface WidgetDef extends WidgetExt {
   id: string; title: string; description?: string;
-  /** One of the app's own actions, sideEffect "none", returning WidgetData. */
-  action: string;
+  /** One of the app's own actions, sideEffect "none", returning WidgetData. May be left out when `source` says where the data comes from (AK19). */
+  action?: string;
   sizes?: WidgetSize[]; defaultSize?: WidgetSize;
   /** ≥ 30; also refreshed on focus and on demand. */
   refreshSec?: number;
   /** JSON schema of per-instance settings (the action's input). */
   input?: unknown;
+  /** How much shows when Mini is locked, shared or on a team display: `public`, `private` (default) or `secret` (AK9; `./redaction`). */
+  privacy?: WidgetPrivacy;
 }
 /** One entry of `GET /api/v1/widgets?context=current`. */
-export interface WidgetInfo extends Required<Pick<WidgetDef, "id" | "title" | "action" | "sizes" | "defaultSize" | "refreshSec">> {
+export interface WidgetInfo extends Required<Pick<WidgetDef, "id" | "title" | "sizes" | "defaultSize" | "refreshSec">> {
+  /** "" for a widget that runs from a `source` with no action. */
+  action: string;
   key: string; appId: string; appName: string; icon: string; description: string; input: unknown;
+  /** Where it may be placed (never empty: `dashboard` by default) and its gallery preview. */
+  placements: import("./widgets").WidgetPlacement[]; preview?: WidgetData; detail?: WidgetExt["detail"]; hasDetail?: boolean; needs?: string[];
+  sourceKind?: "worker" | "action" | "kv" | "net";
+  /** `public`, `private` or `secret` (AK9), as the app declared it. */
+  privacy?: string;
 }
 export type WidgetTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WidgetOpen { app: string; view?: string; params?: unknown }
@@ -113,6 +136,8 @@ export interface WidgetItem {
   open?: WidgetOpen;
   /** Button runs an action (normal rules apply). */
   action?: WidgetAction;
+  /** `true`: this item is replaced by a bar when the widget is redacted. `false`: it may show. Marking any item stops the whole-widget redaction (AK9). */
+  private?: boolean;
 }
 /** What a widget action returns. The Dashboard draws it with Mini's own components. */
 export interface WidgetData {
@@ -131,6 +156,10 @@ export interface WidgetData {
   progress?: { value: number; max: number; label?: string };
   footer?: { text: string; open?: WidgetOpen };
   empty?: { text: string; action?: WidgetAction };
+  /** `true`: the title, value, rows, series and text of the widget are redacted as a whole. `false`: they may show (AK9). */
+  private?: boolean;
+  /** What the island, the top bar and a locked or shared screen show: an icon, a tint and at most 24 characters. Required in practice for `secret` widgets (AK9). */
+  glance?: { text?: string; icon?: string; tint?: WidgetTint };
 }
 
 // ---------------------------------------------------------------- intents (CONTRACT § 3.8)
@@ -303,6 +332,8 @@ export interface CatalogEntry {
   source: string; capabilities?: CapabilityRequest[];
   /** The kind derived from the entry's manifest (absent from hosts before kinds existed, read it as `app`). */
   kind?: AppKind;
+  /** The widgets the package offers, with previews, so the Widget Gallery can show them before install (AK8). */
+  widgets?: CatalogWidget[];
 }
 
 export interface Layout {
@@ -339,6 +370,8 @@ export type BridgeMessage =
   | { mini: 1; type: "sidebar"; visible: boolean }
   // Settings › General › Motion; `@mini/kit` applies it to the frame.
   | { mini: 1; type: "motion"; motion: "system" | "full" | "reduced" }
+  // Who is looking at widgets: locked, presenting (screen sharing), `privacy.widgetsWhenLocked` and the organisation's ceilings. Pass widget output through `redactWidgetOutput` with it (AK9).
+  | { mini: 1; type: "audience"; audience: AudienceContext }
   // `command`: UI-handled actions (`name` = action id, `args` = input, answered with `commandResult`), `toast.action`, `view.params`
   // (`args.params` = the full params, an object's fields are also spread into `args`), `palette.ask`, `status.click`, `status.menu`,
   // `sidebar.*`, `voice.*`, `island.collapse`, link commands. A frame with no handler for a command that carries an `id` answers `not_found`.

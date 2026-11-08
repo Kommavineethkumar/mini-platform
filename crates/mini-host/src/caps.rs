@@ -334,7 +334,7 @@ fn shell_views(state: &S, app: &mini_contract::InstalledApp, call: CapCall) -> M
 
 /// Validate and emit `view.open`.
 /// Core pages the shell can open for `appId: "core"` (settings may carry a sub-route, e.g. `settings/accounts`).
-const CORE_PAGES: [&str; 7] = ["settings", "library", "requests", "activity", "onboarding", "map", "vault"];
+const CORE_PAGES: [&str; 8] = ["settings", "library", "requests", "activity", "onboarding", "map", "vault", "widgets"];
 
 pub fn open_view(state: &S, ctx: &Context, app_id: &str, args: &Value, by: &Actor) -> MiniResult<Value> {
     if app_id == "core" {

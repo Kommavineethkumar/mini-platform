@@ -4,7 +4,7 @@
 //   const data = await mini.widgets.data(all[0]);      // runs the widget's action, checks the result
 //
 // In an app that offers widgets, test each widget action with `checkWidgetData(output)` (null = valid).
-import type { WidgetData, WidgetInfo } from "@mini/types";
+import type { WidgetData, WidgetInfo, WidgetState, WidgetUsage } from "@mini/types";
 import type { CapCaller } from "./caps";
 import { MiniApiError } from "./errors";
 
@@ -73,6 +73,20 @@ export interface MiniWidgets {
   list(): Promise<WidgetInfo[]>;
   /** Run a widget's action and return its checked `WidgetData` (throws `invalid_input` when it is not valid). */
   data(widget: Pick<WidgetInfo, "action">, input?: unknown): Promise<WidgetData>;
+  /**
+   * Push new `WidgetData` for one of THIS app's widgets (AK19). The host checks it like a pulled result (at most 50 KB), accepts it at
+   * most once per 5 s per widget, and drops it while the widget is not on screen. Answers `{accepted, reason?}` where `reason` is
+   * `hidden` or `rate_limited`. In a worker use `ctx.widgets.update(widget, data)`.
+   */
+  update(widget: string, data: WidgetData, input?: Record<string, unknown>): Promise<{ accepted: boolean; reason?: "hidden" | "rate_limited" }>;
+  /** The state of one widget instance through the host's widget runtime (budgets, stale, paused). Needs `actions.invoke` (or the shell). */
+  read(app: string, widget: string, opts?: { input?: Record<string, unknown>; force?: boolean }): Promise<WidgetState>;
+  /** Say which widgets this holder shows now (an empty list: none). Only widgets on screen refresh. */
+  watch(holder: string, keys: { app: string; widget: string; input?: Record<string, unknown> }[]): Promise<void>;
+  /** The shell and the CLI only: resume a paused widget. */
+  resume(app: string, widget: string, input?: Record<string, unknown>): Promise<WidgetState>;
+  /** The shell and the CLI only: what each widget costs. */
+  usage(): Promise<WidgetUsage>;
 }
 
 export function makeWidgets(c: CapCaller, call: (action: string, input: unknown) => Promise<unknown>): MiniWidgets {
@@ -81,6 +95,11 @@ export function makeWidgets(c: CapCaller, call: (action: string, input: unknown)
       const r = await c.request<{ widgets?: WidgetInfo[] }>("GET", "/api/v1/widgets?context=current");
       return Array.isArray(r?.widgets) ? r.widgets : [];
     },
+    update: (widget, data, input) => c.request("POST", "/api/v1/widgets/update", { widget, data, ...(input ? { input } : {}) }),
+    read: (app, widget, opts) => c.request("POST", "/api/v1/widgets/read", { app, widget, ...(opts?.input ? { input: opts.input } : {}), ...(opts?.force ? { force: true } : {}) }),
+    async watch(holder, keys) { await c.request("POST", "/api/v1/widgets/watch", { holder, keys }); },
+    resume: (app, widget, input) => c.request("POST", "/api/v1/widgets/resume", { app, widget, ...(input ? { input } : {}) }),
+    usage: () => c.request("GET", "/api/v1/widgets/usage"),
     async data(widget, input) {
       const out = await call(widget.action, input ?? {});
       const problem = checkWidgetData(out);

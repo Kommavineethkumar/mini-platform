@@ -266,3 +266,18 @@ button.li-main:hover { background: var(--hover); }
 
 .org-note { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; margin-left: 10px; }
 .ny-note { margin: 6px 12px 0; }
+
+/* AK9: widgets redacted for the audience (Presenting, locked, team). */
+.rd { display: flex; flex-direction: column; gap: 7px; padding: 4px 0; }
+.rd-bar { display: block; height: 10px; border-radius: 5px; background: var(--fill2); }
+.rd-line { font-size: 13px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-note { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.rd-hidden { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: 12.5px; min-height: 48px; }
+.rd-glance { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; padding: 6px 0; }
+.rd-glance[data-tint="ok"] { color: var(--ok-ink); } .rd-glance[data-tint="warn"] { color: var(--warn-ink); } .rd-glance[data-tint="danger"] { color: var(--danger-ink); }
+.rd-glance[data-tint="accent"] { color: var(--accent); } .rd-glance[data-tint="agent"] { color: var(--agent); }
+
+/* ---- pinned action tile (AK8) */
+.act-tile { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 6px; }
+.act-sub { font-size: 12px; }
+.act-ran { font-size: 12px; min-height: 16px; display: flex; align-items: center; gap: 5px; color: var(--muted); }

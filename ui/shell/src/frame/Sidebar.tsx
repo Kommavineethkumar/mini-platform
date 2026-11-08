@@ -3,6 +3,8 @@
 // window): Arc-style ("Browser"), Day and Stacks. Around them: the workspace switcher, search, apps, the sidebar
 // panel slot, the run card and the footer. Styles: sidebar.css.
 import { UpdateButton } from "./UpdateButton";
+import { SidebarStatus } from "./SidebarStatus";
+import { AppSurfaceMenu } from "./AppSurfaceMenu";
 import { wireUpdates } from "../state/updates";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, useFocusScope } from "@mini/kit";
@@ -22,6 +24,8 @@ import { ArcList, PinButton, usePins } from "./sidebar/Arc";
 import { DayHeader, DayList } from "./sidebar/Day";
 import { StacksList } from "./sidebar/Stacks";
 import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
+import { SidebarWidgets } from "./sidebar/Widgets";
+import { wireWidgets } from "../state/widgets";
 
 const MINI = (window as unknown as { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
 /** The desktop window provides vibrancy on macOS: the sidebar is then transparent. */
@@ -100,6 +104,7 @@ function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => vo
       <div class="sb-mh">Sidebar layout</div>
       {LAYOUTS.map((l) => <MenuItem key={l.id} icon={ICON[l.id]} check={cur === l.id} sub={l.hint} onClick={pick(l.id)}>{l.label}</MenuItem>)}
       <MenuSep />
+      <MenuItem icon="layers" onClick={() => { onClose(); openCore("widgets"); }}>Add a widget…</MenuItem>
       <MenuItem icon="sidebar" onClick={() => { onClose(); sidebarCollapsed.value = true; }}>Collapse to a rail</MenuItem>
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("settings", "general"); }}>Sidebar settings…</MenuItem>
     </Popover>
@@ -142,13 +147,16 @@ function SidePanel() {
 function AppButton({ a, big }: { a: InstalledApp; big?: boolean }) {
   const focusApp = focused.value?.appId;
   const n = badges.value[a.id];
+  const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
   return (
     <span class="app-wrap">
-      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={a.manifest.name} aria-pressed={focusApp === a.id} onClick={() => openApp(a)}>
+      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={a.manifest.name} aria-pressed={focusApp === a.id} onClick={() => openApp(a)}
+        onContextMenu={(e) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY }); }}>
         <AppIcon src={api.iconUrl(a.id)} size={big ? 18 : 15} fallback={categoryIcon(a)} />
         {big && n ? <span class="sb-badge num">{n > 99 ? "99+" : n}</span> : attention(a.id) && <span class="dot" role="img" aria-label="Needs attention" />}
       </button>
       <UpdateButton appId={a.id} class="upd-corner" />
+      {ctx && <AppSurfaceMenu a={a} x={ctx.x} y={ctx.y} onClose={() => setCtx(null)} />}
     </span>
   );
 }
@@ -157,7 +165,7 @@ function AppButton({ a, big }: { a: InstalledApp; big?: boolean }) {
 type Menu = { kind: "ctx" | "acct" | "layout"; x: number; y: number } | null;
 
 export function Sidebar({ sheet }: { sheet?: boolean }) {
-  useEffect(() => { wireSidebar(); wireLauncher(); wireUpdates(); }, []);
+  useEffect(() => { wireSidebar(); wireLauncher(); wireUpdates(); wireWidgets(); }, []);
   const mode = sheet ? "full" : sidebarMode.value;
   const rail = mode === "rail";
   const lay = sidebarLayout.value;
@@ -250,6 +258,7 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
         {!rail && (lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />)}
       </nav>
 
+      {!rail && <SidebarWidgets />}
       {!rail && <SidePanel />}
       {!rail && <RunCard />}
 
@@ -260,6 +269,7 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
         </div>
       )}
 
+      <SidebarStatus rail={rail} />
       <div class="sb-foot">
         <IconButton icon="agent" label="Agent" onClick={toAgent} />
         <IconButton icon="grid" label="Library" onClick={() => openCore("library")} />

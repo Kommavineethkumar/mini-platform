@@ -305,6 +305,8 @@ pub fn decorate(state: &HostState, eff: &policy::Effective, visible: &[Installed
         _ => Vec::new(),
     };
     v["permissionsAdded"] = json!(added);
+    // The widgets an app offers, with previews, so the Widget Gallery can show them before install (AK8).
+    v["widgets"] = json!(mini_contract::widgets::catalog_widgets(&v["manifest"]));
     let failed = last_error(state, &pid).filter(|e| e["version"] == v["version"]);
     v["updateError"] = failed.map(|e| json!({ "message": e["message"], "at": e["at"] })).unwrap_or(Value::Null);
     v

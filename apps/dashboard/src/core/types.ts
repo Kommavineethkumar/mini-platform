@@ -12,6 +12,8 @@ export interface ActionRef { id: string; input?: unknown; label: string }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: Tint;
   open?: OpenTarget; action?: ActionRef;
+  /** AK9: this item is private (a bar in Presenting mode and on the lock screen). */
+  private?: boolean;
 }
 export interface WidgetData {
   kind: Kind;
@@ -24,6 +26,9 @@ export interface WidgetData {
   progress?: { value: number; max: number; label?: string };
   footer?: { text: string; open?: OpenTarget };
   empty?: { text: string; action?: ActionRef };
+  /** AK9: marks and glance, kept as the app sent them; `redactWidgetOutput` decides what is drawn. */
+  private?: boolean;
+  glance?: { text?: string; icon?: string; tint?: Tint };
 }
 
 export interface JsonSchema {
@@ -36,7 +41,12 @@ export interface JsonSchema {
 export interface WidgetDecl {
   appId: string; appName: string; icon?: string;
   id: string; title: string; description?: string;
+  /** "" for a widget that runs from a `source` (AK19) and has no action of its own. */
   action: string; sizes: Size[]; defaultSize: Size; refreshSec: number; input?: JsonSchema;
+  /** AK8: where it may be placed. Absent from an older host: the Dashboard only. */
+  placements?: string[];
+  /** AK9: `public`, `private` (the default) or `secret`. */
+  privacy?: string;
 }
 
 export interface ActionDef {
@@ -68,7 +78,9 @@ export interface CustomWidget {
   appId?: string;
 }
 
-export type WidgetRef = { t: "builtin"; id: string } | { t: "app"; app: string; widget: string } | { t: "custom"; id: string };
+/** `action`: a pinned action (AK8). It runs when pressed, as whoever is looking at this Dashboard; it has no data of its own. */
+export interface ActionTile { t: "action"; app: string; action: string; label: string; input?: Record<string, unknown> }
+export type WidgetRef = { t: "builtin"; id: string } | { t: "app"; app: string; widget: string } | { t: "custom"; id: string } | ActionTile;
 export interface Instance { id: string; ref: WidgetRef; size: Size; input?: Record<string, unknown>; title?: string }
 
 export interface Doc {

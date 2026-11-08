@@ -2,7 +2,7 @@
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
   ActionInfo, ActivityEvent, ApprovalRequest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
-  InvokeRequest, InvokeResponse, Layout, MiniError, Rule,
+  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
 
@@ -258,6 +258,14 @@ export const api = {
   apps: () => req<InstalledApp[]>("GET", "/api/v1/apps?context=current"),
   app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number }>("GET", `/api/v1/apps/${id}`),
   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),
+  // widgets (AK8, AK19): the lightweight runtime draws them in the shell; no app frame is involved
+  /** `GET /widgets` answers `{widgets: [...]}`. */
+  widgets: async (): Promise<WidgetInfo[]> => { const r = await req<{ widgets?: WidgetInfo[] } | WidgetInfo[] | null>("GET", "/api/v1/widgets?context=current"); return Array.isArray(r) ? r : Array.isArray(r?.widgets) ? r.widgets : []; },
+  widgetRead: (app: string, widget: string, input?: unknown, force = false) => req<WidgetState>("POST", "/api/v1/widgets/read", { app, widget, input, force }),
+  widgetDetail: (app: string, widget: string, input?: unknown) => req<{ data: unknown; wallMs: number }>("POST", "/api/v1/widgets/detail", { app, widget, input }),
+  widgetWatch: (holder: string, keys: { app: string; widget: string; input?: unknown }[]) => req<{ watching: number }>("POST", "/api/v1/widgets/watch", { holder, keys }),
+  widgetResume: (app: string, widget: string, input?: unknown) => req<WidgetState>("POST", "/api/v1/widgets/resume", { app, widget, input }),
+  widgetUsage: () => req<WidgetUsage>("GET", "/api/v1/widgets/usage"),
   /** `replace: true` is the person's answer to `app_id_taken`: the review then carries `replaces` and a warning. */
   install: async (source: unknown, scope: { kind: string; id?: string }, replace = false): Promise<{ status: "installed"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
     const r = await req<any>("POST", "/api/v1/apps/install", { source, scope, ...(replace ? { replace: true } : {}) });
@@ -282,7 +290,13 @@ export const api = {
   settings: (id: string) => req<Record<string, unknown>>("GET", `/api/v1/apps/${id}/settings`),
   saveSettings: (id: string, s: Record<string, unknown>) => req("PUT", `/api/v1/apps/${id}/settings`, s),
   /** Token an app iframe uses to call the host as that app (handed over in the bridge `init` message). */
-  appToken: (id: string, view?: { id: string; instance: string }) => req<{ token: string; expiresAt?: number }>("POST", `/api/v1/apps/${id}/token`, view ? { view: view.id, instance: view.instance } : {}),
+  appToken: (id: string, view?: { id: string; instance: string; surface?: string }) => req<{ token: string; expiresAt?: number }>("POST", `/api/v1/apps/${id}/token`, view ? { view: view.id, instance: view.instance, ...(view.surface ? { surface: view.surface } : {}) } : {}),
+  /** Surfaces (CONTRACT § 3.14): every enabled app's surfaces with the person's choice applied. */
+  surfaces: () => req<AppSurfaces[]>("GET", "/api/v1/surfaces"),
+  /** The person's switch and placement for one surface of one app. */
+  setSurface: (id: string, surface: string, body: { on?: boolean; placement?: string }) => req<SurfaceInfo>("PUT", `/api/v1/apps/${encodeURIComponent(id)}/surfaces/${encodeURIComponent(surface)}`, body),
+  /** One look at a status surface: the host runs the surface's own action under its claim and checks the answer. */
+  surfaceStatus: (id: string, surface: string) => req<{ data: StatusData; cached: boolean }>("POST", `/api/v1/surfaces/${encodeURIComponent(id)}/${encodeURIComponent(surface)}/status`),
   /** Open a view *as an app* (host enforces the `shell.views` grant); the host then emits `view.open` to the shell. */
   openViewAs: async (appToken: string, body: { appId: string; viewId: string; slot?: string; params?: unknown }) => {
     const r = await fetch(`${base}/api/v1/views/open`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });

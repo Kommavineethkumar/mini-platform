@@ -17,6 +17,8 @@ struct FakeEnv {
     cap_calls: Mutex<Vec<(Actor, String, String, String)>>,
     /// What `HostEnv::app_settings` returns (the person's saved settings); `None` = trait default.
     saved_settings: Mutex<Option<Value>>,
+    /// `(app, widget, data)` of every `ctx.widgets.update` (AK19).
+    pushed: Mutex<Vec<(String, String, Value)>>,
 }
 
 impl HostEnv for FakeEnv {
@@ -49,6 +51,10 @@ impl HostEnv for FakeEnv {
     }
     fn app_settings(&self, _: &str, _: &Context) -> MiniResult<Value> {
         Ok(self.saved_settings.lock().unwrap().clone().unwrap_or(Value::Null))
+    }
+    fn widget_push(&self, app_id: &str, _c: &Context, widget: &str, _input: &Value, data: Value) -> MiniResult<Value> {
+        self.pushed.lock().unwrap().push((app_id.into(), widget.into(), data));
+        Ok(json!({ "accepted": true }))
     }
     fn invoke(&self, actor: Actor, request: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>> {
         self.invoked.lock().unwrap().push((actor, request.clone()));
@@ -427,4 +433,36 @@ async fn cache_invalidates_on_change_and_paths_are_confined() {
     a.app.manifest.entry.worker = Some("../escape.js".into());
     let e = run(&exec, &a, "calc.v.v1", json!({}), env).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidInput);
+}
+
+/// AK19: the executor reports the CPU a call used (JavaScript running, not waiting for the host) and the heap it ended with, and
+/// `ctx.widgets.update` reaches the host.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn run_measured_reports_cpu_not_waiting_and_widget_push_reaches_the_host() {
+    let a = app(
+        r#"export default {
+            async "calc.fast.v1"() { return { kind: "metric", value: 1 }; },
+            async "calc.spin.v1"() { const t = Date.now(); while (Date.now() - t < 120) {} return { kind: "metric", value: 2 }; },
+            async "calc.wait.v1"(i, ctx) { await ctx.cap("storage.kv", "get", { key: "a" }); await new Promise((r) => setTimeout(r, 150)); return { kind: "metric", value: 3 }; },
+            async "calc.push.v1"(i, ctx) { return await ctx.widgets.update("live", { kind: "metric", value: 9 }); },
+        };"#,
+        json!([action("calc.fast.v1"), action("calc.spin.v1"), action("calc.wait.v1"), action("calc.push.v1")]),
+    );
+    let exec = QuickJsExecutor::new(Limits::default());
+    let env = Arc::new(FakeEnv::default());
+    let measured = |name: &'static str| {
+        let (exec, a, env) = (exec.clone(), &a.app, env.clone());
+        async move { exec.run_measured(a.clone(), name.into(), json!({}), Actor::User, ctx(), None, env).await.unwrap() }
+    };
+    let (_, fast) = measured("calc.fast.v1").await;
+    let (out, spin) = measured("calc.spin.v1").await;
+    let (_, wait) = measured("calc.wait.v1").await;
+    assert_eq!(out["value"], 2);
+    assert!(fast.cpu_micros < 30_000, "a trivial call uses almost nothing: {fast:?}");
+    assert!(spin.cpu_micros >= 100_000, "a 120 ms spin is counted: {spin:?}");
+    assert!(wait.cpu_micros < 40_000, "150 ms of waiting for the host and a timer is not CPU: {wait:?}");
+    assert!(spin.heap_bytes > 0, "the heap is reported: {spin:?}");
+    let r = run(&exec, &a, "calc.push.v1", json!({}), env.clone()).await.unwrap();
+    assert_eq!(r["accepted"], true);
+    assert_eq!(env.pushed.lock().unwrap()[0], ("dev.test.calc".to_string(), "live".to_string(), json!({ "kind": "metric", "value": 9 })));
 }

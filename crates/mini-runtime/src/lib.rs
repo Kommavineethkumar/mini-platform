@@ -13,7 +13,7 @@
 
 use mini_contract::{
     now_ms, ActivityEvent, Actor, CapOutput, Context, ErrorCode, Handler, HostEnv, InstalledApp, InvokeRequest,
-    InvokeResponse, MiniError, MiniResult, WorkerExecutor,
+    InvokeResponse, MiniError, MiniResult, RunStats, WorkerExecutor,
 };
 use rquickjs::{function::Async, AsyncContext, AsyncRuntime, CatchResultExt, CaughtError, Ctx, Function, Module, Object, Promise, Value as JsValue};
 use serde_json::{json, Value};
@@ -25,6 +25,8 @@ use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::{mpsc, oneshot};
 
 pub use mini_contract;
+
+mod budget;
 
 const PRELUDE: &str = include_str!("prelude.js");
 
@@ -118,7 +120,7 @@ struct Job {
     timeout: Duration,
     cancel: Arc<AtomicBool>,
     host: Option<tokio::runtime::Handle>,
-    reply: oneshot::Sender<MiniResult<Value>>,
+    reply: oneshot::Sender<MiniResult<(Value, RunStats)>>,
     /// Where to store freshly compiled bytecode.
     inner: Arc<Inner>,
 }
@@ -265,6 +267,20 @@ impl WorkerExecutor for QuickJsExecutor {
         task: Option<String>,
         env: Arc<dyn HostEnv>,
     ) -> mini_contract::BoxFuture<'static, MiniResult<Value>> {
+        let f = self.run_measured(app, action, input, actor, context, task, env);
+        Box::pin(async move { f.await.map(|(v, _)| v) })
+    }
+
+    fn run_measured(
+        &self,
+        app: InstalledApp,
+        action: String,
+        input: Value,
+        actor: Actor,
+        context: Context,
+        task: Option<String>,
+        env: Arc<dyn HostEnv>,
+    ) -> mini_contract::BoxFuture<'static, MiniResult<(Value, RunStats)>> {
         let inner = self.inner.clone();
         Box::pin(async move {
             let limits = &inner.limits;
@@ -478,6 +494,16 @@ impl Bridge {
         envelope(res)
     }
 
+    /// `ctx.widgets.update(widgetId, data)`: hand new `WidgetData` for one of the app's own widgets to the widget runtime.
+    fn widget_update(&self, widget: String, input: String, data: String) -> String {
+        let res = (|| {
+            let input: Value = if input.is_empty() { json!({}) } else { serde_json::from_str(&input).map_err(|e| MiniError::invalid(format!("widget input is not JSON: {e}")))? };
+            let data: Value = serde_json::from_str(&data).map_err(|e| MiniError::invalid(format!("widget data is not JSON: {e}")))?;
+            self.env.widget_push(&self.app_id, &self.context, &widget, &input, data)
+        })();
+        envelope(res)
+    }
+
     async fn sleep(&self, ms: f64) {
         let ms = if ms.is_finite() && ms > 0.0 { ms as u64 } else { 0 };
         let d = Duration::from_millis(ms);
@@ -547,6 +573,11 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, b: &Bridge) -> rquickjs::Result<()> {
                 async move { b.invoke(action, input).await }
             }),
         )?,
+    )?;
+    let bw = b.clone();
+    g.set(
+        "__mini_widget_update",
+        Function::new(ctx.clone(), move |widget: String, input: String, data: String| bw.widget_update(widget, input, data))?,
     )?;
     let bs = b.clone();
     g.set(
@@ -684,7 +715,8 @@ async fn run_job(job: Job, limits: &Limits) {
         },
         other => other,
     };
-    let res = execute(&bridge, limits, code, &module_name, &action, &input, &meta, timeout, cancel).await;
+    let stats = Arc::new(Mutex::new(RunStats::default()));
+    let res = execute(&bridge, limits, code, &module_name, &action, &input, &meta, timeout, cancel, stats.clone()).await;
     let res = match res {
         Ok((out, compiled)) => {
             if let Some(bc) = compiled {
@@ -696,6 +728,7 @@ async fn run_job(job: Job, limits: &Limits) {
         }
         Err(e) => Err(e),
     };
+    let measured = stats.lock().map(|s| *s).unwrap_or_default();
 
     let lines = logs.lock().map(|l| l.clone()).unwrap_or_default();
     let res = match res {
@@ -730,7 +763,7 @@ async fn run_job(job: Job, limits: &Limits) {
             context: Some(context.clone()),
         });
     }
-    let _ = reply.send(res);
+    let _ = reply.send(res.map(|v| (v, measured)));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -744,6 +777,7 @@ async fn execute(
     meta: &Value,
     timeout: Duration,
     cancel: Arc<AtomicBool>,
+    stats: Arc<Mutex<RunStats>>,
 ) -> MiniResult<(Value, Option<Vec<u8>>)> {
     let timeout_err = || {
         MiniError::new(ErrorCode::Timeout, format!("The action took longer than {} ms", timeout.as_millis()))
@@ -809,6 +843,9 @@ async fn execute(
         .await;
         r.catch(&ctx).map_err(|e| caught_to_error(&ctx, e))
     });
+    // The time spent *running* the worker's JavaScript: the sum of this future's polls. Awaiting the host (a capability, an
+    // action, a timer) is not counted, so it is the CPU the widget runtime budgets (AK19), not the wall time of the call.
+    let fut = budget::Timed::new(fut, stats.clone());
     let res = tokio::select! {
         r = tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), fut) => match r {
             Ok(r) => r,
@@ -816,6 +853,9 @@ async fn execute(
         },
         _ = cancelled(cancel.clone()) => Err(MiniError::internal("the call was cancelled")),
     };
+    if let Ok(mut st) = stats.lock() {
+        st.heap_bytes = rt.memory_usage().await.memory_used_size.max(0) as u64;
+    }
     drop(ctx);
     drop(rt);
 

@@ -40,3 +40,13 @@ describe("normalizeWidgetData", () => {
     expect(normalizeWidgetData({ kind: "empty", empty: { text: "All clear" } }).empty).toEqual({ text: "All clear" });
   });
 });
+
+describe("privacy marks and glance (AK9)", () => {
+  it("keeps boolean private marks and a safe glance, drops junk", () => {
+    const d = normalizeWidgetData({ kind: "list", private: true, glance: { text: "3 due", tint: "warn", icon: "bell", x: 1 }, items: [{ title: "A", private: true }, { title: "B", private: "yes" }, { title: "C", private: false }] });
+    expect(d.private).toBe(true);
+    expect(d.glance).toEqual({ text: "3 due", icon: "bell", tint: "warn" });
+    expect(d.items!.map((i) => i.private)).toEqual([true, undefined, false]);
+    expect(normalizeWidgetData({ kind: "metric", value: 1, glance: { tint: "nope" } }).glance).toBeUndefined();
+  });
+});

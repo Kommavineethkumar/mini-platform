@@ -9,10 +9,14 @@ import { INBOX_KEY, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
 import { Scheduler, type Clock } from "./core/scheduler";
-import type { ActionRef, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
+import type { ActionDef, ActionRef, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
 
 export interface Kv { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; delete?(key: string): Promise<void> }
-export interface WState<T = unknown> { status: "loading" | "ok" | "error"; data?: T; error?: string; code?: string; at?: number; busy?: boolean }
+export interface WState<T = unknown> {
+  status: "loading" | "ok" | "error"; data?: T; error?: string; code?: string; at?: number; busy?: boolean;
+  /** What the host's widget runtime says about the data (AK19): `stale` (older than two refresh periods) or `paused` (it overran its budget, with the reason). */
+  host?: { status: "stale" | "paused"; reason?: string; updatedAt?: number | null };
+}
 
 export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayMs?: number; now?: () => number; /** This app's own settings (`mini.settings`): the person's choices. */ settings?: Record<string, unknown> }
 
@@ -46,6 +50,8 @@ export class Store {
   readonly scheduler: Scheduler;
   private kv: Kv;
   private states = new Map<string, Signal<WState>>();
+  private runtime: "unknown" | "absent" = "unknown";
+  private lastHost = new Map<string, { status: string; reason?: string; updatedAt?: number | null }>();
   private registered = new Map<string, string>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private saving: Promise<void> = Promise.resolve();
@@ -139,7 +145,7 @@ export class Store {
       if (!added.length) return null;
       if (!base) { this.doc.value = doc; this.sync(); }
       this.saveSoon();
-      this.say(added.length === 1 ? `Added “${added[0]}” from the Agent` : `Added ${added.length} widgets from the Agent`);
+      this.say(added.length === 1 ? `Added “${added[0]}” to your Dashboard` : `Added ${added.length} tiles to your Dashboard`);
       return doc;
     } catch { return null; }
   }
@@ -212,17 +218,20 @@ export class Store {
   sizesOf(inst: Instance): Size[] {
     if (inst.ref.t === "builtin") return builtinSpec(inst.ref.id)?.sizes ?? ["m"];
     if (inst.ref.t === "app") return this.decl(inst)?.sizes ?? ["s", "m", "l", "xl"];
+    if (inst.ref.t === "action") return ["s", "m"];
     return ["s", "m", "l", "xl"];
   }
   titleOf(inst: Instance): string {
     if (inst.title) return inst.title;
     if (inst.ref.t === "builtin") return builtinSpec(inst.ref.id)?.title ?? "Widget";
     if (inst.ref.t === "app") return this.decl(inst)?.title ?? "Widget";
+    if (inst.ref.t === "action") return inst.ref.label;
     return this.custom(inst)?.title ?? "Widget";
   }
   refreshSecOf(inst: Instance): number {
     if (inst.ref.t === "builtin") return builtinSpec(inst.ref.id)?.refreshSec ?? 0;
     if (inst.ref.t === "app") return this.decl(inst)?.refreshSec ?? 300;
+    if (inst.ref.t === "action") return 0;
     return this.custom(inst)?.refreshSec ?? 300;
   }
 
@@ -243,8 +252,22 @@ export class Store {
       const sig = JSON.stringify([inst.ref, inst.input ?? null, this.refreshSecOf(inst), this.decl(inst)?.action ?? null, this.custom(inst) ?? null]);
       if (this.registered.get(inst.id) === sig) continue;
       this.registered.set(inst.id, sig);
+      // A pinned action has nothing to load: it is ready, and runs when pressed.
+      if (inst.ref.t === "action") { this.state(inst.id).value = { status: "ok" }; continue; }
       this.scheduler.add(inst.id, this.refreshSecOf(inst), () => this.load1(inst.id));
     }
+    this.watchHost();
+  }
+
+  /** Tell the host which app widgets are on screen: it refreshes those (and takes their pushes) and no others. */
+  private watchSig = "";
+  private watchHost(): void {
+    if (!this.host.widgetWatch) return;
+    const list = this.hidden ? [] : (this.doc.value?.items ?? []).filter((i) => i.ref.t === "app").map((i) => ({ app: (i.ref as { app: string }).app, widget: (i.ref as { widget: string }).widget, input: i.input }));
+    const sig = JSON.stringify(list);
+    if (sig === this.watchSig) return;
+    this.watchSig = sig;
+    void this.host.widgetWatch(list).catch(() => { this.watchSig = ""; });
   }
 
   refresh(id: string): void { this.scheduler.refresh(id); }
@@ -256,7 +279,8 @@ export class Store {
     st.value = { ...st.value, busy: true, status: st.value.data === undefined && st.value.status !== "error" ? "loading" : st.value.status };
     try {
       const data = await this.fetchData(inst);
-      st.value = { status: "ok", data, at: this.now() };
+      const host = this.lastHost.get(id);
+      st.value = { status: "ok", data, at: host?.updatedAt ?? this.now(), ...(host && (host.status === "stale" || host.status === "paused") ? { host: { status: host.status, reason: host.reason, updatedAt: host.updatedAt } } : {}) };
     } catch (e) {
       const d = asDashError(e);
       st.value = { ...st.value, busy: false, status: "error", error: d.message, code: d.code };
@@ -273,13 +297,40 @@ export class Store {
         if (this.decls.value.length || this.declsNote.value === undefined) throw new Error("This widget's app is not installed any more. Remove the widget, or install the app again.");
         throw new Error("Dashboard cannot see the apps' widgets right now. Try again in a moment.");
       }
-      return normalizeWidgetData(await this.host.invokeRead(d.action, inst.input ?? {}));
+      // The host's widget runtime fetches it (AK19: budgets, `source` widgets, pushes); an older host lacks it and the action is run here.
+      return this.readApp(d, inst.input, inst.id);
     }
     const c = this.custom(inst);
     if (!c) throw new Error("This widget's definition is missing. Remove it and build it again.");
     const out = await this.host.invokeRead(c.source.action, c.source.input ?? {});
     const data = applyMap(c.template, c.map, out);
     return data.updatedAt ? data : { ...data, updatedAt: this.now() };
+  }
+
+  /**
+   * Read one app widget. The host's widget runtime fetches it (AK19: `source` widgets, budgets, pushes) and says if it is stale or
+   * paused; a host from before the runtime has no such route and the widget's action is run here instead.
+   */
+  async readApp(d: WidgetDecl, input: Record<string, unknown> | undefined, instId?: string): Promise<unknown> {
+    const viaHost = this.host.widgetRead && (d.action === "" || this.runtime !== "absent")
+      ? await this.host.widgetRead(d.appId, d.id, input).catch((e) => {
+        if (asDashError(e).code === "not_found" && d.action) { this.runtime = "absent"; return null; }
+        throw e;
+      })
+      : null;
+    if (!viaHost) return normalizeWidgetData(await this.host.invokeRead(d.action, input ?? {}));
+    const w = viaHost;
+    if (instId) this.lastHost.set(instId, { status: w.status, reason: w.reason, updatedAt: w.updatedAt });
+    if (w.status === "off") throw new Error(w.reason === "disabled" ? `${d.appName} is turned off. Turn it on in the Library to see this widget.` : "This widget's app is not installed any more. Remove the widget, or install the app again.");
+    if (w.status === "error" && w.data == null) throw new Error(w.error ?? "This widget could not be refreshed.");
+    if (w.data == null) throw new Error(w.status === "paused" ? (w.reason ?? "Paused: used too much") : "This widget has nothing to show yet.");
+    return normalizeWidgetData(w.data);
+  }
+
+  /** The actions a person can pin (Add widget > Pinned actions): everything that does something, not the read-only ones widgets use. */
+  readonly pinnable = signal<ActionDef[]>([]);
+  async loadPinnable(): Promise<void> {
+    try { this.pinnable.value = (await this.host.actions()).filter((a) => a.sideEffect !== "none" && a.appId !== "dev.mini.dashboard"); } catch { this.pinnable.value = []; }
   }
 
   async loadBuiltin(id: string): Promise<unknown> {
@@ -309,6 +360,37 @@ export class Store {
     } catch (e) { this.say(asDashError(e).message); return false; }
   }
 
+  /** A pinned action is waiting for the person to confirm it (destructive actions ask every time). */
+  readonly confirming = signal<{ id: string; label: string; body: string } | null>(null);
+  /** The last result of each pinned action, shown on its tile. */
+  readonly ran = signal<Record<string, { ok: boolean; text: string }>>({});
+  private actionDefs: ActionDef[] | null = null;
+
+  /** Press a pinned action. A `destructive` one asks first, every press; the host may ask again by its own rules. */
+  async pressTile(instId: string): Promise<void> {
+    const inst = this.doc.value?.items.find((i) => i.id === instId);
+    if (!inst || inst.ref.t !== "action") return;
+    const r = inst.ref;
+    try { this.actionDefs ??= await this.host.actions(); } catch (e) { this.say(asDashError(e).message); return; }
+    const def = this.actionDefs.find((a) => a.id === r.action && (!a.appId || a.appId === r.app));
+    if (!def) { this.setRan(instId, false, "That action is not available. Its app may be off or removed."); return; }
+    if (def.sideEffect === "destructive") { this.confirming.value = { id: instId, label: r.label, body: def.description ?? `${r.label} cannot be undone.` }; return; }
+    await this.runTile(instId);
+  }
+  /** The person confirmed (or the action needed no confirmation). Runs as whoever is looking at this Dashboard. */
+  async runTile(instId: string): Promise<void> {
+    this.confirming.value = null;
+    const inst = this.doc.value?.items.find((i) => i.id === instId);
+    if (!inst || inst.ref.t !== "action") return;
+    const r = inst.ref;
+    this.setRan(instId, true, "Running");
+    try {
+      await this.host.invokePerson(r.action, r.input ?? {});
+      this.setRan(instId, true, "Done");
+    } catch (e) { this.setRan(instId, false, asDashError(e).message); }
+  }
+  private setRan(id: string, ok: boolean, text: string): void { this.ran.value = { ...this.ran.value, [id]: { ok, text } }; if (!ok) this.say(text); }
+
   empty(text: string): WidgetData { return emptyData(text); }
 
   // ---------------------------------------------------------------- visibility
@@ -318,6 +400,7 @@ export class Store {
     if (hidden) this.hiddenBy.add(reason); else this.hiddenBy.delete(reason);
     const is = this.hiddenBy.size > 0;
     if (is === was) return;
+    this.watchHost();
     if (is) { this.scheduler.pause(); void this.flush(); }
     else { this.minute.value = this.now(); this.scheduler.resume(); void this.pullInbox(); void this.refreshDecls(true, false); }
   }

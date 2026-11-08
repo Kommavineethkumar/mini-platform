@@ -612,7 +612,8 @@ async fn app_token(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBo
         return Err(forbidden(format!("{} is turned off.", app.manifest.name)));
     }
     let instance = b.get("instance").and_then(|v| v.as_str()).map(|s| s.chars().take(100).collect::<String>());
-    let (token, expires_at) = s.mint_token(TokenKind::App, Some(&id), None, json!({ "instance": instance }), Some(24 * 3600 * 1000))?;
+    let surface = crate::surfaces::token_claim(&s, &app, &b)?;
+    let (token, expires_at) = s.mint_token(TokenKind::App, Some(&id), None, json!({ "instance": instance, "surface": surface }), Some(24 * 3600 * 1000))?;
     ok(json!({ "token": token, "expiresAt": expires_at }))
 }
 
@@ -991,7 +992,11 @@ async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) 
         TokenKind::External => Some("mcp"),
         _ => None,
     };
-    let resp = dispatch::invoke_via(&s, c.actor.clone(), req, mode, via).await?;
+    let claim = crate::surfaces::claim_for_invoke(&s, &c, &req.action)?; // a surface token's worker calls are narrowed too (AK7)
+    let resp = match claim {
+        Some(claim) => crate::surfaces::with_claim(claim, dispatch::invoke_via(&s, c.actor.clone(), req, mode, via)).await?,
+        None => dispatch::invoke_via(&s, c.actor.clone(), req, mode, via).await?,
+    };
     let code = match &resp {
         InvokeResponse::Ok { .. } => StatusCode::OK,
         InvokeResponse::Pending { .. } => StatusCode::ACCEPTED,
@@ -1290,6 +1295,7 @@ async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(S
     if capability == crate::schedule::CAPABILITY && !mini_contract::CAPABILITIES.contains(&crate::schedule::CAPABILITY) {
         return Ok(Json(crate::schedule::app_call(&s, &c.actor, &op, &args)?).into_response());
     }
+    crate::surfaces::check_call(&s, &c, &capability, &op, &args)?; // a surface token gets only what its surface lists (AK7)
     let out = caps::call(&s, c.actor.clone(), app_id, None, &capability, &op, args).await?;
     Ok(match out {
         CapOutput::Json(v) => Json(v).into_response(),

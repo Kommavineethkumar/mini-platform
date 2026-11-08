@@ -363,6 +363,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
             "See how much memory, processor and disk space Mini itself uses (never other programs), open the folder of its caches and clear the ones it can rebuild".into()
         }
         "host.metrics" => "See how much memory, processor and disk space Mini itself uses (never other programs)".into(),
+        "system.read" => crate::sysread::review_label(&c.constraints),
         "vault" => "Ask you each time before it fills or lists your saved passwords and keys".into(),
         "model" => "Use your AI models".into(),
         "notify" => "Show notifications".into(),

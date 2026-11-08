@@ -57,13 +57,45 @@ README.md            optional
   "skills": "skills/",                   // optional folder of SKILL.md skills for the Agent, see § 3.9
   "provides": [ { "id": "voice.session", "version": "1.0.0", "features": ["level-signal"] } ],   // optional, see "Links" below
   "consumes": [ { "id": "voice.session", "range": "^1.0.0", "optional": true } ],               // optional
-  "retention": [ { "prefix": "conv:", "class": "transcripts", "days": 14 } ]                     // optional, see "Retention" below
+  "retention": [ { "prefix": "conv:", "class": "transcripts", "days": 14 } ],                    // optional, see "Retention" below
+  "surfaces": [ { "id": "status", "type": "status", "title": "Usage", "action": "notes.status.v1", "needs": ["host.metrics"] } ]   // optional, see § 3.14
+  "topbar": { "actions": [ { "id": "new", "title": "New note", "icon": "plus", "action": "notes.create.v1" } ] }   // optional, see "Top-bar actions" below
 }
 ```
 
 ### Kinds, `extends` and `pack` (AK1, AK13; docs/design/app-kinds.md § 3)
 
 The kind of a package (`app`, `plugin`, `service`, `pack`, `extension`) is **derived** by `mini-contract` (`Manifest::derive_kind`, mirrored by `deriveKind` in `@mini/types/kinds`; first match wins): `webExtension` → extension; `pack` (or the older top-level `engine`) → pack; `extends` without a top-level view → plugin; `extends` with one → install error "A plugin has no screen of its own. Split it into an app and a plugin."; a view in a top-level slot → app; `entry.worker`, actions or `background` → service; otherwise an install error. An optional `kind` may be declared; a disagreement is an install error. `GET /apps` rows and catalogue entries carry the derived `kind`. `pack` is `{type: engine|language|theme|skills, engine | languagePack | theme}`; a pack never has `entry.worker`; engine packs may still use the top-level `engine`. `extends` is `[{app, point, range}]`. All new fields are optional and ignored by older hosts. Shared cases: `sdk/js/contract/kinds.cases.json`; JSON Schema: `sdk/types/manifest.schema.json` (`mini app schema`).
+
+### Top-bar actions (`topbar.actions`, decided 2026-11-08, AK17; implemented in `mini-contract/src/topbar.rs`, `sdk/types/topbar.ts` and the shell's `TopbarActions`)
+
+Fixed actions the shell shows in the top band while the app is focused (docs/design/app-kinds.md § 7.5). They are not the island: the island shows what happens to the person (§ 3.11), the strip shows what the person does.
+
+```jsonc
+"topbar": { "actions": [
+  { "id": "new", "title": "New note", "icon": "plus", "action": "notes.new.v1",
+    "input": {}, "confirm": "…", "shortcut": "Mod+Shift+N", "default": true }
+] }
+```
+
+| Field | Rule |
+| --- | --- |
+| `id` | Unique in the list; `[a-z0-9._-]`, at most 40. The key of the person's choices. |
+| `title` | 1 to 40 characters; the label and tooltip. |
+| `icon` | A kit icon name. |
+| `action` | One of the **app's own** actions. Anything else is an install error naming the path (`topbar.actions[1].action names "x", which is not one of this app's actions`). |
+| `input?` | A fixed object passed as the action's input. |
+| `confirm?` | At most 140 characters; pressing asks first and shows this text. |
+| `shortcut?` | `Mod+Shift+K`: at least one modifier, one key. Active while the app is focused. |
+| `default?` | `false` starts the action hidden (the person can show it). |
+
+At most 12 declared (`TOPBAR_MAX_DECLARED`), five shown (`TOPBAR_MAX_VISIBLE`); the rest are under "More". A narrow window shows fewer (below 1100 px three, below 800 px none and only the menu). `topbar.activities` is reserved for AK18 and is carried unparsed.
+
+**Press.** The shell runs the action through the dispatcher as the person (`POST /api/v1/actions/invoke`), so rules, side-effect classes and requests apply as for any press. A `destructive` or `external` action, or one with `confirm`, asks first. An action whose required input is not in `input` opens the app's main view with `topbarAction` in the view params. `handler: "ui"` actions are answered by the open view (`mini.handle`), as in § 4.
+
+**Person's choices** (hide, show, reorder, Reset) are kept per app id in the core setting `topbar.actions.<appId>` as `{order?: string[], show?: {id: boolean}}` (an id over 100 characters is shortened with a hash). Nothing is stored while the strip equals what the manifest declares. The setting is not removed on uninstall or reinstall. `topbarStripModel(manifest, stored, max)` in `@mini/types/topbar` computes `{visible, more, hidden}` and is the preview hook for the Builder.
+
+**Locked.** The strip is not drawn while Mini is locked, and the island/takeover contract (§ 5) is not touched by it. The strip is a toolbar with a roving tab stop: arrow keys move along it, Enter and Space press.
 
 ### Retention (`retention`, decided 2026-11-08, D7; data protection DP7)
 
@@ -89,7 +121,7 @@ An app may offer an interface to other apps (`provides`) or use one (`consumes`)
 `mini-contract` validates both at install (an invalid entry is an install error) and the review shows them. Apps never address each other: the shell matches a consumer with the provider (highest satisfying version, then lower app id) and relays. `satisfies` is implemented in Rust (`mini-contract::range_matches`) and TypeScript (`@mini/sdk/link`) and both pass `sdk/js/contract/link-ranges.cases.json`.
 
 ### Slots
-`full-page` (main area, single), `pane` (one of up to three panes), `dock` (bottom dock), `sidebar-panel` (inside the sidebar), `topbar-island` (island content), `window` (own Mini window; always allowed when a view exists).
+`full-page` (main area, single), `pane` (one of up to three panes), `dock` (bottom dock), `sidebar-panel` (inside the sidebar), `topbar-island` (island content), `window` (own Mini window; always allowed when a view exists), `settings-page` (the view is drawn inside Settings; only for a view that a `settings-page` surface names, § 3.14). `settings-page` is not a place of its own: a view that lists only it is still a service.
 
 ### Side-effect classes
 | class | meaning | default for agents |
@@ -125,6 +157,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `schedule` | — (the app's own `handler: "worker"` actions only; entries per app × workspace) | set, list, remove (§ 3.3) | automatically. Served by the host; until `CAPABILITIES` in `mini-contract` lists it (CR RC2) apps call it without declaring it, and only from their views (`POST /api/v1/cap/schedule/{op}` with the app token) |
 | `host.service` | `commands` allowlist (names on `PATH`, absolute paths, or `${dataDir}/…`) | start, stop, status, probe (§ 3.5); loopback proxy `/api/v1/service/{appId}/{id}/…` | install review |
 | `host.metrics` | `manage: true` (optional; allows `reveal` and `clearCache`) | snapshot, history, disk, reveal, clearCache (§ 3.13). Mini's own processes and folders only | install review |
+| `system.read` | `fields` (required; a list from `cpu`, `mem`, `disk`, `net`, `procs`) | read (§ 3.14). The whole computer, read only | install review |
 
 **`vault/fill` for an HTTP-auth prompt** (Wave 7; the Browser's `authRequest` event, § 3.1.1). `vault/fill {webviewId, itemId, requestId, host}` (the same `vault` capability and per-use `credential` request as a normal fill; `host` is the `authRequest.host`) makes the host read the login, check that `host` is the login's site or a subdomain of it (else `forbidden`), and call `host.webview/answerAuth {id: webviewId, requestId, username, password}` itself as `Actor::System`. The page's app must own `webviewId`; the app gets `{ok: true}` and never sees the username or password, and nothing is logged beyond "filled item X for host Y". If the prompt is gone (answered or timed out) the engine's error comes back unchanged. Without `requestId`, `vault/fill` is the form fill described in § 3.
 
@@ -416,6 +449,64 @@ type WidgetData = {
 ```
 `GET /api/v1/widgets?context=current` (S, A with `actions.invoke`) lists every installed app's widgets. A custom widget is `{source: {action, input}, template: kind, map?: {title: "$.name", …}, refreshSec}`, stored by the Dashboard. Its `map` turns any action's JSON output into `WidgetData` with simple JSONPath-like paths.
 
+**Presentation levels and privacy (decided 2026-11-08, AK9; `mini-contract/src/redaction.rs` and `sdk/types/redaction.ts`, one set of cases in `sdk/js/contract/widget-redaction.cases.json` that both sides run).** A widget can be drawn for audiences other than the person at an unlocked Mini. The manifest says how sensitive it is, `widgets[].privacy`: `public`, `private` (the default when absent or unknown) or `secret`. The data may mark parts: `WidgetData.private?: boolean` (the body) and `items[].private?: boolean`, and offers `WidgetData.glance?: {text?, icon?, tint?}` (text up to 24 characters, no control characters, a kit icon name, a known tint) for the smallest view.
+
+| Audience | `public` | `private` | `secret` |
+| --- | --- | --- | --- |
+| `person` (unlocked Mini) | full | full | full |
+| `presenting` (the switch is on) | full | redacted | glance |
+| `locked` (`privacy.widgetsWhenLocked` = `redact`) | full | redacted | glance |
+| `island` (island and top bar) | glance | glance | glance |
+| `team` (a shared dashboard) | full | redacted | hidden |
+
+Levels, most to least: `full`, `redacted`, `glance`, `hidden`. When several audiences apply (locked and presenting), the lowest wins. `privacy.widgetsWhenLocked` is `redact` (default), `hide` (every widget hidden on the lock screen) or `show` (private widgets full; `secret` still a glance). A ceiling from the org policy (`dashboard.audience.person|locked|presenting|team`, § 4 policy table) can only lower a level.
+
+*Redacted* keeps `kind`, `updatedAt`, counts and what is not marked private; an item marked `private: true` becomes `{redacted: true}` (icon and tint only), actions are dropped, and a non-public widget with **no** mark anywhere is redacted whole (`{kind, redacted: true, count}`): unmarked data is private. *Glance* is the sanitised `glance` only. Output that is not an object is `hidden`. `interactive` is true only at `full` and never while locked: widget buttons are inactive on a locked Mini.
+
+**One function.** Everything that draws a widget goes through it: `redactWidgetOutput(data, privacy, ctx)` in `@mini/types/redaction` (apps: `mini.redactWidget(data, privacy, surface?)`, with `mini.audience` and the `audience` event) and `mini_contract::redaction::redact_widget_output` in Rust. It returns `{level, interactive, limitedBy?, data?, glance?}`; draw only what it returns. `ctx` is `{surface?, locked?, presenting?, widgetsWhenLocked?, policy?}`. The shell keeps `privacy.presenting` (default false) and `privacy.widgetsWhenLocked` in the core settings, reads the org ceilings from `GET /api/v1/policy`, and sends app frames `audience` (§ 5).
+
+**Lock screen.** A locked Mini cannot read widget data, so the lock screen draws only what the shell kept from before the lock (`ui/shell/src/state/lockWidgets.ts`, fed from the sidebar's widgets by `lockFeed.ts`). Raw data is kept only for a widget that may show in full while locked (a `public` one, or any non-`secret` one under `show`); every other widget is kept as its `redacted` and `glance` forms, and the lock screen draws through the same function again, so it can only show less. Nothing on it is a button.
+
+**Placements, previews, sources and the widget runtime (decided 2026-11-08, AK8 and AK19; `mini-contract/src/widgets.rs`, `sdk/types/widgets.ts`, `mini-host/src/widgetrt.rs`).** A widget says where it may be placed and what it looks like before it is installed, and the host, not an app frame, runs it. Additive fields of `widgets[]`:
+
+```jsonc
+{ "id": "recent", "title": "Recent notes", "action": "notes.widget.recent.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 60,
+  "placements": ["sidebar", "dashboard"],           // topbar | sidebar | dashboard; default ["dashboard"]
+  "preview": { "kind": "list", "items": [{ "title": "Meeting notes" }] },   // static sample WidgetData for the gallery, at most 8 KB, never fetched
+  "detailAction": "notes.widget.detail.v1",         // or "detail": {"view": "main", "params": {}}: a click opens a sheet of WidgetData, or a view
+  "source": { "kv": "recent.v1" },                  // instead of "action": {"action", "app"?, "input"?} | {"kv": key} | {"url": "https://…"} (needs net.fetch)
+  "needs": ["storage.kv"] }                         // capabilities a run may use: fewer than the app has, never more (the `surface` claim)
+```
+Exactly one of `action` and `source` gives the data. `source.action` is one of the app's own `none` actions, or another app's with `source.app` (the app then needs `actions.invoke`). `source.kv` reads a key of the app's own storage and `source.url` fetches a URL under the app's `net.fetch` grant. Every run is made as the widget's app under a token with a `surface` claim `{kind: "widget", id, needs}`: a widget can use only what it lists, and a widget button may call only an action the app declares. A catalogue entry for an app that is not installed carries `widgets: [{id, title, description, sizes, defaultSize, placements, preview}]`, so the Widget Gallery shows previews without installing anything and without calling any action.
+
+*Where.* The Widget Gallery (core page `widgets`, and a Widgets section on each app's Library page) lists every installed app's widgets plus the Library's, and adds one to the **sidebar** (the person's list in the core setting `sidebar.widgets`, at most six, compact rendering, reorder and remove), to the **Dashboard** (a tile, queued with the Dashboard's `dashboard.tile.add.v1`) or, for an administrator, to the **team layout** (`app:<appId>:<widgetId>` in the Dashboard's org setting `layout`; `action:<appId>:<actionId>` pins an action, which every member runs as themselves). A widget cannot be placed where it lists no placement. A widget of an app that is not installed first installs it ("Install X to use"). `topbar` is accepted in the manifest and drawn by the top-bar strip (AK17).
+
+*Pinned actions.* The Dashboard has a tile type `action` (`{t: "action", app, action, label, input?}`): one button that runs the action as whoever presses it. A `destructive` action asks at every press.
+
+*Runtime.* The host fetches, caches and refreshes widget data (`mini-host/src/widgetrt.rs`); the shell draws it as `WidgetData` with no app frame, so twenty widgets of one app load zero iframes, and they keep showing data with the app's views closed (D29). Only widgets that are on screen are refreshed: the shell and the Dashboard tell the host which are watched, and an unwatched widget costs nothing and is not pushed. An app can push new data for its own widget (`ctx.widgets.update(widget, data)` in a worker, `mini.widgets.update` in a view): checked like a pulled result, at most one push per widget per 5 s, dropped while nothing shows the widget. Budgets, enforced by the host and the same numbers in `WIDGET_BUDGET` (`@mini/types`):
+
+| Limit | Value | When over |
+| --- | --- | --- |
+| Processor time per refresh | 50 ms | overrun |
+| Wall time per refresh | 5 s | overrun, the run is cut off |
+| Payload | 50 KB of JSON | the result is refused (error), not truncated |
+| Memory of the worker | 16 MB | overrun |
+| Processor time of one app's widgets | 2 % of a core per minute | overrun |
+| Refreshes in flight | 4 | the refresh waits |
+
+The first overrun **throttles** the widget to one refresh every 5 minutes; the third in a row **pauses** it with the reason `Paused: used too much` (the cause, such as "used 210 ms of processor time in one refresh", is kept for Diagnostics). A clean run lifts a throttle. A paused widget keeps its last data and shows a Resume button; Settings, Diagnostics lists every running widget with its measured cost and Resume. States a widget can be in: `loading`, `ok`, `stale` (older than two refresh periods; the last data stays, with "Updated 14 min ago"), `error` (the message, with the last data if there is one), `paused`, `off` (`not_installed`, `disabled` or `no_widget`; its place is kept).
+
+| Endpoint | Who | Does |
+| --- | --- | --- |
+| `POST /api/v1/widgets/read` `{app, widget, input?, force?}` | S, A with `actions.invoke` | the widget's state `{key, status, data, updatedAt, effectiveRefreshSec, throttled, reason?, error?}`, running it first when due |
+| `POST /api/v1/widgets/watch` `{holder, keys: [{app, widget, input?}]}` | S, A with `actions.invoke` | the widgets this caller shows now (replaces its list; `[]` stops their refresh) |
+| `POST /api/v1/widgets/detail` `{app, widget, input?}` | S, A with `actions.invoke` | runs `detailAction` once: `{data}` |
+| `POST /api/v1/widgets/resume` `{app, widget, input?}` | S | lifts a pause and refreshes |
+| `POST /api/v1/widgets/update` `{widget, data, input?}` | A (own widgets) | a push: `{accepted, reason?}` |
+| `GET /api/v1/widgets/usage` | S | rows with the measured cost of every running widget, and the limits |
+
+Event `widget.changed {key, appId, widget}` says a watched widget has new state. Every output still goes through `redactWidgetOutput` before it is drawn (`ui/shell/src/state/widgetAudience.ts` is the shell's one call site); the host never redacts.
+
 ### 3.8 Intents ("send to …", decided 2026-11-07)
 
 Apps hand content to each other without knowing who handles it.
@@ -555,6 +646,53 @@ Read-only numbers about **Mini itself**: its processes, its folders and its heal
 * **Health.** `eventLoopLagMs` is how late a task the host starts right now begins running (now, and the worst of the last minute); `websockets` counts the open event, terminal and helper sockets; `inflightRequests` the HTTP requests being served; `pendingApprovals` the requests waiting for the person.
 * **Per-page attribution.** The window layer (`mini-desktop`) can call `mini_host::metrics::set_webview_processes(f)` to say which web-view process belongs to which app and page. The host still checks each pid against the table and Mini's own descendants.
 
+### 3.14 Surfaces and `system.read` (decided 2026-11-08, AK7 and AK7b; implemented in `mini-contract/src/surfaces.rs`, `mini-host/src/surfaces.rs` and `mini-host/src/sysread.rs`)
+
+**Surfaces.** A surface is a place an app shows up in Mini besides its own views. The manifest block `surfaces` lists them; the person chooses which are on; each one gets a token that carries only what that surface lists.
+
+```jsonc
+"surfaces": [
+  { "id": "status", "type": "status", "title": "Usage", "action": "sysmon.status.v1", "placement": ["sidebar-footer"],
+    "defaultOn": true, "refreshSec": 5, "privacy": "public", "needs": ["host.metrics"] },
+  { "id": "page", "type": "settings-page", "title": "Diagnostics", "view": "diagnostics", "section": "diagnostics",
+    "defaultOn": true, "needs": ["host.metrics:manage"] }
+]
+```
+
+| field | meaning |
+| --- | --- |
+| `id`, `type`, `title`, `description?` | `id` is unique in the app (`[a-z0-9-]`, at most 8 surfaces). `type`: `status`, `settings-page`, `widget`, `view`, `activity`. |
+| `action` | `status`: one of the app's own `sideEffect: "none"`, `handler: "worker"` actions that answers `StatusData`. |
+| `view` | `settings-page` and `view`: one of the app's views. A `settings-page` view must list the `settings-page` slot. |
+| `widget`, `sizes`, `relevance` | `widget` surfaces (lane P2b, phase 2). Validated for shape only here. |
+| `placement` | `status`: where it may be drawn, the first is the default. `sidebar-footer` (drawn by the shell) or `topbar` (accepted; drawn once the top-bar strip lands). |
+| `defaultOn` | Suggested at install; the person can change it at once. Absent means off. |
+| `refreshSec` | `status`: seconds between looks while visible, 2 to 3600, default 5. |
+| `privacy` | `public` (default), `private` or `secret`: how a later presentation level treats the surface. Recorded now. |
+| `needs` | What the surface may use, each one also declared by the app. `capability`, or `capability:q1,q2` for the two capabilities that can be narrowed: `system.read:cpu,mem` (fields) and `host.metrics:manage`. Any other capability is listed whole. At most 16. |
+| `section` | `settings-page`: take the place of a core Settings section instead of getting an entry of its own. Today: `diagnostics`. |
+
+* **Install.** A surface cannot `need` more than the app has: a capability the app does not declare, or a `system.read` field or `manage` it did not declare, is an install error with the surface named (`surface s needs host.fs, but the app does not declare it`). The same messages come from `mini app check` and the JSON Schema checks. The shared cases are `sdk/js/contract/surfaces.cases.json` (Rust and TypeScript run the same file).
+* **The picker.** The person decides, per app, which surfaces are on and where a status line sits (Library, the app's page, "Where it appears", and the context menu of the app's sidebar button). Stored in the core setting `surfaces.<appId>` as `{<surfaceId>: {on, placement}}`; until chosen, `defaultOn` decides. `GET /api/v1/surfaces` (shell token) lists the surfaces of the enabled apps with the choice applied: `[{appId, name, surfaces: [{id, type, title, view?, section?, privacy, refreshSec, placements, placement, on, defaultOn, placed, needs}]}]` (`placed` is true for the types the shell draws today: `status`, `settings-page`). `PUT /api/v1/apps/{id}/surfaces/{surface}` `{on?, placement?}` (shell token only) changes one and emits the event `surfaces.changed {appId, surface, on}`.
+* **Off means off.** `POST /api/v1/apps/{id}/token {surface}` mints an app token with the claim `meta.surface`; for a surface that is off it is `conflict` with `detail.reason: "surface_off"`. Turning a surface off drops its cached data, stops the shell's timer for it, and a call made with its old token is refused the same way. A disabled app has no surfaces.
+* **Narrowing.** A surface token reaches only `cap/*`, `actions/invoke`, `actions/ui-result`, `events`, `status`, `policy`, `requests/{id}/wait` and a read of the app's own settings; every other route is `forbidden`. A capability call is allowed only if the surface lists it: otherwise `forbidden` with `detail.reason` `surface_not_declared` (not listed), `surface_field_not_declared` (a `system.read` field not listed) or `surface_manage_not_declared` (`reveal` or `clearCache` without `manage`). The same applies to the worker calls of an action invoked with such a token, and to the status action the host runs for the shell: the claim travels with the call. The app's own token is not narrowed; the app can have more than any of its surfaces.
+* **Status data.** `POST /api/v1/surfaces/{app}/{surface}/status` (shell token) runs the surface's action as the app, under the claim, and answers `{data, cached}` where `data` is `StatusData` `{text, icon?, tooltip?, progress?, tint?, menu?}`: `text` 1 to 24 characters, `progress` 0 to 1, `tint` `accent|ok|warn|danger`, at most 5 `menu` items `{id, label, view}` each opening one of the app's views. Anything else is `invalid_input` (not shortened). Asked faster than half of `refreshSec` (at least 1 s) the host answers the last result with `cached: true`. The shell asks every `refreshSec` seconds only while the window is shown and Mini is not locked.
+* **Settings page.** The shell draws the view in the Settings layout (inside a frame with a token claimed for the surface; the view is told its slot is `settings-page`). Without `section` it gets an entry under "Apps" in the Settings navigation. With `section: "diagnostics"` it is drawn in Settings, Diagnostics, in place of the hand-wired doorway to the app; the logs and the verbose-logs switch stay below it.
+
+**`system.read`: the computer, read only.** Declared with `fields` from `cpu`, `mem`, `disk`, `net`, `procs`; the install review lists them ("See how busy the processor is, how much memory is in use on this computer (read only)"; with `procs`, "... and the names, processor and memory of the programs that are running (including programs other than Mini)"). One op: `read {fields, top?, cmd?}`.
+
+| field | result |
+| --- | --- |
+| `cpu` | `{percent, cores}`; percent of the whole machine (0 to 100) |
+| `mem` | `{totalBytes, usedBytes, availableBytes, swapTotalBytes, swapUsedBytes}` |
+| `disk` | `[{mount, fileSystem, totalBytes, availableBytes}]` |
+| `net` | `{receivedBytes, transmittedBytes, totalReceivedBytes, totalTransmittedBytes}`; totals over all interfaces since boot, with no interface names or addresses |
+| `procs` | `[{pid, name, cpu, rssBytes, cmd?}]`, the `top` busiest (default 15, at most 50) |
+
+The answer also has `t` and `cached`. A field the app did not declare is `forbidden` with `detail.field`; an unknown field or no fields is `invalid_input`; `procs` without the grant is the same `forbidden`. **There are no command lines unless `procs` is granted and the call says `cmd: true`**; without it a process has a name and numbers only. A command line is cut at 200 characters. Sampling is lazy (nothing runs between calls): cpu, mem and net are at most every 500 ms, disk every 5 s, procs every 2 s, otherwise `cached: true`. Rate limit: 40 calls per 10 s per app (`conflict`, `detail.reason: "rate_limited"`). Windows, macOS and Linux read the same fields through `sysinfo`; no extra permission is needed.
+
+**`host.metrics` or `system.read`?** `host.metrics` (§ 3.13) is about **Mini itself**: its own processes, folders and caches, and the two destructive ops. `system.read` is about **the whole computer**. An app that explains how much Mini costs (System Monitor) uses `host.metrics` and can promise "never your other programs"; an app that shows the machine's load or the busiest programs uses `system.read`. Neither includes the other; asking for both shows both lines in the review.
+
 ## 4. Actors, invocation and requests
 
 ```jsonc
@@ -607,6 +745,7 @@ Input: an agent or external agent may only pass keys the action's input schema d
 | `data.blockSecretsInPrompts` | host (model capability) | `true` removes what looks like a credential (API keys, tokens, private keys, `password=…` pairs) from everything sent to a model and leaves a visible marker. |
 | other `data.*` | none | Not enforced yet. |
 | `dashboard.startPage` (`person`\|`dashboard`\|`newtab`), `dashboard.inlineApprovals` (`person`\|`on`\|`off`) | host + app (Dashboard) | D4: the person chooses, the org can enforce. `person` or absent leaves the choice to the person. A set `startPage` also shows the core setting `general.startPage` as locked; the Dashboard reads both keys (`apps/dashboard/src/core/orgPolicy.ts`) and shows its own `inlineApprovals` setting locked. The team's shared layout comes from the Dashboard's `orgSettings` (`layout`, `layoutMode` `suggested`\|`fixed`) set in the portal, read from `GET /api/v1/apps/dashboard/org-config`. |
+| `dashboard.audience.person`, `.locked`, `.presenting`, `.team` (each `full`\|`redacted`\|`glance`\|`hidden`) | host + shell | AK9: a ceiling on how much a widget may show to that audience (§ 3.7). It only lowers a level; absent means no ceiling. Read by `mini_host::policy::dashboard_audience` and the shell; the Portal policy form has one select per key. |
 | `publishing.*` | portal | The portal enforces it. |
 
 **Run context in handlers.** Every action handler — worker handlers (§ 6) and UI handlers reached through `action.ui_invoke` — receives `ctx.actor {kind: "user"|"app"|"agent"|"external", appId?, runId?}` and `ctx.task` (the run id when an agent run invoked it), so an app can scope per-run state (for example the Browser's personal-tab approval) without asking callers to pass a run id. Both also receive `ctx.context` (the call's context) and `ctx.policy` (org policy above; `{}` outside an org). `actor.kind` is `system` for host-originated calls (schedules, intents). In a view, the SDK passes the same object as the second argument of a `mini.handle(action, (input, ctx) => …)` handler; the host puts `actor`, `task` and `context` in the `action.ui_invoke` event (§ 7), and the SDK reads `policy` from `GET /api/v1/policy`.
@@ -636,7 +775,7 @@ Shell-mediated messages (app → shell). The shell validates every message (sour
 | `contextMenu` | `id?`, `items:[{id?, label?, icon?, danger?, disabled?, separator?}]`, `x?`, `y?` | shows a menu at `x,y` (iframe coordinates, default 24,24). With an `id`, the shell answers `commandResult {re: <id>, output: {selected: <item id> \| null}}` (item id defaults to its index; `null` = dismissed) |
 | `commandResult` | `re`, `output?`, `error?{code, message}` | reply to a shell → app `command` |
 
-Shell → app: `init` (reply to `hello`), `theme`, `context` (on switch), `visibility {visible}`, `rect {x,y,w,h}` (iframe rect in window coordinates), `settings`, `slot {slot}`, `token {token}`, `lifecycle {state}`, `sidebar {visible}`, `motion {motion}`, `command {name, args, task?}`. `command` is used for: UI-handled actions (`name` = the action id, `args` = input; the app replies `commandResult {re, output | error}`, see `POST /api/v1/actions/ui-result` for the host side); `toast.action {action}`; `view.params` (see below); and the palette hand-off to the agent app (`name: "palette.ask"`, `args: {text}`, sent only when the agent view is already running; a newly opened agent view instead gets `init.view.params = {prompt, source: "palette"}`).
+Shell → app: `init` (reply to `hello`), `theme`, `context` (on switch), `visibility {visible}`, `rect {x,y,w,h}` (iframe rect in window coordinates), `settings`, `slot {slot}`, `token {token}`, `lifecycle {state}`, `sidebar {visible}`, `audience {audience}` (who is looking at widgets: `{surface?, locked, presenting, widgetsWhenLocked, policy}`; sent after `init` and on every change, § 3.7), `motion {motion}`, `command {name, args, task?}`. `command` is used for: UI-handled actions (`name` = the action id, `args` = input; the app replies `commandResult {re, output | error}`, see `POST /api/v1/actions/ui-result` for the host side); `toast.action {action}`; `view.params` (see below); and the palette hand-off to the agent app (`name: "palette.ask"`, `args: {text}`, sent only when the agent view is already running; a newly opened agent view instead gets `init.view.params = {prompt, source: "palette"}`).
 
 `slot {slot}` and `token {token}` keep an iframe that is not reloaded up to date. When a person drags a view to another slot the iframe keeps running (its pane id is stable), so the shell sends `slot` with the new slot (`pane`, `dock`, `sidebar-panel`, `full-page`, `window`) after every move; `init.view.slot` is only the slot at start. App tokens last 24 h: the shell mints a new one about an hour before the old one expires and pushes it as `token`; the app should use it for later calls and reconnects. Both messages are additive: an app that ignores them keeps working until its token expires. `@mini/sdk` honours both: `token` replaces the token for every later `fetch` (`mini.cap`, `mini.request`, `mini.hostFetch`) and for every new WebSocket (`mini.wsUrl`, `mini.pty`), and the live events socket (opened with the old token) is re-opened with the new one before the old one is closed, so no event is lost or delivered twice; `slot` updates `mini.view.slot` and fires `mini.on("slot")`.
 

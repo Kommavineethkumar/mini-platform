@@ -212,6 +212,8 @@ export function todayWidget(todayMl: number, yesterdayMl: number, goalMl: number
 | `progress?` | `{ value: number; max: number; label?: string; }` | Progress bar: `value` of `max`, with an optional `label`. |
 | `footer?` | `{ text: string; open?: WidgetOpen; }` | A line at the bottom; with `open` it is a link to a view. |
 | `empty?` | `{ text: string; action?: WidgetAction; }` | The text (and optional button) of an `empty` card. |
+| `private?` | `boolean` | `true`: the title, value, rows, series and text of the widget are redacted as a whole. `false`: they may show (AK9). |
+| `glance?` | `{ text?: string; icon?: string; tint?: WidgetTint; }` | What the island, the top bar and a locked or shared screen show: an icon, a tint and at most 24 characters. Required in practice for `secret` widgets (AK9). |
 <!-- sdk:end -->
 
 Items and the clickable parts:
@@ -228,6 +230,7 @@ Items and the clickable parts:
 | `tint?` | `WidgetTint` | Colour meaning: `accent`, `agent`, `ok`, `warn` or `danger`. |
 | `open?` | `WidgetOpen` | Click opens a view. |
 | `action?` | `WidgetAction` | Button runs an action (normal rules apply). |
+| `private?` | `boolean` | `true`: this item is replaced by a bar when the widget is redacted. `false`: it may show. Marking any item stops the whole-widget redaction (AK9). |
 <!-- sdk:end -->
 
 | `kind` | Draws | Uses |

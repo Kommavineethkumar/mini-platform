@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import type { CatalogEntry, InstalledApp, WidgetInfo } from "@mini/types";
+import {
+  addSidebarWidget, buttonAllowed, filterGallery, galleryWidgets, instanceKey, moveSidebarWidget, parseSidebarWidgets, prerequisite, removeSidebarWidget, SIDEBAR_WIDGETS_MAX,
+  statusLine, targetsFor, teamLayoutRef, widgetsOfApp,
+} from "./widgetsModel";
+
+const gw = (o: Partial<ReturnType<typeof galleryWidgets>[number]> = {}) => ({ key: "a/w", appId: "a", appName: "A", widget: "w", title: "W", description: "", sizes: ["m"], defaultSize: "m", placements: ["dashboard"], availability: "installed", needsInput: false, ...o }) as ReturnType<typeof galleryWidgets>[number];
+const info = (o: Partial<WidgetInfo>): WidgetInfo => ({ key: "a/w", appId: "a", appName: "A", icon: "", description: "", id: "w", title: "W", action: "x", sizes: ["m"], defaultSize: "m", refreshSec: 60, input: undefined, placements: ["dashboard"], ...o }) as WidgetInfo;
+const off = { id: "off", enabled: false, manifest: { name: "Off app", widgets: [{ id: "z", title: "Zed", action: "z.read" }] } } as unknown as InstalledApp;
+const cat = { packageId: "c", name: "Catalogued", installed: false, widgets: [{ id: "n", title: "Now", description: "", sizes: ["s"], defaultSize: "s", placements: ["sidebar"], preview: { kind: "metric", value: "1" } }] } as unknown as CatalogEntry;
+
+describe("gallery", () => {
+  const all = galleryWidgets([off], [info({ key: "b/x", appId: "b", appName: "B", id: "x", title: "X" }), info({})], [cat, { ...cat, packageId: "b", installed: true } as CatalogEntry]);
+  it("merges installed, switched-off and catalogue-only widgets, sorted", () => {
+    expect(all.map((w) => `${w.appName}/${w.title}/${w.availability}`)).toEqual(["A/W/installed", "B/X/installed", "Catalogued/Now/catalog", "Off app/Zed/disabled"]);
+  });
+  it("keeps the preview of a catalogue-only widget and does not list an installed app's catalogue entry twice", () => {
+    expect(all.find((w) => w.key === "c/n")?.preview).toEqual({ kind: "metric", value: "1" });
+    expect(all.filter((w) => w.appId === "b")).toHaveLength(1);
+  });
+  it("filters by app, text and placement", () => {
+    expect(widgetsOfApp(all, "c")).toHaveLength(1);
+    expect(filterGallery(all, "zed").map((w) => w.title)).toEqual(["Zed"]);
+    expect(filterGallery(all, "", "sidebar").map((w) => w.title)).toEqual(["Now"]);
+  });
+});
+
+describe("where a widget can go", () => {
+  const o = { teamLayout: false, canEditTeam: false };
+  it("refuses a placement the widget does not list, in words", () => {
+    const t = targetsFor(gw({ placements: ["dashboard"] }), o);
+    expect(t.find((x) => x.target === "sidebar")).toMatchObject({ enabled: false, why: "W cannot be placed in the sidebar." });
+    expect(t.find((x) => x.target === "dashboard")?.enabled).toBe(true);
+  });
+  it("offers the team layout only to an administrator in an organisation", () => {
+    expect(targetsFor(gw(), o).map((x) => x.target)).toEqual(["sidebar", "dashboard"]);
+    expect(targetsFor(gw(), { teamLayout: true, canEditTeam: false }).map((x) => x.target)).toEqual(["sidebar", "dashboard"]);
+    expect(targetsFor(gw(), { teamLayout: true, canEditTeam: true }).map((x) => x.target)).toEqual(["sidebar", "dashboard", "team"]);
+  });
+  it("keeps a widget that needs settings out of the sidebar", () => {
+    expect(targetsFor(gw({ placements: ["sidebar", "dashboard"], needsInput: true }), o)[0]).toMatchObject({ enabled: false });
+  });
+  it("says what must happen first", () => {
+    expect(prerequisite(gw())).toEqual({ kind: "none" });
+    expect(prerequisite(gw({ availability: "catalog", appName: "Weather" }))).toEqual({ kind: "install", label: "Install Weather to use" });
+    expect(prerequisite(gw({ availability: "disabled", appName: "Weather" }))).toMatchObject({ kind: "enable" });
+    expect(teamLayoutRef("a", "w")).toBe("app:a:w");
+  });
+});
+
+describe("sidebar list", () => {
+  it("adds once, removes, moves inside the list and caps its length", () => {
+    let l = addSidebarWidget([], { app: "a", widget: "w" });
+    l = addSidebarWidget(l, { app: "a", widget: "w" });
+    expect(l).toHaveLength(1);
+    l = addSidebarWidget(l, { app: "b", widget: "x" });
+    const [first, second] = l;
+    expect(moveSidebarWidget(l, second!.id, -1).map((x) => x.id)).toEqual([second!.id, first!.id]);
+    expect(moveSidebarWidget(l, first!.id, -1)).toBe(l);
+    expect(removeSidebarWidget(l, first!.id).map((x) => x.app)).toEqual(["b"]);
+    let full = l;
+    for (let i = 0; i < 10; i++) full = addSidebarWidget(full, { app: "c", widget: `w${i}` });
+    expect(full).toHaveLength(SIDEBAR_WIDGETS_MAX);
+  });
+  it("reads a setting leniently", () => {
+    expect(parseSidebarWidgets({ items: [{ app: "a", widget: "w", size: "m" }, { app: 1 }, null, { app: "a", widget: "w", id: "bad id!" }] }).map((x) => [x.app, x.widget, x.size])).toEqual([["a", "w", "m"], ["a", "w", undefined]]);
+    expect(parseSidebarWidgets(null)).toEqual([]);
+  });
+  it("names an instance by its settings, whatever their key order", () => {
+    expect(instanceKey("a", "w", { b: 1, a: 2 })).toBe(instanceKey("a", "w", { a: 2, b: 1 }));
+    expect(instanceKey("a", "w")).toBe(instanceKey("a", "w", {}));
+  });
+});
+
+describe("states", () => {
+  const now = 1_000_000_000;
+  it("stale says how old, paused says why with Resume, an app that is off says so", () => {
+    expect(statusLine({ status: "stale", updatedAt: now - 14 * 60_000, throttled: false }, now)?.text).toBe("Updated 14 min ago");
+    expect(statusLine({ status: "paused", updatedAt: null, throttled: true, reason: "Paused: used too much" }, now)).toMatchObject({ text: "Paused: used too much", action: "resume", actionLabel: "Resume" });
+    expect(statusLine({ status: "off", updatedAt: null, throttled: false, reason: "disabled" }, now, "Notes")?.text).toBe("Notes is off.");
+    expect(statusLine({ status: "off", updatedAt: null, throttled: false, reason: "not_installed" }, now, "Notes")).toMatchObject({ action: "install" });
+    expect(statusLine({ status: "error", updatedAt: null, throttled: false, error: "timed out" }, now)).toMatchObject({ tone: "danger", action: "retry" });
+    expect(statusLine({ status: "ok", updatedAt: now, throttled: false }, now)).toBeNull();
+  });
+  it("lets a widget button call only an action its own app declares", () => {
+    const a = { manifest: { actions: [{ id: "notes.open" }] } } as unknown as InstalledApp;
+    expect(buttonAllowed(a, "notes.open")).toBe(true);
+    expect(buttonAllowed(a, "notes.delete")).toBe(false);
+    expect(buttonAllowed(undefined, "notes.open")).toBe(false);
+  });
+});

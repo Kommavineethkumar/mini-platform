@@ -22,6 +22,7 @@ export type NotesActions = {
   "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean }; output: { note: NoteView } };
   "notes.delete.v1": { input: { id: string }; output: { deleted: boolean } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
+  "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
 };
 
 /** `WidgetData` (CONTRACT § 3.7) of the "Pinned notes" widget. Structural: no imports in this file. */
@@ -44,6 +45,18 @@ export function pinnedWidget(notes: Note[], limit = 5, now = Date.now()): Pinned
   });
   const rest = pinned.length - items.length;
   return { kind: "list", title: "Pinned notes", updatedAt: now, items, footer: { text: rest > 0 ? `${rest} more pinned` : "All notes", open: { app: APP_ID, view: "main" } } };
+}
+
+/** The most recently edited notes (pinned or not) as a widget list: what a sidebar glance needs (AK8). */
+export function recentWidget(notes: Note[], limit = 5, now = Date.now()): PinnedWidget {
+  const recent = [...notes].sort((a, b) => b.updatedAt - a.updatedAt);
+  if (!recent.length) return { kind: "empty", title: "Recent notes", updatedAt: now, empty: { text: "No notes yet. Write one and it shows up here." } };
+  const items = recent.slice(0, limit).map((n) => {
+    const sub = previewOf(n.text, 80);
+    return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: n.pinned ? "pin" : "note", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };
+  });
+  const rest = recent.length - items.length;
+  return { kind: "list", title: "Recent notes", updatedAt: now, items, footer: { text: rest > 0 ? `${rest} more` : "All notes", open: { app: APP_ID, view: "main" } } };
 }
 
 /** First non-empty line, minus markdown heading/list markers. */

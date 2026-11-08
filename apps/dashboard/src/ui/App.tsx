@@ -4,6 +4,7 @@ import { StoreCtx, modal } from "./ctx";
 import { Grid } from "./Grid";
 import { Gallery } from "./Gallery";
 import { Builder } from "./Builder";
+import { ConfirmTile } from "./ActionTile";
 import { IODialog, ResetDialog, SettingsDialog } from "./Dialogs";
 import type { Store } from "../store";
 
@@ -64,6 +65,7 @@ export function App({ store }: { store: Store }) {
         </div>
         <div class="sr" aria-live="polite" role="status">{store.announce.value}</div>
         {store.toastText.value && <div class="toast-pos"><Toast text={store.toastText.value} /></div>}
+        <ConfirmTile />
         {m?.t === "gallery" && <Gallery />}
         {m?.t === "builder" && <Builder edit={m.edit} seedAction={m.seed?.decl?.action} />}
         {m?.t === "io" && <IODialog />}

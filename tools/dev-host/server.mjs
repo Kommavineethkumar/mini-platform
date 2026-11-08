@@ -131,7 +131,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
       const file = join(app.dir, "worker.js");
       let mod = workerCache.get(file);
       if (!mod) workerCache.set(file, (mod = await import(pathToFileURL(file).href)));
-      const ctx = { actor, context: { workspace: "local:dev" }, task: body.task, settings: {}, cap: (c, o, a) => cap(app, c, o, a ?? {}), invoke: async () => { throw new Error("not supported in dev host"); }, log: (...a) => console.log(`[${appId}]`, ...a) };
+      const ctx = { actor, context: { workspace: "local:dev" }, task: body.task, settings: {}, cap: (c, o, a) => cap(app, c, o, a ?? {}), invoke: async () => { throw new Error("not supported in dev host"); }, widgets: { update: async () => ({ accepted: false, reason: "hidden" }) }, log: (...a) => console.log(`[${appId}]`, ...a) };
       return [200, { status: "ok", output: await mod.default[body.action](body.input ?? {}, ctx), invocation }];
     } catch (e) {
       const c = e instanceof CapError ? e : new CapError(500, "worker_error", e?.message ?? String(e));

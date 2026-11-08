@@ -567,6 +567,26 @@
             "default": 5
           }
         }
+      },
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Next routines",
+        "items": [
+          {
+            "title": "Morning briefing",
+            "subtitle": "Runs at 8:00",
+            "icon": "clock"
+          },
+          {
+            "title": "Back up notes",
+            "subtitle": "Runs at 18:30",
+            "icon": "clock"
+          }
+        ]
       }
     }
   ],

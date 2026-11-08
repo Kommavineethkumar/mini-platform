@@ -18,6 +18,7 @@ import { build, mergeConfig, type Plugin, type UserConfig } from "vite";
 // Explicit .ts, and no import of the SDK's other files: Node loads this file itself when it reads a vite.config.ts, and does not guess extensions.
 // (The version-range grammar of extends[].range is left to `mini app check` and the host.)
 import { kindProblems } from "@mini/types/kinds.ts";
+import { widgetProblems } from "@mini/types/widgets.ts";
 
 export interface MiniAppOptions {
   /** The app folder (the one holding manifest.json). Pass `import.meta.dirname` (or `import.meta.url`). */
@@ -62,9 +63,12 @@ export function checkManifest(m: any): string[] {
     else if (wseen.has(w.id)) p.push(`duplicate widget ${w.id}`);
     else wseen.add(w.id);
     if (typeof w?.title !== "string" || !w.title.trim()) p.push(`widgets[${i}].title is required`);
-    const a = actions.get(w?.action);
-    if (!a) p.push(`widgets[${i}].action ${w?.action} is not one of this app's actions`);
-    else if (a.sideEffect !== "none") p.push(`widgets[${i}].action ${w.action} must have sideEffect "none"`);
+    if (!(w?.source && !w?.action)) {
+      const a = actions.get(w?.action);
+      if (!a) p.push(`widgets[${i}].action ${w?.action} is not one of this app's actions`);
+      else if (a.sideEffect !== "none") p.push(`widgets[${i}].action ${w.action} must have sideEffect "none"`);
+    }
+    p.push(...widgetProblems(m, w, `widgets[${i}]`)); // placements, preview, detail, source, needs (AK8, AK19)
     const sizes: unknown[] = Array.isArray(w?.sizes) ? w.sizes : [];
     if (sizes.some((s) => !["s", "m", "l", "xl"].includes(s as string))) p.push(`widgets[${i}].sizes must be s, m, l or xl`);
     if (w?.defaultSize !== undefined && !(sizes.length ? sizes : ["s", "m", "l", "xl"]).includes(w.defaultSize)) p.push(`widgets[${i}].defaultSize must be one of its sizes`);

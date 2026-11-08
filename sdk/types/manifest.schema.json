@@ -115,7 +115,8 @@
               "device.microphone",
               "shell.sidebar",
               "host.service",
-              "host.metrics"
+              "host.metrics",
+              "system.read"
             ]
           },
           "reason": {
@@ -517,6 +518,164 @@
       "description": "Folder inside the package with the app's SKILL.md skills, for example skills/.",
       "type": "string"
     },
+    "surfaces": {
+      "description": "Where the app shows up (a status line in the sidebar footer, a page under Settings, ...) and what each place may use. The person switches each one on or off. See developer/surfaces.md.",
+      "items": {
+        "properties": {
+          "action": {
+            "description": "status: one of the app's own actions (side effect none, worker) that returns StatusData.",
+            "type": "string"
+          },
+          "defaultOn": {
+            "description": "Suggested at install; the person can change it at once.",
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[a-z0-9-]{1,40}$",
+            "type": "string"
+          },
+          "needs": {
+            "description": "Capabilities this surface may use, each one the app also declares: id, or system.read:cpu,mem, or host.metrics:manage. A surface token gets nothing else.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "type": "array"
+          },
+          "placement": {
+            "description": "status: where it may be drawn; the first is the default.",
+            "items": {
+              "enum": [
+                "sidebar-footer",
+                "topbar"
+              ]
+            },
+            "type": "array"
+          },
+          "privacy": {
+            "enum": [
+              "public",
+              "private",
+              "secret"
+            ]
+          },
+          "refreshSec": {
+            "maximum": 3600,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "relevance": {
+            "type": "object"
+          },
+          "section": {
+            "description": "settings-page: take the place of a core Settings section.",
+            "enum": [
+              "diagnostics"
+            ]
+          },
+          "sizes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "status",
+              "settings-page",
+              "widget",
+              "view",
+              "activity"
+            ]
+          },
+          "view": {
+            "description": "settings-page: the view drawn as the page (it must list the settings-page slot). status: the view a click opens.",
+            "type": "string"
+          },
+          "widget": {
+            "description": "widget: the id of one of the app's widgets.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "title"
+        ],
+        "type": "object"
+      },
+      "maxItems": 8,
+      "type": "array"
+    },
+    "topbar": {
+      "description": "Fixed top-bar actions: a compact strip of the app's own actions, shown while the app is focused (developer/surfaces.md).",
+      "properties": {
+        "actions": {
+          "items": {
+            "properties": {
+              "action": {
+                "description": "One of the app's own actions.",
+                "type": "string"
+              },
+              "confirm": {
+                "maxLength": 140,
+                "minLength": 1,
+                "type": "string"
+              },
+              "default": {
+                "description": "Shown from the start (default true).",
+                "type": "boolean"
+              },
+              "icon": {
+                "description": "A kit icon name such as plus, search or reader.",
+                "pattern": "^[a-z0-9-]{1,40}$",
+                "type": "string"
+              },
+              "id": {
+                "pattern": "^[a-z0-9._-]{1,40}$",
+                "type": "string"
+              },
+              "input": {
+                "description": "Static input for the action.",
+                "type": "object"
+              },
+              "shortcut": {
+                "description": "For example Mod+N.",
+                "pattern": "^((Mod|Ctrl|Alt|Shift|Super)\\+)+[A-Za-z0-9]{1,12}$",
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "icon",
+              "action"
+            ],
+            "type": "object"
+          },
+          "maxItems": 12,
+          "type": "array"
+        },
+        "activities": {
+          "description": "Proactive activities (not available yet).",
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "version": {
       "description": "Semantic version, for example 1.0.0.",
       "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
@@ -532,7 +691,8 @@
               "dock",
               "sidebar-panel",
               "topbar-island",
-              "window"
+              "window",
+              "settings-page"
             ]
           },
           "id": {
@@ -549,7 +709,8 @@
                 "dock",
                 "sidebar-panel",
                 "topbar-island",
-                "window"
+                "window",
+                "settings-page"
               ]
             },
             "type": "array"
@@ -572,6 +733,18 @@
     },
     "widgets": {
       "items": {
+        "anyOf": [
+          {
+            "required": [
+              "action"
+            ]
+          },
+          {
+            "required": [
+              "source"
+            ]
+          }
+        ],
         "properties": {
           "action": {
             "description": "One of the app's own actions with sideEffect none, returning WidgetData.",
@@ -588,12 +761,63 @@
           "description": {
             "type": "string"
           },
+          "detail": {
+            "description": "A view of the app to open on a click.",
+            "properties": {
+              "params": {},
+              "view": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "view"
+            ],
+            "type": "object"
+          },
+          "detailAction": {
+            "description": "A second action with sideEffect none returning WidgetData, drawn in a detail sheet.",
+            "type": "string"
+          },
           "id": {
             "pattern": "^[A-Za-z0-9._-]{1,100}$",
             "type": "string"
           },
           "input": {
             "type": "object"
+          },
+          "needs": {
+            "description": "Capabilities the widget's runs may use: fewer than the app has, never more.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "placements": {
+            "description": "Where the widget may be placed. Default: dashboard only.",
+            "items": {
+              "enum": [
+                "topbar",
+                "sidebar",
+                "dashboard"
+              ]
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "preview": {
+            "description": "Sample WidgetData for the Widget Gallery (static, at most 8 KB).",
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          "privacy": {
+            "description": "How much of the widget shows when Mini is locked, shared or on a team display. Default private.",
+            "enum": [
+              "public",
+              "private",
+              "secret"
+            ]
           },
           "refreshSec": {
             "minimum": 30,
@@ -610,6 +834,29 @@
             },
             "type": "array"
           },
+          "source": {
+            "description": "Where the data comes from: exactly one of action, kv or url.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "app": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "kv": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "url": {
+                "pattern": "^https://",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
           "title": {
             "maxLength": 100,
             "minLength": 1,
@@ -618,8 +865,7 @@
         },
         "required": [
           "id",
-          "title",
-          "action"
+          "title"
         ],
         "type": "object"
       },

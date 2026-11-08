@@ -18,6 +18,14 @@ export interface WorkerCtx {
   invoke<T = unknown>(action: string, input?: unknown): Promise<T>;
   log(...args: unknown[]): void;
   settings: Record<string, unknown>;
+  /** Widgets (AK19). Always present in the host; optional here so test doubles of a `ctx` need not provide it. */
+  widgets?: {
+    /**
+     * Push new `WidgetData` for one of this app's own widgets, for example when something changes. Checked like a pulled result
+     * (at most 50 KB); accepted at most once per 5 s per widget; dropped while no placement shows the widget.
+     */
+    update(widget: string, data: unknown, input?: Record<string, unknown>): Promise<{ accepted: boolean; reason?: "hidden" | "rate_limited" }>;
+  };
 }
 
 /** `{ "notes.create.v1": { input: {...}; output: {...} } }` */

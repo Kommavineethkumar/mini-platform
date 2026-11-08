@@ -1263,7 +1263,7 @@ async fn execute(
                 )
             })?;
             let timeout = Duration::from_millis(def.timeout_ms.unwrap_or(30_000).clamp(1, 600_000));
-            let env: Arc<dyn mini_contract::HostEnv> = crate::env::host_env(state);
+            let env: Arc<dyn mini_contract::HostEnv> = crate::surfaces::narrow(crate::env::host_env(state)); // AK7: under a surface claim, narrowed
             match tokio::time::timeout(timeout, worker.run(app.clone(), def.id.clone(), input, actor, ctx, task, env)).await {
                 Ok(r) => r,
                 Err(_) => Err(MiniError::new(ErrorCode::Timeout, format!("{} took longer than {} s.", def.id, timeout.as_secs()))),

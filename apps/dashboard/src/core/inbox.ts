@@ -1,12 +1,15 @@
 // "Ask the agent to build this widget": the Agent finishes by calling `dashboard.widget.add.v1` with a widget spec. That
 // headless action writes the spec to an inbox in this app's kv; the open Dashboard (or the next one to open) turns the inbox
 // into widgets. One writer per key, so the worker and the view never overwrite each other's dashboard.
-import { sanitizeDoc, uid } from "./doc";
+import { refKey, sanitizeDoc, uid } from "./doc";
 import { KIND_DEFAULT_SIZE } from "./builtins";
-import type { CustomWidget, Doc, Instance } from "./types";
+import type { CustomWidget, Doc, Instance, WidgetRef } from "./types";
 
 export const INBOX_KEY = "dashboard.inbox.v1";
 export const MAX_INBOX = 20;
+
+/** A tile for the Dashboard from the shell's Widget Gallery or the Agent: an app's widget, or a pinned action (AK8). */
+export type TileSpec = { kind: "widget"; app: string; widget: string; size?: string } | { kind: "action"; app: string; action: string; label?: string; input?: Record<string, unknown>; size?: string };
 
 export interface WidgetSpec { title: string; description?: string; action: string; input?: Record<string, unknown>; template: string; map?: Record<string, unknown>; refreshSec?: number; size?: string }
 
@@ -22,6 +25,22 @@ export function queueSpec(inbox: unknown, spec: unknown): { inbox: unknown[]; en
   return { inbox: [...list, entry], entry };
 }
 
+/** Queue a tile (worker side). Returns the entry, or a message saying what is wrong. */
+export function queueTile(inbox: unknown, spec: unknown): { inbox: unknown[]; entry?: Record<string, unknown>; error?: string } {
+  const list = Array.isArray(inbox) ? inbox.slice(-(MAX_INBOX - 1)) : [];
+  const t = spec as Record<string, unknown> | null;
+  const id = (v: unknown) => (typeof v === "string" && /^[\w.-]{1,200}$/.test(v) ? v : undefined);
+  const size = typeof t?.size === "string" ? t.size : undefined;
+  let tile: Record<string, unknown> | undefined;
+  if (t && t.kind === "widget" && id(t.app) && id(t.widget)) tile = { kind: "widget", app: t.app, widget: t.widget };
+  else if (t && t.kind === "action" && id(t.app) && id(t.action)) {
+    tile = { kind: "action", app: t.app, action: t.action, label: typeof t.label === "string" && t.label ? t.label.slice(0, 60) : t.action, ...(t.input && typeof t.input === "object" && !Array.isArray(t.input) ? { input: t.input } : {}) };
+  }
+  if (!tile) return { inbox: list, error: 'A tile needs a "kind" of "widget" (with "app" and "widget") or "action" (with "app" and "action").' };
+  const entry = { id: uid("t"), tile: { ...tile, ...(size ? { size } : {}) }, at: Date.now() };
+  return { inbox: [...list, entry], entry };
+}
+
 /** Turn queued specs into custom widgets and instances (view side). Returns the same doc when the inbox is empty or unusable. */
 export function applyInbox(doc: Doc, inbox: unknown): { doc: Doc; added: string[] } {
   if (!Array.isArray(inbox) || !inbox.length) return { doc, added: [] };
@@ -29,7 +48,19 @@ export function applyInbox(doc: Doc, inbox: unknown): { doc: Doc; added: string[
   const items: Instance[] = doc.items.slice();
   const added: string[] = [];
   for (const raw of inbox) {
-    const e = raw as { id?: string; custom?: Record<string, unknown>; size?: string };
+    const e = raw as { id?: string; custom?: Record<string, unknown>; size?: string; tile?: Record<string, unknown> };
+    if (e && typeof e === "object" && e.tile && typeof e.id === "string") {
+      const t = e.tile;
+      const sz = (["s", "m", "l", "xl"] as const).find((z) => z === t.size) ?? "m";
+      const ref: WidgetRef | null = t.kind === "widget" && typeof t.app === "string" && typeof t.widget === "string" ? { t: "app", app: t.app, widget: t.widget }
+        : t.kind === "action" && typeof t.app === "string" && typeof t.action === "string" ? { t: "action", app: t.app, action: t.action, label: typeof t.label === "string" ? t.label : t.action, ...(t.input && typeof t.input === "object" ? { input: t.input as Record<string, unknown> } : {}) } : null;
+      if (!ref) continue;
+      const key = refKey(ref);
+      if (items.some((i) => refKey(i.ref) === key && JSON.stringify(i.ref) === JSON.stringify(ref))) continue;
+      items.push({ id: uid(), ref, size: ref.t === "action" ? (sz === "s" || sz === "m" ? sz : "s") : sz });
+      added.push(ref.t === "action" ? ref.label : `${(ref as { widget: string }).widget}`);
+      continue;
+    }
     if (!e || typeof e !== "object" || !e.custom || typeof e.id !== "string" || !/^[\w-]{1,100}$/.test(e.id)) continue;
     const probe = sanitizeDoc({ items: [{ id: "x", ref: { t: "custom", id: e.id }, size: "m" }], customs: { [e.id]: { ...e.custom, id: e.id } } });
     const c: CustomWidget | undefined = probe?.customs[e.id];

@@ -103,6 +103,51 @@ try {
   await page.waitForTimeout(1500);
   await snap("03-terminal");
 
+  // ---- AK17: the top-bar action strip follows the focused app
+  {
+    const strip = page.locator('[data-testid="topbar-actions"]');
+    const labels = () => strip.locator("button.tb-act:not(.tb-more)").evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
+    await page.click('button.app-btn[aria-label="Terminal"]');
+    await page.waitForSelector('[data-testid="topbar-actions"][data-app="dev.mini.terminal"]', { timeout: 8000 }).catch(() => {});
+    check(JSON.stringify(await labels()) === JSON.stringify(["New tab", "Clear"]), "focusing Terminal shows its default actions: New tab, Clear", await labels());
+    await snap("30-topbar-strip-terminal");
+    await page.click('button.app-btn[aria-label="Notes"]');
+    await page.waitForSelector('[data-testid="topbar-actions"][data-app="dev.mini.notes"]', { timeout: 8000 }).catch(() => {});
+    check(JSON.stringify(await labels()) === JSON.stringify(["New note", "Search"]), "focusing Notes swaps the strip for New note, Search", await labels());
+    await snap("31-topbar-strip-notes");
+    // Pressing New note runs the app's own UI handler in its open view.
+    const nf = page.frames().find((f) => f.url().includes("/apps/dev.mini.notes/"));
+    await strip.locator('button[data-tbact="new"]').click();
+    await page.waitForTimeout(700);
+    check(nf ? await nf.evaluate(() => !!document.querySelector("textarea") && document.activeElement?.tagName === "TEXTAREA").catch(() => false) : false, "pressing New note opens an empty note in the Notes view");
+    // Keyboard: the strip is one tab stop, arrows move along it.
+    await strip.locator('button[data-tbact="new"]').focus();
+    await page.keyboard.press("ArrowRight");
+    check(await strip.locator('button[data-tbact="search"]').evaluate((b) => document.activeElement === b), "arrow keys move along the strip");
+    // Hide an action and reorder: stored per app, so it survives a reload and a reinstall.
+    const key = "topbar.actions.dev.mini.notes";
+    await api("PUT", "/api/v1/settings", { [key]: { show: { search: false } } });
+    await page.reload();
+    await page.waitForSelector("aside.sidebar", { timeout: 10000 });
+    await page.click('button.app-btn[aria-label="Notes"]');
+    await page.waitForSelector('[data-testid="topbar-actions"][data-app="dev.mini.notes"]', { timeout: 8000 }).catch(() => {});
+    check(JSON.stringify(await labels()) === JSON.stringify(["New note"]), "a hidden action stays hidden after a restart of the shell", await labels());
+    const un = await api("DELETE", "/api/v1/apps/dev.mini.notes");
+    const re = await install("dev.mini.notes");
+    check(un.status < 300 && re.body?.status === "installed", "Notes can be uninstalled and installed again", { un: un.status, re: re.body });
+    await page.reload();
+    await page.waitForSelector("aside.sidebar", { timeout: 10000 });
+    await page.click('button.app-btn[aria-label="Notes"]');
+    await page.waitForSelector('[data-testid="topbar-actions"][data-app="dev.mini.notes"]', { timeout: 8000 }).catch(() => {});
+    check(JSON.stringify(await labels()) === JSON.stringify(["New note"]), "and it is still hidden after a reinstall", await labels());
+    await api("PUT", "/api/v1/settings", { [key]: null });
+    await page.reload();
+    await page.waitForSelector("aside.sidebar", { timeout: 10000 });
+    await page.click('button.app-btn[aria-label="Notes"]');
+    await page.waitForSelector('[data-testid="topbar-actions"][data-app="dev.mini.notes"]', { timeout: 8000 }).catch(() => {});
+    check(JSON.stringify(await labels()) === JSON.stringify(["New note", "Search"]), "Reset brings the declared actions back", await labels());
+  }
+
   await page.click("button.search-pill");
   await page.keyboard.type("note");
   await page.waitForTimeout(500);
@@ -413,15 +458,146 @@ try {
     check((await page.locator('.upd-btn[data-app="dev.mini.notes"]').count()) === 0, "the icon goes away once the app is up to date");
   }
 
+  // ---- AK8 / AK19: the Widget Gallery, the sidebar widget block, and a pinned action on the Dashboard
+  {
+    const cat = (await api("GET", "/api/v1/catalog?context=current")).body ?? [];
+    const only = cat.find((e) => !e.installed && (e.widgets ?? []).length > 0 && e.packageId !== "dev.mini.dashboard");
+    check(!!only, "the catalogue has an app with widgets that is not installed", cat.map((e) => [e.packageId, e.installed, (e.widgets ?? []).length]));
+    // Three installed apps with widgets: Notes, Terminal and the Dashboard (earlier sections may have removed or never added some).
+    // Notes was removed and installed again above: give it something to show.
+    for (const text of ["Launch checklist\n- portal seeded", "Ideas\nTemplates per project", "Groceries\noat milk, coffee"]) await api("POST", "/api/v1/actions/invoke", { action: "notes.create.v1", input: { text } });
+    const have0 = new Set(((await api("GET", "/api/v1/apps")).body ?? []).map((a) => a.id));
+    for (const id of ["dev.mini.notes", "dev.mini.terminal", "dev.mini.dashboard"]) if (!have0.has(id)) await install(id);
+    await page.reload();
+    await page.waitForSelector("aside.sidebar");
+    await sleep(800);
+    await openCore("widgets");
+    await page.waitForSelector(".wg-card", { timeout: 8000 }).catch(() => {});
+    const keys = await page.locator(".wg-card").evaluateAll((cs) => cs.map((c) => c.getAttribute("data-widget")));
+    const have = (k) => keys.includes(k);
+    check(have("dev.mini.notes/recent") && have("dev.mini.terminal/sessions") && have("dev.mini.dashboard/activity"), "the gallery lists the widgets of three installed apps", keys);
+    check(!!only && keys.some((k) => k.startsWith(only.packageId + "/")), "and a widget of an app that is not installed, with its preview", { only: only?.packageId, keys });
+    const prevText = await page.locator('.wg-card[data-widget^="' + (only?.packageId ?? "none") + '/"] .wg-preview').first().innerText().catch(() => "");
+    check(prevText.trim().length > 0 && !/No preview/.test(prevText), "the preview of the uninstalled app's widget is drawn", prevText);
+    check((await page.locator('.wg-card iframe').count()) === 0, "the gallery opens no iframe");
+    await snap("34-widget-gallery");
+    // Add Recent notes and Running sessions to the sidebar.
+    await page.locator('.wg-card[data-widget="dev.mini.notes/recent"] button', { hasText: "Add to sidebar" }).click();
+    await page.locator('.wg-card[data-widget="dev.mini.terminal/sessions"] button', { hasText: "Add to sidebar" }).click();
+    await page.waitForSelector('.sb-widgets .sw[data-widget="dev.mini.notes/recent"]', { timeout: 8000 }).catch(() => {});
+    await page.waitForFunction(() => /Launch checklist|Ideas|Groceries/.test(document.querySelector('.sw[data-widget="dev.mini.notes/recent"]')?.textContent ?? ""), null, { timeout: 12000 }).catch(() => {});
+    const sw = await page.locator(".sb-widgets").innerText().catch(() => "");
+    check(/Launch checklist|Ideas|Groceries/.test(sw), "a widget in the sidebar shows real data from its app", sw.slice(0, 300));
+    check((await page.locator(".sb-widgets .sw").count()) === 2 && (await page.locator(".sb-widgets iframe").count()) === 0, "two sidebar widgets, no iframe among them");
+    await snap("35-sidebar-widgets");
+    // The host knows what is on screen, and what each costs.
+    const usage = (await api("GET", "/api/v1/widgets/usage")).body;
+    check((usage?.widgets ?? []).some((w) => w.appId === "dev.mini.notes" && w.widget === "recent" && w.runs >= 1), "Diagnostics has a row for the running widget with its measured cost", usage?.widgets);
+    // A widget goes onto the Dashboard from the gallery; a pinned action is a tile of its own.
+    await openCore("widgets");
+    await page.waitForSelector(".wg-card", { timeout: 8000 });
+    await page.locator('.wg-card[data-widget="dev.mini.terminal/sessions"] button', { hasText: "Add to Dashboard" }).click();
+    const nl = (await api("POST", "/api/v1/actions/invoke", { action: "notes.list.v1", input: {} })).body?.output;
+    const target = (nl?.notes ?? nl ?? [])[0];
+    const pin = await api("POST", "/api/v1/actions/invoke", { action: "dashboard.tile.add.v1", input: { kind: "action", app: "dev.mini.notes", action: "notes.create.v1", label: "Quick note", input: { text: "Pinned from the Dashboard" } } });
+    const pin2 = await api("POST", "/api/v1/actions/invoke", { action: "dashboard.tile.add.v1", input: { kind: "action", app: "dev.mini.notes", action: "notes.delete.v1", label: "Delete first note", input: { id: target?.id ?? "none" } } });
+    check(pin.body?.status === "ok" && pin2.body?.status === "ok", "tiles are queued for the Dashboard", [pin.body, pin2.body]);
+    await api("POST", "/api/v1/views/open", { appId: "dev.mini.dashboard", viewId: "main" });
+    let df2;
+    for (let i = 0; i < 40 && !df2; i++) { await sleep(250); df2 = page.frames().find((f) => f.url().includes("/apps/dev.mini.dashboard/")); }
+    if (df2) {
+      await df2.locator('button[aria-label="Refresh all widgets"]').click().catch(() => {});
+      await df2.waitForSelector('.act-tile', { timeout: 10000 }).catch(() => {});
+      const t = await df2.evaluate(() => document.body.innerText).catch(() => "");
+      check(/Quick note/.test(t) && /Delete first note/.test(t) && /Running sessions/.test(t), "the Dashboard shows the queued action tiles and the widget", t.slice(0, 400));
+      const count = async () => { const r = (await api("POST", "/api/v1/actions/invoke", { action: "notes.list.v1", input: {} })).body?.output; return (r?.notes ?? r ?? []).length; };
+      const before = await count();
+      await df2.locator('section[data-kind="action"]', { hasText: "Quick note" }).getByRole("button", { name: "Quick note", exact: true }).click();
+      await sleep(1200);
+      check((await count()) === before + 1, "pressing a pinned action runs it", { before, after: await count() });
+      await df2.locator('section[data-kind="action"]', { hasText: "Delete first note" }).getByRole("button", { name: "Delete first note", exact: true }).click();
+      await sleep(600);
+      check(await df2.getByRole("dialog").count() > 0, "a destructive pinned action asks before it runs");
+      await snap("36-dashboard-action-tile");
+      await df2.getByRole("button", { name: "Cancel" }).click();
+      await sleep(400);
+      check((await count()) === before + 1, "cancelling deletes nothing");
+    }
+    // A widget whose app is switched off keeps its place and says so.
+    await api("POST", "/api/v1/apps/dev.mini.terminal/disable");
+    await sleep(1500);
+    const off = await page.locator('.sw[data-widget="dev.mini.terminal/sessions"]').innerText().catch(() => "");
+    check(/Terminal is off/.test(off), "a sidebar widget of a switched-off app stays and says so", off);
+    await api("POST", "/api/v1/apps/dev.mini.terminal/enable");
+    await sleep(800);
+  }
+
+  // ---- AK9: the Dashboard in Presenting mode (a widget with no `privacy` counts as private)
+  {
+    // A pinned note in the current workspace, so the Notes widgets have something private to show.
+    await api("POST", "/api/v1/actions/invoke", { action: "notes.create.v1", input: { text: "Launch checklist for presenting\n- private details", pinned: true } });
+    await install("dev.mini.dashboard");
+    await api("POST", "/api/v1/views/open", { appId: "dev.mini.dashboard", viewId: "main" });
+    let dp;
+    for (let i = 0; i < 40 && !dp; i++) { await sleep(250); dp = page.frames().filter((f) => f.url().includes("/apps/dev.mini.dashboard/")).pop(); }
+    check(!!dp, "the Dashboard is open for the Presenting check");
+    if (dp) {
+      const body = () => dp.evaluate(() => document.body.innerText).catch(() => "");
+      const notes = /Launch checklist|Ideas|Groceries/;
+      await dp.locator('button[aria-label="Refresh all widgets"]').click().catch(() => {});
+      for (let i = 0; i < 12 && !notes.test(await body()); i++) await sleep(250);
+      if (!notes.test(await body())) {
+        // Nothing from Notes on this dashboard yet: add its Recent notes widget through the Dashboard's own gallery.
+        // The Dashboard may still be settling after the install: press Edit until the editing toolbar is there.
+        for (let i = 0; i < 6 && (await dp.getByRole("button", { name: "Add widget" }).count()) === 0; i++) { await dp.getByRole("button", { name: "Edit", exact: true }).click().catch(() => {}); await sleep(600); }
+        await dp.getByRole("button", { name: "Add widget" }).click();
+        await dp.getByRole("option", { name: /Recent notes|Pinned notes/ }).first().click();
+        await dp.getByRole("button", { name: "Add to dashboard" }).click();
+        await dp.getByRole("button", { name: "Done", exact: true }).click();
+        for (let i = 0; i < 40 && !notes.test(await body()); i++) await sleep(250);
+      }
+      check(notes.test(await body()), "the Dashboard shows a Notes widget to the person", (await body()).slice(0, 300));
+      await snap("32-dashboard-full");
+      await page.click("button.tb-pres");
+      await sleep(900);
+      const shown = await body();
+      check(!notes.test(shown), "Presenting mode: no note text is left in the Dashboard", shown.slice(0, 300));
+      check(await dp.locator(".rd-bar").count() > 0, "the redacted widget shows bars, not text");
+      check(await dp.locator(".rd button, .rd a").count() === 0, "a redacted widget has no buttons or links");
+      check(await page.locator(".tb-pres-chip").count() === 1, "the top band says Presenting");
+      await dp.locator(".rd").first().scrollIntoViewIfNeeded().catch(() => {});
+      await snap("33-dashboard-presenting");
+      await page.click("button.tb-pres");
+      await sleep(900);
+      check(notes.test(await body()), "switching Presenting off shows the notes again");
+    }
+  }
+
   const real = errors.filter((e) => !/favicon|ERR_CONNECTION_REFUSED|net::ERR_/.test(e));
   check(real.length === 0, "no console errors in the shell or apps", [...new Set(real)]);
 
+  // AK9: a widget on the sidebar is also what the lock screen may show (reduced: bars for private details).
+  if ((await page.locator(".sb-widgets .sw").count()) === 0) {
+    await api("PUT", "/api/v1/settings", { "sidebar.widgets": { items: [{ id: "lock-demo", app: "dev.mini.notes", widget: "recent", size: "s" }] } });
+    await page.waitForSelector(".sb-widgets .sw", { timeout: 8000 }).catch(() => {});
+  }
+  const hadWidgets = (await page.locator(".sb-widgets .sw").count()) > 0;
+  await sleep(1500);
   // Last, because only a passphrase or the recovery key opens Mini again: Lock now covers the shell with the lock screen.
   const locked = await api("POST", "/api/v1/data-protection/lock", { reason: "manual" });
   check(locked.status === 200 && locked.body?.state === "locked", "Lock now locks Mini", locked.body);
   await page.waitForSelector('[data-testid="lock-screen"]', { timeout: 15000 }).catch(() => {});
   check(await page.locator('[data-testid="lock-screen"]').count() === 1, "the lock screen covers the shell");
   await page.waitForTimeout(400);
+  check(await page.locator('[data-testid="topbar-actions"]').count() === 0, "the action strip is hidden while Mini is locked");
+  if (hadWidgets) {
+    check(await page.locator('[data-testid="lock-widgets"]').count() === 1, "the lock screen shows the widgets, reduced");
+    check(await page.locator('[data-testid="lock-widgets"] button, [data-testid="lock-widgets"] a').count() === 0, "widget actions are inactive on the lock screen");
+    check(!/Launch checklist|Ideas|Groceries|private details/.test(await page.locator('[data-testid="lock-widgets"]').innerText()), "no private text in the lock screen's widgets");
+  }
+  // Everything but the lock screen is inert under it: what a person (or a screen share) can see and reach is the lock screen alone.
+  const lockedText = await page.evaluate(() => [...document.body.children].filter((e) => !e.hasAttribute("inert")).map((e) => e.innerText ?? "").join("\n"));
+  check(!/Launch checklist|Ideas|Groceries|private details/.test(lockedText), "a locked shell shows no note text", lockedText.slice(0, 200));
   await snap("16-locked");
 } finally {
   await browser?.close();

@@ -2,7 +2,7 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { KEY_PREFIX, NotesActions, Note, clampLimit, pinnedWidget, newId, requireId, requireText, searchNotes, sidebarEntries, sortNotes, view } from "./core";
+import { KEY_PREFIX, NotesActions, Note, clampLimit, pinnedWidget, recentWidget, newId, requireId, requireText, searchNotes, sidebarEntries, sortNotes, view } from "./core";
 
 const kv = {
   get: async (ctx: WorkerCtx, id: string): Promise<Note | null> => {
@@ -63,6 +63,10 @@ export default defineWorker<NotesActions>({
 
   async "notes.widget.pinned.v1"(input, ctx) {
     return pinnedWidget(await kv.all(ctx), clampLimit(input?.limit, 5, 20));
+  },
+
+  async "notes.widget.recent.v1"(input, ctx) {
+    return recentWidget(await kv.all(ctx), clampLimit(input?.limit, 5, 20));
   },
 
   async "notes.delete.v1"(input, ctx) {

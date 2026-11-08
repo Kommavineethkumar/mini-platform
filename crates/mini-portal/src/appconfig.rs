@@ -203,7 +203,7 @@ pub fn dashboard_schema() -> Vec<OrgSettingDef> {
         DASHBOARD_LAYOUT_KEY,
         "json",
         "Team layout",
-        "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock and summary; an app's widget is app:<appId>:<widgetId>. An empty list means no team layout.",
+        "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock and summary; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
         json!({"items": []}),
     );
     let mut mode = def(
@@ -226,7 +226,7 @@ pub fn builtin_schema(app_id: &str) -> Option<(&'static str, Vec<OrgSettingDef>)
 }
 
 /// The Dashboard's team layout is checked when it is written, so a typo is refused with its place instead of silently showing nothing:
-/// `{items: [{widget: "builtin:<id>" | "app:<appId>:<widgetId>", size?: s|m|l|xl}]}`, at most 40.
+/// `{items: [{widget: "builtin:<id>" | "app:<appId>:<widgetId>" | "action:<appId>:<actionId>", size?: s|m|l|xl}]}`, at most 40.
 fn dashboard_layout(v: Value) -> MiniResult<Value> {
     let bad = |what: String| MiniError::invalid(format!("Team layout: {what}"));
     let items = v.get("items").and_then(Value::as_array).ok_or_else(|| bad("expected {\"items\": [...]}.".into()))?;
@@ -242,9 +242,10 @@ fn dashboard_layout(v: Value) -> MiniResult<Value> {
             _ => return Err(bad(format!("item {} must be an object with a \"widget\".", i + 1))),
         };
         let builtin = widget.strip_prefix("builtin:").is_some_and(|id| ["greeting", "needs-you", "activity", "links", "clock", "summary"].contains(&id));
-        let app = widget.strip_prefix("app:").is_some_and(|r| r.split_once(':').is_some_and(|(a, w)| !a.is_empty() && !w.is_empty() && !r.contains(char::is_whitespace)));
+        // `app:` is an app's widget; `action:` pins one of its actions (AK8), which each member runs as themselves.
+        let app = ["app:", "action:"].iter().any(|p| widget.strip_prefix(p).is_some_and(|r| r.split_once(':').is_some_and(|(a, w)| !a.is_empty() && !w.is_empty() && !r.contains(char::is_whitespace))));
         if !builtin && !app {
-            return Err(bad(format!("item {} (\"{}\") must be builtin:<greeting|needs-you|activity|links|clock|summary> or app:<appId>:<widgetId>.", i + 1, widget.chars().take(60).collect::<String>())));
+            return Err(bad(format!("item {} (\"{}\") must be builtin:<greeting|needs-you|activity|links|clock|summary>, app:<appId>:<widgetId> or action:<appId>:<actionId>.", i + 1, widget.chars().take(60).collect::<String>())));
         }
         let mut row = json!({"widget": widget});
         if let Some(sz) = size {
@@ -587,7 +588,8 @@ mod dashboard_tests {
 
     #[test]
     fn a_team_layout_is_checked_when_it_is_written() {
-        let ok = dashboard_layout(json!({"items": [{"widget": "builtin:needs-you", "size": "l"}, "app:dev.mini.notes:pinned", {"widget": "builtin:clock"}]})).unwrap();
+        let ok = dashboard_layout(json!({"items": [{"widget": "builtin:needs-you", "size": "l"}, "app:dev.mini.notes:pinned", {"widget": "builtin:clock"}, "action:dev.mini.notes:notes.sync.v1"]})).unwrap();
+        assert_eq!(ok["items"][3], json!({"widget": "action:dev.mini.notes:notes.sync.v1"}), "a pinned action is a team layout item too");
         assert_eq!(ok["items"][1], json!({"widget": "app:dev.mini.notes:pinned"}), "the shorthand is stored in full");
         assert_eq!(ok["items"][0]["size"], "l");
         assert!(dashboard_layout(json!({"items": []})).is_ok(), "an empty list means no team layout");

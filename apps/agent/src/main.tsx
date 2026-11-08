@@ -51,6 +51,8 @@ async function boot() {
   c.applyLaunch(launch);
   c.watchHandoffs();
   publishSidebar(mini, c);
+  // Top-bar action "New chat" (AK17).
+  mini.handle("agent.chat.new.v1", async () => { c.newChat(); return { started: true }; });
 }
 
 void boot();

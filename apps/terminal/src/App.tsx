@@ -227,6 +227,13 @@ export function App() {
       if (!id) throw new Error(error ?? "Could not start a session");
       return { sessionId: id };
     });
+    // Top-bar action "Clear" (AK17): clears the visible screen of the active session.
+    const offClear = mini.handle("terminal.clear.v1", async () => {
+      const s = activeRef.current ? live.current.get(activeRef.current) : undefined;
+      if (!s) throw new Error("No terminal session is open");
+      s.clear();
+      return { cleared: true };
+    });
     const offOut = mini.handle("terminal.output.v1", async (input: { sessionId?: string; lines?: number } | undefined) => {
       const id = input?.sessionId ?? activeRef.current;
       const s = id ? live.current.get(id) : undefined;
@@ -240,7 +247,7 @@ export function App() {
       if (sc && sc !== "copy" && sc !== "paste") { e.preventDefault(); shortcut(sc); }
     };
     window.addEventListener("keydown", key);
-    return () => { dead = true; offTheme(); offSettings(); offDpr(); saveFont.flush(); offVis(); offStart(); offOut(); clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key); live.current.forEach((s) => s.dispose()); live.current.clear(); };
+    return () => { dead = true; offTheme(); offSettings(); offDpr(); saveFont.flush(); offVis(); offStart(); offClear(); offOut(); clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key); live.current.forEach((s) => s.dispose()); live.current.clear(); };
   }, []);
 
   // Mini's sidebar lists the running sessions (shell.sidebar); clicking one shows it here, × ends it.

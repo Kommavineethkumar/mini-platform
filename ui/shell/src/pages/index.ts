@@ -9,6 +9,7 @@ import { MapPage } from "./map";
 import { OnboardingPage } from "./onboarding";
 import { RequestsPage } from "./requests";
 import { SettingsPage } from "./settings";
+import { WidgetsPage } from "./widgets";
 
 export type { PageProps } from "./common/shell";
 
@@ -20,5 +21,6 @@ export const PAGES: Record<string, PageEntry> = {
   activity: { title: "Activity", icon: "history", component: adapt(ActivityPage), keywords: ["log", "audit", "history", "export"] },
   settings: { title: "Settings", icon: "gear", component: adapt(SettingsPage), keywords: ["preferences", "agent", "models", "vault", "accounts", "workspaces", "developer", "theme", "rules", "mcp"] },
   onboarding: { title: "Welcome to Mini", icon: "star", component: adapt(OnboardingPage), keywords: ["first run", "setup", "welcome"] },
+  widgets: { title: "Widget gallery", icon: "layers", component: adapt(WidgetsPage), keywords: ["widgets", "sidebar", "dashboard", "tiles", "gallery", "add widget"] },
   map: { title: "Map", icon: "map", component: adapt(MapPage), keywords: ["workspaces", "overview", "everything"] },
 };

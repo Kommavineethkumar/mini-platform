@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.terminal",
   "name": "Terminal",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Real shells in Mini. Sessions keep running when you close the view, and you can hand a selection to the agent.",
   "icon": "icon.svg",
@@ -31,6 +31,15 @@
       "handler": "worker"
     },
     {
+      "id": "terminal.widget.sessions.v1",
+      "title": "Running sessions widget",
+      "description": "The shell sessions that are running now, as a widget.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "terminal.output.v1",
       "title": "Read terminal output",
       "description": "The visible text and recent scrollback of a terminal session (the active one by default). Needs the Terminal view to be open.",
@@ -38,6 +47,28 @@
       "output": { "type": "object", "properties": { "sessionId": { "type": "string" }, "title": { "type": "string" }, "text": { "type": "string" } }, "required": ["text"] },
       "sideEffect": "none",
       "handler": "ui"
+    },
+    {
+      "id": "terminal.clear.v1",
+      "title": "Clear the terminal screen",
+      "description": "Clears the visible screen of the active terminal session (the shell keeps running). Needs the Terminal view to be open.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "cleared": { "type": "boolean" } } },
+      "sideEffect": "local",
+      "handler": "ui"
+    }
+  ],
+  "topbar": {
+    "actions": [
+      { "id": "tab", "title": "New tab", "icon": "plus", "action": "terminal.start.v1" },
+      { "id": "clear", "title": "Clear", "icon": "x", "action": "terminal.clear.v1" }
+    ]
+  },
+  "widgets": [
+    {
+      "id": "sessions", "title": "Running sessions", "description": "The shells that are running now and the folder each one is in",
+      "action": "terminal.widget.sessions.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 30, "placements": ["sidebar", "dashboard"],
+      "preview": { "kind": "list", "title": "Running sessions", "items": [{ "title": "zsh · mini", "subtitle": "~/projects/mini", "icon": "term", "badge": "running" }, { "title": "bash · server", "subtitle": "~/projects/server", "icon": "term", "badge": "running" }] }
     }
   ],
   "capabilities": [

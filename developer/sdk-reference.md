@@ -53,14 +53,16 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | --- | --- |
 | `mini.app: { id: string; version: string; }` | This app's id and version. |
 | `mini.notify: Notify` | `notify` without writing the call by hand: `mini.notify.toast({ text, undo })`, `island`, `badge`. Status items and activities have `mini.status` and `mini.activities`. |
-| `mini.hostUrl: string` | The host's base URL, for example `http://127.0.0.1:7410`. |
 | `mini.view: { id: string; instance: string; slot: Slot; params?: unknown; }` | This view: `{id, instance, slot, params}`. `slot` is the slot at start; `params` came from `openView`. |
+| `mini.hostUrl: string` | The host's base URL, for example `http://127.0.0.1:7410`. |
 | `mini.context: Context` | The active context: `{account?, org?, workspace, project?}`. Updated when the person switches. |
 | `mini.theme: Theme` | `"light"` or `"dark"`. The SDK also toggles the `dark` class on `<html>`. |
 | `mini.settings: Record<string, unknown>` | The person's saved settings merged over the manifest defaults. Secrets read as `{set: boolean}`. |
+| `mini.audience: AudienceContext` | Who is looking at widgets right now (AK9). Pass widget output through `mini.redactWidget` before drawing it. |
 | `mini.ready(opts?: ReadyOptions): Promise<InitInfo>` | Handshake with the shell. Resolves with the init info; rejects with `not_in_mini` outside Mini. |
 | `mini.isReady: boolean` | `true` once `ready()` has resolved. |
 | `mini.sidebarVisible: boolean` |  |
+| `mini.redactWidget(data: unknown, privacy: string \| undefined, surface?: WidgetSurface): RedactedWidget` | The one call every widget output goes through before it is drawn: `redactWidgetOutput` with the shell's current audience. |
 | `mini.cap<T = any>(capability: string, op: string, args?: unknown): Promise<T>` | Call any capability you declared: `mini.cap("storage.kv", "get", {key})`. The typed helpers below are wrappers around this. |
 | `mini.capStream<T = any>(capability: string, op: string, args?: unknown): AsyncGenerator<T>` | Like `cap`, for operations that stream (Server-Sent Events), such as `model/complete`. Iterate the chunks; stop iterating to cancel. |
 | `mini.invoke(action: string, input?: unknown, opts?: InvokeOptions): Promise<InvokeResponse>` | Call an action and get the raw answer: `ok`, `pending` (a person has to decide) or `denied`. |
@@ -117,6 +119,7 @@ Local events come from the shell; any other name is a **host event** (see [Conce
 | `slot` | `Slot` | The person moved this view to another slot (CONTRACT § 5 `slot`); `mini.view.slot` already shows it. |
 | `token` | `{ at: number; }` | The shell renewed the app token (CONTRACT § 5 `token`). The SDK already uses it for every later call and WebSocket; listen only to reopen sockets of your own. |
 | `sidebar` | `{ visible: boolean; }` | The shell's sidebar was shown or hidden (CONTRACT § 5 `sidebar`); `mini.sidebarVisible` has the current state. |
+| `audience` | `AudienceContext` | Who is looking at widgets changed (CONTRACT § 5 `audience`: locked, presenting, ...); `mini.audience` has the current state. |
 <!-- sdk:end -->
 
 <!-- sdk:begin type:MiniEvent -->
@@ -393,6 +396,11 @@ For the Voice Island app only today: other apps' `island.mode` requests are drop
 | --- | --- |
 | `mini.widgets.list(): Promise<WidgetInfo[]>` | Every installed app's widgets in the current context. Needs `actions.invoke` (or the shell). |
 | `mini.widgets.data(widget: Pick<WidgetInfo, "action">, input?: unknown): Promise<WidgetData>` | Run a widget's action and return its checked `WidgetData` (throws `invalid_input` when it is not valid). |
+| `mini.widgets.update(widget: string, data: WidgetData, input?: Record<string, unknown>): Promise<{ accepted: boolean; reason?: "hidden" \| "rate_limited"; }>` | Push new `WidgetData` for one of THIS app's widgets (AK19). The host checks it like a pulled result (at most 50 KB), accepts it at most once per 5 s per widget, and drops it while the widget is not on screen. Answers `{accepted, reason?}` where `reason` is `hidden` or `rate_limited`. In a worker use `ctx.widgets.update(widget, data)`. |
+| `mini.widgets.read(app: string, widget: string, opts?: { input?: Record<string, unknown>; force?: boolean; }): Promise<WidgetState>` | The state of one widget instance through the host's widget runtime (budgets, stale, paused). Needs `actions.invoke` (or the shell). |
+| `mini.widgets.watch(holder: string, keys: { app: string; widget: string; input?: Record<string, unknown>; }[]): Promise<void>` | Say which widgets this holder shows now (an empty list: none). Only widgets on screen refresh. |
+| `mini.widgets.resume(app: string, widget: string, input?: Record<string, unknown>): Promise<WidgetState>` | The shell and the CLI only: resume a paused widget. |
+| `mini.widgets.usage(): Promise<WidgetUsage>` | The shell and the CLI only: what each widget costs. |
 <!-- sdk:end -->
 
 ## Worker context
@@ -422,6 +430,7 @@ export default defineWorker<Actions>({
 | `invoke` | `<T = unknown>(action: string, input?: unknown) => Promise<T>` | Invoke another action (yours or another app's) through the dispatcher. Resolves to the action's **output** (`const { id } = await ctx.invoke<{ id: string }>("notes.create.v1", { text })`); a denial rejects with an `Error` whose `code` is the contract error code, and a decision that does not come in time rejects with `code: "timeout"` and `detail.request` (CONTRACT § 6). Pass the output type as the type argument; it is `unknown` otherwise. |
 | `log` | `(...args: unknown[]) => void` | Write to the host log (never log secrets). |
 | `settings` | `Record<string, unknown>` | The person's saved settings merged over the manifest defaults; secrets are included. |
+| `widgets?` | `{ update(widget: string, data: unknown, input?: Record<string, unknown>): Promise<{ accepted: boolean; reason?: "hidden" \| "rate_limited"; }>; }` | Widgets (AK19). Always present in the host; optional here so test doubles of a `ctx` need not provide it. |
 <!-- sdk:end -->
 
 - `ctx.cap` passes the capability's result through unchanged: `storage.kv/get` resolves to `{value}`, not the bare value. A streaming op such as `model/complete` resolves to an **array of chunks**. A host error rejects with an `Error` that has `code` and `detail`.
@@ -469,7 +478,7 @@ Three more codes are raised by the SDK itself: `not_in_mini` (no shell around th
 <!-- sdk:end -->
 
 <!-- sdk:begin type:Slot -->
-`"full-page"` · `"pane"` · `"dock"` · `"sidebar-panel"` · `"topbar-island"` · `"window"`
+`"full-page"` · `"pane"` · `"dock"` · `"sidebar-panel"` · `"topbar-island"` · `"window"` · `"settings-page"`
 <!-- sdk:end -->
 
 <!-- sdk:begin type:SideEffect -->
@@ -477,7 +486,7 @@ Three more codes are raised by the SDK itself: `not_in_mini` (no shell around th
 <!-- sdk:end -->
 
 <!-- sdk:begin type:CapabilityId -->
-`"storage.kv"` · `"host.fs"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"`
+`"storage.kv"` · `"host.fs"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"`
 <!-- sdk:end -->
 
 ## The Vite preset

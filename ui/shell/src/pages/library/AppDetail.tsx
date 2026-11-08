@@ -6,6 +6,7 @@ import { capabilityInfo } from "../common/capabilities";
 import { useLoad } from "../common/hooks";
 import { AppIcon, Cap, Chips } from "../common/ui";
 import { Screenshots } from "./Screenshots";
+import { AppWidgets } from "../widgets/Gallery";
 import { entryByline, entryStatus, insideApp, kindLabel, sourceFrom, worksWith, type RichEntry } from "./logic";
 
 interface VersionRow { version: string; createdAt?: number; sha256?: string }
@@ -76,6 +77,12 @@ export function AppDetail(props: {
         <div data-testid="inside-app">
           <Cap>Inside this app</Cap>
           <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: 12.5 }}>{inside.map((t) => <li>{t}</li>)}</ul>
+        </div>
+      )}
+      {(e.widgets?.length ?? 0) > 0 && (
+        <div data-testid="app-widgets">
+          <Cap>Widgets</Cap>
+          <div style={{ marginTop: 6 }}><AppWidgets appId={e.packageId} tree={props.tree} /></div>
         </div>
       )}
       {e.slots && e.slots.length > 0 && <div><Cap>Where it can appear</Cap><Chips items={e.slots} /></div>}

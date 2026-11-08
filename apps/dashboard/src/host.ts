@@ -20,6 +20,20 @@ export function createHost(bridge: Bridge): HostApi {
     return body as T;
   }
 
+  /** POST JSON with the app token (the widget runtime's read and watch). */
+  async function post<T = unknown>(path: string, payload: unknown): Promise<T> {
+    const token = bridge.token(), base = bridge.hostUrl() ?? mini.hostUrl;
+    if (!token) throw new DashError("unauthenticated", "Dashboard has not been given access yet. Reopen it from Mini.");
+    let r: Response;
+    try { r = await fetch(`${base}${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(payload) }); }
+    catch { throw new DashError("network_error", "Can't reach Mini right now. Is it still running?"); }
+    const text = await r.text();
+    let body: any = null;
+    try { body = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+    if (!r.ok) throw new DashError(body?.error?.code ?? (r.status === 404 ? "not_found" : r.status === 403 ? "forbidden" : "internal"), body?.error?.message ?? `The host answered ${r.status}.`);
+    return body as T;
+  }
+
   const unwrap = async (action: string, input: unknown, wait: boolean) => {
     try {
       if (wait) return await mini.call(action, input);
@@ -45,6 +59,11 @@ export function createHost(bridge: Bridge): HostApi {
         throw asDashError(e);
       }
     },
+    async widgetRead(app, widget, input) {
+      try { return await post("/api/v1/widgets/read", { app, widget, ...(input && Object.keys(input).length ? { input } : {}) }); }
+      catch (e) { throw asDashError(e); }
+    },
+    async widgetWatch(list) { try { await post("/api/v1/widgets/watch", { holder: "dashboard", keys: list }); } catch { /* an older host: nothing to watch */ } },
     async actions() { try { return parseActions(await get("/api/v1/actions?context=current")); } catch (e) { throw asDashError(e); } },
     invokeRead: (a, i) => unwrap(a, i, false),
     invokePerson: (a, i) => unwrap(a, i, true),

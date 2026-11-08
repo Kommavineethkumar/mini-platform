@@ -123,6 +123,8 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `webExtension?` | `Record<string, unknown>` | Extensions: the WebExtension that runs inside a browser engine (shape settled by AK12). |
 | `pack?` | `PackBlock` | Packs: `{type, engine \| languagePack \| theme}`. A pack never has `entry.worker`. |
 | `background?` | `Record<string, unknown>` | Services: background triggers (AK11). |
+| `surfaces?` | `SurfaceDef[]` | Where the app shows up (status line, settings page, ...) and what each place may use (AK7; `./surfaces`). |
+| `topbar?` | `TopbarBlock` | Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). |
 | `engine?` | `Record<string, unknown>` | Engine packs, the older way: the engine block at the top level. New packs use `pack.engine`; read it with `engineBlock(manifest)`. |
 <!-- sdk:end -->
 
@@ -284,17 +286,57 @@ A value of the wrong type, or a key you did not declare, is refused. See [Storag
 | `id` | `string` | Widget id, unique within the app. |
 | `title` | `string` | Shown in the gallery and as the default widget title. |
 | `description?` | `string` | One line shown in the widget gallery. |
-| `action` | `string` | One of the app's own actions, sideEffect "none", returning WidgetData. |
+| `action?` | `string` | One of the app's own actions, sideEffect "none", returning WidgetData. May be left out when `source` says where the data comes from (AK19). |
 | `sizes?` | `WidgetSize[]` | Grid sizes it supports: `s` 1x1, `m` 2x1, `l` 2x2, `xl` 4x2. |
 | `defaultSize?` | `WidgetSize` | The size a new instance gets. |
 | `refreshSec?` | `number` | ≥ 30; also refreshed on focus and on demand. |
 | `input?` | `unknown` | JSON schema of per-instance settings (the action's input). |
+| `privacy?` | `WidgetPrivacy` | How much shows when Mini is locked, shared or on a team display: `public`, `private` (default) or `secret` (AK9; `./redaction`). |
+| `placements?` | `WidgetPlacement[]` | Default: `["dashboard"]`. |
+| `preview?` | `WidgetData` | Sample data for the Widget Gallery: static, never fetched. |
+| `detailAction?` | `string` | A second `none` action returning WidgetData, drawn in a detail sheet. |
+| `detail?` | `WidgetDetail` | Or a view of the app to open on a click. |
+| `source?` | `WidgetSource` | Where the data comes from when it is not simply `action`: one of your actions, another app's action, a key of your storage, or a URL on a host you declared. Exactly one of `action` and `source` gives the data. |
+| `needs?` | `string[]` | Capabilities the widget's runs may use: fewer than the app has, never more. |
 <!-- sdk:end -->
 
 - `action` must be an action of this app with `sideEffect: "none"`.
 - `sizes` are grid cells: `s` is 1x1, `m` 2x1, `l` 2x2, `xl` 4x2.
 - `refreshSec` is at least 30; the Dashboard also refreshes on focus and on demand.
 - `input` is a JSON Schema for per-instance settings; the Dashboard shows a small form for it and passes the values as the action's input.
+- `placements` (`topbar`, `sidebar`, `dashboard`; default `dashboard`), `preview`, `detail` or `detailAction`, `source` and `needs` are explained in [Widgets: where they go and what they cost](widgets.md).
+
+## topbar and widget privacy
+
+**New** (CONTRACT § 2 "Top-bar actions", § 3.7 "Presentation levels"; the guide is [Top-bar actions and widget privacy](top-bar-and-privacy.md)). `topbar.actions` lists up to 12 of your own actions to show as buttons in the top band while your app is focused (five at a time, the rest behind More). `widgets[].privacy` is `public`, `private` (the default) or `secret` and decides how much of a widget Presenting mode, the lock screen and team views draw.
+
+## surfaces
+
+**New** (CONTRACT § 3.14; the full guide is [Surfaces](surfaces.md)). A surface is a place your app shows up in Mini besides its own views: a one-line status in the sidebar footer, a page inside Settings. The person switches each one on or off, and each gets a token that can use only what its `needs` lists.
+
+<!-- sdk:begin type:SurfaceDef -->
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | `string` | Unique within the app: lowercase letters, digits and `-`. |
+| `type` | `SurfaceType` | `status`, `settings-page`, `widget`, `view` or `activity`; Mini draws `status` and `settings-page` today. |
+| `title` | `string` | Shown in the person's picker. |
+| `description?` | `string` | One line in the picker. |
+| `view?` | `string` | settings-page: the view drawn as the page (it must list the `settings-page` slot). status: the view a click opens. view: the view. |
+| `action?` | `string` | status: one of the app's own actions (side effect `none`, worker) that answers with `StatusData`. |
+| `widget?` | `string` | widget: the id of one of the app's widgets. |
+| `placement?` | `StatusPlacement[]` | status: where it may be drawn; the first is the default (absent: `sidebar-footer`). |
+| `defaultOn?` | `boolean` | Suggested at install; the person can change it at once (absent: off). |
+| `refreshSec?` | `number` | status: seconds between looks while visible (2 to 3600, default 5). |
+| `privacy?` | `SurfacePrivacy` | `public` (default), `private` or `secret`: how a later presentation level treats it. Recorded now. |
+| `needs?` | `string[]` | What the surface may use, each one also declared by the app: `id`, `system.read:cpu,mem` or `host.metrics:manage`. |
+| `section?` | `string` | settings-page: take the place of a core Settings section. |
+| `sizes?` | `string[]` | widget: the sizes it supports (lane P2b). |
+| `relevance?` | `Record<string, unknown>` | widget: when it is relevant (lane P2b). |
+<!-- sdk:end -->
+
+- At most 8 surfaces; ids are unique. `type` is `status`, `settings-page`, `widget`, `view` or `activity`; Mini draws `status` and `settings-page` today.
+- `status` needs `action`: one of your own `sideEffect: "none"`, `handler: "worker"` actions that returns a short line. `settings-page` needs `view`, and that view must list the `settings-page` slot.
+- `needs` names capabilities your app also declares. `system.read:cpu,mem` and `host.metrics:manage` narrow those two further; a surface cannot need a field or `manage` the app did not declare.
 
 ## intents
 

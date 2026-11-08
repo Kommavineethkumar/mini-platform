@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.3.0",
-    "sha256": "241ded7b3c3ccd6b65bfeb2ca79a5a6a35235c0a96daf56ea6f3f04b4386fb8b",
-    "size": 163532,
+    "version": "1.4.0",
+    "sha256": "1ba4977d672ece4a01f6bc60443a0f8dece9ca04a2091c0c7b1f0f4aa1332607",
+    "size": 165344,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -677,6 +677,25 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "agent.chat.new.v1",
+          "title": "Start a new chat",
+          "description": "Opens a new, empty chat in the Agent view. Chats that are running keep going. Needs the Agent view to be open.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "started": {
+                "type": "boolean"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "ui"
         }
       ],
       "widgets": [
@@ -703,6 +722,27 @@
                 "default": 5
               }
             }
+          },
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Agent runs",
+            "items": [
+              {
+                "title": "Summarise this week's notes",
+                "subtitle": "Step 3 of 5",
+                "icon": "agent",
+                "badge": "running"
+              },
+              {
+                "title": "Tidy the downloads folder",
+                "subtitle": "Finished",
+                "icon": "check"
+              }
+            ]
           }
         },
         {
@@ -728,9 +768,35 @@
                 "default": 5
               }
             }
+          },
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Needs you",
+            "items": [
+              {
+                "title": "Send the weekly report?",
+                "subtitle": "The agent wants to email your team",
+                "icon": "bell",
+                "tint": "warn"
+              }
+            ]
           }
         }
       ],
+      "topbar": {
+        "actions": [
+          {
+            "id": "chat",
+            "title": "New chat",
+            "icon": "plus",
+            "action": "agent.chat.new.v1"
+          }
+        ]
+      },
       "intents": [
         {
           "intent": "ask.agent",
@@ -941,14 +1007,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.4.0",
-    "sha256": "40ac1955dfc310b9710ebe52ea75ab085cc11f9865430cee513b09ae4c326f7a",
-    "size": 122990,
+    "version": "1.5.0",
+    "sha256": "ba262afc2bc3f70b22782697136a5188377307046a7e717091ddf5ebb753ca87",
+    "size": 124710,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -2479,8 +2545,62 @@
           },
           "sideEffect": "local",
           "handler": "worker"
+        },
+        {
+          "id": "browser.tab.new.v1",
+          "title": "Open a new tab",
+          "description": "Opens a new tab with the start page and puts the cursor in the address bar. Needs the Browser view to be open.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "opened": {
+                "type": "boolean"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.reader.toggle.v1",
+          "title": "Toggle reader mode",
+          "description": "Shows the current page as a plain article, or goes back to the page. Needs the Browser view to be open.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "toggled": {
+                "type": "boolean"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "ui"
         }
       ],
+      "topbar": {
+        "actions": [
+          {
+            "id": "tab",
+            "title": "New tab",
+            "icon": "plus",
+            "action": "browser.tab.new.v1"
+          },
+          {
+            "id": "reader",
+            "title": "Reader",
+            "icon": "reader",
+            "action": "browser.reader.toggle.v1"
+          }
+        ]
+      },
       "intents": [
         {
           "intent": "open.url",
@@ -2582,14 +2702,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.1.0",
-    "sha256": "2499472bc209da0e0b9bf4be0d592a54074d281dde671a254f11437f3712715f",
-    "size": 84934,
+    "version": "1.2.0",
+    "sha256": "c0e1046ea790b3b9762e256ddd4ba864fa75654648cfc2b06dbcebbc15f6f219",
+    "size": 91223,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -2692,6 +2812,101 @@
           "handler": "worker"
         },
         {
+          "id": "dashboard.tile.add.v1",
+          "title": "Add a tile to the Dashboard",
+          "description": "Puts an app's widget, or a pinned action, on the Dashboard. Use kind \"widget\" with the app and widget ids, or kind \"action\" with the app and action ids; a pinned action runs when pressed, as whoever presses it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "widget",
+                  "action"
+                ]
+              },
+              "app": {
+                "type": "string",
+                "description": "Id of the app"
+              },
+              "widget": {
+                "type": "string",
+                "description": "Widget id (kind widget)"
+              },
+              "action": {
+                "type": "string",
+                "description": "Action id (kind action)"
+              },
+              "label": {
+                "type": "string",
+                "description": "Button text for a pinned action"
+              },
+              "input": {
+                "type": "object",
+                "description": "Input the pinned action is run with",
+                "additionalProperties": true
+              },
+              "size": {
+                "type": "string",
+                "enum": [
+                  "s",
+                  "m",
+                  "l",
+                  "xl"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "app"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "queued": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "queued"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "dashboard.widget.activity.v1",
+          "title": "Recent activity widget",
+          "description": "The latest things that happened in Mini, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "dashboard.widgets.list.v1",
           "title": "List Dashboard widgets",
           "description": "Lists the widgets on the Dashboard of this workspace (their titles and sources).",
@@ -2735,6 +2950,42 @@
           "reason": "Open an app's view when you click a widget, and hand questions to the Agent"
         }
       ],
+      "widgets": [
+        {
+          "id": "activity",
+          "title": "Recent activity",
+          "description": "The latest things that happened in Mini: who did what, and whether it worked",
+          "action": "dashboard.widget.activity.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 30,
+          "placements": [
+            "sidebar"
+          ],
+          "privacy": "private",
+          "preview": {
+            "kind": "list",
+            "title": "Recent activity",
+            "items": [
+              {
+                "title": "Notes created a note",
+                "icon": "history"
+              },
+              {
+                "title": "Agent finished a task",
+                "icon": "history"
+              },
+              {
+                "title": "Terminal started a session",
+                "icon": "history"
+              }
+            ]
+          }
+        }
+      ],
       "settings": [
         {
           "key": "inlineApprovals",
@@ -2749,7 +3000,7 @@
           "key": "layout",
           "type": "json",
           "title": "Team layout",
-          "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock and summary; an app's widget is app:<appId>:<widgetId>. An empty list means no team layout.",
+          "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock and summary; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
           "default": {
             "items": []
           }
@@ -2776,8 +3027,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "f6cfd84ba79583bc1531e200ec707a4bc106ede60485e957e8a010fc9ac2e910",
-    "size": 295935,
+    "sha256": "fc0e51ed1268f4f56edd4e1c7a9133e9e051f711e1fe1393631d1142c5d7ab5a",
+    "size": 297342,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -2962,8 +3213,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "ca3864662887115c6750998bda6869f079f2949883ff74bd019c54869371c2b4",
-    "size": 37925,
+    "sha256": "73daf73c6b0f229b4a1279b6e5c0f487d2b8ef7a5b73175afd06dad40b173f9b",
+    "size": 39392,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -3050,8 +3301,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "20a90fb0a7b6d8ccd31840ed3ce234b42e32330471f595987e77d103e63494e6",
-    "size": 52661,
+    "sha256": "f339e5c03f0f62697481fbe16e31671158da77e2363edcf89ae35c6baccd1997",
+    "size": 54108,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -3134,14 +3385,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.0.0",
-    "sha256": "5468daf11f5305ee21e8b03653ae31c6dcaf1b989ad5a1046f25100b4b572124",
-    "size": 71569,
+    "version": "1.2.0",
+    "sha256": "578db0d5e87ca21bd1ece4a867a315142fa3818315f6b8dc4cf5f1afb85bd73f",
+    "size": 73697,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.0.0",
+      "version": "1.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -3365,6 +3616,72 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "notes.widget.recent.v1",
+          "title": "Recent notes widget",
+          "description": "Your most recently edited notes, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.new.v1",
+          "title": "Start a new note",
+          "description": "Opens an empty note in the Notes view, ready to type. Needs the Notes view to be open.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "started": {
+                "type": "boolean"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "notes.search.open.v1",
+          "title": "Search notes",
+          "description": "Puts the cursor in the Notes search box. Needs the Notes view to be open.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "focused": {
+                "type": "boolean"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "ui"
         }
       ],
       "widgets": [
@@ -3391,9 +3708,95 @@
                 "default": 5
               }
             }
+          },
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Pinned notes",
+            "items": [
+              {
+                "title": "Plan for the week",
+                "subtitle": "Three things that matter",
+                "icon": "pin"
+              },
+              {
+                "title": "Reading list",
+                "subtitle": "Four books to start with",
+                "icon": "pin"
+              }
+            ]
+          }
+        },
+        {
+          "id": "recent",
+          "title": "Recent notes",
+          "description": "The notes you edited last, pinned or not",
+          "action": "notes.widget.recent.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 60,
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "title": "How many",
+                "minimum": 1,
+                "maximum": 20,
+                "default": 5
+              }
+            }
+          },
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Recent notes",
+            "items": [
+              {
+                "title": "Meeting notes",
+                "subtitle": "Agenda and follow-ups",
+                "icon": "note"
+              },
+              {
+                "title": "Trip ideas",
+                "subtitle": "Places to see in spring",
+                "icon": "note"
+              },
+              {
+                "title": "Plan for the week",
+                "subtitle": "Three things that matter",
+                "icon": "pin"
+              }
+            ]
           }
         }
       ],
+      "topbar": {
+        "actions": [
+          {
+            "id": "new",
+            "title": "New note",
+            "icon": "plus",
+            "action": "notes.new.v1"
+          },
+          {
+            "id": "search",
+            "title": "Search",
+            "icon": "search",
+            "action": "notes.search.open.v1"
+          }
+        ]
+      },
       "intents": [
         {
           "intent": "share.url",
@@ -3467,8 +3870,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "61f1c9f15fe4d79188e9329db041c92a9d814ef2da000a88c7636d91841ab6f4",
-    "size": 86955,
+    "sha256": "623e4a0b22430c00596faf2fa367baf6798731970c596baa0c076a06e417a45d",
+    "size": 88808,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -3548,8 +3951,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.2.0",
-    "sha256": "b147fdd250bbba9e3569db7d1a2d41c938c90c6072ea38a3d19c23fc1f8b7b5e",
-    "size": 69976,
+    "sha256": "2664c8eb3ebbcdf6f8bd6992d06964e1560ea7b81fa7f6865335f051b922829c",
+    "size": 71523,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -4119,6 +4522,26 @@
                 "default": 5
               }
             }
+          },
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Next routines",
+            "items": [
+              {
+                "title": "Morning briefing",
+                "subtitle": "Runs at 8:00",
+                "icon": "clock"
+              },
+              {
+                "title": "Back up notes",
+                "subtitle": "Runs at 18:30",
+                "icon": "clock"
+              }
+            ]
           }
         }
       ],
@@ -4170,19 +4593,19 @@
   },
   {
     "packageId": "dev.mini.sysmon",
-    "version": "1.0.0",
-    "sha256": "9e5a37d8e0ed7c637fd2dce9211bd1772a9e90e828710c09444dd0c9172aab99",
-    "size": 91226,
+    "version": "1.1.0",
+    "sha256": "23267634c9f63838d31aef66b1d12b591d14221139d2d9c8b90647e7d62dc224",
+    "size": 93514,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
       "name": "System Monitor",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "How much memory, processor and disk space Mini itself uses: a small status in the sidebar, a Dashboard widget and a full Diagnostics page you can copy for support. It only ever looks at Mini, never at your other programs.",
+      "description": "How much memory, processor and disk space Mini itself uses: a small status in the sidebar footer, a Dashboard widget and a Diagnostics page in Settings that you can copy for support. It only ever looks at Mini, never at your other programs.",
       "icon": "icon.svg",
       "category": "admin",
       "entry": {
@@ -4196,7 +4619,8 @@
           "slots": [
             "full-page",
             "pane",
-            "window"
+            "window",
+            "settings-page"
           ],
           "default": "full-page"
         },
@@ -4328,6 +4752,28 @@
           "handler": "worker"
         },
         {
+          "id": "sysmon.status.v1",
+          "title": "Sidebar status line",
+          "description": "One short line with Mini's processor and memory use, for the status in the sidebar footer.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "sysmon.widget.summary.v1",
           "title": "System use widget",
           "description": "Mini's processor use over the last minutes, with memory and disk in the subtitle.",
@@ -4383,7 +4829,48 @@
             "l"
           ],
           "defaultSize": "m",
-          "refreshSec": 30
+          "refreshSec": 30,
+          "placements": [
+            "topbar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "chart",
+            "glance": {
+              "text": "CPU 4%",
+              "icon": "cpu"
+            },
+            "chart": "area",
+            "title": "System use",
+            "subtitle": "Mini: 4% CPU · 612 MB memory · 1.2 GB disk",
+            "series": [
+              {
+                "name": "Processor use (% of one core)",
+                "points": [
+                  [
+                    "10:00",
+                    2
+                  ],
+                  [
+                    "10:01",
+                    5
+                  ],
+                  [
+                    "10:02",
+                    3
+                  ],
+                  [
+                    "10:03",
+                    8
+                  ],
+                  [
+                    "10:04",
+                    4
+                  ]
+                ]
+              }
+            ]
+          }
         },
         {
           "id": "groups",
@@ -4395,7 +4882,64 @@
             "m"
           ],
           "defaultSize": "s",
-          "refreshSec": 30
+          "refreshSec": 30,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Biggest users",
+            "subtitle": "612 MB of memory in all",
+            "items": [
+              {
+                "title": "Agent",
+                "subtitle": "3% CPU · 2 processes",
+                "badge": "210 MB"
+              },
+              {
+                "title": "Browser",
+                "subtitle": "1% CPU · 4 processes",
+                "badge": "180 MB"
+              },
+              {
+                "title": "Mini",
+                "subtitle": "0% CPU · 1 process",
+                "badge": "95 MB"
+              }
+            ]
+          }
+        }
+      ],
+      "surfaces": [
+        {
+          "id": "status",
+          "type": "status",
+          "title": "Usage in the sidebar footer",
+          "description": "One line with Mini's processor and memory use.",
+          "action": "sysmon.status.v1",
+          "placement": [
+            "sidebar-footer"
+          ],
+          "defaultOn": true,
+          "refreshSec": 5,
+          "privacy": "public",
+          "needs": [
+            "host.metrics"
+          ]
+        },
+        {
+          "id": "diagnostics",
+          "type": "settings-page",
+          "title": "Diagnostics",
+          "description": "Live charts, disk use and the support report, in Settings.",
+          "view": "diagnostics",
+          "section": "diagnostics",
+          "defaultOn": true,
+          "privacy": "public",
+          "needs": [
+            "host.metrics:manage"
+          ]
         }
       ],
       "capabilities": [
@@ -4455,8 +4999,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.0.0",
-    "sha256": "1a80aae5978366aa9c7bfb3ea626cd49cf3ac0ebad625cb69783cd7ce1d531c3",
-    "size": 70796,
+    "sha256": "e2cccb1c7dea32ab1d4a548e937d074ef60507742fa89c6725bb7c429ba7be16",
+    "size": 72422,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -4839,6 +5383,26 @@
                 "default": 6
               }
             }
+          },
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Due soon",
+            "items": [
+              {
+                "title": "Review the launch plan",
+                "subtitle": "Due tomorrow",
+                "icon": "flag"
+              },
+              {
+                "title": "Send the invoice",
+                "subtitle": "Due Friday",
+                "icon": "flag"
+              }
+            ]
           }
         },
         {
@@ -4864,6 +5428,25 @@
                 "default": 6
               }
             }
+          },
+          "placements": [
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "My open tasks",
+            "items": [
+              {
+                "title": "Write the release notes",
+                "subtitle": "In progress",
+                "icon": "kanban"
+              },
+              {
+                "title": "Fix the login bug",
+                "subtitle": "To do",
+                "icon": "kanban"
+              }
+            ]
           }
         }
       ],
@@ -4992,14 +5575,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.1.0",
-    "sha256": "43cb236b53c4116d9b984041edb7aa5aaff57b898ce6d43dcc78914c925da9b2",
-    "size": 202083,
+    "version": "1.2.0",
+    "sha256": "39d362b9f7b4b2c50b8bdaeccfd0ca8bed62e21256d7774f3d6a94df8c4a677c",
+    "size": 204267,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5105,6 +5688,28 @@
           "handler": "worker"
         },
         {
+          "id": "terminal.widget.sessions.v1",
+          "title": "Running sessions widget",
+          "description": "The shell sessions that are running now, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "terminal.output.v1",
           "title": "Read terminal output",
           "description": "The visible text and recent scrollback of a terminal session (the active one by default). Needs the Terminal view to be open.",
@@ -5141,6 +5746,77 @@
           },
           "sideEffect": "none",
           "handler": "ui"
+        },
+        {
+          "id": "terminal.clear.v1",
+          "title": "Clear the terminal screen",
+          "description": "Clears the visible screen of the active terminal session (the shell keeps running). Needs the Terminal view to be open.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "cleared": {
+                "type": "boolean"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        }
+      ],
+      "topbar": {
+        "actions": [
+          {
+            "id": "tab",
+            "title": "New tab",
+            "icon": "plus",
+            "action": "terminal.start.v1"
+          },
+          {
+            "id": "clear",
+            "title": "Clear",
+            "icon": "x",
+            "action": "terminal.clear.v1"
+          }
+        ]
+      },
+      "widgets": [
+        {
+          "id": "sessions",
+          "title": "Running sessions",
+          "description": "The shells that are running now and the folder each one is in",
+          "action": "terminal.widget.sessions.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 30,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Running sessions",
+            "items": [
+              {
+                "title": "zsh · mini",
+                "subtitle": "~/projects/mini",
+                "icon": "term",
+                "badge": "running"
+              },
+              {
+                "title": "bash · server",
+                "subtitle": "~/projects/server",
+                "icon": "term",
+                "badge": "running"
+              }
+            ]
+          }
         }
       ],
       "capabilities": [
@@ -5262,8 +5938,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.0.0",
-    "sha256": "5ac675e7885e70e863a18e9bf23f7a1d7d98c77bd578399df805bb486a27ce1e",
-    "size": 56719,
+    "sha256": "aef5c4d09c83bef6b7fd7411f2621eb38d5b8335408da2a004395467c8a6bd31",
+    "size": 58140,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

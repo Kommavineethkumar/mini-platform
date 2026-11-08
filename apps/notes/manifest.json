@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -226,6 +226,72 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "notes.widget.recent.v1",
+      "title": "Recent notes widget",
+      "description": "Your most recently edited notes, as a widget.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.new.v1",
+      "title": "Start a new note",
+      "description": "Opens an empty note in the Notes view, ready to type. Needs the Notes view to be open.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "started": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "notes.search.open.v1",
+      "title": "Search notes",
+      "description": "Puts the cursor in the Notes search box. Needs the Notes view to be open.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "focused": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "ui"
     }
   ],
   "widgets": [
@@ -252,9 +318,95 @@
             "default": 5
           }
         }
+      },
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Pinned notes",
+        "items": [
+          {
+            "title": "Plan for the week",
+            "subtitle": "Three things that matter",
+            "icon": "pin"
+          },
+          {
+            "title": "Reading list",
+            "subtitle": "Four books to start with",
+            "icon": "pin"
+          }
+        ]
+      }
+    },
+    {
+      "id": "recent",
+      "title": "Recent notes",
+      "description": "The notes you edited last, pinned or not",
+      "action": "notes.widget.recent.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "s",
+      "refreshSec": 60,
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "title": "How many",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 5
+          }
+        }
+      },
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Recent notes",
+        "items": [
+          {
+            "title": "Meeting notes",
+            "subtitle": "Agenda and follow-ups",
+            "icon": "note"
+          },
+          {
+            "title": "Trip ideas",
+            "subtitle": "Places to see in spring",
+            "icon": "note"
+          },
+          {
+            "title": "Plan for the week",
+            "subtitle": "Three things that matter",
+            "icon": "pin"
+          }
+        ]
       }
     }
   ],
+  "topbar": {
+    "actions": [
+      {
+        "id": "new",
+        "title": "New note",
+        "icon": "plus",
+        "action": "notes.new.v1"
+      },
+      {
+        "id": "search",
+        "title": "Search",
+        "icon": "search",
+        "action": "notes.search.open.v1"
+      }
+    ]
+  },
   "intents": [
     {
       "intent": "share.url",

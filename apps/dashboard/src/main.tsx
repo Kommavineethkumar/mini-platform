@@ -1,6 +1,7 @@
 import "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
+import { wireAudience } from "./ui/Redacted";
 import { createBridge } from "./bridge";
 import { explain } from "./client";
 import { createHost } from "./host";
@@ -16,6 +17,7 @@ mini.ready().then(async () => {
   const host = createHost(bridge);
   const store = new Store({ host, kv: mini.kv, settings: mini.settings });
   render(<App store={store} />, root);
+  wireAudience();
   mini.ui.setTitle("Dashboard");
 
   // Hidden Dashboards stay quiet: no timers, no requests (CONTRACT § 5, lifecycle).

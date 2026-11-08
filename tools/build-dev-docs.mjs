@@ -132,6 +132,7 @@ const SDK_TARGETS = {
   "type:CapabilityId": { type: "CapabilityId", union: true },
   "type:MiniEvent": { type: "MiniEvent" },
   "type:WidgetDef": { type: "WidgetDef" },
+  "type:SurfaceDef": { type: "SurfaceDef" },
   "type:WidgetData": { type: "WidgetData" },
   "type:WidgetItem": { type: "WidgetItem" },
   "type:WidgetInfo": { type: "WidgetInfo" },

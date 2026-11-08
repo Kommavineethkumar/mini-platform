@@ -5,6 +5,9 @@ quickstart.md
 concepts.md
 kinds.md
 manifest.md
+surfaces.md
+widgets.md
+top-bar-and-privacy.md
 sdk-reference.md
 capabilities.md
 actions-and-agents.md

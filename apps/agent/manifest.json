@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -671,6 +671,25 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "agent.chat.new.v1",
+      "title": "Start a new chat",
+      "description": "Opens a new, empty chat in the Agent view. Chats that are running keep going. Needs the Agent view to be open.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "started": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "ui"
     }
   ],
   "widgets": [
@@ -697,6 +716,27 @@
             "default": 5
           }
         }
+      },
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Agent runs",
+        "items": [
+          {
+            "title": "Summarise this week's notes",
+            "subtitle": "Step 3 of 5",
+            "icon": "agent",
+            "badge": "running"
+          },
+          {
+            "title": "Tidy the downloads folder",
+            "subtitle": "Finished",
+            "icon": "check"
+          }
+        ]
       }
     },
     {
@@ -722,9 +762,35 @@
             "default": 5
           }
         }
+      },
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Needs you",
+        "items": [
+          {
+            "title": "Send the weekly report?",
+            "subtitle": "The agent wants to email your team",
+            "icon": "bell",
+            "tint": "warn"
+          }
+        ]
       }
     }
   ],
+  "topbar": {
+    "actions": [
+      {
+        "id": "chat",
+        "title": "New chat",
+        "icon": "plus",
+        "action": "agent.chat.new.v1"
+      }
+    ]
+  },
   "intents": [
     {
       "intent": "ask.agent",

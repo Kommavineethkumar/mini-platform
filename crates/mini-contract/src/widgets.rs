@@ -1,0 +1,557 @@
+//! Widget placements, previews, sources, detail and the budgets of the lightweight widget runtime
+//! (docs/design/app-kinds.md §§ 7.0, 7.1, 7.6; change requests AK8 and AK19; CONTRACT § 3.7).
+//!
+//! `WidgetDef` (in `lib.rs`) carries one `#[serde(flatten)] ext: WidgetExt`, so every field added here is additive to
+//! `mini.app/v1`: an older host ignores `placements`, `preview`, `source`, `detailAction`, `detail` and `needs`.
+//! The twin of this file is `sdk/types/widgets.ts`; the shared numbers and rules are tested on both sides.
+//!
+//! Also here: `validate_data` (the one checker for a `WidgetData` value, used by the host for pulled and pushed data and by
+//! the manifest check for `preview`), the budget constants, and the plain shapes the host and the shell exchange
+//! (`WidgetClaim`, `RunStats`).
+
+use crate::{Manifest, MiniError, MiniResult, SideEffect, WidgetDef};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+/// Where a widget may be placed (docs/design/app-kinds.md § 7.0). A widget never shows where it lists no placement.
+pub const PLACEMENTS: &[&str] = &["topbar", "sidebar", "dashboard"];
+/// What a widget with no `placements` supports.
+pub const DEFAULT_PLACEMENTS: &[&str] = &["dashboard"];
+/// Largest `preview` (serialised bytes). A preview is static sample data shipped in the manifest.
+pub const PREVIEW_MAX_BYTES: usize = 8 * 1024;
+
+pub const KINDS: &[&str] = &["metric", "list", "chart", "table", "markdown", "progress", "timeline", "empty"];
+pub const TINTS: &[&str] = &["accent", "agent", "ok", "warn", "danger"];
+pub const MAX_ITEMS: usize = 100;
+
+/// Budgets of the lightweight widget runtime (docs/design/app-kinds.md § 7.6). The host enforces them; the numbers are here so
+/// the shell, the docs and the tests read one set.
+pub mod budget {
+    /// Worker CPU a single refresh may use (ms). More is an overrun.
+    pub const CPU_MS_PER_REFRESH: u64 = 50;
+    /// Shell render time of one widget (ms); measured by the shell and shown next to the host's numbers.
+    pub const RENDER_MS: u64 = 20;
+    /// A pulled or pushed `WidgetData` above this is rejected (bytes of JSON).
+    pub const PAYLOAD_MAX_BYTES: usize = 50 * 1024;
+    /// What the host keeps of one widget's last data (bytes). A single payload is already below it.
+    pub const HELD_MAX_BYTES: usize = 1024 * 1024;
+    /// Widget actions running at the same time across the host.
+    pub const IN_FLIGHT_MAX: usize = 4;
+    /// A widget refresh that takes longer is cancelled.
+    pub const TIMEOUT_MS: u64 = 5_000;
+    /// Per app: share of one core averaged over `APP_CPU_WINDOW_MS`, in thousandths (20 = 2 %).
+    pub const APP_CPU_PERMILLE: u64 = 20;
+    pub const APP_CPU_WINDOW_MS: i64 = 60_000;
+    /// Per app: worker memory above idle used by one widget run (bytes).
+    pub const APP_MEM_BYTES: u64 = 16 * 1024 * 1024;
+    /// After an overrun the widget refreshes this rarely (seconds).
+    pub const THROTTLED_REFRESH_SEC: u32 = 300;
+    /// Overruns in a row that pause the widget.
+    pub const PAUSE_AFTER_OVERRUNS: u32 = 3;
+    /// `mini.widgets.update` is accepted at most this often per widget (ms).
+    pub const PUSH_MIN_INTERVAL_MS: i64 = 5_000;
+    /// Data older than this many refresh periods shows as stale.
+    pub const STALE_AFTER_PERIODS: u32 = 2;
+    /// The reason shown when a widget is paused for using too much.
+    pub const PAUSED_REASON: &str = "Paused: used too much";
+}
+
+/// Where a widget's data comes from when it is not simply the widget's own `action` (§ 7.6 "What feeds it"). Exactly one of
+/// `action` (optionally of another app, `app`), `kv` or `url`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetSource {
+    /// A `none` action returning `WidgetData`. With `app`, another app's action (this app needs `actions.invoke`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// Fixed input for the action; the instance's own settings are merged over it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<Value>,
+    /// A key in this app's `storage.kv` that holds `WidgetData`: the widget runs with no worker at all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kv: Option<String>,
+    /// An https URL on a host the app declared in `net.fetch`; a GET that returns `WidgetData`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+impl WidgetSource {
+    pub fn kinds(&self) -> usize {
+        usize::from(self.action.is_some()) + usize::from(self.kv.is_some()) + usize::from(self.url.is_some())
+    }
+}
+
+/// `detail`: a click on the widget opens this view of the app (`params` are passed to it).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetDetail {
+    pub view: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Value>,
+}
+
+/// The fields AK8 and AK19 add to a widget declaration (flattened into `WidgetDef`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetExt {
+    /// `topbar`, `sidebar`, `dashboard`. Absent or empty: `dashboard` only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placements: Vec<String>,
+    /// Sample `WidgetData` for the Widget Gallery: static, never fetched, never real (§ 7.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<Value>,
+    /// A second `none` action returning `WidgetData` (`table`, `chart` or `markdown`) the shell draws in a detail sheet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail_action: Option<String>,
+    /// Or: a view of the app to open on a click.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<WidgetDetail>,
+    /// Where the data comes from, when it is not the widget's own `action`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<WidgetSource>,
+    /// The capabilities this widget's runs may use: fewer than the app has, never more. Absent: the app's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs: Option<Vec<String>>,
+}
+
+impl WidgetDef {
+    /// The placements a widget supports (`dashboard` when it lists none).
+    pub fn placements_or_default(&self) -> Vec<String> {
+        if self.ext.placements.is_empty() {
+            DEFAULT_PLACEMENTS.iter().map(|s| s.to_string()).collect()
+        } else {
+            self.ext.placements.clone()
+        }
+    }
+    pub fn supports(&self, placement: &str) -> bool {
+        self.placements_or_default().iter().any(|p| p == placement)
+    }
+}
+
+/// The `surface` claim a widget run carries (§ 6.2, § 7.6 "Capabilities"): its worker may use only `needs`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetClaim {
+    /// Always `widget`.
+    pub surface: String,
+    pub widget: String,
+    /// `None`: the app's own capabilities (nothing narrowed).
+    pub needs: Option<Vec<String>>,
+}
+
+impl WidgetClaim {
+    pub fn new(widget: &WidgetDef) -> Self {
+        WidgetClaim { surface: "widget".into(), widget: widget.id.clone(), needs: widget.ext.needs.clone() }
+    }
+    /// May a run under this claim use `capability`?
+    pub fn allows(&self, capability: &str) -> bool {
+        self.needs.as_ref().map_or(true, |n| n.iter().any(|c| c == capability))
+    }
+}
+
+/// What the worker runtime measured for one call.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RunStats {
+    /// Time spent running the worker's JavaScript (not waiting for the host), in microseconds.
+    pub cpu_micros: u64,
+    /// Heap in use when the call ended (bytes).
+    pub heap_bytes: u64,
+}
+
+// ---------------------------------------------------------------- manifest checks
+
+fn bad(w: &WidgetDef, msg: impl std::fmt::Display) -> MiniError {
+    MiniError::invalid(format!("widget {}: {msg}", w.id))
+}
+
+/// The checks of the fields in `WidgetExt`, run for each widget by `Manifest::validate`.
+pub fn validate_widget(m: &Manifest, w: &WidgetDef) -> MiniResult<()> {
+    let e = &w.ext;
+    let mut seen = std::collections::HashSet::new();
+    for p in &e.placements {
+        if !PLACEMENTS.contains(&p.as_str()) {
+            return Err(bad(w, format!("unknown placement {p} (topbar, sidebar, dashboard)")));
+        }
+        if !seen.insert(p.as_str()) {
+            return Err(bad(w, format!("placement {p} is listed twice")));
+        }
+    }
+    if let Some(pv) = &e.preview {
+        validate_data(pv).map_err(|x| bad(w, format!("preview is not valid WidgetData: {}", x.message)))?;
+        if serde_json::to_string(pv).map(|s| s.len()).unwrap_or(usize::MAX) > PREVIEW_MAX_BYTES {
+            return Err(bad(w, format!("preview is larger than {} KB", PREVIEW_MAX_BYTES / 1024)));
+        }
+    }
+    if e.detail.is_some() && e.detail_action.is_some() {
+        return Err(bad(w, "give detail or detailAction, not both"));
+    }
+    if let Some(a) = &e.detail_action {
+        match m.action(a) {
+            None => return Err(bad(w, format!("detailAction {a} is not one of this app's actions"))),
+            Some(d) if d.side_effect != SideEffect::None => return Err(bad(w, format!("detailAction {a} must have side effect none"))),
+            Some(_) => {}
+        }
+    }
+    if let Some(d) = &e.detail {
+        if !m.views.iter().any(|v| v.id == d.view) {
+            return Err(bad(w, format!("detail.view {} is not one of this app's views", d.view)));
+        }
+    }
+    if let Some(s) = &e.source {
+        if s.kinds() != 1 {
+            return Err(bad(w, "source needs exactly one of action, kv or url"));
+        }
+        if s.app.is_some() && s.action.is_none() {
+            return Err(bad(w, "source.app only goes with source.action"));
+        }
+        if let Some(a) = &s.action {
+            match &s.app {
+                None => match m.action(a) {
+                    None => return Err(bad(w, format!("source.action {a} is not one of this app's actions"))),
+                    Some(d) if d.side_effect != SideEffect::None => return Err(bad(w, format!("source.action {a} must have side effect none"))),
+                    Some(_) => {}
+                },
+                Some(app) => {
+                    if app == &m.id {
+                        return Err(bad(w, "source.app is this app: leave it out"));
+                    }
+                    if m.declares("actions.invoke").is_none() {
+                        return Err(bad(w, "another app's action as the source needs the actions.invoke capability"));
+                    }
+                }
+            }
+        }
+        if let Some(k) = &s.kv {
+            if k.is_empty() || k.chars().count() > 200 {
+                return Err(bad(w, "source.kv must be a key of 1-200 characters"));
+            }
+            if m.declares("storage.kv").is_none() {
+                return Err(bad(w, "source.kv needs the storage.kv capability"));
+            }
+        }
+        if let Some(u) = &s.url {
+            let host = u.strip_prefix("https://").map(|r| r.split(['/', '?', '#']).next().unwrap_or("").split('@').next_back().unwrap_or("").split(':').next().unwrap_or(""));
+            let Some(host) = host.filter(|h| !h.is_empty()) else {
+                return Err(bad(w, "source.url must be an https:// address"));
+            };
+            let hosts: Vec<&str> = m.declares("net.fetch").and_then(|c| c.constraints.get("hosts")).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            let listed = hosts.iter().any(|h| *h == host || h.strip_prefix("*.").is_some_and(|d| host.ends_with(&format!(".{d}"))));
+            if !listed {
+                return Err(bad(w, format!("source.url names {host}, which is not one of the hosts declared for net.fetch")));
+            }
+        }
+    }
+    if w.action.is_empty() && e.source.is_none() {
+        return Err(bad(w, "needs an action or a source"));
+    }
+    if let Some(needs) = &e.needs {
+        for n in needs {
+            if m.declares(n).is_none() {
+                return Err(bad(w, format!("needs {n}, which the app does not declare: a widget can have less than its app, never more")));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The widgets of a manifest (as JSON) in the short form the catalogue and the Widget Gallery use for apps that are not
+/// installed yet: no action ids, no input schema, only what a person needs to see and choose (`CatalogEntry.widgets`, AK8).
+pub fn catalog_widgets(manifest: &Value) -> Vec<Value> {
+    manifest["widgets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|w| {
+            let id = w["id"].as_str()?;
+            let title = w["title"].as_str()?;
+            let sizes: Vec<Value> = w["sizes"].as_array().filter(|a| !a.is_empty()).cloned().unwrap_or_else(|| vec![json!("m")]);
+            let default_size = w["defaultSize"].as_str().filter(|d| sizes.iter().any(|s| s == d)).map(str::to_string).or_else(|| sizes[0].as_str().map(str::to_string));
+            let placements: Vec<Value> = w["placements"].as_array().filter(|a| !a.is_empty()).cloned().unwrap_or_else(|| DEFAULT_PLACEMENTS.iter().map(|p| json!(p)).collect());
+            Some(json!({
+                "id": id, "title": title, "description": w["description"].as_str().unwrap_or(""),
+                "sizes": sizes, "defaultSize": default_size, "placements": placements,
+                "preview": w["preview"].clone(),
+            }))
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------- WidgetData
+
+fn inv(msg: impl Into<String>) -> MiniError {
+    MiniError::invalid(msg.into())
+}
+
+fn opt_string(o: &Map<String, Value>, k: &str, max: usize) -> MiniResult<()> {
+    match o.get(k) {
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::String(s)) if s.chars().count() <= max => Ok(()),
+        _ => Err(inv(format!("{k} must be a string of at most {max} characters"))),
+    }
+}
+
+fn check_open(v: Option<&Value>, at: &str) -> MiniResult<()> {
+    match v {
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::Object(o)) if o.get("app").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) => Ok(()),
+        _ => Err(inv(format!("{at}.open needs app"))),
+    }
+}
+
+fn check_action(v: Option<&Value>, at: &str) -> MiniResult<()> {
+    match v {
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::Object(o)) if o.get("id").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) && o.get("label").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) => Ok(()),
+        _ => Err(inv(format!("{at}.action needs id and label"))),
+    }
+}
+
+/// Check a `WidgetData` value (CONTRACT § 3.7): the kind is known and the fields that kind draws are there and well-typed.
+/// Extra fields are allowed (ignored by the shell).
+pub fn validate_data(v: &Value) -> MiniResult<()> {
+    let o = v.as_object().ok_or_else(|| inv("WidgetData must be an object"))?;
+    let kind = o.get("kind").and_then(Value::as_str).unwrap_or("");
+    if !KINDS.contains(&kind) {
+        return Err(inv(format!("kind must be one of {}", KINDS.join(", "))));
+    }
+    for k in ["title", "subtitle", "caption", "unit"] {
+        opt_string(o, k, 300)?;
+    }
+    if let Some(t) = o.get("updatedAt").filter(|t| !t.is_null()) {
+        if !t.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0) {
+            return Err(inv("updatedAt must be a time in milliseconds"));
+        }
+    }
+    let items = match o.get("items") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(a)) if a.len() <= MAX_ITEMS => Some(a),
+        Some(_) => return Err(inv(format!("items must be a list of at most {MAX_ITEMS}"))),
+    };
+    if let Some(items) = items {
+        for (i, it) in items.iter().enumerate() {
+            let at = format!("items[{i}]");
+            let io = it.as_object().ok_or_else(|| inv(format!("{at} must be an object")))?;
+            if !io.get("title").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
+                return Err(inv(format!("{at}.title is required")));
+            }
+            for k in ["subtitle", "icon", "badge", "id"] {
+                opt_string(io, k, 300).map_err(|e| inv(format!("{at}: {}", e.message)))?;
+            }
+            if let Some(t) = io.get("tint").filter(|t| !t.is_null()) {
+                if !t.as_str().is_some_and(|t| TINTS.contains(&t)) {
+                    return Err(inv(format!("{at}.tint must be one of {}", TINTS.join(", "))));
+                }
+            }
+            if let Some(t) = io.get("time").filter(|t| !t.is_null()) {
+                if !t.is_number() {
+                    return Err(inv(format!("{at}.time must be a time in milliseconds")));
+                }
+            }
+            check_open(io.get("open"), &at)?;
+            check_action(io.get("action"), &at)?;
+        }
+    }
+    match kind {
+        "metric" => match o.get("value") {
+            Some(Value::String(_)) | Some(Value::Number(_)) => {}
+            _ => return Err(inv("a metric needs a value (string or number)")),
+        },
+        "list" | "timeline" => {
+            if items.is_none() {
+                return Err(inv(format!("a {kind} needs items")));
+            }
+        }
+        "chart" => {
+            let s = o.get("series").and_then(Value::as_array).ok_or_else(|| inv("a chart needs series"))?;
+            for (i, se) in s.iter().enumerate() {
+                let pts = se.get("points").and_then(Value::as_array).ok_or_else(|| inv(format!("series[{i}].points is required")))?;
+                let ok = pts.iter().all(|p| p.as_array().is_some_and(|p| p.len() == 2 && (p[0].is_number() || p[0].is_string()) && p[1].is_number()));
+                if !ok || !se.get("name").is_some_and(Value::is_string) {
+                    return Err(inv(format!("series[{i}] needs a name and [x, y] points")));
+                }
+            }
+            if let Some(c) = o.get("chart").filter(|c| !c.is_null()) {
+                if !c.as_str().is_some_and(|c| matches!(c, "line" | "bar" | "area")) {
+                    return Err(inv("chart must be line, bar or area"));
+                }
+            }
+        }
+        "table" => {
+            let cols = o.get("columns").and_then(Value::as_array).ok_or_else(|| inv("a table needs columns"))?;
+            let rows = o.get("rows").and_then(Value::as_array).ok_or_else(|| inv("a table needs rows"))?;
+            if !cols.iter().all(Value::is_string) || !rows.iter().all(|r| r.as_array().is_some_and(|r| r.iter().all(|c| c.is_string() || c.is_number()))) {
+                return Err(inv("columns are strings; rows are lists of strings and numbers"));
+            }
+        }
+        "markdown" => {
+            if !o.get("markdown").is_some_and(Value::is_string) {
+                return Err(inv("a markdown widget needs markdown"));
+            }
+        }
+        "progress" => {
+            let p = o.get("progress").and_then(Value::as_object).ok_or_else(|| inv("a progress widget needs progress"))?;
+            if !(p.get("value").is_some_and(Value::is_number) && p.get("max").is_some_and(Value::is_number)) {
+                return Err(inv("progress needs value and max"));
+            }
+        }
+        "empty" => {
+            let e = o.get("empty").and_then(Value::as_object).ok_or_else(|| inv("an empty widget needs empty.text"))?;
+            if !e.get("text").is_some_and(Value::is_string) {
+                return Err(inv("an empty widget needs empty.text"));
+            }
+            check_action(e.get("action"), "empty")?;
+        }
+        _ => {}
+    }
+    if let Some(f) = o.get("footer").filter(|f| !f.is_null()) {
+        if !f.get("text").is_some_and(Value::is_string) {
+            return Err(inv("footer needs text"));
+        }
+        check_open(f.get("open"), "footer")?;
+    }
+    Ok(())
+}
+
+/// `validate_data` plus the payload cap (§ 7.6): the check the host applies to every pulled or pushed value.
+pub fn validate_payload(v: &Value) -> MiniResult<usize> {
+    let len = serde_json::to_string(v).map(|s| s.len()).unwrap_or(usize::MAX);
+    if len > budget::PAYLOAD_MAX_BYTES {
+        return Err(MiniError::new(crate::ErrorCode::InvalidInput, format!("The widget sent {} KB; the most a widget may send is {} KB.", len.div_ceil(1024), budget::PAYLOAD_MAX_BYTES / 1024))
+            .with_detail(json!({ "reason": "payload_too_large", "bytes": len, "maxBytes": budget::PAYLOAD_MAX_BYTES })));
+    }
+    validate_data(v)?;
+    Ok(len)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest(widgets: Value) -> Manifest {
+        let mut m: Manifest = serde_json::from_value(json!({
+            "schema": "mini.app/v1", "id": "dev.acme.thing", "name": "Thing", "version": "1.0.0", "publisher": {"id": "acme", "name": "Acme"},
+            "entry": {"ui": "ui/index.html", "worker": "worker.js"},
+            "views": [{"id": "main", "title": "Thing", "slots": ["full-page"]}, {"id": "detail", "title": "Detail", "slots": ["pane"]}],
+            "actions": [
+                {"id": "thing.widget.v1", "title": "W", "sideEffect": "none", "handler": "worker"},
+                {"id": "thing.detail.v1", "title": "D", "sideEffect": "none", "handler": "worker"},
+                {"id": "thing.write.v1", "title": "X", "sideEffect": "local", "handler": "worker"}
+            ],
+            "capabilities": [{"id": "storage.kv", "reason": "k"}, {"id": "net.fetch", "reason": "n", "hosts": ["api.example.com", "*.cdn.example.org"]}]
+        })).unwrap();
+        m.widgets = serde_json::from_value(widgets).unwrap();
+        m
+    }
+
+    fn check(w: Value) -> Result<(), String> {
+        manifest(json!([w])).validate().map_err(|e| e.message)
+    }
+
+    #[test]
+    fn flattened_fields_round_trip_and_old_manifests_are_unchanged() {
+        let w: WidgetDef = serde_json::from_value(json!({"id": "a", "title": "A", "action": "thing.widget.v1"})).unwrap();
+        assert!(w.ext == WidgetExt::default());
+        assert_eq!(serde_json::to_value(&w).unwrap(), json!({"id": "a", "title": "A", "action": "thing.widget.v1"}));
+        let w: WidgetDef = serde_json::from_value(json!({"id": "a", "title": "A", "action": "thing.widget.v1", "placements": ["sidebar", "dashboard"],
+            "preview": {"kind": "metric", "value": 3}, "detail": {"view": "detail", "params": {"x": 1}}, "needs": ["storage.kv"]})).unwrap();
+        assert_eq!(w.ext.placements, ["sidebar", "dashboard"]);
+        assert_eq!(w.ext.detail.as_ref().unwrap().view, "detail");
+        let back = serde_json::to_value(&w).unwrap();
+        assert_eq!(back["placements"], json!(["sidebar", "dashboard"]));
+        assert_eq!(back["preview"]["value"], 3);
+        assert!(w.supports("sidebar") && !w.supports("topbar"));
+        let plain: WidgetDef = serde_json::from_value(json!({"id": "a", "title": "A", "action": "x"})).unwrap();
+        assert!(plain.supports("dashboard") && !plain.supports("sidebar"), "dashboard is the default placement");
+    }
+
+    #[test]
+    fn placements_preview_detail_are_checked() {
+        let base = || json!({"id": "a", "title": "A", "action": "thing.widget.v1"});
+        let with = |k: &str, v: Value| { let mut b = base(); b[k] = v; b };
+        assert!(check(with("placements", json!(["sidebar", "topbar", "dashboard"]))).is_ok());
+        assert!(check(with("placements", json!(["lockscreen"]))).unwrap_err().contains("unknown placement"));
+        assert!(check(with("placements", json!(["sidebar", "sidebar"]))).unwrap_err().contains("twice"));
+        assert!(check(with("preview", json!({"kind": "list", "items": [{"title": "One"}]}))).is_ok());
+        assert!(check(with("preview", json!({"kind": "pie"}))).unwrap_err().contains("preview is not valid"));
+        let big = json!({"kind": "markdown", "markdown": "x".repeat(PREVIEW_MAX_BYTES + 10)});
+        assert!(check(with("preview", big)).unwrap_err().contains("larger than"));
+        assert!(check(with("detailAction", json!("thing.detail.v1"))).is_ok());
+        assert!(check(with("detailAction", json!("thing.write.v1"))).unwrap_err().contains("side effect none"));
+        assert!(check(with("detailAction", json!("nope.v1"))).unwrap_err().contains("not one of this app's actions"));
+        assert!(check(with("detail", json!({"view": "detail"}))).is_ok());
+        assert!(check(with("detail", json!({"view": "missing"}))).unwrap_err().contains("not one of this app's views"));
+        let mut both = base();
+        both["detail"] = json!({"view": "detail"});
+        both["detailAction"] = json!("thing.detail.v1");
+        assert!(check(both).unwrap_err().contains("not both"));
+    }
+
+    #[test]
+    fn sources_and_needs_are_checked() {
+        let base = |s: Value| json!({"id": "a", "title": "A", "source": s});
+        assert!(check(base(json!({"action": "thing.widget.v1"}))).is_ok(), "a widget may have a source and no action");
+        assert!(check(base(json!({"kv": "widget.cache"}))).is_ok());
+        assert!(check(base(json!({"url": "https://api.example.com/w.json"}))).is_ok());
+        assert!(check(base(json!({"url": "https://x.cdn.example.org/w.json"}))).is_ok(), "wildcard hosts match");
+        assert!(check(base(json!({"url": "https://evil.example.net/w.json"}))).unwrap_err().contains("not one of the hosts"));
+        assert!(check(base(json!({"url": "http://api.example.com/w.json"}))).unwrap_err().contains("https"));
+        assert!(check(base(json!({"action": "thing.widget.v1", "kv": "k"}))).unwrap_err().contains("exactly one"));
+        assert!(check(base(json!({"action": "thing.write.v1"}))).unwrap_err().contains("side effect none"));
+        assert!(check(base(json!({"app": "dev.other", "action": "other.w.v1"}))).unwrap_err().contains("actions.invoke"));
+        assert!(check(json!({"id": "a", "title": "A"})).unwrap_err().contains("not one of this app's actions"));
+        let w = |needs: Value| json!({"id": "a", "title": "A", "action": "thing.widget.v1", "needs": needs});
+        assert!(check(w(json!(["storage.kv"]))).is_ok());
+        assert!(check(w(json!(["host.fs"]))).unwrap_err().contains("less than its app, never more"));
+    }
+
+    #[test]
+    fn claim_allows_only_needs() {
+        let m = manifest(json!([{"id": "a", "title": "A", "action": "thing.widget.v1", "needs": ["storage.kv"]}, {"id": "b", "title": "B", "action": "thing.widget.v1"}]));
+        let a = WidgetClaim::new(&m.widgets[0]);
+        assert!(a.allows("storage.kv") && !a.allows("net.fetch"));
+        assert!(WidgetClaim::new(&m.widgets[1]).allows("net.fetch"), "no needs: the app's own capabilities");
+    }
+
+    #[test]
+    fn catalog_form_has_what_a_person_chooses_from() {
+        let man = json!({"widgets": [{"id": "a", "title": "A", "action": "x", "sizes": ["s", "l"], "defaultSize": "l", "placements": ["sidebar"], "preview": {"kind": "metric", "value": 1}}, {"id": "b", "title": "B", "action": "y"}]});
+        let c = catalog_widgets(&man);
+        assert_eq!(c.len(), 2);
+        assert_eq!(c[0]["placements"], json!(["sidebar"]));
+        assert_eq!(c[0]["defaultSize"], "l");
+        assert!(c[0].get("action").is_none(), "action ids are not part of the catalogue form");
+        assert_eq!(c[1]["placements"], json!(["dashboard"]));
+        assert_eq!(c[1]["sizes"], json!(["m"]));
+    }
+
+    #[test]
+    fn payload_cap() {
+        assert!(validate_payload(&json!({"kind": "metric", "value": 1})).is_ok());
+        let big = json!({"kind": "markdown", "markdown": "x".repeat(60 * 1024)});
+        let e = validate_payload(&big).unwrap_err();
+        assert_eq!(e.detail.as_ref().unwrap()["reason"], "payload_too_large");
+        assert!(e.message.contains("50 KB"));
+    }
+
+    #[test]
+    fn widget_data_kinds() {
+        assert!(validate_data(&json!({"kind": "metric", "value": 3, "unit": "tasks"})).is_ok());
+        assert!(validate_data(&json!({"kind": "metric"})).is_err());
+        assert!(validate_data(&json!({"kind": "list", "items": [{"title": "A", "tint": "warn", "open": {"app": "dev.mini.notes", "params": {"id": "n1"}}}]})).is_ok());
+        assert!(validate_data(&json!({"kind": "list", "items": [{"subtitle": "no title"}]})).is_err());
+        assert!(validate_data(&json!({"kind": "list", "items": [{"title": "A", "tint": "pink"}]})).is_err());
+        assert!(validate_data(&json!({"kind": "list", "items": [{"title": "A", "action": {"id": "x.y.v1"}}]})).is_err());
+        assert!(validate_data(&json!({"kind": "chart", "chart": "bar", "series": [{"name": "runs", "points": [["Mon", 2], [2, 3]]}]})).is_ok());
+        assert!(validate_data(&json!({"kind": "chart", "series": [{"name": "runs", "points": [[1]]}]})).is_err());
+        assert!(validate_data(&json!({"kind": "table", "columns": ["a"], "rows": [["x"], [1]]})).is_ok());
+        assert!(validate_data(&json!({"kind": "progress", "progress": {"value": 1, "max": 3}})).is_ok());
+        assert!(validate_data(&json!({"kind": "empty", "empty": {"text": "Nothing yet", "action": {"id": "a.b.v1", "label": "Add"}}})).is_ok());
+        assert!(validate_data(&json!({"kind": "empty"})).is_err());
+        assert!(validate_data(&json!({"kind": "markdown", "markdown": "**hi**", "footer": {"text": "All", "open": {"app": "x"}}})).is_ok());
+        assert!(validate_data(&json!({"kind": "pie"})).is_err());
+        assert!(validate_data(&json!([])).is_err());
+    }
+}

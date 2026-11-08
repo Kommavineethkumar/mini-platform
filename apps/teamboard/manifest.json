@@ -380,6 +380,26 @@
             "default": 6
           }
         }
+      },
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Due soon",
+        "items": [
+          {
+            "title": "Review the launch plan",
+            "subtitle": "Due tomorrow",
+            "icon": "flag"
+          },
+          {
+            "title": "Send the invoice",
+            "subtitle": "Due Friday",
+            "icon": "flag"
+          }
+        ]
       }
     },
     {
@@ -405,6 +425,25 @@
             "default": 6
           }
         }
+      },
+      "placements": [
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "My open tasks",
+        "items": [
+          {
+            "title": "Write the release notes",
+            "subtitle": "In progress",
+            "icon": "kanban"
+          },
+          {
+            "title": "Fix the login bug",
+            "subtitle": "To do",
+            "icon": "kanban"
+          }
+        ]
       }
     }
   ],

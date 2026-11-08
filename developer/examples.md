@@ -177,59 +177,59 @@ The view maps host error codes to sentences. Nothing the person sees is a code.
 ### 8. Being a good citizen of Mini
 
 ```json file=../apps/notes/manifest.json lines=231-283
-  "widgets": [
-    {
-      "id": "pinned",
-      "title": "Pinned notes",
-      "description": "The notes you pinned, most recently edited first",
-      "action": "notes.widget.pinned.v1",
-      "sizes": [
-        "s",
-        "m",
-        "l"
-      ],
-      "defaultSize": "m",
-      "refreshSec": 120,
+      "id": "notes.widget.recent.v1",
+      "title": "Recent notes widget",
+      "description": "Your most recently edited notes, as a widget.",
       "input": {
         "type": "object",
         "properties": {
           "limit": {
             "type": "integer",
-            "title": "How many",
             "minimum": 1,
-            "maximum": 20,
-            "default": 5
+            "maximum": 20
           }
         }
-      }
-    }
-  ],
-  "intents": [
-    {
-      "intent": "share.url",
-      "title": "Save to Notes",
-      "action": "notes.create.v1",
-      "map": {
-        "text": "{$.title}\n{$.url}\n\n{$.excerpt}"
-      }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     },
     {
-      "intent": "share.text",
-      "title": "Save to Notes",
-      "action": "notes.create.v1",
-      "map": {
-        "text": "{$.title}\n\n{$.text}"
-      }
+      "id": "notes.new.v1",
+      "title": "Start a new note",
+      "description": "Opens an empty note in the Notes view, ready to type. Needs the Notes view to be open.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "started": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "ui"
     },
     {
-      "intent": "create.note",
-      "title": "New note",
-      "action": "notes.create.v1",
-      "map": {
-        "text": "{$.title}\n\n{$.text}"
-      }
-    }
-  ],
+      "id": "notes.search.open.v1",
+      "title": "Search notes",
+      "description": "Puts the cursor in the Notes search box. Needs the Notes view to be open.",
+      "input": {
+        "type": "object",
+        "properties": {}
 ```
 
 Three intents make Notes a target of "send to": a link, some text or "new note" from any other app lands in a note, with `map` shaping the incoming data into the action's input. The widget declaration makes a "Pinned notes" card on the Dashboard whose rows open the note. See [Integrating with Mini](integrating.md).

@@ -12,6 +12,7 @@ export interface ActivityRow { id: string; at: number; appId?: string; action?: 
 export interface WidgetList { decls: WidgetDecl[]; source: "widgets" | "apps" | "none"; note?: string }
 export type RequestsResult = { ok: true; requests: PendingRequest[] } | { ok: false; reason: "forbidden" | "error"; message: string };
 export interface AppSummary { count: number | null; apps: { id: string; name: string }[]; sessions: number | null; source: "apps" | "actions" }
+export interface HostWidget { status: "loading" | "ok" | "stale" | "error" | "paused" | "off"; data: unknown; updatedAt?: number | null; reason?: string; error?: string }
 export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string }
 
 export interface HostApi {
@@ -21,6 +22,10 @@ export interface HostApi {
   invokeRead(action: string, input: unknown): Promise<unknown>;
   /** Run an action because the person pressed a button: waits for approvals. */
   invokePerson(action: string, input: unknown): Promise<unknown>;
+  /** What the host's widget runtime (AK19) knows of an app widget: runs it when due, applies its budgets, and says if it is stale, paused or off. */
+  widgetRead?(app: string, widget: string, input?: Record<string, unknown>): Promise<HostWidget>;
+  /** The app widgets on screen now (an empty list when hidden): the host refreshes those only. */
+  widgetWatch?(list: { app: string; widget: string; input?: Record<string, unknown> }[]): Promise<void>;
   activity(limit: number): Promise<ActivityRow[]>;
   requests(): Promise<RequestsResult>;
   summary(): Promise<AppSummary>;
@@ -69,12 +74,15 @@ function parseSizes(v: unknown): Size[] {
 
 export function parseDecl(w: unknown, app?: { id: string; name: string; icon?: string }): WidgetDecl | null {
   if (!isObj(w)) return null;
-  const appId = str(w.appId, 200) ?? app?.id, id = str(w.id, 100), action = str(w.action, 200), title = str(w.title, 100);
-  if (!appId || !id || !action || !title) return null;
+  const appId = str(w.appId, 200) ?? app?.id, id = str(w.id, 100), title = str(w.title, 100);
+  // A widget with a `source` (AK19) has no action of its own: the host runs it.
+  const action = str(w.action, 200) ?? (typeof w.sourceKind === "string" || isObj(w.source) ? "" : undefined);
+  if (!appId || !id || action === undefined || !title) return null;
+  const placements = Array.isArray(w.placements) ? w.placements.filter((x): x is string => typeof x === "string") : undefined;
   const sizes = parseSizes(w.sizes);
   const defaultSize = (SIZES as unknown[]).includes(w.defaultSize) && sizes.includes(w.defaultSize as Size) ? (w.defaultSize as Size) : sizes[0];
   const refresh = typeof w.refreshSec === "number" && w.refreshSec > 0 ? Math.max(MIN_REFRESH, w.refreshSec) : 300;
-  return { appId, appName: str(w.appName, 100) ?? app?.name ?? appId, icon: str(w.icon, 300) ?? app?.icon, id, title, description: str(w.description, 300), action, sizes, defaultSize, refreshSec: refresh, input: isObj(w.input) ? (w.input as JsonSchema) : undefined };
+  return { appId, appName: str(w.appName, 100) ?? app?.name ?? appId, icon: str(w.icon, 300) ?? app?.icon, id, title, description: str(w.description, 300), action, sizes, defaultSize, refreshSec: refresh, input: isObj(w.input) ? (w.input as JsonSchema) : undefined, privacy: str(w.privacy, 20), ...(placements ? { placements } : {}) };
 }
 
 /** `GET /api/v1/widgets` → `{widgets: [...]}` (or a bare array). */
