@@ -32,6 +32,10 @@ SetCompressor /SOLID lzma
 
 !define APP "Mini"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
+; The AppUserModelID Windows files Mini's toast notifications under (Settings > System > Notifications lists "Mini" by this
+; registration). It must equal AUMID in crates/mini-desktop/src/notifications/windows.rs and the macOS bundle id.
+!define AUMID "dev.mini.Mini"
+!define AUMID_KEY "Software\Classes\AppUserModelId\${AUMID}"
 !define WV2_CLIENT "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define WV2_URL "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 
@@ -119,6 +123,10 @@ Section "Mini" SecMain
   CreateShortCut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\mini.exe" "" "$INSTDIR\mini.ico" 0 SW_SHOWNORMAL "" "Mini"
 
   WriteRegStr HKCU "Software\${APP}" "InstallDir" "$INSTDIR"
+  ; Native notifications (P3d): per-user AppUserModelID registration, so a toast shows "Mini" and its icon (no admin rights).
+  WriteRegStr HKCU "${AUMID_KEY}" "DisplayName" "${APP}"
+  WriteRegStr HKCU "${AUMID_KEY}" "IconUri" "$INSTDIR\mini.ico"
+  WriteRegDWORD HKCU "${AUMID_KEY}" "ShowInSettings" 1
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${APP}"
@@ -215,6 +223,7 @@ Section "Uninstall"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${UNINST_KEY}"
   DeleteRegKey HKCU "Software\${APP}"
+  DeleteRegKey HKCU "${AUMID_KEY}"
   ; Background Mini (AK20): "Start Mini at login" lives in the per-user Run key.
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Mini"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'

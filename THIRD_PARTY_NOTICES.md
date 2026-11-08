@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 383 components that ship in Mini's downloads: 344 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 37 JavaScript packages built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own.
+It covers 384 components that ship in Mini's downloads: 345 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 37 JavaScript packages built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -11,7 +11,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 
 | Licence relied on | Rust crates | JavaScript packages | Native | Total |
 | --- | ---: | ---: | ---: | ---: |
-| MIT | 305 | 37 | 0 | 342 |
+| MIT | 306 | 37 | 0 | 343 |
 | Unicode-3.0 | 15 | 0 | 0 | 15 |
 | Apache-2.0 | 4 | 0 | 0 | 4 |
 | Unlicense | 3 | 0 | 0 | 3 |
@@ -29,7 +29,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | CDLA-Permissive-2.0 | 1 | 0 | 0 | 1 |
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
-| **Total** | 344 | 37 | 2 | 383 |
+| **Total** | 345 | 37 | 2 | 384 |
 
 ## Components under file-level copyleft
 
@@ -41,7 +41,7 @@ These are under the Mozilla Public License 2.0. Mini ships them unmodified. Unde
 
 ### MIT
 
-348 components, 8 versions of the text.
+349 components, 8 versions of the text.
 
 #### MIT text 1 of 8
 
@@ -282,6 +282,7 @@ Applies to:
 * objc2-io-kit 0.3.2 (macos only) - Copyright (c) the objc2-io-kit authors
 * objc2-io-surface 0.3.2 (macos only) - Copyright (c) the objc2-io-surface authors
 * objc2-quartz-core 0.3.2 (macos only) - Copyright (c) the objc2-quartz-core authors
+* objc2-user-notifications 0.3.2 (macos only) - Copyright (c) the objc2-user-notifications authors
 * objc2-web-kit 0.3.2 (macos only) - Copyright (c) the objc2-web-kit authors
 * once_cell 1.21.4
 * ordered-stream 0.2.0 (linux only)
@@ -2766,6 +2767,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | objc2-io-kit | 0.3.2 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
 | objc2-io-surface | 0.3.2 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
 | objc2-quartz-core | 0.3.2 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
+| objc2-user-notifications | 0.3.2 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
 | objc2-web-kit | 0.3.2 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
 | once_cell | 1.21.4 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | option-ext | 0.2.0 | Rust crate | MPL-2.0 | MPL-2.0 | linux, macos |

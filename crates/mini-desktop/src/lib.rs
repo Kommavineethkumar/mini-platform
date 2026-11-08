@@ -20,6 +20,8 @@ pub mod events;
 pub mod geometry;
 pub mod ipc;
 pub mod login;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+pub mod notifications; // P3d: native OS notifications
 pub mod mackeys;
 pub mod occlusion;
 pub mod ops;

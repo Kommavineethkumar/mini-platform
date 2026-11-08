@@ -204,6 +204,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     // Background Mini (AK20): what the OS can do (tray, login item) is reported to the host so Settings can say it; a launch by the
     // login item (`--background`) with the setting on opens without a window.
     let bg_handle = running.background();
+    let delivery = running.delivery();
     let bg_paths = bgrun::paths(&profile);
     let facts: bgrun::SharedFacts = Arc::new(Mutex::new(bgrun::initial_facts(&bg_paths)));
     facts.lock().unwrap_or_else(|e| e.into_inner()).report(&bg_handle);
@@ -349,6 +350,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     }
 
     let mut bgrt = BgRuntime::new(proxy.clone(), bg_handle.clone(), facts.clone(), initial);
+    crate::notifications::report_windows(&delivery, !start_hidden, 0, false);
     if start_hidden {
         native.start_hidden();
         #[cfg(target_os = "macos")]
@@ -360,6 +362,8 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
         }
     }
     rt.spawn(bgrun::watch(bg_handle.clone(), proxy.clone(), facts, bg_paths));
+    // Native OS notifications (P3d): the host decides, this draws; the window events below tell the host when Mini is focused.
+    crate::notifications::start(delivery.clone(), rt.handle());
     let rt_handle = rt.handle().clone();
 
     let mut finisher = Finisher { running: Some(running), rt: rt.handle().clone(), profile: profile.clone(), done: false };
@@ -504,11 +508,13 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 if bgrt.close_main(&native) == CloseDecision::Quit {
                     let _ = proxy.send_event(UserEvent::Quit);
                 }
+                crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), false);
             }
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } if native.window_id_of(window_id) == Some(MAIN_WINDOW) => {
                 if bgrt.close_main(&native) == CloseDecision::Quit {
                     let _ = proxy.send_event(UserEvent::Quit);
                 }
+                crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), false);
             }
             Event::UserEvent(UserEvent::Background(snap)) => bgrt.apply(snap),
             Event::UserEvent(UserEvent::OpenRequest) => bgrt.open(&native, target),
@@ -520,6 +526,12 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 TrayCommand::Settings => {
                     bgrt.open(&native, target);
                     let _ = proxy.send_event(UserEvent::Menu(MenuAction::Settings));
+                }
+                TrayCommand::Running => {
+                    // AK11: the count line opens Settings, Running.
+                    bgrt.open(&native, target);
+                    native.focus_main();
+                    sink.emit(HostEvent::new("view.open", json!({ "appId": "core", "viewId": "settings", "slot": "pane", "params": { "section": "running" } })));
                 }
                 TrayCommand::PauseOneHour => {
                     let bg = bg_handle.clone();
@@ -542,6 +554,10 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     native.window_blurred(&id);
                 }
+                crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), false);
+            }
+            Event::WindowEvent { event: WindowEvent::Focused(true), .. } => {
+                crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), true);
             }
             Event::WindowEvent { window_id, event: WindowEvent::Resized(_), .. } => {
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {

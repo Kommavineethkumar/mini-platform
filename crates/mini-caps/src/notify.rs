@@ -457,6 +457,10 @@ impl Capability for NotifyCap {
                     if let Some(view) = toast_view(&call.args, &app)? {
                         payload["view"] = view;
                     }
+                    // `deliver: true`: the host may also show this as a native notification when no Mini window is focused (P3d).
+                    if call.args.get("deliver").and_then(Value::as_bool) == Some(true) {
+                        payload["deliver"] = json!(true);
+                    }
                     call.env
                         .emit(Event::new("toast", payload).for_app(&app));
                 }

@@ -29,9 +29,9 @@
     ]
   },
   "summary": {
-    "components": 383,
+    "components": 384,
     "byEcosystem": {
-      "rust": 344,
+      "rust": 345,
       "js": 37,
       "native": 2
     },
@@ -48,7 +48,7 @@
       "CDLA-Permissive-2.0": 1,
       "ISC": 2,
       "LicenseRef-PublicDomain-SQLite": 1,
-      "MIT": 342,
+      "MIT": 343,
       "MIT AND Unicode-3.0": 2,
       "MPL-2.0": 1,
       "Unicode-3.0": 15,
@@ -85,7 +85,7 @@
       "Unlicense": 1,
       "Unlicense OR MIT": 2,
       "Zlib": 2,
-      "Zlib OR Apache-2.0 OR MIT": 10
+      "Zlib OR Apache-2.0 OR MIT": 11
     },
     "buildTimeOnlyCrates": 74
   },
@@ -4165,6 +4165,26 @@
       "repository": "https://github.com/madsmtm/objc2",
       "copyright": [
         "Copyright (c) the objc2-quartz-core authors"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "objc2-user-notifications",
+      "version": "0.3.2",
+      "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "macos"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/madsmtm/objc2",
+      "copyright": [
+        "Copyright (c) the objc2-user-notifications authors"
       ],
       "texts": [
         "56959050891f"
