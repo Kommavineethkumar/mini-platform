@@ -5,7 +5,8 @@ import type { BrokerApp, BrokerFrame } from "./islandLink";
 import { LinkBroker } from "./islandLink";
 import { activityState, forgetApp, receiveActivity, sweepNow } from "./islandActivities";
 import { ISLAND_ID } from "./island";
-import { apps, eventTaps } from "./store";
+import { ISLAND_HINT_KEY, islandSwitch, switchNotice } from "./islandChoice";
+import { apps, eventTaps, toast } from "./store";
 import { callFrame, frameById, handleCentrally, post, type FrameCtx } from "../frame/bridge";
 import type { AppMessage } from "./bridgeMsg";
 
@@ -66,4 +67,29 @@ export function wireIsland() {
     if (Object.keys(activityState.value.items).length) sweepNow();
   }, 1000);
   effect(() => { void apps.value; untracked(() => broker.appsChanged()); });
+  watchIslandSwitch();
+}
+
+/**
+ * Tell the person what happened when the Island app is installed, removed, enabled or disabled: the band switches by itself (IslandHost
+ * mounts or drops the app's frame as soon as the apps list changes), this adds the first-use hint and the way back.
+ * Armed by the host's `apps.changed` event for the Island app, so a plain page load never toasts.
+ */
+function watchIslandSwitch() {
+  let armed: { prev: typeof apps.value; timer: ReturnType<typeof setTimeout> } | null = null;
+  eventTaps.add((ev) => {
+    if (ev.type !== "apps.changed" || ev.appId !== ISLAND_ID || armed) return;
+    armed = { prev: apps.value, timer: setTimeout(() => { armed = null; }, 6000) };
+  });
+  effect(() => {
+    const now = apps.value;
+    if (!armed || now === armed.prev) return;
+    const sw = islandSwitch(armed.prev, now);
+    clearTimeout(armed.timer);
+    armed = null;
+    let seen = true;
+    try { seen = localStorage.getItem(ISLAND_HINT_KEY) === "1"; if (sw === "to-island") localStorage.setItem(ISLAND_HINT_KEY, "1"); } catch { /* private mode: show it every time */ seen = false; }
+    const text = switchNotice(sw, seen);
+    if (text) untracked(() => toast(text, { icon: "check" }));
+  });
 }

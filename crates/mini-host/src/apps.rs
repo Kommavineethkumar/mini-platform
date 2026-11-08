@@ -223,8 +223,14 @@ pub fn in_context(app: &InstalledApp, ctx: &Context) -> bool {
     }
 }
 
-/// Apps visible in a context = user ∪ workspace ∪ project ∪ org(required). One entry per app id,
-/// the most specific scope wins. Includes disabled apps (callers filter).
+/// Which of two installs of one app runs: an enabled install beats a disabled one (a switched-off copy must not hide a working
+/// one), then the more specific scope (project > workspace > organisation > personal).
+fn runs_before(a: &InstalledApp, b: &InstalledApp) -> bool {
+    (a.enabled, scope_rank(&a.scope)) > (b.enabled, scope_rank(&b.scope))
+}
+
+/// Apps visible in a context = user ∪ workspace ∪ project ∪ org(required). One entry per app id: the enabled install of the
+/// most specific scope wins. Includes disabled apps (callers filter).
 pub fn visible_apps(state: &HostState, ctx: &Context) -> MiniResult<Vec<InstalledApp>> {
     let mut out: Vec<InstalledApp> = Vec::new();
     for app in state.store.app_list()? {
@@ -232,7 +238,7 @@ pub fn visible_apps(state: &HostState, ctx: &Context) -> MiniResult<Vec<Installe
             continue;
         }
         if let Some(existing) = out.iter_mut().find(|a| a.id == app.id) {
-            if scope_rank(&app.scope) > scope_rank(&existing.scope) {
+            if runs_before(&app, existing) {
                 *existing = app;
             }
         } else {
@@ -240,6 +246,45 @@ pub fn visible_apps(state: &HostState, ctx: &Context) -> MiniResult<Vec<Installe
         }
     }
     Ok(out)
+}
+
+/// Every install of the apps visible in `ctx`, grouped by app id (the order of `visible_apps`), most specific scope first.
+/// The first install of each group is the one that runs here (see `visible_apps`).
+pub fn visible_installs(state: &HostState, ctx: &Context) -> MiniResult<Vec<(String, Vec<InstalledApp>)>> {
+    let mut groups: Vec<(String, Vec<InstalledApp>)> = Vec::new();
+    for app in state.store.app_list()? {
+        if !in_context(&app, ctx) {
+            continue;
+        }
+        match groups.iter_mut().find(|(id, _)| *id == app.id) {
+            Some((_, v)) => v.push(app),
+            None => groups.push((app.id.clone(), vec![app])),
+        }
+    }
+    for (_, v) in groups.iter_mut() {
+        v.sort_by(|a, b| (b.enabled, scope_rank(&b.scope)).cmp(&(a.enabled, scope_rank(&a.scope))));
+    }
+    Ok(groups)
+}
+
+/// `GET /api/v1/apps`: one row per app id (the install that runs in this context), plus `installs`, one entry per
+/// install scope in this context (`scope`, `version`, `enabled`, `required`, `source`, `active`). Uninstalling or
+/// disabling one scope never touches another.
+pub fn list_json(state: &HostState, ctx: &Context) -> MiniResult<Vec<Value>> {
+    Ok(visible_installs(state, ctx)?
+        .into_iter()
+        .map(|(_, installs)| {
+            let mut v = app_json(&installs[0]);
+            v["installs"] = Value::Array(
+                installs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, a)| json!({ "scope": a.scope, "version": a.version, "enabled": a.enabled, "required": a.required, "source": a.source, "active": i == 0 }))
+                    .collect(),
+            );
+            v
+        })
+        .collect())
 }
 
 pub fn visible_app(state: &HostState, ctx: &Context, id: &str) -> MiniResult<Option<InstalledApp>> {
@@ -297,6 +342,10 @@ fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
             c.constraints.get("hosts").map(|v| v.to_string()).unwrap_or_else(|| "the internet".into())
         ),
         "host.webview" => "Show web pages".into(),
+        "host.metrics" if c.constraints.get("manage").and_then(|v| v.as_bool()) == Some(true) => {
+            "See how much memory, processor and disk space Mini itself uses (never other programs), open the folder of its caches and clear the ones it can rebuild".into()
+        }
+        "host.metrics" => "See how much memory, processor and disk space Mini itself uses (never other programs)".into(),
         "vault" => "Ask you each time before it fills or lists your saved passwords and keys".into(),
         "model" => "Use your AI models".into(),
         "notify" => "Show notifications".into(),

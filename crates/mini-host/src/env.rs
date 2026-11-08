@@ -113,7 +113,7 @@ pub fn list_actions(state: &S, ctx: &Context) -> MiniResult<Vec<ActionInfo>> {
 }
 
 pub fn list_apps_json(state: &S, ctx: &Context) -> MiniResult<Value> {
-    Ok(Value::Array(apps::visible_apps(state, ctx)?.iter().map(apps::app_json).collect()))
+    Ok(Value::Array(apps::list_json(state, ctx)?))
 }
 
 /// The activity rows written by one external agent (CR R4). The store filters by actor kind only, so

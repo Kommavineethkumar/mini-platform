@@ -8,3 +8,6 @@ export {
 } from "./store";
 export type { ThemePref } from "./store";
 export type { PageProps, PageSpec } from "./pages";
+export { dedupedApps } from "./appListStore";
+export { dedupeApps, dedupeCatalog, versionsText } from "./appList";
+export type { AppEntry, InstallBadge } from "./appList";

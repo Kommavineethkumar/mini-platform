@@ -9,7 +9,7 @@ import { useAction, useLoad } from "../common/hooks";
 import { apps as appsSignal } from "../../state";
 import { scopeLabel, scopeParam } from "../common/scopes";
 import { AppIcon, BackLink, Body, Chips, ConfirmDialog, ErrorState, Loading, Page } from "../common/ui";
-import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf } from "./logic";
+import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, uninstallSub } from "./logic";
 
 export function AppSettings(props: {
   appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string) => void; toast: (t: string) => void; onGone: () => void;
@@ -126,7 +126,7 @@ export function AppSettings(props: {
       </Body>
 
       {confirm && (
-        <ConfirmDialog title={`Uninstall ${m.name}?`} sub={`This removes it from ${scopeLabel(a.scope, props.tree)}.`} confirm="Uninstall" danger busy={uninstall.busy} error={uninstall.error}
+        <ConfirmDialog title={`Uninstall ${m.name}?`} sub={uninstallSub(a, props.tree)} confirm="Uninstall" danger busy={uninstall.busy} error={uninstall.error}
           onConfirm={doUninstall} onClose={() => setConfirm(false)}>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <Radio name="purge" checked={!purge} onChange={() => setPurge(false)} label={<b style={{ fontWeight: 600 }}>Keep my data</b>} sub="It stays on this Mac for 30 days, so reinstalling brings it back." />

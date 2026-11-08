@@ -9,6 +9,8 @@ import { scopeLabel } from "../common/scopes";
 import { AppIcon, Body, Chips, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { apps as appsSignal, catalogVersion } from "../../state";
+import { dedupeCatalog } from "../../state/appList";
+import { dedupedApps } from "../../state/appListStore";
 import { AppDetail } from "./AppDetail";
 import { AppSettings } from "./AppSettings";
 import { FileDialog } from "./FileDialog";
@@ -35,7 +37,7 @@ export function LibraryPage(props: PageProps) {
   const appId = typeof p.appId === "string" ? p.appId : sub.startsWith("app/") ? sub.slice(4) : undefined;
   const refresh = () => { void catalog.reload(); void apps.reload(); };
 
-  const entries = (catalog.data ?? []) as RichEntry[];
+  const entries = useMemo(() => dedupeCatalog((catalog.data ?? []) as RichEntry[]), [catalog.data]);
   const updates = entries.filter((e) => e.updateAvailable);
   const shown = useMemo(() => filterCatalog(entries, { tab: tab === "installed" ? "apps" : tab, scope, query, tree: tree.data }) as RichEntry[], [entries, tab, scope, query, tree.data]);
   const entry = entries.find((e) => catalogKey(e) === selected);
@@ -52,7 +54,8 @@ export function LibraryPage(props: PageProps) {
   };
   const openSettings = (id: string) => { setSelected(undefined); props.navigate("library", { appId: id }); };
 
-  const installedApps = (apps.data ?? []).filter((a) => !query.trim() || [a.manifest.name, a.manifest.description, a.id].some((x) => x?.toLowerCase().includes(query.trim().toLowerCase())));
+  const installedAll = dedupedApps(tree.data);
+  const installedApps = installedAll.filter(({ app: a }) => !query.trim() || [a.manifest.name, a.manifest.description, a.id].some((x) => x?.toLowerCase().includes(query.trim().toLowerCase())));
 
   const body = () => {
     if (catalog.error && !catalog.data) return <ErrorState error={catalog.error} onRetry={catalog.reload} title="Mini cannot load the library" />;
@@ -64,15 +67,15 @@ export function LibraryPage(props: PageProps) {
           <ErrorNote error={toggle.error} />
           <Table rows={installedApps}
             empty={<Empty icon="grid" title={query ? "No installed apps match" : "No apps installed yet"} sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />}
-            onRowClick={(a) => openSettings(a.id)}
+            onRowClick={(e) => openSettings(e.id)}
             columns={[
-              { key: "app", title: "App", render: (a) => <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: 600 }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: 11.5 }}>{a.manifest.publisher.name}</span></span></span> },
-              { key: "ver", title: "Version", render: (a) => <span class="num">{a.version}</span> },
-              { key: "scope", title: "Installed for", render: (a) => scopeLabel(a.scope, tree.data) },
-              { key: "slots", title: "Appears as", render: (a) => <span class="muted">{slotsOf(a).join(", ") || "Headless"}</span> },
-              { key: "status", title: "Status", render: (a) => { const s = installedStatus(a); return <Pill kind={s.kind}>{s.text}</Pill>; } },
-              { key: "on", title: "Enabled", width: 70, align: "center", render: (a) => <span onClick={(e) => e.stopPropagation()}><Toggle label={`Enable ${a.manifest.name}`} on={a.enabled} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
+              { key: "app", title: "App", render: ({ app: a }) => <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: 600 }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: 11.5 }}>{a.manifest.publisher.name}</span></span></span> },
+              { key: "scope", title: "Installed for", render: (e) => <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>{e.installs.map((i) => <span title={e.installs.length > 1 ? (i.active ? "This one runs here" : "Installed, but another install runs here") : undefined}><Pill kind={i.active ? "ok" : "neutral"}>{i.label} · <span class="num">{i.version}</span></Pill></span>)}</span> },
+              { key: "slots", title: "Appears as", render: ({ app: a }) => <span class="muted">{slotsOf(a).join(", ") || "Headless"}</span> },
+              { key: "status", title: "Status", render: ({ app: a }) => { const s = installedStatus(a); return <Pill kind={s.kind}>{s.text}</Pill>; } },
+              { key: "on", title: "Enabled", width: 70, align: "center", render: ({ app: a }) => <span onClick={(e) => e.stopPropagation()}><Toggle label={`Enable ${a.manifest.name}`} on={a.enabled} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
             ]} />
+          {installedAll.some((e) => e.installs.length > 1) && <p class="muted" style={{ fontSize: 12, margin: 0 }}>Some apps are installed more than once. The most specific install runs here (project, then workspace, then organisation, then personal); the others stay installed and take over when it is removed. Removing one never removes the others.</p>}
         </>
       );
     }
@@ -101,7 +104,7 @@ export function LibraryPage(props: PageProps) {
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <Segmented<LibTab> label="Library sections" value={tab} onChange={setTab} items={[
             { value: "apps", label: "Apps" },
-            { value: "installed", label: `Installed${apps.data ? ` · ${apps.data.length}` : ""}` },
+            { value: "installed", label: `Installed${apps.data ? ` · ${installedAll.length}` : ""}` },
             { value: "updates", label: `Updates${updates.length ? ` · ${updates.length}` : ""}` },
           ]} />
           <span style={{ flex: 1 }} />

@@ -1,7 +1,9 @@
 // General: theme, motion, start page, sidebar.
 import { useState } from "preact/hooks";
 import { Button, ErrorNote, getMotion, Locked, reducedMotion, Segmented, Select, SettingRow, setMotion } from "@mini/kit";
-import { launchable, setTheme, themePref, type ThemePref } from "../../state";
+import { apps as installedApps, launchable, setTheme, themePref, type ThemePref } from "../../state";
+import { chooseIsland } from "../../state/islandChoice";
+import { presenter } from "../../state/islandWire";
 import { sidebarCollapsed } from "../../state/store";
 import { startOptions } from "../../state/startPage";
 import { setSidebarLayout, sidebarLayout } from "../../state/sidebar";
@@ -48,6 +50,8 @@ export function General(props: PageProps) {
             control={<Segmented<"full" | "rail"> label="Sidebar" value={collapsed ? "rail" : "full"} onChange={(v) => { sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />
           <SettingRow title="Sidebar layout" sub="Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."
             control={<Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />
+          <SettingRow title="Top-bar island" sub={chooseIsland(installedApps.value, presenter.value === "app").text}
+            control={<Button onClick={() => props.navigate("library", { tab: chooseIsland(installedApps.value, presenter.value === "app").kind === "island" ? "installed" : "apps", sub: "" })}>{chooseIsland(installedApps.value, presenter.value === "app").kind === "island" ? "Manage" : "Get Island"}</Button>} />
           <SettingRow title="Welcome tour" sub="Run first-time setup again to add apps, a model or an organisation." control={<Button onClick={() => props.navigate("onboarding")}>Open</Button>} />
         </div>
       )}

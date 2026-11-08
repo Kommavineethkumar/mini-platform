@@ -93,6 +93,16 @@ The voice shortcut is the person's, set in Settings, never the app's. It is an a
 
 Inside the shell the key works while the shell has the keyboard (press and release, so hold-to-talk works). For a *global* shortcut the shell sends `{type: "shortcut.register", name: "voice", accelerator}` to the desktop; the desktop answers `__MINI_SHELL__.shortcutResult({name, ok, reason})` (a refusal reverts the saved setting and tells the person) and reports `__MINI_SHELL__.globalShortcuts({supported, reason})`, with `supported: false` on a Wayland-only session where registering succeeds but never fires, so the shell says so instead of leaving a dead key. Key release is reported on macOS, Windows and X11, so hold-to-talk can be global there.
 
+## Installing and removing Island
+
+The Island app needs no permission (`capabilities: []`) and no restart. The shell watches the apps list: as soon as `dev.mini.island` is installed and enabled with its `bar` view, it mounts the view; the built-in island stays for the moment the app needs to load and say `link.hello`, then the app's pill replaces it. Removing or disabling the app, or 10 s without a ping, brings the built-in island back at once. A toast says what happened: the first time, what the island shows; on removal, that the built-in island is back. Settings > General > "Top-bar island" shows which one is active (`state/islandChoice.ts`). The retired Voice Island keeps the band only while neither Island nor Voice is installed.
+
+## One app, several installs
+
+An app can be installed for the person (Personal), for a workspace or project, and by the organisation (portal). The host (`GET /api/v1/apps`) returns **one row per app id** with `installs`: one entry per scope that applies in the current context (`scope`, `version`, `enabled`, `required`, `source`, `active`). The shell shows one Library entry per app id with a badge per scope and its version ("Organisation Acme 1.3.0", "Personal 1.2.0"); catalog entries of the same package (built-in and portal) are merged into one card.
+
+**Which install runs:** the most specific scope that applies here, among the *enabled* installs: project, then workspace, then organisation, then personal. A switched-off install never hides a working one. Only that install runs and is launched; the others stay installed and take over when it is removed, disabled or the context changes (a personal copy runs outside the organisation's workspaces). Uninstalling, disabling or updating one scope never touches another: grants, tokens-of-the-last-install and package files go only when the last install is removed. The list for views and launchers is `dedupedApps()` in `ui/shell/src/state`.
+
 ## Adding an integration
 
 1. Write the interface down: state shape (snapshot, small), calls, signal if any, features. Put the pure parsing in `@mini/sdk` so provider, consumer and tests import one copy.

@@ -1,7 +1,8 @@
 // Library logic that does not need the DOM (unit tested).
 import type { CapabilityRequest, CatalogEntry, ContextsTree, InstalledApp, SettingDef, Slot } from "@mini/types";
 import { HostError, type ExistingApp, type InstallReview } from "../../api/client";
-import { orgIndex, orgName } from "../common/scopes";
+import { orgIndex, orgName, scopeLabel } from "../common/scopes";
+import { badgeLabel } from "../../state/appList";
 
 export type LibTab = "apps" | "installed" | "updates";
 
@@ -218,3 +219,13 @@ export function existingText(a: ExistingApp): string {
 
 /** What replacing removes, for the confirmation. */
 export const REPLACE_LOSSES = ["Everything the app stored on this Mac", "Its settings", "The permissions you gave it"] as const;
+
+// ---------------------------------------------------------------- several installs of one app
+
+/** Uninstall confirmation: what goes, and which other installs of the same app stay (they are never touched). */
+export function uninstallSub(a: Pick<InstalledApp, "scope" | "installs">, tree?: ContextsTree): string {
+  const same = (x: { kind: string; id?: string }) => x.kind === a.scope.kind && (x.id ?? "") === (a.scope.id ?? "");
+  const others = (a.installs ?? []).filter((i) => !same(i.scope)).map((i) => badgeLabel(i.scope, tree));
+  const base = `This removes it from ${scopeLabel(a.scope, tree)} only.`;
+  return others.length ? `${base} Your other install${others.length > 1 ? "s" : ""} (${others.join(", ")}) ${others.length > 1 ? "stay" : "stays"} and ${others.length > 1 ? "take" : "takes"} over here.` : base;
+}

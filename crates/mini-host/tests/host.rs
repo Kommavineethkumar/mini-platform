@@ -1122,3 +1122,54 @@ async fn actions_invoke_wait_lets_a_worker_wait_for_its_own_request() {
     assert_eq!(w["status"], "allowed");
     t.host.stop().await.unwrap();
 }
+
+/// The same app installed for the person and for a workspace is ONE row in the list with both installs under it;
+/// the more specific scope runs; removing one scope leaves the other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_row_per_app_with_every_install_scope() {
+    let t = start(false).await;
+    let ws1 = t.get("/api/v1/contexts", &t.shell).await.1["active"]["workspace"].as_str().unwrap().to_string();
+    let (st, ws2) = t.post("/api/v1/local/workspaces", &t.shell, json!({ "name": "Side" })).await;
+    assert_eq!(st, 200);
+    let ws2 = ws2["id"].as_str().unwrap().to_string();
+
+    let pkg = simple_pkg(&t.pkgs, "dev.test.dup", json!([]));
+    t.install(&pkg, json!({ "kind": "user" }), &[]).await;
+    t.install(&pkg, json!({ "kind": "workspace", "id": ws2 }), &[]).await;
+
+    // Where only the personal copy applies: one row, one install.
+    let (_, in1) = t.get(&format!("/api/v1/apps?workspace={ws1}"), &t.shell).await;
+    let rows: Vec<_> = in1.as_array().unwrap().iter().filter(|a| a["id"] == "dev.test.dup").collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["installs"].as_array().unwrap().len(), 1);
+    assert_eq!(rows[0]["scope"]["kind"], "user");
+
+    // Where both apply: still one row; the workspace copy runs and is marked active, the personal one is listed second.
+    let (_, in2) = t.get(&format!("/api/v1/apps?workspace={ws2}"), &t.shell).await;
+    let rows: Vec<_> = in2.as_array().unwrap().iter().filter(|a| a["id"] == "dev.test.dup").collect();
+    assert_eq!(rows.len(), 1, "{in2}");
+    let inst = rows[0]["installs"].as_array().unwrap();
+    assert_eq!(inst.len(), 2);
+    assert_eq!(rows[0]["scope"]["kind"], "workspace");
+    assert_eq!((inst[0]["scope"]["kind"].as_str(), inst[0]["active"].as_bool()), (Some("workspace"), Some(true)));
+    assert_eq!((inst[1]["scope"]["kind"].as_str(), inst[1]["active"].as_bool()), (Some("user"), Some(false)));
+
+    // A switched-off workspace copy does not hide the working personal one.
+    let (st, _) = t.post(&format!("/api/v1/apps/dev.test.dup/disable?scope=workspace:{ws2}"), &t.shell, json!({})).await;
+    assert_eq!(st, 200);
+    let (_, in2) = t.get(&format!("/api/v1/apps?workspace={ws2}"), &t.shell).await;
+    let row = in2.as_array().unwrap().iter().find(|a| a["id"] == "dev.test.dup").unwrap();
+    assert_eq!((row["scope"]["kind"].as_str(), row["enabled"].as_bool()), (Some("user"), Some(true)), "{row}");
+    assert_eq!(row["installs"].as_array().unwrap().len(), 2);
+
+    // Uninstalling the workspace copy leaves the personal one (and its package files).
+    let (st, r) = t.delete(&format!("/api/v1/apps/dev.test.dup?scope=workspace:{ws2}"), &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    let (_, in2) = t.get(&format!("/api/v1/apps?workspace={ws2}"), &t.shell).await;
+    let rows: Vec<_> = in2.as_array().unwrap().iter().filter(|a| a["id"] == "dev.test.dup").collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["scope"]["kind"], "user");
+    assert_eq!(rows[0]["installs"].as_array().unwrap().len(), 1);
+    assert!(t._dir.path().join("profile/packages/dev.test.dup/0.1.0").exists());
+    t.host.stop().await.unwrap();
+}
