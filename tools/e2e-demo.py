@@ -90,7 +90,8 @@ def main():
 
 def run(tmp, procs):
     # keyfile: sealing is on, but the test never touches the real OS keychain (Weak strength, isolated in the profile).
-    env = dict(os.environ, MINI_HOME=os.path.join(tmp, "home"), RUST_LOG="warn", MINI_KEYSTORE="keyfile")
+    logdir = os.path.join(tmp, "logs")  # the rotating log files (docs/dev/LOGS.md), kept out of the real log folder
+    env = dict(os.environ, MINI_HOME=os.path.join(tmp, "home"), RUST_LOG="warn", MINI_KEYSTORE="keyfile", MINI_LOG_DIR=logdir)
     pport, hport = free_port(), free_port()
     P, H = f"http://127.0.0.1:{pport}", f"http://127.0.0.1:{hport}"
 
@@ -434,6 +435,11 @@ def run(tmp, procs):
     leaked += [("cli", x[:8]) for x in secrets for o in cli_out if x in o]
     check(not leaked, "no canary, vault password, passphrase or recovery key in any log or CLI output", leaked)
     check(all(b"mini-seal:1:" not in open(f, "rb").read() for f in logs.values()), "no sealed envelope text in any log")
+    # the log files the processes wrote on their own: they exist, and hold no secret either
+    files = sorted(os.listdir(logdir)) if os.path.isdir(logdir) else []
+    check("mini.log" in files and "portal.log" in files, "the host and the portal each wrote a log file", files)
+    blob = b"".join(open(os.path.join(logdir, f), "rb").read() for f in files)
+    check(not any(x.encode() in blob for x in secrets) and b"mini-seal:1:" not in blob, "no secret or sealed envelope in the log files")
     for name in os.listdir(home2):
         if name.startswith("mini.db"):
             check(secrets[0].encode() not in open(os.path.join(home2, name), "rb").read(), "no canary in the second machine's database files")

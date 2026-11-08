@@ -28,7 +28,10 @@ pub mod env;
 pub mod error;
 pub mod hygiene;
 pub mod intents;
+pub mod logfile;
+mod logs_api;
 pub mod mcp_client;
+pub mod metrics;
 pub mod orgdata;
 pub mod personscope;
 pub mod policy;
@@ -46,7 +49,7 @@ mod vaultkeys;
 pub mod widgets;
 mod ws;
 
-pub use backends::{PtyApi, PtyAttachment, PtyInput, VaultApi};
+pub use backends::{PtyApi, PtyAttachment, PtyFlow, PtyInput, VaultApi};
 #[cfg(feature = "caps")]
 pub use caps_adapters::default_capabilities;
 /// The capabilities crate, for callers that need its types (e.g. `mini_host::caps_crate::pty::PtyManager`).
@@ -223,6 +226,9 @@ impl HostBuilder {
         // desktop's native provider (if any) as the built-in engine.
         let engines = engines::Engines::new(&self.profile_dir, caps.remove("host.webview"));
         caps.insert("host.webview".to_string(), Arc::new(engines::WebviewRouter(engines.clone())));
+        // Mini's own resource use (`host.metrics`, metrics.rs).
+        let metrics_cap = Arc::new(metrics::MetricsCap::new(&self.profile_dir, services.clone(), engines.clone()));
+        caps.entry(metrics::CAPABILITY.to_string()).or_insert_with(|| metrics_cap.clone() as Arc<dyn Capability>);
         let sidebar_cap = Arc::new(sidebar::SidebarCap::default());
         caps.entry(sidebar::CAPABILITY.to_string()).or_insert_with(|| sidebar_cap.clone() as Arc<dyn Capability>);
         let session_token = |kind: TokenKind, prefix: &str| -> anyhow::Result<String> {
@@ -273,6 +279,7 @@ impl HostBuilder {
         services.bind(&state);
         engines.bind(&state);
         sidebar_cap.bind(&state);
+        metrics_cap.bind(&state);
         Ok(Host { state, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines })
     }
 }
@@ -329,7 +336,9 @@ impl Host {
             .merge(service::router(state.clone(), self.services.clone()))
             .merge(engines::router(state.clone(), self.engines.clone()))
             .merge(dataapi::router(state.clone()))
+            .merge(logs_api::router(state.clone()))
             .merge(backup::router(state.clone()))
+            .layer(axum::middleware::from_fn(metrics::track_http))
             .layer(cors);
 
         let runtime_file = state.profile.join("runtime.json");

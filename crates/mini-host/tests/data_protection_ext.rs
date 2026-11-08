@@ -24,6 +24,9 @@ const PASSPHRASE: &str = "backup phrase 9c3e71 for tests";
 static LOG: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 static SECRETS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static INIT: Once = Once::new();
+/// The same events also go to a real rotating log file through the scrubbing sink (docs/dev/LOGS.md). The memory
+/// capture above is unscrubbed on purpose: a secret must never be logged at all; the file is the second wall.
+static LOG_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 #[derive(Clone, Copy)]
 struct LogWriter;
@@ -45,7 +48,16 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogWriter {
 
 fn capture_logs() {
     INIT.call_once(|| {
-        let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::TRACE).with_ansi(false).with_writer(LogWriter).try_init();
+        use tracing_subscriber::layer::SubscriberExt;
+        use tracing_subscriber::util::SubscriberInitExt;
+        let dir = tempfile::tempdir().unwrap().keep();
+        *LOG_DIR.lock().unwrap() = Some(dir.clone());
+        let file = mini_host::logfile::RollingFile::new(&dir, mini_host::logfile::Kind::Mini, mini_host::logfile::Limits::default());
+        let _ = tracing_subscriber::registry()
+            .with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(LogWriter))
+            .with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(mini_host::logfile::FileSink(file)))
+            .with(tracing_subscriber::filter::LevelFilter::TRACE)
+            .try_init();
     });
 }
 
@@ -54,7 +66,14 @@ fn secret(s: &str) {
 }
 
 fn logs_are_clean() {
-    let log = LOG.lock().unwrap().clone();
+    let mut log = LOG.lock().unwrap().clone();
+    // the rotating log file of this test binary counts as a log too
+    if let Some(dir) = LOG_DIR.lock().unwrap().clone() {
+        for (name, _) in mini_host::logfile::list_files(&dir) {
+            let bytes = std::fs::read(dir.join(name)).unwrap();
+            log.extend_from_slice(&bytes);
+        }
+    }
     let mut all = vec![CANARY.to_string(), VAULT_PW.to_string(), PASSPHRASE.to_string()];
     all.extend(SECRETS.lock().unwrap().iter().cloned());
     for s in all {

@@ -6,6 +6,7 @@ import { App } from "./App";
 import { runCommand } from "./frame/commands";
 import { openView } from "./state/store";
 import { parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
+import { desktopLogPost, installConsoleLog } from "./state/consoleLog";
 
 // Commands the native window (menu bar, shortcuts) can run in the shell: mini-desktop evaluates
 // `window.__MINI_SHELL__.command(name)`. The list is frame/commands.ts (the palette uses it too).
@@ -21,5 +22,9 @@ import { parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWi
     return true;
   },
 };
+
+// The shell's own console warnings and errors reach the desktop's log file (docs/dev/LOGS.md).
+const logPost = desktopLogPost();
+if (logPost) installConsoleLog(logPost);
 
 render(<App />, document.getElementById("root")!);

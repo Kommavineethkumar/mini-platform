@@ -11,6 +11,7 @@
 //! mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo] [--closed]
 //! mini portal setup-code --rotate [--data DIR]
 //! mini mcp [--name NAME] [--profile DIR]
+//! mini logs [--tail N] [--path] [--portal]
 //! mini --version
 //! ```
 
@@ -45,6 +46,8 @@ const USAGE: &str = "Usage:
                                                      account (the operator) must enter it.
   mini portal setup-code --rotate [--data DIR]       print a fresh setup code (run on the server; only while there is no operator)
   mini mcp [--name NAME]                             MCP over stdio for an external agent
+  mini logs [--tail N] [--portal] | --path           print the last N lines (default 200, secrets removed) of Mini's log,
+                                                     or the log folder. Logs: docs/dev/LOGS.md
   mini [--profile DIR] [--dev]                       open the desktop app (default)
   mini --version
   mini --licenses                                    print Mini's licence, notice and third-party licences
@@ -58,12 +61,17 @@ fn main() {
     }
 }
 
-fn init_logging() {
-    use tracing_subscriber::EnvFilter;
-    // No panic payloads in logs, no core files (data protection, log hygiene).
+/// stderr plus the rotating log file (`mini logs`, docs/dev/LOGS.md), both scrubbed.
+fn init_logging(kind: mini_host::logfile::Kind) {
+    // No panic payloads in logs, no core files (data protection, log hygiene). The hook logs through tracing, so
+    // a panic lands in the file too.
     mini_host::hygiene::harden_process();
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    let _ = tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).with_target(false).try_init();
+    let setup = mini_host::logfile::init(kind);
+    let role = match kind {
+        mini_host::logfile::Kind::Mini => "mini",
+        mini_host::logfile::Kind::Portal => "portal",
+    };
+    tracing::info!(pid = std::process::id(), os = std::env::consts::OS, arch = std::env::consts::ARCH, "{role} {} starting, log folder {}", env!("CARGO_PKG_VERSION"), setup.dir.as_ref().map_or("(none)".into(), |d| d.display().to_string()));
 }
 
 fn runtime() -> Result<tokio::runtime::Runtime> {
@@ -106,6 +114,7 @@ fn run() -> Result<()> {
             "app" => app(p),
             "portal" => portal(p),
             "mcp" => mcp(p),
+            "logs" => logs(p),
             other => bail!("unknown command {other}\n\n{USAGE}"),
         },
         other => Err(other.unexpected().into()),
@@ -160,7 +169,7 @@ fn serve(mut p: lexopt::Parser) -> Result<()> {
             other => return Err(other.unexpected().into()),
         }
     }
-    init_logging();
+    init_logging(mini_host::logfile::Kind::Mini);
     let profile = profile.unwrap_or_else(mini_host::default_profile_dir);
     runtime()?.block_on(async move {
         let worker: Arc<dyn mini_contract::WorkerExecutor> = Arc::new(mini_runtime::QuickJsExecutor::default());
@@ -192,7 +201,7 @@ fn host_builder(profile: &std::path::Path, worker: Arc<dyn mini_contract::Worker
 
 #[cfg(feature = "desktop")]
 fn desktop(profile: Option<PathBuf>, dev: bool) -> Result<()> {
-    init_logging();
+    init_logging(mini_host::logfile::Kind::Mini);
     let profile = profile.unwrap_or_else(mini_host::default_profile_dir);
     let worker: Arc<dyn mini_contract::WorkerExecutor> = Arc::new(mini_runtime::QuickJsExecutor::default());
     let builder = host_builder(&profile, worker).dev(dev).role("desktop");
@@ -242,7 +251,7 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
             other => return Err(other.unexpected().into()),
         }
     }
-    init_logging();
+    init_logging(mini_host::logfile::Kind::Portal);
     let data = data.unwrap_or_else(|| mini_host::default_profile_dir().join("portal"));
     if setup_code {
         if !rotate {
@@ -281,6 +290,44 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
         }
         Ok(())
     })
+}
+
+// ---------------------------------------------------------------- logs
+
+/// `mini logs [--tail N] [--portal]` / `mini logs --path`. Reads the files directly (no running host needed); the
+/// lines are scrubbed again on the way out, so a file written by an older Mini is safe to paste.
+fn logs(mut p: lexopt::Parser) -> Result<()> {
+    let mut n = 200usize;
+    let mut path_only = false;
+    let mut kind = mini_host::logfile::Kind::Mini;
+    while let Some(arg) = p.next()? {
+        match arg {
+            Long("tail") | Short('n') => n = p.value()?.parse().context("--tail takes a number of lines")?,
+            Long("path") => path_only = true,
+            Long("portal") => kind = mini_host::logfile::Kind::Portal,
+            Long("help") => {
+                println!("{USAGE}");
+                return Ok(());
+            }
+            other => return Err(other.unexpected().into()),
+        }
+    }
+    let dir = mini_host::logfile::log_dir();
+    let mut out = std::io::stdout().lock();
+    let res = if path_only {
+        writeln!(out, "{}", dir.display())
+    } else {
+        let lines = mini_host::logfile::tail(&dir, kind, n);
+        if lines.is_empty() {
+            eprintln!("mini: no {}.log in {} yet. Start Mini once, or set MINI_LOG_DIR.", kind.stem(), dir.display());
+        }
+        lines.iter().try_for_each(|l| writeln!(out, "{l}"))
+    };
+    match res {
+        // `mini logs | head` closes the pipe early: not an error.
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        other => other.map_err(Into::into),
+    }
 }
 
 // ---------------------------------------------------------------- mcp

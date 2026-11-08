@@ -10,6 +10,7 @@ Mini ships as **one native binary**, `mini`:
 | `mini serve [--port 7410] [--profile DIR] [--dev]` | The same host without a window, on 127.0.0.1 |
 | `mini portal [--data DIR] [--listen 127.0.0.1:7420] [--public-url URL] [--seed-demo]` | A Portal server (SQLite) |
 | `mini mcp [--name "Claude Code"]` | MCP over stdio, so external agents can use Mini |
+| `mini logs [--tail N] [--path]` | Print the last lines of Mini's log file (secrets removed) or the log folder; see [docs/dev/LOGS.md](docs/dev/LOGS.md) |
 | `mini call <action> [json] [--as-agent NAME]`, `mini app install <file.minipkg>` | Developer CLI |
 
 ## Install

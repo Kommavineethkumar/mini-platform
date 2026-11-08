@@ -14,6 +14,9 @@ mini \- desktop workspace with mini apps, a headless host, a Portal server and a
 .B mini mcp
 [\fB\-\-name\fR \fINAME\fR]
 .br
+.B mini logs
+[\fB\-\-tail\fR \fIN\fR] [\fB\-\-path\fR] [\fB\-\-portal\fR]
+.br
 .B mini call
 \fIaction\fR [\fIjson\fR] [\fB\-\-as\-agent\fR \fINAME\fR] [\fB\-\-no\-wait\fR]
 .br
@@ -36,6 +39,9 @@ put a TLS reverse proxy in front of it.
 Speak the Model Context Protocol on standard input and output, so that an external agent can use Mini. Mini asks you
 to approve the agent once.
 .TP
+.B logs
+Print the last lines of Mini's log file (200 by default, secrets removed), or with \fB\-\-path\fR the log folder.
+.TP
 .B call
 Invoke an action on the running host.
 .TP
@@ -45,6 +51,9 @@ Install a packaged app after showing what it asks for.
 .TP
 .B MINI_HOME
 The folder for Mini's data. The default is $XDG_DATA_HOME/mini, or ~/.local/share/mini.
+.TP
+.B MINI_LOG
+Log levels, as a tracing filter such as \fBdebug\fR. Logs are in $XDG_STATE_HOME/mini/logs, or ~/.local/state/mini/logs.
 .TP
 .B MINI_PORTAL_CLOSED
 With \fB1\fR, the Portal refuses self-service sign-up and organisation creation (invitations only).

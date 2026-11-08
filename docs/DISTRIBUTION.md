@@ -121,7 +121,7 @@ Things that hold for every way of running it:
 * **Plain HTTP only.** Put a TLS reverse proxy in front (Caddy, nginx, Traefik) and give the portal its public address with `--public-url` (`MINI_PORTAL_PUBLIC_URL`), or invite links point at the wrong place.
 * **The first account becomes the operator.** Start the portal open, register that account (Mini: Connect a portal > Create an account), create the organization, then set `MINI_PORTAL_CLOSED=1` and restart. From then on nobody can sign up or create organizations; people join by invitation.
 * **Back up the data folder** (`portal.db` and `blobs/`). Stop the portal, or use SQLite's online backup, before copying a live database.
-* `GET /portal/v1/health` answers 200 when it is up. Logs go to stderr; `RUST_LOG=debug` for more.
+* `GET /portal/v1/health` answers 200 when it is up. Logs go to stderr and to `portal.log` in the log folder (Linux `~/.local/state/mini/logs/`, set `MINI_LOG_DIR` to move it; seven daily files, 50 MB at most); `MINI_LOG=debug` for more (`RUST_LOG` also works). See [dev/LOGS.md](dev/LOGS.md).
 * Upgrade by replacing the binary or the image and restarting. Back up first, and run the same Mini version on the portal and the clients unless the release notes say otherwise.
 
 ### As a systemd service

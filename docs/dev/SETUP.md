@@ -105,6 +105,10 @@ The lockfile and a `package.json` disagree. Do not delete the lockfile; run `pnp
 
 `Accounts.tsx` and `accounts.ts` are two files on Linux and one on a default Mac or Windows disk, and `import "./Accounts"` then resolves to either. `node tools/check-case.mjs` (run by `pnpm build`) fails when two source files collide that way. Fix it by renaming one of them. A checkout made on Linux can contain such pairs that a Mac cannot even check out.
 
+### Where are Mini's logs?
+
+Mini writes rotating log files: macOS `~/Library/Logs/Mini/`, Windows `%LOCALAPPDATA%\Mini\logs\`, Linux `~/.local/state/mini/logs/`. `mini logs --tail 200` prints the end of the newest one (secrets removed) and `mini logs --path` the folder. Start Mini with `MINI_LOG=debug` for more detail. See [LOGS.md](LOGS.md).
+
 ### macOS: bash 3.2
 
 macOS ships bash 3.2, where expanding an **empty array** under `set -u` is an error. The scripts use plain word lists (`profile=--release`, `features=`) instead of arrays, and unquoted empty variables on purpose (`# shellcheck disable=SC2086`). Keep to bash 3.2 syntax in any script you touch: no `mapfile`, no associative arrays, no `${var,,}`, and test on a Mac or with `bash --version` 3.2.
