@@ -1,0 +1,130 @@
+// An audit that runs with the tests: every pop-up of the shell takes part in occlusion (CONTRACT § 5, "Pop-ups over native
+// pages") and every menu goes through the kit's one primitive. It reads the source, so a new fixed-position overlay or a
+// hand-made menu fails here with a sentence that says what to do.
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
+const KIT = join(SRC, "..", "..", "kit", "src");
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const n of readdirSync(dir)) {
+    const p = join(dir, n);
+    if (n === "node_modules") continue;
+    if (statSync(p).isDirectory()) walk(p, out); else out.push(p);
+  }
+  return out;
+}
+const read = (rel: string) => readFileSync(join(SRC, rel), "utf8");
+const files = walk(SRC).filter((f) => /\.(tsx|css)$/.test(f) && !/\.test\./.test(f));
+const rel = (f: string) => relative(SRC, f).replace(/\\/g, "/");
+
+/**
+ * Every file with a `position: fixed` surface, and what makes the native pages step aside for it (a regexp that must
+ * match in the named file) or why it needs no such thing.
+ */
+const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string }> = {
+  "sidebar.css": { holder: "frame/Frame.tsx", matches: /occlude\("sidebar-sheet"\)/ },
+  "styles.css": { holder: "frame/Palette.tsx", matches: /occlude\("palette"\)/ }, // .palette and .pal-scrim; .isl-scrim is checked below
+  "frame/launcher.css": { holder: "frame/Launcher.tsx", matches: /useOverlayHold\("launcher"\)/ },
+  "frame/LockScreen.tsx": { holder: "frame/LockScreen.tsx", matches: /useOverlayHold\("lock"\)/ },
+  "frame/native.css": { why: "the occlusion pictures themselves" },
+  "frame/pop.css": { why: "the root of a pop-out window, which is the whole window" },
+  "frame/voice/voice.css": { holder: "frame/voice/modeController.ts", matches: /occlude\(OCCLUSION_REASON\)/ },
+  "frame/Frame.tsx": { why: "the first-run gate's skip button: onboarding has no native pages" },
+  "frame/PopWindow.tsx": { why: "a zero-size hidden holder of frames" },
+  "pages/onboarding/Recovery.tsx": { why: "a hidden zero-size iframe" },
+};
+
+describe("every fixed-position surface takes part in occlusion", () => {
+  const withFixed = files.filter((f) => /position:\s*"?fixed/.test(readFileSync(f, "utf8")));
+
+  it("knows every file that draws one", () => {
+    const unknown = withFixed.map(rel).filter((r) => !(r in FIXED));
+    expect(unknown, `These files draw a fixed-position surface that is not registered. If it can cover a native page it must call occlude() (or the kit's useOverlayHold) while open, and be listed in FIXED:\n${unknown.join("\n")}`).toEqual([]);
+  });
+
+  for (const [file, how] of Object.entries(FIXED)) {
+    if (!("holder" in how)) continue;
+    it(`${file} is held by ${how.holder}`, () => {
+      expect(read(how.holder)).toMatch(how.matches);
+    });
+  }
+
+  it("the island card, whose scrim is in styles.css, holds occlusion while open", () => {
+    expect(read("frame/Frame.tsx")).toMatch(/islandOpen\.value \? occlude\("island"\)/);
+  });
+
+  it("the kit's overlays hold occlusion, and the shell installs the hold", () => {
+    const kit = readFileSync(join(KIT, "components.tsx"), "utf8");
+    for (const reason of ["dialog", "sheet", "menu"]) expect(kit).toContain(`useOverlayHold("${reason}")`);
+    expect(read("state/occlusion.ts")).toMatch(/setOverlayHold\(occlude\)/);
+  });
+
+  it("toasts hold occlusion while they overlap a native page", () => {
+    expect(read("frame/Overlays.tsx")).toMatch(/occlude\("toast"\)/);
+  });
+});
+
+describe("menus all go through the kit's Popover", () => {
+  const tsx = files.filter((f) => f.endsWith(".tsx"));
+
+  /** Opening tags of `<Popover …>` with their props (brace-aware, so `=>` inside a prop does not end the tag). */
+  function popoverTags(src: string): string[] {
+    const tags: string[] = [];
+    let i = 0;
+    while ((i = src.indexOf("<Popover", i)) >= 0) {
+      let depth = 0, j = i + 8;
+      for (; j < src.length; j++) {
+        const c = src[j];
+        if (c === "{") depth++;
+        else if (c === "}") depth--;
+        else if (c === ">" && depth === 0) break;
+      }
+      tags.push(src.slice(i, j + 1));
+      i = j;
+    }
+    return tags;
+  }
+
+  it("every Popover can be dismissed (has onClose)", () => {
+    const bad: string[] = [];
+    for (const f of tsx) for (const t of popoverTags(readFileSync(f, "utf8"))) if (!/\bonClose=/.test(t)) bad.push(`${rel(f)}: ${t.slice(0, 80)}`);
+    expect(bad).toEqual([]);
+  });
+
+  it("nobody draws a menu by hand", () => {
+    const hand = tsx.filter((f) => /role="menu"/.test(readFileSync(f, "utf8"))).map(rel);
+    // Overlays.tsx: the workspace list inside the move dialog (a list in a dialog, not a pop-up).
+    expect(hand.filter((r) => r !== "frame/Overlays.tsx")).toEqual([]);
+  });
+
+  it("nobody draws a menu backdrop of their own (the kit's catches presses meant for app frames and pages)", () => {
+    const own = tsx.filter((f) => /zIndex:\s*3[0-9]\b/.test(readFileSync(f, "utf8"))).map(rel);
+    expect(own).toEqual([]);
+  });
+
+  it("the shell has no menu in a place with its own stacking context: they all render through the portal", () => {
+    const kit = readFileSync(join(KIT, "components.tsx"), "utf8");
+    expect(kit).toMatch(/export function Popover[\s\S]{0,200}<Portal>/);
+  });
+});
+
+describe("the stacking order the menus rely on", () => {
+  const css = readFileSync(join(KIT, "tokens.css"), "utf8");
+  const z = (sel: string) => Number(new RegExp(`${sel.replace(/[.]/g, "\\.")}\\s*\\{[^}]*?z-index:\\s*(\\d+)`).exec(css)?.[1]);
+
+  it("a menu is above dialogs, sheets and the occlusion pictures, and its backdrop is just under it", () => {
+    expect(z(".mini-menu")).toBeGreaterThan(z(".mini-dialog"));
+    expect(z(".mini-menu")).toBeGreaterThan(z(".mini-scrim"));
+    expect(z(".mini-menu")).toBeGreaterThan(61); // the palette
+    expect(z(".mini-menu")).toBeGreaterThan(46); // frames of the sidebar sheet
+    expect(z(".mini-menu-backdrop")).toBe(z(".mini-menu") - 1);
+  });
+
+  it("and below the toasts", () => {
+    expect(z(".mini-menu")).toBeLessThan(z(".mini-toasts"));
+  });
+});

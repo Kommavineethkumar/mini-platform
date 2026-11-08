@@ -8,6 +8,7 @@ import {
   setMode, shortcutsOpen, sidebarMode, sidebarSheet, sidebarWidth, titles, activeLabel, islandOpen, resolvedTheme,
 } from "../state/store";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
+import { installMenus } from "../state/menus";
 import "./native.css";
 import { resolvePage } from "../state/pages";
 import { IncomingReview } from "./IncomingReview";
@@ -15,6 +16,8 @@ import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, Occlusio
 import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
 import { Palette } from "./Palette";
+import { Launcher } from "./Launcher";
+import { launcherOpen, toggleLauncher } from "../state/launcher";
 import { Panes, isInteracting } from "./Panes";
 import { FrameLayer } from "./layer/FrameLayer";
 import { Sidebar } from "./Sidebar";
@@ -25,6 +28,7 @@ const desktop = !!(window as any).__MINI__?.token;
 
 // Pop-ups over native pages: kit overlays hold occlusion; the island card (its own element) too.
 installOcclusion();
+installMenus(); // menus end on navigation and on the desktop's native-click report (state/menus.ts)
 effect(() => (islandOpen.value ? occlude("island") : undefined));
 // The sidebar as a floating sheet (rail / hidden modes) sits over the panes too.
 effect(() => (sidebarSheet.value && sidebarMode.value !== "full" ? occlude("sidebar-sheet") : undefined));
@@ -39,6 +43,7 @@ function useGlobalKeys() {
       const k = e.key;
       const stop = () => { e.preventDefault(); e.stopPropagation(); };
       if (k === "k" || k === "K") { stop(); paletteOpen.value = !paletteOpen.value; }
+      else if ((k === "a" || k === "A") && e.shiftKey) { stop(); toggleLauncher(); }
       else if (k === "\\") { stop(); toggleSidebar(); }
       else if (k === "1" || k === "2" || k === "3") { stop(); setMode(Number(k) as 1 | 2 | 3); }
       else if (k === ",") { stop(); openCore("settings"); }
@@ -61,6 +66,7 @@ export function Overlays() {
     <>
       <OcclusionLayer />
       {paletteOpen.value && <Palette />}
+      {launcherOpen.value && <Launcher />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}
       {incomingReviewId.value && <IncomingReview id={incomingReviewId.value} />}

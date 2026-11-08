@@ -76,6 +76,7 @@ try {
   const theme = process.env.THEME ?? "light";
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, colorScheme: theme });
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  if (process.env.LOG4XX) page.on("response", (r) => { if (r.status() >= 400) console.log("      HTTP", r.status(), r.request().method(), r.url()); });
   page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
   const snap = async (name) => { await sleep(500); await page.screenshot({ path: join(SHOTS, `${name}.png`) }); console.log(`      shot ${name}.png`); };
   const openCore = async (viewId, params) => { await api("POST", "/api/v1/views/open", { appId: "core", viewId, params }); await sleep(700); };
@@ -107,6 +108,69 @@ try {
 
   await openCore("library");
   await snap("05-library");
+
+  // ---- the "All apps" launcher: the sidebar shows pins, the launcher reaches every installed app
+  {
+    const installed = (await api("GET", "/api/v1/apps")).body.filter((a) => a.enabled && a.manifest?.entry?.ui).length;
+    const allApps = page.locator("button.sb-allapps");
+    check(await allApps.count() === 1, "the sidebar has an All apps button below the pinned apps");
+    check(/not pinned/.test((await allApps.getAttribute("aria-label")) ?? "") === false, "with every app pinned the button carries no count");
+    await snap("05a-sidebar-all-pinned");
+    await allApps.click();
+    await page.waitForSelector('[role="dialog"][aria-label="All apps"]');
+    const rows = () => page.locator(".lc-panel .lc-body .lc-row").count();
+    const names = () => page.locator('.lc-panel section[aria-labelledby="lc-all"] .lc-n').allInnerTexts();
+    const listed = await names();
+    check(listed.length === installed, `the launcher lists every installed app (${installed})`, listed);
+    check(await page.locator('.lc-panel section[aria-labelledby="lc-pinned"] .lc-row').count() > 0, "the launcher groups the pinned apps");
+    check(await page.locator(".lc-panel .lc-badge").first().isVisible(), "each app shows whether it is personal or from an organisation");
+    // Unpin two apps from the launcher: they leave the sidebar and are counted on the All apps button.
+    for (const n of ["Editor", "Portal"]) await page.locator(`.lc-panel section[aria-labelledby="lc-all"] .lc-row`, { hasText: n }).locator(".lc-pin").click();
+    await page.waitForTimeout(200);
+    check(await page.locator('.lc-panel .lc-pin[aria-pressed="false"]').count() >= 2, "unpinned apps show an unpinned toggle");
+    await snap("17-launcher");
+    // Search is fuzzy and covers every app.
+    await page.fill('.lc-panel input[aria-label="Search apps"]', "trml");
+    await page.waitForTimeout(150);
+    check((await page.locator(".lc-panel .lc-n").first().innerText()) === "Terminal", "searching \"trml\" ranks Terminal first (fuzzy)", await page.locator(".lc-panel .lc-n").allInnerTexts());
+    await page.fill('.lc-panel input[aria-label="Search apps"]', "");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".lc-panel", { state: "detached" });
+    check(true, "Escape closes the launcher");
+    check(await page.locator('button.app-btn[aria-label="Editor"]').count() === 0 && await page.locator('button.app-btn[aria-label="Portal"]').count() === 0, "unpinned apps are gone from the sidebar");
+    check(/2 not pinned/.test((await allApps.getAttribute("aria-label")) ?? ""), "the All apps button counts the apps the sidebar does not show", await allApps.getAttribute("aria-label"));
+    await snap("17a-sidebar-two-unpinned");
+    // An unpinned app can still be opened from the launcher, and the shortcut opens it.
+    await page.keyboard.press("Control+Shift+A");
+    await page.waitForSelector('[role="dialog"][aria-label="All apps"]');
+    check(true, "Ctrl+Shift+A (Cmd+Shift+A on a Mac) opens the launcher");
+    await page.locator(".lc-panel .lc-open", { hasText: "Portal" }).first().click();
+    await page.waitForSelector(".lc-panel", { state: "detached" });
+    await page.waitForTimeout(1200);
+    check(page.frames().some((f) => f.url().includes("/apps/dev.mini.portal/")), "an unpinned app opens from the launcher");
+    check(await page.locator('.lc-panel').count() === 0, "choosing an app closes the launcher");
+    // The palette's "Open app…" lists every installed app too.
+    await page.click("button.search-pill");
+    await page.keyboard.type("open app");
+    await page.waitForTimeout(300);
+    await page.locator('.palette [role="option"]', { hasText: "Open app…" }).click();
+    await page.waitForTimeout(300);
+    const palApps = await page.locator('.palette [role="option"]').count();
+    check(palApps === installed, `"Open app…" in the palette lists all ${installed} installed apps`, palApps);
+    await snap("17b-palette-open-app");
+    await page.keyboard.type("edit");
+    await page.waitForTimeout(200);
+    check((await page.locator('.palette [role="option"] .a').first().innerText()) === "Editor", "and its fuzzy search finds an unpinned app");
+    await page.keyboard.press("Escape");
+    // Pin one back so the rest of the run looks as before.
+    await page.keyboard.press("Control+Shift+A");
+    await page.waitForSelector(".lc-panel");
+    for (const n of ["Editor", "Portal"]) await page.locator(`.lc-panel section[aria-labelledby="lc-all"] .lc-row`, { hasText: n }).locator(".lc-pin").click();
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".lc-panel", { state: "detached" });
+    check(await page.locator('button.app-btn[aria-label="Portal"]').count() === 1, "pinning again puts the app back in the sidebar");
+  }
+  await openCore("library");
 
   // Install an app that needs a permission review, through the Library UI (the review comes from the host as
   // {id, appId, name, …}; the shell must confirm with that id).
@@ -176,6 +240,86 @@ try {
   await page.click('button.app-btn[aria-label="Browser"]').catch(() => {});
   await page.waitForTimeout(1500);
   await snap("14-browser");
+
+  // ---- menus: drawn above the app, dismissed every way a person would, one at a time
+  {
+    await page.click('button.app-btn[aria-label="Browser"]').catch(() => {});
+    await page.waitForTimeout(800);
+    const menus = () => page.locator('[role="menu"]').count();
+    const top = (x, y) => page.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y); return { inMenu: !!el?.closest('[role="menu"]'), tag: el?.tagName, cls: String(el?.className ?? "").slice(0, 60) }; }, [x, y]);
+    const focusIs = (sel) => page.evaluate((sel) => document.activeElement?.matches(sel) ?? false, sel);
+
+    await page.click("button.ctx-btn");
+    await page.waitForSelector('[role="menu"]');
+    check(await page.evaluate(() => !!document.querySelector('#mini-overlay-root [role="menu"]') && !document.querySelector("aside.sidebar [role=menu]")), "menus are drawn in the overlay root, outside the sidebar's stacking context");
+    const box = await page.locator('[role="menu"]').boundingBox();
+    const over = await top(box.x + box.width - 14, box.y + 30);
+    check(box.x + box.width > 270 && over.inMenu, "the workspace menu is above the app where it overhangs the panes", { box, over });
+    await snap("18-sidebar-menu-over-app");
+    await page.mouse.click(900, 500); // a press on the app's frame
+    await page.waitForTimeout(150);
+    check(await menus() === 0, "a press on an app frame closes the menu");
+    check(await focusIs("button.ctx-btn"), "focus returns to the button that opened the menu");
+
+    await page.click("button.ctx-btn");
+    await page.waitForSelector('[role="menu"]');
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+    check(await menus() === 0 && await focusIs("button.ctx-btn"), "Escape closes the menu and returns focus");
+
+    const opts = page.locator('button[aria-label="View options"]').first();
+    await opts.click();
+    await page.waitForSelector('[role="menu"][aria-label="View options"]');
+    await page.mouse.click(700, 600);
+    await page.waitForTimeout(150);
+    check(await menus() === 0, "the pane's ... menu closes on an outside click (it did not before)");
+    await opts.click();
+    await page.waitForSelector('[role="menu"][aria-label="View options"]');
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+    check(await menus() === 0, "the pane's ... menu closes on Escape");
+
+    await page.click("button.ctx-btn");
+    await page.waitForSelector('[role="menu"]');
+    await page.evaluate(() => document.querySelector("button.acct-btn").click()); // another menu opens (programmatically: the backdrop blocks the pointer)
+    await page.waitForTimeout(200);
+    const labels = await page.locator('[role="menu"]').evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+    check(labels.length === 1 && /Account/.test(labels[0]), "opening another menu closes the first", labels);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.waitForTimeout(100);
+    check(await menus() === 0, "the window losing focus closes the menu");
+
+    await page.click("button.ctx-btn");
+    await page.waitForSelector('[role="menu"]');
+    await page.evaluate(() => window.__MINI_SHELL__.nativeClick());
+    await page.waitForTimeout(100);
+    check(await menus() === 0, "the desktop's native-click report closes the menu");
+
+    await page.click("button.ctx-btn");
+    await page.waitForSelector('[role="menu"]');
+    await page.keyboard.press("Control+k");
+    await page.waitForSelector(".palette");
+    check(await menus() === 0, "opening the palette closes the menu");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".palette", { state: "detached" });
+
+    // Native pages are pictures while a pop-up is open; the menu must be above them. Feed the shell a picture, as the desktop does.
+    await page.evaluate(() => {
+      const c = document.createElement("canvas"); c.width = 64; c.height = 64;
+      const g = c.getContext("2d"); g.fillStyle = "#6b7bd6"; g.fillRect(0, 0, 64, 64);
+      window.__MINI_SHELL__.occlusion({ seq: 7, pages: [{ id: "page", x: 252, y: 48, w: 1170, h: 840, png: c.toDataURL("image/png").split(",")[1] }] });
+    });
+    await page.waitForSelector("img[data-occlusion]");
+    await page.click("button.ctx-btn");
+    await page.waitForSelector('[role="menu"]');
+    const b2 = await page.locator('[role="menu"]').boundingBox();
+    const over2 = await top(b2.x + b2.width - 14, b2.y + 30);
+    check(over2.inMenu, "the sidebar menu is above the pictures that stand in for native pages", { b2, over2 });
+    await snap("19-menu-over-native-page");
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => window.__MINI_SHELL__.occlusion({ seq: 7, pages: [], done: true }));
+  }
+
 
   // First-time sign-up from Settings > Accounts > Connect a portal > Create an account (the demo portal is self-serve).
   await openCore("settings", { section: "accounts" });

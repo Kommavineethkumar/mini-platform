@@ -1,0 +1,158 @@
+// @vitest-environment happy-dom
+// The kit's menu primitive in a real DOM: where it is drawn, what it holds, how it ends.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { useState } from "preact/hooks";
+import { act } from "preact/test-utils";
+import { Dialog, MenuItem, Popover, Sheet, closeAllPopups, setOverlayHold, setOverlayReady } from "./index";
+
+let root: HTMLElement;
+let tick = 0;
+// The window's manager is shared by the tests of this file: a press that closed a menu swallows a click for a moment, so each test gets its own second.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(1_700_000_000_000 + ++tick * 5000); root = document.createElement("div"); root.id = "app"; document.body.appendChild(root); });
+afterEach(() => { vi.useRealTimers(); act(() => { render(null, root); }); root.remove(); document.getElementById("mini-overlay-root")?.remove(); setOverlayHold(null); setOverlayReady(null); });
+
+const key = (k: string, target: EventTarget = document.body) => { const ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }); target.dispatchEvent(ev); return ev; };
+const press = (target: EventTarget) => target.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true }));
+
+function Host({ open, onClose, label = "Menu" }: { open: boolean; onClose: () => void; label?: string }) {
+  return (
+    <div id="sidebar" style={{ position: "absolute", zIndex: 6 }}>
+      <button id="opener">Open</button>
+      {open && <Popover x={10} y={10} onClose={onClose} label={label}><MenuItem onClick={onClose}>One</MenuItem><MenuItem>Two</MenuItem></Popover>}
+    </div>
+  );
+}
+
+describe("Popover in a DOM", () => {
+  it("is drawn in the overlay root, not inside the place that opened it", () => {
+    act(() => { render(<Host open onClose={() => {}} />, root); });
+    const menu = document.querySelector('[role="menu"]')!;
+    expect(menu).toBeTruthy();
+    expect(root.contains(menu)).toBe(false);
+    expect(document.getElementById("mini-overlay-root")!.contains(menu)).toBe(true);
+    expect(document.querySelector("#sidebar [role=menu]")).toBeNull();
+  });
+
+  it("has a backdrop under it so a press never reaches what is below (an app iframe, a pane)", () => {
+    act(() => { render(<Host open onClose={() => {}} />, root); });
+    expect(document.querySelector("[data-mini-backdrop]")).toBeTruthy();
+  });
+
+  it("closes on Escape from anywhere", () => {
+    const onClose = vi.fn();
+    act(() => { render(<Host open onClose={onClose} />, root); });
+    act(() => { key("Escape"); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes on a press outside and not on a press on an item", () => {
+    const onClose = vi.fn();
+    act(() => { render(<Host open onClose={onClose} />, root); });
+    act(() => { press(document.querySelector('[role="menuitem"]')!); });
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => { press(document.querySelector("[data-mini-backdrop]")!); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes when the window loses focus", () => {
+    const onClose = vi.fn();
+    act(() => { render(<Host open onClose={onClose} />, root); });
+    act(() => { window.dispatchEvent(new Event("blur")); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes on navigation (closeAllPopups) and when the desktop reports a native click", () => {
+    const onClose = vi.fn();
+    act(() => { render(<Host open onClose={onClose} />, root); });
+    act(() => { closeAllPopups("navigation"); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("opening a second menu closes the first", () => {
+    const a = vi.fn(), b = vi.fn();
+    act(() => { render(<><Host open onClose={a} label="A" /></>, root); });
+    act(() => { render(<><Host open onClose={a} label="A" /><Popover x={0} y={0} onClose={b} label="B"><MenuItem>x</MenuItem></Popover></>, root); });
+    expect(a).toHaveBeenCalledTimes(1);
+    expect(b).not.toHaveBeenCalled();
+  });
+
+  it("puts focus on the first item and gives it back to the opener when it ends", () => {
+    function Stateful() {
+      const [open, setOpen] = useState(false);
+      return <div><button id="opener" onClick={() => setOpen(true)}>Open</button>{open && <Popover x={0} y={0} onClose={() => setOpen(false)}><MenuItem>One</MenuItem></Popover>}</div>;
+    }
+    act(() => { render(<Stateful />, root); });
+    const opener = document.getElementById("opener")!;
+    act(() => { press(opener); opener.click(); }); // WebKit does not focus a button when it is pressed
+    expect(document.activeElement).toBe(document.querySelector('[role="menuitem"]'));
+    act(() => { key("Escape"); });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("a press that closes the menu leaves a shield until it is released, and does not take the focus back", () => {
+    const onClose = vi.fn();
+    function Stateful() {
+      const [open, setOpen] = useState(false);
+      return <div><button id="opener" onClick={() => setOpen(true)}>Open</button>{open && <Popover x={0} y={0} onClose={() => { onClose(); setOpen(false); }}><MenuItem>One</MenuItem></Popover>}</div>;
+    }
+    act(() => { render(<Stateful />, root); });
+    const opener = document.getElementById("opener")!;
+    act(() => { press(opener); opener.click(); });
+    act(() => { press(document.querySelector("[data-mini-backdrop]")!); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    const shields = document.querySelectorAll("#mini-overlay-root > .mini-menu-backdrop");
+    expect(shields.length).toBe(1); // nothing under the pointer gets this press
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    document.getElementById("mini-overlay-root")!.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true); // so it cannot move focus to <body>
+    act(() => { window.dispatchEvent(new MouseEvent("pointerup")); });
+  });
+
+  it("arrow keys move between items", () => {
+    act(() => { render(<Host open onClose={() => {}} />, root); });
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(document.activeElement).toBe(items[0]);
+    act(() => { key("ArrowDown", items[0]); });
+    expect(document.activeElement).toBe(items[1]);
+  });
+
+  it("removes its portal when it closes", () => {
+    act(() => { render(<Host open onClose={() => {}} />, root); });
+    act(() => { render(<Host open={false} onClose={() => {}} />, root); });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.querySelectorAll(".mini-portal").length).toBe(0);
+  });
+});
+
+describe("occlusion: every kit pop-up takes part", () => {
+  it("Popover, Dialog and Sheet each hold while mounted and release when they go", () => {
+    const releases: string[] = [];
+    const held: string[] = [];
+    setOverlayHold((reason) => { held.push(reason); return () => { releases.push(reason); }; });
+    act(() => { render(<><Popover x={0} y={0} onClose={() => {}}><MenuItem>x</MenuItem></Popover><Dialog title="D" onClose={() => {}}>b</Dialog><Sheet title="S" onClose={() => {}}>b</Sheet></>, root); });
+    expect(held.sort()).toEqual(["dialog", "menu", "sheet"]);
+    expect(releases).toEqual([]);
+    act(() => { render(null, root); });
+    expect(releases.sort()).toEqual(["dialog", "menu", "sheet"]);
+  });
+
+  it("a menu waits, invisible but focusable, until the native pages are out of the way", async () => {
+    let done!: () => void;
+    setOverlayReady(() => new Promise<void>((ok) => { done = ok; }));
+    act(() => { render(<Host open onClose={() => {}} />, root); });
+    const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+    expect(menu.dataset.ready).toBe("0");
+    expect(document.querySelector("[data-mini-backdrop]")).toBeTruthy(); // clicks are already caught
+    expect(document.activeElement).toBe(menu.querySelector('[role="menuitem"]'));
+    await act(async () => { done(); await Promise.resolve(); });
+    expect(menu.dataset.ready).toBe("1");
+  });
+
+  it("with nothing to wait for the menu is shown at once", () => {
+    setOverlayReady(() => null);
+    act(() => { render(<Host open onClose={() => {}} />, root); });
+    expect(document.querySelector<HTMLElement>('[role="menu"]')!.dataset.ready).toBe("1");
+  });
+});

@@ -1,6 +1,6 @@
 // AppFrame: the sandboxed iframe host for one app view + its side of the bridge (CONTRACT § 5).
 import { effect, signal } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { InstalledApp, Slot } from "@mini/types";
 import { AppIcon, Button, Icon, Spinner, getMotion } from "@mini/kit";
 import { api, explain, hostUrl } from "../api/client";
@@ -15,12 +15,13 @@ import { frameById, markReady, post, registerFrame, type FrameCtx } from "./brid
 import { micBridge, micFrameOf } from "./micRuntime";
 import { onPlaced } from "./layer/placed";
 import { rememberTitle } from "../state/frames";
+import { showAppMenu } from "../state/appMenu";
 
 /** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
 const lifecycleOf = (hidden: boolean | undefined) => (hidden ? "hidden" : "active");
 
-/** App-requested context menu, rendered by <AppContextMenu/> at shell level. */
-export const appMenu = signal<{ ctx: FrameCtx; reqId?: string; items: MenuSpec[]; x: number; y: number } | null>(null);
+/** App-requested context menu, rendered by <AppContextMenu/> at shell level (state/appMenu.ts). */
+export { appMenu } from "../state/appMenu";
 
 const SAFE_PATH = /^[A-Za-z0-9._\-/]+$/;
 const enc = encodeURIComponent;
@@ -60,6 +61,10 @@ export function AppFrame({ item, app, hidden, slotOverride, layered }: { item: V
   // frame may hold (pop-up room over native pages, the microphone).
   const shownRef = useRef(!hidden);
   const releaseHold = useRef<(() => void) | null>(null);
+  // The `visibility` value the app was last told. A window the OS covers and uncovers can fire `visibilitychange` several
+  // times in a row (macOS: occlusion, Mission Control, switching between two Mini windows); an app hears a change, not
+  // every event, or each repeat would make it reload its data and redraw (the "flicker" of CONTRACT § 5, Frame lifecycle).
+  const visSent = useRef<boolean | null>(null);
   useEffect(() => {
     const shown = !hidden;
     if (shownRef.current === shown) return;
@@ -67,11 +72,15 @@ export function AppFrame({ item, app, hidden, slotOverride, layered }: { item: V
     const ctx = frameById(item.id);
     if (!ctx?.ready) return;
     if (!shown) { releaseHold.current?.(); micBridge.release(micFrameOf(ctx), "clip"); }
-    post(ctx, { type: "visibility", visible: shown && document.visibilityState === "visible" });
+    const visible = shown && document.visibilityState === "visible";
+    if (visSent.current !== visible) { visSent.current = visible; post(ctx, { type: "visibility", visible }); }
     post(ctx, { type: "lifecycle", state: lifecycleOf(hidden) });
   }, [hidden, item.id]);
 
-  useEffect(() => {
+  // A layout effect: the frame must be registered with the bridge in the same task that put its iframe in the page.
+  // A passive effect runs after the next paint (or a timer), and by then a small app has loaded and said `hello` to
+  // a shell that was not listening yet; in a new native window the paint can be late by a long way (CONTRACT § 5).
+  useLayoutEffect(() => {
     const win = ref.current?.contentWindow;
     if (!win || !view || !src) return;
     setPhase("loading");
@@ -128,7 +137,9 @@ export function AppFrame({ item, app, hidden, slotOverride, layered }: { item: V
             });
             markReady(reg.ctx);
             setPhase("ready");
-            post(reg.ctx, { type: "visibility", visible: !hid && document.visibilityState === "visible" });
+            console.debug(`[mini] frame ready ${it.id} (${a.id})`);
+            // A new document always hears where it stands, whatever the last one was told.
+            post(reg.ctx, { type: "visibility", visible: (visSent.current = !hid && document.visibilityState === "visible") });
             post(reg.ctx, { type: "lifecycle", state: lifecycleOf(hid) });
             // A frame that loads after the setting or the layout changed still starts from the right values.
             post(reg.ctx, { type: "motion", motion: getMotion() });
@@ -178,7 +189,8 @@ export function AppFrame({ item, app, hidden, slotOverride, layered }: { item: V
           break;
         case "contextMenu": {
           const r = ref.current?.getBoundingClientRect();
-          appMenu.value = { ctx: reg.ctx, reqId: msg.id, items: msg.items, x: (r?.left ?? 0) + (msg.x ?? 24), y: (r?.top ?? 0) + (msg.y ?? 24) };
+          if (hid) break;
+          showAppMenu({ items: msg.items, x: (r?.left ?? 0) + (msg.x ?? 24), y: (r?.top ?? 0) + (msg.y ?? 24), answer: (selected) => { if (msg.id) post(reg.ctx, { type: "commandResult", re: msg.id, output: { selected } }); } });
           break;
         }
       }
@@ -203,6 +215,9 @@ export function AppFrame({ item, app, hidden, slotOverride, layered }: { item: V
       const visible = !live.current.hidden && document.visibilityState === "visible";
       // A window that goes to the background stops listening: the clip so far goes back to the app that asked.
       if (!visible) micBridge.release(micFrameOf(reg.ctx), "clip");
+      // Before the handshake there is nobody to tell: `hello` answers with the state as it is then.
+      if (!reg.ctx.ready || visSent.current === visible) return;
+      visSent.current = visible;
       post(reg.ctx, { type: "visibility", visible });
     };
     document.addEventListener("visibilitychange", onVis);

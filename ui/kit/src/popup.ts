@@ -1,0 +1,223 @@
+// The one place that decides when a menu, popover or context menu goes away.
+//
+// Why a manager and not a handler per menu: the shell's pop-ups sit next to things that never send the shell a DOM
+// event. A click that lands on an app iframe or on a native page (CONTRACT § 5, "Pop-ups over native pages") is
+// invisible to the shell's document; only the window blurring tells it. So every menu registers here and the
+// manager listens for all the ways a person says "I am done with this":
+//
+//   Escape · a press outside · focus moving outside · the window losing focus (also polled, because a native
+//   view taking the keyboard does not always fire `blur`) · the page being hidden · a resize · navigation
+//   (`hashchange`, `popstate`) · the desktop reporting a click on a native page (`nativeClick`) · another menu opening.
+//
+// Menus are exclusive: opening one closes the one before it. The manager also remembers what had focus before the
+// menu opened, because WebKit does not focus a button when it is clicked, so "restore the active element" would
+// restore the page body and keyboard users would lose their place.
+//
+// Pure: it talks to the browser only through `PopupEnv`, so the tests drive it with a fake window and document.
+
+export type PopupReason = "escape" | "outside" | "focus" | "blur" | "hidden" | "resize" | "navigation" | "native-click" | "replaced" | "script";
+
+/** The bits of an element the manager needs. */
+export interface NodeLike { contains(other: unknown): boolean }
+export interface FocusableLike extends NodeLike { isConnected?: boolean; focus?(o?: { preventScroll?: boolean }): void; closest?(sel: string): FocusableLike | null }
+
+export interface PopupEnv {
+  win: EventTarget;
+  doc: EventTarget & { activeElement: unknown; body: unknown; hasFocus?(): boolean; visibilityState?: string };
+  setInterval(fn: () => void, ms: number): unknown;
+  clearInterval(t: unknown): void;
+  setTimeout(fn: () => void, ms: number): unknown;
+  now(): number;
+}
+
+export interface PopupSpec {
+  /** The pop-up's element: presses and focus inside it are not "outside". */
+  el: NodeLike;
+  /** Close it. Called at most once. */
+  close(reason: PopupReason): void;
+  label?: string;
+}
+
+export const FOCUS_POLL_MS = 400;
+/** After an outside press closed a menu, the click that follows it must not reach what was under the pointer. */
+export const SWALLOW_CLICK_MS = 450;
+
+interface Entry extends PopupSpec { trigger: FocusableLike | null }
+
+const INTERACTIVE = 'button,a[href],[role="button"],[role="menuitem"],input,select,textarea,[tabindex]';
+
+export function createPopupManager(env: PopupEnv) {
+  const entries: Entry[] = [];
+  let attached = false;
+  let poll: unknown = null;
+  let hadFocus = false;
+  let lastPress: FocusableLike | null = null;
+  let swallowUntil = 0;
+  let swallowAt = { x: 0, y: 0 };
+  const closing = new Set<Entry>();
+
+  const insideAny = (n: unknown) => entries.some((e) => e.el.contains(n));
+  const asNode = (t: unknown) => t;
+
+  function finish(e: Entry, reason: PopupReason) {
+    const i = entries.indexOf(e);
+    if (i < 0 || closing.has(e)) return;
+    closing.add(e);
+    entries.splice(i, 1);
+    try { e.close(reason); } finally { closing.delete(e); }
+    if (!entries.length) detach();
+  }
+  function closeAll(reason: PopupReason) { for (const e of [...entries].reverse()) finish(e, reason); }
+
+  // ---- listeners (attached only while something is open)
+  const onKey = (ev: Event) => {
+    const k = ev as KeyboardEvent;
+    if (k.key !== "Escape" || !entries.length) return;
+    // Before any dialog or page handler: Escape closes the menu on top and nothing else.
+    k.preventDefault(); k.stopPropagation();
+    closeAll("escape");
+  };
+  const xy = (ev: Event) => { const m = ev as MouseEvent; return { x: Number.isFinite(m.clientX) ? m.clientX : 0, y: Number.isFinite(m.clientY) ? m.clientY : 0 }; };
+  const swallowNext = (ev: Event) => { swallowUntil = env.now() + SWALLOW_CLICK_MS; swallowAt = xy(ev); };
+  const onDown = (ev: Event) => {
+    if (!entries.length || insideAny(asNode(ev.target))) return;
+    swallowNext(ev);
+    closeAll("outside");
+  };
+  // Only the click of the same gesture (same spot, shortly after): a later click elsewhere is the person's next action.
+  const onClick = (ev: Event) => {
+    if (!swallowUntil || env.now() > swallowUntil) return;
+    const p = xy(ev);
+    if (Math.abs(p.x - swallowAt.x) > 4 || Math.abs(p.y - swallowAt.y) > 4) return;
+    swallowUntil = 0;
+    ev.preventDefault(); ev.stopPropagation();
+  };
+  const onContext = (ev: Event) => {
+    if (!entries.length || insideAny(asNode(ev.target))) return;
+    ev.preventDefault();
+    swallowNext(ev);
+    closeAll("outside");
+  };
+  const onFocusIn = (ev: Event) => {
+    if (!entries.length) return;
+    const t = ev.target;
+    if (!t || t === env.doc || t === env.win || insideAny(asNode(t))) return;
+    closeAll("focus");
+  };
+  // The window's own blur (an element's blur is not a reason). `nodeType` tells an element from a window.
+  const onBlur = (ev: Event) => { if (ev.target === env.win || typeof (ev.target as { nodeType?: unknown } | null)?.nodeType !== "number") closeAll("blur"); };
+  const onVisibility = () => { if (env.doc.visibilityState === "hidden") closeAll("hidden"); };
+  const onResize = () => closeAll("resize");
+  const onNav = () => closeAll("navigation");
+  const tick = () => {
+    const has = env.doc.hasFocus ? env.doc.hasFocus() : true;
+    if (has) hadFocus = true;
+    else if (hadFocus) closeAll("blur");
+  };
+
+  function attach() {
+    if (attached) return;
+    attached = true;
+    hadFocus = env.doc.hasFocus ? env.doc.hasFocus() : true;
+    env.win.addEventListener("keydown", onKey, true);
+    env.win.addEventListener("pointerdown", onDown, true);
+    env.win.addEventListener("mousedown", onDown, true);
+    env.win.addEventListener("contextmenu", onContext, true);
+    env.win.addEventListener("click", onClick, true);
+    env.win.addEventListener("focusin", onFocusIn, true);
+    env.win.addEventListener("blur", onBlur, true);
+    env.win.addEventListener("resize", onResize);
+    env.win.addEventListener("hashchange", onNav);
+    env.win.addEventListener("popstate", onNav);
+    env.doc.addEventListener("visibilitychange", onVisibility);
+    poll = env.setInterval(tick, FOCUS_POLL_MS);
+  }
+  function detach() {
+    if (!attached) return;
+    attached = false;
+    env.win.removeEventListener("keydown", onKey, true);
+    env.win.removeEventListener("pointerdown", onDown, true);
+    env.win.removeEventListener("mousedown", onDown, true);
+    env.win.removeEventListener("contextmenu", onContext, true);
+    env.win.removeEventListener("focusin", onFocusIn, true);
+    env.win.removeEventListener("blur", onBlur, true);
+    env.win.removeEventListener("resize", onResize);
+    env.win.removeEventListener("hashchange", onNav);
+    env.win.removeEventListener("popstate", onNav);
+    env.doc.removeEventListener("visibilitychange", onVisibility);
+    if (poll !== null) env.clearInterval(poll);
+    poll = null;
+    // The click listener outlives the menu by one click: it is what swallows the closing press's click.
+    env.setTimeout(() => { if (!attached) env.win.removeEventListener("click", onClick, true); }, SWALLOW_CLICK_MS + 50);
+  }
+
+  // ---- what had focus before (the trigger)
+  const track = (ev: Event) => {
+    const t = ev.target as FocusableLike | null;
+    if (!t || insideAny(t)) return;
+    lastPress = t.closest ? t.closest(INTERACTIVE) : null;
+  };
+  // Always on (two passive capture listeners): the press that opens a menu happens before the menu exists.
+  env.win.addEventListener("pointerdown", track, true);
+  env.win.addEventListener("keydown", track, true);
+
+  function focusedTrigger(): FocusableLike | null {
+    const a = env.doc.activeElement as FocusableLike | null;
+    if (a && a !== env.doc.body && !insideAny(a)) return a;
+    return lastPress && lastPress.isConnected !== false ? lastPress : null;
+  }
+
+  return {
+    /** Register an open pop-up. Closes the ones already open. Returns the function that unregisters it (call it when it unmounts). */
+    open(spec: PopupSpec): (reason?: PopupReason) => void {
+      const trigger = focusedTrigger();
+      closeAll("replaced");
+      const entry: Entry = { ...spec, trigger };
+      entries.push(entry);
+      attach();
+      return () => {
+        const i = entries.indexOf(entry);
+        if (i >= 0) { entries.splice(i, 1); if (!entries.length) detach(); }
+        // Focus goes back to what opened the menu, unless something else has taken it since.
+        const a = env.doc.activeElement;
+        const free = !a || a === env.doc.body || entry.el.contains(a);
+        const t = entry.trigger;
+        if (free && t && t.isConnected !== false && t.focus) t.focus({ preventScroll: true });
+      };
+    },
+    /** Close every open pop-up (navigation, locking, a native click, opening the palette). */
+    closeAll,
+    /** The desktop saw a click on a native page. The shell never gets a DOM event for it. */
+    nativeClick() { closeAll("native-click"); },
+    get count() { return entries.length; },
+    labels() { return entries.map((e) => e.label ?? ""); },
+    /** For tests. */
+    get attached() { return attached; },
+  };
+}
+
+export type PopupManager = ReturnType<typeof createPopupManager>;
+
+let shared: PopupManager | null = null;
+/** The window's manager (created on first use; null where there is no window). */
+export function popups(): PopupManager | null {
+  if (shared) return shared;
+  if (typeof window === "undefined" || typeof document === "undefined") return null;
+  shared = createPopupManager({
+    win: window,
+    doc: document as unknown as PopupEnv["doc"],
+    setInterval: (f, ms) => window.setInterval(f, ms),
+    clearInterval: (t) => window.clearInterval(t as number),
+    setTimeout: (f, ms) => window.setTimeout(f, ms),
+    now: () => Date.now(),
+  });
+  return shared;
+}
+
+// Start remembering what was pressed before the first menu opens.
+popups();
+
+/** Close every open menu and popover of this window. Safe to call anywhere (no-op without a window or menus). */
+export function closeAllPopups(reason: PopupReason = "script"): void { shared?.closeAll(reason); }
+/** The desktop reported a click on a native page: close menus (the shell never sees such a click). */
+export function popupNativeClick(): void { shared?.nativeClick(); }

@@ -210,10 +210,17 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 /* ---------------------------------------------------------------- floating layers: menus (NSMenu)
    24 px rows (22 pt on a Mac, but never under the 24 px hit target), 8 px corners, translucent material,
    accent highlight. */
-.mini-menu { position: fixed; z-index: 35; max-height: calc(100vh - 16px); overflow-y: auto; box-sizing: border-box; padding: 5px; border-radius: var(--r-md);
+.mini-portal { display: contents; }
+/* Menus live in the overlay root (components.tsx `Portal`), outside the shell, so these numbers are compared with the
+   page's own: frames 1 to 7, sheet frames 46, lifted panes 51, dialogs 40/41, palette 60/61, toasts 80, lock screen 1000.
+   A menu is above everything except toasts and the lock screen. */
+.mini-menu-backdrop { position: fixed; inset: 0; z-index: 69; -webkit-app-region: no-drag; }
+.mini-menu { position: fixed; z-index: 70; -webkit-app-region: no-drag; max-height: calc(100vh - 16px); overflow-y: auto; box-sizing: border-box; padding: 5px; border-radius: var(--r-md);
   background: var(--menu-bg); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--menu-shadow);
   display: flex; flex-direction: column; gap: 0; font-size: var(--fs-body); transform-origin: top left; animation: mini-menu-in var(--dur-fast) var(--ease); }
 .mini-menu.up { transform-origin: bottom left; }
+/* Not yet shown: the native pages are still being swapped for pictures. Focusable, so keys work at once. */
+.mini-menu[data-ready="0"] { opacity: 0 !important; pointer-events: none; animation: none !important; }
 @keyframes mini-menu-in { from { opacity: 0; transform: scale(.97) translateY(-2px) } to { opacity: 1; transform: none } }
 .mini-menu .sb-sec, .mini-menu .sec { padding: 4px 10px 2px; font-size: var(--fs-meta); }
 .mi { height: 24px; flex: none; width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px;

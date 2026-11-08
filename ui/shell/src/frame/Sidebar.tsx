@@ -2,15 +2,17 @@
 // Three layouts the person switches between from the sidebar's menu or Settings › General (`sidebar.layout`, per
 // window): Arc-style ("Browser"), Day and Stacks. Around them: the workspace switcher, search, apps, the sidebar
 // panel slot, the run card and the footer. Styles: sidebar.css.
-import { useEffect, useState } from "preact/hooks";
-import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, useFocusScope } from "@mini/kit";
 import type { InstalledApp } from "@mini/types";
 import { api } from "../api/client";
 import { sidePanelOf } from "../state/layout";
 import {
-  activeLabel, askConfirm, badges, contexts, contextFor, dragging, focusView, focused, island, islands, launchable, layout, newWorkspaceOpen, openCore, openView,
-  paletteOpen, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarMode, sidebarSheet, sidebarWidth, signOut, slotsOf, switchContext, toggleAgentPanel as toAgent, toast,
+  activeLabel, askConfirm, badges, contexts, contextFor, dragging, focusView, focused, island, islands, launchable, layout, newWorkspaceOpen, openCore,
+  paletteOpen, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarMode, sidebarSheet, sidebarWidth, signOut, slotsOf, switchContext, toggleAgentPanel as toAgent, toast, winH,
 } from "../state/store";
+import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openApp, openLauncher, wireLauncher } from "../state/launcher";
+import { sidebarApps } from "../state/launcherModel";
 import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
 import { LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
 import { setSidebarLayout, sidebarLayout, wireSidebar } from "../state/sidebar";
@@ -19,17 +21,11 @@ import { DayHeader, DayList } from "./sidebar/Day";
 import { StacksList } from "./sidebar/Stacks";
 import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 
-const ALL_ICON: Record<string, string> = { browser: "globe", agent: "agent", developer: "term", productivity: "note", communication: "mail", data: "db", admin: "org", other: "box" };
-const iconFor = (a: InstalledApp) => ALL_ICON[a.manifest.category ?? ""] ?? "box";
 const MINI = (window as unknown as { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
 /** The desktop window provides vibrancy on macOS: the sidebar is then transparent. */
 const GLASS = !!(MINI?.desktop && MINI.platform === "macos");
 const TRAFFIC = !!MINI?.desktop && MINI.platform === "macos";
 
-function openApp(app: InstalledApp) {
-  const it = layout.value.items.find((i) => i.appId === app.id && i.slot !== "sidebar-panel") ?? layout.value.items.find((i) => i.appId === app.id);
-  if (it) focusView(it.id); else openView({ appId: app.id });
-}
 const attention = (id: string) => (islands.value[id] && islands.value[id]!.kind !== "rest") || !!badges.value[id];
 
 // ---------------------------------------------------------------- context switcher
@@ -146,17 +142,17 @@ function AppButton({ a, big }: { a: InstalledApp; big?: boolean }) {
   const n = badges.value[a.id];
   return (
     <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={a.manifest.name} aria-pressed={focusApp === a.id} onClick={() => openApp(a)}>
-      <AppIcon src={api.iconUrl(a.id)} size={big ? 18 : 15} fallback={iconFor(a)} />
+      <AppIcon src={api.iconUrl(a.id)} size={big ? 18 : 15} fallback={categoryIcon(a)} />
       {big && n ? <span class="sb-badge num">{n > 99 ? "99+" : n}</span> : attention(a.id) && <span class="dot" role="img" aria-label="Needs attention" />}
     </button>
   );
 }
 
 // ---------------------------------------------------------------- the sidebar
-type Menu = { kind: "ctx" | "acct" | "apps" | "layout"; x: number; y: number } | null;
+type Menu = { kind: "ctx" | "acct" | "layout"; x: number; y: number } | null;
 
 export function Sidebar({ sheet }: { sheet?: boolean }) {
-  useEffect(() => { wireSidebar(); }, []);
+  useEffect(() => { wireSidebar(); wireLauncher(); }, []);
   const mode = sheet ? "full" : sidebarMode.value;
   const rail = mode === "rail";
   const lay = sidebarLayout.value;
@@ -164,16 +160,31 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
   const [entryMenu, setEntryMenu] = useState<MenuAt | null>(null);
   const t = contexts.value;
   const label = activeLabel.value;
-  const apps_ = launchable.value;
   const pins = usePins();
+  const root = useRef<HTMLElement>(null);
+  // The floating sheet is a pop-up: Escape closes it, and focus goes back to the button that opened it.
+  useFocusScope(root, { onEscape: sheet ? () => { sidebarSheet.value = false; } : undefined, autofocus: !!sheet, restore: !!sheet });
   const at = (e: MouseEvent, dx = 0) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: r.left + dx, y: r.bottom + 4 }; };
   const upAt = (e: MouseEvent, w: number) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)), y: r.top - 6 }; };
   const acctLabel = t?.accounts.find((a) => a.id === t.active?.account)?.orgs.find((o) => o.id === t.active?.org)?.name ?? "Personal";
   const userName = t?.accounts[0]?.user.name ?? t?.accounts[0]?.user.email ?? "You";
   const onMenu = (m: MenuAt) => setEntryMenu(m);
-  // Favourites: pinned entries, then apps, 4 to a row, at most two rows (the rest are under All apps).
-  const favApps = apps_.slice(0, Math.max(0, 8 - pins.length - (apps_.length + pins.length > 8 ? 1 : 0)));
-  const more = apps_.length > favApps.length;
+  // Favourites: pinned entries, then the person's pinned apps, as many as the sidebar's height has room for (state/launcherModel.ts
+  // `pinSlots`). Everything else is behind "All apps", whose count is the apps not shown here.
+  const stored = launcher.pinned.value;
+  const apps_ = launcherApps.value;
+  const grid = sidebarApps(apps_, stored, Math.max(0, appSlots.value - pins.length));
+  const row = sidebarApps(apps_, stored, 7);
+  const railRoom = Math.max(3, Math.min(12, Math.floor((winH.value - 300) / 34)));
+  const rail_ = sidebarApps(apps_, stored, railRoom);
+  const favApps = grid.shown;
+  const allBtn = (hidden: number) => (
+    <>
+      <Icon name="grid" size={15} />
+      {hidden > 0 && <span class="cnt num" aria-hidden="true">{hidden > 99 ? "99+" : hidden}</span>}
+    </>
+  );
+  const hiddenLabel = (n: number) => (n > 0 ? `All apps, ${n} not pinned` : "All apps");
 
   const dragResize = (e: PointerEvent) => {
     e.preventDefault();
@@ -186,15 +197,15 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
   };
 
   return (
-    <aside class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar">
+    <aside ref={root} tabIndex={sheet ? -1 : undefined} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar">
       <div class={`drag${TRAFFIC ? " traffic" : ""}`}>
         {!rail && (
           <>
-            <button type="button" class="ctx-btn" aria-haspopup="menu" aria-label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
+            <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
               <span class="t">{label.workspace}</span><Icon name="down" size={11} color="var(--sb-label3)" />
             </button>
             <span class="grow" />
-            <button type="button" class="sb-ib" aria-haspopup="menu" aria-label="Sidebar menu: layout" title="Sidebar layout" onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })}><Icon name="more" size={15} /></button>
+            <button type="button" class="sb-ib" aria-haspopup="menu" aria-expanded={menu?.kind === "layout"} aria-label="Sidebar menu: layout" title="Sidebar layout" onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })}><Icon name="more" size={15} /></button>
           </>
         )}
       </div>
@@ -203,8 +214,8 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
         <div class="sb-top">
           <IconButton icon="search" label="Search, open or ask" onClick={() => { paletteOpen.value = true; }} />
           <div class="app-row" role="toolbar" aria-label="Apps">
-            {apps_.slice(0, 7).map((a) => <AppButton key={a.id} a={a} />)}
-            <button type="button" class="app-btn" aria-label="All apps" title="All apps" aria-haspopup="menu" onClick={(e) => setMenu({ kind: "apps", ...at(e as any, 36) })}><Icon name="grid" size={15} /></button>
+            {rail_.shown.map((a) => <AppButton key={a.id} a={a} />)}
+            <button type="button" class="app-btn" aria-label={hiddenLabel(rail_.hidden.length)} title="All apps (⇧⌘A)" aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={openLauncher}>{allBtn(rail_.hidden.length)}</button>
           </div>
           <IconButton icon="layers" label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any, 40) })} />
         </div>
@@ -215,12 +226,17 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
               <Icon name="search" size={13} /><span class="t">Search, open or ask</span><span class="kbd">⌘K</span>
             </button>
           )}
-          {lay === "browser" && (favApps.length + pins.length > 0 || more) && (
+          {lay === "browser" && (favApps.length + pins.length > 0) && (
             <div class="sb-pins" role="toolbar" aria-label="Favourites and apps">
               {pins.map((e) => <PinButton key={`${e.appId}/${e.id}`} e={e} />)}
               {favApps.map((a) => <AppButton key={a.id} a={a} big />)}
-              {more && <button type="button" class="app-btn sb-pin" aria-label="All apps" title="All apps" aria-haspopup="menu" onClick={(e) => setMenu({ kind: "apps", ...at(e as any) })}><Icon name="grid" size={17} /></button>}
             </div>
+          )}
+          {lay === "browser" && apps_.length > 0 && (
+            <button type="button" class="sb-allapps" aria-haspopup="dialog" aria-expanded={launcherOpen.value} aria-label={hiddenLabel(grid.hidden.length)} onClick={openLauncher}>
+              <Icon name="grid" size={14} /><span class="t">All apps</span>
+              {grid.hidden.length > 0 && <span class="n num" aria-hidden="true">{grid.hidden.length}</span>}
+            </button>
           )}
         </div>
       )}
@@ -234,8 +250,8 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
 
       {!rail && lay !== "browser" && apps_.length > 0 && (
         <div class="sb-apps" role="toolbar" aria-label="Apps">
-          {apps_.slice(0, 7).map((a) => <AppButton key={a.id} a={a} />)}
-          {apps_.length > 7 && <button type="button" class="app-btn" aria-label="All apps" title="All apps" aria-haspopup="menu" onClick={(e) => setMenu({ kind: "apps", ...upAt(e as any, 240) })}><Icon name="grid" size={15} /></button>}
+          {row.shown.map((a) => <AppButton key={a.id} a={a} />)}
+          <button type="button" class="app-btn" aria-label={hiddenLabel(row.hidden.length)} title="All apps (⇧⌘A)" aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={openLauncher}>{allBtn(row.hidden.length)}</button>
         </div>
       )}
 
@@ -244,7 +260,7 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
         <IconButton icon="grid" label="Library" onClick={() => openCore("library")} />
         <IconButton icon="gear" label="Settings" onClick={() => openCore("settings")} />
         {!rail && <span class="grow" />}
-        <button type="button" class="acct-btn" aria-haspopup="menu" aria-label={`Account and organisation: ${acctLabel}`} onClick={(e) => setMenu({ kind: "acct", ...upAt(e as any, 290) })}>
+        <button type="button" class="acct-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "acct"} aria-label={`Account and organisation: ${acctLabel}`} onClick={(e) => setMenu({ kind: "acct", ...upAt(e as any, 290) })}>
           <Avatar name={userName} size={20} />
           {!rail && <><span class="t">{acctLabel}</span><Icon name="down" size={11} color="var(--sb-label3)" /></>}
         </button>
@@ -257,14 +273,6 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
       {menu?.kind === "ctx" && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "acct" && <AccountMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "layout" && <LayoutMenu x={Math.max(8, menu.x)} y={menu.y} onClose={() => setMenu(null)} />}
-      {menu?.kind === "apps" && (
-        <Popover x={menu.x} y={menu.y} width={240} onClose={() => setMenu(null)} label="All apps">
-          {apps_.length === 0 && <div class="muted" style={{ padding: "6px 8px", fontSize: 12.5 }}>No apps are installed in this workspace.</div>}
-          {apps_.map((a) => <MenuItem key={a.id} icon={iconFor(a)} onClick={() => { setMenu(null); openApp(a); }}>{a.manifest.name}</MenuItem>)}
-          <MenuSep />
-          <MenuItem icon="grid" onClick={() => { setMenu(null); openCore("library"); }}>Library…</MenuItem>
-        </Popover>
-      )}
       {entryMenu && !entryMenu.snooze && <EntryMenu m={entryMenu} snooze={lay === "day"} onClose={() => setEntryMenu(null)} onSnooze={(m) => setEntryMenu(m)} />}
       {entryMenu?.snooze && <SnoozeMenu e={entryMenu.e} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} />}
     </aside>

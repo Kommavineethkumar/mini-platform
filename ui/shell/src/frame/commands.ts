@@ -3,17 +3,22 @@
 import { toggleSidebar } from "./TopBand";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { paletteOpen, toggleAgentPanel } from "../state/store";
+import { launcherApps, openLauncher } from "../state/launcher";
 
 export const COMMANDS: Record<string, () => void> = {
   toggleSidebar,
   toggleAgent: toggleAgentPanel,
   openPalette: () => { paletteOpen.value = true; },
+  /** The "All apps" launcher (⇧⌘A). */
+  openLauncher,
   /** Start a voice session (or open Voice; a toast says so when it is not installed). */
   voice: () => startVoice("native"),
 };
 
 /** Commands the palette lists (title, keywords), when they can work now. */
 export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean }[] = [
+  // Handled by the palette itself (it switches to the Apps scope and stays open), not a window command.
+  { name: "openApps", title: "Open app…", sub: "Every installed app, with search", keywords: ["apps", "app", "launch", "open", "launcher", "all apps", "application", "switch"], icon: "grid", available: () => launcherApps.value.length > 0 },
   { name: "voice", title: "Start voice", sub: "Talk to Mini", keywords: ["voice", "talk", "speak", "dictate", "microphone", "listen"], icon: "mic", available: voiceAvailable },
 ];
 

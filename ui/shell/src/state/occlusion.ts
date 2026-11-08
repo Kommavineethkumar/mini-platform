@@ -13,7 +13,7 @@
 //   desktop → shell  __MINI_SHELL__.occlusion({seq, pages:[], done:true})        views are back; drop the pictures
 //   desktop → shell  __MINI_SHELL__.occlusionMove({seq, id, x, y, w, h})          a page moved while hidden
 import { computed, effect, signal } from "@preact/signals";
-import { setOverlayHold } from "@mini/kit";
+import { setOverlayHold, setOverlayReady } from "@mini/kit";
 
 const holders = signal<ReadonlyMap<symbol, string>>(new Map());
 
@@ -211,6 +211,8 @@ export function installOcclusion(): void {
   installed = true;
   // Every kit Popover, Dialog and Sheet holds occlusion while open (also when not on the desktop: harmless).
   setOverlayHold(occlude);
+  // ...and waits, invisible, until the pictures are up (a menu must never be seen behind a native page). A promise only on the desktop.
+  setOverlayReady(() => (isDesktop() ? whenOcclusionReady() : null));
   const hook = () => { w.__MINI_SHELL__ = Object.assign(w.__MINI_SHELL__ ?? {}, { occlusion: receiveOcclusion, occlusionMove: moveSnapshot }); };
   hook();
   // main.tsx replaces `__MINI_SHELL__` after the imports ran: add ours again once it did.

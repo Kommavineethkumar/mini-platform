@@ -3,8 +3,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, ToastStack, type StackToast } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision } from "@mini/types";
 import { api, explain } from "../api/client";
-import { post } from "./bridge";
-import { appMenu } from "./AppFrame";
+import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
 import {
   appById, confirmDlg, contexts, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, refreshRequests, reviewRequestId, shortcutsOpen, toasts, toast,
@@ -91,7 +90,7 @@ export function Toasts() {
 
 // ---------------------------------------------------------------- shortcuts sheet (⌘/)
 const SHORTCUTS: [string, [string, string | string[]][]][] = [
-  ["General", [["Command palette", "⌘K"], ["Settings", "⌘,"], ["Keyboard shortcuts", "⌘/"], ["Close dialog or menu", "esc"]]],
+  ["General", [["Command palette", "⌘K"], ["All apps", "⇧⌘A"], ["Settings", "⌘,"], ["Keyboard shortcuts", "⌘/"], ["Close dialog or menu", "esc"]]],
   ["Layout", [["Toggle sidebar", "⌘\\"], ["One pane", "⌘1"], ["Two panes", "⌘2"], ["Three panes", "⌘3"], ["Close view", "⌘W"]]],
   ["Palette", [["Move through results", ["↑", "↓"]], ["Run", "↵"], ["Edit fields", "⇥"], ["Ask the agent instead", "⌘↵"]]],
   ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", ["esc"]], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"]]],
@@ -219,16 +218,13 @@ export function ConfirmDialog() {
 }
 
 // ---------------------------------------------------------------- app-requested context menu
+/** The menu an app asked for. Answers `selected: null` when it ends any way but a pick (state/appMenu.ts). */
 export function AppContextMenu() {
   const m = appMenu.value;
   if (!m) return null;
-  const finish = (sel: string | null) => {
-    appMenu.value = null;
-    if (m.reqId) post(m.ctx, { type: "commandResult", re: m.reqId, output: { selected: sel } });
-  };
   return (
-    <Popover x={m.x} y={m.y} width={220} onClose={() => finish(null)} label="Context menu">
-      {m.items.map((it) => it.separator ? <MenuSep key={it.id} /> : <MenuItem key={it.id} icon={it.icon} danger={it.danger} disabled={it.disabled} onClick={() => finish(it.id)}>{it.label}</MenuItem>)}
+    <Popover x={m.x} y={m.y} width={220} onClose={() => finishAppMenu(null)} label="Context menu">
+      {m.items.map((it) => it.separator ? <MenuSep key={it.id} /> : <MenuItem key={it.id} icon={it.icon} danger={it.danger} disabled={it.disabled} onClick={() => finishAppMenu(it.id)}>{it.label}</MenuItem>)}
     </Popover>
   );
 }

@@ -1,9 +1,11 @@
 // Mini UI kit — Preact components mirroring the canvas (F3 design system, F4 components and states).
 // Styles live in tokens.css; components only compose classes and token variables.
 import { ComponentChildren, JSX, RefObject } from "preact";
+import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ICONS, IconName } from "./icons";
-import { useOverlayHold } from "./overlay";
+import { useOverlayHold, useOverlayReady } from "./overlay";
+import { popups, type PopupReason } from "./popup";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -387,7 +389,7 @@ const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:n
  * Focus management for overlays: moves focus inside on mount, restores it on unmount, closes on Escape and
  * (when `trap`) keeps Tab inside. With `menu`, Arrow keys / Home / End move between `[role=menuitem]` buttons.
  */
-export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; autofocus?: boolean; first?: string } = {}) {
+export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; autofocus?: boolean; first?: string; restore?: boolean } = {}) {
   useEffect(() => {
     const el = ref.current;
     const prev = document.activeElement as HTMLElement | null;
@@ -416,7 +418,7 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
-      if (prev && document.contains(prev)) prev.focus({ preventScroll: true });
+      if (o.restore !== false && prev && document.contains(prev)) prev.focus({ preventScroll: true });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -491,12 +493,86 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   );
 }
 
-/** `up`: `y` is the anchor's top edge and the menu opens above it (footer menus). */
-export function Popover({ children, x, y, width = 260, onClose, label = "Menu", up }: { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean }) {
+// ---------------------------------------------------------------- portal + popover
+
+let overlayRoot: HTMLElement | null = null;
+/**
+ * The element every menu and popover is drawn into: the last child of <body>, outside the shell's own stacking contexts.
+ * A menu rendered where it was opened sits inside whatever stacking context that place has (the sidebar is z-index 6, the
+ * top band 5), so it lost to app frames (7, 46) and to the pictures that stand in for native pages (20): "the menu is
+ * behind the app". Here its z-index is compared with the page's, which is what the numbers in tokens.css assume.
+ */
+export function overlayHost(): HTMLElement {
+  if (!overlayRoot || !overlayRoot.isConnected) {
+    overlayRoot = document.createElement("div");
+    overlayRoot.id = "mini-overlay-root";
+    document.body.appendChild(overlayRoot);
+    // A press on a backdrop must not move focus to <body> (it would undo the focus returned to the opener). The browser retargets
+    // the press to the root when the backdrop it landed on was already removed by the menu closing.
+    const root = overlayRoot;
+    root.addEventListener("mousedown", (e) => { const t = e.target as HTMLElement; if (t === root || t.classList?.contains("mini-menu-backdrop")) e.preventDefault(); });
+  }
+  return overlayRoot;
+}
+
+/** Renders its children into the overlay root. Context and signals work as usual; DOM events bubble from the root, not the opener. */
+export function Portal({ children }: { children?: ComponentChildren }) {
+  const [host] = useState(() => { const d = document.createElement("div"); d.className = "mini-portal"; return d; });
+  useLayoutEffect(() => { overlayHost().appendChild(host); return () => { render(null, host); host.remove(); }; }, []);
+  useLayoutEffect(() => { render(<>{children}</>, host); });
+  return null;
+}
+
+/**
+ * A press that closes a menu must not also act on what is under the pointer. The backdrop is gone by the time the press's
+ * mouse events are dispatched, and an app iframe or a native page under it would get the mouse-down. So a closing press
+ * leaves a transparent shield behind until it is released (and a moment longer, for the click).
+ */
+function shieldPress() {
+  const d = document.createElement("div");
+  d.className = "mini-menu-backdrop";
+  d.setAttribute("aria-hidden", "true");
+  overlayHost().appendChild(d);
+  let t = 0;
+  const off = () => { window.clearTimeout(t); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true); d.remove(); };
+  const up = () => { window.clearTimeout(t); t = window.setTimeout(off, 160); };
+  window.addEventListener("pointerup", up, true);
+  window.addEventListener("pointercancel", up, true);
+  t = window.setTimeout(off, 1500); // never stay if the release was lost
+}
+
+/**
+ * A menu: an `x, y` anchored list of `MenuItem`s. The primitive every menu, context menu and dropdown of the shell and
+ * the apps goes through, so they all behave the same:
+ *  - drawn in the overlay root, above frames and native-page pictures (`Portal`);
+ *  - holds occlusion while open and stays invisible until the native pages are out of the way (`useOverlayHold/Ready`);
+ *  - a backdrop catches presses meant for what is below, including app iframes the shell gets no events from;
+ *  - closes (calls `onClose`) on Escape, an outside press, focus leaving, the window blurring, a resize, navigation, a
+ *    click on a native page, or another menu opening (`popup.ts`);
+ *  - focus goes in on open and back to the opener on close; arrow keys, Home and End move between items.
+ * `up`: `y` is the anchor's top edge and the menu opens above it (footer menus).
+ */
+export function Popover(props: { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean }) {
+  return <Portal><PopoverBody {...props} /></Portal>;
+}
+
+function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up }: { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const byPress = useRef(false);
   const [pos, setPos] = useState({ left: x, top: y });
-  useFocusScope(ref, { onEscape: onClose, menu: true });
   useOverlayHold("menu");
+  const ready = useOverlayReady();
+  useFocusScope(ref, { menu: true, restore: false });
+  // Register with the window's manager: it owns every way a menu can end (popup.ts) and returns focus to the opener.
+  useLayoutEffect(() => {
+    const m = popups();
+    const el = ref.current;
+    if (!m || !el || !closeRef.current) return;
+    return m.open({ el, label, close: (r: PopupReason) => { byPress.current = r === "outside"; closeRef.current?.(); } });
+  }, []);
+  useLayoutEffect(() => () => { if (byPress.current) shieldPress(); }, []);
   // Keep the menu inside the window: measure after layout and nudge it back.
   useLayoutEffect(() => {
     const el = ref.current;
@@ -509,8 +585,8 @@ export function Popover({ children, x, y, width = 260, onClose, label = "Menu", 
   }, [x, y, width, up]);
   return (
     <>
-      {onClose && <div onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} style={{ position: "fixed", inset: 0, zIndex: 34 }} />}
-      <div ref={ref} role="menu" aria-label={label} class={`mini-menu${up ? " up" : ""}`} style={{ left: pos.left, top: pos.top, width }}>{children}</div>
+      {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
+      <div ref={ref} role="menu" aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width }}>{children}</div>
     </>
   );
 }

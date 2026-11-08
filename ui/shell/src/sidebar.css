@@ -193,3 +193,11 @@
 .sb-fb > svg { position: relative; z-index: 1; }
 :root[data-motion="reduced"] .app-btn .dot::after, :root[data-motion="reduced"] .sb-fb::after { animation: none; opacity: 0; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .app-btn .dot::after, :root:not([data-motion="full"]) .sb-fb::after { animation: none; opacity: 0; } }
+
+/* "All apps": the way to every installed app, below the pinned ones. The count is the apps the sidebar does not show. */
+.sb-allapps { height: 30px; width: 100%; border: 0; border-radius: 8px; background: transparent; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 10px; color: var(--sb-label2); text-align: left; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.sb-allapps:hover, .sb-allapps[aria-expanded="true"] { background: var(--sb-fill2); color: var(--sb-label); }
+.sb-allapps .t { flex: 1; font-size: 12.5px; }
+.sb-allapps .n { font-size: 11px; line-height: 16px; min-width: 18px; padding: 0 5px; text-align: center; border-radius: 8px; background: var(--sb-fill2); color: var(--sb-label2); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.sb-allapps .kbd { font-size: 11px; color: var(--sb-label3); box-shadow: inset 0 0 0 1px var(--sb-sep); border-radius: 4px; padding: 0 4px; line-height: 16px; }
+.app-btn .cnt { position: absolute; right: -2px; bottom: -2px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: var(--sb-fill2); color: var(--sb-label2); font-size: 9.5px; line-height: 14px; text-align: center; box-shadow: 0 0 0 1.5px var(--sb-ring); font-variant-numeric: tabular-nums; letter-spacing: 0; }

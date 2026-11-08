@@ -7,7 +7,8 @@ import { framesOf, post } from "./bridge";
 import { KIND_TITLE, groupByKind, rankItems, type PaletteItem, type Scope } from "../state/rank";
 import { coerceInput, initialValues, isReady, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
-import { agentApp, catalogVersion, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
+import { agentApp, appById, catalogVersion, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
+import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
 import { PALETTE_COMMANDS, runCommand } from "./commands";
 
@@ -29,7 +30,7 @@ const SIDE_KIND: Record<string, "ok" | "neutral" | "warn" | "danger"> = { none: 
 export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   const out: PaletteItem[] = [];
   for (const a of actions) out.push({ id: `action:${a.id}`, kind: "action", title: a.title, sub: a.id, keywords: [a.description ?? "", a.appName ?? ""].filter(Boolean), icon: "zap", data: a });
-  for (const a of launchable.value) {
+  for (const a of launcherApps.value) {
     out.push({ id: `app:${a.id}`, kind: "app", title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? ""], data: { appId: a.id } });
     for (const v of a.manifest.views) {
       if (v.title === a.manifest.name && a.manifest.views.length === 1) continue;
@@ -149,7 +150,11 @@ export function Palette() {
         close(); void runAction(a, payload); return;
       }
       case "app": close(); openView({ appId: (item.data as any).appId }); return;
-      case "view": { close(); const d = item.data as { appId?: string; viewId?: string; route?: string; command?: string }; if (d.command) runCommand(d.command); else if (d.route) navigate(d.route); else openView({ appId: d.appId!, viewId: d.viewId }); return; }
+      case "view": {
+        const d = item.data as { appId?: string; viewId?: string; route?: string; command?: string };
+        // "Open app…": stay in the palette, show every app (fuzzy search over all of them).
+        if (d.command === "openApps") { setScope("apps"); setQ(""); input.current?.focus(); return; }
+        close(); if (d.command) runCommand(d.command); else if (d.route) navigate(d.route); else openView({ appId: d.appId!, viewId: d.viewId }); return; }
       case "setting": close(); navigate((item.data as { route: string }).route); return;
       case "agent": close(); askAgent((item.data as { text: string }).text); return;
     }
@@ -192,7 +197,16 @@ export function Palette() {
           </>
         );
       })()}
-      {cur.kind === "app" && <div class="muted" style={{ fontSize: 12.5 }}>{cur.sub}</div>}
+      {cur.kind === "app" && (() => {
+        const app = appById.value.get((cur.data as { appId: string }).appId);
+        const pinned = app ? isPinned(app.id) : false;
+        return (
+          <>
+            <div class="muted" style={{ fontSize: 12.5 }}>{cur.sub}</div>
+            {app && <div><Button size="sm" icon="pin" onClick={() => togglePin(app)}>{pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</Button></div>}
+          </>
+        );
+      })()}
       {cur.kind === "agent" && <div class="muted" style={{ fontSize: 12.5 }}>Opens the agent beside your current view and hands it this text.</div>}
     </div>
   );

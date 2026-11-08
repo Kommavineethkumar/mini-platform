@@ -1,0 +1,290 @@
+// The popup manager (popup.ts): every way a menu ends, exclusivity, focus return. A fake window and document stand in
+// for the browser; events are dispatched on the window with a chosen `target`, as the capture phase would deliver them.
+import { describe, expect, it, vi } from "vitest";
+import { createPopupManager, FOCUS_POLL_MS, SWALLOW_CLICK_MS, type FocusableLike, type PopupEnv, type PopupReason } from "./popup";
+
+class Node_ implements FocusableLike {
+  isConnected = true;
+  nodeType = 1;
+  children: Node_[] = [];
+  focused = 0;
+  constructor(public name: string, public parent?: Node_) { parent?.children.push(this); }
+  contains(o: unknown): boolean { return o === this || this.children.some((c) => c.contains(o)); }
+  focus() { this.focused++; doc.activeElement = this; }
+  closest(): FocusableLike | null { return this; }
+}
+
+let doc: PopupEnv["doc"] & { visibilityState: string; focus: boolean };
+function setup() {
+  const body = new Node_("body");
+  const win = new EventTarget();
+  const d = Object.assign(new EventTarget(), { activeElement: body as unknown, body: body as unknown, visibilityState: "visible", focus: true, hasFocus() { return this.focus; } });
+  doc = d as unknown as typeof doc;
+  let t = 0;
+  const timers: { fn: () => void; ms: number; at: number; id: number; every?: boolean }[] = [];
+  let id = 0;
+  const env: PopupEnv = {
+    win, doc,
+    setInterval: (fn, ms) => { timers.push({ fn, ms, at: t + ms, id: ++id, every: true }); return id; },
+    clearInterval: (x) => { const i = timers.findIndex((q) => q.id === x); if (i >= 0) timers.splice(i, 1); },
+    setTimeout: (fn, ms) => { timers.push({ fn, ms, at: t + ms, id: ++id }); return id; },
+    now: () => t,
+  };
+  const advance = (ms: number) => {
+    const end = t + ms;
+    for (;;) {
+      const next = timers.filter((q) => q.at <= end).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      t = next.at;
+      if (next.every) next.at += next.ms; else timers.splice(timers.indexOf(next), 1);
+      next.fn();
+    }
+    t = end;
+  };
+  const fire = (type: string, props: Record<string, unknown> = {}, target: unknown = win) => {
+    const ev = new Event(type, { cancelable: true });
+    Object.defineProperty(ev, "target", { value: target });
+    Object.assign(ev, props);
+    win.dispatchEvent(ev);
+    return ev;
+  };
+  const m = createPopupManager(env);
+  const page = new Node_("page", body);
+  const trigger = new Node_("trigger", page);
+  const open = (name = "menu") => {
+    const el = new Node_(name);
+    const reasons: PopupReason[] = [];
+    const release = m.open({ el, label: name, close: (r) => reasons.push(r) });
+    return { el, reasons, release, item: new Node_("item", el) };
+  };
+  return { m, win, fire, advance, open, body, page, trigger, doc: d };
+}
+
+describe("popup manager: every way a menu ends", () => {
+  it("closes on Escape and stops the key from reaching anything else", () => {
+    const s = setup();
+    const a = s.open();
+    const ev = s.fire("keydown", { key: "Escape" });
+    expect(a.reasons).toEqual(["escape"]);
+    expect(ev.defaultPrevented).toBe(true);
+  });
+
+  it("ignores other keys", () => {
+    const s = setup();
+    const a = s.open();
+    s.fire("keydown", { key: "ArrowDown" });
+    expect(a.reasons).toEqual([]);
+  });
+
+  it("closes on a press outside, but not on a press inside", () => {
+    const s = setup();
+    const a = s.open();
+    s.fire("pointerdown", {}, a.item);
+    expect(a.reasons).toEqual([]);
+    s.fire("pointerdown", {}, s.page);
+    expect(a.reasons).toEqual(["outside"]);
+  });
+
+  it("closes when the window loses focus (a click into an iframe or a native page)", () => {
+    const s = setup();
+    const a = s.open();
+    s.fire("blur", {}, s.win);
+    expect(a.reasons).toEqual(["blur"]);
+  });
+
+  it("does not close for the blur of an element inside the page", () => {
+    const s = setup();
+    const a = s.open();
+    s.fire("blur", {}, s.trigger);
+    expect(a.reasons).toEqual([]);
+  });
+
+  it("notices a lost keyboard even when no blur event fires (polling)", () => {
+    const s = setup();
+    const a = s.open();
+    s.advance(FOCUS_POLL_MS * 2);
+    expect(a.reasons).toEqual([]);
+    s.doc.focus = false;
+    s.advance(FOCUS_POLL_MS);
+    expect(a.reasons).toEqual(["blur"]);
+  });
+
+  it("a document that never had focus (a background window) is not treated as a blur", () => {
+    const s = setup();
+    s.doc.focus = false;
+    const a = s.open();
+    s.advance(FOCUS_POLL_MS * 5);
+    expect(a.reasons).toEqual([]);
+  });
+
+  it("closes when focus moves outside, not when it moves inside", () => {
+    const s = setup();
+    const a = s.open();
+    s.fire("focusin", {}, a.item);
+    expect(a.reasons).toEqual([]);
+    s.fire("focusin", {}, s.trigger);
+    expect(a.reasons).toEqual(["focus"]);
+  });
+
+  it("closes when the page is hidden, resized or navigated", () => {
+    for (const [type, reason, target] of [["visibilitychange", "hidden", "doc"], ["resize", "resize", "win"], ["hashchange", "navigation", "win"], ["popstate", "navigation", "win"]] as const) {
+      const s = setup();
+      const a = s.open();
+      if (type === "visibilitychange") s.doc.visibilityState = "hidden";
+      (target === "doc" ? s.doc : s.win).dispatchEvent(new Event(type));
+      expect(a.reasons, type).toEqual([reason]);
+    }
+  });
+
+  it("closes when the desktop reports a click on a native page", () => {
+    const s = setup();
+    const a = s.open();
+    s.m.nativeClick();
+    expect(a.reasons).toEqual(["native-click"]);
+  });
+
+  it("closeAll closes whatever is open (navigation, locking, opening the palette)", () => {
+    const s = setup();
+    const a = s.open();
+    s.m.closeAll("navigation");
+    expect(a.reasons).toEqual(["navigation"]);
+    expect(s.m.count).toBe(0);
+  });
+
+  it("closes a menu once, however many things say so", () => {
+    const s = setup();
+    const a = s.open();
+    s.fire("pointerdown", {}, s.page);
+    s.fire("mousedown", {}, s.page);
+    s.fire("blur", {}, s.win);
+    s.m.nativeClick();
+    expect(a.reasons).toEqual(["outside"]);
+  });
+});
+
+describe("popup manager: exclusivity and listeners", () => {
+  it("opening a menu closes the one before it", () => {
+    const s = setup();
+    const a = s.open("first");
+    const b = s.open("second");
+    expect(a.reasons).toEqual(["replaced"]);
+    expect(b.reasons).toEqual([]);
+    expect(s.m.labels()).toEqual(["second"]);
+  });
+
+  it("listens only while a menu is open", () => {
+    const s = setup();
+    expect(s.m.attached).toBe(false);
+    const a = s.open();
+    expect(s.m.attached).toBe(true);
+    a.release();
+    expect(s.m.attached).toBe(false);
+    s.fire("keydown", { key: "Escape" });
+    expect(a.reasons).toEqual([]);
+  });
+
+  it("detaches after the last menu closed itself", () => {
+    const s = setup();
+    s.open();
+    s.m.closeAll("script");
+    expect(s.m.attached).toBe(false);
+  });
+});
+
+describe("popup manager: the press that closes a menu does nothing else", () => {
+  it("swallows the click that follows an outside press", () => {
+    const s = setup();
+    s.open();
+    s.fire("pointerdown", {}, s.page);
+    const click = s.fire("click", {}, s.page);
+    expect(click.defaultPrevented).toBe(true);
+  });
+
+  it("so pressing the opener again closes the menu instead of reopening it", () => {
+    const s = setup();
+    const a = s.open();
+    s.fire("pointerdown", {}, s.trigger);
+    expect(a.reasons).toEqual(["outside"]);
+    expect(s.fire("click", {}, s.trigger).defaultPrevented).toBe(true);
+  });
+
+  it("lets a click somewhere else through, even straight after", () => {
+    const s = setup();
+    s.open();
+    s.fire("pointerdown", { clientX: 10, clientY: 10 }, s.page);
+    expect(s.fire("click", { clientX: 200, clientY: 90 }, s.page).defaultPrevented).toBe(false);
+  });
+
+  it("lets a later click through", () => {
+    const s = setup();
+    s.open();
+    s.fire("pointerdown", {}, s.page);
+    s.advance(SWALLOW_CLICK_MS + 10);
+    expect(s.fire("click", {}, s.page).defaultPrevented).toBe(false);
+  });
+
+  it("does not touch clicks on the menu itself", () => {
+    const s = setup();
+    const a = s.open();
+    s.fire("pointerdown", {}, a.item);
+    expect(s.fire("click", {}, a.item).defaultPrevented).toBe(false);
+  });
+
+  it("a right press outside closes the menu without opening the system menu", () => {
+    const s = setup();
+    const a = s.open();
+    const ev = s.fire("contextmenu", {}, s.page);
+    expect(a.reasons).toEqual(["outside"]);
+    expect(ev.defaultPrevented).toBe(true);
+  });
+});
+
+describe("popup manager: focus returns to the opener", () => {
+  it("to the focused element when the menu was opened by keyboard", () => {
+    const s = setup();
+    s.trigger.focus();
+    s.trigger.focused = 0;
+    const a = s.open();
+    a.item.focus();
+    a.release();
+    expect(s.trigger.focused).toBe(1);
+  });
+
+  it("to the pressed button when the browser did not focus it (WebKit buttons)", () => {
+    const s = setup();
+    s.fire("pointerdown", {}, s.trigger); // pressed, but document.activeElement stays <body>
+    const a = s.open();
+    a.item.focus();
+    a.release();
+    expect(s.trigger.focused).toBe(1);
+  });
+
+  it("but not when something else took the focus meanwhile (a dialog the menu item opened)", () => {
+    const s = setup();
+    s.fire("pointerdown", {}, s.trigger);
+    const a = s.open();
+    const dialogField = new Node_("field", s.page);
+    dialogField.focus();
+    a.release();
+    expect(s.trigger.focused).toBe(0);
+  });
+
+  it("not when the opener is gone", () => {
+    const s = setup();
+    s.fire("pointerdown", {}, s.trigger);
+    const a = s.open();
+    s.trigger.isConnected = false;
+    a.release();
+    expect(s.trigger.focused).toBe(0);
+  });
+});
+
+describe("popup manager: callbacks", () => {
+  it("passes the reason to the pop-up", () => {
+    const s = setup();
+    const close = vi.fn();
+    s.m.open({ el: new Node_("x"), close });
+    s.m.nativeClick();
+    expect(close).toHaveBeenCalledWith("native-click");
+  });
+});
