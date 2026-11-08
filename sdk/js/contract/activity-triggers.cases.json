@@ -1,0 +1,4716 @@
+{
+  "app": "dev.acme.tasks",
+  "cases": [
+    {
+      "activities": [
+        {
+          "actions": [
+            {
+              "action": "tasks.snooze.v1",
+              "id": "snooze",
+              "input": {
+                "id": "{id}"
+              },
+              "label": "Snooze"
+            },
+            {
+              "action": "tasks.open.v1",
+              "id": "open",
+              "label": "Open"
+            }
+          ],
+          "compact": {
+            "icon": "bell",
+            "text": "{title}",
+            "tint": "warn"
+          },
+          "expanded": {
+            "body": "Due now in {list}.",
+            "rows": [
+              {
+                "label": "List",
+                "value": "{list}"
+              }
+            ]
+          },
+          "expiresSec": 600,
+          "id": "due",
+          "kind": "generic",
+          "priority": "high",
+          "subtitle": "{list}",
+          "title": "Task due: {title}",
+          "triggers": [
+            {
+              "id": "due",
+              "minIntervalSec": 60,
+              "on": "app:task.due"
+            }
+          ]
+        }
+      ],
+      "error": null,
+      "kind": "install",
+      "name": "a task.due activity with a trigger installs"
+    },
+    {
+      "activities": [
+        {
+          "expiresSec": 1800,
+          "id": "failed",
+          "kind": "generic",
+          "priority": "high",
+          "subtitle": "{id}",
+          "title": "Routine failed",
+          "triggers": [
+            {
+              "id": "f",
+              "on": "schedule",
+              "schedule": "*",
+              "when": "status=error"
+            }
+          ]
+        },
+        {
+          "id": "back",
+          "kind": "generic",
+          "title": "Unlocked",
+          "triggers": [
+            {
+              "id": "u",
+              "on": "host:session.unlocked"
+            },
+            {
+              "id": "alias",
+              "on": "event:network.online",
+              "when": "at!=0"
+            }
+          ]
+        }
+      ],
+      "error": null,
+      "kind": "install",
+      "name": "schedule, host: and event: triggers install"
+    },
+    {
+      "activities": [
+        {
+          "id": "x",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "host:vault.status"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[0].triggers[0].on: `vault.status` is not an event third-party code may listen to. Allowed events: app.event, schedule.fired, schedule.paused, service.exited, fs.changed, sidebar.changed, session.unlocked, network.online, download.finished.",
+      "kind": "install",
+      "name": "a host event outside the allowlist fails install"
+    },
+    {
+      "activities": [
+        {
+          "id": "x",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "event:request.created"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[0].triggers[0].on: `request.created` is not an event third-party code may listen to. Allowed events: app.event, schedule.fired, schedule.paused, service.exited, fs.changed, sidebar.changed, session.unlocked, network.online, download.finished.",
+      "kind": "install",
+      "name": "the event: form is checked against the same allowlist"
+    },
+    {
+      "activities": [
+        {
+          "id": "x",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "mail:inbox"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[0].triggers[0].on: `mail:inbox` must be app:<event>, schedule or host:<event>",
+      "kind": "install",
+      "name": "an unknown source fails install"
+    },
+    {
+      "activities": [
+        {
+          "id": "x",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[0].triggers[0].on: `app:` must name the app's event: app:<name> (letters, digits and . _ : -, up to 64)",
+      "kind": "install",
+      "name": "an app event needs a name"
+    },
+    {
+      "activities": [
+        {
+          "id": "x",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "schedule"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[0].triggers[0].schedule must be the id of one of the app's schedules, or * for any of them",
+      "kind": "install",
+      "name": "a schedule trigger needs a schedule"
+    },
+    {
+      "activities": [
+        {
+          "id": "x",
+          "title": "X",
+          "triggers": []
+        }
+      ],
+      "error": "topbar.activities[0].triggers must be a list of 1 to 6 triggers",
+      "kind": "install",
+      "name": "an activity needs a trigger"
+    },
+    {
+      "activities": [
+        {
+          "actions": [
+            {
+              "action": "other.thing.v1",
+              "id": "a",
+              "label": "A"
+            }
+          ],
+          "id": "x",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[0].actions[0].action names `other.thing.v1`, which is not one of this app's actions",
+      "kind": "install",
+      "name": "an action must be one of the app's own"
+    },
+    {
+      "activities": [
+        {
+          "id": "x",
+          "title": "X",
+          "triggers": [
+            {
+              "minIntervalSec": 10,
+              "on": "app:x"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[0].triggers[0].minIntervalSec must be a whole number from 30 to 86400",
+      "kind": "install",
+      "name": "minIntervalSec is at least 30"
+    },
+    {
+      "activities": [
+        {
+          "expiresSec": 28801,
+          "id": "x",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[0].expiresSec must be a whole number from 30 to 28800 (eight hours)",
+      "kind": "install",
+      "name": "expiresSec is at most eight hours"
+    },
+    {
+      "activities": [
+        {
+          "expiresSec": 5,
+          "id": "x",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[0].expiresSec must be a whole number from 30 to 28800 (eight hours)",
+      "kind": "install",
+      "name": "expiresSec is at least 30"
+    },
+    {
+      "activities": [
+        {
+          "id": "x",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        },
+        {
+          "id": "x",
+          "title": "Y",
+          "triggers": [
+            {
+              "on": "app:y"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[1].id: `x` is declared twice",
+      "kind": "install",
+      "name": "an activity id is declared once"
+    },
+    {
+      "activities": [
+        {
+          "id": "x",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x",
+              "when": "nothing"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[0].triggers[0].when must look like field=value or field!=value",
+      "kind": "install",
+      "name": "a when needs field=value"
+    },
+    {
+      "activities": [
+        {
+          "id": "x",
+          "priority": "critical",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[0].priority must be one of low, normal, high, urgent",
+      "kind": "install",
+      "name": "a priority must be a known word"
+    },
+    {
+      "activities": [
+        {
+          "compact": {
+            "text": "This text is much too long to fit"
+          },
+          "id": "x",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[0].compact.text must be 1 to 24 characters",
+      "kind": "install",
+      "name": "compact text is at most 24 characters"
+    },
+    {
+      "activities": [
+        {
+          "id": "x",
+          "title": "Hello {a b}",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[0].title: `{a b}` is not a field name (letters, digits, _ and .)",
+      "kind": "install",
+      "name": "a template field name must be a plain name"
+    },
+    {
+      "activities": [
+        {
+          "actions": [
+            {
+              "id": "a",
+              "label": "A"
+            },
+            {
+              "id": "b",
+              "label": "B"
+            },
+            {
+              "id": "c",
+              "label": "C"
+            },
+            {
+              "id": "d",
+              "label": "D"
+            }
+          ],
+          "id": "x",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[0].actions must be a list of at most 3 items",
+      "kind": "install",
+      "name": "at most three actions"
+    },
+    {
+      "activities": [
+        {
+          "id": "a0",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        },
+        {
+          "id": "a1",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        },
+        {
+          "id": "a2",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        },
+        {
+          "id": "a3",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        },
+        {
+          "id": "a4",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        },
+        {
+          "id": "a5",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        },
+        {
+          "id": "a6",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        },
+        {
+          "id": "a7",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        },
+        {
+          "id": "a8",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities: an app may declare at most 8 activities",
+      "kind": "install",
+      "name": "at most eight activities"
+    },
+    {
+      "activities": [
+        {
+          "id": "x",
+          "privacy": "hush",
+          "title": "X",
+          "triggers": [
+            {
+              "on": "app:x"
+            }
+          ]
+        }
+      ],
+      "error": "topbar.activities[0].privacy must be public, private or secret",
+      "kind": "install",
+      "name": "privacy must be public, private or secret"
+    },
+    {
+      "activities": [
+        {
+          "actions": [
+            {
+              "action": "tasks.snooze.v1",
+              "id": "snooze",
+              "input": {
+                "id": "{id}"
+              },
+              "label": "Snooze"
+            },
+            {
+              "action": "tasks.open.v1",
+              "id": "open",
+              "label": "Open"
+            }
+          ],
+          "compact": {
+            "icon": "bell",
+            "text": "{title}",
+            "tint": "warn"
+          },
+          "expanded": {
+            "body": "Due now in {list}.",
+            "rows": [
+              {
+                "label": "List",
+                "value": "{list}"
+              }
+            ]
+          },
+          "expiresSec": 600,
+          "id": "due",
+          "kind": "generic",
+          "priority": "high",
+          "subtitle": "{list}",
+          "title": "Task due: {title}",
+          "triggers": [
+            {
+              "id": "due",
+              "minIntervalSec": 60,
+              "on": "app:task.due"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "a task.due event starts the activity",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "event": {
+            "data": {
+              "id": "t1",
+              "list": "Home",
+              "title": "Pay rent"
+            },
+            "name": "task.due",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "actions": [
+                  {
+                    "action": "tasks.snooze.v1",
+                    "id": "snooze",
+                    "input": {
+                      "id": "t1"
+                    },
+                    "label": "Snooze"
+                  },
+                  {
+                    "action": "tasks.open.v1",
+                    "id": "open",
+                    "label": "Open"
+                  }
+                ],
+                "compact": {
+                  "icon": "bell",
+                  "text": "Pay rent",
+                  "tint": "warn"
+                },
+                "expanded": {
+                  "body": "Due now in Home.",
+                  "rows": [
+                    {
+                      "label": "List",
+                      "value": "Home"
+                    }
+                  ]
+                },
+                "expiresAt": 1800000600000,
+                "id": "p.due.0e8100b8",
+                "kind": "generic",
+                "priority": "high",
+                "proactive": {
+                  "activity": "due",
+                  "privacy": "private",
+                  "trigger": "due"
+                },
+                "staleAt": 1800000300000,
+                "startedAt": 1800000000000,
+                "subtitle": "Home",
+                "title": "Task due: Pay rent"
+              },
+              "verdict": "start"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "actions": [
+            {
+              "action": "tasks.snooze.v1",
+              "id": "snooze",
+              "input": {
+                "id": "{id}"
+              },
+              "label": "Snooze"
+            },
+            {
+              "action": "tasks.open.v1",
+              "id": "open",
+              "label": "Open"
+            }
+          ],
+          "compact": {
+            "icon": "bell",
+            "text": "{title}",
+            "tint": "warn"
+          },
+          "expanded": {
+            "body": "Due now in {list}.",
+            "rows": [
+              {
+                "label": "List",
+                "value": "{list}"
+              }
+            ]
+          },
+          "expiresSec": 600,
+          "id": "due",
+          "kind": "generic",
+          "priority": "high",
+          "subtitle": "{list}",
+          "title": "Task due: {title}",
+          "triggers": [
+            {
+              "id": "due",
+              "minIntervalSec": 60,
+              "on": "app:task.due"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "an event that matches no trigger does nothing",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "event": {
+            "data": {
+              "title": "Pay rent"
+            },
+            "name": "task.done",
+            "source": "app"
+          },
+          "expect": []
+        },
+        {
+          "at": 1800000001000,
+          "event": {
+            "data": {
+              "title": "x"
+            },
+            "name": "task.due",
+            "source": "host"
+          },
+          "expect": []
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "actions": [
+            {
+              "action": "tasks.snooze.v1",
+              "id": "snooze",
+              "input": {
+                "id": "{id}"
+              },
+              "label": "Snooze"
+            },
+            {
+              "action": "tasks.open.v1",
+              "id": "open",
+              "label": "Open"
+            }
+          ],
+          "compact": {
+            "icon": "bell",
+            "text": "{title}",
+            "tint": "warn"
+          },
+          "expanded": {
+            "body": "Due now in {list}.",
+            "rows": [
+              {
+                "label": "List",
+                "value": "{list}"
+              }
+            ]
+          },
+          "expiresSec": 600,
+          "id": "due",
+          "kind": "generic",
+          "priority": "high",
+          "subtitle": "{list}",
+          "title": "Task due: {title}",
+          "triggers": [
+            {
+              "id": "due",
+              "minIntervalSec": 60,
+              "on": "app:task.due"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "a repeat inside minIntervalSec is dropped and counted",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "event": {
+            "data": {
+              "id": "1",
+              "list": "L",
+              "title": "A"
+            },
+            "name": "task.due",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "actions": [
+                  {
+                    "action": "tasks.snooze.v1",
+                    "id": "snooze",
+                    "input": {
+                      "id": "1"
+                    },
+                    "label": "Snooze"
+                  },
+                  {
+                    "action": "tasks.open.v1",
+                    "id": "open",
+                    "label": "Open"
+                  }
+                ],
+                "compact": {
+                  "icon": "bell",
+                  "text": "A",
+                  "tint": "warn"
+                },
+                "expanded": {
+                  "body": "Due now in L.",
+                  "rows": [
+                    {
+                      "label": "List",
+                      "value": "L"
+                    }
+                  ]
+                },
+                "expiresAt": 1800000600000,
+                "id": "p.due.4265d001",
+                "kind": "generic",
+                "priority": "high",
+                "proactive": {
+                  "activity": "due",
+                  "privacy": "private",
+                  "trigger": "due"
+                },
+                "staleAt": 1800000300000,
+                "startedAt": 1800000000000,
+                "subtitle": "L",
+                "title": "Task due: A"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000030000,
+          "dropped": {
+            "interval": 1
+          },
+          "event": {
+            "data": {
+              "id": "2",
+              "list": "L",
+              "title": "B"
+            },
+            "name": "task.due",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "reason": "interval",
+              "verdict": "drop"
+            }
+          ]
+        },
+        {
+          "at": 1800000059999,
+          "dropped": {
+            "interval": 2
+          },
+          "event": {
+            "data": {
+              "id": "3",
+              "list": "L",
+              "title": "C"
+            },
+            "name": "task.due",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "reason": "interval",
+              "verdict": "drop"
+            }
+          ]
+        },
+        {
+          "at": 1800000060000,
+          "event": {
+            "data": {
+              "id": "4",
+              "list": "L",
+              "title": "D"
+            },
+            "name": "task.due",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "actions": [
+                  {
+                    "action": "tasks.snooze.v1",
+                    "id": "snooze",
+                    "input": {
+                      "id": "4"
+                    },
+                    "label": "Snooze"
+                  },
+                  {
+                    "action": "tasks.open.v1",
+                    "id": "open",
+                    "label": "Open"
+                  }
+                ],
+                "compact": {
+                  "icon": "bell",
+                  "text": "D",
+                  "tint": "warn"
+                },
+                "expanded": {
+                  "body": "Due now in L.",
+                  "rows": [
+                    {
+                      "label": "List",
+                      "value": "L"
+                    }
+                  ]
+                },
+                "expiresAt": 1800000660000,
+                "id": "p.due.39acc14e",
+                "kind": "generic",
+                "priority": "high",
+                "proactive": {
+                  "activity": "due",
+                  "privacy": "private",
+                  "trigger": "due"
+                },
+                "staleAt": 1800000360000,
+                "startedAt": 1800000060000,
+                "subtitle": "L",
+                "title": "Task due: D"
+              },
+              "verdict": "start"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "id": "ping",
+          "kind": "generic",
+          "priority": "normal",
+          "title": "Ping {n}",
+          "triggers": [
+            {
+              "id": "p",
+              "minIntervalSec": 30,
+              "on": "app:ping"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "the 7th start in an hour is dropped and counted",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000900000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000450000,
+                "startedAt": 1800000000000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000031000,
+          "event": {
+            "data": {
+              "n": 2
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000931000,
+                "id": "p.ping.644aa9a5",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000481000,
+                "startedAt": 1800000031000,
+                "title": "Ping 2"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000062000,
+          "event": {
+            "data": {
+              "n": 3
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000962000,
+                "id": "p.ping.884d20e8",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000512000,
+                "startedAt": 1800000062000,
+                "title": "Ping 3"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000093000,
+          "event": {
+            "data": {
+              "n": 4
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000993000,
+                "id": "p.ping.b04f9e77",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000543000,
+                "startedAt": 1800000093000,
+                "title": "Ping 4"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000124000,
+          "event": {
+            "data": {
+              "n": 5
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800001024000,
+                "id": "p.ping.d45215ba",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000574000,
+                "startedAt": 1800000124000,
+                "title": "Ping 5"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000155000,
+          "event": {
+            "data": {
+              "n": 6
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800001055000,
+                "id": "p.ping.fc549349",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000605000,
+                "startedAt": 1800000155000,
+                "title": "Ping 6"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000186000,
+          "dropped": {
+            "app_hour": 1
+          },
+          "event": {
+            "data": {
+              "n": 7
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "reason": "app_hour",
+              "verdict": "drop"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "id": "ping",
+          "kind": "generic",
+          "priority": "normal",
+          "title": "Ping {n}",
+          "triggers": [
+            {
+              "id": "p",
+              "minIntervalSec": 30,
+              "on": "app:ping"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "after the hour a start is allowed again",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000900000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000450000,
+                "startedAt": 1800000000000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000031000,
+          "event": {
+            "data": {
+              "n": 2
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000931000,
+                "id": "p.ping.644aa9a5",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000481000,
+                "startedAt": 1800000031000,
+                "title": "Ping 2"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000062000,
+          "event": {
+            "data": {
+              "n": 3
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000962000,
+                "id": "p.ping.884d20e8",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000512000,
+                "startedAt": 1800000062000,
+                "title": "Ping 3"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000093000,
+          "event": {
+            "data": {
+              "n": 4
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000993000,
+                "id": "p.ping.b04f9e77",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000543000,
+                "startedAt": 1800000093000,
+                "title": "Ping 4"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000124000,
+          "event": {
+            "data": {
+              "n": 5
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800001024000,
+                "id": "p.ping.d45215ba",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000574000,
+                "startedAt": 1800000124000,
+                "title": "Ping 5"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000155000,
+          "event": {
+            "data": {
+              "n": 6
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800001055000,
+                "id": "p.ping.fc549349",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000605000,
+                "startedAt": 1800000155000,
+                "title": "Ping 6"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000186000,
+          "dropped": {
+            "app_hour": 1
+          },
+          "event": {
+            "data": {
+              "n": 7
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "reason": "app_hour",
+              "verdict": "drop"
+            }
+          ]
+        },
+        {
+          "at": 1800003601000,
+          "event": {
+            "data": {
+              "n": 8
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800004501000,
+                "id": "p.ping.4859881b",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800004051000,
+                "startedAt": 1800003601000,
+                "title": "Ping 8"
+              },
+              "verdict": "start"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "id": "ping",
+          "kind": "generic",
+          "priority": "normal",
+          "title": "Ping {n}",
+          "triggers": [
+            {
+              "id": "p",
+              "minIntervalSec": 30,
+              "on": "app:ping"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "the 31st start in a day is dropped (30 a day)",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000900000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000450000,
+                "startedAt": 1800000000000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000600000,
+          "event": {
+            "data": {
+              "n": 2
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800001500000,
+                "id": "p.ping.644aa9a5",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800001050000,
+                "startedAt": 1800000600000,
+                "title": "Ping 2"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800001200000,
+          "event": {
+            "data": {
+              "n": 3
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800002100000,
+                "id": "p.ping.884d20e8",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800001650000,
+                "startedAt": 1800001200000,
+                "title": "Ping 3"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800001800000,
+          "event": {
+            "data": {
+              "n": 4
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800002700000,
+                "id": "p.ping.b04f9e77",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800002250000,
+                "startedAt": 1800001800000,
+                "title": "Ping 4"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800002400000,
+          "event": {
+            "data": {
+              "n": 5
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800003300000,
+                "id": "p.ping.d45215ba",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800002850000,
+                "startedAt": 1800002400000,
+                "title": "Ping 5"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800003000000,
+          "event": {
+            "data": {
+              "n": 6
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800003900000,
+                "id": "p.ping.fc549349",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800003450000,
+                "startedAt": 1800003000000,
+                "title": "Ping 6"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800003600000,
+          "event": {
+            "data": {
+              "n": 7
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800004500000,
+                "id": "p.ping.20570a8c",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800004050000,
+                "startedAt": 1800003600000,
+                "title": "Ping 7"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800004200000,
+          "event": {
+            "data": {
+              "n": 8
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800005100000,
+                "id": "p.ping.4859881b",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800004650000,
+                "startedAt": 1800004200000,
+                "title": "Ping 8"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800004800000,
+          "event": {
+            "data": {
+              "n": 9
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800005700000,
+                "id": "p.ping.6c5bff5e",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800005250000,
+                "startedAt": 1800004800000,
+                "title": "Ping 9"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800005400000,
+          "event": {
+            "data": {
+              "n": 10
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800006300000,
+                "id": "p.ping.80c78608",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800005850000,
+                "startedAt": 1800005400000,
+                "title": "Ping 10"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800006000000,
+          "event": {
+            "data": {
+              "n": 11
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800006900000,
+                "id": "p.ping.5cc50ec5",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800006450000,
+                "startedAt": 1800006000000,
+                "title": "Ping 11"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800006600000,
+          "event": {
+            "data": {
+              "n": 12
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800007500000,
+                "id": "p.ping.34c29136",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800007050000,
+                "startedAt": 1800006600000,
+                "title": "Ping 12"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800007200000,
+          "event": {
+            "data": {
+              "n": 13
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800008100000,
+                "id": "p.ping.10c019f3",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800007650000,
+                "startedAt": 1800007200000,
+                "title": "Ping 13"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800007800000,
+          "event": {
+            "data": {
+              "n": 14
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800008700000,
+                "id": "p.ping.18d16fac",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800008250000,
+                "startedAt": 1800007800000,
+                "title": "Ping 14"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800008400000,
+          "event": {
+            "data": {
+              "n": 15
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800009300000,
+                "id": "p.ping.f4cef869",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800008850000,
+                "startedAt": 1800008400000,
+                "title": "Ping 15"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800009000000,
+          "event": {
+            "data": {
+              "n": 16
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800009900000,
+                "id": "p.ping.cccc7ada",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800009450000,
+                "startedAt": 1800009000000,
+                "title": "Ping 16"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800009600000,
+          "event": {
+            "data": {
+              "n": 17
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800010500000,
+                "id": "p.ping.a8ca0397",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800010050000,
+                "startedAt": 1800009600000,
+                "title": "Ping 17"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800010200000,
+          "event": {
+            "data": {
+              "n": 18
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800011100000,
+                "id": "p.ping.b0db5950",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800010650000,
+                "startedAt": 1800010200000,
+                "title": "Ping 18"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800010800000,
+          "event": {
+            "data": {
+              "n": 19
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800011700000,
+                "id": "p.ping.8cd8e20d",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800011250000,
+                "startedAt": 1800010800000,
+                "title": "Ping 19"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800011400000,
+          "event": {
+            "data": {
+              "n": 20
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800012300000,
+                "id": "p.ping.015eef59",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800011850000,
+                "startedAt": 1800011400000,
+                "title": "Ping 20"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800012000000,
+          "event": {
+            "data": {
+              "n": 21
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800012900000,
+                "id": "p.ping.2561669c",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800012450000,
+                "startedAt": 1800012000000,
+                "title": "Ping 21"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800012600000,
+          "event": {
+            "data": {
+              "n": 22
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800013500000,
+                "id": "p.ping.b559fa87",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800013050000,
+                "startedAt": 1800012600000,
+                "title": "Ping 22"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800013200000,
+          "event": {
+            "data": {
+              "n": 23
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800014100000,
+                "id": "p.ping.d95c71ca",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800013650000,
+                "startedAt": 1800013200000,
+                "title": "Ping 23"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800013800000,
+          "event": {
+            "data": {
+              "n": 24
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800014700000,
+                "id": "p.ping.695505b5",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800014250000,
+                "startedAt": 1800013800000,
+                "title": "Ping 24"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800014400000,
+          "event": {
+            "data": {
+              "n": 25
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800015300000,
+                "id": "p.ping.8d577cf8",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800014850000,
+                "startedAt": 1800014400000,
+                "title": "Ping 25"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800015000000,
+          "event": {
+            "data": {
+              "n": 26
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800015900000,
+                "id": "p.ping.1d5010e3",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800015450000,
+                "startedAt": 1800015000000,
+                "title": "Ping 26"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800015600000,
+          "event": {
+            "data": {
+              "n": 27
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800016500000,
+                "id": "p.ping.41528826",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800016050000,
+                "startedAt": 1800015600000,
+                "title": "Ping 27"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800016200000,
+          "event": {
+            "data": {
+              "n": 28
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800017100000,
+                "id": "p.ping.3172c2a1",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800016650000,
+                "startedAt": 1800016200000,
+                "title": "Ping 28"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800016800000,
+          "event": {
+            "data": {
+              "n": 29
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800017700000,
+                "id": "p.ping.557539e4",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800017250000,
+                "startedAt": 1800016800000,
+                "title": "Ping 29"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800017400000,
+          "event": {
+            "data": {
+              "n": 30
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800018300000,
+                "id": "p.ping.7df6525e",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800017850000,
+                "startedAt": 1800017400000,
+                "title": "Ping 30"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800018000000,
+          "dropped": {
+            "app_day": 1
+          },
+          "event": {
+            "data": {
+              "n": 31
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "reason": "app_day",
+              "verdict": "drop"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "id": "ping",
+          "kind": "generic",
+          "priority": "normal",
+          "title": "Ping {n}",
+          "triggers": [
+            {
+              "id": "p",
+              "minIntervalSec": 30,
+              "on": "app:ping"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "the 21st start in an hour across apps is dropped (20 an hour)",
+      "steps": [
+        {
+          "app": "dev.acme.app0",
+          "at": 1800000000000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000900000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000450000,
+                "startedAt": 1800000000000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app1",
+          "at": 1800000001000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000901000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000451000,
+                "startedAt": 1800000001000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app2",
+          "at": 1800000002000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000902000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000452000,
+                "startedAt": 1800000002000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app3",
+          "at": 1800000003000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000903000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000453000,
+                "startedAt": 1800000003000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app4",
+          "at": 1800000004000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000904000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000454000,
+                "startedAt": 1800000004000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app5",
+          "at": 1800000005000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000905000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000455000,
+                "startedAt": 1800000005000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app6",
+          "at": 1800000006000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000906000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000456000,
+                "startedAt": 1800000006000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app7",
+          "at": 1800000007000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000907000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000457000,
+                "startedAt": 1800000007000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app8",
+          "at": 1800000008000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000908000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000458000,
+                "startedAt": 1800000008000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app9",
+          "at": 1800000009000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000909000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000459000,
+                "startedAt": 1800000009000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app10",
+          "at": 1800000010000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000910000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000460000,
+                "startedAt": 1800000010000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app11",
+          "at": 1800000011000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000911000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000461000,
+                "startedAt": 1800000011000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app12",
+          "at": 1800000012000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000912000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000462000,
+                "startedAt": 1800000012000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app13",
+          "at": 1800000013000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000913000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000463000,
+                "startedAt": 1800000013000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app14",
+          "at": 1800000014000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000914000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000464000,
+                "startedAt": 1800000014000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app15",
+          "at": 1800000015000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000915000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000465000,
+                "startedAt": 1800000015000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app16",
+          "at": 1800000016000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000916000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000466000,
+                "startedAt": 1800000016000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app17",
+          "at": 1800000017000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000917000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000467000,
+                "startedAt": 1800000017000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app18",
+          "at": 1800000018000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000918000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000468000,
+                "startedAt": 1800000018000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app19",
+          "at": 1800000019000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000919000,
+                "id": "p.ping.3c482c16",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "ping",
+                  "privacy": "private",
+                  "trigger": "p"
+                },
+                "staleAt": 1800000469000,
+                "startedAt": 1800000019000,
+                "title": "Ping 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "app": "dev.acme.app20",
+          "at": 1800000020000,
+          "dropped": {
+            "all_apps_hour": 1
+          },
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "ping",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "reason": "all_apps_hour",
+              "verdict": "drop"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "compact": {
+            "icon": "warn",
+            "tint": "danger"
+          },
+          "id": "same",
+          "kind": "generic",
+          "priority": "normal",
+          "title": "Backup failed",
+          "triggers": [
+            {
+              "id": "s",
+              "minIntervalSec": 30,
+              "on": "app:backup.failed"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "the 4th identical alert inside ten minutes is folded into the one showing",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "event": {
+            "name": "backup.failed",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "compact": {
+                  "icon": "warn",
+                  "tint": "danger"
+                },
+                "expiresAt": 1800000900000,
+                "id": "p.same.cace0d44",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "same",
+                  "privacy": "private",
+                  "trigger": "s"
+                },
+                "staleAt": 1800000450000,
+                "startedAt": 1800000000000,
+                "title": "Backup failed"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000031000,
+          "event": {
+            "name": "backup.failed",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "compact": {
+                  "icon": "warn",
+                  "tint": "danger"
+                },
+                "expiresAt": 1800000931000,
+                "id": "p.same.cace0d44",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "same",
+                  "privacy": "private",
+                  "trigger": "s"
+                },
+                "staleAt": 1800000481000,
+                "startedAt": 1800000031000,
+                "title": "Backup failed"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000062000,
+          "event": {
+            "name": "backup.failed",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "compact": {
+                  "icon": "warn",
+                  "tint": "danger"
+                },
+                "expiresAt": 1800000962000,
+                "id": "p.same.cace0d44",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "same",
+                  "privacy": "private",
+                  "trigger": "s"
+                },
+                "staleAt": 1800000512000,
+                "startedAt": 1800000062000,
+                "title": "Backup failed"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000093000,
+          "event": {
+            "name": "backup.failed",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "id": "p.same.cace0d44",
+              "patch": {
+                "compact": {
+                  "icon": "warn",
+                  "text": "×4",
+                  "tint": "danger"
+                }
+              },
+              "verdict": "coalesce"
+            }
+          ]
+        },
+        {
+          "at": 1800000124000,
+          "event": {
+            "name": "backup.failed",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "id": "p.same.cace0d44",
+              "patch": {
+                "compact": {
+                  "icon": "warn",
+                  "text": "×5",
+                  "tint": "danger"
+                }
+              },
+              "verdict": "coalesce"
+            }
+          ]
+        },
+        {
+          "at": 1800000155000,
+          "event": {
+            "name": "backup.failed",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "id": "p.same.cace0d44",
+              "patch": {
+                "compact": {
+                  "icon": "warn",
+                  "text": "×6",
+                  "tint": "danger"
+                }
+              },
+              "verdict": "coalesce"
+            }
+          ]
+        },
+        {
+          "at": 1800000700000,
+          "event": {
+            "name": "backup.failed",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "compact": {
+                  "icon": "warn",
+                  "tint": "danger"
+                },
+                "expiresAt": 1800001600000,
+                "id": "p.same.cace0d44",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "same",
+                  "privacy": "private",
+                  "trigger": "s"
+                },
+                "staleAt": 1800001150000,
+                "startedAt": 1800000700000,
+                "title": "Backup failed"
+              },
+              "verdict": "start"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "id": "alarm",
+          "kind": "generic",
+          "priority": "urgent",
+          "title": "Alarm {n}",
+          "triggers": [
+            {
+              "id": "a",
+              "minIntervalSec": 30,
+              "on": "app:alarm"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "urgent from an app the person did not approve is lowered to high",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "alarm",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000900000,
+                "id": "p.alarm.321d40e0",
+                "kind": "generic",
+                "priority": "high",
+                "proactive": {
+                  "activity": "alarm",
+                  "privacy": "private",
+                  "trigger": "a"
+                },
+                "staleAt": 1800000450000,
+                "startedAt": 1800000000000,
+                "title": "Alarm 1"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000040000,
+          "event": {
+            "data": {
+              "n": 2
+            },
+            "name": "alarm",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000940000,
+                "id": "p.alarm.c215d4cb",
+                "kind": "generic",
+                "priority": "urgent",
+                "proactive": {
+                  "activity": "alarm",
+                  "privacy": "private",
+                  "trigger": "a"
+                },
+                "staleAt": 1800000490000,
+                "startedAt": 1800000040000,
+                "title": "Alarm 2"
+              },
+              "verdict": "start"
+            }
+          ],
+          "gate": {
+            "urgentOk": true
+          }
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "id": "alarm",
+          "kind": "generic",
+          "priority": "urgent",
+          "title": "Alarm {n}",
+          "triggers": [
+            {
+              "id": "a",
+              "minIntervalSec": 30,
+              "on": "app:alarm"
+            }
+          ]
+        },
+        {
+          "id": "note",
+          "kind": "generic",
+          "priority": "high",
+          "title": "Note {n}",
+          "triggers": [
+            {
+              "id": "n",
+              "minIntervalSec": 30,
+              "on": "app:note"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "Do Not Disturb lets only urgent through",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "dropped": {
+            "dnd": 1
+          },
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "note",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "reason": "dnd",
+              "verdict": "drop"
+            }
+          ],
+          "gate": {
+            "dnd": true
+          }
+        },
+        {
+          "at": 1800000001000,
+          "dropped": {
+            "dnd": 2
+          },
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "alarm",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "reason": "dnd",
+              "verdict": "drop"
+            }
+          ],
+          "gate": {
+            "dnd": true
+          }
+        },
+        {
+          "at": 1800000002000,
+          "event": {
+            "data": {
+              "n": 2
+            },
+            "name": "alarm",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000902000,
+                "id": "p.alarm.c215d4cb",
+                "kind": "generic",
+                "priority": "urgent",
+                "proactive": {
+                  "activity": "alarm",
+                  "privacy": "private",
+                  "trigger": "a"
+                },
+                "staleAt": 1800000452000,
+                "startedAt": 1800000002000,
+                "title": "Alarm 2"
+              },
+              "verdict": "start"
+            }
+          ],
+          "gate": {
+            "dnd": true,
+            "urgentOk": true
+          }
+        },
+        {
+          "at": 1800000040000,
+          "event": {
+            "data": {
+              "n": 2
+            },
+            "name": "note",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000940000,
+                "id": "p.note.697bd595",
+                "kind": "generic",
+                "priority": "high",
+                "proactive": {
+                  "activity": "note",
+                  "privacy": "private",
+                  "trigger": "n"
+                },
+                "staleAt": 1800000490000,
+                "startedAt": 1800000040000,
+                "title": "Note 2"
+              },
+              "verdict": "start"
+            }
+          ],
+          "gate": {
+            "dnd": false
+          }
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "id": "note",
+          "kind": "generic",
+          "priority": "high",
+          "title": "Note {n}",
+          "triggers": [
+            {
+              "id": "n",
+              "minIntervalSec": 30,
+              "on": "app:note"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "a muted app starts nothing",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "dropped": {
+            "muted": 1
+          },
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "note",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "reason": "muted",
+              "verdict": "drop"
+            }
+          ],
+          "gate": {
+            "muted": true
+          }
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "id": "note",
+          "kind": "generic",
+          "priority": "high",
+          "title": "Note {n}",
+          "triggers": [
+            {
+              "id": "n",
+              "minIntervalSec": 30,
+              "on": "app:note"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "a trigger the person switched off starts nothing",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "dropped": {
+            "trigger_off": 1
+          },
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "note",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "reason": "trigger_off",
+              "verdict": "drop"
+            }
+          ],
+          "gate": {
+            "triggerOff": true
+          }
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "id": "note",
+          "kind": "generic",
+          "priority": "high",
+          "title": "Note {n}",
+          "triggers": [
+            {
+              "id": "n",
+              "minIntervalSec": 30,
+              "on": "app:note"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "a third-party app without consent starts nothing",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "dropped": {
+            "no_consent": 1
+          },
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "note",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "reason": "no_consent",
+              "verdict": "drop"
+            }
+          ],
+          "gate": {
+            "consent": false
+          }
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "id": "note",
+          "kind": "generic",
+          "priority": "high",
+          "title": "Note {n}",
+          "triggers": [
+            {
+              "id": "n",
+              "minIntervalSec": 30,
+              "on": "app:note"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "organisation policy topbar.proactive off starts nothing",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "dropped": {
+            "policy": 1
+          },
+          "event": {
+            "data": {
+              "n": 1
+            },
+            "name": "note",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "reason": "policy",
+              "verdict": "drop"
+            }
+          ],
+          "gate": {
+            "policyOff": true
+          }
+        },
+        {
+          "at": 1800000060000,
+          "dropped": {
+            "policy": 2
+          },
+          "event": {
+            "data": {
+              "n": 2
+            },
+            "name": "note",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "reason": "policy",
+              "verdict": "drop"
+            }
+          ],
+          "gate": {
+            "policyOff": true,
+            "urgentOk": true
+          }
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "expiresSec": 1800,
+          "id": "failed",
+          "kind": "generic",
+          "priority": "high",
+          "subtitle": "{id}",
+          "title": "Routine failed",
+          "triggers": [
+            {
+              "id": "f",
+              "on": "schedule",
+              "schedule": "*",
+              "when": "status=error"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "a schedule trigger with when status=error fires only on an error",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "event": {
+            "data": {
+              "at": 5,
+              "id": "r1",
+              "status": "ok"
+            },
+            "name": "r1",
+            "source": "schedule"
+          },
+          "expect": []
+        },
+        {
+          "at": 1800000001000,
+          "event": {
+            "data": {
+              "at": 6,
+              "id": "r1",
+              "status": "error"
+            },
+            "name": "r1",
+            "source": "schedule"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800001801000,
+                "id": "p.failed.378c1800",
+                "kind": "generic",
+                "priority": "high",
+                "proactive": {
+                  "activity": "failed",
+                  "privacy": "private",
+                  "trigger": "f"
+                },
+                "staleAt": 1800000901000,
+                "startedAt": 1800000001000,
+                "subtitle": "r1",
+                "title": "Routine failed"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000002000,
+          "dropped": {
+            "interval": 1
+          },
+          "event": {
+            "data": {
+              "at": 7,
+              "id": "r2",
+              "status": "error"
+            },
+            "name": "r2",
+            "source": "schedule"
+          },
+          "expect": [
+            {
+              "reason": "interval",
+              "verdict": "drop"
+            }
+          ]
+        },
+        {
+          "at": 1800000061000,
+          "event": {
+            "data": {
+              "at": 8,
+              "id": "r2",
+              "status": "error"
+            },
+            "name": "r2",
+            "source": "schedule"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800001861000,
+                "id": "p.failed.3a8c1cb9",
+                "kind": "generic",
+                "priority": "high",
+                "proactive": {
+                  "activity": "failed",
+                  "privacy": "private",
+                  "trigger": "f"
+                },
+                "staleAt": 1800000961000,
+                "startedAt": 1800000061000,
+                "subtitle": "r2",
+                "title": "Routine failed"
+              },
+              "verdict": "start"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "id": "back",
+          "kind": "generic",
+          "title": "Unlocked",
+          "triggers": [
+            {
+              "id": "u",
+              "on": "host:session.unlocked"
+            },
+            {
+              "id": "alias",
+              "on": "event:network.online",
+              "when": "at!=0"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "a host event on the allowlist starts the activity, and when != compares",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "event": {
+            "data": {
+              "at": 1800000000000
+            },
+            "name": "session.unlocked",
+            "source": "host"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000900000,
+                "id": "p.back.e617a5a3",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "back",
+                  "privacy": "private",
+                  "trigger": "u"
+                },
+                "staleAt": 1800000450000,
+                "startedAt": 1800000000000,
+                "title": "Unlocked"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000001000,
+          "event": {
+            "data": {
+              "at": 0
+            },
+            "name": "network.online",
+            "source": "host"
+          },
+          "expect": []
+        },
+        {
+          "at": 1800000002000,
+          "event": {
+            "data": {
+              "at": 9
+            },
+            "name": "network.online",
+            "source": "host"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000902000,
+                "id": "p.back.e617a5a3",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "back",
+                  "privacy": "private",
+                  "trigger": "alias"
+                },
+                "staleAt": 1800000452000,
+                "startedAt": 1800000002000,
+                "title": "Unlocked"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000003000,
+          "event": {
+            "data": {
+              "locked": false
+            },
+            "name": "vault.status",
+            "source": "host"
+          },
+          "expect": []
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "compact": {
+            "text": "{title}"
+          },
+          "id": "long",
+          "kind": "generic",
+          "title": "{title}",
+          "triggers": [
+            {
+              "on": "app:long"
+            }
+          ]
+        }
+      ],
+      "kind": "decide",
+      "name": "text from an event is filled in, cleaned and cut",
+      "steps": [
+        {
+          "at": 1800000000000,
+          "event": {
+            "data": {
+              "title": "A\u0007very long title that keeps going well past the limit of eighty characters, to be cut with an ellipsis"
+            },
+            "name": "long",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "compact": {
+                  "text": "Avery long title that k…"
+                },
+                "expiresAt": 1800000900000,
+                "id": "p.long.41e6b311",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "long",
+                  "privacy": "private",
+                  "trigger": "t0"
+                },
+                "staleAt": 1800000450000,
+                "startedAt": 1800000000000,
+                "title": "Avery long title that keeps going well past the limit of eighty characters, to …"
+              },
+              "verdict": "start"
+            }
+          ]
+        },
+        {
+          "at": 1800000060000,
+          "event": {
+            "data": {},
+            "name": "long",
+            "source": "app"
+          },
+          "expect": [
+            {
+              "activity": {
+                "expiresAt": 1800000960000,
+                "id": "p.long.c8e9a73f",
+                "kind": "generic",
+                "priority": "normal",
+                "proactive": {
+                  "activity": "long",
+                  "privacy": "private",
+                  "trigger": "t0"
+                },
+                "staleAt": 1800000510000,
+                "startedAt": 1800000060000,
+                "title": "Alert"
+              },
+              "verdict": "start"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "activities": [
+        {
+          "actions": [
+            {
+              "action": "tasks.snooze.v1",
+              "id": "snooze",
+              "input": {
+                "id": "{id}"
+              },
+              "label": "Snooze"
+            },
+            {
+              "action": "tasks.open.v1",
+              "id": "open",
+              "label": "Open"
+            }
+          ],
+          "compact": {
+            "icon": "bell",
+            "text": "{title}",
+            "tint": "warn"
+          },
+          "expanded": {
+            "body": "Due now in {list}.",
+            "rows": [
+              {
+                "label": "List",
+                "value": "{list}"
+              }
+            ]
+          },
+          "expiresSec": 600,
+          "id": "due",
+          "kind": "generic",
+          "priority": "high",
+          "subtitle": "{list}",
+          "title": "Task due: {title}",
+          "triggers": [
+            {
+              "id": "due",
+              "minIntervalSec": 60,
+              "on": "app:task.due"
+            }
+          ]
+        }
+      ],
+      "event": {
+        "data": {
+          "id": "t1",
+          "list": "Home",
+          "title": "Pay rent"
+        },
+        "name": "task.due",
+        "source": "app"
+      },
+      "kind": "expiry",
+      "name": "expiry ends it: sweeps before the end find nothing, the end finds the instance",
+      "startAt": 1800000000000,
+      "sweeps": [
+        {
+          "at": 1800000599999,
+          "expect": []
+        },
+        {
+          "at": 1800000600000,
+          "expect": [
+            "dev.acme.tasks/p.due.0e8100b8"
+          ]
+        },
+        {
+          "at": 1800000600001,
+          "expect": []
+        }
+      ]
+    },
+    {
+      "activity": {
+        "actions": [
+          {
+            "action": "tasks.snooze.v1",
+            "id": "snooze",
+            "input": {
+              "id": "t1"
+            },
+            "label": "Snooze"
+          },
+          {
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "Due now in Home.",
+          "rows": [
+            {
+              "label": "List",
+              "value": "Home"
+            }
+          ]
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "kind": "generic",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "private",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "subtitle": "Home",
+        "title": "Task due: Pay rent"
+      },
+      "ctx": {},
+      "expect": {
+        "actions": [
+          {
+            "id": "snooze",
+            "label": "Snooze"
+          },
+          {
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "Due now in Home.",
+          "rows": [
+            {
+              "label": "List",
+              "value": "Home"
+            }
+          ]
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "interactive": true,
+        "kind": "generic",
+        "level": "full",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "private",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "subtitle": "Home",
+        "title": "Task due: Pay rent"
+      },
+      "kind": "present",
+      "name": "the unlocked owner sees the whole card and its buttons work"
+    },
+    {
+      "activity": {
+        "actions": [
+          {
+            "action": "tasks.snooze.v1",
+            "id": "snooze",
+            "input": {
+              "id": "t1"
+            },
+            "label": "Snooze"
+          },
+          {
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "Due now in Home.",
+          "rows": [
+            {
+              "label": "List",
+              "value": "Home"
+            }
+          ]
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "kind": "generic",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "private",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "subtitle": "Home",
+        "title": "Task due: Pay rent"
+      },
+      "ctx": {
+        "locked": true
+      },
+      "expect": {
+        "actions": [
+          {
+            "disabled": true,
+            "id": "snooze",
+            "label": "Snooze"
+          },
+          {
+            "disabled": true,
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "interactive": false,
+        "kind": "generic",
+        "level": "redacted",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "private",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "title": "Details hidden"
+      },
+      "kind": "present",
+      "name": "a locked card is redacted: no words, buttons inactive, the band text stays"
+    },
+    {
+      "activity": {
+        "actions": [
+          {
+            "action": "tasks.snooze.v1",
+            "id": "snooze",
+            "input": {
+              "id": "t1"
+            },
+            "label": "Snooze"
+          },
+          {
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "Due now in Home.",
+          "rows": [
+            {
+              "label": "List",
+              "value": "Home"
+            }
+          ]
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "kind": "generic",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "private",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "subtitle": "Home",
+        "title": "Task due: Pay rent"
+      },
+      "ctx": {
+        "presenting": true
+      },
+      "expect": {
+        "actions": [
+          {
+            "disabled": true,
+            "id": "snooze",
+            "label": "Snooze"
+          },
+          {
+            "disabled": true,
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "interactive": false,
+        "kind": "generic",
+        "level": "redacted",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "private",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "title": "Details hidden"
+      },
+      "kind": "present",
+      "name": "presenting redacts a private card the same way"
+    },
+    {
+      "activity": {
+        "actions": [
+          {
+            "action": "tasks.snooze.v1",
+            "id": "snooze",
+            "input": {
+              "id": "t1"
+            },
+            "label": "Snooze"
+          },
+          {
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "Due now in Home.",
+          "rows": [
+            {
+              "label": "List",
+              "value": "Home"
+            }
+          ]
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "kind": "generic",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "public",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "subtitle": "Home",
+        "title": "Task due: Pay rent"
+      },
+      "ctx": {
+        "locked": true
+      },
+      "expect": {
+        "actions": [
+          {
+            "disabled": true,
+            "id": "snooze",
+            "label": "Snooze"
+          },
+          {
+            "disabled": true,
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "Due now in Home.",
+          "rows": [
+            {
+              "label": "List",
+              "value": "Home"
+            }
+          ]
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "interactive": false,
+        "kind": "generic",
+        "level": "full",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "public",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "subtitle": "Home",
+        "title": "Task due: Pay rent"
+      },
+      "kind": "present",
+      "name": "a public card keeps its words when locked but its buttons are inactive"
+    },
+    {
+      "activity": {
+        "actions": [
+          {
+            "action": "tasks.snooze.v1",
+            "id": "snooze",
+            "input": {
+              "id": "t1"
+            },
+            "label": "Snooze"
+          },
+          {
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "Due now in Home.",
+          "rows": [
+            {
+              "label": "List",
+              "value": "Home"
+            }
+          ]
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "kind": "generic",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "public",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "subtitle": "Home",
+        "title": "Task due: Pay rent"
+      },
+      "ctx": {
+        "presenting": true
+      },
+      "expect": {
+        "actions": [
+          {
+            "id": "snooze",
+            "label": "Snooze"
+          },
+          {
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "Due now in Home.",
+          "rows": [
+            {
+              "label": "List",
+              "value": "Home"
+            }
+          ]
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "interactive": true,
+        "kind": "generic",
+        "level": "full",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "public",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "subtitle": "Home",
+        "title": "Task due: Pay rent"
+      },
+      "kind": "present",
+      "name": "a public card while presenting is whole and active"
+    },
+    {
+      "activity": {
+        "actions": [
+          {
+            "action": "tasks.snooze.v1",
+            "id": "snooze",
+            "input": {
+              "id": "t1"
+            },
+            "label": "Snooze"
+          },
+          {
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "Due now in Home.",
+          "rows": [
+            {
+              "label": "List",
+              "value": "Home"
+            }
+          ]
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "kind": "generic",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "secret",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "subtitle": "Home",
+        "title": "Task due: Pay rent"
+      },
+      "ctx": {
+        "locked": true
+      },
+      "expect": {
+        "actions": [
+          {
+            "disabled": true,
+            "id": "snooze",
+            "label": "Snooze"
+          },
+          {
+            "disabled": true,
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "interactive": false,
+        "kind": "generic",
+        "level": "glance",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "secret",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "title": "Details hidden"
+      },
+      "kind": "present",
+      "name": "a secret card is glance only when locked"
+    },
+    {
+      "activity": {
+        "actions": [
+          {
+            "action": "tasks.snooze.v1",
+            "id": "snooze",
+            "input": {
+              "id": "t1"
+            },
+            "label": "Snooze"
+          },
+          {
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "Due now in Home.",
+          "rows": [
+            {
+              "label": "List",
+              "value": "Home"
+            }
+          ]
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "kind": "generic",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "secret",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "subtitle": "Home",
+        "title": "Task due: Pay rent"
+      },
+      "ctx": {},
+      "expect": {
+        "actions": [
+          {
+            "id": "snooze",
+            "label": "Snooze"
+          },
+          {
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "Due now in Home.",
+          "rows": [
+            {
+              "label": "List",
+              "value": "Home"
+            }
+          ]
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "interactive": true,
+        "kind": "generic",
+        "level": "full",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "secret",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "subtitle": "Home",
+        "title": "Task due: Pay rent"
+      },
+      "kind": "present",
+      "name": "a secret card is whole for the unlocked owner"
+    },
+    {
+      "activity": {
+        "actions": [
+          {
+            "action": "tasks.snooze.v1",
+            "id": "snooze",
+            "input": {
+              "id": "t1"
+            },
+            "label": "Snooze"
+          },
+          {
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "Due now in Home.",
+          "rows": [
+            {
+              "label": "List",
+              "value": "Home"
+            }
+          ]
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "kind": "generic",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "private",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "subtitle": "Home",
+        "title": "Task due: Pay rent"
+      },
+      "ctx": {
+        "locked": true,
+        "widgetsWhenLocked": "hide"
+      },
+      "expect": null,
+      "kind": "present",
+      "name": "widgetsWhenLocked hide removes a private card"
+    },
+    {
+      "activity": {
+        "actions": [
+          {
+            "action": "tasks.snooze.v1",
+            "id": "snooze",
+            "input": {
+              "id": "t1"
+            },
+            "label": "Snooze"
+          },
+          {
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "Due now in Home.",
+          "rows": [
+            {
+              "label": "List",
+              "value": "Home"
+            }
+          ]
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "kind": "generic",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "public",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "subtitle": "Home",
+        "title": "Task due: Pay rent"
+      },
+      "ctx": {
+        "policy": {
+          "presenting": "glance"
+        },
+        "presenting": true
+      },
+      "expect": {
+        "actions": [
+          {
+            "disabled": true,
+            "id": "snooze",
+            "label": "Snooze"
+          },
+          {
+            "disabled": true,
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "interactive": false,
+        "kind": "generic",
+        "level": "glance",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "public",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "title": "Details hidden"
+      },
+      "kind": "present",
+      "name": "an organisation ceiling of glance for presenting lowers a public card"
+    },
+    {
+      "activity": {
+        "actions": [
+          {
+            "action": "tasks.snooze.v1",
+            "id": "snooze",
+            "input": {
+              "id": "t1"
+            },
+            "label": "Snooze"
+          },
+          {
+            "id": "open",
+            "label": "Open"
+          }
+        ],
+        "compact": {
+          "icon": "bell",
+          "text": "Pay rent",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "Due now in Home.",
+          "rows": [
+            {
+              "label": "List",
+              "value": "Home"
+            }
+          ]
+        },
+        "expiresAt": 1800000600000,
+        "id": "p.due.0badf00d",
+        "kind": "generic",
+        "priority": "high",
+        "proactive": {
+          "activity": "due",
+          "privacy": "private",
+          "trigger": "due"
+        },
+        "staleAt": 1800000300000,
+        "startedAt": 1800000000000,
+        "subtitle": "Home",
+        "title": "Task due: Pay rent"
+      },
+      "ctx": {
+        "policy": {
+          "presenting": "hidden"
+        },
+        "presenting": true
+      },
+      "expect": null,
+      "kind": "present",
+      "name": "an organisation ceiling of hidden removes the card"
+    }
+  ],
+  "doc": "Shared by crates/mini-contract/src/topbar_activities.rs and sdk/js/test/topbarActivities.test.ts (AK18). kind=install: Manifest validation of topbar.activities (message or null); decide: events over time through matches+decide (one verdict list per step, optional dropped counters after it); expiry: Ledger.sweep; present: the presentation for an audience. The manifest wrapper is a fixed app (dev.acme.tasks) with actions tasks.snooze.v1 and tasks.open.v1. gate defaults: consent true, everything else false."
+}

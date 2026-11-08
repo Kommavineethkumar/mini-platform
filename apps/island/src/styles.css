@@ -122,6 +122,7 @@ button.pill:active { transform: scale(.985); transition: transform 80ms; }
 .act { height: 24px; padding: 0 10px; border: 0; border-radius: 12px; background: var(--fill2); color: var(--ink); font: inherit; font-size: 12px; font-weight: 600; }
 .act:hover { background: var(--sel); }
 .act:active { transform: scale(.96); }
+.act:disabled { opacity: .45; pointer-events: none; }
 .x { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 11px; display: grid; place-items: center; background: transparent; color: var(--muted); }
 .x:hover { background: var(--hover); color: var(--ink); }
 .row-body { flex-basis: 100%; padding: 0 8px 4px 34px; font-size: 12px; color: var(--muted); }

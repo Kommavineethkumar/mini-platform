@@ -8,6 +8,7 @@ import type { PresentedActivity } from "@mini/sdk/island";
 import { api } from "../api/client";
 import { ISLAND_LABEL } from "../state/island";
 import { activityNow, activityState, buildPresented, routeAct } from "../state/islandActivities";
+import { audienceContext } from "../state/audience";
 import { presenter } from "../state/islandWire";
 import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate } from "../state/store";
 import { getPages } from "../state/pages";
@@ -17,7 +18,7 @@ import { pillW } from "./voice/hostState";
 import { routeEnv } from "./voice/routeEnv";
 
 const nameOf = (id: string) => (id.startsWith("core") ? "Mini" : appById.value.get(id)?.manifest.name ?? id);
-const presented = () => buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value);
+const presented = () => buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value);
 
 const legacyState = (a: PresentedActivity) => a.legacy?.state ?? "";
 const label = (a: PresentedActivity) => (a.legacy ? ISLAND_LABEL[(legacyState(a) as keyof typeof ISLAND_LABEL)] ?? "Working" : ({ progress: "Working", timer: "Timer", recording: "Recording", media: "Playing", agent: "Agent", download: "Downloading", call: "On a call", generic: "Activity" } as const)[a.kind]);
@@ -65,7 +66,7 @@ function openRequests() {
   if (getPages().some((p) => p.id === "requests")) navigate("requests");
   else if (livePending.value[0]) reviewRequestId.value = livePending.value[0].id;
 }
-const act = (op: string, a: PresentedActivity, action?: string) => { islandOpen.value = false; routeAct(routeEnv, op, a.key, action, activityState.value, islandEntries.value); };
+const act = (op: string, a: PresentedActivity, action?: string) => { islandOpen.value = false; routeAct(routeEnv, op, a.key, action, activityState.value, islandEntries.value, audienceContext.peek()); };
 
 function Row({ a, now }: { a: PresentedActivity; now: number }) {
   const t = compactText(a as never, now);
@@ -79,7 +80,7 @@ function Row({ a, now }: { a: PresentedActivity; now: number }) {
         <span class="muted" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>{a.title}{a.subtitle ? ` · ${a.subtitle}` : ""}</span>
         <span style={{ fontSize: 11.5, flex: "none", color: live(a) ? "var(--agent-ink)" : "var(--muted)" }}>{a.stale ? "Out of date" : t || label(a)}</span>
       </button>
-      {actions.map((x) => <Button key={x.id} size="sm" onClick={() => act("action", a, x.id)}>{x.label}</Button>)}
+      {actions.map((x) => <Button key={x.id} size="sm" disabled={x.disabled} onClick={() => act("action", a, x.id)}>{x.label}</Button>)}
       {!a.legacy || !a.appId.startsWith("core") ? <IconButton icon="x" label={`Dismiss ${a.title}`} onClick={() => { routeAct(routeEnv, "dismiss", a.key, undefined, activityState.value, islandEntries.value); }} /> : null}
       {a.expanded?.body && <div class="isl-body muted">{a.expanded.body}</div>}
       {a.expanded?.rows?.map((r) => <div class="isl-kv" key={r.label}><span class="muted">{r.label}</span><span>{r.value}</span></div>)}

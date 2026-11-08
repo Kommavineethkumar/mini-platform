@@ -11,6 +11,8 @@ import { appCommand } from "./appCommand";
 import { TopbarActions } from "./TopbarActions";
 import { TopbarWidgets } from "./TopbarWidgets";
 import { presenting, setPresenting } from "../state/audience";
+import { dnd, dndEnds, setDnd, wireProactive } from "../state/proactive";
+import { DND_DURATIONS } from "../state/proactiveModel";
 import "./intents.css";
 
 // ---------------------------------------------------------------- status items (CONTRACT § 5)
@@ -77,6 +79,33 @@ function PresentingSwitch() {
   );
 }
 
+/**
+ * Do Not Disturb (AK18): while it is on, apps' proactive alerts in the top bar stay quiet, except the urgent ones, and native
+ * notifications follow if the person chose so. Off: a press asks for how long. On: a press turns it off.
+ */
+function DndSwitch() {
+  useEffect(() => { wireProactive(); }, []);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const on = dnd.value;
+  const until = dndEnds.value;
+  const hm = until ? new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+  const tip = on ? `Do Not Disturb is on${hm ? ` until ${hm}` : ""}. Only urgent alerts come through. Press to turn it off.` : "Do Not Disturb: hold back alerts from apps";
+  return (
+    <>
+      {on && <span class="tb-dnd-chip nodrag" role="status"><Icon name="bell" size={12} />Do Not Disturb{hm ? ` · ${hm}` : ""}</span>}
+      <button type="button" class="ib tb-dnd nodrag" data-testid="dnd-switch" aria-pressed={on} aria-haspopup={on ? undefined : "menu"} aria-label={on ? "Turn off Do Not Disturb" : "Do Not Disturb"} title={tip}
+        onClick={(e) => { if (on) void setDnd(false); else { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 220, y: r.bottom + 6 }); } }}>
+        <Icon name="bell" size={15} />
+      </button>
+      {menu && (
+        <Popover x={menu.x} y={menu.y} width={220} label="Do Not Disturb" onClose={() => setMenu(null)}>
+          {DND_DURATIONS.map((d) => <MenuItem key={d.id} icon="bell" onClick={() => { setMenu(null); void setDnd(true, d.ms); }}>{d.label}</MenuItem>)}
+        </Popover>
+      )}
+    </>
+  );
+}
+
 export function toggleSidebar() {
   if (sidebarMode.value === "full") sidebarCollapsed.value = true;
   else if (sidebarMode.value === "rail" && window.innerWidth >= 1100) sidebarCollapsed.value = false;
@@ -109,6 +138,7 @@ export function TopBand() {
       <TopbarWidgets />
       <StatusItems />
       <PresentingSwitch />
+      <DndSwitch />
       <div class="tb-layouts" role="group" aria-label="Layout">
         {([1, 2, 3] as const).map((m) => (
           <button key={m} type="button" class="ib" aria-label={`${m} pane${m > 1 ? "s" : ""}`} aria-pressed={layout.value.mode === m} title={`${m} pane${m > 1 ? "s" : ""} (⌘${m})`}

@@ -15,6 +15,7 @@ import { appById, apps, hooks, islandEntries, paletteOpen, sidebarMode, sidebarW
 import { ISLAND_ID, VOICE_ID, VOICE_ISLAND_ID, takeoverApp, voiceCommandApp, voiceSessionApp, type TakeoverMode } from "../../state/island";
 import { occlude, postDesktop, whenOcclusionReady } from "../../state/occlusion";
 import { activityNow, activityState, buildPresented, routeAct } from "../../state/islandActivities";
+import { audienceContext } from "../../state/audience";
 import { presenter, wireIsland } from "../../state/islandWire";
 import { criticallyDamped, sampleCurve } from "./curve";
 import { clipPath, geometry, type Geometry } from "./geometry";
@@ -152,12 +153,12 @@ export function IslandHost() {
     const pushState = () => {
       const host = frameById(ISLAND_ITEM_ID);
       if (!host?.ready || presenter.value !== "app") return;
-      const items = buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value);
+      const items = buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value);
       post(host, { type: "island.state", v: 1, now: Date.now(), items, reduceMotion: reduced() });
     };
     let lastSig = "";
     const stopState = effect(() => {
-      const items = buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value);
+      const items = buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value);
       const sig = JSON.stringify(items);
       if (sig === lastSig) return;
       lastSig = sig;
@@ -179,7 +180,7 @@ export function IslandHost() {
         if (msg.h > 0 && msg.h <= 48 && msg.w > 0) pillW.value = msg.w;
         if (msg.w !== dock.value.w || msg.h !== dock.value.h) dock.value = msg.w && msg.h ? { w: msg.w, h: msg.h } : { w: 0, h: 0 };
       } else if (msg.type === "island.act" && fromHost) {
-        routeAct(routeEnv, msg.op, msg.key, msg.action, activityState.value, islandEntries.value);
+        routeAct(routeEnv, msg.op, msg.key, msg.action, activityState.value, islandEntries.value, audienceContext.peek());
       }
     });
 

@@ -19,7 +19,7 @@ export interface LiveHooks {
   onContextMenu(x: number, y: number): void;
   onAskAgent(): void;
   onCopied(ok: boolean): void;
-  onExit(code: number | null): void;
+  onExit(code: number | null, id: string): void;
   /** Open the find bar. */
   onFind(): void;
   /** Move to the next (1) or previous (-1) match of the current search. */
@@ -203,7 +203,7 @@ export class LiveSession {
     this.offs.push(conn.onExit((code) => {
       this.ended = true; this.exitCode = code;
       this.term.write(`\r\n\x1b[2m[process exited${code !== null ? ` with code ${code}` : ""}]\x1b[0m\r\n`);
-      this.o.hooks.onExit(code);
+      this.o.hooks.onExit(code, this.id);
     }));
     conn.ready.then(() => { this.safeFit(); conn.resize(this.term.cols, this.term.rows); }).catch(() => {});
   }

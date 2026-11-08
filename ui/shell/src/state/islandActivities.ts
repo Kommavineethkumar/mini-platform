@@ -7,6 +7,7 @@ import {
   type ActivityEventBody, type ActivityState, type LiveActivity,
 } from "@mini/sdk/activities";
 import type { PresentedActivity } from "@mini/sdk/island";
+import { topbarActivities as ta, type AudienceContext } from "@mini/types";
 import type { IslandEntry } from "./island";
 
 export const activityState = signal<ActivityState>(emptyActivities());
@@ -30,14 +31,29 @@ export function receiveActivity(ev: Record<string, unknown>, now = Date.now()): 
   return true;
 }
 
+/** Who is looking when nothing says otherwise (tests, and a presenter that was not told). */
+const CALM: AudienceContext = { locked: false, presenting: false, widgetsWhenLocked: "redact", policy: {} };
+
+/**
+ * What a proactive activity looks like to whoever is looking (AK18): the shared redaction function decides, so while Mini is locked
+ * or Presenting is on a private alert says "Details hidden" and its buttons are off, and a secret one is not drawn at all.
+ * The card has no `surface` of its own: it is as private as the person's screen is (the band's short `compact` text is a glance by
+ * definition and is kept by `present`). Activities an app started itself are not touched here: they have always been the app's to word.
+ */
+export function forAudience(a: LiveActivity, ctx: AudienceContext): LiveActivity | null {
+  if (!a.proactive) return a;
+  return ta.present(a as never, { ...ctx, surface: undefined }) as unknown as LiveActivity | null;
+}
+
 /** Everything the person can see, in presentation order: live activities, then the old-style `notify/island` states as basic ones. */
 export function buildPresented(
   st: ActivityState,
   legacy: readonly IslandEntry[],
   nameOf: (appId: string) => string,
   now: number,
+  ctx: AudienceContext = CALM,
 ): PresentedActivity[] {
-  const live: LiveActivity[] = Object.values(st.items);
+  const live: LiveActivity[] = Object.values(st.items).flatMap((a) => { const p = forAudience(a, ctx); return p ? [p] : []; });
   const old = legacy.filter((e) => e.kind !== "rest").map((e, i) => legacyActivity({ appId: e.appId, kind: e.kind, text: e.text, progress: e.progress, at: e.at, requestId: e.requestId }, -1 - i, nameOf(e.appId)));
   return orderActivities([...live, ...old]).map((a) => ({ ...a, appName: nameOf(a.appId), stale: isStale(a, now) })) as PresentedActivity[];
 }
@@ -51,10 +67,12 @@ export interface RouteEnv {
   openApp(appId: string): void;
   dropLegacy(appId: string): void;
   toast(text: string): void;
+  /** Run an app action as the person (a proactive activity's button). Absent: the press goes to the app as `activity.action`. */
+  invoke?(appId: string, action: string, input: unknown): Promise<unknown>;
 }
 
 /** What a presenter reports. Unknown keys and actions the activity did not declare are ignored: the owner only hears real ones. */
-export function routeAct(env: RouteEnv, op: string, key: string, action?: string, st = activityState.value, legacy: readonly IslandEntry[] = []): "ok" | "ignored" {
+export function routeAct(env: RouteEnv, op: string, key: string, action?: string, st = activityState.value, legacy: readonly IslandEntry[] = [], ctx: AudienceContext = CALM): "ok" | "ignored" {
   const a = st.items[key];
   if (!a) {
     // an old-style entry: its key is `appId/@island` (apps) or `core.requests/@island`
@@ -66,7 +84,15 @@ export function routeAct(env: RouteEnv, op: string, key: string, action?: string
     return "ignored";
   }
   if (op === "action") {
-    if (!action || !a.actions?.some((x) => x.id === action) || a.endedAt) return "ignored";
+    const def = action ? a.actions?.find((x) => x.id === action) : undefined;
+    if (!def || a.endedAt) return "ignored";
+    if (a.proactive) {
+      // A redacted card, or any card while Mini is locked, has inactive buttons (the same function that drew them says so).
+      const shown = forAudience(a, ctx) as (LiveActivity & { interactive?: boolean }) | null;
+      if (!shown || shown.interactive !== true) return "ignored";
+      // The manifest named an action of the app: it runs as the person, so the usual approvals and rules apply.
+      if (def.action && env.invoke) { void env.invoke(a.appId, def.action, def.input); return "ok"; }
+    }
     void env.command(a.appId, "activity.action", { id: a.id, action }, { open: false });
     return "ok";
   }

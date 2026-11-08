@@ -24,7 +24,18 @@ export const ACTIVITY_TINTS = ["accent", "agent", "ok", "warn", "danger"] as con
 export type ActivityTint = (typeof ACTIVITY_TINTS)[number];
 export const PRIORITY_RANK: Record<ActivityPriority, number> = { low: 0, normal: 1, high: 2, urgent: 3 };
 
-export interface ActivityAction { id: string; label: string }
+export interface ActivityAction {
+  id: string;
+  label: string;
+  /**
+   * Proactive activities only (AK18, made by the host from a manifest, never accepted from an app's call): the app action the
+   * shell runs, as the person, when the button is pressed. A presenter never sees it; it is stripped before presenting.
+   */
+  action?: string;
+  input?: unknown;
+  /** Set when the shell shows the card with its actions switched off (the screen is locked, or someone else may be looking). */
+  disabled?: boolean;
+}
 export interface ActivityCompact { icon?: string; text?: string; tint?: ActivityTint }
 export interface ActivityExpanded { body?: string; rows?: { label: string; value: string }[] }
 
@@ -67,7 +78,16 @@ export interface ActivityEndOptions {
 }
 
 /** The normalised activity, as the host emits it and the shell stores it. `priority` is always present. */
-export type Activity = Omit<ActivitySpec, "priority" | "progress"> & { priority: ActivityPriority; progress?: number };
+export type Activity = Omit<ActivitySpec, "priority" | "progress"> & {
+  priority: ActivityPriority;
+  progress?: number;
+  /** Proactive activities (AK18): when the host takes it away if nobody did (ms since 1970). */
+  expiresAt?: number;
+  /** Proactive activities (AK18): which manifest activity and trigger made it, and how private its text is. */
+  proactive?: ProactiveInfo;
+};
+export type ProactivePrivacy = "public" | "private" | "secret";
+export interface ProactiveInfo { activity: string; trigger: string; privacy: ProactivePrivacy }
 
 // ---------------------------------------------------------------- validation (mirrors crates/mini-caps notify.rs)
 
@@ -275,7 +295,7 @@ export function applyActivityEvent(st: ActivityState, appId: string, ev: Activit
 
 /** Remove what has run out: ended entries after their dismissal time, and anything older than `MAX_AGE_MS`. */
 export function sweepActivities(st: ActivityState, now: number): ActivityState {
-  const dead = Object.values(st.items).filter((a) => (a.dismissAt !== undefined && now >= a.dismissAt) || (a.source === "api" && now - a.startedSeenAt > MAX_AGE_MS));
+  const dead = Object.values(st.items).filter((a) => (a.dismissAt !== undefined && now >= a.dismissAt) || (a.source === "api" && now - a.startedSeenAt > MAX_AGE_MS) || (a.expiresAt !== undefined && !a.endedAt && now >= a.expiresAt));
   if (!dead.length) return st;
   const items = { ...st.items };
   for (const a of dead) delete items[a.key];
@@ -374,11 +394,21 @@ export interface MiniActivities {
   /** The person dismissed the entry. Do not start it again for the same thing unless something new happened. */
   onDismiss(fn: (e: { id: string }) => unknown): () => void;
   /**
+   * Tell the host something happened, so a proactive activity declared in your manifest (`topbar.activities`, trigger
+   * `on: "app:<name>"`) may show. The host decides: Do Not Disturb, mute, rate limits and the person's consent all apply, and
+   * the call succeeds either way. On a host that has no proactive activities (it answers 404) `fallback` is shown instead as
+   * the single old `notify/island` entry; without a `fallback` nothing is shown. Resolves with what was used.
+   */
+  trigger(name: string, data?: Record<string, unknown>, fallback?: ActivityFallback): Promise<"sent" | "fallback" | "none">;
+  /**
    * How this host shows activities: `full` (the `activity` op exists), `basic` (an older host: calls fall back to the single
    * `notify/island` entry, and `actions`, `compact`, `expanded`, several entries at once are lost), `unknown` before the first call.
    */
   readonly support: "unknown" | "full" | "basic";
 }
+
+/** What an older host can show for a trigger: one line, as `notify/island` has always done. */
+export interface ActivityFallback { kind?: ActivityKind; title: string; priority?: ActivityPriority }
 
 const NO_OP = /no operation|unknown op/i;
 const isMissingOp = (e: unknown) => e instanceof MiniApiError && e.code === "invalid_input" && NO_OP.test(e.message);
@@ -431,8 +461,28 @@ export function makeActivities(c: CapCaller, handle: Handle): MiniActivities {
   };
   const idOf = (a: Record<string, unknown>) => String(a.id ?? "");
 
+  let proactive: "unknown" | "yes" | "no" = "unknown";
   const api: MiniActivities = {
     get support() { return support; },
+    async trigger(name, data, fallback) {
+      if (typeof name !== "string" || !/^[A-Za-z0-9._:\-]{1,64}$/.test(name)) throw new MiniApiError("invalid_input", "`name` is 1 to 64 characters of letters, digits and . _ : -");
+      if (proactive !== "no") {
+        try {
+          await c.request("POST", "/api/v1/app-events", data ? { name, data } : { name });
+          proactive = "yes";
+          return "sent";
+        } catch (e) {
+          // 404 is a host from before proactive activities; anything else (a bad name, a network error) is the caller's to see.
+          if (!(e instanceof MiniApiError && e.status === 404)) throw e;
+          proactive = "no";
+        }
+      }
+      if (!fallback) return "none";
+      const f = fallback;
+      const old = toLegacyIsland({ kind: f.kind ?? "generic", title: f.title, priority: f.priority });
+      await c.cap("notify", "island", { state: f.priority === "urgent" ? "needs" : "done", text: old.text });
+      return "fallback";
+    },
     async start(spec) {
       await send({ op: "start", ...spec });
       return { id: spec.id, update: (patch) => api.update(spec.id, patch), end: (o) => api.end(spec.id, o) };

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.terminal",
   "name": "Terminal",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Real shells in Mini. Sessions keep running when you close the view, and you can hand a selection to the agent.",
   "icon": "icon.svg",
@@ -62,6 +62,22 @@
     "actions": [
       { "id": "tab", "title": "New tab", "icon": "plus", "action": "terminal.start.v1" },
       { "id": "clear", "title": "Clear", "icon": "x", "action": "terminal.clear.v1" }
+    ],
+    "activities": [
+      {
+        "id": "session-failed", "kind": "generic", "title": "{title} ended", "subtitle": "Exit code {exit}", "priority": "high", "tint": "warn", "icon": "term",
+        "privacy": "private", "expiresSec": 900, "compact": { "icon": "term", "text": "Shell ended: {exit}", "tint": "warn" },
+        "expanded": { "body": "A shell that had been running for a while ended with an error while you were elsewhere.", "rows": [{ "label": "Exit code", "value": "{exit}" }, { "label": "Ran for", "value": "{ran} s" }] },
+        "actions": [{ "id": "tab", "label": "New tab", "action": "terminal.start.v1" }],
+        "triggers": [{ "id": "failed", "on": "app:session.ended", "when": "exit!=0", "minIntervalSec": 60 }]
+      },
+      {
+        "id": "session-ended", "kind": "generic", "title": "{title} ended", "subtitle": "Finished", "priority": "low", "tint": "ok", "icon": "term",
+        "privacy": "private", "expiresSec": 300, "compact": { "icon": "check", "text": "Shell ended", "tint": "ok" },
+        "expanded": { "body": "A shell that had been running for a while ended while you were elsewhere.", "rows": [{ "label": "Ran for", "value": "{ran} s" }] },
+        "actions": [{ "id": "tab", "label": "New tab", "action": "terminal.start.v1" }],
+        "triggers": [{ "id": "ended", "on": "app:session.ended", "when": "exit=0", "minIntervalSec": 60 }]
+      }
     ]
   },
   "widgets": [
@@ -74,7 +90,7 @@
   "capabilities": [
     { "id": "host.pty", "reason": "Run shell sessions" },
     { "id": "shell.views", "reason": "Send a selection or an error to the Agent." },
-    { "id": "shell.sidebar", "reason": "List your running shells in Mini's sidebar" }
+    { "id": "shell.sidebar", "reason": "List your running shells in Mini's sidebar", "privacy": "private" }
   ],
   "settings": [
     {"key": "fontSize", "type": "number", "title": "Font size", "description": "In pixels, 9 to 32. Cmd+plus, Cmd+minus and Cmd+0 change it while you work (Ctrl+Shift on Windows and Linux).", "default": 13},

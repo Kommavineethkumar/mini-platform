@@ -1,0 +1,58 @@
+// Do Not Disturb and per-app alert choices for proactive top-bar activities (AK18). The words and decisions are in proactiveModel.ts;
+// the host enforces them (a muted app's trigger starts nothing, Do Not Disturb lets only `urgent` through). This module keeps the
+// shell's copy of the settings and writes changes.
+import { computed, signal } from "@preact/signals";
+import { api, explain } from "../api/client";
+import { eventTaps, toast } from "./store";
+import {
+  ALERTS_KEY, alertsOf, dndOn, dndPatch, dndUntil, overviewOf, patchApp, withTrigger,
+  type AppAlerts, type Overview,
+} from "./proactiveModel";
+
+/** The raw core settings last read; `dnd` and `alerts` are derived from it. */
+const settings = signal<Record<string, unknown>>({});
+export const dndNow = signal(Date.now());
+export const dnd = computed(() => dndOn(settings.value, dndNow.value));
+export const dndEnds = computed(() => dndUntil(settings.value, dndNow.value));
+export const alertPrefs = computed(() => alertsOf(settings.value));
+export const overview = signal<Overview | null>(null);
+
+export function applyProactiveSettings(s: unknown): void {
+  if (s && typeof s === "object") settings.value = s as Record<string, unknown>;
+  dndNow.value = Date.now();
+}
+
+async function save(patch: Record<string, unknown>, before: Record<string, unknown>): Promise<void> {
+  settings.value = { ...before, ...patch };
+  try { await api.saveCoreSettings(patch); } catch (e) { settings.value = before; toast(explain(e), { icon: "warn" }); }
+}
+
+/** Do Not Disturb on (for `ms`, or until turned off) or off. Optimistic: the toggle moves before the save returns. */
+export function setDnd(on: boolean, ms?: number): Promise<void> {
+  const now = Date.now();
+  dndNow.value = now;
+  return save(dndPatch(on, now, ms), settings.value);
+}
+
+/** Change one app's alert choices (mute, allow urgent, trigger switches). */
+export async function setAppAlerts(appId: string, patch: Partial<AppAlerts>): Promise<void> {
+  const next = patchApp(alertPrefs.value, appId, patch);
+  await save({ [ALERTS_KEY]: next }, settings.value);
+  void refreshOverview();
+}
+export const setTrigger = (appId: string, key: string, on: boolean) => setAppAlerts(appId, { off: withTrigger(alertPrefs.value[appId]?.off ?? [], key, on) });
+
+export async function refreshOverview(): Promise<void> {
+  try { overview.value = overviewOf(await api.proactive()); } catch { /* an older host has no overview: Settings shows nothing */ }
+}
+
+let wired = false;
+/** Read the settings once and again whenever they change; a timed Do Not Disturb is re-checked every 30 s so the chip goes away on its own. */
+export function wireProactive(): void {
+  if (wired) return;
+  wired = true;
+  const load = async () => { const cs = await api.coreSettings().catch(() => null); if (cs) applyProactiveSettings(cs); };
+  void load();
+  eventTaps.add((ev) => { if (ev.type === "settings.changed") void load(); });
+  setInterval(() => { dndNow.value = Date.now(); }, 30_000);
+}

@@ -5,8 +5,8 @@
 //! count, "More", hide and reorder, the lock) is `ui/shell/src/state/topbarActionsModel.ts`, which uses the same constants
 //! (`TOPBAR_MAX_VISIBLE`) and the schema fragment below.
 //!
-//! `activities` (proactive activities, AK18) is kept as raw JSON so a manifest that already has it survives a round trip
-//! until that change request lands.
+//! `activities` (proactive activities, AK18) is kept as raw JSON, so a manifest survives a round trip; `topbar_activities.rs` parses
+//! and checks it.
 
 use crate::{Manifest, MiniError, MiniResult};
 use serde::{Deserialize, Serialize};
@@ -58,7 +58,7 @@ fn is_true(b: &bool) -> bool {
 pub struct TopbarBlock {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<TopbarAction>,
-    /// Proactive activities and their triggers (AK18). Raw JSON until that change request.
+    /// Proactive activities and their triggers (AK18); parsed by `topbar_activities.rs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activities: Option<Value>,
 }
@@ -132,10 +132,8 @@ impl Manifest {
                 }
             }
         }
-        if t.activities.as_ref().is_some_and(|a| !a.is_array()) {
-            return Err(MiniError::invalid("topbar.activities must be a list"));
-        }
-        Ok(())
+        // AK18: the activities and their triggers (`topbar_activities.rs`).
+        self.validate_activities()
     }
 }
 
@@ -158,7 +156,7 @@ pub fn topbar_schema() -> Value {
                     "default": { "type": "boolean", "description": "Shown from the start (default true)." }
                 }
             } },
-            "activities": { "type": "array", "description": "Proactive activities (not available yet)." }
+            "activities": crate::topbar_activities::activities_schema()
         }
     })
 }

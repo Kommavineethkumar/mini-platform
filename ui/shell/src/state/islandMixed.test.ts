@@ -60,6 +60,40 @@ describe("a new app on an old host (no `activity` op)", () => {
   });
 });
 
+describe("a proactive trigger on an old host (no /api/v1/app-events)", () => {
+  const caller = (reject?: MiniApiError) => {
+    const calls: [string, ...unknown[]][] = [];
+    const c = {
+      cap: async (cap: string, op: string, args: unknown) => { calls.push([`${cap}/${op}`, args]); return {}; },
+      request: async (m: string, path: string, body: unknown) => { calls.push([`${m} ${path}`, body]); if (reject) throw reject; return { sent: true }; },
+    } as never;
+    return { c, calls };
+  };
+  it("shows the one-line notify/island entry the app gave as its fallback, and asks the host only once", async () => {
+    const { c, calls } = caller(new MiniApiError("not_found", "Not Found", 404));
+    const a = makeActivities(c, () => () => {});
+    const fb = { title: "Session ended in ~/work", priority: "high" as const };
+    expect(await a.trigger("session.ended", { title: "work", exit: 1 }, fb)).toBe("fallback");
+    expect(await a.trigger("session.ended", { title: "work", exit: 1 }, fb)).toBe("fallback");
+    expect(calls.filter((x) => x[0].startsWith("POST"))).toHaveLength(1);
+    expect(calls.filter((x) => x[0] === "notify/island").map((x) => x[1])).toEqual([{ state: "done", text: "Session ended in ~/work" }, { state: "done", text: "Session ended in ~/work" }]);
+  });
+  it("without a fallback an old host shows nothing and nothing throws", async () => {
+    const { c, calls } = caller(new MiniApiError("not_found", "Not Found", 404));
+    expect(await makeActivities(c, () => () => {}).trigger("x")).toBe("none");
+    expect(calls.filter((x) => x[0] === "notify/island")).toHaveLength(0);
+  });
+  it("on a new host the event is sent and the fallback is not used", async () => {
+    const { c, calls } = caller();
+    expect(await makeActivities(c, () => () => {}).trigger("session.ended", { exit: 0 }, { title: "x" })).toBe("sent");
+    expect(calls).toEqual([["POST /api/v1/app-events", { name: "session.ended", data: { exit: 0 } }]]);
+  });
+  it("another failure is the caller's to see, not mistaken for an old host", async () => {
+    const { c } = caller(new MiniApiError("invalid_input", "data is an object of at most 4 KB", 400));
+    await expect(makeActivities(c, () => () => {}).trigger("x", { a: 1 }, { title: "x" })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+});
+
 describe("Island absent", () => {
   it("the shell's own presenter is the provider, and Voice still works on its own", async () => {
     const w = world([voiceApp("1.0.0")]);

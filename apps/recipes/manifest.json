@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -543,6 +543,24 @@
       "handler": "worker"
     }
   ],
+  "topbar": {
+    "activities": [
+      {
+        "id": "routine-failed",
+        "kind": "generic",
+        "title": "A routine did not finish",
+        "subtitle": "Open Recipes to see why",
+        "priority": "high",
+        "tint": "warn",
+        "icon": "warn",
+        "privacy": "private",
+        "expiresSec": 900,
+        "compact": { "icon": "warn", "text": "Routine failed", "tint": "warn" },
+        "expanded": { "body": "A routine stopped with an error. Its history says which step failed and why." },
+        "triggers": [{ "id": "failed", "on": "schedule", "schedule": "*", "when": "status=error", "minIntervalSec": 30 }]
+      }
+    ]
+  },
   "widgets": [
     {
       "id": "next-routines",

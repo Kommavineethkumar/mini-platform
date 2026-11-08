@@ -180,6 +180,29 @@ function fakeCaps(opts: { missingOp?: boolean } = {}) {
   return { a, calls, handlers };
 }
 
+describe("proactive activities (AK18)", () => {
+  it("an activity with an expiresAt goes away at that time, ended ones keep their own dismissal time", () => {
+    const st = applyActivityEvent(emptyActivities(), "a", { v: 1, op: "start", id: "p", activity: { id: "p", kind: "generic", title: "t", priority: "high", expiresAt: 5000 } }, 1000);
+    expect(Object.keys(sweepActivities(st, 4999).items)).toEqual(["a/p"]);
+    expect(sweepActivities(st, 5000).items).toEqual({});
+  });
+  it("trigger() rejects a name the host would refuse before any call", async () => {
+    const calls: unknown[] = [];
+    const a = makeActivities({ async cap() { calls.push(1); return {}; }, capStream() { throw 1; }, async request() { calls.push(2); return {}; } } as never, () => () => {});
+    await expect(a.trigger("has space")).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(a.trigger("")).rejects.toMatchObject({ code: "invalid_input" });
+    expect(calls).toEqual([]);
+  });
+  it("an urgent fallback is the old `needs` entry, anything else the old `done` line", async () => {
+    const calls: unknown[] = [];
+    const c = { async cap(_c: string, _o: string, args: unknown) { calls.push(args); return {}; }, capStream() { throw 1; }, async request() { throw new MiniApiError("not_found", "x", 404); } } as never;
+    const a = makeActivities(c, () => () => {});
+    await a.trigger("x", undefined, { title: "Build broke", priority: "urgent" });
+    await a.trigger("x", undefined, { title: "Build ok" });
+    expect(calls).toEqual([{ state: "needs", text: "Build broke" }, { state: "done", text: "Build ok" }]);
+  });
+});
+
 describe("client", () => {
   it("validates before the call and sends the notify/activity op", async () => {
     const { a, calls } = fakeCaps();

@@ -563,6 +563,37 @@ pub fn check(path: &Path) -> Result<CheckReport> {
             report.id = Some(p.manifest.id.clone());
             report.version = Some(p.manifest.version.clone());
             report.kind = Some(p.manifest.effective_kind());
+            // AK18: what the person will be asked, and what the host will hold back.
+            let acts = p.manifest.proactive_activities();
+            if !acts.is_empty() {
+                use mini_contract::topbar_activities as ta;
+                let n: usize = acts.iter().map(|a| a.triggers.len()).sum();
+                report.notes.push(format!(
+                    "topbar.activities: {} alert(s) with {n} trigger(s). The install review adds \"{}\". Do Not Disturb, mute and the rate limits (6 an hour, 30 a day, a minimum gap per trigger) decide what shows; an alert marked urgent shows as high unless the person allows urgent alerts for the app.",
+                    acts.len(),
+                    ta::CONSENT_LABEL
+                ));
+                if acts.iter().any(|a| a.priority == "urgent" || a.triggers.iter().any(|t| t.priority.as_deref() == Some("urgent"))) {
+                    report.warnings.push("topbar.activities: \"urgent\" is lowered to \"high\" for an app Mini did not ship, unless the person allows urgent alerts for it.".into());
+                }
+                if acts.iter().any(|a| a.privacy == "public") {
+                    report.notes.push("topbar.activities: an alert with privacy \"public\" keeps its words while Mini is locked or Presenting. Use it only for text that is safe on a shared screen.".into());
+                }
+                if acts.iter().any(|a| a.triggers.iter().any(|t| t.source == ta::Source::App)) && p.manifest.entry.ui.is_none() {
+                    report.warnings.push("topbar.activities: a trigger on an app event needs the app to send it (mini.activities.trigger from a view). This app has no UI.".into());
+                }
+            }
+            // AK11: what the person will be told about work in the background (the host's parser above judged the block itself).
+            if let Some(b) = &p.manifest.background {
+                report.notes.push(format!(
+                    "background: {} trigger(s). The install review adds: {} Until the person turns it on in Settings, Running, a package from outside Mini does nothing.",
+                    b.triggers.len(),
+                    p.manifest.background_review_lines(false).join(" ")
+                ));
+                for t in b.triggers.iter().filter_map(|t| t.event_type()).filter(|e| mini_host::events_allowlist::lookup(e).is_some_and(|s| !s.emitted)) {
+                    report.warnings.push(format!("background.triggers: the event \"{t}\" is reserved and does not fire yet."));
+                }
+            }
             report.notes.push("Not checked offline: action ids another installed app already uses, and the permission review the person sees.".into());
         }
         Err(e) => {
@@ -758,6 +789,26 @@ mod tests {
         let p = run("preview", json!({"widgets": [{"id": "w", "title": "W", "action": "x.read.v1", "placements": ["sidebar", "dashboard"], "preview": {"kind": "metric", "value": 3}}]}));
         assert!(p.notes.iter().all(|n| !n.contains("preview")), "{:?}", p.notes);
         assert!(p.warnings.iter().all(|w| !w.contains("placements") && !w.contains("preview")), "the new widget fields are known: {:?}", p.warnings);
+        // AK18: proactive activities. The install errors name the path; the notes say what the person is asked and what is held back.
+        let alert = |extra: Value| {
+            let mut a = json!({"id": "done", "title": "Done: {name}", "priority": "normal", "triggers": [{"on": "app:job.done"}]});
+            a.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            json!({"topbar": {"activities": [a]}})
+        };
+        let good = run("alert", alert(json!({"actions": [{"id": "go", "label": "Go", "action": "x.one.v1"}]})));
+        assert!(good.ok(), "{:?}", good.errors);
+        assert!(good.warnings.iter().all(|w| !w.contains("topbar")), "topbar.activities is a known field: {:?}", good.warnings);
+        assert!(good.notes.iter().any(|n| n.contains("Can show alerts in the top bar when something happens") && n.contains("1 alert(s) with 1 trigger(s)")), "{:?}", good.notes);
+        let urgent = run("urgent", alert(json!({"priority": "urgent"})));
+        assert!(urgent.warnings.iter().any(|w| w.contains("urgent") && w.contains("lowered")), "{:?}", urgent.warnings);
+        let nothing = run("notrig", alert(json!({"triggers": []})));
+        assert!(nothing.errors.iter().any(|(_, m)| m.contains("topbar.activities[0].triggers")), "{:?}", nothing.errors);
+        let nohost = run("hostevent", alert(json!({"triggers": [{"on": "host:vault.unlocked"}]})));
+        assert!(nohost.errors.iter().any(|(_, m)| m.contains("topbar.activities[0].triggers[0]")), "an event the allowlist does not have is refused: {:?}", nohost.errors);
+        let badact = run("badaction", alert(json!({"actions": [{"id": "go", "label": "Go", "action": "x.nope.v1"}]})));
+        assert!(badact.errors.iter().any(|(_, m)| m.contains("topbar.activities[0].actions[0].action")), "{:?}", badact.errors);
+        let toomany = run("toomany", alert(json!({"expiresSec": 5})));
+        assert!(toomany.errors.iter().any(|(_, m)| m.contains("expiresSec")), "{:?}", toomany.errors);
         let bad = run("badplace", json!({"widgets": [{"id": "w", "title": "W", "action": "x.read.v1", "placements": ["sidebar", "lock"]}]}));
         assert!(bad.errors.iter().any(|(_, m)| m.contains("unknown placement lock")), "{:?}", bad.errors);
     }

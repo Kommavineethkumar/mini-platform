@@ -104,7 +104,7 @@ export function Dock(p: DockProps) {
                     <span class="row-end">{a.stale ? "Out of date" : pl.trailing || (pl.progress !== undefined ? `${Math.round(pl.progress * 100)}%` : "")}</span>
                   </button>
                   {pl.progress !== undefined && <span class="row-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pl.progress * 100)} aria-label="Progress"><i style={{ width: `${Math.round(pl.progress * 100)}%` }} /></span>}
-                  {actions.map((x) => <button key={x.id} type="button" class="act" onClick={() => act("action", a, x.id)}>{x.label}</button>)}
+                  {actions.map((x) => <button key={x.id} type="button" class="act" disabled={x.disabled} onClick={() => act("action", a, x.id)}>{x.label}</button>)}
                   <button type="button" class="x" aria-label={`Dismiss ${a.title}`} onClick={() => act("dismiss", a)}><Icon name="x" size={12} /></button>
                   {a.expanded?.body && <div class="row-body">{a.expanded.body}</div>}
                   {a.expanded?.rows?.map((r) => <div class="row-kv" key={r.label}><span>{r.label}</span><span>{r.value}</span></div>)}

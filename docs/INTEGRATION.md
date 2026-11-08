@@ -103,6 +103,8 @@ An app can be installed for the person (Personal), for a workspace or project, a
 
 **Which install runs:** the most specific scope that applies here, among the *enabled* installs: project, then workspace, then organisation, then personal. A switched-off install never hides a working one. Only that install runs and is launched; the others stay installed and take over when it is removed, disabled or the context changes (a personal copy runs outside the organisation's workspaces). Uninstalling, disabling or updating one scope never touches another: grants, tokens-of-the-last-install and package files go only when the last install is removed. The list for views and launchers is `dedupedApps()` in `ui/shell/src/state`.
 
+**Which copy counts as the real one** is decided by where it came from, not by what its manifest says: for an id in Mini's namespace (`dev.mini.*`) a copy that did not come from the bundled catalogue is never installed from a portal or a file (CONTRACT § 1), and among enabled copies the first-party one runs first whatever the scope. A developer-mode link of such an id is allowed but marked `firstParty: false` and does not take over the island.
+
 ## Adding an integration
 
 1. Write the interface down: state shape (snapshot, small), calls, signal if any, features. Put the pure parsing in `@mini/sdk` so provider, consumer and tests import one copy.
@@ -116,8 +118,8 @@ An app can be installed for the person (Personal), for a workspace or project, a
 
 The principle is consumer-driven: the consumer states what it relies on, the provider is checked against exactly that, and a combination is deployable only if every needed pair has passed (Pact's matrix and `can-i-deploy`).
 
-* **Shared fixtures** (`sdk/js/contract/*.cases.json`): `link-ranges` (range parsing and matching), `island-activities` (accepted and rejected `notify/activity` calls with the exact error), `shortcut` (accelerators). Both the Rust crates and the TypeScript packages run every case, so the two languages cannot drift.
-* **Real-module shell tests** (`ui/shell/src/state/islandMixed.test.ts`) wire the real broker, registry and SDK client with fake frames and run the matrix: old caller (only `notify/island`), Island absent, Voice absent, Island old/new feature sets, provider crash and recovery, malformed messages, timeouts.
+* **Shared fixtures** (`sdk/js/contract/*.cases.json`): `link-ranges` (range parsing and matching), `island-activities` (accepted and rejected `notify/activity` calls with the exact error), `shortcut` (accelerators), `activity-triggers` (proactive top-bar activities, AK18: manifest checks, the decision order with Do Not Disturb, mute, consent, intervals, coalescing and limits, expiry, and the presentation for who is looking). Both the Rust crates and the TypeScript packages run every case, so the two languages cannot drift.
+* **Real-module shell tests** (`ui/shell/src/state/islandMixed.test.ts`) wire the real broker, registry and SDK client with fake frames and run the matrix: old caller (only `notify/island`), a new app on an old host (no `/api/v1/app-events`: `mini.activities.trigger` shows its `fallback` as a `notify/island` line), Island absent, Voice absent, Island old/new feature sets, provider crash and recovery, malformed messages, timeouts.
 * **Provider tests** in each app (`apps/voice` session provider, `apps/island` voice feed) assert the published state against the interface type and ignore unknown fields.
 * **Rule for CI**: when a contract changes, keep the previous version's cases in the fixture; they must still pass.
 

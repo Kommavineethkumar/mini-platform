@@ -26,6 +26,25 @@ export function toView(s: PtySession): SessionView {
   return { id: s.id, title: titleFor(s), cwd: String(s.cwd ?? ""), pid: typeof s.pid === "number" ? s.pid : undefined, ended, exitCode: typeof s.exitCode === "number" ? s.exitCode : null, ...(at > 0 ? { startedAt: at } : {}) };
 }
 
+/** A session that ran at least this long (ms) and ended while you were looking elsewhere is worth an alert in the top bar (AK18). */
+export const ALERT_MIN_RUN_MS = 30_000;
+
+/**
+ * What to tell the host when a shell ends (`mini.activities.trigger`). The manifest's `topbar.activities` decides how it looks and
+ * whether it shows (Do Not Disturb, mute and the limits are the host's). Nothing when you were looking at Terminal, when the
+ * session was short, or when its start is unknown: an alert for what you just saw happen is noise.
+ */
+export function endedAlert(v: SessionView | undefined, code: number | null, now: number, looking: boolean) {
+  if (!v || looking || !v.startedAt || now - v.startedAt < ALERT_MIN_RUN_MS) return null;
+  const title = v.title.slice(0, 60);
+  return {
+    name: "session.ended",
+    data: { title, exit: code === null ? "signal" : code, ran: Math.round((now - v.startedAt) / 1000) },
+    // An older host has no proactive activities: the single line it can show.
+    fallback: { title: `${title} ended`, priority: (code === 0 ? "normal" : "high") as "normal" | "high" },
+  };
+}
+
 /** The running shells as a widget list (AK8): title, folder and when each started. Ended sessions are not "running", so they are left out. */
 export function sessionsWidget(list: PtySession[], now = Date.now()) {
   const running = list.map(toView).filter((v) => !v.ended);

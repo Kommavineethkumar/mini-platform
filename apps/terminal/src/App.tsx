@@ -8,7 +8,7 @@ import { shortcutFor, type Shortcut } from "./keys";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
 import { lineCount, pastePreview } from "./paste";
 import { PtyLink } from "./ptylink";
-import { SessionView, explainIntent, orderSessions, sidebarEntries, subline } from "./sessions";
+import { SessionView, endedAlert, explainIntent, orderSessions, sidebarEntries, subline } from "./sessions";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 
 const AGENT_APP = "dev.mini.agent";
@@ -47,6 +47,7 @@ export function App() {
   const rootRef = useRef<HTMLDivElement>(null);
   const live = useRef(new Map<string, LiveSession>());
   const activeRef = useRef<string | null>(null);
+  const lookingRef = useRef(true);
   const sessionsRef = useRef<SessionView[]>([]);
   const compact = width < 700 || mini.view.slot === "dock";
   sessionsRef.current = sessions ?? [];
@@ -56,7 +57,12 @@ export function App() {
     onContextMenu: (x, y) => setMenu({ x, y }),
     onAskAgent: () => askAgent(),
     onCopied: (ok) => mini.ui.toast(ok ? "Copied" : "Could not copy"),
-    onExit: () => void refresh(),
+    onExit: (code, id) => {
+      void refresh();
+      // Ended while Terminal was not on screen (AK18): the host may show an alert in the top bar, if the manifest's trigger allows it.
+      const alert = endedAlert(sessionsRef.current.find((s) => s.id === id), code, Date.now(), lookingRef.current);
+      if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
+    },
     onFind: () => openFind(),
     onFindStep: (d) => stepFind(d),
     onZoom: (step) => zoom(step),
@@ -216,7 +222,7 @@ export function App() {
     });
     const offDpr = watchDpr(window, () => live.current.forEach((s) => s.dprChanged()));
     // A view that is not on screen stops painting (and gives its GL context back); output keeps being parsed.
-    const offVis = mini.on("visibility", (v) => { const s = live.current.get(activeRef.current ?? ""); if (v) { void refresh(); s?.show(); } else s?.hide(); });
+    const offVis = mini.on("visibility", (v) => { lookingRef.current = !!v; const s = live.current.get(activeRef.current ?? ""); if (v) { void refresh(); s?.show(); } else s?.hide(); });
     const poll = setInterval(() => { void refresh(); }, 8000);
     // Refit after the size settles (a drag fires this every frame); xterm keeps its canvas until then, so nothing stretches.
     const ro = new ResizeObserver(([e]) => { setWidth(e!.contentRect.width); live.current.get(activeRef.current ?? "")?.scheduleFit(); });
