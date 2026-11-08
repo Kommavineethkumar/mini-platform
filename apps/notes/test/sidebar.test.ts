@@ -37,3 +37,11 @@ describe("worker publishes pinned notes", () => {
     await expect(w["notes.create.v1"]({ text: "Pinned", pinned: true }, g.ctx)).resolves.toHaveProperty("id");
   });
 });
+
+describe("privacy of the pinned-note rows (CONTRACT § 3.4)", () => {
+  it("declares that its sidebar rows hold private data, so Presenting and the lock screen show a placeholder", async () => {
+    const { readFileSync } = await import("node:fs");
+    const m = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { capabilities: { id: string; privacy?: string }[] };
+    expect(m.capabilities.find((c) => c.id === "shell.sidebar")?.privacy).toBe("private");
+  });
+});

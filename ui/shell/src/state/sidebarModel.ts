@@ -41,6 +41,10 @@ export interface SbEntry {
   spark?: { values: number[]; max?: number; tint?: "accent" | "ok" | "warn" | "danger"; label?: string };
   order?: number;
   actions?: { id: string; label: string; destructive?: boolean }[];
+  /** The app marked this row private (or not); see `sidebarPrivacy`. */
+  private?: boolean;
+  /** Set by the shell when the row was replaced by a neutral placeholder (Presenting, locked). */
+  redacted?: boolean;
 }
 
 /** A stable key across apps. */

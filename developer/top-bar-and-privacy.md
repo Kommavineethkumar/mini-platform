@@ -91,7 +91,26 @@ Three settings and a policy shape this:
 
 - **Presenting**: a switch in the top band and under Settings, Privacy and data (`privacy.presenting`).
 - **Widgets on the lock screen**: `privacy.widgetsWhenLocked` is `redact` (default), `hide` or `show`. `show` draws private widgets in full, but never secret ones, and buttons stay off.
-- **Organization policy** `dashboard.audience.person`, `.locked`, `.presenting` and `.team` set a ceiling for each audience: `full`, `redacted`, `glance` or `hidden`. A ceiling only lowers a level. The host enforces it.
+- **Organization policy** `dashboard.audience.person`, `.locked`, `.presenting` and `.team` set a ceiling for each audience: `full`, `redacted`, `glance` or `hidden`. A ceiling only lowers a level. The host enforces it. `dashboard.proactive` (`on` or `off`) switches widget suggestions off for the whole organization.
+
+### Rows you publish to the sidebar
+
+Rows follow the same rules. A Notes row that names a pinned note should not be readable on a shared screen. Say so in two places, both optional:
+
+```json
+"capabilities": [ { "id": "shell.sidebar", "reason": "Show your pinned notes", "privacy": "private" } ]
+```
+
+`privacy: "private"` on the capability means the rows of this app hold private data, so every row you do not mark is treated as private. Without it, unmarked rows are public (what every app did before). Mark single rows when you need to:
+
+```ts
+await mini.sidebar.set([
+  { id: "n1", kind: "item", title: "Salary review" },                       // private: the app said so above
+  { id: "n2", kind: "item", title: "Shopping list", private: false },      // may show
+]);
+```
+
+While Presenting is on or Mini is locked, a private row shows a neutral placeholder ("Private item", "Private tab"...) with no subtitle, address, icon, thumbnail, group name, actions or trend line. Whether it counts as a person's own row is unchanged: clicking it still opens it. With `privacy.widgetsWhenLocked` set to `hide`, private rows are not drawn on a locked Mini at all, and the organization's `dashboard.audience.*` ceilings apply as they do to widgets. `redactSidebarEntry` in `@mini/types` is the function; the Rust twin and the shared cases are `mini_contract::sidebar_privacy` and `sdk/js/contract/sidebar-privacy.cases.json`.
 
 ### Drawing widgets yourself
 

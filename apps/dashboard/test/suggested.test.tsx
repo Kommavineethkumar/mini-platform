@@ -1,0 +1,85 @@
+// @vitest-environment happy-dom
+// AK10 in the Dashboard: the Suggested shelf draws the shell's cards (names and a reason, never data), takes away what is already
+// here, draws nothing while locked or Presenting, and only ever sends messages: nothing is added by drawing.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import type { AudienceContext, SuggestionCard } from "@mini/types";
+import { redactWidgetOutput } from "@mini/types/redaction";
+
+let aud: AudienceContext = {};
+vi.mock("@mini/sdk", () => ({
+  mini: {
+    get audience() { return aud; },
+    redactWidget: (d: unknown, p: string | undefined, surface = "dashboard") => redactWidgetOutput(d, p, { ...aud, surface: surface as never }),
+    on: () => () => {},
+  },
+}));
+
+const { parseCards, shelfCards } = await import("../src/core/suggested");
+const { Suggested, cards, wireSuggestions, watchSuggestions } = await import("../src/ui/Suggested");
+const { audience } = await import("../src/ui/Redacted");
+
+const card = (over: Partial<SuggestionCard> = {}): SuggestionCard => ({ id: "app:dev.mini.notes/recent", source: "app", kind: "add", app: "dev.mini.notes", appName: "Notes", widget: "recent", widgetTitle: "Recent notes", reason: "Pinned notes at a glance", createdAt: 1, ...over });
+const doc = (...refs: [string, string][]) => ({ v: 1, items: refs.map(([app, widget], i) => ({ id: `i${i}`, ref: { t: "app", app, widget }, size: "m" })), customs: [] }) as never;
+
+describe("which cards the shelf shows", () => {
+  it("reads the shell's message leniently and caps it at the daily six", () => {
+    expect(parseCards("nope")).toEqual([]);
+    expect(parseCards([{ id: 1 }, null, 5, { id: "x" }])).toEqual([]);
+    expect(parseCards(Array.from({ length: 9 }, (_, i) => card({ id: `app:a${i}/w`, app: `a${i}` })))).toHaveLength(6);
+  });
+  it("takes away a widget that already has a tile, and keeps 'build' cards", () => {
+    const list = [card(), card({ id: "usage:build:dev.mini.terminal", kind: "build", app: "dev.mini.terminal", appName: "Terminal", widget: undefined, widgetTitle: undefined, source: "usage" })];
+    expect(shelfCards(list, doc(["dev.mini.notes", "recent"]), {}).map((c) => c.id)).toEqual(["usage:build:dev.mini.terminal"]);
+    expect(shelfCards(list, doc(), {})).toHaveLength(2);
+  });
+  it("shows nothing while locked or Presenting", () => {
+    expect(shelfCards([card()], doc(), { locked: true })).toEqual([]);
+    expect(shelfCards([card()], doc(), { presenting: true })).toEqual([]);
+  });
+});
+
+describe("the shelf", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  afterEach(() => { render(null, root); cards.value = []; audience.value = {}; });
+  const sent: { type: string; payload: Record<string, unknown> }[] = [];
+  let push: (v: unknown) => void = () => {};
+  const bridge = { token: () => null, hostUrl: () => null, onToken: () => () => {}, onViewParams: () => () => {}, onSuggestions: (fn: (v: unknown) => void) => { push = fn; return () => {}; }, send: (type: string, payload: Record<string, unknown>) => { sent.push({ type, payload }); } };
+  const store = { doc: { value: null } } as never;
+  const draw = () => { wireSuggestions(bridge as never); push([card(), card({ id: "usage:build:dev.mini.terminal/x", kind: "build", source: "usage", app: "dev.mini.terminal", appName: "Terminal", action: "terminal.run.v1", actionTitle: "Run", widget: undefined, widgetTitle: undefined, reason: 'You use "Run" often' })]); render(<Suggested store={store} />, root); return root; };
+
+  it("draws names and a reason, with Add / Not now / Don't suggest this, and Build one for a usage card", () => {
+    const r = draw();
+    expect(r.querySelectorAll("[data-suggestion]")).toHaveLength(2);
+    const text = r.textContent ?? "";
+    expect(text).toContain("Add the Recent notes widget?");
+    expect(text).toContain("Pinned notes at a glance");
+    expect(text).toContain("Build a widget for this?");
+    const labels = [...r.querySelectorAll("button")].map((b) => b.textContent);
+    expect(labels).toEqual(["Add", "Not now", "Don't suggest this", "Build one", "Not now", "Don't suggest from my usage"]);
+  });
+  it("sends the press to the shell and changes nothing itself", () => {
+    sent.length = 0;
+    const r = draw();
+    const btn = (t: string, i = 0) => [...r.querySelectorAll("button")].filter((b) => b.textContent === t)[i] as HTMLButtonElement;
+    btn("Add").click(); btn("Not now").click(); btn("Don't suggest this").click(); btn("Build one").click(); btn("Don't suggest from my usage").click();
+    expect(sent.map((s) => s.payload)).toEqual([
+      { card: "app:dev.mini.notes/recent", op: "add" }, { card: "app:dev.mini.notes/recent", op: "notNow" }, { card: "app:dev.mini.notes/recent", op: "neverApp" },
+      { card: "usage:build:dev.mini.terminal/x", op: "build" }, { card: "usage:build:dev.mini.terminal/x", op: "neverUsage" },
+    ]);
+    expect(sent.every((s) => s.type === "suggestion.act")).toBe(true);
+    expect(r.querySelectorAll("[data-suggestion]")).toHaveLength(2); // the shell sends the new list
+  });
+  it("is empty (no heading either) while Presenting", () => {
+    const r = draw();
+    audience.value = { presenting: true };
+    render(<Suggested store={store} />, root);
+    expect(r.textContent).toBe("");
+  });
+  it("tells the shell when it is on screen", () => {
+    sent.length = 0;
+    watchSuggestions(bridge as never, true);
+    expect(sent).toEqual([{ type: "suggestions.watch", payload: { visible: true } }]);
+  });
+});

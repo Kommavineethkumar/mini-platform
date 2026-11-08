@@ -16,6 +16,7 @@ import { UpdateReview } from "./UpdateReview";
 import { updateReview } from "../state/updates";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { AppFrame } from "./AppFrame";
+import { BuilderDialog } from "./BuilderDialog"; // AK10: the stand-in for the Builder until AK15
 import { CorePage } from "./CorePage";
 import { Palette } from "./Palette";
 import { Launcher } from "./Launcher";
@@ -76,6 +77,7 @@ export function Overlays() {
       {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
       {confirmDlg.value && <ConfirmDialog />}
+      <BuilderDialog />
       <AppContextMenu />
       <Toasts />
     </>

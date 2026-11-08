@@ -2,8 +2,9 @@
 // picked (per window, with the core setting `sidebar.layout` as the default), folded sections and the chosen pile.
 // Pure layout logic lives in sidebarModel.ts.
 import { computed, effect, signal } from "@preact/signals";
-import type { MiniEvent } from "@mini/types";
+import { redactSidebarEntry, sidebarRowsPrivate, type MiniEvent } from "@mini/types";
 import { api, hostUrl, shellToken } from "../api/client";
+import { audienceContext } from "./audience";
 import { activeWorkspaceId, appById, apps, boot, eventTaps, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
 
@@ -79,13 +80,25 @@ const ptySessions = computed<SbEntry[]>(() => {
     .map((s) => ({ appId: s.appId, id: `pty:${s.id}`, kind: "session" as const, title: s.title, subtitle: s.cwd, openedAt: s.startedAt, state: { active: false } }));
 });
 
-/** What the layouts draw: published entries (minus optimistic changes) of enabled apps, plus PTY sessions. */
+/**
+ * What the layouts draw: published entries (minus optimistic changes) of enabled apps, plus PTY sessions, **after** the privacy step:
+ * while Mini is locked or Presenting (and under the org's ceilings) a private row becomes a neutral placeholder ("Private item") and
+ * a hidden one is dropped. A row is private when it says `private: true`, or says nothing and its app declared
+ * `shell.sidebar` `privacy: "private"`. The one function is `redactSidebarEntry` (`@mini/types`), shared with the Rust contract.
+ */
 export const entries = computed<SbEntry[]>(() => {
   const on = appById.value;
   const h = hidden.value, z = snoozed.value;
-  return [...sidebarEntries.value, ...ptySessions.value]
-    .filter((e) => on.get(e.appId)?.enabled && !h.has(keyOf(e)))
-    .map((e) => (z[keyOf(e)] ? { ...e, snoozedUntil: z[keyOf(e)] } : e));
+  const ctx = audienceContext.value;
+  const out: SbEntry[] = [];
+  for (const e0 of [...sidebarEntries.value, ...ptySessions.value]) {
+    const app = on.get(e0.appId);
+    if (!app?.enabled || h.has(keyOf(e0))) continue;
+    const e = z[keyOf(e0)] ? { ...e0, snoozedUntil: z[keyOf(e0)] } : e0;
+    const r = redactSidebarEntry(e, sidebarRowsPrivate(app.manifest), ctx);
+    if (r.level !== "hidden" && r.entry) out.push(r.entry);
+  }
+  return out;
 });
 
 export function hideOptimistically(e: SbEntry) { hidden.value = new Set([...hidden.value, keyOf(e)]); }

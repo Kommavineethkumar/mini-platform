@@ -4,6 +4,7 @@ import { StoreCtx, modal } from "./ctx";
 import { Grid } from "./Grid";
 import { Gallery } from "./Gallery";
 import { Builder } from "./Builder";
+import { Suggested } from "./Suggested";
 import { ConfirmTile } from "./ActionTile";
 import { IODialog, ResetDialog, SettingsDialog } from "./Dialogs";
 import type { Store } from "../store";
@@ -53,6 +54,7 @@ export function App({ store }: { store: Store }) {
         <Toolbar store={store} />
         <div class="scroll">
           {store.loadError.value && <p class="bad-t pad" role="alert">{store.loadError.value}</p>}
+          <Suggested store={store} />
           {!doc ? <div class="boot" role="status">Loading your dashboard…</div>
             : doc.items.length === 0 ? (
               <div class="blank">

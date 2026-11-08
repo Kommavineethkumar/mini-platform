@@ -440,7 +440,8 @@
     },
     {
       "id": "shell.sidebar",
-      "reason": "Show your pinned notes in Mini's sidebar"
+      "reason": "Show your pinned notes in Mini's sidebar",
+      "privacy": "private"
     }
   ],
   "settings": [

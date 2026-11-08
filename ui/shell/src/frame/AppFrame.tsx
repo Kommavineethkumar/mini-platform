@@ -9,6 +9,8 @@ import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
 import { contexts, dragging, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
 import { occlude } from "../state/occlusion";
+import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
+import { DASHBOARD_APP } from "../state/widgets";
 import { audienceContext } from "../state/audience";
 import { sameRect, shellZoom, toWindowRect, type Rect } from "./rect";
 import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
@@ -154,6 +156,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface }: 
             post(reg.ctx, { type: "motion", motion: getMotion() });
             post(reg.ctx, { type: "sidebar", visible: sidebarShown.value });
             post(reg.ctx, { type: "audience", audience: audienceContext.value });
+            if (a.id === DASHBOARD_APP) postToDashboard();
           } catch (e) { setErr(explain(e)); setPhase("error"); reportStarted(a.id, false, explain(e)); }
           break;
         }
@@ -183,6 +186,17 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface }: 
           if (r) { lastRect = r; post(reg.ctx, { type: "rect", ...r, ...(msg.id ? { re: msg.id } : {}) }); }
           break;
         }
+        case "widgets.suggest": { // AK10: an app suggests one of its widgets; the shell decides, the person adds
+          const r = suggestFromApp(a.id, msg);
+          post(reg.ctx, { type: "widgets.suggest.result", re: msg.id, ...r });
+          break;
+        }
+        case "suggestion.act": // the Dashboard's Suggested shelf; no other app may press a card
+          if (a.id === DASHBOARD_APP && !hid) void actOnSuggestion(msg.card, msg.op);
+          break;
+        case "suggestions.watch":
+          if (a.id === DASHBOARD_APP) { dashboardWatching.value = msg.visible && !hid; if (msg.visible) { postToDashboard(); void refreshSuggestions(); } }
+          break;
         case "occlude":
           if (msg.on && !hid) { if (!appHold) appHold = occlude(`app:${a.id}`); }
           else if (appHold) { appHold(); appHold = null; }

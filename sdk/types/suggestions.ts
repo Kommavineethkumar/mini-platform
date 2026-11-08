@@ -1,0 +1,101 @@
+// Widget suggestions (docs/design/app-kinds.md § 7.3 B, AK10, D29; CONTRACT § 3.7 "Suggestions"). Pure, no imports.
+//
+// An app can suggest one of its widgets (`mini.widgets.suggest`, or a `relevance` rule on a `widget` surface) and Mini can suggest one
+// from local usage counters. Only the host shows them (the Suggested shelf), only the person adds. The shell applies the limits
+// (`ui/shell/src/state/suggestionsModel.ts`); the numbers are the twin of `mini_contract::suggestions::limits`.
+
+export const SUGGESTION_LIMITS = {
+  /** From one app: 3 a day and 1 an hour. The 4th in a day is dropped. */
+  perAppPerDay: 3,
+  perAppPerHour: 1,
+  /** Across apps and Mini's own usage suggestions together. */
+  perDay: 6,
+  /** "Not now" hides a suggestion for this many days. */
+  notNowDays: 7,
+  /** The same suggestion dismissed this many times is dropped for good. */
+  dismissalsToDrop: 2,
+  reasonMax: 80,
+  defaultTtlHours: 72,
+  /** Usage: an app opened this many times in the window suggests its widget; an action pressed this many times suggests building one. */
+  usageOpens: 8,
+  usageActions: 5,
+  usageWindowDays: 7,
+} as const;
+
+export type SuggestionSource = "app" | "usage";
+/** `add`: an installed widget the person can place. `build`: no widget fits yet; "Build one" opens the Builder prefilled. */
+export type SuggestionKind = "add" | "build";
+/** What the person can do with a card. */
+export type SuggestionOp = "add" | "build" | "notNow" | "neverApp" | "neverUsage";
+export const SUGGESTION_OPS: readonly SuggestionOp[] = ["add", "build", "notNow", "neverApp", "neverUsage"];
+
+/** What a shelf draws: names and a reason, never an item of the app's data (glance level). */
+export interface SuggestionCard {
+  id: string;
+  source: SuggestionSource;
+  kind: SuggestionKind;
+  app: string;
+  appName: string;
+  /** `add`: the widget's id and title. */
+  widget?: string;
+  widgetTitle?: string;
+  /** `build`: the action the widget would show. */
+  action?: string;
+  actionTitle?: string;
+  /** At most 80 characters. */
+  reason: string;
+  createdAt: number;
+}
+
+/** `relevance` of a `widget` surface: `{reason, when?: {path, op, value}}`. */
+export interface RelevanceRule { reason: string; when?: { path: string; op: ">" | ">=" | "<" | "<=" | "==" | "!="; value: number | string } }
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** A suggestion's words: control characters removed, trimmed, cut to 80 characters. Empty if nothing is left. */
+export function cleanReason(v: unknown): string {
+  if (typeof v !== "string") return "";
+  const t = Array.from(v).filter((c) => !/\p{Cc}/u.test(c)).join("").replace(/\s+/g, " ").trim();
+  const chars = Array.from(t);
+  return chars.length > SUGGESTION_LIMITS.reasonMax ? chars.slice(0, SUGGESTION_LIMITS.reasonMax - 1).join("").trimEnd() + "…" : t;
+}
+
+/** A rule read leniently (the host checked it at install); `null` when it is not usable. */
+export function relevanceOf(v: unknown): RelevanceRule | null {
+  if (!isObj(v)) return null;
+  const reason = cleanReason(v.reason);
+  if (!reason) return null;
+  const out: RelevanceRule = { reason };
+  if (isObj(v.when)) {
+    const w = v.when;
+    if (typeof w.path !== "string" || typeof w.op !== "string" || !(typeof w.value === "number" || typeof w.value === "string")) return null;
+    if (![">", ">=", "<", "<=", "==", "!="].includes(w.op)) return null;
+    out.when = { path: w.path, op: w.op as NonNullable<RelevanceRule["when"]>["op"], value: w.value };
+  }
+  return out;
+}
+
+/** `$.a.b` into `data`. */
+export function valueAt(data: unknown, path: string): unknown {
+  if (!path.startsWith("$.")) return undefined;
+  let cur: unknown = data;
+  for (const seg of path.slice(2).split(".")) {
+    if (!isObj(cur) || !(seg in cur)) return undefined;
+    cur = cur[seg];
+  }
+  return cur;
+}
+
+/** Does the rule hold for the widget's data? A rule with no condition always holds; a condition on data that is not there does not. */
+export function relevanceHolds(rule: RelevanceRule, data: unknown): boolean {
+  if (!rule.when) return true;
+  const v = valueAt(data, rule.when.path);
+  const w = rule.when.value;
+  if (typeof v === "number" && typeof w === "number") {
+    switch (rule.when.op) {
+      case ">": return v > w; case ">=": return v >= w; case "<": return v < w; case "<=": return v <= w; case "==": return v === w; case "!=": return v !== w;
+    }
+  }
+  if (typeof v === "string" && typeof w === "string") return rule.when.op === "==" ? v === w : rule.when.op === "!=" ? v !== w : false;
+  return false;
+}

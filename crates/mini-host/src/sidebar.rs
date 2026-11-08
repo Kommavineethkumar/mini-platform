@@ -177,6 +177,10 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
     if let Some(b) = opt_bool(o, "pinned")? {
         out.insert("pinned".into(), json!(b));
     }
+    // `private` (additive, see mini_contract::sidebar_privacy): a mark the shell uses to show a neutral placeholder while Presenting or locked.
+    if let Some(b) = opt_bool(o, "private")? {
+        out.insert("private".into(), json!(b));
+    }
     for k in ["openedAt", "lastActiveAt", "snoozedUntil"] {
         if let Some(t) = opt_time(o, k)? {
             out.insert(k.into(), json!(t));

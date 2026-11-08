@@ -9,6 +9,10 @@ export interface Bridge {
   hostUrl(): string | null;
   onToken(fn: Listener<string>): () => void;
   onViewParams(fn: Listener<unknown>): () => void;
+  /** The shell's Suggested widgets (AK10): the cards to draw, sent after `init` and on every change. */
+  onSuggestions(fn: Listener<unknown>): () => void;
+  /** Tell the shell what the person pressed on a card, or whether the Dashboard is on screen (so it may look for suggestions). */
+  send(type: "suggestion.act" | "suggestions.watch", payload: Record<string, unknown>): void;
 }
 
 interface Env {
@@ -25,7 +29,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 
 export function createBridge(env: Env = windowEnv(window)): Bridge {
   let token: string | null = null, hostUrl: string | null = null;
-  const tokenL = new Set<Listener<string>>(), paramsL = new Set<Listener<unknown>>();
+  const tokenL = new Set<Listener<string>>(), paramsL = new Set<Listener<unknown>>(), suggL = new Set<Listener<unknown>>();
+  let lastCards: unknown, haveCards = false; // the shell sends cards at hello, often before the app subscribes: replay them
 
   env.listen((data, fromParent) => {
     if (!fromParent || !isObj(data) || data.mini !== 1 || typeof data.type !== "string") return;
@@ -36,6 +41,10 @@ export function createBridge(env: Env = windowEnv(window)): Bridge {
         break;
       case "token":
         if (typeof data.token === "string") { token = data.token; tokenL.forEach((f) => f(data.token as string)); }
+        break;
+      case "suggestions":
+        lastCards = data.cards; haveCards = true;
+        suggL.forEach((f) => f(data.cards));
         break;
       case "command":
         if (data.name === "view.params") paramsL.forEach((f) => f((data.args as { params?: unknown } | undefined)?.params));
@@ -49,5 +58,7 @@ export function createBridge(env: Env = windowEnv(window)): Bridge {
     hostUrl: () => hostUrl,
     onToken: sub(tokenL),
     onViewParams: sub(paramsL),
+    onSuggestions: (fn) => { const off = sub(suggL)(fn); if (haveCards) fn(lastCards); return off; },
+    send: (type, payload) => { env.parent?.postMessage({ ...payload, mini: 1, type }, "*"); },
   };
 }

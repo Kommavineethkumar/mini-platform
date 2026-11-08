@@ -7,6 +7,7 @@ import { explain } from "./client";
 import { createHost } from "./host";
 import { Store } from "./store";
 import { App } from "./ui/App";
+import { watchSuggestions, wireSuggestions } from "./ui/Suggested";
 import "./styles.css";
 
 // The bridge listener must exist before `mini.ready()` sends `hello`, so it also sees `init` (the token).
@@ -18,10 +19,12 @@ mini.ready().then(async () => {
   const store = new Store({ host, kv: mini.kv, settings: mini.settings });
   render(<App store={store} />, root);
   wireAudience();
+  wireSuggestions(bridge); // AK10: the Suggested shelf
   mini.ui.setTitle("Dashboard");
 
   // Hidden Dashboards stay quiet: no timers, no requests (CONTRACT § 5, lifecycle).
-  mini.on("visibility", (v) => store.setHidden("visibility", !v));
+  mini.on("visibility", (v) => { store.setHidden("visibility", !v); watchSuggestions(bridge, v); });
+  watchSuggestions(bridge, !store.hidden);
   mini.on("lifecycle", ({ state }) => store.setHidden("lifecycle", state !== "active"));
   document.addEventListener("visibilitychange", () => store.setHidden("document", document.visibilityState === "hidden"));
   window.addEventListener("focus", () => store.focused());

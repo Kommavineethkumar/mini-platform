@@ -87,10 +87,25 @@ export interface MiniWidgets {
   resume(app: string, widget: string, input?: Record<string, unknown>): Promise<WidgetState>;
   /** The shell and the CLI only: what each widget costs. */
   usage(): Promise<WidgetUsage>;
+  /**
+   * Suggest one of THIS app's widgets to the person (AK10, CONTRACT § 3.7 "Suggestions"). The shell decides whether to show it: on the
+   * Suggested shelf of the Widget Gallery and the Dashboard, never as a pop-up, and never while locked or Presenting. `reason` is what the
+   * person reads (at most 80 characters, no data of theirs); `level` is `glance` and is the only level accepted. Limits: 3 a day and 1 an
+   * hour per app, one visible at a time, 6 a day across all apps, and a suggestion dismissed twice is dropped. Nothing is added without
+   * a click. Answers `{accepted, reason?}`; a dropped suggestion says why in words.
+   */
+  suggest(s: { widget: string; reason: string; until?: number; level?: "glance" }): Promise<{ accepted: boolean; reason?: string }>;
 }
 
-export function makeWidgets(c: CapCaller, call: (action: string, input: unknown) => Promise<unknown>): MiniWidgets {
+export type SuggestSend = (type: string, payload: Record<string, unknown>, timeoutMs?: number) => Promise<Record<string, unknown>>;
+
+export function makeWidgets(c: CapCaller, call: (action: string, input: unknown) => Promise<unknown>, send?: SuggestSend): MiniWidgets {
   return {
+    async suggest(s) {
+      if (!send) throw new MiniApiError("unsupported_role", "Widget suggestions need the Mini shell.");
+      const r = await send("widgets.suggest", { widget: s.widget, reason: s.reason, ...(s.until !== undefined ? { until: s.until } : {}), level: s.level ?? "glance" }, 5000);
+      return { accepted: r.accepted === true, ...(typeof r.reason === "string" ? { reason: r.reason } : {}) };
+    },
     async list() {
       const r = await c.request<{ widgets?: WidgetInfo[] }>("GET", "/api/v1/widgets?context=current");
       return Array.isArray(r?.widgets) ? r.widgets : [];

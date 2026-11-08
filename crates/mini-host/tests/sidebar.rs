@@ -330,3 +330,46 @@ async fn spark_is_validated_and_normalised() {
         assert_eq!(r["error"]["code"], "invalid_input", "{r}");
     }
 }
+
+/// AK9 gap (phase 3): `private` is kept on a row as the app sent it, must be a boolean, and the shell sees it; an app's
+/// `shell.sidebar` privacy declaration is checked at install.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn private_marks_are_kept_validated_and_the_declaration_is_checked() {
+    let t = start().await;
+    t.install(A, true).await;
+    let ta = t.app_token(A).await;
+    let (st, r) = t
+        .sb(&ta, "set", json!({ "entries": [
+            { "id": "n1", "kind": "item", "title": "Salary review", "private": true },
+            { "id": "n2", "kind": "item", "title": "Shopping list", "private": false },
+            { "id": "n3", "kind": "item", "title": "Unmarked" }
+        ]}))
+        .await;
+    assert_eq!(st, 200, "{r}");
+    let shown = t.shell_entries().await;
+    assert_eq!(shown[0]["private"], true);
+    assert_eq!(shown[1]["private"], false);
+    assert!(shown[2].get("private").is_none(), "an unmarked row stays unmarked: the app's declaration decides");
+
+    let (st, r) = t.sb(&ta, "set", json!({ "entries": [{ "id": "n4", "kind": "item", "title": "x", "private": "yes" }] })).await;
+    assert_eq!(st, 400, "{r}");
+    assert!(r["error"]["message"].as_str().unwrap_or("").contains("private must be true or false"), "{r}");
+
+    // A package that declares an unknown privacy for its rows is refused at install, with the sentence.
+    let manifest = json!({
+        "schema": "mini.app/v1", "id": "dev.test.badpriv", "name": "Bad", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"},
+        "entry": {"ui": "ui/index.html"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}], "actions": [],
+        "capabilities": [{"id": "shell.sidebar", "reason": "rows", "privacy": "secret"}]
+    });
+    let out = t.dir.join("badpriv.minipkg");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&out).unwrap());
+    let opts = zip::write::SimpleFileOptions::default();
+    for (p, c) in [("manifest.json", manifest.to_string()), ("ui/index.html", "<!doctype html><title>x</title>".into())] {
+        zip.start_file(p, opts).unwrap();
+        zip.write_all(c.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+    let (st, r) = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "file", "path": out }, "scope": { "kind": "user" } })).await;
+    assert_eq!(st, 400, "{r}");
+    assert!(r["error"]["message"].as_str().unwrap_or("").contains("privacy must be public or private"), "{r}");
+}

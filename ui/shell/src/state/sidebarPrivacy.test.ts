@@ -1,0 +1,65 @@
+// The sidebar while Presenting or locked (CONTRACT § 3.4 "Privacy of rows"): what the layouts are handed.
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
+import type { InstalledApp } from "@mini/types";
+import { presenting, widgetsWhenLocked } from "./audience";
+import { protection } from "./lock";
+import { entries, sidebarEntries } from "./sidebar";
+import { apps } from "./store";
+import type { SbEntry } from "./sidebarModel";
+
+const app = (id: string, privacy?: string): InstalledApp => ({
+  id, version: "1.0.0", enabled: true, required: false, scope: { kind: "user" }, source: "", sha256: "", installedAt: 0, dir: "",
+  manifest: { schema: "mini.app/v1", id, name: id, version: "1.0.0", publisher: { id: "t", name: "t" }, entry: {}, views: [], actions: [],
+    capabilities: [{ id: "shell.sidebar", ...(privacy ? { privacy } : {}) }] },
+} as unknown as InstalledApp);
+const row = (appId: string, over: Partial<SbEntry> = {}): SbEntry => ({ appId, id: "n1", kind: "item", title: "Salary review", subtitle: "pinned note", ...over });
+
+beforeEach(() => {
+  presenting.value = false;
+  protection.value = null;
+  widgetsWhenLocked.value = "redact";
+  apps.value = [app("dev.mini.notes", "private"), app("dev.mini.browser"), app("dev.mini.terminal", "private")];
+  sidebarEntries.value = [
+    row("dev.mini.notes", { id: "pinned", pinned: true }),
+    row("dev.mini.notes", { id: "shop", title: "Shopping list", private: false }),
+    row("dev.mini.browser", { id: "t1", kind: "tab", title: "Docs", url: "https://example.com/docs" }),
+    row("dev.mini.browser", { id: "t2", kind: "tab", title: "Bank", url: "https://bank.test", private: true, thumbnail: "data:image/png;base64,AA==" }),
+  ];
+});
+
+describe("the sidebar's rows while Presenting", () => {
+  it("shows everything to the person as usual", () => {
+    expect(entries.value.map((e) => e.title)).toEqual(["Salary review", "Shopping list", "Docs", "Bank"]);
+  });
+  it("replaces the unmarked rows of an app that declares private data, and marked rows, by neutral placeholders", () => {
+    presenting.value = true;
+    expect(entries.value.map((e) => e.title)).toEqual(["Private item", "Shopping list", "Docs", "Private tab"]);
+    const hidden = JSON.stringify(entries.value.filter((e) => e.redacted));
+    for (const leaked of ["Salary", "pinned note", "bank.test", "base64", "Bank"]) expect(hidden).not.toContain(leaked);
+  });
+  it("keeps whose row it is, so a click still reaches the right app", () => {
+    presenting.value = true;
+    const r = entries.value[0]!;
+    expect({ appId: r.appId, id: r.id, pinned: r.pinned, redacted: r.redacted }).toEqual({ appId: "dev.mini.notes", id: "pinned", pinned: true, redacted: true });
+  });
+  it("leaves an app that declares nothing alone unless the row is marked", () => {
+    presenting.value = true;
+    expect(entries.value.find((e) => e.id === "t1")?.title).toBe("Docs");
+  });
+  it("goes back to normal when Presenting ends", () => {
+    presenting.value = true;
+    expect(entries.value[0]!.title).toBe("Private item");
+    presenting.value = false;
+    expect(entries.value[0]!.title).toBe("Salary review");
+  });
+  it("does the same on a locked Mini, and hides private rows when the person chose to show nothing there", () => {
+    protection.value = { state: "locked" } as never;
+    expect(entries.value.map((e) => e.title)).toEqual(["Private item", "Shopping list", "Docs", "Private tab"]);
+    widgetsWhenLocked.value = "hide";
+    expect(entries.value.map((e) => e.title)).toEqual(["Shopping list", "Docs"]);
+    widgetsWhenLocked.value = "show";
+    expect(entries.value.map((e) => e.title)).toEqual(["Salary review", "Shopping list", "Docs", "Bank"]);
+    protection.value = null;
+  });
+});

@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Kbd, Pill, Segmented, Tile, useFocusScope } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
+import { recordAction } from "../state/usage";
 import { api, explain } from "../api/client";
 import { framesOf, post } from "./bridge";
 import { KIND_TITLE, groupByKind, rankItems, type PaletteItem, type Scope } from "../state/rank";
@@ -66,6 +67,7 @@ export function askAgent(text: string) {
 async function runAction(a: ActionInfo, input: Record<string, unknown>) {
   try {
     const r = await api.invoke({ action: a.id, input });
+    recordAction(a.appId, a.id); // AK10: a count on this device, nothing else
     if (r.status === "ok") {
       const msg = r.output && typeof r.output === "object" && typeof (r.output as any).message === "string" ? (r.output as any).message : `${a.title} done.`;
       toast(msg, { icon: "check" });

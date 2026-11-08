@@ -828,7 +828,8 @@
     },
     {
       "id": "shell.sidebar",
-      "reason": "Show your chats and running tasks in Mini's sidebar"
+      "reason": "Show your chats and running tasks in Mini's sidebar",
+      "privacy": "private"
     },
     {
       "id": "notify",

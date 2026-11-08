@@ -13,6 +13,7 @@ const KNOWN = {
   theme: true, context: true, visibility: true, rect: true, settings: true, lifecycle: true, slot: true, token: true,
   sidebar: true, motion: true, audience: true, command: true, commandResult: true, occlude: true, contextMenu: true,
   "intent.send": true, "intent.result": true,
+  "widgets.suggest": true, "widgets.suggest.result": true, suggestions: true, "suggestion.act": true, "suggestions.watch": true,
   "developerMode.ask": true, "developerMode.result": true,
   "mic.start": true, "mic.stop": true, "mic.cancel": true, "mic.devices": true, "mic.pending": true, "mic.started": true,
   "mic.level": true, "mic.clip": true, "mic.error": true,

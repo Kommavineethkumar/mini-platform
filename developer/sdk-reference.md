@@ -331,6 +331,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `thumbnail?` | `string` | `data:` URL ≤ 64 KB (Stacks piles). |
 | `spark?` | `{ values: number[]; max?: number; tint?: "accent" \| "ok" \| "warn" \| "danger"; label?: string; }` | A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). |
 | `order?` | `number` | Sort hint within a group. |
+| `private?` | `boolean` | `true`: this row holds private data and is shown as a neutral placeholder while Mini is locked or Presenting. `false`: it may show. Absent: follows the app's `shell.sidebar` `privacy` declaration (`private` or nothing = public). |
 | `actions?` | `{ id: string; label: string; destructive?: boolean; }[]` | Context menu items; picking one sends `sidebar.action {id, action}`. |
 <!-- sdk:end -->
 
@@ -401,6 +402,7 @@ For the Voice Island app only today: other apps' `island.mode` requests are drop
 | `mini.widgets.watch(holder: string, keys: { app: string; widget: string; input?: Record<string, unknown>; }[]): Promise<void>` | Say which widgets this holder shows now (an empty list: none). Only widgets on screen refresh. |
 | `mini.widgets.resume(app: string, widget: string, input?: Record<string, unknown>): Promise<WidgetState>` | The shell and the CLI only: resume a paused widget. |
 | `mini.widgets.usage(): Promise<WidgetUsage>` | The shell and the CLI only: what each widget costs. |
+| `mini.widgets.suggest(s: { widget: string; reason: string; until?: number; level?: "glance"; }): Promise<{ accepted: boolean; reason?: string; }>` | Suggest one of THIS app's widgets to the person (AK10, CONTRACT § 3.7 "Suggestions"). The shell decides whether to show it: on the Suggested shelf of the Widget Gallery and the Dashboard, never as a pop-up, and never while locked or Presenting. `reason` is what the person reads (at most 80 characters, no data of theirs); `level` is `glance` and is the only level accepted. Limits: 3 a day and 1 an hour per app, one visible at a time, 6 a day across all apps, and a suggestion dismissed twice is dropped. Nothing is added without a click. Answers `{accepted, reason?}`; a dropped suggestion says why in words. |
 <!-- sdk:end -->
 
 ## Worker context

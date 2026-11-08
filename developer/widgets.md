@@ -47,6 +47,40 @@ await ctx.widgets.update("recent", await recentWidget(ctx));   // in a worker
 
 A push is checked like a pulled result, accepted at most once every 5 seconds per widget, and dropped while no placement is showing the widget. It is a nudge, not a stream: keep pulling working too.
 
+## Suggest your widget
+
+You can ask Mini to suggest one of your widgets to the person. Mini shows it; the person decides.
+
+```ts
+const r = await mini.widgets.suggest({ widget: "recent", reason: "Your pinned notes at a glance", until: Date.now() + 3 * 24 * 3600_000 });
+// r = { accepted: true } or { accepted: false, reason: "At most three suggestions a day from one app." }
+```
+
+Or declare a rule on a `widget` surface, and Mini suggests it when the rule holds:
+
+```json
+"surfaces": [
+  { "id": "load-widget", "type": "widget", "widget": "load", "title": "Load",
+    "relevance": { "reason": "CPU has been high for a while", "when": { "path": "$.value", "op": ">", "value": 90 } } }
+]
+```
+
+`reason` is what the person reads: at most 80 characters, and no data of theirs ("CPU is high", not "Your note about the layoffs is pinned"). `when` is optional and compares one value of the widget's own `WidgetData` (`$.value`, `>`, `>=`, `<`, `<=`, `==`, `!=`); Mini reads that data only while a Suggested shelf is on screen. Without `when` the widget is suggested once.
+
+What the person sees is the Suggested shelf at the top of the Widget Gallery and of the Dashboard, with Add, Not now (hidden for 7 days) and Don't suggest this. It is never a pop-up, and nothing is added until they press Add. Limits that Mini applies for you:
+
+| Rule | Value |
+| --- | --- |
+| From one app | 3 a day and 1 an hour; the 4th in a day is dropped |
+| Across all apps and Mini's own usage suggestions | 6 a day |
+| On the shelf at once | 1 per app |
+| Dismissed twice | dropped for good |
+| Never | while Mini is locked or Presenting, or when the organization turned suggestions off (`dashboard.proactive`) |
+
+A dropped suggestion answers `{accepted: false, reason}` in words. Suggestions are shown at glance level: only your reason, the app's name and the widget's title.
+
+Mini also makes its own suggestions from how often an app is opened or an action is pressed. It keeps only those counts, on the person's computer: never a title, a page or a document, and nothing leaves the device. A person can switch this off under Settings, Privacy and data, which also deletes the counts. When your app has no widget for something people do all the time, Mini offers "Build one", which opens the Builder with your app and the action filled in.
+
 ## Output is redacted by Mini, not by you
 
 Mini passes every widget's output through one function before drawing it, depending on who is looking (an unlocked Mini, Presenting mode, the lock screen, a team display). Say how sensitive the widget is with `privacy` and mark private parts of the data; see [Top-bar actions and widget privacy](top-bar-and-privacy.md).

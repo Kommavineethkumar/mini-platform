@@ -59,7 +59,7 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, dim }: { node:
   const label = [e.title, sub, e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : ""].filter(Boolean).join(", ");
   return (
     <>
-      <div class={`sb-item${e.state?.active ? " sel" : ""}${dim ? " dim" : ""}`} style={{ "--l": level }} data-entry={keyOf(e)}
+      <div class={`sb-item${e.state?.active ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}`} style={{ "--l": level }} data-entry={keyOf(e)} data-redacted={e.redacted ? "true" : undefined}
         onContextMenu={(ev) => { ev.preventDefault(); onMenu({ e, x: ev.clientX, y: ev.clientY }); }}>
         {kids.length > 0 && (
           <button type="button" class="sb-disc" aria-label={open ? `Fold ${e.title}` : `Unfold ${e.title}`} aria-expanded={open} onClick={() => setOpen(!open)}>

@@ -1,6 +1,6 @@
 // Validation of messages that arrive from app iframes (CONTRACT § 5). Pure: callers pass in the expected source.
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
-import type { Slot } from "@mini/types";
+import { SUGGESTION_OPS, type Slot, type SuggestionOp } from "@mini/types";
 import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
 import { parseModeRequest, type TakeoverMode } from "./island";
 import { parseMicMessage, type MicMessage } from "./mic";
@@ -25,6 +25,11 @@ export type AppMessage =
   // App links (docs/INTEGRATION.md): validated by `@mini/sdk/link`, brokered by state/islandLink.ts.
   | LinkIn
   | { type: "developerMode.ask"; id: string }
+  // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
+  // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
+  | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
+  | { type: "suggestion.act"; card: string; op: SuggestionOp }
+  | { type: "suggestions.watch"; visible: boolean }
   | MicMessage;
 
 export interface MenuSpec { id: string; label: string; icon?: string; danger?: boolean; separator?: boolean; disabled?: boolean }
@@ -117,6 +122,20 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "developerMode.ask": // the Browser's Inspect Element while developer mode is off: the shell asks the person
       return id ? { type: "developerMode.ask", id } : null;
+    case "widgets.suggest": { // needs an id (the answer is `widgets.suggest.result {re}`); the words are cut and cleaned by the shell
+      const widget = str(d.widget, 80), reason = str(d.reason, 400), level = optStr(d.level, 20);
+      if (!id || !widget || !reason || level === null) return null;
+      const until = d.until === undefined ? undefined : num(d.until);
+      if (d.until !== undefined && until === undefined) return null;
+      return { type: "widgets.suggest", id, widget, reason, until, level };
+    }
+    case "suggestion.act": { // the Dashboard shelf's buttons; the shell checks the sender is the Dashboard
+      const card = str(d.card, 300);
+      if (!card || typeof d.op !== "string" || !(SUGGESTION_OPS as readonly string[]).includes(d.op)) return null;
+      return { type: "suggestion.act", card, op: d.op as SuggestionOp };
+    }
+    case "suggestions.watch":
+      return typeof d.visible === "boolean" ? { type: "suggestions.watch", visible: d.visible } : null;
     case "mic.start": case "mic.stop": case "mic.cancel": case "mic.devices":
       return parseMicMessage(d); // needs an id (every answer is addressed to it)
     case "island.mode": {

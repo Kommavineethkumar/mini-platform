@@ -87,4 +87,18 @@ describe("island and link messages (one dispatcher for the shell, PL-22)", () =>
     expect(ok({ mini: 1, type: "link.call", link: "island.activities", id: "", name: "x" })).toBeNull();
     expect(ok({ mini: 1, type: "link.publish", link: "island.activities", kind: "other", data: 1 })).toBeNull();
   });
+  it("widget suggestions (AK10): an id, a widget and words; nothing else gets through", () => {
+    expect(ok({ mini: 1, type: "widgets.suggest", id: "s1", widget: "recent", reason: "Try it", until: 1e12, level: "glance" })).toEqual({ type: "widgets.suggest", id: "s1", widget: "recent", reason: "Try it", until: 1e12, level: "glance" });
+    expect(ok({ mini: 1, type: "widgets.suggest", widget: "recent", reason: "Try it" })).toBeNull(); // no id: nobody to answer
+    expect(ok({ mini: 1, type: "widgets.suggest", id: "s1", widget: "", reason: "x" })).toBeNull();
+    expect(ok({ mini: 1, type: "widgets.suggest", id: "s1", widget: "w", reason: 5 })).toBeNull();
+    expect(ok({ mini: 1, type: "widgets.suggest", id: "s1", widget: "w", reason: "x", until: "soon" })).toBeNull();
+    expect(ok({ mini: 1, type: "widgets.suggest", id: "s1", widget: "w", reason: "x".repeat(401) })).toBeNull();
+    expect(ok({ mini: 1, type: "suggestion.act", card: "app:a/w", op: "add" })).toEqual({ type: "suggestion.act", card: "app:a/w", op: "add" });
+    expect(ok({ mini: 1, type: "suggestion.act", card: "app:a/w", op: "format-disk" })).toBeNull();
+    expect(ok({ mini: 1, type: "suggestion.act", op: "add" })).toBeNull();
+    expect(ok({ mini: 1, type: "suggestions.watch", visible: true })).toEqual({ type: "suggestions.watch", visible: true });
+    expect(ok({ mini: 1, type: "suggestions.watch", visible: "yes" })).toBeNull();
+    expect(ok({ mini: 1, type: "suggestions", cards: [] })).toBeNull(); // shell → app only
+  });
 });

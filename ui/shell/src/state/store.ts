@@ -5,6 +5,7 @@ import { getMotion, onMotion, setMotion } from "@mini/kit";
 import { api, bootstrap, explain, hostUrl, shellToken, type SessionInfo } from "../api/client";
 import { broadcast, frameById, post } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
+import { recordOpen } from "./usage";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
 import {
   CORE, closeView as lClose, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, openView as lOpen, prune, setMode as lSetMode, sidePanelOf, toLayout,
@@ -273,6 +274,7 @@ export function openView(req: OpenRequest): string | null {
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
   const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || layout.value.items.some((i) => i.id === r.id));
   commit(r.layout, r.closed, r.id);
+  if (req.appId !== CORE) recordOpen(req.appId); // AK10: a count on this device, nothing else
   sidebarSheet.value = false;
   if (reopened) deliverParams(r.id, req.params);
   return r.id;

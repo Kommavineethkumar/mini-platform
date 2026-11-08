@@ -35,6 +35,8 @@ export interface SidebarEntry {
   /** A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). */
   spark?: { values: number[]; max?: number; tint?: "accent" | "ok" | "warn" | "danger"; label?: string };
   order?: number;
+  /** `true`: this row holds private data and is shown as a neutral placeholder while Mini is locked or Presenting. `false`: it may show. Absent: follows the app's `shell.sidebar` `privacy` declaration (`private` or nothing = public). */
+  private?: boolean;
   /** Context menu items; picking one sends `sidebar.action {id, action}`. */
   actions?: { id: string; label: string; destructive?: boolean }[];
 }

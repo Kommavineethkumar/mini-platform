@@ -9,6 +9,7 @@ import type { TopbarAction } from "@mini/types";
 import { moveAction, normalizeStored, setActionShown, topbarSettingKey, topbarStripModel, type StoredTopbar, type StripModel } from "@mini/types/topbar";
 import { api, explain } from "../api/client";
 import { CORE } from "./layout";
+import { recordAction } from "./usage";
 import { appById, confirmDlg, eventTaps, focused, openView, toast, winW } from "./store";
 import { planPress, stripCapacity } from "./topbarActionsModel";
 
@@ -87,6 +88,7 @@ export async function pressTopbarAction(appId: string, a: TopbarAction): Promise
     running.value = new Set(running.value).add(mark);
     try {
       const r = await api.invoke({ action: a.action, input: plan.input });
+      recordAction(appId, a.action); // AK10: a count, nothing else
       if (r.status === "pending") toast(`${app.manifest.name} needs your approval to ${a.title.toLowerCase()}. Open Requests to decide.`, { icon: "warn" });
       else if (r.status === "denied") toast(r.error.message || `${app.manifest.name} could not do that.`, { icon: "warn" });
     } catch (e) {

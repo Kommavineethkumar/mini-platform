@@ -7,6 +7,7 @@ import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { filterGallery } from "../../state/widgetsModel";
 import { GalleryGrid, useGallery } from "./Gallery";
+import { SuggestedShelf } from "./Suggested";
 
 type Where = "all" | WidgetPlacement;
 
@@ -26,6 +27,7 @@ export function WidgetsPage(props: PageProps) {
           <span style={{ flex: 1 }} />
           <Field width={240} icon="search" value={q} onInput={setQ} placeholder="Search widgets" />
         </div>
+        <SuggestedShelf />
         {g.error ? <ErrorState error={g.error} onRetry={g.reload} title="Mini cannot load the gallery" />
           : g.loading ? <Loading rows={4} />
           : <GalleryGrid widgets={shown} tree={g.tree} toast={props.toast} onPlaced={() => void g.reload()}

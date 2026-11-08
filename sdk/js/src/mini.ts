@@ -393,7 +393,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     /** Provide or consume a versioned interface of another app, through the shell: `mini.link.consume("voice.session", {range: "^1.0.0"})`. docs/INTEGRATION.md. */
     link,
     /** Installed apps' widgets and their data. CONTRACT § 3.7. */
-    widgets: makeWidgets(callerBase, (action, input) => call(action, input)),
+    widgets: makeWidgets(callerBase, (action, input) => call(action, input), async (type, payload, timeoutMs) => {
+      const b = bridge ?? (() => { throw notReady(); })();
+      return (await b.request(type, payload, timeoutMs)) as Record<string, unknown>;
+    }),
   };
   return mini;
 }
