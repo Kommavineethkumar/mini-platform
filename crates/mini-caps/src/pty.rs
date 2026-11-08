@@ -1,7 +1,9 @@
 //! `host.pty` — pseudo-terminal sessions, plus the global [`PtyManager`] the host's WebSocket bridge attaches to.
 //!
-//! Threads per session (all block in the kernel, none poll): a reader (pty → scrollback + broadcast),
-//! a writer (mpsc → pty, also applies resizes) and a waiter (reaps the child, emits `pty.exit`).
+//! Threads per session (all block in the kernel, none poll): a reader (pty → coalescing pipe), a flusher
+//! (pipe → scrollback + broadcast, honouring client flow control, see [`crate::pty_stream`]), a writer
+//! (mpsc → pty, also applies resizes) and a waiter (reaps the child, emits `pty.exit`).
+use crate::pty_stream::{FlowClient, FlowGate, Pipe, FLOW_HIGH, FLOW_LOW, FLOW_STALL, FLUSH_MAX, FLUSH_WINDOW, PENDING_MAX, READ_BUF};
 use crate::roots::{expand, Roots};
 use crate::util::*;
 use base64::Engine;
@@ -47,6 +49,7 @@ struct Session {
     input: mpsc::UnboundedSender<PtyInput>,
     out: broadcast::Sender<Vec<u8>>,
     scrollback: Mutex<VecDeque<u8>>,
+    flow: Arc<FlowGate>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
 }
 
@@ -114,9 +117,29 @@ impl PtyManager {
         let s = lock(&self.reg).sessions.get(id).cloned()?;
         let sb = lock(&s.scrollback);
         let rx = s.out.subscribe();
-        let snapshot: Vec<u8> = sb.iter().copied().collect();
+        let snapshot = snapshot_of(&sb);
         drop(sb);
         Some((s.input.clone(), rx, snapshot))
+    }
+
+    /// Like [`PtyManager::attach`], plus a flow-control handle registered atomically with the snapshot (the replay counts
+    /// as sent). The handle only gates the session's output after [`FlowClient::enable`]; dropping it unregisters.
+    pub fn attach_flow(&self, id: &str) -> Option<(Attached, FlowClient)> {
+        let s = lock(&self.reg).sessions.get(id).cloned()?;
+        let sb = lock(&s.scrollback);
+        let rx = s.out.subscribe();
+        let snapshot = snapshot_of(&sb);
+        let flow = s.flow.register(snapshot.len());
+        drop(sb);
+        Some(((s.input.clone(), rx, snapshot), flow))
+    }
+
+    /// `Some(exit code)` once the session has ended (`Some(None)` when the code is unknown), `None` while it runs or
+    /// when there is no such session.
+    pub fn exit_status(&self, id: &str) -> Option<Option<i32>> {
+        let s = lock(&self.reg).sessions.get(id).cloned()?;
+        let st = lock(&s.state);
+        st.exited.then_some(st.exit_code)
     }
 
     pub fn owner_of(&self, id: &str) -> Option<Option<String>> {
@@ -315,34 +338,46 @@ impl PtyManager {
             input: in_tx,
             out: out_tx,
             scrollback: Mutex::new(VecDeque::new()),
+            flow: Arc::new(FlowGate::default()),
             killer: Mutex::new(killer),
         });
         lock(&self.reg).sessions.insert(id.clone(), session.clone());
         let info = session.info();
 
-        // pty -> scrollback + subscribers
+        // pty -> pipe (coalescing); pipe -> scrollback + subscribers (honouring client flow control)
         let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let pipe = Arc::new(Pipe::new(FLUSH_WINDOW, FLUSH_MAX, PENDING_MAX));
         {
-            let s = session.clone();
+            let pipe = pipe.clone();
             spawn_thread("pty-reader", move || {
-                let mut buf = [0u8; 8192];
+                let mut buf = vec![0u8; READ_BUF];
                 loop {
                     match reader.read(&mut buf) {
                         Ok(0) => break,
-                        Ok(n) => {
-                            let chunk = buf[..n].to_vec();
-                            let mut sb = lock(&s.scrollback);
-                            sb.extend(chunk.iter().copied());
-                            if sb.len() > SCROLLBACK_BYTES {
-                                let extra = sb.len() - SCROLLBACK_BYTES;
-                                sb.drain(..extra);
-                            }
-                            // Sent while holding the lock so attach() sees a consistent snapshot.
-                            let _ = s.out.send(chunk);
-                        }
+                        Ok(n) => pipe.push(&buf[..n]),
                         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                         Err(_) => break,
                     }
+                }
+                pipe.close();
+            })?;
+        }
+        {
+            let s = session.clone();
+            spawn_thread("pty-flusher", move || {
+                while let Some(chunk) = pipe.next() {
+                    // Pause here (not in the reader) so the pipe fills and the child blocks on its write.
+                    s.flow.wait(FLOW_HIGH, FLOW_LOW, FLOW_STALL, &s.exited);
+                    let n = chunk.len();
+                    let mut sb = lock(&s.scrollback);
+                    sb.extend(chunk.as_slice());
+                    if sb.len() > SCROLLBACK_BYTES {
+                        let extra = sb.len() - SCROLLBACK_BYTES;
+                        sb.drain(..extra);
+                    }
+                    // Sent while holding the lock so attach() sees a consistent snapshot.
+                    s.flow.sent(n);
+                    let _ = s.out.send(chunk);
                 }
                 let _ = done_tx.send(());
             })?;
@@ -394,8 +429,11 @@ impl PtyManager {
                     st.ended_at = now_ms();
                 }
                 s.exited.store(true, Ordering::SeqCst);
+                s.flow.wake();
                 // Give the reader a moment to drain what the child wrote before it exited.
                 let _ = done_rx.recv_timeout(Duration::from_millis(300));
+                // End of stream for attached clients: an empty message, sent after the exit status is recorded.
+                let _ = s.out.send(Vec::new());
                 let _ = s.input.send(PtyInput::Resize { cols: 0, rows: 0 }); // wake the writer so it can exit
                 mgr.prune();
                 let mut ev = Event::new("pty.exit", json!({ "id": s.id, "exitCode": code }));
@@ -408,6 +446,14 @@ impl PtyManager {
         self.prune();
         Ok(info)
     }
+}
+
+fn snapshot_of(sb: &VecDeque<u8>) -> Vec<u8> {
+    let (a, b) = sb.as_slices();
+    let mut v = Vec::with_capacity(a.len() + b.len());
+    v.extend_from_slice(a);
+    v.extend_from_slice(b);
+    v
 }
 
 fn spawn_thread(name: &str, f: impl FnOnce() + Send + 'static) -> MiniResult<()> {

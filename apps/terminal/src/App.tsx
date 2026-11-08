@@ -1,10 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PtySession, mini } from "@mini/sdk";
-import { Button, Empty, ErrorNote, Icon, IconButton, MenuItem, Pill, Popover, Spinner } from "@mini/kit";
-import { LiveSession, copyToClipboard } from "./live";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, IconButton, MenuItem, Pill, Popover, Spinner } from "@mini/kit";
+import { FIND_CLOSED, FindBar, type FindState } from "./FindBar";
+import { watchDpr } from "./dpr";
+import { fontsReady } from "./fonts";
+import { shortcutFor, type Shortcut } from "./keys";
+import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
+import { lineCount, pastePreview } from "./paste";
+import { PtyLink } from "./ptylink";
 import { SessionView, explainIntent, orderSessions, sidebarEntries, subline } from "./sessions";
+import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 
 const AGENT_APP = "dev.mini.agent";
+const OS = osOf(typeof navigator === "undefined" ? "" : navigator.platform, typeof navigator === "undefined" ? "" : navigator.userAgent);
+const MOD = OS === "mac" ? "⌘" : "Ctrl+Shift+";
+
+const sameSessions = (a: SessionView[], b: SessionView[]) =>
+  a.length === b.length && a.every((x, i) => x.id === b[i]!.id && x.ended === b[i]!.ended && x.exitCode === b[i]!.exitCode && x.title === b[i]!.title && x.pid === b[i]!.pid && x.cwd === b[i]!.cwd);
 
 function explain(e: unknown): string {
   const code = (e as { code?: string })?.code;
@@ -24,6 +36,13 @@ export function App() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [agent, setAgent] = useState<boolean | null>(null);
   const [width, setWidth] = useState(9999);
+  const [find, setFind] = useState<FindState>(FIND_CLOSED);
+  const [findTick, setFindTick] = useState(0);
+  const [pasteAsk, setPasteAsk] = useState<{ text: string; done(ok: boolean): void } | null>(null);
+  const [neverAsk, setNeverAsk] = useState(false);
+  const settingsRef = useRef<TermSettings>(readSettings(mini.settings));
+  const findRef = useRef<FindState>(FIND_CLOSED);
+  findRef.current = find;
   const screen = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const live = useRef(new Map<string, LiveSession>());
@@ -32,13 +51,22 @@ export function App() {
   const compact = width < 700 || mini.view.slot === "dock";
   sessionsRef.current = sessions ?? [];
 
-  const hooks = useCallback((): ConstructorParameters<typeof LiveSession>[2] => ({
+  const hooks = useCallback((): LiveHooks => ({
     onSelection: (t) => setSelection(t),
     onContextMenu: (x, y) => setMenu({ x, y }),
     onAskAgent: () => askAgent(),
     onCopied: (ok) => mini.ui.toast(ok ? "Copied" : "Could not copy"),
     onExit: () => void refresh(),
+    onFind: () => openFind(),
+    onFindStep: (d) => stepFind(d),
+    onZoom: (step) => zoom(step),
+    onConfirmPaste: (text) => new Promise<boolean>((done) => { setNeverAsk(false); setPasteAsk({ text, done }); }),
+    onLink: (uri) => { void mini.intents.send({ intent: "open.url", data: { url: uri } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch(() => {}); },
+    onFindResults: (index, count) => setFind((f) => (f.open ? { ...f, index, count } : f)),
   }), []);
+
+  const newLive = useCallback((): LiveSession => new LiveSession(screen.current!, { dark: mini.theme === "dark", settings: settingsRef.current, os: OS, hooks: hooks() }), [hooks]);
+  const link = (id: string) => new PtyLink(mini.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`));
 
   const show = useCallback((id: string | null) => {
     activeRef.current = id; setActiveId(id); setSelection("");
@@ -49,17 +77,18 @@ export function App() {
   /** Attach (or reattach) to a host session: the host replays its scrollback on connect. */
   const attach = useCallback((id: string) => {
     if (live.current.has(id) || !screen.current) return live.current.get(id);
-    const s = new LiveSession(screen.current, mini.theme === "dark", hooks());
-    s.bind(id, mini.pty.connect(id));
+    const s = newLive();
+    s.bind(id, link(id));
     live.current.set(id, s);
     return s;
-  }, [hooks]);
+  }, [newLive]);
 
   const refresh = useCallback(async () => {
     try {
       const list = await mini.pty.list();
       const ordered = orderSessions(list as PtySession[]);
-      setSessions(ordered);
+      // The 8 s poll usually finds nothing new: keep the same array so the view does not re-render for nothing.
+      setSessions((cur) => (cur && sameSessions(cur, ordered) ? cur : ordered));
       const ids = new Set(ordered.map((s) => s.id));
       for (const [id, s] of live.current) if (!ids.has(id)) { s.dispose(); live.current.delete(id); if (activeRef.current === id) show(ordered[0]?.id ?? null); }
       for (const v of ordered) { const s = live.current.get(v.id); if (s && v.ended && !s.ended) { s.ended = true; } }
@@ -71,13 +100,13 @@ export function App() {
   const newSession = useCallback(async (opts: { cwd?: string } = {}): Promise<string | null> => {
     if (!screen.current) return null;
     setBusy(true);
-    const s = new LiveSession(screen.current, mini.theme === "dark", hooks());
+    const s = newLive();
     try {
       s.show();
       await new Promise((r) => requestAnimationFrame(() => r(null)));
       s.safeFit();
       const created = await mini.pty.spawn({ cols: s.term.cols, rows: s.term.rows, ...(opts.cwd ? { cwd: opts.cwd } : {}) });
-      s.bind(created.id, mini.pty.connect(created.id));
+      s.bind(created.id, link(created.id));
       live.current.set(created.id, s);
       await refresh();
       show(created.id);
@@ -87,7 +116,7 @@ export function App() {
       setError(explain(e));
       return null;
     } finally { setBusy(false); }
-  }, [hooks, refresh, show]);
+  }, [newLive, refresh, show]);
 
   const select = useCallback((id: string) => { if (!live.current.has(id)) attach(id); show(id); }, [attach, show]);
 
@@ -108,10 +137,68 @@ export function App() {
     void mini.intents.send(explainIntent(text, title)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch((e) => mini.ui.toast(explain(e)));
   }, []);
 
+  // ---- find in output (xterm search addon)
+  const activeLive = () => (activeRef.current ? live.current.get(activeRef.current) : undefined);
+  const runFind = (f: FindState, dir: 1 | -1 = 1, incremental = false) => {
+    const s = activeLive();
+    if (!s) return;
+    if (!f.query) { s.clearFind(); setFind((x) => ({ ...x, index: -1, count: 0 })); return; }
+    const hit = s.find(f.query, { caseSensitive: f.caseSensitive, regex: f.regex }, dir, incremental);
+    if (!hit) setFind((x) => ({ ...x, index: -1, count: 0 }));
+  };
+  const openFind = () => {
+    const sel = activeLive()?.term.getSelection() ?? "";
+    setFind((f) => {
+      const q = sel && !sel.includes("\n") && sel.length < 200 ? sel : f.query;
+      const next = { ...f, open: true, query: q };
+      if (q && q !== f.query) setTimeout(() => runFind(next, 1, true), 0);
+      return next;
+    });
+    setFindTick((n) => n + 1);
+  };
+  const stepFind = (dir: 1 | -1) => {
+    if (!findRef.current.open) { openFind(); return; }
+    runFind(findRef.current, dir);
+  };
+  const closeFind = () => { activeLive()?.clearFind(); setFind((f) => ({ ...f, open: false, index: -1, count: 0 })); activeLive()?.focus(); };
+  const changeFind = (patch: Partial<FindState>) => {
+    const next = { ...findRef.current, ...patch };
+    setFind(next);
+    runFind(next, 1, "query" in patch);
+  };
+
+  // ---- font zoom (persisted as the fontSize setting)
+  const saveFont = useRef(debounce(() => { void mini.updateSettings({ fontSize: settingsRef.current.fontSize }).catch(() => {}); }, 400, 1500)).current;
+  const zoom = (step: 1 | -1 | 0) => {
+    const size = zoomFont(settingsRef.current.fontSize, step);
+    if (size === settingsRef.current.fontSize) return;
+    settingsRef.current = { ...settingsRef.current, fontSize: size };
+    live.current.forEach((x) => x.apply(settingsRef.current));
+    saveFont();
+  };
+
+  const shortcut = (sc: Shortcut) => {
+    switch (sc) {
+      case "find": openFind(); break;
+      case "findNext": stepFind(1); break;
+      case "findPrev": stepFind(-1); break;
+      case "clear": activeLive()?.clear(); break;
+      case "zoomIn": zoom(1); break;
+      case "zoomOut": zoom(-1); break;
+      case "zoomReset": zoom(0); break;
+      case "askAgent": askAgent(); break;
+      case "copy": void activeLive()?.copy(); break;
+      default: break;
+    }
+  };
+
   // ---- boot
   useEffect(() => {
     let dead = false;
     void (async () => {
+      // Fonts first: xterm measures its cells when it opens, and a late font changes the grid under a running shell.
+      await fontsReady(fontStack(settingsRef.current.fontFamily, OS), settingsRef.current.fontSize);
+      if (dead) return;
       const list = await refresh();
       if (dead) return;
       const want = (mini.view.params as { sessionId?: string } | undefined)?.sessionId;
@@ -120,9 +207,19 @@ export function App() {
     })();
     mini.actions.list().then((l) => setAgent(l.some((a: any) => a.appId === AGENT_APP))).catch(() => setAgent(null));
     const offTheme = mini.on("theme", (t) => live.current.forEach((s) => s.setTheme(t === "dark")));
-    const offVis = mini.on("visibility", (v) => { if (v) { void refresh(); live.current.get(activeRef.current ?? "")?.show(); } });
+    const offSettings = mini.on("settings", () => {
+      const next = readSettings(mini.settings);
+      const prev = settingsRef.current;
+      settingsRef.current = next;
+      live.current.forEach((s) => s.apply(next));
+      if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => s.apply(next)));
+    });
+    const offDpr = watchDpr(window, () => live.current.forEach((s) => s.dprChanged()));
+    // A view that is not on screen stops painting (and gives its GL context back); output keeps being parsed.
+    const offVis = mini.on("visibility", (v) => { const s = live.current.get(activeRef.current ?? ""); if (v) { void refresh(); s?.show(); } else s?.hide(); });
     const poll = setInterval(() => { void refresh(); }, 8000);
-    const ro = new ResizeObserver(([e]) => { setWidth(e!.contentRect.width); live.current.get(activeRef.current ?? "")?.safeFit(); });
+    // Refit after the size settles (a drag fires this every frame); xterm keeps its canvas until then, so nothing stretches.
+    const ro = new ResizeObserver(([e]) => { setWidth(e!.contentRect.width); live.current.get(activeRef.current ?? "")?.scheduleFit(); });
     if (rootRef.current) ro.observe(rootRef.current);
     if (screen.current) ro.observe(screen.current);
     const offStart = mini.handle("terminal.start.v1", async (input: { cwd?: string } | undefined) => {
@@ -136,9 +233,14 @@ export function App() {
       if (!id || !s) throw new Error(id ? `Session ${id} is not open in this view` : "No terminal session is open");
       return { sessionId: id, title: sessionsRef.current.find((x) => x.id === id)?.title ?? id, text: s.text(Math.min(2000, Math.max(1, input?.lines ?? 200))) };
     });
-    const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "a") { e.preventDefault(); askAgent(); } };
+    // Shortcuts pressed outside the terminal (the terminal's own key handler already took the others and marked them handled).
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const sc = shortcutFor(e, OS, false);
+      if (sc && sc !== "copy" && sc !== "paste") { e.preventDefault(); shortcut(sc); }
+    };
     window.addEventListener("keydown", key);
-    return () => { dead = true; offTheme(); offVis(); offStart(); offOut(); clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key); live.current.forEach((s) => s.dispose()); live.current.clear(); };
+    return () => { dead = true; offTheme(); offSettings(); offDpr(); saveFont.flush(); offVis(); offStart(); offOut(); clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key); live.current.forEach((s) => s.dispose()); live.current.clear(); };
   }, []);
 
   // Mini's sidebar lists the running sessions (shell.sidebar); clicking one shows it here, × ends it.
@@ -167,8 +269,8 @@ export function App() {
   const doCopy = async () => { setMenu(null); const t = selection || (activeId ? live.current.get(activeId)?.term.getSelection() : "") || ""; if (t) mini.ui.toast((await copyToClipboard(t)) ? "Copied" : "Could not copy"); };
   const doPaste = async () => {
     setMenu(null);
-    try { const t = await navigator.clipboard.readText(); if (t && activeId) live.current.get(activeId)?.term.paste(t); }
-    catch { mini.ui.toast("Press ⌘V to paste"); }
+    try { const t = await navigator.clipboard.readText(); if (t && activeId) await live.current.get(activeId)?.pasteText(t); }
+    catch { mini.ui.toast(OS === "mac" ? "Press ⌘V to paste" : "Press Ctrl+Shift+V to paste"); }
     if (activeId) live.current.get(activeId)?.focus();
   };
 
@@ -205,7 +307,8 @@ export function App() {
           </div>
         )}
         {error && <div class="banner"><ErrorNote error={error} /></div>}
-        <div class="screen" ref={screen} onClick={() => activeId && live.current.get(activeId)?.focus()}>
+        <div class="screen" ref={screen} onClick={() => activeId && !find.open && live.current.get(activeId)?.focus()}>
+          {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
           {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
           {(empty || (sessions !== null && !activeId && !busy)) && (
             <div class="overlay" style={{ zIndex: 2 }}>
@@ -231,11 +334,32 @@ export function App() {
         </aside>
       )}
 
+      {pasteAsk && (
+        <Dialog
+          title={`Paste ${lineCount(pasteAsk.text)} lines?`}
+          sub="This shell runs each line as soon as it arrives. Check it first."
+          width={520}
+          onClose={() => { pasteAsk.done(false); setPasteAsk(null); }}
+          footer={(
+            <>
+              <Checkbox checked={neverAsk} onChange={setNeverAsk} label="Don't ask again" />
+              <span style={{ flex: 1 }} />
+              <Button onClick={() => { pasteAsk.done(false); setPasteAsk(null); activeLive()?.focus(); }}>Cancel</Button>
+              <Button kind="primary" onClick={() => { const p = pasteAsk; setPasteAsk(null); if (neverAsk) void mini.updateSettings({ pasteGuard: false }).catch(() => {}); p.done(true); activeLive()?.focus(); }}>Paste</Button>
+            </>
+          )}
+        >
+          <pre class="pastepre">{pastePreview(pasteAsk.text)}</pre>
+        </Dialog>
+      )}
+
       {menu && (
-        <Popover x={Math.min(menu.x, window.innerWidth - 250)} y={Math.min(menu.y, window.innerHeight - 140)} width={284} onClose={() => setMenu(null)} label="Terminal menu">
-          <MenuItem icon="copy" onClick={doCopy} shortcut="⌘C">{selection ? "Copy" : "Copy (nothing selected)"}</MenuItem>
-          <MenuItem icon="doc" onClick={doPaste} shortcut="⌘V">Paste</MenuItem>
-          <MenuItem icon="agent" agent onClick={() => { setMenu(null); askAgent(); }} shortcut="⌘⇧A" sub={agent === false ? "not installed" : undefined}>Explain this error</MenuItem>
+        <Popover x={Math.min(menu.x, window.innerWidth - 250)} y={Math.min(menu.y, window.innerHeight - 200)} width={284} onClose={() => setMenu(null)} label="Terminal menu">
+          <MenuItem icon="copy" onClick={doCopy} shortcut={OS === "mac" ? "⌘C" : "Ctrl+Shift+C"}>{selection ? "Copy" : "Copy (nothing selected)"}</MenuItem>
+          <MenuItem icon="doc" onClick={doPaste} shortcut={OS === "mac" ? "⌘V" : "Ctrl+Shift+V"}>Paste</MenuItem>
+          <MenuItem icon="search" onClick={() => { setMenu(null); openFind(); }} shortcut={`${MOD}F`}>Find…</MenuItem>
+          <MenuItem icon="x" onClick={() => { setMenu(null); activeLive()?.clear(); activeLive()?.focus(); }} shortcut={`${MOD}K`}>Clear scrollback</MenuItem>
+          <MenuItem icon="agent" agent onClick={() => { setMenu(null); askAgent(); }} shortcut={OS === "mac" ? "⌘⇧A" : "Ctrl+Shift+A"} sub={agent === false ? "not installed" : undefined}>Explain this error</MenuItem>
         </Popover>
       )}
     </div>

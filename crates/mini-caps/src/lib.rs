@@ -13,6 +13,7 @@ pub mod net;
 pub mod notify;
 pub mod process;
 pub mod pty;
+pub mod pty_stream;
 pub mod vault;
 mod vault_cap;
 

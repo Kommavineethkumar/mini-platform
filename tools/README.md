@@ -7,6 +7,7 @@ Build, pack and test helpers for Mini apps. Everything here is plain Node (ESM, 
 | `pack-apps.mjs` | Zips built apps into `packages/<appId>.minipkg` and writes `packages/catalog.json` |
 | `create-app.mjs` | Scaffolds a new app from `templates/app` |
 | `dev-host/` | A stand-in host plus a fake shell page, for developing and testing apps without the Rust host |
+| `terminal-bench.mjs` | Terminal throughput and frame-time benchmark against the real `mini` binary (see below) |
 | `e2e/` | Headless-Chrome checks of Notes, Terminal and Editor against the dev host (also take screenshots) |
 
 `fflate` (the zip library) is a devDependency of `@mini/sdk` and is resolved from there, so no root dependency is needed. The same goes for `ws` (dev host). `playwright-core` (root) drives Chrome for `e2e/`.
@@ -82,3 +83,15 @@ Build and pack first: the dev host serves `packages/`.
 ## Tests
 
 `pnpm --filter @mini/sdk test` includes the tooling tests (`sdk/js/test/tools.test.ts`): deterministic packing (also across time zones), catalog rebuild, validation errors, and the scaffold.
+
+## Terminal benchmark
+
+```sh
+cargo build -p mini && pnpm build                       # the binary embeds the apps
+node tools/terminal-bench.mjs --label after --dsf 2     # defaults: target/debug/mini, 24 MB files, both phases
+node tools/terminal-bench.mjs --bin /path/to/older/mini --label before --out /tmp/before.json
+node tools/terminal-bench.mjs --quick --phase ws        # 4 MB, host only, no browser
+node tools/terminal-bench.mjs --renderer dom            # force the page renderer (needs a Terminal build with the renderer setting)
+```
+
+It starts a real host in a temp profile, installs Terminal and runs the same workloads in two phases: **ws** (a raw WebSocket client on the PTY socket: bytes, WebSocket frames and wall time, which isolates the host) and **browser** (the real shell and Terminal app in headless Chrome: time until the end marker is in the xterm buffer, `requestAnimationFrame` frame times, long tasks). Workloads: `cat` of a large text file, `yes | head -n 200000`, an SGR/256/truecolour file, a captured `ls -R --color`, a 240-frame full-screen redraw and `top` for 3 s when installed. Compare runs from the same machine only: headless Chrome has no GPU, so WebGL runs on SwiftShader (software) and a Mac with a real GPU will do better. `--dsf 2` sets Retina scaling for the whole browser (`--force-device-scale-factor`), because Playwright's per-page emulation does not reach the app's out-of-process iframe. Set `CHROME=` for another Chrome, `KEEP=1` to keep the temp dir.

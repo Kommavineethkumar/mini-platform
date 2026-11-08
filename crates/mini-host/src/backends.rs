@@ -40,9 +40,29 @@ pub enum PtyInput {
 
 pub type PtyAttachment = (mpsc::UnboundedSender<PtyInput>, broadcast::Receiver<Vec<u8>>, Vec<u8>);
 
+/// Flow control for one attached client (`mini_caps::pty_stream`): the client acknowledges the output it has processed
+/// and the session pauses its shell while too much is outstanding. Nothing is paused for a client that never calls `enable`.
+pub trait PtyFlow: Send + Sync {
+    /// The client asked for flow control.
+    fn enable(&self);
+    /// The client has processed `bytes` more bytes of output.
+    fn ack(&self, bytes: u64);
+}
+
 /// Attach to a running PTY session (spawned through the `host.pty` capability).
 pub trait PtyApi: Send + Sync {
     fn attach(&self, id: &str) -> Option<PtyAttachment>;
+
+    /// Like [`PtyApi::attach`], plus the client's flow-control handle when the backend supports one (the default has none,
+    /// and clients are then never asked to acknowledge).
+    fn attach_flow(&self, id: &str) -> Option<(PtyAttachment, Option<Box<dyn PtyFlow>>)> {
+        self.attach(id).map(|a| (a, None))
+    }
+
+    /// `Some(code)` once the session has ended (`Some(None)`: no code known); `None` while it runs or is unknown.
+    fn exit_status(&self, _id: &str) -> Option<Option<i32>> {
+        None
+    }
 
     /// Every terminal session as `(owner app id, info)` where info is `{id, cwd, shell, pid, cols, rows, startedAt, status, exitCode?}`.
     fn sessions(&self) -> Vec<(Option<String>, Value)> {

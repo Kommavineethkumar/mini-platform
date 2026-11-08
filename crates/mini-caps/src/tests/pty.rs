@@ -371,3 +371,236 @@ fn no_busy_loop_while_idle() {
     }
     mgr.kill(&id).unwrap();
 }
+
+// ---------------------------------------------------------------- output path: coalescing, flow control, end of stream
+
+/// Receive everything until `needle` is in the stream or the timeout runs out. Returns (messages, total bytes, text tail).
+async fn drain_until(
+    rx: &mut tokio::sync::broadcast::Receiver<Vec<u8>>,
+    needle: &str,
+    timeout: Duration,
+) -> (Vec<usize>, String) {
+    let end = Instant::now() + timeout;
+    let mut sizes = Vec::new();
+    let mut tail = String::new();
+    while !tail.contains(needle) {
+        let left = end.saturating_duration_since(Instant::now());
+        match tokio::time::timeout(left, rx.recv()).await {
+            Ok(Ok(chunk)) => {
+                sizes.push(chunk.len());
+                tail.push_str(&String::from_utf8_lossy(&chunk));
+                if tail.len() > 64 {
+                    let cut = tail.len() - 64;
+                    tail = tail[tail.char_indices().map(|(i, _)| i).find(|&i| i >= cut).unwrap_or(0)..].to_string();
+                }
+            }
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
+            _ => break,
+        }
+    }
+    (sizes, tail)
+}
+
+#[tokio::test]
+async fn a_flood_arrives_as_few_large_messages_in_order() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let env = FakeEnv::temp();
+    let mgr = PtyManager::new();
+    // 3 MB of numbered lines: ordering and completeness can be checked from the text.
+    let id = mgr
+        .spawn(opts(&["-c", "i=0; while [ $i -lt 60000 ]; do printf 'line %07d xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n' $i; i=$((i+1)); done; echo FLOOD-END"]), env.clone())
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (_tx, mut rx, snap) = mgr.attach(&id).unwrap();
+    let mut all = snap;
+    let mut sizes = Vec::new();
+    let end = Instant::now() + Duration::from_secs(60);
+    loop {
+        assert!(Instant::now() < end, "flood did not finish");
+        match tokio::time::timeout(Duration::from_secs(10), rx.recv()).await {
+            Ok(Ok(c)) if c.is_empty() => break, // end of stream
+            Ok(Ok(c)) => {
+                sizes.push(c.len());
+                all.extend_from_slice(&c);
+            }
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(n))) => panic!("lagged by {n}"),
+            _ => panic!("stream stalled"),
+        }
+    }
+    let text = String::from_utf8_lossy(&all);
+    assert!(text.contains("FLOOD-END"));
+    let first = text.find("line 0000000").unwrap_or(0);
+    let _ = first;
+    // The scrollback is capped, but what we received live is complete and in order: line numbers only ever go up by one.
+    let mut last: Option<u32> = None;
+    let mut n = 0u32;
+    for l in text.lines().filter(|l| l.starts_with("line ")) {
+        let v: u32 = l[5..12].parse().unwrap();
+        if let Some(p) = last {
+            assert_eq!(v, p + 1, "output was reordered or lost near line {v}");
+        }
+        last = Some(v);
+        n += 1;
+    }
+    assert!(n >= 59000, "only {n} lines seen");
+    let total: usize = sizes.iter().sum();
+    assert!(total > 2_000_000);
+    assert!(sizes.iter().all(|&s| s <= crate::pty_stream::FLUSH_MAX), "a message exceeded the cap: {:?}", sizes.iter().max());
+    // Without coalescing a PTY delivers about 4 KiB per read (> 500 messages for 2 MB).
+    assert!(sizes.len() < 250, "{} messages for {} bytes", sizes.len(), total);
+    let avg = total / sizes.len();
+    assert!(avg > 8 * 1024, "average message only {avg} bytes");
+}
+
+#[tokio::test]
+async fn the_first_bytes_after_quiet_are_not_delayed_by_the_coalescing_window() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let env = FakeEnv::temp();
+    let mgr = PtyManager::new();
+    let id = mgr.spawn(opts(&[]), env.clone()).unwrap()["id"].as_str().unwrap().to_string();
+    let (tx, mut rx, _) = mgr.attach(&id).unwrap();
+    let _ = drain_until(&mut rx, "$", Duration::from_millis(700)).await; // let the prompt settle
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let t = Instant::now();
+    tx.send(PtyInput::Data(b"printf 'PONG%s' 1\n".to_vec())).unwrap();
+    let (_, tail) = drain_until(&mut rx, "PONG1", Duration::from_secs(5)).await;
+    assert!(tail.contains("PONG1"));
+    assert!(t.elapsed() < Duration::from_millis(400), "echo took {:?}", t.elapsed());
+    tx.send(PtyInput::Data(b"exit\n".to_vec())).unwrap();
+    wait_exited(&mgr, &id);
+}
+
+const BIG: &str = "head -c 12000000 /dev/zero | tr '\\0' 'a'; echo; echo FLOW-DONE";
+
+/// Count the 'a' bytes that arrive on `rx` until nothing arrives for `quiet`.
+async fn count_a_until_quiet(rx: &mut tokio::sync::broadcast::Receiver<Vec<u8>>, quiet: Duration) -> usize {
+    let mut n = 0;
+    while let Ok(Ok(c)) = tokio::time::timeout(quiet, rx.recv()).await {
+        n += c.iter().filter(|&&b| b == b'a').count();
+    }
+    n
+}
+
+#[tokio::test]
+async fn a_flow_controlled_client_that_stops_acking_pauses_the_shell_and_resumes_without_loss() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let env = FakeEnv::temp();
+    let mgr = PtyManager::new();
+    let id = mgr.spawn(opts(&["-c", BIG]), env.clone()).unwrap()["id"].as_str().unwrap().to_string();
+    let ((_tx, mut rx, snap), flow) = mgr.attach_flow(&id).unwrap();
+    flow.enable();
+    let mut got = snap.iter().filter(|&&b| b == b'a').count();
+    let mut acked = snap.len() as u64;
+    flow.ack(acked); // the replay was processed
+
+    // Never acknowledge: the producer must stop at the high watermark, not run to the end.
+    let first = count_a_until_quiet(&mut rx, Duration::from_millis(700)).await;
+    got += first;
+    let high = crate::pty_stream::FLOW_HIGH;
+    assert!(first >= high / 2, "it should have sent up to the high watermark first (got {first})");
+    assert!(first <= high + 2 * crate::pty_stream::FLUSH_MAX, "sent {first} bytes past the watermark of {high}");
+    assert_eq!(mgr.info(&id).unwrap()["status"], "running", "the shell is blocked, not finished");
+    // Still paused a moment later: nothing more arrives.
+    let again = count_a_until_quiet(&mut rx, Duration::from_millis(400)).await;
+    assert_eq!(again, 0, "output kept flowing without acknowledgements");
+    got += again;
+
+    // Acknowledge as data arrives: everything comes through, in the end the shell finishes.
+    acked += first as u64;
+    flow.ack(first as u64);
+    let end = Instant::now() + Duration::from_secs(60);
+    let mut done = false;
+    let mut tail = String::new();
+    while !done {
+        assert!(Instant::now() < end, "never finished; got {got}");
+        match tokio::time::timeout(Duration::from_secs(10), rx.recv()).await {
+            Ok(Ok(c)) if c.is_empty() => break,
+            Ok(Ok(c)) => {
+                got += c.iter().filter(|&&b| b == b'a').count();
+                acked += c.len() as u64;
+                flow.ack(c.len() as u64);
+                tail.push_str(&String::from_utf8_lossy(&c));
+                if tail.contains("FLOW-DONE") {
+                    done = true;
+                }
+                if tail.len() > 64 {
+                    tail = tail[tail.len() - 32..].to_string();
+                }
+            }
+            Ok(Err(_)) => panic!("lagged: acknowledged clients must not lose output"),
+            Err(_) => panic!("stalled after {got} bytes"),
+        }
+    }
+    assert_eq!(got, 12_000_000, "bytes lost or duplicated");
+    assert!(acked > 12_000_000);
+    wait_exited(&mgr, &id);
+}
+
+#[tokio::test]
+async fn a_client_that_never_asked_for_flow_control_is_never_paused() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let env = FakeEnv::temp();
+    let mgr = PtyManager::new();
+    let id = mgr.spawn(opts(&["-c", BIG]), env.clone()).unwrap()["id"].as_str().unwrap().to_string();
+    // attach_flow without enable() is what a client that predates flow control looks like to the session.
+    let ((_tx, mut rx, _), _flow) = mgr.attach_flow(&id).unwrap();
+    let t = Instant::now();
+    let mut got = 0usize;
+    loop {
+        assert!(t.elapsed() < Duration::from_secs(60), "paused without having asked for it (got {got})");
+        match tokio::time::timeout(Duration::from_secs(10), rx.recv()).await {
+            Ok(Ok(c)) if c.is_empty() => break,
+            Ok(Ok(c)) => got += c.iter().filter(|&&b| b == b'a').count(),
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
+            _ => panic!("stalled at {got}"),
+        }
+    }
+    assert!(got > 8_000_000, "got {got}");
+    wait_exited(&mgr, &id);
+}
+
+#[tokio::test]
+async fn dropping_the_flow_handle_releases_a_paused_shell() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let env = FakeEnv::temp();
+    let mgr = PtyManager::new();
+    let id = mgr.spawn(opts(&["-c", BIG]), env.clone()).unwrap()["id"].as_str().unwrap().to_string();
+    let ((_tx, mut rx, _), flow) = mgr.attach_flow(&id).unwrap();
+    flow.enable();
+    let first = count_a_until_quiet(&mut rx, Duration::from_millis(600)).await;
+    assert!(first > 0 && mgr.info(&id).unwrap()["status"] == "running");
+    drop(flow); // the view closed; the shell must go on running to the end without anyone watching
+    wait_exited(&mgr, &id);
+    let (_tx, _rx, snap) = mgr.attach(&id).unwrap();
+    assert!(String::from_utf8_lossy(&snap).contains("FLOW-DONE"));
+}
+
+#[tokio::test]
+async fn the_end_of_the_stream_is_marked_and_the_exit_status_is_available() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let env = FakeEnv::temp();
+    let mgr = PtyManager::new();
+    let id = mgr.spawn(opts(&["-c", "echo bye; exit 4"]), env.clone()).unwrap()["id"].as_str().unwrap().to_string();
+    let ((_tx, mut rx, snap), _flow) = mgr.attach_flow(&id).unwrap();
+    let mut text = String::from_utf8_lossy(&snap).into_owned();
+    let mut ended = false;
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end {
+        match tokio::time::timeout(Duration::from_secs(3), rx.recv()).await {
+            Ok(Ok(c)) if c.is_empty() => { ended = true; break; }
+            Ok(Ok(c)) => text.push_str(&String::from_utf8_lossy(&c)),
+            _ => break,
+        }
+    }
+    assert!(ended, "no end-of-stream marker; saw {text:?}");
+    assert!(text.contains("bye"));
+    assert_eq!(mgr.exit_status(&id), Some(Some(4)));
+    assert_eq!(mgr.exit_status("pty_nope"), None);
+    // a session that is still running has no exit status
+    let live = mgr.spawn(opts(&["-c", "sleep 30"]), env.clone()).unwrap()["id"].as_str().unwrap().to_string();
+    assert_eq!(mgr.exit_status(&live), None);
+    mgr.kill(&live).unwrap();
+    wait_exited(&mgr, &live);
+}

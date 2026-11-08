@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.terminal",
   "name": "Terminal",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Real shells in Mini. Sessions keep running when you close the view, and you can hand a selection to the agent.",
   "icon": "icon.svg",
@@ -44,6 +44,18 @@
     { "id": "host.pty", "reason": "Run shell sessions" },
     { "id": "shell.views", "reason": "Send a selection or an error to the Agent." },
     { "id": "shell.sidebar", "reason": "List your running shells in Mini's sidebar" }
+  ],
+  "settings": [
+    {"key": "fontSize", "type": "number", "title": "Font size", "description": "In pixels, 9 to 32. Cmd+plus, Cmd+minus and Cmd+0 change it while you work (Ctrl+Shift on Windows and Linux).", "default": 13},
+    {"key": "fontFamily", "type": "string", "title": "Font", "description": "A monospace font installed on this computer, tried before the defaults (SF Mono and Menlo on macOS, Cascadia Mono and Consolas on Windows, DejaVu Sans Mono and Ubuntu Mono on Linux). Leave empty for the defaults. Ligatures are off.", "default": ""},
+    {"key": "cursorStyle", "type": "enum", "title": "Cursor", "options": ["block", "bar", "underline"], "default": "block"},
+    {"key": "cursorBlink", "type": "boolean", "title": "Blinking cursor", "default": true},
+    {"key": "scrollback", "type": "number", "title": "Scrollback lines", "description": "Lines kept for scrolling and Find, per session (500 to 100000). More lines use more memory.", "default": 5000},
+    {"key": "smoothScroll", "type": "boolean", "title": "Smooth scrolling", "description": "Animate scrolling with the wheel or trackpad.", "default": false},
+    {"key": "copyOnSelect", "type": "boolean", "title": "Copy on select", "description": "Copy the selection to the clipboard as soon as you release the mouse.", "default": false},
+    {"key": "pasteGuard", "type": "boolean", "title": "Confirm multi-line paste", "description": "Ask before pasting several lines into a shell that would run them at once.", "default": true},
+    {"key": "minContrast", "type": "number", "title": "Minimum text contrast", "description": "Lightens or darkens text colours that are hard to read on the background. 4.5 is the accessibility minimum; 1 turns it off.", "default": 4.5},
+    {"key": "renderer", "type": "enum", "title": "Renderer", "description": "auto uses the GPU (WebGL) when the webview supports it and falls back to the page renderer; dom always uses the page renderer.", "options": ["auto", "webgl", "dom"], "default": "auto"}
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

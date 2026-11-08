@@ -1,6 +1,6 @@
 //! Adapters from the host's JSON-shaped seams to `mini_caps` (feature `caps`, on by default).
 
-use crate::backends::{PtyApi, PtyAttachment, PtyInput, VaultApi};
+use crate::backends::{PtyApi, PtyAttachment, PtyFlow, PtyInput, VaultApi};
 use mini_caps::vault::{NewVaultItem, Vault, VaultItem, VaultItemPatch};
 use mini_contract::{MiniError, MiniResult};
 use serde_json::Value;
@@ -78,22 +78,47 @@ pub fn open_vault(profile_dir: &Path) -> Option<Arc<dyn VaultApi>> {
 
 pub struct CapsPty;
 
+/// Forward a client's input to the session, translating the host's input type to the capability's.
+fn forward_input(input: tokio::sync::mpsc::UnboundedSender<mini_caps::pty::PtyInput>) -> tokio::sync::mpsc::UnboundedSender<PtyInput> {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<PtyInput>();
+    tokio::spawn(async move {
+        while let Some(msg) = rx.recv().await {
+            let m = match msg {
+                PtyInput::Data(d) => mini_caps::pty::PtyInput::Data(d),
+                PtyInput::Resize { cols, rows } => mini_caps::pty::PtyInput::Resize { cols, rows },
+            };
+            if input.send(m).is_err() {
+                break;
+            }
+        }
+    });
+    tx
+}
+
+struct CapsFlow(mini_caps::pty_stream::FlowClient);
+
+impl PtyFlow for CapsFlow {
+    fn enable(&self) {
+        self.0.enable();
+    }
+    fn ack(&self, bytes: u64) {
+        self.0.ack(bytes);
+    }
+}
+
 impl PtyApi for CapsPty {
     fn attach(&self, id: &str) -> Option<PtyAttachment> {
         let (input, output, scrollback) = mini_caps::pty::PtyManager::global().attach(id)?;
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<PtyInput>();
-        tokio::spawn(async move {
-            while let Some(msg) = rx.recv().await {
-                let m = match msg {
-                    PtyInput::Data(d) => mini_caps::pty::PtyInput::Data(d),
-                    PtyInput::Resize { cols, rows } => mini_caps::pty::PtyInput::Resize { cols, rows },
-                };
-                if input.send(m).is_err() {
-                    break;
-                }
-            }
-        });
-        Some((tx, output, scrollback))
+        Some((forward_input(input), output, scrollback))
+    }
+
+    fn attach_flow(&self, id: &str) -> Option<(PtyAttachment, Option<Box<dyn PtyFlow>>)> {
+        let ((input, output, scrollback), flow) = mini_caps::pty::PtyManager::global().attach_flow(id)?;
+        Some(((forward_input(input), output, scrollback), Some(Box::new(CapsFlow(flow)))))
+    }
+
+    fn exit_status(&self, id: &str) -> Option<Option<i32>> {
+        mini_caps::pty::PtyManager::global().exit_status(id)
     }
 
     fn sessions(&self) -> Vec<(Option<String>, Value)> {

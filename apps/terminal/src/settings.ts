@@ -1,0 +1,145 @@
+// Terminal settings: defaults per platform, validation of what the host stored, and the font stack.
+// Pure (no DOM), so it is unit-tested; `mini.settings` feeds `readSettings`.
+
+export type OsKind = "mac" | "win" | "linux";
+export type CursorStyle = "block" | "bar" | "underline";
+export type RendererPref = "auto" | "webgl" | "dom";
+
+export interface TermSettings {
+  /** Extra font family tried before the platform defaults ("" = platform defaults only). */
+  fontFamily: string;
+  fontSize: number;
+  cursorStyle: CursorStyle;
+  cursorBlink: boolean;
+  scrollback: number;
+  smoothScroll: boolean;
+  copyOnSelect: boolean;
+  /** Ask before pasting several lines into a shell that has not turned on bracketed paste. */
+  pasteGuard: boolean;
+  /** WCAG contrast ratio xterm enforces for text colours (1 = off). */
+  minContrast: number;
+  renderer: RendererPref;
+}
+
+export const FONT_MIN = 9;
+export const FONT_MAX = 32;
+export const SCROLLBACK_MIN = 500;
+export const SCROLLBACK_MAX = 100_000;
+/** Line height as a multiple of the font size. Rows are snapped to whole device pixels by xterm. */
+export const LINE_HEIGHT = 1.2;
+
+export const DEFAULTS: TermSettings = {
+  fontFamily: "",
+  fontSize: 13,
+  cursorStyle: "block",
+  cursorBlink: true,
+  scrollback: 5000,
+  smoothScroll: false,
+  copyOnSelect: false,
+  pasteGuard: true,
+  minContrast: 4.5,
+  renderer: "auto",
+};
+
+export function osOf(platform = "", userAgent = ""): OsKind {
+  const s = `${platform} ${userAgent}`.toLowerCase();
+  if (/mac|iphone|ipad/.test(s)) return "mac";
+  if (/win/.test(s)) return "win";
+  return "linux";
+}
+
+/** The platform's good monospace fonts, best first. Every entry is a system font: nothing is downloaded. */
+export function platformFonts(os: OsKind): string[] {
+  switch (os) {
+    case "mac": return ["ui-monospace", "SF Mono", "SFMono-Regular", "Menlo", "Monaco"];
+    case "win": return ["Cascadia Mono", "Cascadia Code", "Consolas", "Lucida Console"];
+    default: return ["DejaVu Sans Mono", "Ubuntu Mono", "Liberation Mono", "Noto Sans Mono", "Droid Sans Mono"];
+  }
+}
+
+const GENERIC = new Set(["monospace", "serif", "sans-serif", "cursive", "fantasy", "system-ui", "ui-monospace", "ui-sans-serif", "ui-serif", "ui-rounded"]);
+
+/** Quote a family name unless it is a generic keyword or already quoted. */
+export function quoteFamily(name: string): string {
+  const n = name.trim();
+  if (!n) return "";
+  if (/^(["']).*\1$/.test(n)) return n;
+  if (GENERIC.has(n.toLowerCase())) return n;
+  return `"${n.replace(/["\\]/g, "")}"`;
+}
+
+/** Split a user-typed list ("JetBrains Mono, Fira Code") into family names, keeping quoted names whole. */
+export function splitFamilies(list: string): string[] {
+  const out: string[] = [];
+  const re = /\s*(?:"([^"]+)"|'([^']+)'|([^,]+))\s*(?:,|$)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(list)) && m[0] !== "") {
+    const f = (m[1] ?? m[2] ?? m[3] ?? "").trim();
+    if (f) out.push(f);
+  }
+  return out;
+}
+
+/** The CSS font-family value: the user's families first, then the platform's, then `monospace`. */
+export function fontStack(user: string, os: OsKind): string {
+  const seen = new Set<string>();
+  const fams: string[] = [];
+  for (const f of [...splitFamilies(user), ...platformFonts(os), "monospace"]) {
+    const k = f.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k); fams.push(quoteFamily(f));
+  }
+  return fams.join(", ");
+}
+
+export const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+/** Whole pixels only: a fractional font size makes glyph edges soft and cell widths fractional. */
+export const clampFont = (n: number) => clamp(Math.round(n), FONT_MIN, FONT_MAX);
+
+export function zoomFont(size: number, step: 1 | -1 | 0): number {
+  return step === 0 ? DEFAULTS.fontSize : clampFont(size + step);
+}
+
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/** Validate what the host holds for this app. Unknown or wrong values fall back to the default. */
+export function readSettings(raw: Record<string, unknown> | undefined | null): TermSettings {
+  const r = raw ?? {};
+  const pick = <T extends string>(v: unknown, ok: readonly T[], d: T): T => (typeof v === "string" && (ok as readonly string[]).includes(v) ? (v as T) : d);
+  return {
+    fontFamily: typeof r.fontFamily === "string" ? r.fontFamily.slice(0, 200) : DEFAULTS.fontFamily,
+    fontSize: isNum(r.fontSize) ? clampFont(r.fontSize) : DEFAULTS.fontSize,
+    cursorStyle: pick(r.cursorStyle, ["block", "bar", "underline"] as const, DEFAULTS.cursorStyle),
+    cursorBlink: typeof r.cursorBlink === "boolean" ? r.cursorBlink : DEFAULTS.cursorBlink,
+    scrollback: isNum(r.scrollback) ? clamp(Math.round(r.scrollback), SCROLLBACK_MIN, SCROLLBACK_MAX) : DEFAULTS.scrollback,
+    smoothScroll: typeof r.smoothScroll === "boolean" ? r.smoothScroll : DEFAULTS.smoothScroll,
+    copyOnSelect: typeof r.copyOnSelect === "boolean" ? r.copyOnSelect : DEFAULTS.copyOnSelect,
+    pasteGuard: typeof r.pasteGuard === "boolean" ? r.pasteGuard : DEFAULTS.pasteGuard,
+    minContrast: isNum(r.minContrast) ? clamp(r.minContrast, 1, 21) : DEFAULTS.minContrast,
+    renderer: pick(r.renderer, ["auto", "webgl", "dom"] as const, DEFAULTS.renderer),
+  };
+}
+
+/** The xterm options that follow from the settings (everything that can change on a live terminal). */
+export function xtermOptions(s: TermSettings, os: OsKind) {
+  return {
+    fontFamily: fontStack(s.fontFamily, os),
+    fontSize: s.fontSize,
+    lineHeight: LINE_HEIGHT,
+    letterSpacing: 0,
+    fontWeight: "400" as const,
+    fontWeightBold: "700" as const,
+    cursorStyle: s.cursorStyle,
+    cursorBlink: s.cursorBlink,
+    cursorInactiveStyle: "outline" as const,
+    scrollback: s.scrollback,
+    smoothScrollDuration: s.smoothScroll ? 120 : 0,
+    minimumContrastRatio: s.minContrast,
+    // The WebGL and DOM renderers draw box-drawing and block characters themselves, pixel-exact, whatever the font.
+    customGlyphs: true,
+    drawBoldTextInBrightColors: true,
+    macOptionIsMeta: true,
+    scrollOnUserInput: true,
+  };
+}
