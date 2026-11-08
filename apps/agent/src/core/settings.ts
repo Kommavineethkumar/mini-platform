@@ -1,5 +1,6 @@
 // The Agent's saved settings (manifest `settings`), read the same way in the view and in the worker.
 import { clampRuns } from "./control";
+import { readMemoryConfig, type MemoryConfig } from "./memory/config";
 import { THINKING_LEVELS, type Mode, type Thinking } from "./types";
 
 export const MODES: Mode[] = ["ask", "full", "read"];
@@ -20,6 +21,8 @@ export interface AgentSettings {
   maxRuns: number;
   /** What a message sent while the agent works does by default: wait its turn, or stop the reply and steer. */
   followUp: "queue" | "steer";
+  /** Memory options (D16-D19): the defaults not yet confirmed by the owner are settings (see `memory/config.ts`). */
+  memoryConfig: MemoryConfig;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
@@ -41,5 +44,6 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     autoCompact: s.autoCompact !== false,
     maxRuns: clampRuns(s.maxConcurrentRuns),
     followUp: s.followUp === "steer" ? "steer" : "queue",
+    memoryConfig: readMemoryConfig(s),
   };
 }

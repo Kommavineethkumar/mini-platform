@@ -7,6 +7,7 @@ import {
   BUILTIN,
   FIRE_ACTION,
   KEY,
+  resolveTz,
   MAX_HISTORY,
   PAUSE_AFTER_FAILURES,
   type ActivityRow,
@@ -227,10 +228,15 @@ const errText = (e: unknown) => ((e as { message?: string })?.message ?? String(
 
 async function activityDigest(input: { day?: string; tzOffsetMinutes?: number } | undefined, ctx: WorkerCtx) {
   const day = input?.day === "today" ? "today" : "yesterday";
-  const tz = clampTz(input?.tzOffsetMinutes);
+  const { tz } = await tzFor(ctx, input?.tzOffsetMinutes);
   const [from, to] = dayRange(day, Date.now(), tz);
   const r = await ctx.cap<{ items?: ActivityRow[] }>("activity.read", "list", { since: from, before: to, limit: 500 });
   return digestActivity(r?.items ?? [], from, to, tz);
+}
+
+/** The time zone for a call: the one given, else the device's that a view recorded, else UTC (flagged). */
+async function tzFor(ctx: WorkerCtx, given: unknown) {
+  return resolveTz(given, given === undefined || given === null ? await kv.get<{ tzOffsetMinutes?: number }>(ctx, KEY.device).catch(() => undefined) : undefined);
 }
 
 const clampTz = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(-840, Math.min(840, Math.round(v))) : 0);
@@ -386,7 +392,7 @@ export default defineWorker<RecipesActions>({
     const values = resolveInputs(recipe, input?.inputs ?? {});
     // An agent calling this gets the prompt back to follow itself (never a nested agent run).
     const agentic = ctx.actor.kind === "agent" || ctx.actor.kind === "external";
-    const out = await execute(ctx, recipe, values, { headless: input?.headless === true && !agentic, tz: clampTz(input?.tzOffsetMinutes), allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual" });
+    const out = await execute(ctx, recipe, values, { headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual" });
     await remember(ctx, KEY.recent, out);
     return out;
   },
@@ -411,7 +417,8 @@ export default defineWorker<RecipesActions>({
     if (chat && recipeId) throw new Error("Give either recipeId (a recipe routine) or conversationId with prompt (a heartbeat), not both.");
     if (!chat && !recipeId) throw new Error("Give recipeId for a recipe routine, or conversationId and prompt to continue a chat.");
     const form = scheduleFromArgs(input as unknown as Record<string, unknown>);
-    const tz = clampTz(input.tzOffsetMinutes);
+    const zone = await tzFor(ctx, input.tzOffsetMinutes);
+    const tz = zone.tz;
     const now = Date.now();
     const notifyHow = input.notify === "island" || input.notify === "none" || input.notify === "toast" ? input.notify : (ctx.settings?.notify as Routine["notify"]) || "toast";
     let routine: Routine;
@@ -438,7 +445,12 @@ export default defineWorker<RecipesActions>({
     await saveRoutine(ctx, routine);
     try {
       const schedule = await hostSet(ctx, routine);
-      return { routine, schedule };
+      return {
+        routine,
+        schedule,
+        timeZone: { offsetMinutes: tz, source: zone.source },
+        ...(zone.source === "assumed-utc" ? { note: "No time zone was given and none is recorded, so the times use UTC. Tell the person, and recreate the routine with tzOffsetMinutes (minutes east of UTC) if that is wrong." } : {}),
+      };
     } catch (e) {
       await kv.del(ctx, KEY.routine + routine.id);
       throw errCode(e) === "not_found" ? Object.assign(new Error("This version of Mini cannot run routines."), { code: "not_found" }) : e;

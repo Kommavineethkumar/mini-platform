@@ -3,8 +3,9 @@ import type { InitInfo, Mini } from "@mini/sdk";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots } from "../core/control";
 import { AgentSession, compactChat, errMessage, type FollowUp, type SessionState } from "../core/loop";
-import { hasLaunch, mergeAttachments, parseLaunch, type Launch } from "../core/launch";
-import { MemoryError, MemoryStore, type MemoryEntry, type TaskRecord } from "../core/memory";
+import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { splitFiles } from "../core/files";
+import { MemoryEngine, type ChatForget, type MemoryContext, type MemoryItem, type MemoryType, type SaveResult, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { AgentStore, K, convSummary, titleFrom } from "../core/store";
@@ -35,12 +36,60 @@ export interface DayUsage {
   tokens: number;
 }
 
+export interface MemorySheetState {
+  open: boolean;
+  loading: boolean;
+  /** Everything the open chat can see (all states), plus other projects' items in this workspace. */
+  items: MemoryItem[];
+  /** Person-wide memory works on this host. */
+  personWide: boolean;
+  /** Where the sheet's "this chat / this project" refer to. */
+  ctx: MemoryContext;
+  error?: string;
+  /** A refusal or an outcome worth saying ("Saved to this workspace instead"). */
+  notice?: string;
+  /** The last change that can be undone. */
+  undo?: { id: string; text: string };
+}
+
+export interface ProjectChoice {
+  workspace: string;
+  workspaceName: string;
+  org?: string;
+  projects: { id: string; name: string }[];
+}
+
+/** What deleting a chat would remove, for its confirmation (DC3). */
+export interface DeletePreview {
+  /** Memory only this chat taught. */
+  learned: MemoryItem[];
+  /** Files the agent made that can be removed here, and files that stay (replaced something, or the app has no delete action). */
+  removable: { title: string; app: string }[];
+  kept: { title: string; app: string }[];
+}
+
+export interface DeleteChoices {
+  /** Forget what only this chat taught (default: the setting). */
+  forgetMemory?: boolean;
+  /** Delete the files the agent made for it (default: no, they are the person's). */
+  deleteFiles?: boolean;
+}
+
+export interface DeleteOutcome {
+  forgotten: number;
+  filesDeleted: number;
+  filesAsked: number;
+  filesKept: number;
+}
+
 export interface TasksState {
   loaded: boolean;
   runs: RunSummary[];
   queued: QueuedTask[];
   days: DayUsage[];
   totals: { runs: number; input: number; output: number };
+  /** Runs the person asked to pause that have not reached their next step yet: shown as "Pausing…", not "Paused" (H3). */
+  pausing: string[];
 }
 
 export interface SearchHit {
@@ -85,7 +134,9 @@ export interface UiState {
   compacting: boolean;
   /** A run reached its token budget and waits for the person. */
   budgetAsk?: BudgetQuestion;
-  memory: { open: boolean; loading: boolean; text: string; entries: MemoryEntry[]; tasks: TaskRecord[]; error?: string };
+  memory: MemorySheetState;
+  /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
+  contexts: ProjectChoice[] | null;
 }
 
 export interface ContextMeter {
@@ -128,7 +179,7 @@ export function usageLast7Days(runs: readonly RunSummary[], now: number): { days
 
 export class Controller {
   readonly store: AgentStore;
-  readonly memory: MemoryStore;
+  readonly memory: MemoryEngine;
   /** The limit on runs at once, shared by every chat's session. */
   readonly slots: RunSlots;
   private sessionMap = new Map<string, AgentSession>();
@@ -149,8 +200,8 @@ export class Controller {
     const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal) });
     this.platform = platform;
     this.store = new AgentStore(platform.store);
-    this.memory = new MemoryStore(platform.store);
     const cfg = readSettings(init.settings);
+    this.memory = new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig });
     this.slots = new RunSlots(() => readSettings(this.mini.settings).maxRuns);
     this.state = {
       ready: false,
@@ -159,7 +210,7 @@ export class Controller {
       session: idleSession(),
       sessions: {},
       slots: { limit: cfg.maxRuns, running: 0, queued: 0 },
-      tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 } },
+      tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 }, pausing: [] },
       search: { query: "", hits: null },
       showArchived: false,
       models: [],
@@ -172,7 +223,8 @@ export class Controller {
       thinking: cfg.thinking,
       skills: [],
       compacting: false,
-      memory: { open: false, loading: false, text: "", entries: [], tasks: [] },
+      memory: { open: false, loading: false, items: [], personWide: false, ctx: {} },
+      contexts: null,
     };
     this.slots.onChange(() => {
       this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
@@ -200,9 +252,11 @@ export class Controller {
       contextWindow: this.window(),
       tokenBudget: cfg.tokenBudget,
       memory: cfg.memory,
+      memoryConfig: cfg.memoryConfig,
       rememberTasks: cfg.rememberTasks,
       autoCompact: cfg.autoCompact,
-      context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName },
+      tzOffsetMinutes: -new Date().getTimezoneOffset(),
+      context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org },
       origin: "ui" as const,
     };
   }
@@ -395,6 +449,8 @@ export class Controller {
   applyLaunch(l: Launch) {
     if (!hasLaunch(l)) return;
     const attachments = mergeAttachments(this.state.attachments, l.attachments);
+    // RC4: a hand-off can make the run stricter (a read-only recipe), never looser than the person's own mode.
+    if (l.mode) this.set({ mode: stricterMode(this.state.mode, l.mode) });
     if (l.send && l.prefill.trim() && this.state.models.length) {
       this.set({ attachments });
       void this.send(l.prefill, { literal: true });
@@ -457,8 +513,20 @@ export class Controller {
     }
   }
 
-  /** Delete a chat and everything kept for it (DC3). A run still going in it is stopped first. */
-  async remove(id: string) {
+  /** What deleting this chat would take with it besides its messages: for the confirmation (DC3). */
+  async deletePreview(id: string): Promise<DeletePreview> {
+    const [learned, { files }] = await Promise.all([this.memory.learnedFrom(id, this.memoryContext(this.state.convs.find((c) => c.id === id))).catch(() => []), this.store.chatFiles(id)]);
+    const { removable, kept } = splitFiles(files);
+    const label = (f: (typeof files)[number]) => ({ title: f.title || f.path || f.id || f.action, app: f.app });
+    return { learned, removable: removable.map(label), kept: kept.map(label) };
+  }
+
+  /**
+   * Delete a chat and everything kept for it (DC3). A run still going in it is stopped first. What only this chat taught is
+   * forgotten (the setting says whether that is the default), its finished-task records go with it, and the files the agent
+   * made for it are removed when the person chose to and the app has a delete action. Files that replaced something stay.
+   */
+  async remove(id: string, choices: DeleteChoices = {}): Promise<DeleteOutcome> {
     const sess = this.sessionOf(id);
     if (sess) {
       sess.stop();
@@ -467,6 +535,27 @@ export class Controller {
     }
     clearTimeout(this.draftTimers.get(id));
     this.draftTimers.delete(id);
+    const out: DeleteOutcome = { forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 };
+    const chat = (await this.store.getConversation(id).catch(() => undefined)) ?? undefined;
+    const mctx = this.memoryContext(chat);
+    // Files first: the run records that list them go with the chat.
+    const { files } = await this.store.chatFiles(id).catch(() => ({ files: [] as Awaited<ReturnType<AgentStore["chatFiles"]>>["files"] }));
+    const { removable, kept } = splitFiles(files);
+    out.filesKept = kept.length;
+    if (choices.deleteFiles) {
+      for (const f of removable) {
+        try {
+          const r = await this.mini.invoke(f.deleteAction!, { id: f.id });
+          if (r.status === "ok") out.filesDeleted++;
+          else if (r.status === "pending") out.filesAsked++;
+          else out.filesKept++;
+        } catch {
+          out.filesKept++;
+        }
+      }
+    } else out.filesKept += removable.length;
+    const gone = await this.memory.forgetChat(id, mctx, { forget: choices.forgetMemory }).catch((): ChatForget => ({ forgotten: [], revived: 0, detached: 0 }));
+    out.forgotten = gone.forgotten.length;
     const runIds = Object.values(this.state.runs).filter((r) => r.conversationId === id).map((r) => r.id);
     await this.store.deleteConversation(id);
     const convs = this.state.convs.filter((c) => c.id !== id);
@@ -476,7 +565,9 @@ export class Controller {
     delete sessions[id];
     this.set({ convs, runs, sessions });
     if (this.state.conv?.id === id) this.newChat();
+    if (this.state.memory.open) void this.loadMemory();
     void this.publishQueued();
+    return out;
   }
 
   // ---------------------------------------------------------------- the chat list (H1c)
@@ -508,12 +599,25 @@ export class Controller {
     return this.patchConv(id, { title: first && first.kind === "user" ? titleFrom(first.text) : "New chat", titleSet: false });
   }
 
-  /** Put a chat under a project label (empty: none). */
-  setProject(id: string, project: string) {
-    return this.patchConv(id, { project: project.replace(/\s+/g, " ").trim().slice(0, 40) });
+  /** Put a chat under a real project: its runs, its memory and the calls it makes use that project's context. Null: none. */
+  async setProject(id: string, choice: { workspace: string; project: string; name: string } | null) {
+    await this.patchConv(id, choice ? { project: choice.name.slice(0, 40), projectId: choice.project, projectWorkspace: choice.workspace } : { project: "" });
   }
 
-  /** Project labels in use, for the picker. */
+  /** The workspaces and projects the picker offers, from the host. Left null when this host cannot list them (the picker then shows nothing to pick). */
+  async loadContexts() {
+    try {
+      const r = (await this.mini.cap("storage.person", "contexts", {})) as { workspaces?: { id: string; name: string; org?: string; projects?: { id: string; name: string }[] }[] } | undefined;
+      const list: ProjectChoice[] = (r?.workspaces ?? [])
+        .filter((w) => Array.isArray(w.projects) && w.projects.length > 0)
+        .map((w) => ({ workspace: w.id, workspaceName: w.name, org: w.org, projects: w.projects! }));
+      this.set({ contexts: list });
+    } catch {
+      this.set({ contexts: null });
+    }
+  }
+
+  /** The picker's choices: real projects, with the project a chat is in marked. Chats made before projects were real keep their label. */
   projects(): string[] {
     return [...new Set(this.state.convs.map((c) => c.project).filter((p): p is string => !!p))].sort((a, b) => a.localeCompare(b));
   }
@@ -680,10 +784,16 @@ export class Controller {
     this.budgetResolve?.(a);
   }
 
-  // ---------------------------------------------------------------- memory
+  // ---------------------------------------------------------------- memory (MEM4: type, scope and source on every item)
+
+  /** Where the open chat is: its workspace, its (real) project, its id. */
+  memoryContext(chat: Pick<Conversation, "id" | "project" | "projectId"> | undefined = this.state.conv): MemoryContext {
+    const cx = this.mini.context;
+    return { workspace: cx?.workspace, org: cx?.org, project: chat?.projectId ?? cx?.project, chatId: chat?.id, workspaceName: this.state.workspaceName, projectName: chat?.project };
+  }
 
   async openMemory() {
-    this.set({ memory: { ...this.state.memory, open: true, loading: true, error: undefined } });
+    this.set({ memory: { ...this.state.memory, open: true, loading: true, error: undefined, notice: undefined } });
     await this.loadMemory();
   }
 
@@ -692,51 +802,96 @@ export class Controller {
   }
 
   async loadMemory() {
+    const ctx = this.memoryContext();
     try {
-      const [text, tasks] = await Promise.all([this.memory.text(), this.memory.tasks()]);
-      this.set({ memory: { ...this.state.memory, loading: false, text, entries: await this.memory.entries(), tasks, error: undefined } });
+      const [mine, others] = await Promise.all([this.memory.items(ctx, { all: true }), this.memory.allProjects(ctx)]);
+      this.set({ memory: { ...this.state.memory, loading: false, items: [...mine, ...others], personWide: this.memory.hasPerson, ctx, error: undefined } });
     } catch (e) {
       this.set({ memory: { ...this.state.memory, loading: false, error: errMessage(e) } });
     }
   }
 
-  /** Save the editor's text as the whole memory file. Returns false (and says why) when it was refused. */
-  async saveMemory(text: string): Promise<boolean> {
+  private async afterMemory(r?: SaveResult | boolean, text?: string): Promise<boolean> {
+    let notice: string | undefined;
+    let undo: MemorySheetState["undo"];
+    let ok = true;
+    if (typeof r === "object") {
+      ok = r.status !== "refused";
+      if (r.status === "refused") notice = r.reason;
+      else if (r.status === "proposed") notice = r.item?.why ?? "Saved as a suggestion.";
+      else if (r.status === "duplicate") notice = "Already in memory.";
+      else if (r.superseded?.length) notice = `Replaced: ${r.superseded.map((i) => `“${i.text.slice(0, 60)}”`).join(", ")}`;
+      else if (r.conflicts?.length) notice = `May disagree with: ${r.conflicts.map((i) => `“${i.text.slice(0, 60)}”`).join(", ")}`;
+      else if (r.reason) notice = r.reason;
+      if (r.undo && r.status === "saved") undo = { id: r.undo, text: text ?? r.item?.text ?? "" };
+    } else ok = r !== false;
+    await this.loadMemory();
+    this.set({ memory: { ...this.state.memory, error: ok ? undefined : notice, notice: ok ? notice : undefined, undo } });
+    return ok;
+  }
+
+  /** Add an item from the sheet. The person typing it is the author: a note about their health is allowed, a password never. */
+  async addMemory(text: string, o: { type?: MemoryType; scope?: ScopeKind } = {}): Promise<boolean> {
+    const ctx = this.memoryContext();
     try {
-      await this.memory.write(text);
-      await this.loadMemory();
-      return true;
+      const r = await this.memory.save({ text, type: o.type, scope: o.scope, aboutMe: o.scope === "person" }, ctx, { author: "person", chatId: ctx.chatId });
+      return await this.afterMemory(r, text);
     } catch (e) {
-      this.set({ memory: { ...this.state.memory, error: e instanceof MemoryError ? e.message : errMessage(e) } });
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
       return false;
     }
   }
 
-  /** Add a note from the sheet (same rules as the agent's remember: one short line, no secrets). */
-  async addNote(text: string): Promise<boolean> {
-    try {
-      await this.memory.remember(text);
-      await this.loadMemory();
-      return true;
-    } catch (e) {
-      this.set({ memory: { ...this.state.memory, error: e instanceof MemoryError ? e.message : errMessage(e) } });
-      return false;
-    }
+  async editMemory(id: string, text: string): Promise<boolean> {
+    return this.afterMemory(await this.memory.edit(id, text, this.memoryContext()), text);
   }
 
-  async forgetNote(e: MemoryEntry) {
-    await this.memory.forgetLine(e.line, e.text);
+  async pinMemory(id: string, on: boolean) {
+    await this.memory.pin(id, on, this.memoryContext());
     await this.loadMemory();
   }
 
-  async forgetTask(id: string) {
-    await this.memory.forgetTask(id);
+  async forgetMemory(id: string) {
+    await this.memory.remove(id, this.memoryContext());
+    await this.loadMemory();
+    this.set({ memory: { ...this.state.memory, undo: undefined } });
+  }
+
+  async acceptMemory(id: string) {
+    await this.memory.accept(id, this.memoryContext());
+    await this.loadMemory();
+  }
+
+  async declineMemory(id: string) {
+    await this.memory.decline(id, this.memoryContext());
     await this.loadMemory();
   }
 
   async keepTask(id: string, kept: boolean) {
-    await this.memory.keepTask(id, kept);
+    await this.memory.keep(id, kept, this.memoryContext());
     await this.loadMemory();
+  }
+
+  async moveMemory(id: string, to: ScopeKind): Promise<boolean> {
+    return this.afterMemory(await this.memory.move(id, to, this.memoryContext()));
+  }
+
+  async undoMemory() {
+    const u = this.state.memory.undo;
+    if (!u) return;
+    await this.memory.undo(u.id, this.memoryContext());
+    await this.loadMemory();
+    this.set({ memory: { ...this.state.memory, undo: undefined, notice: undefined } });
+  }
+
+  /** Everything the sheet shows, as text to keep (Markdown or JSON). */
+  exportMemory(format: "markdown" | "json", scope?: ScopeKind): Promise<string> {
+    return this.memory.export(this.memoryContext(), { format, scope });
+  }
+
+  /** "Don't remember" for one chat: nothing in it is recalled or saved. */
+  async setMemoryOff(id: string, off: boolean) {
+    await this.patchConv(id, { memoryOff: off });
   }
 
   stop() {
@@ -795,38 +950,59 @@ export class Controller {
     await this.mini.kv.set(STOP_KEY(runId), Date.now());
   }
 
-  /** Pause a run at its next step. The view that owns it does so (this one, or another pane through a flag). */
+  /**
+   * Pause a run at its next step. The view that owns it does so (this one, or another pane or a headless runner through a
+   * flag). The run is "pausing" until it really holds at a checkpoint; only then is it "paused".
+   */
   async requestPause(runId: string) {
     const own = this.sessionByRun(runId);
-    if (own) {
-      own.pause();
-      this.markPaused(runId, true);
-      return;
-    }
-    await this.mini.kv.set(K.ctl(runId), { cmd: "pause", at: Date.now() });
-    this.markPaused(runId, true);
+    if (own) own.pause();
+    else await this.mini.kv.set(K.ctl(runId), { cmd: "pause", at: Date.now() });
+    this.markPause(runId, "pausing");
   }
 
   async requestResume(runId: string) {
     const own = this.sessionByRun(runId);
-    if (own) {
-      own.resumeRun();
-      this.markPaused(runId, false);
-      return;
-    }
-    await this.mini.kv.set(K.ctl(runId), { cmd: "resume", at: Date.now() });
-    this.markPaused(runId, false);
+    if (own) own.resumeRun();
+    else await this.mini.kv.set(K.ctl(runId), { cmd: "resume", at: Date.now() });
+    this.markPause(runId, "none");
   }
 
-  private markPaused(runId: string, paused: boolean) {
+  private markPause(runId: string, how: "pausing" | "paused" | "none") {
     const t = this.state.tasks;
-    this.set({ tasks: { ...t, runs: t.runs.map((r) => (r.id === runId ? { ...r, paused: paused || undefined } : r)) } });
+    const pausing = t.pausing.filter((x) => x !== runId);
+    if (how === "pausing") pausing.push(runId);
+    this.set({ tasks: { ...t, pausing, runs: t.runs.map((r) => (r.id === runId ? { ...r, paused: how === "paused" || undefined, ...(how === "none" ? { takenOver: undefined } : {}) } : r)) } });
   }
 
-  /** Take over a run: it pauses at its next step and its chat opens, so you can read it and carry on yourself. */
+  /**
+   * Take over a run (H8): it pauses at its next step, its chat opens and the Browser tab it works in comes to the front, so
+   * the person can read, steer or act on the page themselves. `handBack` gives it back.
+   */
   async takeOver(runId: string, conversationId: string) {
-    await this.requestPause(runId);
+    const own = this.sessionByRun(runId);
+    if (own) own.takeOver();
+    else await this.mini.kv.set(K.ctl(runId), { cmd: "takeover", at: Date.now() });
+    this.markPause(runId, "pausing");
+    this.set({ tasks: { ...this.state.tasks, runs: this.state.tasks.runs.map((r) => (r.id === runId ? { ...r, takenOver: true } : r)) } });
     await this.open(conversationId);
+    const run = await this.store.getRun(runId).catch(() => undefined);
+    const tab = run?.tabId ?? this.state.runs[runId]?.tabId;
+    if (tab) {
+      try {
+        this.mini.ui.openView({ app: "dev.mini.browser", view: "main", slot: "pane", params: { tabId: tab } });
+      } catch {
+        // outside the shell
+      }
+    }
+  }
+
+  /** Hand a run back: it carries on from where it paused. */
+  async handBack(runId: string) {
+    const own = this.sessionByRun(runId);
+    if (own) own.handBack();
+    else await this.mini.kv.set(K.ctl(runId), { cmd: "handback", at: Date.now() });
+    this.markPause(runId, "none");
   }
 
   /** Load a run record (a sub-agent's, or one the chat shows) into the state. */
@@ -847,8 +1023,9 @@ export class Controller {
     const { days, totals } = usageLast7Days(top, now);
     const order = (r: RunSummary) => (r.status === "running" || r.status === "waiting" ? 0 : 1);
     const sorted = [...top].sort((a, b) => order(a) - order(b) || b.startedAt - a.startedAt).slice(0, 100);
-    // A run this view knows is paused is paused (its record may not be saved yet).
-    this.set({ tasks: { loaded: true, runs: sorted, queued, days, totals } });
+    // A pause that was asked for stays "pausing" until the run's record says it holds; a run that ended is no longer pausing.
+    const pausing = this.state.tasks.pausing.filter((id) => sorted.some((r) => r.id === id && (r.status === "running" || r.status === "waiting") && !r.paused));
+    this.set({ tasks: { loaded: true, runs: sorted, queued, days, totals, pausing } });
   }
 
   /** Publish this view's runs that wait for a slot so the Tasks view in any pane lists them. */
@@ -914,6 +1091,9 @@ export class Controller {
       out.pinned = cur.pinned;
       out.archived = cur.archived;
       out.project = cur.project;
+      out.projectId = cur.projectId;
+      out.projectWorkspace = cur.projectWorkspace;
+      out.memoryOff = cur.memoryOff;
       if (cur.titleSet) {
         out.title = cur.title;
         out.titleSet = true;
@@ -931,6 +1111,10 @@ export class Controller {
     switch (ev.type) {
       case "run": {
         this.set({ runs: { ...this.state.runs, [ev.run.id]: ev.run } });
+        // The loop saves the run as paused when it really holds at a checkpoint: that is when "pausing" becomes "paused".
+        const known = this.state.tasks.runs.find((r) => r.id === ev.run.id);
+        if (ev.run.paused && (!known?.paused || this.state.tasks.pausing.includes(ev.run.id))) this.markPause(ev.run.id, "paused");
+        else if (!ev.run.paused && known?.paused) this.markPause(ev.run.id, "none");
         break;
       }
       case "thinking": {
@@ -1003,10 +1187,16 @@ export class Controller {
         this.mini.kv.delete(K.ctl(rid)).catch(() => {});
         if (ctl.cmd === "pause") {
           sess.pause();
-          this.markPaused(rid, true);
+          this.markPause(rid, "pausing");
         } else if (ctl.cmd === "resume") {
           sess.resumeRun();
-          this.markPaused(rid, false);
+          this.markPause(rid, "none");
+        } else if (ctl.cmd === "takeover") {
+          sess.takeOver();
+          this.markPause(rid, "pausing");
+        } else if (ctl.cmd === "handback") {
+          sess.handBack();
+          this.markPause(rid, "none");
         }
       }
     }

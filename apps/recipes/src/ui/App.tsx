@@ -2,7 +2,7 @@
 import { Button, Card, Empty, ErrorNote, Field, Icon, IconButton, PageHead, Segmented, Skeleton, Tabs, Toggle } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Recipe, CATEGORIES, isHeartbeat, MODE_INFO, describeSchedule, deviceTzOffset, formatWhen } from "../core";
+import { type Recipe, CATEGORIES, KEY, isHeartbeat, MODE_INFO, describeSchedule, deviceTzOffset, formatWhen } from "../core";
 import { type RoutineRow, api, explain } from "./api";
 import { Detail } from "./Detail";
 import { Editor } from "./Editor";
@@ -43,6 +43,8 @@ export function App() {
     return () => { ro.disconnect(); off(); };
   }, []);
 
+  // The device's time zone is kept so routines made without one (by the agent, the CLI) still fire at local times.
+  useEffect(() => { void mini.kv.set(KEY.device, { tzOffsetMinutes: deviceTzOffset(), at: Date.now() }).catch(() => {}); }, []);
   useEffect(() => { mini.ui.setTitle("Recipes", d.recipes ? `${plural(d.recipes.length, "recipe")} · ${plural(d.routines?.length ?? 0, "routine")}` : undefined); }, [d.recipes?.length, d.routines?.length]);
 
   const routinesByRecipe = useMemo(() => {

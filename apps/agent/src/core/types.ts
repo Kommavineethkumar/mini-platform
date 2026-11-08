@@ -1,5 +1,6 @@
 // Core types for Mini's agent loop. Pure: no DOM, no SDK, so the loop runs in the UI and in the worker.
 import type { ActionInfo, InvokeResponse, MiniError, SideEffect } from "@mini/types";
+import type { MemoryConfig } from "./memory/config";
 
 export type { ActionInfo, InvokeResponse, MiniError, SideEffect };
 
@@ -115,6 +116,8 @@ export interface Step {
   virtual?: "ask" | "delegate";
   /** The sub-agent run of a delegate step; its steps are grouped under this one. */
   subRunId?: string;
+  /** The Browser did nothing because a page dialog is open (`blocked_by_dialog`); it does not count against the step limit. */
+  blocked?: boolean;
   /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. */
   ask?: { prompt: string; waitFor?: WaitFor };
 }
@@ -164,8 +167,10 @@ export interface Run {
   budget?: number;
   /** Set while the run waits for the person: the budget was reached. */
   pause?: { kind: "budget"; used: number; limit: number };
-  /** The person paused the run from the Tasks view; it carries on at its next step when resumed (H3). */
+  /** The run holds at its checkpoint because the person paused it (H3). Set only once it really stopped; until then it is "pausing". */
   paused?: boolean;
+  /** The person took the run over (H8): it is paused and the tab it works in is theirs until they hand it back. */
+  takenOver?: boolean;
   /** Set once a page the run read tried to instruct it: the run dropped to Ask for the rest of the task (H7). */
   guard?: GuardInfo;
   /** The checklist the model keeps (H19). */
@@ -187,6 +192,25 @@ export interface Run {
   /** Who started it: "ui" or "worker" (CLI / external agents through agent.ask.v1). */
   origin: "ui" | "worker";
   context?: unknown;
+  /** The Browser tab this run works in, once it has one (take over opens it). */
+  tabId?: string;
+  /** Files the run created or replaced (notes, documents), so deleting the chat can remove them (DC3). */
+  files?: FileRecord[];
+  /** What memory did for this run: items put in front of the model, and what was saved or proposed. */
+  memory?: { used: number; saved: number; proposed: number };
+}
+
+/** A file an action wrote for a run. `existed` is true when it replaced something that was there before: such a file is never deleted. */
+export interface FileRecord {
+  action: string;
+  app: string;
+  id?: string;
+  path?: string;
+  title?: string;
+  existed: boolean;
+  /** The action that removes it again (`notes.delete.v1`), when the app has one. Without it the file is listed and left in place. */
+  deleteAction?: string;
+  at: number;
 }
 
 export type WaitFor = { kind: "sign-in" | "mfa" | "captcha" | "other"; appId?: string; tabId?: string };
@@ -233,8 +257,13 @@ export interface Conversation {
   archived?: boolean;
   /** A name the person gave; auto-titling leaves it alone. */
   titleSet?: boolean;
-  /** Project label this chat belongs to. */
+  /** Project name this chat belongs to (what the picker shows). */
   project?: string;
+  /** The real project (and the workspace it lives in) the chat is scoped to: its runs and its memory use that context. */
+  projectId?: string;
+  projectWorkspace?: string;
+  /** Memory is off for this chat: nothing is recalled or saved (the chat's "Don't remember" switch). */
+  memoryOff?: boolean;
   /** When the last run ended; unread while it is newer than `seenAt`. */
   doneAt?: number;
   seenAt?: number;
@@ -251,6 +280,8 @@ export interface ConversationSummary {
   pinned?: boolean;
   archived?: boolean;
   project?: string;
+  projectId?: string;
+  memoryOff?: boolean;
   /** A run finished (or needs you) since the chat was last open. */
   unread?: boolean;
 }
@@ -266,6 +297,7 @@ export interface RunSummary {
   tokens: Usage;
   origin: "ui" | "worker";
   paused?: boolean;
+  takenOver?: boolean;
   parentRunId?: string;
 }
 
@@ -284,7 +316,8 @@ export interface Recipe {
 
 export interface KvStore {
   get<T = unknown>(key: string): Promise<T | undefined>;
-  set(key: string, value: unknown): Promise<void>;
+  /** `aboutMe` only matters for the person-wide store: the host refuses writes from an organisation's context without it (D19). */
+  set(key: string, value: unknown, o?: { aboutMe?: boolean }): Promise<void>;
   delete?(key: string): Promise<void>;
 }
 
@@ -329,7 +362,7 @@ export interface AgentPlatform {
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
   listTools(): Promise<ActionInfo[]>;
   /** `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). */
-  invoke(action: string, input: unknown, task: string, mode?: Mode): Promise<InvokeResponse>;
+  invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext): Promise<InvokeResponse>;
   waitRequest(id: string, signal?: AbortSignal): Promise<WaitResult>;
   /**
    * Ask the person something and wait (`actions.invoke/ask`). `onRequest` gets the request id as soon as it exists so the
@@ -337,11 +370,19 @@ export interface AgentPlatform {
    */
   ask?(task: string, q: AskQuestion, onRequest: (id: string) => void, signal?: AbortSignal): Promise<AskResult>;
   store: KvStore;
+  /** Person-wide storage (`storage.person`): absent when the host or the grant has none. */
+  personStore?: KvStore;
   emit(ev: AgentEvent): void;
   /** Tell the host the task ended so "allow for this task" decisions stop applying. */
   endTask?(task: string): Promise<void>;
   now?(): number;
   newId?(prefix: string): string;
+}
+
+/** The workspace and project a call runs in, when a chat is scoped to a project other than the one the view is open in. */
+export interface RunContext {
+  workspace?: string;
+  project?: string;
 }
 
 export interface SkillInfo {
@@ -377,7 +418,13 @@ export interface RunOptions {
   rememberTasks?: boolean;
   /** Summarise older messages when the context nears 75% of the window (default true). */
   autoCompact?: boolean;
-  context?: { workspace?: string; project?: string; workspaceName?: string; projectName?: string };
+  context?: { workspace?: string; project?: string; workspaceName?: string; projectName?: string; org?: string };
+  /** The context a sub-agent's calls run in: the project its parent's chat is scoped to. */
+  scope?: RunContext;
+  /** Memory settings (the Agent's settings, read once per run). Absent: the defaults. */
+  memoryConfig?: MemoryConfig;
+  /** Minutes east of UTC on the person's device, for actions that take a time zone (routines). */
+  tzOffsetMinutes?: number;
   origin?: "ui" | "worker";
   /** Pause, resume and steer from outside the loop (the Tasks view, the composer). */
   control?: RunControl;
@@ -390,6 +437,9 @@ export interface RunOptions {
 /** What the loop needs from the object that pauses and steers it. Implemented in `control.ts`. */
 export interface RunControl {
   readonly paused: boolean;
+  readonly takenOver?: boolean;
+  /** Look for pause, resume and stop requests made elsewhere (headless runs have no view to receive them). Called at each checkpoint. */
+  poll?(): Promise<void>;
   /** Resolves when the run may go on (at once if not paused); rejects never. Resolves early when `signal` aborts. */
   whenResumed(signal?: AbortSignal): Promise<void>;
   /** Called when the run starts or ends being paused at a checkpoint. */

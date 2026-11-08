@@ -21,6 +21,20 @@ export class Control implements RunControl {
     return this._paused;
   }
 
+  private _takenOver = false;
+  /** The person took the run over (H8): paused, and the page it works on is theirs until they hand it back. */
+  get takenOver() {
+    return this._takenOver;
+  }
+  takeOver() {
+    this._takenOver = true;
+    this.pause();
+  }
+  handBack() {
+    this._takenOver = false;
+    this.resume();
+  }
+
   pause() {
     if (this._paused) return;
     this._paused = true;
@@ -65,6 +79,71 @@ export class Control implements RunControl {
   onSteer(fn: () => void): () => void {
     this.steerListeners.add(fn);
     return () => this.steerListeners.delete(fn);
+  }
+}
+
+/** What a headless run reads from the store at a checkpoint: a stop request, and the last pause or resume command. */
+export interface RemoteState {
+  stop?: unknown;
+  ctl?: { cmd?: string; at?: number } | undefined;
+}
+
+/**
+ * Control for a run with no view (the CLI, external agents, routines): other apps pause, resume and stop it by writing
+ * `ctl:<run>` / `stop:<run>`, and the run looks for them at each checkpoint and while it is paused. A headless run is one
+ * long action with a time limit, so it can only wait so long paused: past `deadline` it stops instead of being killed.
+ */
+export class HeadlessControl extends Control {
+  /** The pause lasted past the action's time limit and the run was stopped. */
+  timedOut = false;
+  private seen = 0;
+  constructor(
+    private read: () => Promise<RemoteState>,
+    private onStop: () => void,
+    private o: { deadline?: number; pollMs?: number; sleep?: (ms: number) => Promise<void>; now?: () => number } = {},
+  ) {
+    super();
+  }
+
+  async poll(): Promise<void> {
+    let r: RemoteState = {};
+    try {
+      r = (await this.read()) ?? {};
+    } catch {
+      return;
+    }
+    if (r.stop) {
+      this.onStop();
+      this.resume();
+      return;
+    }
+    const c = r.ctl;
+    if (c && typeof c === "object" && typeof c.at === "number" && c.at > this.seen) {
+      this.seen = c.at;
+      if (c.cmd === "pause") this.pause();
+      else if (c.cmd === "resume") this.resume();
+      else if (c.cmd === "takeover") this.takeOver();
+      else if (c.cmd === "handback") this.handBack();
+    }
+  }
+
+  whenResumed(signal?: AbortSignal): Promise<void> {
+    if (!this.paused || signal?.aborted) return Promise.resolve();
+    this.onPausedAt?.(true);
+    const sleep = this.o.sleep ?? ((ms: number) => new Promise<void>((res) => setTimeout(res, ms)));
+    const now = this.o.now ?? (() => Date.now());
+    return (async () => {
+      while (this.paused && !signal?.aborted) {
+        if (this.o.deadline !== undefined && now() >= this.o.deadline) {
+          this.timedOut = true;
+          this.onStop();
+          break;
+        }
+        await sleep(this.o.pollMs ?? 1500);
+        await this.poll();
+      }
+      this.onPausedAt?.(false);
+    })();
   }
 }
 

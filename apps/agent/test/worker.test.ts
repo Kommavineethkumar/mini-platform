@@ -96,7 +96,9 @@ describe("agent.run.cancel.v1", () => {
     seed(kv, "run_h", "running", "worker");
     expect(await worker["agent.run.cancel.v1"]({ task: "run_a" }, ctx as never)).toMatchObject({ cancelled: true, runId: "run_a" });
     expect(await worker["agent.run.cancel.v1"]({ task: "run_b" }, ctx as never)).toMatchObject({ cancelled: false, reason: "already_finished" });
-    expect(await worker["agent.run.cancel.v1"]({ task: "run_h" }, ctx as never)).toMatchObject({ cancelled: false, reason: "headless_run" });
+    // A headless run has no view to stop it, so it looks for the request at its next step.
+    expect(await worker["agent.run.cancel.v1"]({ task: "run_h" }, ctx as never)).toMatchObject({ cancelled: true, runId: "run_h", note: expect.stringMatching(/next step/) });
+    expect(typeof kv.get("stop:run_h")).toBe("number");
     await expect(worker["agent.run.cancel.v1"]({ task: "run_zzz" }, ctx as never)).rejects.toMatchObject({ code: "not_found" });
     const none = fakeCtx([]);
     expect(await worker["agent.run.cancel.v1"]({}, none.ctx as never)).toEqual({ cancelled: false, reason: "no_active_run" });

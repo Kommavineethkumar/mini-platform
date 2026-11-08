@@ -33,6 +33,7 @@ function Usage({ s }: { s: UiState }) {
 
 function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat: () => void }) {
   const going = live(r);
+  const pausing = going && !r.paused && c.state.tasks.pausing.includes(r.id);
   const open = async () => {
     await c.open(r.conversationId);
     onOpenChat();
@@ -46,11 +47,12 @@ function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat
           {r.origin === "worker" ? " · started by another app" : ""}
         </div>
       </div>
-      {r.paused ? <Pill kind="neutral" icon="pause">Paused</Pill> : <StatusPill status={r.status} />}
+      {r.paused ? <Pill kind="neutral" icon="pause">{r.takenOver ? "Taken over" : "Paused"}</Pill> : pausing ? <Pill kind="neutral" icon="clock">{r.takenOver ? "Taking over…" : "Pausing…"}</Pill> : <StatusPill status={r.status} />}
       <div class="acts">
-        {going && !r.paused && <Button size="sm" icon="pause" onClick={() => void c.requestPause(r.id)}>Pause</Button>}
-        {going && r.paused && <Button size="sm" icon="play" kind="primary" onClick={() => void c.requestResume(r.id)}>Resume</Button>}
-        {going && <Button size="sm" onClick={() => void c.takeOver(r.id, r.conversationId).then(onOpenChat)} title="Pause the run and open its chat so you can steer it yourself">Take over</Button>}
+        {going && !r.paused && !pausing && <Button size="sm" icon="pause" onClick={() => void c.requestPause(r.id)}>Pause</Button>}
+        {going && (r.paused || pausing) && !r.takenOver && <Button size="sm" icon="play" kind="primary" onClick={() => void c.requestResume(r.id)}>{pausing ? "Cancel pause" : "Resume"}</Button>}
+        {going && r.takenOver && <Button size="sm" icon="play" kind="primary" onClick={() => void c.handBack(r.id)} title="Give the run back: it carries on from where it paused">Hand back</Button>}
+        {going && !r.takenOver && <Button size="sm" onClick={() => void c.takeOver(r.id, r.conversationId).then(onOpenChat)} title="Pause the run, open its chat and bring its browser tab to the front so you can steer it yourself">Take over</Button>}
         {going && <Button size="sm" icon="stop" onClick={() => void c.requestStop(r.id)}>Stop</Button>}
         {!going && <Button size="sm" kind="ghost" onClick={() => void open()}>Open chat</Button>}
         <Button size="sm" kind="ghost" onClick={() => openRun(c, r.id)}>Trace</Button>

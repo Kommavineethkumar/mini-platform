@@ -2,8 +2,9 @@
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
 import { compactConversation, compactable, contextUsed, estimateTokens, shouldCompact } from "./compact";
 import { Control, RunSlots, anySignal } from "./control";
-import { RunGuard, inspectResult, withoutEnvelope, wrapUntrusted } from "./guard";
-import { MemoryStore, memoryBlock } from "./memory";
+import { addFile, fileRecord, writePath } from "./files";
+import { RunGuard, inspectResult, isBlockedByDialog, withoutEnvelope, wrapUntrusted } from "./guard";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, NONE, coreBlock, retrievedBlock, type Injected, type MemoryContext } from "./memory";
 import { extractSources, resultForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { skillsBlock } from "./skills";
 import { AgentStore, titleFrom } from "./store";
@@ -53,6 +54,9 @@ const MAX_TODO_CALLS = 30;
 /** A sub-agent gets at most this many tool calls, and its report is cut at this length. */
 const SUB_MAX_STEPS = 25;
 const MAX_REPORT_CHARS = 12_000;
+/** Calls the Browser refused because a page dialog was open do not use up the step limit, up to this many in one run (so a model that ignores the dialog still ends). */
+const MAX_BLOCKED_FREE = 10;
+const BROWSER_APP = "dev.mini.browser";
 
 /** `provider::model` (as the model menu writes it) or a bare model id. */
 function parseModelSpec(s: string): { provider?: string; model?: string } {
@@ -89,6 +93,38 @@ export function appendUser(history: ModelMessage[], content: string | ContentBlo
     return;
   }
   history.push({ role: "user", content });
+}
+
+const isPlain = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Does this action take `tzOffsetMinutes`? (Declared in its input schema.) */
+function takesTz(action: Pick<ActionInfo, "input">): boolean {
+  const input = action.input as { properties?: Record<string, unknown> } | undefined;
+  return isPlain(input?.properties) && "tzOffsetMinutes" in (input!.properties as object);
+}
+
+/** Host name of a URL, or "". */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The model's copy of the history with the recalled notes added to the message that started this turn. The chat keeps
+ * the original: recalled notes are never saved in it, so they cannot pile up or outlive a Forget.
+ */
+export function withRecalled(history: ModelMessage[], turn: ModelMessage | undefined, text: string): ModelMessage[] {
+  if (!text || !turn) return history;
+  const at = history.indexOf(turn);
+  if (at < 0) return history;
+  const m = history[at];
+  const content: ContentBlock[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
+  const copy = history.slice();
+  copy[at] = { ...m, content: [{ type: "text", text }, ...content] };
+  return copy;
 }
 
 /** Close any assistant tool_use without a result (crash or stop mid-call) so the history stays valid. */
@@ -157,6 +193,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
   conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
   repairHistory(conv.history);
   appendUser(conv.history, userContent(input.text, input.attachments));
+  const turnMessage = conv.history[conv.history.length - 1];
   if ((!conv.title || conv.title === "New chat") && !conv.titleSet) conv.title = titleFrom(input.text);
   conv.updatedAt = startedAt;
   conv.lastRunId = runId;
@@ -167,6 +204,8 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
   }
 
   const saveRun = async () => {
+    if (opts.control?.takenOver) run.takenOver = true;
+    else delete run.takenOver;
     await store.saveRun(run, !isSub);
     p.emit({ type: "run", run: structuredCopy(run) });
   };
@@ -197,7 +236,8 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
     void saveRun();
   });
 
-  const toolSteps = () => run.steps.filter((s) => s.kind === "tool").length;
+  let blockedFree = 0;
+  const toolSteps = () => run.steps.filter((s) => s.kind === "tool" && !s.blocked).length;
   const island = (state: "working" | "needs" | "done" | "rest", text: string) =>
     !isSub &&
     p.emit({ type: "island", state, text, progress: state === "working" || state === "needs" ? { done: toolSteps(), total: maxSteps } : undefined });
@@ -210,19 +250,44 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
   } catch {
     actions = [];
   }
-  const memoryOn = opts.memory !== false && !isSub;
+  // A chat scoped to a project runs its calls in that project's context, not just under its label.
+  const runContext = conv.projectId ? { workspace: conv.projectWorkspace ?? opts.context?.workspace, project: conv.projectId } : opts.scope;
+  const memoryOn = opts.memory !== false && !isSub && !conv.memoryOff;
   const offered = filterActions(actions, { mode: opts.mode, memory: memoryOn });
   const tools: ToolMap = buildTools(actions, { mode: opts.mode, memory: memoryOn });
-  const memory = new MemoryStore(p.store, now);
-  let memoryText = "";
-  if (memoryOn) memoryText = await memory.text().catch(() => "");
+  // Memory (D16): the chat's scopes, the core block for the system prompt and the per-turn recall (MEM3). A chat with memory
+  // off neither reads nor writes it.
+  const memoryActive = memoryOn;
+  const memCfg = opts.memoryConfig ?? DEFAULT_MEMORY_CONFIG;
+  const memCtx: MemoryContext = {
+    workspace: opts.context?.workspace,
+    org: opts.context?.org,
+    project: conv.projectId ?? opts.context?.project,
+    chatId: conv.id,
+    workspaceName: opts.context?.workspaceName,
+    projectName: conv.project ?? opts.context?.projectName,
+  };
+  const memory = new MemoryEngine({ kv: p.store, person: p.personStore, config: memCfg, now });
+  const canRemember = offered.some((a) => a.id === "agent.memory.remember.v1");
+  let core: Injected = NONE;
+  let recalled: Injected = NONE;
+  if (memoryActive) {
+    try {
+      core = coreBlock(await memory.items(memCtx), memCfg, canRemember);
+      const hits = await memory.recall(input.text, memCtx, { limit: memCfg.retrievalK * 3 });
+      recalled = retrievedBlock(hits, memCfg, new Set(core.ids));
+    } catch {
+      // memory never stops a run
+    }
+  }
+  run.memory = { used: core.ids.length + recalled.ids.length, saved: 0, proposed: 0 };
   let skills: SkillInfo[] = [];
   if (!isSub && offered.some((a) => a.id === "agent.skill.read.v1")) skills = await p.listSkills?.().catch(() => [] as SkillInfo[]) ?? [];
   // The loop's own tools: the checklist, questions to the person, and (outside a sub-agent) delegation.
   const vOpts = { ask: !!p.ask, delegate: !isSub };
   const specs = [...tools.specs, ...virtualSpecs(vOpts)];
   const system = systemPrompt(opts, offered, now(), {
-    memory: memoryOn && !isSub ? memoryBlock(memoryText, offered.some((a) => a.id === "agent.memory.remember.v1")) : "",
+    memory: core.text,
     skills: isSub ? "" : skillsBlock(skills),
     todo: isSub ? "" : todoBlock(conv.todo),
     tools: vOpts,
@@ -273,8 +338,13 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
     await saveConv();
     const text = run.segments.filter((s): s is { type: "text"; text: string } => s.type === "text").map((s) => s.text).join("\n\n");
     // A finished task (one that used tools) is kept in memory for 30 days so the agent can recall it later.
-    if (status === "done" && memoryOn && opts.rememberTasks !== false && toolSteps() > 0) {
-      await memory.recordTask({ prompt: input.text, outcome: text, runId }).catch(() => undefined);
+    if (memoryActive) {
+      if (status === "done" && opts.rememberTasks !== false && toolSteps() > 0) {
+        const web = [...new Set(run.sources.map((s) => hostOf(s.url)).filter(Boolean))].slice(0, 3);
+        await memory.recordTask({ prompt: input.text, outcome: text, runId, chatId: conv!.id, flagged: !!run.guard?.flagged, web }, memCtx).catch(() => undefined);
+      }
+      // What the model was shown and the run finished with is reinforced; what nobody used fades (MEM4).
+      if (status === "done") await memory.noteUsed([...core.ids, ...recalled.ids], memCtx).catch(() => undefined);
     }
     island("done", status === "done" ? `${run.title} · done` : status === "stopped" ? `${run.title} · stopped` : `${run.title} · failed`);
     return { run: structuredCopy(run), conversation: structuredCopy(conv!), text };
@@ -341,6 +411,10 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
       if (!p.ask) return res("This version of Mini cannot ask the person inside a task. Put the question in your reply and stop.", true);
       const parsed = parseAsk(tu.input);
       if ("error" in parsed) return res(parsed.error, true);
+      // A hand-off to a tab is a Browser tab: say so (the question's appId defaults to the asking app) and default to this run's own tab.
+      if (parsed.q.waitFor && !parsed.q.waitFor.appId && (parsed.q.waitFor.tabId || guard.tabId)) {
+        parsed.q.waitFor = { ...parsed.q.waitFor, appId: BROWSER_APP, tabId: parsed.q.waitFor.tabId ?? guard.tabId };
+      }
       const { step, res: r, error } = await askPerson(parsed.q, `Asked you: ${parsed.q.prompt.length > 80 ? parsed.q.prompt.slice(0, 79) + "…" : parsed.q.prompt}`);
       if (error) return res(error, true);
       if (r?.status === "answered") return res(answerText(parsed as ParsedAsk, r));
@@ -376,6 +450,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
           maxSteps: Math.min(opts.maxSteps || 25, SUB_MAX_STEPS),
           tokenBudget: 0,
           memory: false,
+          scope: runContext,
           rememberTasks: false,
           control: opts.control,
           parent: { runId, stepId: step.id, guard },
@@ -460,10 +535,25 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
 
     // Keys that keep parallel runs apart (the run's own browser tab, its run id), then the call with the run's mode: the host
     // applies the mode as a downgrade only (CR A4), so a page that dropped this run to Ask holds for every later call.
-    const scoped = guard.scope(action, tu.input ?? {}, runId);
+    let scoped = guard.scope(action, tu.input ?? {}, runId, run.title);
+    // A routine or a digest the agent makes is in the person's time zone, not UTC: the device's offset goes with every call
+    // whose schema takes one and that the model left blank.
+    if (opts.tzOffsetMinutes !== undefined && takesTz(action) && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {
+      scoped = { ...(scoped as Record<string, unknown>), tzOffsetMinutes: opts.tzOffsetMinutes };
+    }
+    // A file this action writes: is something there already? (If we cannot tell, it counts as existing and is never deleted.)
+    let existedBefore: boolean | undefined;
+    const target = writePath(action.id, tu.input);
+    if (target) {
+      existedBefore = true;
+      if (actions.some((a) => a.id === "editor.read.v1")) {
+        const code = await p.invoke("editor.read.v1", { path: target, maxBytes: 1 }, runId, guard.mode, runContext).then(() => "", (e: unknown) => String((e as { code?: unknown })?.code ?? ""));
+        if (code === "not_found") existedBefore = false;
+      }
+    }
     let res: InvokeResponse;
     try {
-      res = await p.invoke(action.id, scoped, runId, guard.mode);
+      res = await p.invoke(action.id, scoped, runId, guard.mode, runContext);
       for (let round = 0; res.status === "pending" && round < MAX_WAIT_ROUNDS; round++) {
         step.status = "waiting";
         step.request = res.request;
@@ -478,7 +568,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
         step.status = "running";
         if (w.status === "allowed") {
           if (!run.grantsUsed.includes(action.id)) run.grantsUsed.push(action.id);
-          res = w.result ?? (await p.invoke(action.id, scoped, runId, guard.mode));
+          res = w.result ?? (await p.invoke(action.id, scoped, runId, guard.mode, runContext));
         } else {
           res = {
             status: "denied",
@@ -507,6 +597,11 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
     if (res.status === "ok") {
       step.status = "ok";
       step.summary = summarize(res.output);
+      if (action.id === "agent.memory.remember.v1" && run.memory && res.output && typeof res.output === "object") {
+        const st = (res.output as { status?: unknown }).status;
+        if (st === "saved") run.memory.saved++;
+        else if (st === "proposed") run.memory.proposed++;
+      }
       step.output = storable(withoutEnvelope(res.output));
       const src = extractSources(action.id, res.output);
       if (src.length) {
@@ -514,6 +609,16 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
         for (const s of src) if (!run.sources.some((x) => x.url === s.url)) run.sources.push(s);
       }
       guard.observe(action.id, res.output);
+      if (guard.tabId && run.tabId !== guard.tabId) run.tabId = guard.tabId;
+      const made = fileRecord(action, tu.input, res.output, actions, now(), existedBefore);
+      if (made) run.files = addFile(run.files, made);
+      const blocked = isBlockedByDialog(res.output);
+      if (blocked) {
+        // Nothing was done, so it is not an attempt: it neither costs a step nor counts as a failure.
+        step.blocked = blockedFree++ < MAX_BLOCKED_FREE;
+        step.status = "error";
+        step.error = "Waiting on a page dialog; nothing was done.";
+      }
       // Page content is data (H7): wrap it, and let a page that talks to the agent drop the run to Ask.
       const web = inspectResult(action.id, res.output);
       let content = resultForModel(web.web ? withoutEnvelope(res.output) : res.output);
@@ -527,7 +632,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
         }
       }
       await saveRun();
-      return { type: "tool_result", toolUseId: tu.id, content };
+      return { type: "tool_result", toolUseId: tu.id, content, ...(blocked ? { isError: true } : {}) };
     }
     if (res.status === "denied") {
       step.status = "denied";
@@ -598,6 +703,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
   const control = opts.control;
   /** Wait here while the person has paused the run (the Tasks view). Stop releases it. */
   const checkpoint = async () => {
+    await control?.poll?.();
     if (!control?.paused || signal?.aborted) return;
     run.paused = true;
     await saveRun();
@@ -645,7 +751,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
         provider: opts.provider || undefined,
         model: opts.model || undefined,
         system,
-        messages: conv.history,
+        messages: withRecalled(conv.history, turnMessage, recalled.text),
         tools: specs.length ? specs : undefined,
         maxTokens: opts.maxTokens ?? 4096,
         thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,
@@ -887,6 +993,19 @@ export class AgentSession {
 
   resumeRun() {
     this.ctl?.resume();
+    if (this.state.pauseRequested) this.set({ pauseRequested: false });
+  }
+
+  /** Take the run over (H8): it pauses at its next step and the page it works on is the person's until `handBack`. */
+  takeOver() {
+    if (!this.ctl || !this.state.running) return;
+    this.ctl.takeOver();
+    this.set({ pauseRequested: true });
+  }
+
+  /** Give the run back: it carries on from where it paused. */
+  handBack() {
+    this.ctl?.handBack();
     if (this.state.pauseRequested) this.set({ pauseRequested: false });
   }
 

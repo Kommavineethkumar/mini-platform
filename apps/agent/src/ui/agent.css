@@ -184,3 +184,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .trow .t { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trow .s { font-size: 12px; margin-top: 1px; }
 .trow .acts { display: flex; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+.mem-item { align-items: flex-start !important; }
+.mem-item.dormant, .mem-item.superseded { opacity: .7; }
+.mem-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.mem-acts { display: flex; align-items: center; gap: 4px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; max-width: 210px; }

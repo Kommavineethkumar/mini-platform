@@ -1,5 +1,5 @@
 import { MemoryKv } from "../src/core/store";
-import type { ActionInfo, AgentEvent, AgentPlatform, AskQuestion, AskResult, BudgetQuestion, CompleteRequest, InvokeResponse, Mode, ModelChunk, SkillBody, SkillInfo, WaitResult } from "../src/core/types";
+import type { ActionInfo, AgentEvent, AgentPlatform, AskQuestion, AskResult, BudgetQuestion, CompleteRequest, InvokeResponse, Mode, ModelChunk, RunContext, SkillBody, SkillInfo, WaitResult } from "../src/core/types";
 
 /** A plain success; the fake adds the invocation id. */
 export type OkResponse = { status: "ok"; output: unknown; invocation?: string };
@@ -93,9 +93,12 @@ export class FakePlatform implements AgentPlatform {
     };
   }
   ask: AgentPlatform["ask"] = undefined;
-  async invoke(action: string, input: unknown, task: string, mode?: Mode) {
+  /** The project context each invoke was sent with, parallel to `invocations`. */
+  contexts: (RunContext | undefined)[] = [];
+  async invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext) {
     this.invocations.push({ action, input, task });
     this.modes.push(mode);
+    this.contexts.push(context);
     const r = await this.invokeImpl(action, input, this.invocations.length);
     return r.status === "ok" && !("invocation" in r && r.invocation) ? { ...r, invocation: `inv_${this.invocations.length}` } : (r as InvokeResponse);
   }

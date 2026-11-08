@@ -8,7 +8,7 @@
 // one page attachment) show as chips and go to the model as context with the next message. `send: true` sends right away,
 // and so does `source: "palette"`, where the person already pressed Enter. Everything here is untrusted input from another
 // app: strings are bounded, unknown kinds become "text", and anything malformed is dropped rather than thrown.
-import type { ContextAttachment } from "./types";
+import type { ContextAttachment, Mode } from "./types";
 
 export const MAX_PREFILL = 20_000;
 export const MAX_ATTACHMENT_TEXT = 40_000;
@@ -20,6 +20,18 @@ export interface Launch {
   attachments: ContextAttachment[];
   send: boolean;
   source?: string;
+  /** RC4: a mode the hand-off asks for. It can only make the run stricter than the person's mode (see `stricterMode`). */
+  mode?: Mode;
+  /** A Recipes hand-off names the recipe it runs. */
+  recipe?: string;
+}
+
+const LAUNCH_MODES: Mode[] = ["read", "ask", "full"];
+const RANK: Record<Mode, number> = { read: 0, ask: 1, full: 2 };
+
+/** The stricter of the person's mode and the mode a hand-off asked for. A hand-off can never make a run looser (RC4). */
+export function stricterMode(base: Mode, asked: Mode | undefined): Mode {
+  return asked && RANK[asked] < RANK[base] ? asked : base;
 }
 
 const KINDS: ContextAttachment["kind"][] = ["page", "terminal", "file", "text"];
@@ -95,7 +107,9 @@ export function parseLaunch(params: unknown): Launch {
     }
   }
   const source = typeof p.source === "string" && p.source ? p.source.slice(0, 32) : undefined;
-  return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send: p.send === true || (source === "palette" && !!prefill.trim()), source };
+  const mode = LAUNCH_MODES.includes(p.mode as Mode) ? (p.mode as Mode) : undefined;
+  const recipe = typeof p.recipe === "string" && /^[A-Za-z0-9_.:-]{1,64}$/.test(p.recipe) ? p.recipe : undefined;
+  return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send: p.send === true || (source === "palette" && !!prefill.trim()), source, ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}) };
 }
 
 /** True when the params carry something to act on (a prompt or context), so the Agent should start a fresh chat for it. */

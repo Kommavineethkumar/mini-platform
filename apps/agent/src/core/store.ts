@@ -1,5 +1,8 @@
 // Conversations, runs and recipes in storage.kv. Indexes hold summaries; full objects live under their own keys.
-import type { Conversation, ConversationSummary, KvStore, Recipe, Run, RunSummary } from "./types";
+import { KEY as MEM_KEY } from "./memory/engine";
+import type { Conversation, ConversationSummary, FileRecord, KvStore, Recipe, Run, RunSummary } from "./types";
+
+const MEM_CHAT_KEY = MEM_KEY.chat;
 
 export const K = {
   convIndex: "conversations",
@@ -18,7 +21,7 @@ export const K = {
 };
 
 /** Keys of one chat's stored data, for deleting it (DC3). */
-export const convKeys = (convId: string) => [K.conv(convId), K.draft(convId)];
+export const convKeys = (convId: string) => [K.conv(convId), K.draft(convId), MEM_CHAT_KEY(convId)];
 
 const MAX_INDEX = 500;
 
@@ -34,6 +37,7 @@ export function runSummary(r: Run): RunSummary {
     tokens: r.tokens,
     origin: r.origin,
     ...(r.paused ? { paused: true } : {}),
+    ...(r.takenOver ? { takenOver: true } : {}),
     ...(r.parentRunId ? { parentRunId: r.parentRunId } : {}),
   };
 }
@@ -48,6 +52,8 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.pinned ? { pinned: true } : {}),
     ...(c.archived ? { archived: true } : {}),
     ...(c.project ? { project: c.project } : {}),
+    ...(c.projectId ? { projectId: c.projectId } : {}),
+    ...(c.memoryOff ? { memoryOff: true } : {}),
     ...(isUnread(c) ? { unread: true } : {}),
   };
 }
@@ -99,6 +105,12 @@ export class AgentStore {
         c.pinned = cur.pinned;
         c.archived = cur.archived;
         c.project = cur.project;
+        c.projectId = cur.projectId;
+        c.projectWorkspace = cur.projectWorkspace;
+        c.memoryOff = cur.memoryOff;
+        if (c.projectId === undefined) delete c.projectId;
+        if (c.projectWorkspace === undefined) delete c.projectWorkspace;
+        if (c.memoryOff === undefined) delete c.memoryOff;
         if (cur.seenAt !== undefined && cur.seenAt > (c.seenAt ?? 0)) c.seenAt = cur.seenAt;
         if (cur.titleSet) {
           c.title = cur.title;
@@ -117,6 +129,21 @@ export class AgentStore {
    * stop and pause flags), the run index entries that carry its usage, its unsent draft, and its queued starts.
    * Other chats are untouched. Files the agent made in the person's folders are not touched either.
    */
+  /** Everything the chat's runs made (files, from the runs' ledgers), and the ids of those runs, before the chat is deleted. */
+  async chatFiles(id: string): Promise<{ files: FileRecord[]; runIds: string[] }> {
+    const c = await this.getConversation(id);
+    const runIds = new Set<string>();
+    for (const it of c?.items ?? []) if (it.kind === "run") runIds.add(it.runId);
+    for (const r of await this.listRuns()) if (r.conversationId === id) runIds.add(r.id);
+    const files: FileRecord[] = [];
+    for (const rid of [...runIds]) {
+      const run = await this.getRun(rid);
+      for (const st of run?.steps ?? []) if (st.subRunId) runIds.add(st.subRunId);
+      for (const f of run?.files ?? []) files.push(f);
+    }
+    return { files, runIds: [...runIds] };
+  }
+
   async deleteConversation(id: string): Promise<void> {
     const c = await this.getConversation(id);
     const runIds = new Set<string>();
@@ -149,14 +176,19 @@ export class AgentStore {
   }
 
   /** Keep a chat's list fields (pin, archive, name, project, seen) in step with its stored object. */
-  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "seenAt">>): Promise<Conversation | undefined> {
+  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt">>): Promise<Conversation | undefined> {
     return this.serial(K.conv(id), async () => {
       const c = await this.getConversation(id);
       if (!c) return undefined;
       const next: Conversation = { ...c, ...patch };
       if (patch.pinned === false) delete next.pinned;
       if (patch.archived === false) delete next.archived;
-      if (patch.project === "") delete next.project;
+      if (patch.project === "") {
+        delete next.project;
+        delete next.projectId;
+        delete next.projectWorkspace;
+      }
+      if (patch.memoryOff === false) delete next.memoryOff;
       await this.writeConversation(next, { raw: true });
       return next;
     });

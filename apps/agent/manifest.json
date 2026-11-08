@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.1.0",
+  "version": "1.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -193,7 +193,7 @@
     {
       "id": "agent.run.cancel.v1",
       "title": "Stop the agent's current run",
-      "description": "Asks the agent to stop the run with this id (or the latest running one). Runs started from the Agent view stop within a couple of seconds; headless runs cannot be interrupted.",
+      "description": "Asks the agent to stop the run with this id (or the latest running one). A run in the Agent view stops within a couple of seconds; a headless run (the CLI, an external agent, a routine) stops at its next step.",
       "input": {
         "type": "object",
         "properties": {
@@ -214,10 +214,104 @@
           },
           "reason": {
             "type": "string"
+          },
+          "note": {
+            "type": "string"
           }
         }
       },
       "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.run.pause.v1",
+      "title": "Pause or resume the agent's run",
+      "description": "Asks the run with this id (or the latest running one) to hold at its next step, or to carry on with resume. The answer says `pausing` until the run has really stopped. A headless run can stay paused a few minutes at most, then it stops.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "description": "Run id. Defaults to the latest running run."
+          },
+          "resume": {
+            "type": "boolean",
+            "description": "Carry on instead of pausing."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "requested": {
+            "type": "boolean"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "pausing": {
+            "type": "boolean"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "headless": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.run.get.v1",
+      "title": "Get one agent run",
+      "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it).",
+      "input": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "description": "Run id."
+          }
+        },
+        "required": [
+          "task"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "conversationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "integer"
+          }
+        }
+      },
+      "sideEffect": "none",
       "handler": "worker"
     },
     {
@@ -273,7 +367,7 @@
     {
       "id": "agent.memory.remember.v1",
       "title": "Remember something",
-      "description": "Saves one short note to the agent's memory for this workspace, shown to the agent in every later chat. Use for lasting facts and preferences the person asked to remember, never for secrets. With kind \"task\" it keeps a task for 90 days instead.",
+      "description": "Saves one short item to the agent's memory: a fact, a preference, a procedure (how the person likes something done) or an episode. It goes to this workspace, this project or this chat, or follows the person when it is a preference learned in a personal workspace. Pass `replaces` when it corrects an older item. Never for secrets or private details. It can be refused or turned into a suggestion for the person to confirm (for example after a page tried to instruct the agent). With kind \"task\" it keeps a finished task for 90 days.",
       "input": {
         "type": "object",
         "properties": {
@@ -290,6 +384,44 @@
               "task"
             ],
             "description": "note (default) or task."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "fact",
+              "preference",
+              "episode",
+              "procedure"
+            ],
+            "description": "What kind of item. Default: guessed from the words."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "person",
+              "workspace",
+              "project",
+              "chat"
+            ],
+            "description": "Where it applies. Default: the project when there is one, else the workspace; a preference from a personal workspace follows the person."
+          },
+          "replaces": {
+            "type": "string",
+            "description": "The id or exact text of an item this corrects or updates."
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 400,
+            "description": "For an episode: what came of it."
+          },
+          "importance": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "aboutMe": {
+            "type": "boolean",
+            "description": "It is about the person, not about this organization's work. Asks the person to confirm before it goes person-wide from an organization's workspace."
           }
         },
         "required": [
@@ -299,14 +431,46 @@
       "output": {
         "type": "object",
         "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "saved",
+              "proposed",
+              "duplicate"
+            ]
+          },
           "remembered": {
+            "type": "string"
+          },
+          "id": {
             "type": "string"
           },
           "entry": {
             "type": "string"
           },
-          "notes": {
-            "type": "integer"
+          "scope": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "replaced": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "undo": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
           }
         }
       },
@@ -316,7 +480,7 @@
     {
       "id": "agent.memory.forget.v1",
       "title": "Forget something",
-      "description": "Removes a note (or a remembered task) from the agent's memory. Matches the exact note, or the one note containing the text; if several match it removes nothing and lists them.",
+      "description": "Removes an item (or a remembered task) from the agent's memory, by id or by its words. Matches the exact text, or the one item containing the text; if several match it removes nothing and lists them.",
       "input": {
         "type": "object",
         "properties": {
@@ -324,11 +488,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          },
+          "id": {
+            "type": "string",
+            "description": "An item id from agent.memory.recall.v1."
           }
-        },
-        "required": [
-          "text"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -353,7 +518,7 @@
     {
       "id": "agent.memory.recall.v1",
       "title": "Recall from memory",
-      "description": "Looks up the agent's saved notes and finished tasks for this workspace. Without a query it returns the newest.",
+      "description": "Looks up the agent's memory for this chat: notes, preferences, procedures and finished tasks, best match first (keywords, newest and most used win ties). Without a query it returns the newest. Each item says where it came from and when.",
       "input": {
         "type": "object",
         "properties": {
@@ -365,12 +530,43 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 50
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "fact",
+                "preference",
+                "episode",
+                "procedure"
+              ]
+            }
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "person",
+                "workspace",
+                "project",
+                "chat"
+              ]
+            }
+          },
+          "includeDormant": {
+            "type": "boolean",
+            "description": "Also items that faded from lack of use."
           }
         }
       },
       "output": {
         "type": "object",
         "properties": {
+          "items": {
+            "type": "array"
+          },
           "notes": {
             "type": "array",
             "items": {
@@ -561,6 +757,10 @@
       "reason": "Keep conversations, runs and recipes."
     },
     {
+      "id": "storage.person",
+      "reason": "Keep what you tell the agent about yourself across your personal workspaces. Never shared with an organization."
+    },
+    {
       "id": "shell.sidebar",
       "reason": "Show your chats and running tasks in Mini's sidebar"
     },
@@ -666,7 +866,63 @@
       "key": "rememberTasks",
       "type": "boolean",
       "title": "Remember finished tasks",
-      "description": "Keep a short record of tasks the agent finished for 30 days, so it can recall them. Tasks you keep last 90 days.",
+      "description": "Keep a short record of tasks the agent finished (30 days by default, 90 when you keep one) so it can recall them.",
+      "default": true
+    },
+    {
+      "key": "memoryPersonWide",
+      "type": "boolean",
+      "title": "Preferences follow me",
+      "description": "Preferences the agent learns in your personal workspaces, or that you mark \"about me\", apply in all of them. Never learned from or shared with an organization's workspace.",
+      "default": true
+    },
+    {
+      "key": "memoryLearnQuietly",
+      "type": "boolean",
+      "title": "Learn while it works",
+      "description": "The agent saves lasting facts and preferences on its own (you can see, edit and forget them). Off: it only suggests them and you confirm.",
+      "default": true
+    },
+    {
+      "key": "memoryMaxSavesPerRun",
+      "type": "number",
+      "title": "Most saves per task",
+      "description": "How many things the agent may save on its own in one task.",
+      "default": 5
+    },
+    {
+      "key": "memoryEpisodeDays",
+      "type": "number",
+      "title": "Keep finished tasks (days)",
+      "description": "How long a finished task stays in memory.",
+      "default": 30
+    },
+    {
+      "key": "memoryKeptDays",
+      "type": "number",
+      "title": "Keep tasks you kept (days)",
+      "description": "How long a task you chose to keep stays.",
+      "default": 90
+    },
+    {
+      "key": "memoryFactDays",
+      "type": "number",
+      "title": "Drop unused facts after (days)",
+      "description": "0 keeps facts and preferences until you forget them. Unused items fade to dormant first either way.",
+      "default": 0
+    },
+    {
+      "key": "memoryFading",
+      "type": "boolean",
+      "title": "Fade unused items",
+      "description": "Items that are never used fade to dormant (kept, but not shown to the agent) before anything is deleted.",
+      "default": true
+    },
+    {
+      "key": "memoryForgetWithChat",
+      "type": "boolean",
+      "title": "Deleting a chat forgets what only it taught",
+      "description": "When you delete a chat, notes that only that chat taught are forgotten too.",
       "default": true
     }
   ],

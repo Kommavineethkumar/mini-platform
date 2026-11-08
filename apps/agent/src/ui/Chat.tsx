@@ -2,7 +2,8 @@
 import { Button, Empty, Icon, IconButton, Skeleton, Tile, ago } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConversationSummary } from "../core/types";
-import type { Controller, UiState } from "./controller";
+import { readSettings } from "../core/settings";
+import type { Controller, DeletePreview, UiState } from "./controller";
 import { MemorySheet } from "./MemorySheet";
 import { Composer, NoModels, RunBody, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { Tasks } from "./Tasks";
@@ -39,19 +40,38 @@ const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "
 
 type RowMenuState = { id: string; kind: "menu" | "project" | "delete" } | undefined;
 
-function RowMenu({ c, cv, kind, onKind, onClose, running }: { c: Controller; cv: ConversationSummary; kind: "menu" | "project" | "delete"; onKind: (k: "menu" | "project" | "delete") => void; onClose: () => void; running: boolean }) {
+function RowMenu({ c, s, cv, kind, onKind, onClose, running }: { c: Controller; s: UiState; cv: ConversationSummary; kind: "menu" | "project" | "delete"; onKind: (k: "menu" | "project" | "delete") => void; onClose: () => void; running: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [project, setProject] = useState(cv.project ?? "");
+  const [preview, setPreview] = useState<DeletePreview | undefined>();
+  const [forgetMemory, setForgetMemory] = useState(readSettings(c.mini.settings).memoryConfig.forgetWithChat);
+  const [deleteFiles, setDeleteFiles] = useState(false);
   useEffect(() => {
     (ref.current?.querySelector("button, input") as HTMLElement | null)?.focus();
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [kind]);
+  useEffect(() => {
+    if (kind === "project" && s.contexts === null) void c.loadContexts();
+    if (kind === "delete") void c.deletePreview(cv.id).then(setPreview).catch(() => setPreview({ learned: [], removable: [], kept: [] }));
+  }, [kind]);
   const done = (fn: () => unknown) => () => {
     void fn();
     onClose();
   };
+  const del = async () => {
+    onClose();
+    const r = await c.remove(cv.id, { forgetMemory, deleteFiles });
+    const bits = [r.forgotten ? `forgot ${r.forgotten} note${r.forgotten === 1 ? "" : "s"}` : "", r.filesDeleted ? `deleted ${r.filesDeleted} file${r.filesDeleted === 1 ? "" : "s"}` : "", r.filesAsked ? `${r.filesAsked} file deletion${r.filesAsked === 1 ? " needs" : "s need"} your OK in Requests` : ""].filter(Boolean);
+    if (bits.length) {
+      try {
+        c.mini.ui.toast(`Chat deleted: ${bits.join(", ")}.`);
+      } catch {
+        // outside the shell
+      }
+    }
+  };
+  const choices = s.contexts ?? [];
   return (
     <>
       <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 34 }} />
@@ -61,29 +81,51 @@ function RowMenu({ c, cv, kind, onKind, onClose, running }: { c: Controller; cv:
             <button type="button" role="menuitem" class="mrow" onClick={done(() => c.pin(cv.id, !cv.pinned))}><span class="l"><Icon name="pin" size={13} />{cv.pinned ? "Unpin" : "Pin to top"}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={() => { onClose(); c.startRename(cv.id); }}><span class="l"><Icon name="edit" size={13} />Rename</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={() => onKind("project")}><span class="l"><Icon name="folder" size={13} />{cv.project ? `Project: ${cv.project}` : "Move to project…"}</span></button>
+            <button type="button" role="menuitem" class="mrow" aria-checked={!cv.memoryOff} onClick={done(() => c.setMemoryOff(cv.id, !cv.memoryOff))}><span class="l"><Icon name="note" size={13} />{cv.memoryOff ? "Memory is off here: turn on" : "Don't remember in this chat"}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => c.archive(cv.id, !cv.archived))}><span class="l"><Icon name="box" size={13} />{cv.archived ? "Unarchive" : "Archive"}</span></button>
             <button type="button" role="menuitem" class="mrow danger" onClick={() => onKind("delete")}><span class="l"><Icon name="trash" size={13} />Delete…</span></button>
           </>
         )}
         {kind === "project" && (
-          <form style={{ display: "flex", flexDirection: "column", gap: 6, padding: 6 }} onSubmit={(e) => { e.preventDefault(); void c.setProject(cv.id, project); onClose(); }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 2, padding: 6, maxHeight: 300, overflowY: "auto" }}>
             <div class="menu-head" style={{ padding: "0 2px" }}>Project</div>
-            <input class="inp" aria-label="Project name" placeholder="No project" list="ag-projects" value={project} onInput={(e) => setProject((e.target as HTMLInputElement).value)} />
-            <datalist id="ag-projects">{c.projects().map((p) => <option value={p} />)}</datalist>
-            <div style={{ display: "flex", gap: 6 }}>
-              <Button type="submit" size="sm" kind="primary">Save</Button>
-              {cv.project && <Button size="sm" onClick={() => { void c.setProject(cv.id, ""); onClose(); }}>Remove</Button>}
-            </div>
-          </form>
+            <div class="muted" style={{ fontSize: 11.5, padding: "0 2px 4px" }}>The chat's tools and memory use the project you pick.</div>
+            {s.contexts === null && <div class="muted" style={{ fontSize: 12, padding: 4 }}>Projects are not available on this host.</div>}
+            {choices.length === 0 && s.contexts !== null && <div class="muted" style={{ fontSize: 12, padding: 4 }}>There are no projects yet. Make one in Mini's sidebar.</div>}
+            {choices.map((w) => (
+              <div key={w.workspace}>
+                <div class="menu-head" style={{ padding: "4px 2px 0", fontSize: 11 }}>{w.workspaceName}{w.org ? " · organization" : ""}</div>
+                {w.projects.map((p) => (
+                  <button key={p.id} type="button" role="menuitemradio" aria-checked={cv.projectId === p.id} class="mrow" onClick={done(() => c.setProject(cv.id, { workspace: w.workspace, project: p.id, name: p.name }))}>
+                    <span class="l"><Icon name="folder" size={13} />{p.name}</span>{cv.projectId === p.id && <Icon name="check" size={12} />}
+                  </button>
+                ))}
+              </div>
+            ))}
+            {cv.project && <button type="button" role="menuitem" class="mrow" onClick={done(() => c.setProject(cv.id, null))}><span class="l">No project</span></button>}
+          </div>
         )}
         {kind === "delete" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 8 }} role="alertdialog" aria-label="Delete chat">
             <div style={{ fontWeight: 650, fontSize: 13 }}>Delete this chat?</div>
             <div class="muted" style={{ fontSize: 12 }}>
-              This deletes its messages, attachments, run traces, usage counts and unsent draft. {running ? "The run going in it stops first. " : ""}Files the agent made in your folders and what it saved to memory stay.
+              This deletes its messages, attachments, run traces, usage counts, unsent draft and finished-task records. {running ? "The run going in it stops first." : ""}
             </div>
+            {preview && preview.learned.length > 0 && (
+              <label class="muted" style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "flex-start" }}>
+                <input type="checkbox" checked={forgetMemory} onChange={(e) => setForgetMemory((e.target as HTMLInputElement).checked)} />
+                <span>Forget the {preview.learned.length} thing{preview.learned.length === 1 ? "" : "s"} only this chat taught the agent</span>
+              </label>
+            )}
+            {preview && preview.removable.length > 0 && (
+              <label class="muted" style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "flex-start" }}>
+                <input type="checkbox" checked={deleteFiles} onChange={(e) => setDeleteFiles((e.target as HTMLInputElement).checked)} />
+                <span>Also delete the {preview.removable.length} file{preview.removable.length === 1 ? "" : "s"} the agent made ({preview.removable.slice(0, 3).map((f) => f.title).join(", ")}{preview.removable.length > 3 ? ", …" : ""})</span>
+              </label>
+            )}
+            {preview && preview.kept.length > 0 && <div class="muted" style={{ fontSize: 12 }}>{preview.kept.length} file{preview.kept.length === 1 ? "" : "s"} the agent wrote stay where {preview.kept.length === 1 ? "it is" : "they are"}: they replaced something or can't be removed from here.</div>}
             <div style={{ display: "flex", gap: 6 }}>
-              <Button size="sm" kind="danger" onClick={() => { void c.remove(cv.id); onClose(); }}>Delete chat</Button>
+              <Button size="sm" kind="danger" onClick={() => void del()}>Delete chat</Button>
               <Button size="sm" onClick={onClose}>Cancel</Button>
             </div>
           </div>
@@ -125,7 +167,7 @@ function ConvRow({ c, s, cv }: { c: Controller; s: UiState; cv: ConversationSumm
         </button>
       )}
       {!renaming && <span class="del"><IconButton icon="more" size={13} label={`Actions for chat ${cv.title}`} onClick={() => setMenu({ id: cv.id, kind: "menu" })} /></span>}
-      {menu && <RowMenu c={c} cv={cv} kind={menu.kind} onKind={(kind) => setMenu({ id: cv.id, kind })} onClose={() => setMenu(undefined)} running={!!sess?.running} />}
+      {menu && <RowMenu c={c} s={s} cv={cv} kind={menu.kind} onKind={(kind) => setMenu({ id: cv.id, kind })} onClose={() => setMenu(undefined)} running={!!sess?.running} />}
     </div>
   );
 }

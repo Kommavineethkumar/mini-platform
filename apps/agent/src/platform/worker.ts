@@ -63,6 +63,18 @@ export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
         await ctx.cap("storage.kv", "delete", { key });
       },
     },
+    personStore: {
+      async get(key) {
+        const r = await ctx.cap<{ value?: unknown }>("storage.person", "get", { key });
+        return (r?.value ?? undefined) as never;
+      },
+      async set(key, value, o) {
+        await ctx.cap("storage.person", "set", { key, value, ...(o?.aboutMe ? { aboutMe: true } : {}) });
+      },
+      async delete(key) {
+        await ctx.cap("storage.person", "delete", { key });
+      },
+    },
     emit(ev) {
       if (ev.type !== "island") return;
       const progress = ev.progress && ev.progress.total ? ev.progress.done / ev.progress.total : undefined;

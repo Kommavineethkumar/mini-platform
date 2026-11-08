@@ -1,10 +1,11 @@
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { HeadlessControl } from "./core/control";
 import { RunGuard } from "./core/guard";
 import { runTurn } from "./core/loop";
-import { MemoryError, MemoryStore } from "./core/memory";
+import { MemoryEngine, forget, recall, remember, type Caller, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { MODES, readSettings } from "./core/settings";
-import type { Mode } from "./core/types";
+import type { Mode, Run } from "./core/types";
 import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
 import { AgentStore, K } from "./core/store";
 import { asModels, windowFor } from "./platform/common";
@@ -28,6 +29,9 @@ function stricter(base: Mode, asked: unknown): Mode {
   return MODES.includes(asked as Mode) && rank[asked as Mode] < rank[base] ? (asked as Mode) : base;
 }
 
+/** A headless run is one action with a 10 minute limit: a pause longer than this ends the run instead of letting the host kill it. */
+const HEADLESS_PAUSE_LIMIT_MS = 9 * 60_000;
+
 /** A run of a chat that has not moved for this long is treated as dead (a closed view cannot finish it). */
 const STALE_RUN_MS = 30 * 60_000;
 
@@ -36,45 +40,67 @@ function clampInt(v: unknown, lo: number, hi: number, dflt: number): number {
   return Math.max(lo, Math.min(hi, n));
 }
 
+async function findRun(ctx: WorkerCtx, task: unknown): Promise<{ run: Run } | { result: Record<string, unknown> }> {
+  const store = new AgentStore(createWorkerPlatform(ctx).store);
+  const wanted = typeof task === "string" && task ? task : undefined;
+  const run = wanted ? await store.getRun(wanted) : await store.getRun((await store.listRuns()).find((r) => r.status === "running" || r.status === "waiting")?.id ?? "");
+  if (!run) {
+    if (wanted) throw Object.assign(new Error(`There is no run ${wanted}.`), { code: "not_found" });
+    return { result: { cancelled: false, reason: "no_active_run" } };
+  }
+  if (run.status !== "running" && run.status !== "waiting") return { result: { cancelled: false, runId: run.id, reason: "already_finished", status: run.status } };
+  return { run };
+}
+
 function invalid(message: string): Error {
   return Object.assign(new Error(message), { code: "invalid_input" });
 }
 
-/** Memory errors are the caller's input (too long, a secret, full): report them as invalid input with the reason. */
-async function mem<T>(fn: () => Promise<T>): Promise<T> {
+/** Who is calling a memory action, from the run record and the actor: provenance and the guard's flag come from the host's record, not from the model. */
+async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller }> {
+  const platform = createWorkerPlatform(ctx);
+  const cfg = readSettings(ctx.settings);
+  const store = new AgentStore(platform.store);
+  const kind = ctx.actor?.kind;
+  const runId = kind === "agent" && typeof ctx.task === "string" && ctx.task ? ctx.task : undefined;
+  const run = runId ? await store.getRun(runId).catch(() => undefined) : undefined;
+  const conv = run ? await store.getConversation(run.conversationId).catch(() => undefined) : undefined;
+  const web = run ? [...new Set(run.sources.map((s) => hostOf(s.url)).filter(Boolean))].slice(0, 3) : undefined;
+  const who: Who = {
+    author: kind === "external" ? "external" : kind === "user" ? "person" : "agent",
+    runId,
+    chatId: run?.conversationId,
+    flagged: !!run?.guard?.flagged,
+    ...(web?.length ? { web } : {}),
+  };
+  if (conv?.memoryOff) throw invalid("Memory is off for this chat.");
+  const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project };
+  return { engine: new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig }), c: { who, ctx: mctx } };
+}
+
+function hostOf(url: string): string {
   try {
-    return await fn();
-  } catch (e) {
-    throw e instanceof MemoryError ? invalid(e.message) : e;
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
   }
 }
 
 export default {
-  // ---- memory (PAR5): the model's way into memory.md. The person edits the same file in the Agent view.
-  async "agent.memory.remember.v1"(input: { text?: string; kind?: string }, ctx: WorkerCtx) {
-    const m = new MemoryStore(createWorkerPlatform(ctx).store);
-    if (input?.kind === "task") {
-      // A task remembered on purpose is kept 90 days instead of 30.
-      const text = typeof input.text === "string" ? input.text : "";
-      if (!text.trim()) throw invalid("text is required");
-      const r = await m.recordTask({ prompt: text, outcome: "", kept: true });
-      return { remembered: "task", id: r.id, keptUntil: new Date(r.expiresAt).toISOString().slice(0, 10) };
-    }
-    const r = await mem(() => m.remember(input?.text));
-    return { remembered: r.added ? "note" : "already known", entry: r.entry, notes: r.entries };
+  // ---- memory (PAR5, MEM2): typed items with provenance. The person edits them in the Agent view's Memory sheet.
+  async "agent.memory.remember.v1"(input: RememberInput, ctx: WorkerCtx) {
+    const { engine, c } = await caller(ctx);
+    return remember(engine, input, c);
   },
 
-  async "agent.memory.forget.v1"(input: { text?: string }, ctx: WorkerCtx) {
-    const m = new MemoryStore(createWorkerPlatform(ctx).store);
-    const r = await mem(() => m.forget(input?.text));
-    if (r.removed.length || r.candidates) return r;
-    // Not a note: it may be a finished task.
-    return { removed: await m.forgetTaskMatching(String(input?.text ?? "")) };
+  async "agent.memory.forget.v1"(input: { text?: string; id?: string }, ctx: WorkerCtx) {
+    const { engine, c } = await caller(ctx);
+    return forget(engine, input, c);
   },
 
-  async "agent.memory.recall.v1"(input: { query?: string; limit?: number }, ctx: WorkerCtx) {
-    const m = new MemoryStore(createWorkerPlatform(ctx).store);
-    return m.recall(input?.query, clampInt(input?.limit, 1, 50, 10));
+  async "agent.memory.recall.v1"(input: RecallInput, ctx: WorkerCtx) {
+    const { engine, c } = await caller(ctx);
+    return recall(engine, input, c);
   },
 
   // ---- skills (PAR6)
@@ -105,10 +131,29 @@ export default {
     }
     // The model's window decides when to compact; a host that cannot say leaves it unknown (no auto-compaction).
     const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
+    // A headless run can be paused, resumed and stopped from outside: it looks for the request at each step (see HeadlessControl).
+    const ac = new AbortController();
+    let watched = "";
+    const control = new HeadlessControl(
+      async () => {
+        if (!watched) return {};
+        const [stop, ctl] = await Promise.all([platform.store.get(K.stop(watched)), platform.store.get<{ cmd?: string; at?: number }>(K.ctl(watched))]);
+        return { stop, ctl };
+      },
+      () => ac.abort(),
+      { deadline: Date.now() + HEADLESS_PAUSE_LIMIT_MS },
+    );
     const r = await runTurn(platform, {
       text: prompt,
       conversationId: typeof input.conversationId === "string" ? input.conversationId : undefined,
+      signal: ac.signal,
+      onRun: (run) => {
+        watched = run.id;
+      },
       options: {
+        control,
+        memoryConfig: cfg.memoryConfig,
+        context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
         mode: stricter(cfg.mode, input.mode),
         provider,
         model: modelId,
@@ -120,7 +165,6 @@ export default {
         memory: cfg.memory,
         rememberTasks: cfg.rememberTasks,
         autoCompact: cfg.autoCompact,
-        context: { workspace: ctx.context?.workspace, project: ctx.context?.project },
         origin: "worker",
       },
     });
@@ -133,6 +177,7 @@ export default {
       conversationId: r.conversation.id,
       status: r.run.status,
       steps: r.run.steps.filter((x) => x.kind === "tool").length,
+      ...(control.timedOut ? { note: "The run was paused longer than a headless run can wait, so it was stopped." } : {}),
     };
   },
 
@@ -177,19 +222,47 @@ export default {
     return { report: r.text, runId: r.run.id, status: r.run.status, steps: r.run.steps.filter((x) => x.kind === "tool").length };
   },
 
-  /** Stop a run from another app (the Browser's Stop, the CLI). Runs started in a view end within ~2 s; headless runs cannot be interrupted. */
+  /** Stop a run from another app (the Browser's Stop, the CLI). A run in a view ends within ~2 s; a headless run ends at its next step. */
   async "agent.run.cancel.v1"(input: { task?: string }, ctx: WorkerCtx) {
-    const store = new AgentStore(createWorkerPlatform(ctx).store);
-    const wanted = typeof input?.task === "string" && input.task ? input.task : undefined;
-    const run = wanted ? await store.getRun(wanted) : await store.getRun((await store.listRuns()).find((r) => r.status === "running" || r.status === "waiting")?.id ?? "");
-    if (!run) {
-      if (wanted) throw Object.assign(new Error(`There is no run ${wanted}.`), { code: "not_found" });
-      return { cancelled: false, reason: "no_active_run" };
-    }
-    if (run.status !== "running" && run.status !== "waiting") return { cancelled: false, runId: run.id, reason: "already_finished", status: run.status };
-    if (run.origin === "worker") return { cancelled: false, runId: run.id, reason: "headless_run" };
+    const found = await findRun(ctx, input?.task);
+    if ("result" in found) return found.result;
+    const run = found.run;
     await ctx.cap("storage.kv", "set", { key: K.stop(run.id), value: Date.now() });
-    return { cancelled: true, runId: run.id };
+    return { cancelled: true, runId: run.id, ...(run.origin === "worker" ? { note: "This run has no view, so it ends at its next step." } : {}) };
+  },
+
+  /**
+   * Pause (or resume) a run from another app (the Browser's Pause, the CLI, a headless caller). The run holds at its next
+   * step: `paused: true` is only reported once it has, until then it is `pausing`. A headless run can wait paused for a few
+   * minutes at most (its action has a time limit); after that it stops.
+   */
+  async "agent.run.pause.v1"(input: { task?: string; resume?: boolean }, ctx: WorkerCtx) {
+    const found = await findRun(ctx, input?.task);
+    if ("result" in found) return { paused: false, ...found.result, requested: false };
+    const run = found.run;
+    const resume = input?.resume === true;
+    await ctx.cap("storage.kv", "set", { key: K.ctl(run.id), value: { cmd: resume ? "resume" : "pause", at: Date.now() } });
+    return resume
+      ? { requested: true, paused: false, runId: run.id }
+      : { requested: true, paused: run.paused === true, pausing: run.paused !== true, runId: run.id, headless: run.origin === "worker", ...(run.origin === "worker" ? { note: "A headless run can stay paused for a few minutes at most, then it stops." } : {}) };
+  },
+
+  /** One run: its status and the plain text of its answer (CR V1: Voice speaks it). */
+  async "agent.run.get.v1"(input: { task?: string }, ctx: WorkerCtx) {
+    const store = new AgentStore(createWorkerPlatform(ctx).store);
+    const id = typeof input?.task === "string" ? input.task : "";
+    const run = id ? await store.getRun(id) : undefined;
+    if (!run) throw Object.assign(new Error(`There is no run ${id || "(none given)"}.`), { code: "not_found" });
+    const text = run.segments.filter((s): s is { type: "text"; text: string } => s.type === "text").map((s) => s.text).join("\n\n").trim();
+    return {
+      runId: run.id,
+      conversationId: run.conversationId,
+      status: run.status,
+      ...(run.paused ? { paused: true } : {}),
+      ...(run.status !== "running" && run.status !== "waiting" && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
+      ...(run.error ? { error: run.error } : {}),
+      steps: run.steps.filter((x) => x.kind === "tool").length,
+    };
   },
 
   async "agent.runs.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {

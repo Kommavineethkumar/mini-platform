@@ -189,9 +189,9 @@ describe("Controller: chat list", () => {
 
     await c.pin(first, true);
     await c.rename(second, "Renamed second");
-    await c.setProject(second, "Work");
+    await c.setProject(second, { workspace: "local:w", project: "p_work", name: "Work" });
     expect(c.state.convs.find((x) => x.id === first)!.pinned).toBe(true);
-    expect(c.state.convs.find((x) => x.id === second)).toMatchObject({ title: "Renamed second", project: "Work" });
+    expect(c.state.convs.find((x) => x.id === second)).toMatchObject({ title: "Renamed second", project: "Work", projectId: "p_work" });
     expect(c.projects()).toEqual(["Work"]);
     // an empty name goes back to the automatic one
     await c.rename(second, "  ");

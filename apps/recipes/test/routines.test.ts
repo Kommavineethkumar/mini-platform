@@ -1,6 +1,6 @@
 // Routines (H12): heartbeats, the agent's routine actions, auto-pause hooks, and the mode gate (P0 R1).
 import { describe, expect, it } from "vitest";
-import { FIRE_ACTION, gateReason, modeForCreator, scheduleFromArgs, summarizeRun, type Recipe, type Routine } from "../src/core";
+import { FIRE_ACTION, resolveTz, gateReason, modeForCreator, scheduleFromArgs, summarizeRun, type Recipe, type Routine } from "../src/core";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
@@ -251,5 +251,51 @@ describe("heartbeat runs", () => {
     const { routine } = await worker["recipes.routine.create.v1"]({ recipeId: "daily-standup", inputs: {}, every: 5 }, c.ctx);
     await expect(worker["recipes.routine.fire.v1"]({ routineId: routine.id }, c.ctx)).rejects.toThrow(/failed/);
     expect((c.store.get(`history:${routine.id}`) as any[]).length).toBe(1);
+  });
+});
+
+describe("PL-39: a routine the agent makes uses the person's local time zone, not UTC", () => {
+  it("resolveTz prefers the caller's zone, then the device's, and says when it is guessing UTC", () => {
+    expect(resolveTz(330, { tzOffsetMinutes: -300 })).toEqual({ tz: 330, source: "given" });
+    expect(resolveTz(undefined, { tzOffsetMinutes: -300 })).toEqual({ tz: -300, source: "device" });
+    expect(resolveTz(undefined, undefined)).toEqual({ tz: 0, source: "assumed-utc" });
+    expect(resolveTz(null, { at: 1 })).toEqual({ tz: 0, source: "assumed-utc" });
+    expect(resolveTz(99999, undefined).tz).toBe(840);
+  });
+
+  it("a routine created with no zone takes the one the Recipes view recorded", async () => {
+    const c = fakeCtx({ actor: AGENT });
+    c.store.set("device", { tzOffsetMinutes: 330, at: 1 });
+    const out = await worker["recipes.routine.create.v1"]({ conversationId: "conv_1", prompt: "p", daily: "08:30" }, c.ctx);
+    expect(out.routine.tzOffsetMinutes).toBe(330);
+    expect(out.timeZone).toEqual({ offsetMinutes: 330, source: "device" });
+    expect(out.note).toBeUndefined();
+  });
+
+  it("with no zone anywhere it uses UTC and tells the agent to say so", async () => {
+    const c = fakeCtx({ actor: AGENT });
+    const out = await worker["recipes.routine.create.v1"]({ conversationId: "conv_1", prompt: "p", daily: "08:30" }, c.ctx);
+    expect(out.routine.tzOffsetMinutes).toBe(0);
+    expect(out.timeZone).toEqual({ offsetMinutes: 0, source: "assumed-utc" });
+    expect(out.note).toMatch(/UTC/);
+  });
+
+  it("a zone the caller gives wins over the recorded one", async () => {
+    const c = fakeCtx({ actor: AGENT });
+    c.store.set("device", { tzOffsetMinutes: 330 });
+    const out = await worker["recipes.routine.create.v1"]({ conversationId: "conv_1", prompt: "p", daily: "08:30", tzOffsetMinutes: -480 }, c.ctx);
+    expect(out.routine.tzOffsetMinutes).toBe(-480);
+    expect(out.timeZone.source).toBe("given");
+  });
+
+  it("the activity digest's day follows the recorded zone too", async () => {
+    const c = fakeCtx({ actions: [{ id: "recipes.activity.v1", appId: "dev.mini.recipes", sideEffect: "none" }] });
+    c.store.set("device", { tzOffsetMinutes: 600 });
+    const d: any = await worker["recipes.activity.v1"]({ day: "today" } as never, c.ctx);
+    expect(JSON.stringify(d)).toBeTruthy();
+    const read = c.caps.find((x) => x.capability === "activity.read");
+    expect(read).toBeTruthy();
+    // "today" in UTC+10 starts 10 hours before a UTC midnight boundary.
+    expect((read!.args as { since: number }).since % (24 * 3600 * 1000)).toBe((24 - 10) * 3600 * 1000);
   });
 });

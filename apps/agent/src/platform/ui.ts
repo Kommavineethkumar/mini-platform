@@ -1,7 +1,7 @@
 // The platform for the agent loop running in the app's UI (iframe): SDK calls with the app token.
 import type { Mini } from "@mini/sdk";
 import { asSkillBody, asSkills } from "../core/skills";
-import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, Mode, ModelChunk, WaitResult } from "../core/types";
+import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, Mode, ModelChunk, RunContext, WaitResult } from "../core/types";
 import { abortable, answerOf, askAndWait, asActions } from "./common";
 
 export interface UiPlatformOptions {
@@ -40,7 +40,19 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         return asActions(await mini.actions.list());
       }
     },
-    async invoke(action, input, task, mode?: Mode): Promise<InvokeResponse> {
+    async invoke(action, input, task, mode?: Mode, context?: RunContext): Promise<InvokeResponse> {
+      // A chat scoped to a project runs its calls in that project's context. Only the HTTP route takes a context.
+      if (context?.project) {
+        const r = await fetch(`${host}/api/v1/actions/invoke`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${o.token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ action, input: input ?? {}, task, waitMs: 0, ...(mode ? { mode } : {}), context: { workspace: context.workspace ?? mini.context?.workspace, project: context.project } }),
+        });
+        const data = (await r.json().catch(() => null)) as Record<string, unknown> | null;
+        if (data && (data.status === "ok" || data.status === "pending" || data.status === "denied")) return data as unknown as InvokeResponse;
+        const err = (data?.error ?? {}) as { code?: string; message?: string };
+        throw Object.assign(new Error(err.message ?? `Request failed (${r.status})`), { code: err.code ?? "upstream_error" });
+      }
       // The run's mode goes with the call: the host applies it as a downgrade only (CR A4), which is how a run that a
       // page pushed to Ask stays in Ask. The SDK's invoke has no `mode`, so this goes through the capability.
       if (!mode) return mini.invoke(action, input, { task, waitMs: 0 });
@@ -81,6 +93,18 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       get: (k) => mini.kv.get(k),
       set: (k, v) => mini.kv.set(k, v),
       delete: (k) => mini.kv.delete(k),
+    },
+    personStore: {
+      async get(k) {
+        const r = (await mini.cap("storage.person", "get", { key: k })) as { value?: unknown } | undefined;
+        return (r?.value ?? undefined) as never;
+      },
+      async set(k, v, o) {
+        await mini.cap("storage.person", "set", { key: k, value: v, ...(o?.aboutMe ? { aboutMe: true } : {}) });
+      },
+      async delete(k) {
+        await mini.cap("storage.person", "delete", { key: k });
+      },
     },
     emit(ev) {
       if (ev.type === "island") {

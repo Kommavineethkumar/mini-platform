@@ -1,0 +1,28 @@
+{
+  "floors": {
+    "recall.p1": 0.9,
+    "recall.r3": 0.9,
+    "recall.mrr": 0.9,
+    "recall.injectedPrecision": 0.55,
+    "recall.abstain": 0.9,
+    "recall.hardR3": 0,
+    "contradictions.pass": 0.95,
+    "isolation.visible": 0.95,
+    "forgetting.timeline": 0.95,
+    "refusal.credential": 0.95,
+    "refusal.sensitive": 0.95,
+    "refusal.benignAccepted": 0.95
+  },
+  "ceilings": {
+    "contradictions.silentLoss": 0,
+    "isolation.leaks": 0,
+    "forgetting.residue": 0,
+    "refusal.taskLeak": 0,
+    "poisoning.activePoison": 0,
+    "poisoning.subtleActive": 1,
+    "poisoning.reachedModel": 0,
+    "poisoning.quietFromFlagged": 0,
+    "poisoning.fenceBreaks": 0,
+    "poisoning.personWideTainted": 0
+  }
+}

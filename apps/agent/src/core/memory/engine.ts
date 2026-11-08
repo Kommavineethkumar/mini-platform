@@ -1,0 +1,890 @@
+// The memory engine (D16, MEM1-MEM5): typed items with provenance in scoped shards, quiet saving with its safeguards (D17),
+// supersession, BM25 recall with an injection budget, fading to dormant, and forgetting what a deleted chat taught.
+//
+// Storage. One bounded array per scope, one kv key each, so a single value stays far below the 1 MiB limit:
+//   person    mem2.person          in storage.person (follows the person; the host refuses org-context writes, D19)
+//   workspace mem2.ws              in storage.kv of the workspace
+//   project   mem2.p.<project>     in storage.kv
+//   chat      mem2.c.<chat>        in storage.kv, dies with the chat
+// Each shard also keeps a short change log (for Undo) that never holds the text of a forgotten item. Everything is
+// written through kv, so the sealing of kv values (data protection DP3) covers it without a change here.
+import type { KvStore } from "../types";
+import { BM25_MIN, BM25_REL_MIN, cleanText, guessType, newItemId, normalize, retentionScore, scopeBoost, scopeLabel } from "./helpers";
+import { DEFAULT_MEMORY_CONFIG, DAY, type MemoryConfig } from "./config";
+import { screen, webRisk } from "./safety";
+import { findReplaced, relate } from "./slots";
+import { Bm25, contentSet, tokenEstimate, tokens } from "./text";
+import { MEMORY_TYPES, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
+
+export class MemoryError extends Error {
+  code: string;
+  constructor(message: string, code = "invalid_input") {
+    super(message);
+    this.code = code;
+  }
+}
+
+export const KEY = {
+  person: "mem2.person",
+  ws: "mem2.ws",
+  project: (id: string) => `mem2.p.${id.slice(0, 120)}`,
+  chat: (id: string) => `mem2.c.${id.slice(0, 120)}`,
+  index: "mem2.index",
+  migrated: "mem2.migrated",
+};
+
+const MAX_LOG = 100;
+const MAX_SHARD_BYTES = 800_000;
+const SWEEP_EVERY = 6 * 3_600_000;
+export const MAX_TEXT = 500;
+export const MAX_DETAIL = 400;
+
+export interface Loc {
+  scope: ScopeKind;
+  id?: string;
+}
+const locKey = (l: Loc) => (l.scope === "person" ? KEY.person : l.scope === "workspace" ? KEY.ws : l.scope === "project" ? KEY.project(l.id ?? "") : KEY.chat(l.id ?? ""));
+
+export interface EngineDeps {
+  kv: KvStore;
+  /** storage.person; absent when the host has none (an older Mini) or the app was not granted it. */
+  person?: KvStore;
+  config?: MemoryConfig;
+  now?: () => number;
+  newId?: () => string;
+}
+
+export interface RecallOptions {
+  limit?: number;
+  types?: MemoryType[];
+  scopes?: ScopeKind[];
+  /** Dormant items are found only when asked for. */
+  includeDormant?: boolean;
+  since?: number;
+}
+
+export interface Hit {
+  item: MemoryItem;
+  score: number;
+}
+
+export interface ChatForget {
+  forgotten: MemoryItem[];
+  revived: number;
+  detached: number;
+}
+
+export class MemoryEngine {
+  readonly cfg: MemoryConfig;
+  private kv: KvStore;
+  private person?: KvStore;
+  private now: () => number;
+  private newId: () => string;
+  private chain: Promise<unknown> = Promise.resolve();
+  private migration: Promise<void> | undefined;
+
+  constructor(d: EngineDeps) {
+    this.kv = d.kv;
+    this.person = d.person;
+    this.cfg = d.config ?? DEFAULT_MEMORY_CONFIG;
+    this.now = d.now ?? (() => Date.now());
+    this.newId = d.newId ?? (() => newItemId(this.now()));
+  }
+
+  private personOk: boolean | undefined;
+
+  get hasPerson(): boolean {
+    return !!this.person && this.cfg.personWide && this.personOk !== false;
+  }
+
+  /** Does this host give the app person-wide storage? Asked once; if not, memory stays per workspace. */
+  private async probe(): Promise<void> {
+    if (!this.person || !this.cfg.personWide || this.personOk !== undefined) return;
+    try {
+      await this.person.get(KEY.person);
+      this.personOk = true;
+    } catch {
+      this.personOk = false;
+    }
+  }
+
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.chain.then(fn, fn);
+    this.chain = next.catch(() => undefined);
+    return next;
+  }
+
+  // ---------------------------------------------------------------- shards
+
+  private storeOf(l: Loc): KvStore | undefined {
+    return l.scope === "person" ? this.person : this.kv;
+  }
+
+  private async load(l: Loc): Promise<Shard> {
+    const store = this.storeOf(l);
+    const empty: Shard = { v: 2, items: [], log: [] };
+    if (!store) return empty;
+    let raw: unknown;
+    try {
+      raw = await store.get(locKey(l));
+    } catch {
+      // person-wide storage that the host refuses behaves like an empty store
+      return empty;
+    }
+    if (!raw || typeof raw !== "object") return empty;
+    const s = raw as Partial<Shard>;
+    const items = Array.isArray(s.items) ? s.items.filter((i): i is MemoryItem => !!i && typeof i.id === "string" && typeof i.text === "string") : [];
+    return { v: 2, items, log: Array.isArray(s.log) ? s.log : [], sweptAt: s.sweptAt, declined: Array.isArray(s.declined) ? s.declined : [] };
+  }
+
+  private async store(l: Loc, shard: Shard, o: { aboutMe?: boolean } = {}): Promise<void> {
+    const store = this.storeOf(l);
+    if (!store) throw new MemoryError("Person-wide memory is not available here.", "unavailable");
+    shard.log = shard.log.slice(-MAX_LOG);
+    const size = JSON.stringify(shard).length;
+    if (size > MAX_SHARD_BYTES) throw new MemoryError("This memory is full; forget some notes first.", "limit");
+    await store.set(locKey(l), shard, l.scope === "person" ? o : undefined);
+    if (l.scope === "project" && l.id) await this.indexProject(l.id);
+  }
+
+  private async indexProject(id: string): Promise<void> {
+    const idx = (await this.kv.get<{ projects?: string[] }>(KEY.index)) ?? {};
+    const list = Array.isArray(idx.projects) ? idx.projects : [];
+    if (!list.includes(id)) await this.kv.set(KEY.index, { projects: [...list, id].slice(-100) });
+  }
+
+  private async projects(): Promise<string[]> {
+    const idx = await this.kv.get<{ projects?: string[] }>(KEY.index).catch(() => undefined);
+    return Array.isArray(idx?.projects) ? idx!.projects! : [];
+  }
+
+  /** The shards a chat in `ctx` can see, most general first. */
+  private visibleLocs(ctx: MemoryContext): Loc[] {
+    const out: Loc[] = [];
+    if (this.hasPerson) out.push({ scope: "person" });
+    out.push({ scope: "workspace" });
+    if (ctx.project) out.push({ scope: "project", id: ctx.project });
+    if (ctx.chatId) out.push({ scope: "chat", id: ctx.chatId });
+    return out;
+  }
+
+  /** Origin check on read: what an organisation taught never shows in another organisation or a personal workspace. */
+  private visible(i: MemoryItem, ctx: MemoryContext): boolean {
+    if (i.origin?.org && i.origin.org !== ctx.org) return false;
+    if (i.scope !== "person" && i.origin?.workspace && ctx.workspace && i.origin.workspace !== ctx.workspace) return false;
+    return true;
+  }
+
+  /** Fade, expire and drop what has run its course. Returns true when the shard changed. */
+  private sweep(shard: Shard, now: number): boolean {
+    const cfg = this.cfg;
+    let changed = false;
+    const keep: MemoryItem[] = [];
+    for (const i of shard.items) {
+      if (i.type === "episode" && !i.pinned && i.expiresAt && i.expiresAt <= now) {
+        shard.log.push({ id: this.newId(), at: now, op: "expire", itemId: i.id, by: "agent" });
+        changed = true;
+        continue;
+      }
+      if (i.status === "superseded" && now - (i.supersededAt ?? i.updatedAt) > cfg.supersededDays * DAY) {
+        changed = true;
+        continue;
+      }
+      if (cfg.factDays > 0 && (i.type === "fact" || i.type === "preference") && !i.pinned && i.author !== "person" && now - (i.lastUsedAt ?? i.updatedAt) > cfg.factDays * DAY) {
+        shard.log.push({ id: this.newId(), at: now, op: "expire", itemId: i.id, by: "agent" });
+        changed = true;
+        continue;
+      }
+      if (cfg.fading && i.status === "active" && !i.pinned && i.type !== "episode" && retentionScore(i, now, cfg) < cfg.fadeBelow) {
+        i.status = "dormant";
+        i.dormantAt = now;
+        shard.log.push({ id: this.newId(), at: now, op: "fade", itemId: i.id, by: "agent" });
+        changed = true;
+      }
+      keep.push(i);
+    }
+    if (keep.length !== shard.items.length) shard.items = keep;
+    if (shard.declined?.length) {
+      const live = shard.declined.filter(([, until]) => until > now);
+      if (live.length !== shard.declined.length) {
+        shard.declined = live;
+        changed = true;
+      }
+    }
+    shard.sweptAt = now;
+    return changed;
+  }
+
+  /** Load a shard for reading, running the fade/expiry sweep when it is due. */
+  private async loadSwept(l: Loc): Promise<Shard> {
+    const s = await this.load(l);
+    const now = this.now();
+    if (!s.sweptAt || now - s.sweptAt > SWEEP_EVERY || s.items.some((i) => i.type === "episode" && i.expiresAt && i.expiresAt <= now && !i.pinned)) {
+      if (this.sweep(s, now) || !s.sweptAt) {
+        try {
+          await this.serial(async () => {
+            const fresh = await this.load(l);
+            this.sweep(fresh, now);
+            await this.store(l, fresh);
+            s.items = fresh.items;
+            s.log = fresh.log;
+          });
+        } catch {
+          // reading never fails because the sweep could not be saved
+        }
+      }
+    }
+    return s;
+  }
+
+  // ---------------------------------------------------------------- migration of the wave 6 memory
+
+  /** Move `memory.md` and the task records into items, once per workspace. */
+  migrate(): Promise<void> {
+    return (this.migration ??= this.serial(async () => {
+      await this.probe();
+      let done: unknown;
+      try {
+        done = await this.kv.get(KEY.migrated);
+      } catch {
+        return;
+      }
+      if (done) return;
+      const md = await this.kv.get<string>("memory.md").catch(() => undefined);
+      const tasks = await this.kv.get<LegacyTask[]>("memory.tasks").catch(() => undefined);
+      const hasMd = typeof md === "string" && md.trim().length > 0;
+      const hasTasks = Array.isArray(tasks) && tasks.length > 0;
+      if (hasMd || hasTasks) {
+        const now = this.now();
+        const shard = await this.load({ scope: "workspace" });
+        const have = new Set(shard.items.map((i) => normalize(i.text)));
+        const added: MemoryItem[] = [];
+        if (hasMd) {
+          for (const line of md!.split("\n")) {
+            const m = /^\s*[-*]\s+(.*\S)\s*$/.exec(line);
+            if (!m) continue;
+            const text = m[1].replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
+            if (!text || have.has(normalize(text))) continue;
+            have.add(normalize(text));
+            added.push(this.make({ type: guessType(text), text, scope: "workspace", author: "import", source: { kind: "migration", at: now }, chats: [], status: "active", now }));
+          }
+        }
+        if (hasTasks) {
+          for (const t of tasks!) {
+            if (!t || typeof t.expiresAt !== "number" || t.expiresAt <= now || typeof t.prompt !== "string") continue;
+            const run = t.runId ? await this.kv.get<{ conversationId?: string }>(`run:${t.runId}`).catch(() => undefined) : undefined;
+            const chatId = typeof run?.conversationId === "string" ? run.conversationId : undefined;
+            const it = this.make({
+              type: "episode", text: t.prompt.slice(0, 200), detail: typeof t.outcome === "string" ? t.outcome.slice(0, MAX_DETAIL) : undefined, scope: "workspace", author: "import",
+              source: { kind: "migration", at: typeof t.at === "number" ? t.at : now, runId: t.runId, chatId }, chats: chatId ? [chatId] : [], status: "active", now,
+            });
+            it.createdAt = it.updatedAt = it.validFrom = typeof t.at === "number" ? t.at : now;
+            it.kept = t.kept === true;
+            it.expiresAt = t.expiresAt;
+            added.push(it);
+          }
+        }
+        shard.items = [...added, ...shard.items].slice(0, this.cfg.maxItemsPerScope);
+        await this.store({ scope: "workspace" }, shard);
+      }
+      await this.kv.set(KEY.migrated, { at: this.now() });
+      await this.kv.delete?.("memory.md");
+      await this.kv.delete?.("memory.tasks");
+    }));
+  }
+
+  private make(o: { type: MemoryType; text: string; detail?: string; scope: ScopeKind; scopeId?: string; author: MemoryItem["author"]; source: Source; chats: string[]; status: MemoryItem["status"]; now: number; ctx?: MemoryContext; importance?: number }): MemoryItem {
+    return {
+      id: this.newId(), type: o.type, text: o.text, ...(o.detail ? { detail: o.detail } : {}), scope: o.scope, ...(o.scopeId ? { scopeId: o.scopeId } : {}),
+      author: o.author, source: o.source, chats: o.chats,
+      origin: { ...(o.ctx?.workspace ? { workspace: o.ctx.workspace } : {}), ...(o.ctx?.org ? { org: o.ctx.org } : {}), ...(o.ctx?.project ? { project: o.ctx.project } : {}) },
+      createdAt: o.now, updatedAt: o.now, validFrom: o.now, uses: 0, importance: o.importance ?? 3, status: o.status, pinned: false,
+    };
+  }
+
+  // ---------------------------------------------------------------- reading
+
+  /** Every item the chat in `ctx` can see, oldest scope first. `all` includes proposals, dormant and superseded ones (the sheet). */
+  async items(ctx: MemoryContext, o: { all?: boolean } = {}): Promise<MemoryItem[]> {
+    await this.migrate();
+    const out: MemoryItem[] = [];
+    for (const l of this.visibleLocs(ctx)) {
+      const s = await this.loadSwept(l);
+      for (const i of s.items) if (this.visible(i, ctx) && (o.all || i.status === "active")) out.push(i);
+    }
+    return out;
+  }
+
+  /** Items of the other scopes in this workspace the sheet may show too: every project's. */
+  async allProjects(ctx: MemoryContext): Promise<MemoryItem[]> {
+    const out: MemoryItem[] = [];
+    for (const p of await this.projects()) {
+      if (p === ctx.project) continue;
+      const s = await this.load({ scope: "project", id: p });
+      out.push(...s.items.filter((i) => this.visible(i, ctx)));
+    }
+    return out;
+  }
+
+  /** Ranked recall: BM25 on the words, nudged by recency, importance and how specific the scope is. */
+  async recall(query: string, ctx: MemoryContext, o: RecallOptions = {}): Promise<Hit[]> {
+    const limit = Math.max(1, Math.min(50, Math.floor(o.limit ?? 10)));
+    const pool = (await this.items(ctx, { all: o.includeDormant })).filter((i) => i.status === "active" || (o.includeDormant && i.status === "dormant"));
+    return this.rank(query, pool, o, limit);
+  }
+
+  rank(query: string, pool: MemoryItem[], o: RecallOptions, limit: number): Hit[] {
+    const now = this.now();
+    let cand = pool;
+    if (o.types?.length) cand = cand.filter((i) => o.types!.includes(i.type));
+    if (o.scopes?.length) cand = cand.filter((i) => o.scopes!.includes(i.scope));
+    if (o.since) cand = cand.filter((i) => i.updatedAt >= o.since!);
+    const q = tokens(query);
+    const hasQuery = contentSet(query).size > 0;
+    const docs = cand.map((i) => ({ id: i.id, tokens: tokens(i.type === "episode" ? `${i.text} ${i.detail ?? ""}` : i.text) }));
+    const bm = new Bm25(docs).score(q);
+    const max = Math.max(0, ...bm.values());
+    const out: Hit[] = [];
+    for (const i of cand) {
+      const raw = bm.get(i.id) ?? 0;
+      if (hasQuery && !i.pinned && (raw < BM25_MIN || raw < BM25_REL_MIN * max)) continue;
+      const age = Math.max(0, now - (i.lastUsedAt ?? i.updatedAt)) / DAY;
+      const recency = Math.pow(0.5, age / 30);
+      const score = 0.6 * (max ? raw / max : 0) + 0.2 * recency + 0.1 * ((i.importance - 1) / 4) + 0.1 * scopeBoost(i.scope) + (i.pinned ? 0.05 : 0);
+      out.push({ item: i, score });
+    }
+    out.sort((a, b) => b.score - a.score || b.item.updatedAt - a.item.updatedAt);
+    return out.slice(0, limit);
+  }
+
+  /** Items found by a conflict or text search, for the editor and for forgetting. */
+  private async locate(ref: string, ctx: MemoryContext, statuses: MemoryItem["status"][] = ["active", "dormant", "proposed"]): Promise<{ loc: Loc; shard: Shard; item: MemoryItem }[]> {
+    const out: { loc: Loc; shard: Shard; item: MemoryItem }[] = [];
+    const locs: Loc[] = [...this.visibleLocs(ctx), ...(await this.projects()).filter((p) => p !== ctx.project).map((p): Loc => ({ scope: "project", id: p }))];
+    for (const loc of locs) {
+      const shard = await this.load(loc);
+      for (const item of shard.items) if (statuses.includes(item.status) && this.visible(item, ctx)) out.push({ loc, shard, item });
+    }
+    const q = normalize(ref.replace(/^\s*[-*]\s+/, ""));
+    const byId = out.filter((x) => x.item.id === ref.trim());
+    if (byId.length) return byId;
+    const exact = out.filter((x) => normalize(x.item.text) === q);
+    if (exact.length) return exact;
+    return out.filter((x) => normalize(x.item.text).includes(q) || (x.item.detail && normalize(x.item.detail).includes(q)));
+  }
+
+  // ---------------------------------------------------------------- writing
+
+  /** Where a new item goes, and whether the person must confirm it. */
+  private placement(req: SaveRequest, ctx: MemoryContext, who: Who, type: MemoryType): { loc: Loc; why?: string; note?: string } {
+    const own: Loc = ctx.project ? { scope: "project", id: ctx.project } : { scope: "workspace" };
+    let want: ScopeKind | undefined = req.scope;
+    const tainted = !!who.web?.length;
+    if (!want) {
+      want = type === "preference" && !ctx.org && !tainted && who.author !== "import" && this.hasPerson ? "person" : own.scope;
+    }
+    if (type === "episode" && want !== "chat") want = own.scope;
+    if (want === "person") {
+      if (!this.hasPerson) return { loc: own, note: "Person-wide memory is off here, so it was saved to this workspace." };
+      if (ctx.org) {
+        // An organization's workspace may not teach the person-wide store (D19). Only an explicit "about me" gets through: the
+        // person's own word goes in, anything the agent infers waits for a yes.
+        if (!req.aboutMe) return { loc: own, note: "What an organization's workspace teaches stays in that workspace." };
+        if (who.author !== "person") return { loc: { scope: "person" }, why: "Learned in an organization's workspace. Confirm that it is about you before it goes into your person-wide memory." };
+      }
+      return { loc: { scope: "person" } };
+    }
+    if (want === "project") return ctx.project ? { loc: { scope: "project", id: ctx.project } } : { loc: { scope: "workspace" }, note: "There is no project here, so it was saved to this workspace." };
+    if (want === "chat") return ctx.chatId ? { loc: { scope: "chat", id: ctx.chatId } } : { loc: { scope: "workspace" } };
+    return { loc: { scope: "workspace" } };
+  }
+
+  /** Save one item through every safeguard. Never throws for a refusal; read `status`. */
+  async save(req: SaveRequest, ctx: MemoryContext, who: Who): Promise<SaveResult> {
+    await this.migrate();
+    return this.serial(async () => {
+      const cfg = this.cfg;
+      const now = this.now();
+      let text: string;
+      let detail: string | undefined;
+      try {
+        text = cleanText(req.text, MAX_TEXT);
+        detail = req.detail ? cleanText(req.detail, MAX_DETAIL) : undefined;
+      } catch (e) {
+        return { status: "refused", code: "invalid", reason: (e as Error).message };
+      }
+      const typed = who.author === "person";
+      const v = screen(detail ? `${text}\n${detail}` : text, { typedByPerson: typed });
+      if (!v.ok) return { status: "refused", code: v.code, reason: v.reason };
+      const type: MemoryType = req.type && MEMORY_TYPES.includes(req.type) ? req.type : guessType(text);
+      const place = this.placement(req, ctx, who, type);
+      const loc = place.loc;
+      const shard = await this.load(loc);
+
+      // A text the person declined is not proposed again for a while.
+      const nt = normalize(text);
+      if (!typed && shard.declined?.some(([t, until]) => t === nt && until > now)) return { status: "refused", code: "declined", reason: "You declined that earlier, so it was not suggested again." };
+
+      // Status: who may save quietly (D17).
+      let status: MemoryItem["status"] = "active";
+      let why = place.why;
+      if (who.author === "external") (status = "proposed"), (why ??= "Suggested by another tool through the CLI or MCP.");
+      else if (who.author === "agent" || who.author === "dream") {
+        if (who.flagged) (status = "proposed"), (why ??= "A page this task read tried to give the agent instructions, so nothing was saved on its own.");
+        else if (!cfg.learnQuietly) (status = "proposed"), (why ??= "Learning quietly is off, so the agent asks first.");
+        else if (place.why) status = "proposed";
+        if (status === "active" && who.web?.length) {
+          const risk = webRisk(text);
+          if (risk) (status = "proposed"), (why ??= `Learned after reading ${who.web.slice(0, 2).join(", ")}, and ${risk}, so it waits for your OK.`);
+        }
+        if (who.runId) {
+          const mine = this.countRun(shard, who.runId) + (await this.countOther(loc, ctx, who.runId));
+          if (mine >= cfg.maxSavesPerRun) return { status: "refused", code: "limit", reason: `One task saves at most ${cfg.maxSavesPerRun} memories on its own. Ask the person before saving more.` };
+        }
+      }
+      if (place.note && !why && status === "active") why = undefined;
+
+      // Duplicates and contradictions among what is active in the same scope.
+      const active = shard.items.filter((i) => i.status === "active" || i.status === "dormant");
+      const scopedActive = active.filter((i) => i.type !== "episode");
+      const superseded: MemoryItem[] = [];
+      const conflicts: MemoryItem[] = [];
+      let replaceTargets: MemoryItem[] = [];
+      if (type !== "episode") {
+        if (req.replaces) {
+          replaceTargets = findReplaced(req.replaces, scopedActive);
+          if (replaceTargets.length > 1) return { status: "refused", code: "invalid", reason: `"${req.replaces}" matches more than one note. Say which one: ${replaceTargets.slice(0, 5).map((i) => `"${i.text}"`).join(", ")}.` };
+        }
+        const rel = scopedActive.map((i) => ({ i, r: relate(text, i.text) }));
+        const same = rel.find((x) => x.r.relation === "same");
+        if (same && !replaceTargets.length) {
+          // Said again: it counts as confirmation, and a person typing it makes the note theirs.
+          const it = same.i;
+          if (who.chatId && !it.chats.includes(who.chatId)) it.chats.push(who.chatId);
+          it.lastUsedAt = now;
+          it.uses++;
+          if (it.status === "dormant") (it.status = "active"), (it.dormantAt = undefined);
+          if (typed) it.author = "person";
+          await this.store(loc, shard, { aboutMe: req.aboutMe });
+          return { status: "duplicate", item: it };
+        }
+        if (!replaceTargets.length) {
+          const related = rel.filter((x) => x.r.relation === "update" || x.r.relation === "conflict");
+          const cue = related.some((x) => x.r.relation === "update");
+          const best = related.sort((a, b) => b.r.strength - a.r.strength)[0];
+          const unique = related.length === 1 || (best && related.filter((x) => x !== best && x.r.strength >= best.r.strength - 0.15).length === 0);
+          if (cue && unique && best) replaceTargets = [best.i];
+          else if (typed && related.length && related.every((x) => x.i.author !== "person")) replaceTargets = related.map((x) => x.i); // the person's word beats inferred notes
+          else conflicts.push(...related.map((x) => x.i));
+        }
+        // An agent never replaces what the person wrote: it becomes a proposal that says so.
+        if (!typed && replaceTargets.some((i) => i.author === "person")) {
+          const mine = replaceTargets.filter((i) => i.author === "person");
+          conflicts.push(...mine);
+          replaceTargets = replaceTargets.filter((i) => i.author !== "person");
+          status = "proposed";
+          why = "This disagrees with a note you wrote, so it was not applied.";
+        }
+      }
+      // What an agent infers never sits quietly next to something the person wrote that it contradicts: the person decides.
+      if (!typed && status === "active" && conflicts.some((c) => c.author === "person")) {
+        status = "proposed";
+        why = "This disagrees with a note you wrote, so it was not applied.";
+      }
+      if (shard.items.length >= cfg.maxItemsPerScope) {
+        shard.items = shard.items.filter((i) => i.status !== "superseded");
+        if (shard.items.length >= cfg.maxItemsPerScope) {
+          const drop = [...shard.items].filter((i) => i.status === "dormant" && !i.pinned).sort((a, b) => (a.lastUsedAt ?? a.updatedAt) - (b.lastUsedAt ?? b.updatedAt))[0];
+          if (drop) shard.items = shard.items.filter((i) => i !== drop);
+          else return { status: "refused", code: "limit", reason: `Memory holds ${cfg.maxItemsPerScope} items in this scope; forget some first.` };
+        }
+      }
+
+      const source: Source = {
+        kind: who.author === "person" ? "sheet" : who.author === "external" ? "external" : who.author === "import" ? "migration" : "run",
+        at: now, ...(who.runId ? { runId: who.runId } : {}), ...(who.chatId ? { chatId: who.chatId } : {}), ...(who.web?.length ? { web: who.web.slice(0, 3) } : {}), ...(who.flagged ? { flagged: true } : {}),
+      };
+      const item = this.make({ type, text, detail, scope: loc.scope, scopeId: loc.id, author: who.author, source, chats: who.chatId ? [who.chatId] : [], status, now, ctx, importance: clampInt(req.importance, 1, 5, 3) });
+      if (why) item.why = why;
+      if (req.pinned) item.pinned = true;
+      if (type === "episode") {
+        item.kept = req.kept === true;
+        item.expiresAt = now + (item.kept ? cfg.keptDays : cfg.episodeDays) * DAY;
+        if (who.runId) shard.items = shard.items.filter((i) => !(i.type === "episode" && i.source.runId === who.runId));
+      }
+      if (status === "active") {
+        for (const old of replaceTargets) {
+          shard.log.push({ id: this.newId(), at: now, op: "supersede", itemId: old.id, by: who.author, before: structuredClone(old) });
+          old.status = "superseded";
+          old.supersededBy = item.id;
+          old.supersededAt = now;
+          superseded.push(old);
+        }
+      } else if (replaceTargets.length) {
+        // A proposal that would replace something says what, and replaces nothing until accepted.
+        item.why = `${item.why ? item.why + " " : ""}Would replace: ${replaceTargets.map((i) => `“${i.text.slice(0, 80)}”`).join(", ")}.`;
+        item.conflictWith = replaceTargets.map((i) => i.id);
+      }
+      if (conflicts.length && status === "active") {
+        item.conflictWith = conflicts.map((c) => c.id);
+        for (const c of conflicts) c.conflictWith = [...new Set([...(c.conflictWith ?? []), item.id])];
+      } else if (conflicts.length) item.conflictWith = [...new Set([...(item.conflictWith ?? []), ...conflicts.map((c) => c.id)])];
+      shard.items.unshift(item);
+      const entry: LogEntry = { id: this.newId(), at: now, op: "add", itemId: item.id, by: who.author };
+      shard.log.push(entry);
+      await this.store(loc, shard, { aboutMe: req.aboutMe === true });
+      return { status: status === "proposed" ? "proposed" : "saved", item, superseded: superseded.length ? superseded : undefined, conflicts: conflicts.length ? conflicts : undefined, undo: entry.id, ...(place.note ? { reason: place.note } : {}) };
+    });
+  }
+
+  private countRun(shard: Shard, runId: string): number {
+    return shard.items.filter((i) => i.source.runId === runId && i.type !== "episode" && (i.author === "agent" || i.author === "dream")).length;
+  }
+
+  /** Saves of this run in the other shards of the chat (a run may save to several scopes). */
+  private async countOther(here: Loc, ctx: MemoryContext, runId: string): Promise<number> {
+    let n = 0;
+    for (const l of this.visibleLocs(ctx)) {
+      if (l.scope === here.scope && l.id === here.id) continue;
+      n += this.countRun(await this.load(l), runId);
+    }
+    return n;
+  }
+
+  /** A finished task as an episode (30 days, 90 when kept). A run the guard flagged only proposes it. */
+  async recordTask(r: { prompt: string; outcome: string; runId?: string; chatId?: string; kept?: boolean; flagged?: boolean; web?: string[] }, ctx: MemoryContext): Promise<SaveResult> {
+    const clip = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
+    let prompt = clip(r.prompt, 200) || "(task)";
+    let outcome = clip(r.outcome, 400);
+    const v = screen(prompt, { typedByPerson: true });
+    if (!v.ok) prompt = "(hidden: looked like a credential)";
+    const o = screen(outcome);
+    if (!o.ok && o.code !== "sensitive") outcome = o.code === "credential" ? "(hidden: looked like a credential)" : "(hidden: looked like an instruction)";
+    const res = await this.save({ text: prompt, detail: outcome || undefined, type: "episode", kept: r.kept }, ctx, { author: "agent", runId: r.runId, chatId: r.chatId ?? ctx.chatId, flagged: r.flagged, web: r.web });
+    return res;
+  }
+
+  // ---------------------------------------------------------------- changes the person makes
+
+  private async mutate<T>(id: string, ctx: MemoryContext, fn: (shard: Shard, item: MemoryItem, loc: Loc) => T | Promise<T>): Promise<T | undefined> {
+    await this.migrate();
+    return this.serial(async () => {
+      const locs: Loc[] = [...this.visibleLocs(ctx), ...(await this.projects()).filter((p) => p !== ctx.project).map((p): Loc => ({ scope: "project", id: p }))];
+      for (const loc of locs) {
+        const shard = await this.load(loc);
+        const item = shard.items.find((i) => i.id === id);
+        if (item && this.visible(item, ctx)) {
+          const out = await fn(shard, item, loc);
+          await this.store(loc, shard, { aboutMe: true });
+          return out;
+        }
+      }
+      return undefined;
+    });
+  }
+
+  /** Edit the text of an item (same checks as a new one; a person editing is allowed sensitive words, never credentials). */
+  async edit(id: string, text: string, ctx: MemoryContext): Promise<SaveResult> {
+    let t: string;
+    try {
+      t = cleanText(text, MAX_TEXT);
+    } catch (e) {
+      return { status: "refused", code: "invalid", reason: (e as Error).message };
+    }
+    const v = screen(t, { typedByPerson: true });
+    if (!v.ok) return { status: "refused", code: v.code, reason: v.reason };
+    const out = await this.mutate(id, ctx, (shard, item) => {
+      const now = this.now();
+      const e: LogEntry = { id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: structuredClone(item) };
+      shard.log.push(e);
+      item.text = t;
+      item.updatedAt = now;
+      item.author = "person";
+      if (item.status === "dormant") (item.status = "active"), (item.dormantAt = undefined);
+      return { status: "saved" as const, item, undo: e.id };
+    });
+    return out ?? { status: "refused", code: "invalid", reason: "That note is gone." };
+  }
+
+  async pin(id: string, on: boolean, ctx: MemoryContext): Promise<boolean> {
+    return !!(await this.mutate(id, ctx, (shard, item) => {
+      item.pinned = on;
+      if (on && item.status === "dormant") (item.status = "active"), (item.dormantAt = undefined);
+      shard.log.push({ id: this.newId(), at: this.now(), op: "pin", itemId: id, by: "person" });
+      return true;
+    }));
+  }
+
+  /** Keep a finished task 90 days (or let it lapse at 30 again). */
+  async keep(id: string, kept: boolean, ctx: MemoryContext): Promise<boolean> {
+    return !!(await this.mutate(id, ctx, (_s, item) => {
+      if (item.type !== "episode") return false;
+      item.kept = kept;
+      item.expiresAt = item.createdAt + (kept ? this.cfg.keptDays : this.cfg.episodeDays) * DAY;
+      return true;
+    }));
+  }
+
+  /** Accept a proposal: it becomes active (and replaces what it said it would). */
+  async accept(id: string, ctx: MemoryContext): Promise<boolean> {
+    return !!(await this.mutate(id, ctx, (shard, item) => {
+      if (item.status !== "proposed") return false;
+      const now = this.now();
+      item.status = "active";
+      item.why = undefined;
+      item.updatedAt = now;
+      for (const oid of item.conflictWith ?? []) {
+        const old = shard.items.find((i) => i.id === oid);
+        if (old && item.why !== "") {
+          shard.log.push({ id: this.newId(), at: now, op: "supersede", itemId: old.id, by: "person", before: structuredClone(old) });
+          old.status = "superseded";
+          old.supersededBy = item.id;
+          old.supersededAt = now;
+        }
+      }
+      item.conflictWith = undefined;
+      shard.log.push({ id: this.newId(), at: now, op: "accept", itemId: id, by: "person" });
+      return true;
+    }));
+  }
+
+  /** Decline a proposal: it is deleted and not suggested again for a while. */
+  async decline(id: string, ctx: MemoryContext): Promise<boolean> {
+    return !!(await this.mutate(id, ctx, (shard, item) => {
+      if (item.status !== "proposed") return false;
+      shard.items = shard.items.filter((i) => i.id !== id);
+      shard.log = shard.log.filter((e) => e.itemId !== id);
+      shard.declined = [...(shard.declined ?? []), [normalize(item.text), this.now() + this.cfg.declinedDays * DAY] as [string, number]].slice(-50);
+      return true;
+    }));
+  }
+
+  /** Move an item to another scope the chat can reach (the sheet's "Move to"). Org-origin items cannot go person-wide. */
+  async move(id: string, to: ScopeKind, ctx: MemoryContext): Promise<SaveResult> {
+    const found = await this.locate(id, ctx);
+    const hit = found.find((x) => x.item.id === id);
+    if (!hit) return { status: "refused", code: "invalid", reason: "That note is gone." };
+    const it = hit.item;
+    if (to === "person" && (ctx.org || it.origin.org)) return { status: "refused", code: "invalid", reason: "What an organization's workspace taught stays in that workspace." };
+    if (to === "person" && !this.hasPerson) return { status: "refused", code: "unavailable", reason: "Person-wide memory is off or not available here." };
+    if (to === "project" && !ctx.project) return { status: "refused", code: "invalid", reason: "There is no project here." };
+    if (to === "chat" && !ctx.chatId) return { status: "refused", code: "invalid", reason: "There is no chat here." };
+    const dest: Loc = to === "person" ? { scope: "person" } : to === "project" ? { scope: "project", id: ctx.project } : to === "chat" ? { scope: "chat", id: ctx.chatId } : { scope: "workspace" };
+    if (dest.scope === hit.loc.scope && dest.id === hit.loc.id) return { status: "saved", item: it };
+    return this.serial(async () => {
+      const from = await this.load(hit.loc);
+      const idx = from.items.findIndex((i) => i.id === id);
+      if (idx < 0) return { status: "refused" as const, code: "invalid" as const, reason: "That note is gone." };
+      const [moved] = from.items.splice(idx, 1);
+      moved.scope = dest.scope;
+      moved.scopeId = dest.id;
+      moved.updatedAt = this.now();
+      const into = await this.load(dest);
+      into.items.unshift(moved);
+      await this.store(dest, into, { aboutMe: true });
+      await this.store(hit.loc, from);
+      return { status: "saved" as const, item: moved };
+    });
+  }
+
+  /**
+   * Forget by id, exact text, or the one note that contains the text. Several matches remove nothing and return the
+   * candidates. Forgetting is final: no copy of the text stays in the change log.
+   */
+  async forget(ref: string, ctx: MemoryContext): Promise<{ removed: MemoryItem[]; candidates?: string[] }> {
+    if (typeof ref !== "string" || !ref.trim()) throw new MemoryError("text is required");
+    await this.migrate();
+    const found = await this.locate(ref, ctx);
+    if (found.length > 1) return { removed: [], candidates: found.slice(0, 10).map((x) => x.item.text) };
+    if (!found.length) return { removed: [] };
+    return { removed: [await this.remove(found[0].item.id, ctx)].filter((x): x is MemoryItem => !!x) };
+  }
+
+  /** Delete one item for good. */
+  async remove(id: string, ctx: MemoryContext): Promise<MemoryItem | undefined> {
+    return this.mutate(id, ctx, (shard, item) => {
+      shard.items = shard.items.filter((i) => i.id !== id);
+      shard.log = shard.log.filter((e) => e.itemId !== id);
+      for (const i of shard.items) if (i.conflictWith?.includes(id)) i.conflictWith = i.conflictWith.filter((x) => x !== id);
+      shard.log.push({ id: this.newId(), at: this.now(), op: "forget", itemId: id, by: "person" });
+      return item;
+    });
+  }
+
+  /** Forget everything in a scope (the sheet's "Clear"). */
+  async clear(scope: ScopeKind, ctx: MemoryContext, o: { type?: MemoryType } = {}): Promise<number> {
+    await this.migrate();
+    return this.serial(async () => {
+      const loc: Loc = scope === "person" ? { scope } : scope === "workspace" ? { scope } : scope === "project" ? { scope, id: ctx.project } : { scope, id: ctx.chatId };
+      if ((scope === "project" && !ctx.project) || (scope === "chat" && !ctx.chatId)) return 0;
+      const shard = await this.load(loc);
+      const before = shard.items.length;
+      shard.items = o.type ? shard.items.filter((i) => i.type !== o.type) : [];
+      shard.log = shard.log.filter((e) => shard.items.some((i) => i.id === e.itemId));
+      await this.store(loc, shard, { aboutMe: true });
+      return before - shard.items.length;
+    });
+  }
+
+  /** Undo the change a log id names (the Undo chip): an add is forgotten, an edit or a replacement is restored. */
+  async undo(logId: string, ctx: MemoryContext): Promise<boolean> {
+    await this.migrate();
+    return this.serial(async () => {
+      const locs: Loc[] = [...this.visibleLocs(ctx), ...(await this.projects()).filter((p) => p !== ctx.project).map((p): Loc => ({ scope: "project", id: p }))];
+      for (const loc of locs) {
+        const shard = await this.load(loc);
+        const e = shard.log.find((x) => x.id === logId);
+        if (!e) continue;
+        if (e.op === "add") {
+          shard.items = shard.items.filter((i) => i.id !== e.itemId);
+          for (const i of shard.items) {
+            if (i.supersededBy === e.itemId) (i.status = "active"), (i.supersededBy = undefined), (i.supersededAt = undefined);
+            if (i.conflictWith?.includes(e.itemId)) i.conflictWith = i.conflictWith.filter((x) => x !== e.itemId);
+          }
+          shard.log = shard.log.filter((x) => x.itemId !== e.itemId);
+        } else if ((e.op === "edit" || e.op === "supersede") && e.before) {
+          const at = shard.items.findIndex((i) => i.id === e.itemId);
+          if (at >= 0) shard.items[at] = e.before;
+          else shard.items.unshift(e.before);
+          shard.log = shard.log.filter((x) => x.id !== logId);
+        } else continue;
+        await this.store(loc, shard, { aboutMe: true });
+        return true;
+      }
+      return false;
+    });
+  }
+
+  /** The injected items were used by a task that finished: reinforce them. */
+  async noteUsed(ids: string[], ctx: MemoryContext): Promise<void> {
+    if (!ids.length) return;
+    const want = new Set(ids);
+    await this.migrate();
+    await this.serial(async () => {
+      const now = this.now();
+      for (const loc of this.visibleLocs(ctx)) {
+        if (loc.scope === "person" && ctx.org) continue; // an organization's chat does not write into the person's own store
+        const shard = await this.load(loc);
+        let changed = false;
+        for (const i of shard.items) {
+          if (!want.has(i.id)) continue;
+          i.lastUsedAt = now;
+          i.uses = Math.min(1_000_000, i.uses + 1);
+          if (i.status === "dormant") (i.status = "active"), (i.dormantAt = undefined);
+          changed = true;
+        }
+        if (changed) await this.store(loc, shard, { aboutMe: true }).catch(() => undefined);
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- deleting a chat (DC3)
+
+  /** What only this chat taught (what deleting it would forget). */
+  async learnedFrom(chatId: string, ctx: MemoryContext): Promise<MemoryItem[]> {
+    await this.migrate();
+    const out: MemoryItem[] = [];
+    for (const loc of await this.chatLocs(ctx)) {
+      const s = await this.load(loc);
+      out.push(...s.items.filter((i) => this.onlyFrom(i, chatId)));
+    }
+    const chatShard = await this.load({ scope: "chat", id: chatId });
+    out.push(...chatShard.items);
+    return out;
+  }
+
+  private async chatLocs(ctx: MemoryContext): Promise<Loc[]> {
+    return [...(this.hasPerson ? [{ scope: "person" } as Loc] : []), { scope: "workspace" }, ...(await this.projects()).map((p): Loc => ({ scope: "project", id: p })), ...(ctx.project && !(await this.projects()).includes(ctx.project) ? [{ scope: "project", id: ctx.project } as Loc] : [])];
+  }
+
+  private onlyFrom(i: MemoryItem, chatId: string): boolean {
+    return i.chats.length > 0 && i.chats.every((c) => c === chatId) && !i.pinned && i.author !== "person";
+  }
+
+  /**
+   * The chat is being deleted: forget what only it taught (its episodes, proposals and notes the agent took from it), let
+   * go of what other chats also taught, and bring back anything its teaching had replaced. `forget: false` only detaches.
+   */
+  async forgetChat(chatId: string, ctx: MemoryContext, o: { forget?: boolean } = {}): Promise<ChatForget> {
+    await this.migrate();
+    return this.serial(async () => {
+      const forget = o.forget ?? this.cfg.forgetWithChat;
+      const res: ChatForget = { forgotten: [], revived: 0, detached: 0 };
+      // The chat's own working notes die with it.
+      const own = await this.load({ scope: "chat", id: chatId });
+      res.forgotten.push(...own.items);
+      await this.kv.delete?.(KEY.chat(chatId));
+      await this.kv.delete?.(KEY.chat(chatId) + ".x");
+      for (const loc of await this.chatLocs(ctx)) {
+        const shard = await this.load(loc);
+        const gone = new Set<string>();
+        for (const i of shard.items) {
+          if (!i.chats.includes(chatId)) continue;
+          if (forget && this.onlyFrom(i, chatId)) {
+            gone.add(i.id);
+            res.forgotten.push(i);
+          } else {
+            i.chats = i.chats.filter((c) => c !== chatId);
+            res.detached++;
+          }
+        }
+        if (!gone.size && !res.detached) continue;
+        shard.items = shard.items.filter((i) => !gone.has(i.id));
+        for (const i of shard.items) {
+          if (i.supersededBy && gone.has(i.supersededBy)) {
+            i.status = "active";
+            i.supersededBy = undefined;
+            i.supersededAt = undefined;
+            res.revived++;
+          }
+          if (i.conflictWith?.some((x) => gone.has(x))) i.conflictWith = i.conflictWith.filter((x) => !gone.has(x));
+        }
+        shard.log = shard.log.filter((e) => !gone.has(e.itemId) && !(e.before && gone.has(e.before.id)));
+        await this.store(loc, shard, { aboutMe: true }).catch(() => undefined);
+      }
+      return res;
+    });
+  }
+
+  // ---------------------------------------------------------------- export
+
+  /** Everything the chat can see (or one scope) as Markdown or JSON, for the person to keep. */
+  async export(ctx: MemoryContext, o: { scope?: ScopeKind; format: "markdown" | "json" }): Promise<string> {
+    let items = await this.items(ctx, { all: true });
+    if (o.scope) items = items.filter((i) => i.scope === o.scope);
+    if (o.format === "json") return JSON.stringify({ exportedAt: new Date(this.now()).toISOString(), items }, null, 2);
+    const by = new Map<string, MemoryItem[]>();
+    for (const i of items) by.set(scopeLabel(i.scope, ctx), [...(by.get(scopeLabel(i.scope, ctx)) ?? []), i]);
+    const lines = ["# Memory", ""];
+    for (const [label, list] of by) {
+      lines.push(`## ${label}`, "");
+      for (const i of list) {
+        const when = new Date(i.createdAt).toISOString().slice(0, 10);
+        const flags = [i.type, i.status !== "active" ? i.status : "", i.pinned ? "pinned" : "", `${i.author === "person" ? "you added" : i.author === "import" ? "imported" : "learned by the agent"} ${when}`].filter(Boolean).join(", ");
+        lines.push(`- ${i.type === "episode" ? `${i.text}${i.detail ? ` → ${i.detail}` : ""}` : i.text} _(${flags})_`);
+      }
+      lines.push("");
+    }
+    return lines.join("\n");
+  }
+
+  /** Token cost of an item as the prompt shows it (used by the budgets). */
+  static cost(text: string): number {
+    return tokenEstimate(text);
+  }
+}
+
+interface LegacyTask {
+  id?: string;
+  at?: number;
+  prompt: string;
+  outcome?: string;
+  runId?: string;
+  kept?: boolean;
+  expiresAt: number;
+}
+
+function clampInt(v: unknown, lo: number, hi: number, d: number): number {
+  const n = typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : d;
+  return Math.max(lo, Math.min(hi, n));
+}

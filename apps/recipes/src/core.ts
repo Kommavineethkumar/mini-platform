@@ -121,7 +121,7 @@ export const FIRE_ACTION = "recipes.routine.fire.v1";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -556,6 +556,22 @@ export function formatWhen(ms: number, tz: number, now: number): string {
   return `${DAY_SHORT[p.wd]} ${hm}`;
 }
 
+export type TzSource = "given" | "device" | "assumed-utc";
+
+const clampOffset = (v: number) => Math.max(-840, Math.min(840, Math.round(v)));
+
+/**
+ * Which time zone a routine (or a day's digest) uses: the one the caller gave, else the device's, which the Recipes view
+ * (and the Agent, for the calls it makes) record, else UTC, said out loud so the person is told it is a guess. A routine
+ * made by the agent must never fire at UTC hours without anyone knowing.
+ */
+export function resolveTz(given: unknown, stored: unknown): { tz: number; source: TzSource } {
+  if (typeof given === "number" && Number.isFinite(given)) return { tz: clampOffset(given), source: "given" };
+  const dev = stored && typeof stored === "object" ? (stored as { tzOffsetMinutes?: unknown }).tzOffsetMinutes : undefined;
+  if (typeof dev === "number" && Number.isFinite(dev)) return { tz: clampOffset(dev), source: "device" };
+  return { tz: 0, source: "assumed-utc" };
+}
+
 /** Offset of the device's local time from UTC, in minutes east (India +330). */
 export const deviceTzOffset = (at = Date.now()) => -new Date(at).getTimezoneOffset();
 
@@ -635,7 +651,7 @@ export type RecipesActions = {
   "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean }; output: RunRecord };
   "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
-  "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown } };
+  "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource }; note?: string } };
   "recipes.routine.pause.v1": { input: { id: string }; output: { routine: Routine } };
   "recipes.routine.resume.v1": { input: { id: string }; output: { routine: Routine } };
   "recipes.routine.run.v1": { input: { id: string; wait?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } };

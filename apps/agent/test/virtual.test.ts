@@ -80,7 +80,7 @@ describe("ask_user (H32)", () => {
     });
     p.answerWith(() => ({ status: "answered" }));
     const r = await runTurn(p, { text: "order", options: opts() });
-    expect(p.asked[0].q.waitFor).toEqual({ kind: "sign-in", tabId: "tab-3" });
+    expect(p.asked[0].q.waitFor).toEqual({ kind: "sign-in", tabId: "tab-3", appId: "dev.mini.browser" });
     expect(result(p.requests[1].messages.at(-1)!).content).toMatch(/says they are done\. Read the page again/);
     expect(r.run.steps.find((s) => s.virtual === "ask")!.ask?.waitFor?.kind).toBe("sign-in");
   });

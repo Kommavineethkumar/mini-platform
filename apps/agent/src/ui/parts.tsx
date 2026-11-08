@@ -541,9 +541,9 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
   ) : st.pauseRequested && st.running ? (
     <div class="queue" role="status">
       <Icon name="clock" size={13} color="var(--muted)" />
-      <span class="muted">Paused. The run holds at its next step.</span>
+      <span class="muted">{st.runId && s.runs[st.runId]?.takenOver ? "You took this run over. It holds until you hand it back." : st.runId && s.runs[st.runId]?.paused ? "Paused. The run holds at its next step." : "Pausing… the run holds at its next step."}</span>
       <span style={{ flex: 1 }} />
-      <Button size="sm" kind="ghost" onClick={() => st.runId && void c.requestResume(st.runId)}>Resume</Button>
+      <Button size="sm" kind="ghost" onClick={() => st.runId && void (s.runs[st.runId]?.takenOver ? c.handBack(st.runId) : c.requestResume(st.runId))}>{st.runId && s.runs[st.runId]?.takenOver ? "Hand back" : "Resume"}</Button>
     </div>
   ) : null;
   if (!st.queue.length && !note) return null;

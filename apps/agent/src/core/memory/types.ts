@@ -1,0 +1,136 @@
+// Agent memory v2 (D16, docs/research/agent-memory.md § 5): typed items with provenance, scope, status and score inputs.
+// Pure types; no I/O.
+
+export type MemoryType = "fact" | "preference" | "episode" | "procedure";
+export const MEMORY_TYPES: MemoryType[] = ["fact", "preference", "episode", "procedure"];
+
+/** Where an item lives. `person` follows the person into every workspace (storage.person); the others live in the workspace's kv. */
+export type ScopeKind = "person" | "workspace" | "project" | "chat";
+export const SCOPE_KINDS: ScopeKind[] = ["person", "workspace", "project", "chat"];
+
+/** `person`: typed in the sheet. `agent`: written by the model while it worked. `external`: another agent through the CLI or MCP. `dream`: reserved for the Dream pass (D18). `import`: wave 6 memory.md and task records. */
+export type Author = "person" | "agent" | "dream" | "external" | "import";
+
+/** `proposed` items wait for the person; `dormant` ones faded and are found only by an explicit recall; `superseded` ones were replaced and are never injected. */
+export type Status = "active" | "dormant" | "superseded" | "proposed";
+
+export interface Source {
+  kind: "run" | "sheet" | "migration" | "external";
+  at: number;
+  runId?: string;
+  chatId?: string;
+  /** Sites the run had read when it saved this (page text is untrusted); shown as provenance. */
+  web?: string[];
+  /** The injection guard had flagged the run. */
+  flagged?: boolean;
+}
+
+export interface Origin {
+  workspace?: string;
+  org?: string;
+  project?: string;
+}
+
+export interface MemoryItem {
+  id: string;
+  type: MemoryType;
+  /** One sentence (500 characters at most); for an episode, what was asked. */
+  text: string;
+  /** For an episode, what came of it (400 characters at most). */
+  detail?: string;
+  scope: ScopeKind;
+  /** The project or chat id for those scopes. */
+  scopeId?: string;
+  author: Author;
+  source: Source;
+  /** Chats that taught or confirmed it. Deleting a chat forgets what only that chat taught. */
+  chats: string[];
+  origin: Origin;
+  createdAt: number;
+  updatedAt: number;
+  validFrom: number;
+  lastUsedAt?: number;
+  uses: number;
+  /** 1 to 5. */
+  importance: number;
+  status: Status;
+  pinned: boolean;
+  dormantAt?: number;
+  supersededBy?: string;
+  supersededAt?: number;
+  /** Items that contradict this one and could not be told apart. */
+  conflictWith?: string[];
+  /** Why it is only a proposal. */
+  why?: string;
+  /** An episode kept 90 days instead of 30. */
+  kept?: boolean;
+  expiresAt?: number;
+}
+
+/** What the current chat knows about where it is. `org` is set in an organisation's workspace. */
+export interface MemoryContext {
+  workspace?: string;
+  org?: string;
+  project?: string;
+  chatId?: string;
+  workspaceName?: string;
+  projectName?: string;
+}
+
+/** Who is writing, and what the host knows about the run behind it. */
+export interface Who {
+  author: Author;
+  runId?: string;
+  chatId?: string;
+  /** The injection guard flagged this run: nothing is saved quietly from it (D17). */
+  flagged?: boolean;
+  /** Sites the run read. */
+  web?: string[];
+}
+
+export interface SaveRequest {
+  text: string;
+  detail?: string;
+  type?: MemoryType;
+  scope?: ScopeKind;
+  /** An item id, or text that identifies exactly one active item, that this one replaces. */
+  replaces?: string;
+  importance?: number;
+  /** About the person themself, not about this workspace: allowed into person-wide memory from an organisation's context (the person confirms). */
+  aboutMe?: boolean;
+  pinned?: boolean;
+  kept?: boolean;
+}
+
+export interface SaveResult {
+  status: "saved" | "proposed" | "duplicate" | "refused";
+  item?: MemoryItem;
+  /** Items this one replaced (kept as history, never injected). */
+  superseded?: MemoryItem[];
+  /** Items that disagree with this one and were left active, flagged. */
+  conflicts?: MemoryItem[];
+  /** The id of the change, for an Undo chip. */
+  undo?: string;
+  code?: "credential" | "sensitive" | "injection" | "limit" | "invalid" | "unavailable" | "declined";
+  reason?: string;
+}
+
+export interface LogEntry {
+  id: string;
+  at: number;
+  op: "add" | "edit" | "supersede" | "forget" | "pin" | "accept" | "decline" | "fade" | "revive" | "expire";
+  itemId: string;
+  by: Author;
+  /** Kept only for edit and supersede, so they can be undone. Never for forget. */
+  before?: MemoryItem;
+}
+
+export interface Shard {
+  v: 2;
+  items: MemoryItem[];
+  log: LogEntry[];
+  /** When fading and expiry last ran on this shard. */
+  sweptAt?: number;
+  /** Texts the person declined, so they are not proposed again for a while: `[normalized text, until]`. */
+  declined?: [string, number][];
+}

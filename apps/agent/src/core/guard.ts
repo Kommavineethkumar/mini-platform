@@ -77,6 +77,23 @@ function stringsOf(v: unknown, out: string[], depth = 0): void {
   else if (isRecord(v)) for (const [k, x] of Object.entries(v)) if (k !== "untrusted" && k !== "injection") stringsOf(x, out, depth + 1);
 }
 
+/** What the page chose in the prompts a browser result lists (dialog text, origins, realms …): untrusted like any page content. */
+export function promptWords(output: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const views = [...(Array.isArray(output.prompts) ? output.prompts : []), output.dialog, output.dialogOpened];
+  for (const v of views) {
+    if (!isRecord(v)) continue;
+    for (const k of ["message", "defaultText", "origin", "host", "realm"]) if (typeof v[k] === "string") out.push(v[k] as string);
+    if (Array.isArray(v.accept)) for (const a of v.accept) if (typeof a === "string") out.push(a);
+  }
+  return out;
+}
+
+/** A Browser result that did nothing because the page is showing a dialog (`blocked_by_dialog`). Such a call is not a failed attempt. */
+export function isBlockedByDialog(output: unknown): boolean {
+  return isRecord(output) && isRecord(output.error) && output.error.code === "blocked_by_dialog";
+}
+
 /** Is this result page content, where does it come from, and did anything in it talk to the agent? */
 export function inspectResult(actionId: string, output: unknown): WebCheck {
   const none: WebCheck = { web: false, source: "", flagged: false, reasons: [], notice: "", envelope: false };
@@ -85,11 +102,15 @@ export function inspectResult(actionId: string, output: unknown): WebCheck {
   if (env) {
     const inj = isRecord(output.injection) ? output.injection : {};
     const reasons = Array.isArray(inj.reasons) ? inj.reasons.filter((r): r is string => typeof r === "string").slice(0, 5) : [];
+    // Dialog and prompt text comes from the page too: scan it here as well, whatever the Browser's verdict was.
+    const words = promptWords(output);
+    const own = words.length ? scanText(words.join("\n")) : { flagged: false, reasons: [] };
+    for (const r of own.reasons) if (!reasons.includes(r) && reasons.length < 5) reasons.push(r);
     return {
       web: true,
       envelope: true,
       source: typeof env.source === "string" && env.source ? env.source : hostOf(String(output.url ?? "")) || "a web page",
-      flagged: inj.flagged === true,
+      flagged: inj.flagged === true || own.flagged,
       reasons,
       notice: typeof env.notice === "string" ? env.notice : "",
     };
@@ -208,6 +229,8 @@ export class RunGuard {
   /** The site this run's tab shows now. */
   current?: string;
   readonly refs = new Map<string, RefInfo>();
+  /** The prompts the Browser last listed, by id: what a page is asking, as the Browser reported it (never the model's words). */
+  readonly prompts = new Map<string, { tabId: string; kind: string; message: string }>();
 
   constructor(mode: Mode, firstSite?: string, shared?: Shared) {
     this.s = shared ?? { mode, startMode: mode, flagged: false, reasons: [], firstSite, approved: new Set(), listeners: new Set() };
@@ -276,6 +299,12 @@ export class RunGuard {
   /** Remember where this run's tab is and what its latest snapshot showed. */
   observe(actionId: string, output: unknown): void {
     if (!/^browser\./.test(actionId) || !isRecord(output)) return;
+    if (Array.isArray(output.prompts) && typeof output.tabId === "string") {
+      for (const [id, p] of this.prompts) if (p.tabId === output.tabId) this.prompts.delete(id);
+      for (const v of output.prompts) {
+        if (isRecord(v) && typeof v.id === "string") this.prompts.set(v.id, { tabId: output.tabId, kind: str(v.kind), message: str(v.message).slice(0, 300) });
+      }
+    }
     const url = str(output.url);
     const h = url ? hostOf(url) : "";
     if (h) {
@@ -300,12 +329,20 @@ export class RunGuard {
    * The input with the keys that keep parallel runs apart: `runId` where the action takes one, and, for the Browser,
    * this run's own tab (a new one for its first page). Only keys the action's schema declares are added.
    */
-  scope(action: Pick<ActionInfo, "id" | "input">, input: unknown, runId: string): unknown {
+  scope(action: Pick<ActionInfo, "id" | "input">, input: unknown, runId: string, runName?: string): unknown {
     const props = isRecord(action.input) && isRecord((action.input as Record<string, unknown>).properties) ? ((action.input as Record<string, unknown>).properties as Record<string, unknown>) : {};
     const browser = /^browser\./.test(action.id);
     if (!("runId" in props) && !(browser && ("tabId" in props || "newTab" in props))) return input;
     const out: Record<string, unknown> = isRecord(input) ? { ...input } : {};
     if ("runId" in props) out.runId = runId;
+    // The task's name goes with a prompt action so the person sees whose question it is when a prompt is handed to them.
+    if (runName && "runName" in props) out.runName = runName.slice(0, 60);
+    // The approval card shows the page's dialog text. It is filled from what the Browser reported, not from the model, so it is true.
+    if (action.id === "browser.prompt.answer.v1" && "dialogText" in props) {
+      const seen = typeof out.promptId === "string" ? this.prompts.get(out.promptId) : undefined;
+      if (seen && seen.message) out.dialogText = seen.message;
+      else delete out.dialogText;
+    }
     if (browser) {
       if (this.tabId && "tabId" in props && out.tabId === undefined) out.tabId = this.tabId;
       else if (!this.tabId && action.id === "browser.navigate.v1" && "newTab" in props && out.newTab === undefined && out.tabId === undefined) out.newTab = true;

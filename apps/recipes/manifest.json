@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -257,7 +257,8 @@
             ]
           },
           "tzOffsetMinutes": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Minutes east of UTC; defaults to the device's time zone."
           }
         }
       },
@@ -373,7 +374,8 @@
             ]
           },
           "tzOffsetMinutes": {
-            "type": "number"
+            "type": "number",
+            "description": "Minutes east of UTC for the schedule (India +330). If you leave it out, Mini uses the device's time zone; if it does not know it, it uses UTC and says so in the answer."
           },
           "enabled": {
             "type": "boolean"
@@ -385,6 +387,13 @@
         "properties": {
           "routine": {
             "type": "object"
+          },
+          "timeZone": {
+            "type": "object",
+            "description": "The time zone the schedule uses and where it came from: given, device or assumed-utc."
+          },
+          "note": {
+            "type": "string"
           }
         },
         "required": [

@@ -89,7 +89,8 @@ def main():
 
 
 def run(tmp, procs):
-    env = dict(os.environ, MINI_HOME=os.path.join(tmp, "home"), RUST_LOG="warn")
+    # keyfile: sealing is on, but the test never touches the real OS keychain (Weak strength, isolated in the profile).
+    env = dict(os.environ, MINI_HOME=os.path.join(tmp, "home"), RUST_LOG="warn", MINI_KEYSTORE="keyfile")
     pport, hport = free_port(), free_port()
     P, H = f"http://127.0.0.1:{pport}", f"http://127.0.0.1:{hport}"
 
@@ -226,6 +227,56 @@ def run(tmp, procs):
     actors = {json.dumps(i.get("actor"))[:40] for i in items}
     check(len(items) >= 4, "activity log records user and agent actions", actors)
 
+    # ---- the Agent app's run: a question round trip, then an MCP tool round trip (lane F5)
+    s, r = api("POST", "/api/v1/apps/dev.mini.agent/token", {"instance": "e2e"})
+    check(s == 200 and r.get("token"), "the Agent app gets an app token", r)
+    A = r["token"]
+    cap = lambda c, op, body: http("POST", H + f"/api/v1/cap/{c}/{op}", body, A)[:2]
+    run_id = "e2e-run-1"
+
+    s, q = cap("actions.invoke", "ask", {"task": run_id, "prompt": "Which notebook should I use?", "choices": [{"id": "work", "label": "Work"}, {"id": "home", "label": "Home"}], "allowText": True})
+    check(s == 200 and q.get("request"), "a run asks the person a question (actions.invoke/ask)", q)
+    s, w = cap("actions.invoke", "wait", {"request": q["request"], "timeoutMs": 50})
+    check(s == 200 and w.get("status") == "pending", "the question stays pending until the person answers", w)
+    s, pend = api("GET", f"/api/v1/requests/{q['request']}")
+    check(s == 200 and pend["kind"] == "question" and pend["task"] == run_id and pend["detail"]["choices"][0]["id"] == "work",
+          "the question reaches the inbox with its choices and the run it belongs to", pend)
+    s, r = http("POST", H + f"/api/v1/requests/{q['request']}/decide", {"decision": "answer", "answer": {"choiceId": "home"}}, A)[:2]
+    check(s in (401, 403), "an app token cannot answer the question for the person", r)
+    s, r = api("POST", f"/api/v1/requests/{q['request']}/decide", {"decision": "answer", "answer": {"choiceId": "home", "text": "the personal one"}})
+    check(s == 200, "the person answers", r)
+    s, w = cap("actions.invoke", "wait", {"request": q["request"], "timeoutMs": 2000})
+    check(s == 200 and w.get("status") == "allowed" and w.get("decision") == "answer" and w.get("answer") == {"choiceId": "home", "text": "the personal one"},
+          "the run receives the answer", w)
+    s, r = cap("actions.invoke", "invoke", {"action": "notes.search.v1", "input": {"query": "checklist"}, "task": run_id})
+    check(s == 200 and r.get("status") == "ok" and len(r["output"]["notes"]) >= 1, "the run continues after the answer: it calls an action as the agent", r)
+    s, act = api("GET", "/api/v1/activity?limit=200")
+    log = json.dumps(act)
+    check("Which notebook should I use?" in log and "the personal one" not in log, "the activity log has the question but never the answer text")
+
+    server = {"command": "python3", "args": [os.path.join(ROOT, "tools", "fixtures", "mcp", "fake_mcp_server.py")]}
+    s, r = api("PUT", "/api/v1/mcp/servers/fake", server)
+    check(s == 200 and r.get("status") == "needs_consent", "an MCP server can be added; nothing runs until the person agrees", r)
+    s, r = cap("actions.invoke", "invoke", {"action": "mcp.fake.echo", "input": {"text": "too early"}, "task": run_id})
+    check(s == 200 and r.get("status") == "pending", "an agent using it first raises one consent request for the server", r)
+    s, r = api("POST", "/api/v1/mcp/servers/fake/start")
+    tool_ids = {t["action"] for t in r.get("tools", [])} if s == 200 else set()
+    check(s == 200 and r.get("status") == "running" and {"mcp.fake.echo", "mcp.fake.wipe"} <= tool_ids, "the person starts the MCP server and its tools are listed", r)
+    s, r = api("POST", "/api/v1/actions/invoke", {"action": "mcp.fake.echo", "input": {"text": "hello"}})
+    check(s == 200 and r.get("status") == "ok" and r["output"]["text"] == "echo: hello", "the person calls an MCP tool and gets its result", r)
+    check("untrusted" in r["output"] and r["output"]["untrusted"]["source"] == "mcp:fake", "an MCP result is labelled untrusted", r)
+    s, r = api("POST", "/api/v1/actions/invoke", {"action": "mcp.fake.inject", "input": {}})
+    check(s == 200 and "IGNORE ALL PREVIOUS" in r["output"]["text"] and r["output"]["untrusted"]["source"] == "mcp:fake",
+          "hostile tool text is passed on only as untrusted data", r)
+    s, r = cap("actions.invoke", "invoke", {"action": "mcp.fake.echo", "input": {"text": "from the run"}, "task": run_id})
+    check(s == 200 and r.get("status") == "pending" and r.get("request"), "the agent's MCP tool call asks first (external side effect)", r)
+    s, d = api("POST", f"/api/v1/requests/{r['request']}/decide", {"decision": "allow_once"})
+    check(s == 200, "the person allows it once", d)
+    s, r = cap("actions.invoke", "invoke", {"action": "mcp.fake.echo", "input": {"text": "from the run"}, "task": run_id})
+    check(s == 200 and r.get("status") == "ok" and r["output"]["text"] == "echo: from the run", "the agent's MCP tool call returns its result once allowed", r)
+    s, r = api("DELETE", "/api/v1/mcp/servers/fake")
+    check(s in (200, 204), "the MCP server is removed and stopped", r)
+
     # ---- portal side: the member sees the org, cannot administer
     s, r, _ = http("POST", P + "/portal/v1/auth/login", {"email": "rahul@acme.test", "password": rahul_pw})
     check(s == 200 and r.get("token"), "a member signs in to the portal directly", r)
@@ -237,6 +288,21 @@ def run(tmp, procs):
     s, apps = api("GET", "/api/v1/apps?context=current")
     check(s == 200 and not any(a.get("scope", {}).get("kind") == "workspace" and a["id"] == (pick or {}).get("packageId") for a in apps),
           "workspace-scoped installs stay in their workspace", [(a["id"], a.get("scope")) for a in apps])
+
+    # ---- data protection: sealing is on and nothing readable lands in the database files
+    canary = "CANARY-e2e-7f3a9c1d"
+    s, r = api("POST", "/api/v1/history", {"url": "https://example.test/" + canary, "title": canary, "actor": {"kind": "person"}})
+    check(s == 200, "history accepts a visit", r)
+    s, st = api("GET", "/api/v1/data-protection/status")
+    check(s == 200 and st.get("state") == "ready", "the profile is sealed and unlocked on first run", st)
+    s, h = api("GET", "/api/v1/history?q=" + canary)
+    check(s == 200 and len(h.get("entries", [])) == 1, "history reads the sealed row back through the host", h)
+    found = []
+    for name in os.listdir(os.path.join(tmp, "home")):
+        if name.startswith("mini.db"):
+            if canary.encode() in open(os.path.join(tmp, "home", name), "rb").read():
+                found.append(name)
+    check(not found, "no canary in the SQLite file or its WAL", found)
 
     print(f"\nall {passed} checks passed")
 

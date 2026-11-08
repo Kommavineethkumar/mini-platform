@@ -106,6 +106,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   const done = tools.filter((x) => x.status === "ok" || x.status === "denied" || x.status === "error").length;
   const current = tools.findIndex((x) => x.status === "running" || x.status === "waiting");
   const live = run.status === "running" || run.status === "waiting";
+  const pausing = live && !run.paused && c.state.tasks.pausing.includes(run.id);
   const elapsed = (run.endedAt ?? Date.now()) - run.startedAt;
   const used = [...new Set(tools.map((x) => x.action).filter(Boolean) as string[])];
   const infos: Pick<ActionInfo, "id" | "sideEffect" | "appName" | "title">[] = used.map((id) => s.actions.find((a) => a.id === id) ?? { id, sideEffect: "local", appName: "", title: id });
@@ -122,9 +123,11 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
               {run.origin === "worker" ? "Asked through agent.ask" : "Asked by you"} · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}
             </div>
           </div>
-          {live && (run.paused
-            ? <Button icon="play" kind="primary" onClick={() => void c.requestResume(run.id)}>Resume</Button>
-            : <Button icon="pause" onClick={() => void c.requestPause(run.id)}>Pause</Button>)}
+          {live && (run.takenOver
+            ? <Button icon="play" kind="primary" onClick={() => void c.handBack(run.id)}>Hand back</Button>
+            : run.paused || pausing
+              ? <Button icon="play" kind="primary" onClick={() => void c.requestResume(run.id)}>{pausing ? "Cancel pause" : "Resume"}</Button>
+              : <Button icon="pause" onClick={() => void c.requestPause(run.id)}>Pause</Button>)}
           {live && <Button icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>}
           <Button onClick={() => openView(c, { view: "main", slot: "full-page" })}>Open chat</Button>
         </div>
@@ -137,7 +140,8 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
           <StatusPill status={run.status} />
         </div>
 
-        {run.paused && live && <div class="notice" role="status"><Icon name="pause" size={13} /><span>Paused. The run holds at its next step until you resume it.</span></div>}
+        {pausing && <div class="notice" role="status"><Icon name="clock" size={13} /><span>Pausing. The run holds at its next step; a step that is already going finishes first.</span></div>}
+        {run.paused && live && <div class="notice" role="status"><Icon name="pause" size={13} /><span>{run.takenOver ? "You took this run over. It holds until you hand it back." : "Paused. The run holds at its next step until you resume it."}</span></div>}
         {run.guard?.flagged && (
           <div class="notice guard" role="alert">
             <Icon name="shield" size={13} />

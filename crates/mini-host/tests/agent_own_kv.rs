@@ -92,7 +92,7 @@ impl T {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn own_memory_write_is_approved_once_not_twice() {
     let dir = tempfile::tempdir().unwrap();
-    let host = HostBuilder::new(dir.path().join("profile")).port(0).capability(Arc::new(StubKv)).ui_dir(None).worker(Arc::new(Remember)).build().unwrap().serve().await.unwrap();
+    let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).capability(Arc::new(StubKv)).ui_dir(None).worker(Arc::new(Remember)).build().unwrap().serve().await.unwrap();
     let t = T { shell: host.shell_token.clone(), host, _dir: dir };
     let pkgs = t._dir.path().join("pkgs");
     std::fs::create_dir_all(&pkgs).unwrap();
