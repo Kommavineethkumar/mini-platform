@@ -632,9 +632,14 @@ async fn downloads_verify_resume_unpack_and_free_disk() {
     let r = t.post(&format!("/api/v1/engines/{PACK_GOOD}/download"), &t.shell, json!({})).await;
     assert_eq!(r.body["phase"], "ready");
 
-    // The unpacked engine runs.
+    // Chrome for Testing is offered to everyone (D22), not only in developer mode: the registry says it is available.
     t.install(app_manifest(BROWSER)).await;
     let tok = t.app_token(BROWSER).await;
+    let open = t.engine(PACK_GOOD).await;
+    assert_eq!(open["available"], true, "{open}");
+    assert!(open.get("reason").map_or(true, |r| r.is_null()), "{open}");
+
+    // The unpacked engine runs.
     let r = t.wv(&tok, "create", json!({ "engine": PACK_GOOD, "url": t.page("/"), "bounds": {"x":0,"y":0,"w":300,"h":200}, "viewInstance": "v1", "private": true })).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let id = r.body["id"].as_str().unwrap().to_string();
@@ -652,4 +657,46 @@ async fn downloads_verify_resume_unpack_and_free_disk() {
     assert_eq!(good["downloaded"], false);
     assert!(good["running"].as_array().unwrap().is_empty());
     assert!(!exe.exists());
+}
+
+/// ER1: an engine far behind Chrome's security updates is flagged in the registry and refused at launch; a recent one only
+/// carries its date. A manifest with a malformed pin or date is not accepted as an engine at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stale_engines_are_flagged_and_not_started() {
+    let t = start().await;
+    let sha = "ab".repeat(32);
+    let mut old = pack_manifest("dev.test.cr.old", &sha, 1000);
+    old["engine"]["minUpstream"] = json!("2020-01-01");
+    old["engine"].as_object_mut().unwrap().remove("source");
+    let mut fresh = pack_manifest("dev.test.cr.fresh", &sha, 1000);
+    fresh["engine"]["minUpstream"] = json!(today());
+    fresh["engine"].as_object_mut().unwrap().remove("source");
+    t.install(old).await;
+    t.install(fresh).await;
+    t.install(app_manifest(BROWSER)).await;
+    let old = t.engine("dev.test.cr.old").await;
+    assert_eq!((old["stale"].clone(), old["available"].clone(), old["minUpstream"].clone()), (json!("refused"), json!(false), json!("2020-01-01")), "{old}");
+    assert!(old["staleDays"].as_i64().unwrap() > 2000 && old["warning"].as_str().unwrap().contains("will not start"), "{old}");
+    assert_eq!(old["features"]["drm"], json!([]), "DRM is never taken from the manifest");
+    assert_eq!(old["features"]["drmProbed"], false);
+    let fresh = t.engine("dev.test.cr.fresh").await;
+    assert_eq!(fresh["stale"], "ok", "{fresh}");
+    assert!(fresh.get("warning").is_none_or(|w| w.is_null()), "{fresh}");
+    let tok = t.app_token(BROWSER).await;
+    let r = t.wv(&tok, "create", json!({ "engine": "dev.test.cr.old", "url": "about:blank", "bounds": {"x":0,"y":0,"w":300,"h":200}, "viewInstance": "v1" })).await;
+    assert_eq!((r.status, r.body["error"]["detail"]["reason"].clone()), (409, json!("stale")), "{}", r.body);
+}
+
+/// Today as `YYYY-MM-DD` (UTC).
+fn today() -> String {
+    let days = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 86_400) as i64;
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    format!("{:04}-{:02}-{:02}", yoe + era * 400 + i64::from(m <= 2), m, d)
 }

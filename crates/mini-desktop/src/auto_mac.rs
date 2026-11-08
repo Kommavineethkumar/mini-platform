@@ -6,16 +6,16 @@
 //! from the page hooks; the third-party cookie policy is a content rule list (`block-cookies` for third-party
 //! loads) added to or removed from each page.
 //!
-//! Not done (and reported as `false` in `features.automation`): native input (an `NSEvent` sent to a
-//! `WKWebView` cannot be checked without a Mac, and a call that only looks trusted would be a lie), JavaScript
-//! dialogs, permission prompts, login challenges and the file chooser (they need Mini's own `WKUIDelegate` and
-//! `WKNavigationDelegate` in front of wry's, which this file does not risk without a way to run it).
+//! Dialogs, permission prompts (camera, microphone, location), HTTP logins and the file panel are `auto_mac_ui.rs`: Mini's own
+//! `WKUIDelegate` and `WKNavigationDelegate` in front of wry's, raising the same prompts as the other engines. Native input is
+//! `NSEvent`s sent to the view (same file). Not done: scrolling by native input (the page script scrolls) and the file chooser's
+//! `accept` list (WebKit gives it only through private API).
 //!
 //! Inspect (developer mode only): `isInspectable` (macOS 13.3+), the `developerExtrasEnabled` preference and WebKit's
 //! `_inspector` object, the same private calls wry's `open_devtools` makes (wry compiles that one only in debug builds
 //! or with its `devtools` feature, so the calls are made here). Never run on a Mac; compiled by `cargo check` only.
 //!
-//! This file is checked by the compiler only (`cargo check --target aarch64-apple-darwin`): it has not run.
+//! This file and auto_mac_ui.rs are checked by the compiler only (`cargo check --target aarch64-apple-darwin`): they have not run.
 
 use crate::automation::{CookiePolicy, PAGE_AGENT_JS, WORLD_NAME};
 use block2::RcBlock;
@@ -38,6 +38,8 @@ const RULE_LIST_ID: &str = "mini-block-third-party-cookies";
 pub struct Page {
     wk: Retained<WKWebView>,
     rules: Rc<RefCell<Option<Retained<WKContentRuleList>>>>,
+    /// WebKit holds its delegates weakly: the page owns Mini's.
+    _delegates: Option<crate::auto_mac_ui::Delegates>,
 }
 
 fn world(mtm: MainThreadMarker) -> Retained<WKContentWorld> {
@@ -46,7 +48,7 @@ fn world(mtm: MainThreadMarker) -> Retained<WKContentWorld> {
 }
 
 /// Install the agent as a user script of the automation world (every new document, main frame).
-pub fn attach(view: &wry::WebView) -> Page {
+pub fn attach(view: &wry::WebView, shared: &Rc<crate::autoshared::Shared>, page: &str) -> Page {
     // wry's view is a subclass of WKWebView
     let wk: Retained<WKWebView> = view.webview().into_super();
     if let Some(mtm) = MainThreadMarker::new() {
@@ -63,10 +65,17 @@ pub fn attach(view: &wry::WebView) -> Page {
             wk.configuration().userContentController().addUserScript(&script);
         }
     }
-    Page { wk, rules: Rc::new(RefCell::new(None)) }
+    let hub = Rc::new(crate::auto_mac_ui::Hub { shared: shared.clone(), page: page.to_string() });
+    let delegates = MainThreadMarker::new().map(|mtm| crate::auto_mac_ui::install(mtm, &wk, hub));
+    Page { wk, rules: Rc::new(RefCell::new(None)), _delegates: delegates }
 }
 
 impl Page {
+    /// Native input as `NSEvent`s; `unsupported` (nothing sent) tells the caller to run the page script.
+    pub fn native_input(&self, events: &[crate::automation::RawEvent], done: Box<dyn FnOnce(MiniResult<()>)>) {
+        done(crate::auto_mac_ui::send_input(&self.wk, events));
+    }
+
     /// Run an agent expression in the automation world of the main frame; `done` gets the agent's JSON text.
     pub fn eval_isolated(&self, script: &str, done: Box<dyn FnOnce(MiniResult<String>)>) {
         let Some(mtm) = MainThreadMarker::new() else {

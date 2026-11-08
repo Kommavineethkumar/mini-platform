@@ -252,6 +252,21 @@ pub fn shell_command_script(name: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.command && window.__MINI_SHELL__.command({})", js_string(name))
 }
 
+/// A system-wide shortcut went down or up: `window.__MINI_SHELL__.shortcut(name, "down" | "up")`.
+pub fn shortcut_script(name: &str, phase: &str) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.shortcut && window.__MINI_SHELL__.shortcut({}, {})", js_string(name), js_string(phase))
+}
+
+/// The answer to `shortcut.register`: `window.__MINI_SHELL__.shortcutResult({name, ok, reason?})`.
+pub fn shortcut_result_script(msg: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.shortcutResult && window.__MINI_SHELL__.shortcutResult({})", js_json(msg))
+}
+
+/// Whether system-wide shortcuts can work in this session: `window.__MINI_SHELL__.globalShortcuts({supported, reason?})`.
+pub fn global_shortcuts_script(msg: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.globalShortcuts && window.__MINI_SHELL__.globalShortcuts({})", js_json(msg))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,6 +365,14 @@ mod tests {
         assert!(s.contains("\"seq\":2") && !s.contains('\u{2028}'));
         let m = occlusion_move_script(&json!({"seq": 2, "id": "wv_1", "x": 5, "y": 6, "w": 7, "h": 8}));
         assert!(m.contains("occlusionMove({") && m.contains("\"id\":\"wv_1\""));
+    }
+
+    #[test]
+    fn shortcut_scripts_call_the_shell_hooks() {
+        assert_eq!(shortcut_script("voice", "down"), "window.__MINI_SHELL__ && window.__MINI_SHELL__.shortcut && window.__MINI_SHELL__.shortcut(\"voice\", \"down\")");
+        let r = shortcut_result_script(&json!({"name": "voice", "ok": false, "reason": "taken \u{2028}"}));
+        assert!(r.contains("shortcutResult({") && r.contains("\"ok\":false") && !r.contains('\u{2028}'));
+        assert!(global_shortcuts_script(&json!({"supported": false, "reason": "x"})).contains("globalShortcuts({"));
     }
 
     #[test]

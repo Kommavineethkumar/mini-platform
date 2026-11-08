@@ -287,9 +287,14 @@ pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
 pub struct Pending<R> {
     pub page: String,
     pub kind: PromptKind,
+    /// When it was raised (`holdPrompt` never keeps a prompt past [`MAX_HOLD`] after this).
+    pub created: Instant,
     pub deadline: Instant,
     pub responder: R,
 }
+
+/// The longest `holdPrompt` keeps a prompt alive, counted from when it was raised (CONTRACT § 3.1.1).
+pub const MAX_HOLD: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 pub struct Prompts<R> {
     next: u64,
@@ -320,8 +325,20 @@ impl<R> Prompts<R> {
     pub fn add(&mut self, page: &str, kind: PromptKind, now: Instant, responder: R) -> String {
         let id = format!("rq_{}", self.next);
         self.next += 1;
-        self.pending.insert(id.clone(), Pending { page: page.to_string(), kind, deadline: now + kind.timeout(), responder });
+        self.pending.insert(id.clone(), Pending { page: page.to_string(), kind, created: now, deadline: now + kind.timeout(), responder });
         id
+    }
+
+    /// `holdPrompt`: push the backstop of `request_id` (of `page`) one full period past `now`, never later than
+    /// [`MAX_HOLD`] after it was raised and never earlier than it was.
+    pub fn hold(&mut self, request_id: &str, page: &str, now: Instant) -> Result<Instant, Unanswerable> {
+        match self.pending.get_mut(request_id) {
+            Some(p) if p.page == page => {
+                p.deadline = p.deadline.max((now + p.kind.timeout()).min(p.created + MAX_HOLD));
+                Ok(p.deadline)
+            }
+            _ => Err(Unanswerable::NotFound),
+        }
     }
 
     /// Take the prompt `request_id` of `page`, if it is there and of `kind`. A wrong kind leaves it pending.
@@ -477,6 +494,22 @@ impl PermStore {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn a_held_prompt_moves_its_deadline_but_never_past_thirty_minutes() {
+        let t0 = Instant::now();
+        let mut p: Prompts<u8> = Prompts::new();
+        let id = p.add("wv_1", PromptKind::Dialog, t0, 1);
+        let first = p.hold(&id, "wv_1", t0 + Duration::from_secs(50)).unwrap();
+        assert_eq!(first, t0 + Duration::from_secs(50) + PromptKind::Dialog.timeout(), "a full period from the hold");
+        // a hold never shortens
+        assert_eq!(p.hold(&id, "wv_1", t0 + Duration::from_secs(1)).unwrap(), first);
+        // and stops at MAX_HOLD after the prompt was raised
+        assert_eq!(p.hold(&id, "wv_1", t0 + MAX_HOLD).unwrap(), t0 + MAX_HOLD);
+        // another page's prompt, or none at all, is not found
+        assert!(matches!(p.hold(&id, "wv_2", t0), Err(Unanswerable::NotFound)));
+        assert!(matches!(p.hold("nope", "wv_1", t0), Err(Unanswerable::NotFound)));
+    }
 
     #[test]
     fn ring_keeps_the_newest_and_sequences_only_grow() {

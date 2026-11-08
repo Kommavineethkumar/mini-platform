@@ -5,7 +5,10 @@
 //! areas (`Page.captureScreenshot`). Dialogs, permissions and Basic logins are the WebView2 events with
 //! deferrals, so the page waits for the answer. Main (UI) thread only; completion handlers run on it later.
 //!
-//! Not done here: the file chooser (WebView2 has no event for it; it stays `unsupported`). Third-party cookies
+//! The file chooser has no WebView2 event of its own, so it goes through the protocol too: `Page.setInterceptFileChooserDialog`
+//! turns the page's chooser into `Page.fileChooserOpened`; that raises a `fileChooser` prompt, and when the person picks
+//! (`answerFileChooser {pick:true}`, never an agent) the system's open dialog opens over the window and the chosen files go to the
+//! input with `DOM.setFileInputFiles`. The app never sees the paths. Third-party cookies
 //! use `Network.setCookieControls`, which is experimental; when the runtime refuses it, `setStorePolicy`
 //! says `unsupported` instead of pretending.
 //!
@@ -241,7 +244,82 @@ pub fn attach(view: &wry::WebView, shared: &Rc<Shared>, page: &str) -> Page {
     }
 
     attach_prompts(&wv, shared, page);
+    attach_file_chooser(view, &wv, shared, page);
     p
+}
+
+/// `Page.fileChooserOpened` → a `fileChooser` prompt → (the person picks) → the system dialog → `DOM.setFileInputFiles`.
+fn attach_file_chooser(view: &wry::WebView, wv: &ICoreWebView2, shared: &Rc<Shared>, page: &str) {
+    use wry::WebViewExtWindows as _;
+    cdp(wv, "Page.setInterceptFileChooserDialog", json!({ "enabled": true }), Box::new(|_| {}));
+    let controller = view.controller();
+    on_event(wv, "Page.fileChooserOpened", {
+        let (shared, page, wv) = (shared.clone(), page.to_string(), wv.clone());
+        move |v| {
+            let multiple = s(&v, &["mode"]) == Some("selectMultiple");
+            let Some(node) = v["backendNodeId"].as_i64() else { return };
+            // The input's `accept` list is not part of the event: read it from the node, then raise the prompt.
+            let (shared, page, wv, controller) = (shared.clone(), page.clone(), wv.clone(), controller.clone());
+            cdp(
+                &wv.clone(),
+                "DOM.resolveNode",
+                json!({ "backendNodeId": node }),
+                Box::new(move |resolved| {
+                    let object = resolved.ok().and_then(|r| s(&r, &["object", "objectId"]).map(String::from));
+                    let wv3 = wv.clone();
+                    let finish = move |accept: Vec<String>| {
+                        let wv2 = wv.clone();
+                        shared.raise(
+                            &page,
+                            PromptKind::FileChooser,
+                            json!({ "multiple": multiple, "accept": accept }),
+                            Box::new(move |ans, reply| match ans {
+                                AnswerArgs::FileChooser { pick: true } => {
+                                    // SAFETY: the controller is live; its parent window is the Mini window.
+                                    let mut parent = Default::default();
+                                    let hwnd = if unsafe { controller.ParentWindow(&mut parent) }.is_ok() { parent.0 as isize } else { 0 };
+                                    crate::picker::pick_hwnd(
+                                        hwnd,
+                                        multiple,
+                                        &accept,
+                                        Box::new(move |paths| {
+                                            let files: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+                                            let picked = files.len();
+                                            // An empty list is how the page learns that nothing was chosen.
+                                            cdp(&wv2, "DOM.setFileInputFiles", json!({ "files": files, "backendNodeId": node }), Box::new(move |r| {
+                                                let _ = reply.send(match r {
+                                                    Ok(_) => Ok(json!({ "picked": picked })),
+                                                    Err(e) => Err(MiniError::new(ErrorCode::Internal, format!("The page did not take the files: {}", clip(&e, 200)))),
+                                                });
+                                            }));
+                                        }),
+                                    );
+                                }
+                                _ => {
+                                    cdp(&wv2, "DOM.setFileInputFiles", json!({ "files": [], "backendNodeId": node }), Box::new(|_| {}));
+                                    let _ = reply.send(Ok(json!({ "picked": 0 })));
+                                }
+                            }),
+                        );
+                    };
+                    match object {
+                        Some(object_id) => {
+                            cdp(
+                                &wv3,
+                                "Runtime.callFunctionOn",
+                                json!({ "objectId": object_id, "functionDeclaration": "function(){return this.accept||''}", "returnByValue": true }),
+                                Box::new(move |r| {
+                                    let accept = r.ok().and_then(|r| s(&r, &["result", "value"]).map(String::from)).unwrap_or_default();
+                                    finish(accept.split(',').map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).take(50).collect());
+                                }),
+                            );
+                        }
+                        None => finish(Vec::new()),
+                    }
+                }),
+            );
+        }
+    });
 }
 
 fn attach_prompts(wv: &ICoreWebView2, shared: &Rc<Shared>, page: &str) {

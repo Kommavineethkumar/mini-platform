@@ -235,6 +235,7 @@ pub struct PopClosed {
 struct InspWin {
     url: String,
     // Drop order: the view, the layer, then the window.
+    #[allow(dead_code)] // owned so the inspector page lives as long as its window
     view: WebView,
     #[allow(dead_code)]
     layer: Layer,
@@ -1107,6 +1108,25 @@ impl Native {
                     self.shared.answer(a, reply);
                 }
             }
+            NativeCmd::Hold { id, request_id } => {
+                let r = self.child(&id).and_then(|_| self.shared.hold(&id, &request_id));
+                answer(&slot, r);
+            }
+            NativeCmd::PickFiles { window, multiple, accept } => match self.windows.get(&window) {
+                Some(w) => {
+                    let slot = slot.clone();
+                    crate::picker::pick(
+                        &w.window,
+                        multiple,
+                        &accept,
+                        Box::new(move |paths| {
+                            let list: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+                            reply_with(&slot, Ok(json!({ "paths": list })));
+                        }),
+                    );
+                }
+                None => answer(&slot, Err(MiniError::not_found("That window was closed."))),
+            },
             NativeCmd::CookiesExport { store } => self.cookies_export(store, slot),
             NativeCmd::CookiesImport { store, cookies } => self.cookies_import(store, cookies, slot),
             other => {
@@ -1299,6 +1319,8 @@ impl Native {
             | NativeCmd::Agent { .. }
             | NativeCmd::Frames { .. }
             | NativeCmd::Answer(_)
+            | NativeCmd::Hold { .. }
+            | NativeCmd::PickFiles { .. }
             | NativeCmd::NativeInput { .. }
             | NativeCmd::SetStorePolicy { .. }
             | NativeCmd::CookiesExport { .. }
@@ -1788,10 +1810,7 @@ fn attach_automation(view: &WebView, shared: &Rc<Shared>, id: &str) -> AutoPage 
     #[cfg(windows)]
     return crate::auto_win::attach(view, shared, id);
     #[cfg(target_os = "macos")]
-    {
-        let _ = (shared, id);
-        return crate::auto_mac::attach(view);
-    }
+    return crate::auto_mac::attach(view, shared, id);
 }
 
 /// Third-party cookie policy for a page; `done(false)` when the engine cannot apply it.
@@ -1815,10 +1834,7 @@ fn native_input(c: &Child, events: &[RawEvent], done: Box<dyn FnOnce(MiniResult<
     #[cfg(windows)]
     c.auto.native_input(events, done);
     #[cfg(target_os = "macos")]
-    {
-        let _ = (c, events);
-        done(Err(automation::err::unsupported("This engine cannot deliver native input to a page yet.")));
-    }
+    c.auto.native_input(events, done);
 }
 
 /// Allow (or stop allowing) the engine's own Inspect Element on a view: WebKitGTK `enable-developer-extras`, WebView2

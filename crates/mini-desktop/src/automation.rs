@@ -821,6 +821,8 @@ pub enum AutoOp {
     Console(LogArgs),
     Network(LogArgs),
     Answer(Answer),
+    /// `holdPrompt {id, requestId}`: keep a pending prompt alive past its backstop (up to 30 minutes).
+    Hold { id: String, request_id: String },
     /// `developer_mode` is set by Mini's host router (never by the caller's own arguments surviving): without it the
     /// desktop refuses (CONTRACT § 3.1.1, D21).
     Inspect { id: String, developer_mode: bool },
@@ -830,7 +832,7 @@ pub enum AutoOp {
 
 /// Names of the ops this module parses.
 pub const AUTO_OPS: &[&str] = &[
-    "snapshot", "input", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "inspect", "overlay",
+    "snapshot", "input", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay",
     "setStorePolicy",
 ];
 
@@ -847,6 +849,7 @@ impl AutoOp {
             "answerPermission" => Answer::permission(args).map(AutoOp::Answer),
             "answerAuth" => Answer::auth(args).map(AutoOp::Answer),
             "answerFileChooser" => Answer::file_chooser(args).map(AutoOp::Answer),
+            "holdPrompt" => (|| Ok(AutoOp::Hold { id: id_of(args)?, request_id: request_id(args)? }))(),
             "inspect" => (|| Ok(AutoOp::Inspect { id: id_of(args)?, developer_mode: opt_bool(args, "developerMode")?.unwrap_or(false) }))(),
             "overlay" => parse_overlay(args).map(|(id, args)| AutoOp::Overlay { id, args }),
             "setStorePolicy" => (|| {
@@ -869,9 +872,21 @@ impl AutoOp {
             AutoOp::Input(a) => Some(&a.id),
             AutoOp::Console(a) | AutoOp::Network(a) => Some(&a.id),
             AutoOp::Answer(a) => Some(&a.id),
+            AutoOp::Hold { id, .. } => Some(id),
             AutoOp::SetStorePolicy { .. } => None,
         }
     }
+}
+
+/// The person chooses files, never an agent (CONTRACT § 3.1.1): `answerFileChooser {pick: true}` from an agentic actor is
+/// refused here as well as in the host's router, so no path to the engine's dialog skips it.
+pub fn file_pick_gate(actor: &mini_contract::Actor, op: &AutoOp) -> MiniResult<()> {
+    if let AutoOp::Answer(Answer { answer: AnswerArgs::FileChooser { pick: true }, .. }) = op {
+        if actor.is_agentic() {
+            return Err(MiniError::forbidden("Only the person can choose files for a page; an agent cannot.").with_detail(serde_json::json!({ "reason": "agent", "code": "forbidden" })));
+        }
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------------------------------------- inspect gate
@@ -1340,6 +1355,24 @@ mod tests {
 
     fn parse(op: &str, args: Value) -> MiniResult<AutoOp> {
         AutoOp::parse(op, &args).expect("a known op")
+    }
+
+    #[test]
+    fn only_a_person_picks_files_and_hold_prompt_parses() {
+        use mini_contract::Actor;
+        let pick = parse("answerFileChooser", json!({"id": "wv_1", "requestId": "p_1", "pick": true})).unwrap();
+        let cancel = parse("answerFileChooser", json!({"id": "wv_1", "requestId": "p_1", "cancel": true})).unwrap();
+        let agent = Actor::Agent { run_id: "r".into(), app_id: "dev.mini.agent".into() };
+        let e = file_pick_gate(&agent, &pick).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        assert_eq!(e.detail.unwrap()["reason"], "agent");
+        assert!(file_pick_gate(&Actor::External { agent_id: "x".into(), name: "X".into() }, &pick).is_err());
+        assert!(file_pick_gate(&agent, &cancel).is_ok(), "an agent may decline");
+        assert!(file_pick_gate(&Actor::User, &pick).is_ok());
+        assert!(file_pick_gate(&Actor::App { app_id: "dev.mini.browser".into() }, &pick).is_ok());
+        assert_eq!(parse("holdPrompt", json!({"id": "wv_1", "requestId": "p_1"})).unwrap(), AutoOp::Hold { id: "wv_1".into(), request_id: "p_1".into() });
+        assert!(AutoOp::parse("holdPrompt", &json!({"id": "wv_1"})).unwrap().is_err());
+        assert!(AUTO_OPS.contains(&"holdPrompt"));
     }
 
     #[test]

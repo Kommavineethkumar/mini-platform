@@ -8,10 +8,22 @@ use crate::engines::autoplan::{err, Answer, WORLD_NAME};
 use crate::engines::autostate::{cdp_permission, normalize_origin, parse_binding, permission_hook_js, CtxInfo, Prompt, PromptKind, Untaken};
 use mini_contract::BoxFuture;
 
+/// What the open-file dialog is asked for. `view_instance` names the Mini window the page is drawn in (a pop-out's
+/// `pop_<windowId>`, else the main window), so the dialog opens over that window.
+#[derive(Clone)]
+pub struct PickRequest {
+    pub context: Context,
+    pub multiple: bool,
+    pub accept: Vec<String>,
+    pub app_id: String,
+    pub view_instance: String,
+}
+
 /// The host's open-file dialog. The desktop registers one (`Engines::set_file_picker`); without it `pick` is
-/// `unsupported`. It returns the chosen paths, or `None` when the person cancelled.
+/// `unsupported`. It returns the chosen paths, or `None` when the person cancelled. The paths go straight to the
+/// engine: nothing above this call (the app, an agent) ever sees them.
 pub trait FilePicker: Send + Sync {
-    fn pick(&self, multiple: bool, accept: Vec<String>) -> BoxFuture<'static, Option<Vec<PathBuf>>>;
+    fn pick(&self, req: PickRequest) -> BoxFuture<'static, Option<Vec<PathBuf>>>;
 }
 
 const MAX_PENDING_PERMISSIONS: usize = 8;
@@ -242,10 +254,19 @@ impl Chromium {
     fn arm_expiry(self: &Arc<Self>, id: &str, t: &Tab, request: &str, kind: PromptKind) {
         let (me, id, t, request) = (self.clone(), id.to_string(), t.clone(), request.to_string());
         tokio::spawn(async move {
-            tokio::time::sleep(kind.timeout()).await;
-            if let Some(pr) = t.auto.take_any(&request) {
-                tracing::debug!(page = %id, kind = kind.event(), "prompt timed out");
-                let _ = me.finish_prompt(&t, pr, safe_answer(kind)).await;
+            // The backstop moves later when `holdPrompt` is called; look again each time it passes.
+            loop {
+                let Some(due) = t.auto.prompt_deadline(&request) else { return };
+                let now = Instant::now();
+                if due > now {
+                    tokio::time::sleep(due - now).await;
+                    continue;
+                }
+                if let Some(pr) = t.auto.take_if_due(&request, now) {
+                    tracing::debug!(page = %id, kind = kind.event(), "prompt timed out");
+                    let _ = me.finish_prompt(&t, pr, safe_answer(kind)).await;
+                }
+                return;
             }
         });
     }
@@ -434,7 +455,8 @@ impl Chromium {
                 let picker = self.picker.get().cloned().ok_or_else(no_picker)?;
                 let multiple = pr.extra["multiple"].as_bool().unwrap_or(false);
                 let accept: Vec<String> = pr.extra["accept"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
-                let Some(files) = picker.pick(multiple, accept).await.filter(|f| !f.is_empty()) else { return Ok(json!({ "picked": 0 })) };
+                let req = PickRequest { context: t.context.clone(), multiple, accept, app_id: t.app_id.clone(), view_instance: t.view_instance.clone() };
+                let Some(files) = picker.pick(req).await.filter(|f| !f.is_empty()) else { return Ok(json!({ "picked": 0 })) };
                 let node = pr.extra["node"].as_i64().ok_or_else(|| err::unsupported("This file chooser did not come from a file input."))?;
                 let paths: Vec<String> = files.iter().take(if multiple { 1000 } else { 1 }).map(|p| p.display().to_string()).collect();
                 b.cdp.send("DOM.setFileInputFiles", json!({ "files": paths, "backendNodeId": node }), s).await?;
@@ -442,6 +464,15 @@ impl Chromium {
             }
             _ => Err(err::bad_args("That answer does not fit the request.")),
         }
+    }
+
+    /// `holdPrompt {id, requestId}`: keep a prompt that was handed to the person alive past its backstop (up to 30
+    /// minutes after it was raised). `not_found` when the prompt is gone.
+    pub fn hold(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
+        let t = self.tab_of(id, app)?;
+        let request = crate::engines::autoplan::request_id(args)?;
+        t.auto.hold_prompt(&request, Instant::now()).ok_or_else(|| err::not_found("That request is not waiting for an answer (answered, timed out, or from another page)."))?;
+        Ok(json!({}))
     }
 
     /// `answerDialog | answerPermission | answerAuth | answerFileChooser`.

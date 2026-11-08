@@ -285,6 +285,67 @@ download link instead of failing silently.
 
 Environment variables: `MINI_WINDOWS_BACKDROP` (`none` | `mica` | `acrylic`), `MINI_KEEP_CONSOLE`.
 
+## File dialogs, held prompts and system-wide shortcuts
+
+* **File upload.** `picker.rs` is the system open dialog (GTK `FileChooserNative`, `NSOpenPanel` as a sheet, `IFileOpenDialog`). The
+  host-internal op `files.pick {viewInstance, multiple?, accept?}` (`Actor::System` only; the router blocks `files.` for apps) shows it
+  over the window of that view and returns `{paths}` to the host, which gives them to a Chromium page (`Engines::set_file_picker`);
+  the app never sees a path. The built-in engine's `answerFileChooser {pick: true}` uses the same dialog on Linux (WebKitGTK),
+  Windows (CDP `Page.setInterceptFileChooserDialog` + `DOM.setFileInputFiles`, `auto_win.rs`) and macOS (`runOpenPanel` override in
+  `auto_mac_ui.rs`). An agent's `pick: true` is refused here (`file_pick_gate`) as well as in the host.
+* **`holdPrompt {id, requestId}`** pushes a pending prompt's backstop out by a full period, never past 30 minutes from when it was
+  raised (`Prompts::hold`). `MINI_PROMPT_BACKSTOP_MS` shortens the backstops for tests.
+* **macOS delegates (`auto_mac_ui.rs`).** Mini's `WKUIDelegate` and `WKNavigationDelegate` sit in front of wry's on page views
+  (not on the shell, which keeps wry's media-capture grant for voice recording). They answer JavaScript dialogs, camera and microphone
+  (`requestMediaCapturePermissionForOrigin`), location (WebKit's private `_webView:requestGeolocationPermissionForFrame:`), HTTP
+  Basic, Digest and NTLM logins and the open panel by raising the usual prompts, and forward every other selector to wry's object
+  (`respondsToSelector:` and `forwardingTargetForSelector:`), so navigation, downloads, new windows and the IPC still go to wry.
+  WebKit holds delegates weakly, so the page keeps them. Native input is `NSEvent`s sent to the view; scrolling and keys without a
+  hardware code return `unsupported` and the caller uses the page script.
+* **System-wide shortcuts (`shortcuts.rs`).** IPC `{type:"shortcut.register", name, accelerator}` (native form
+  `Control+Alt+Shift+Super+KeyM`) and `{type:"shortcut.unregister", name}`, main window only. Press and release go to
+  `__MINI_SHELL__.shortcut(name, "down"|"up")`, the answer to `shortcutResult({name, ok, reason?})`, and the session's ability to
+  `globalShortcuts({supported, reason?})` (pushed before each register answer). macOS, Windows and X11 use the `global-hotkey` crate;
+  a Wayland session uses the `org.freedesktop.portal.GlobalShortcuts` portal (a grab through XWayland would register and never fire),
+  and says `supported: false` when the portal or its backend is missing. There is no Hyper key: all four modifiers held together is
+  the chord. Windows refuses F12 and the Office chords (Ctrl+Alt+Shift+Win with W, T, Y, O, P, D, L, X, N, Space), and any shortcut
+  needs a modifier except F-keys. Test: `xvfb-run -a cargo test -p mini-desktop --test shortcuts_x11` (real X server, `xdotool`).
+* **Inspector.** Checked under Xvfb with developer mode on: Chrome's DevTools frontend draws in Mini's "Inspect page" window for a
+  Chromium page (Elements panel and a mirror of the page). `tools/desktop-check.sh` takes a screenshot (`6-inspector.png`). Loading the
+  frontend can take longer than the 10 s answer limit of the `inspect` call on a loaded machine; the window still opens.
+
+### Checks for the owner's Mac and Windows machine
+
+Nothing below has run on real hardware; the code is compiled with `cargo check -p mini --target aarch64-apple-darwin` and
+`x86_64-pc-windows-gnu`/`msvc` only. Run Mini, install the Browser, and:
+
+macOS
+1. In a native page run `alert("a")`, `confirm("b")`, `prompt("c", "d")` from the console of a test page: each raises a `dialog`
+   event; `answerDialog` accept/dismiss gives the page the right result; no answer for 60 s dismisses.
+2. A page calling `getUserMedia({audio:true, video:true})` raises `permission` for camera, then microphone; allow with `remember`
+   and reload: no second prompt. Same for `navigator.geolocation.getCurrentPosition` (private delegate method: if it does nothing, WebKit
+   renamed it).
+3. A URL behind HTTP Basic auth raises `authRequest`; `answerAuth` with credentials loads it; cancel gives the 401 page. A site with a bad
+   certificate still shows WebKit's own error (server trust is not intercepted).
+4. A page with `<input type=file>`: clicking it raises `fileChooser`; `pick: true` as the person shows a sheet on the window and the
+   file arrives; an agent's `pick: true` is `forbidden`.
+5. `input` actions (`click`, `type`, `press Enter`, `hover`) on a visible page report `trusted: true` events (`isTrusted` in a test
+   page); `scroll` falls back to the script; a page in a hidden tab falls back to the script.
+6. Navigation, a download (Downloads folder), `window.open` and the shell's voice recording (microphone allowed without a prompt)
+   still work, which shows the delegate wrappers forward to wry.
+7. `Control+Alt+Shift+Cmd+M` registered as the voice shortcut fires from another app, down on press and up on release; Cmd+Shift+Space too.
+8. Pop-out windows (`slot: "window"`) open, follow the title, move back, and close with their page; the shell rejects an IPC message
+   without the launch nonce (an app iframe cannot post one).
+
+Windows
+1. `<input type=file>` on a built-in page: `fileChooser` event, `pick: true` shows the Windows open dialog, the file arrives; cancel
+   clears the input. Same for a Chromium page (`files.pick`).
+2. `Ctrl+Alt+Shift+Win+M` as the voice shortcut fires from another app with press and release (the crate polls for the release every
+   50 ms); the recorder refuses `Ctrl+Alt+Shift+Win+W` (Microsoft 365) and F12.
+3. Pop-outs and the IPC nonce as in the macOS list (items 8); `setStorePolicy` may answer `unsupported` on an older WebView2 runtime.
+4. A Chromium pack started from a signed artifact with `publisher` set: the PowerShell Authenticode check passes; a changed binary refuses
+   to start with reason `signature`.
+
 ## Threads
 
 Capability calls arrive on tokio threads. Each is validated and ownership-checked there, then sent through the

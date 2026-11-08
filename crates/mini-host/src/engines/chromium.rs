@@ -27,7 +27,7 @@ use tokio::sync::{oneshot, watch};
 mod agentops;
 mod automation;
 
-pub use automation::FilePicker;
+pub use automation::{FilePicker, PickRequest};
 
 pub const MAX_PER_APP: usize = 24;
 pub const MAX_TOTAL: usize = 64;
@@ -47,6 +47,8 @@ const PASS_ENV: &[&str] = &[
 #[derive(Debug, Clone)]
 pub struct Launch {
     pub pack: String,
+    /// The pack's engine version (names the DRM probe cache).
+    pub version: String,
     pub exe: PathBuf,
     /// `<profile>/engines/<packId>`
     pub root: PathBuf,
@@ -140,6 +142,8 @@ pub struct Chromium {
     remembered: Mutex<HashMap<(String, Store, String, String), bool>>,
     /// The host's open-file dialog, if the host has one (`answerFileChooser` with `pick`).
     picker: OnceLock<Arc<dyn FilePicker>>,
+    /// DRM key systems each pack's browser reported when probed (ER1), by pack id.
+    drm: Mutex<HashMap<String, Vec<String>>>,
 }
 
 fn upstream(msg: impl Into<String>) -> MiniError {
@@ -197,7 +201,55 @@ impl Chromium {
         let dev = self.state.get().and_then(|w| w.upgrade()).is_some_and(|s| super::devmode::effective(&s));
         let b = self.launch(launch, store, dev).await?;
         self.browsers.lock().unwrap().insert(key, b.clone());
+        if self.drm_of(&launch.pack).is_none() {
+            let (me, b2) = (self.clone(), b.clone());
+            tokio::spawn(async move { me.probe_drm(&b2).await });
+        }
         Ok(b)
+    }
+
+    /// The key systems the pack's browser reported, if it has been probed in this run.
+    pub fn drm_of(&self, pack: &str) -> Option<Vec<String>> {
+        self.drm.lock().unwrap().get(pack).cloned()
+    }
+
+    /// ER1: ask the browser which DRM key systems it supports, in a blank page that is closed straight away. The
+    /// answer is kept in memory and next to the engine (per version). A browser that cannot answer leaves it unknown.
+    async fn probe_drm(self: &Arc<Self>, b: &Arc<Browser>) {
+        let cache = super::er1::drm_cache_path(&b.launch.root, &b.launch.version);
+        if let Some(known) = super::er1::read_drm_cache(&cache) {
+            self.drm.lock().unwrap().insert(b.pack.clone(), known);
+            return;
+        }
+        let Ok(r) = b.cdp.send("Target.createTarget", json!({ "url": "about:blank" }), None).await else { return };
+        let Some(target) = r["targetId"].as_str().map(String::from) else { return };
+        let answer = async {
+            let a = b.cdp.send("Target.attachToTarget", json!({ "targetId": target, "flatten": true }), None).await.ok()?;
+            let sid = a["sessionId"].as_str()?.to_string();
+            // `about:blank` is not a secure context, where the key-system API does not exist: use the browser's own page.
+            b.cdp.send("Page.navigate", json!({ "url": "chrome://version/" }), Some(&sid)).await.ok()?;
+            for _ in 0..40 {
+                let r = b.cdp.send("Runtime.evaluate", json!({ "expression": "location.protocol === 'chrome:' && isSecureContext", "returnByValue": true }), Some(&sid)).await.ok()?;
+                if r["result"]["value"] == json!(true) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+            let r = tokio::time::timeout(
+                Duration::from_secs(10),
+                b.cdp.send("Runtime.evaluate", json!({ "expression": super::er1::DRM_PROBE_JS, "awaitPromise": true, "returnByValue": true }), Some(&sid)),
+            )
+            .await
+            .ok()?
+            .ok()?;
+            r["result"].get("value").filter(|_| r.get("exceptionDetails").is_none()).map(super::er1::clean_drm)
+        }
+        .await;
+        b.cdp.post("Target.closeTarget", json!({ "targetId": target }), None);
+        if let Some(list) = answer {
+            super::er1::write_drm_cache(&cache, &list);
+            self.drm.lock().unwrap().insert(b.pack.clone(), list);
+        }
     }
 
     /// Start a browser. `dev`: developer mode, so the browser gets a fixed loopback port chosen here and allows DevTools
@@ -841,6 +893,10 @@ impl Chromium {
 
     pub async fn eval(&self, id: &str, app: &str, script: &str) -> MiniResult<Value> {
         let (t, b) = self.owned(id, app)?;
+        // A dialog stops the page's scripts: `Runtime.evaluate` would wait for it (up to the 20 s CDP limit).
+        if t.auto.dialog_open() {
+            return Err(super::autoplan::err::dialog_open());
+        }
         let r = b
             .cdp
             .send("Runtime.evaluate", json!({ "expression": script, "returnByValue": true, "awaitPromise": true, "userGesture": true }), Some(&t.session))

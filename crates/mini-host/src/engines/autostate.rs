@@ -15,12 +15,29 @@ pub enum PromptKind {
     FileChooser,
 }
 
+fn backstop_override() -> Option<u64> {
+    static V: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("MINI_PROMPT_BACKSTOP_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|v| (200..=60_000).contains(v)))
+}
+
+/// The longest a prompt can be kept alive by `holdPrompt`, counted from when it was raised (CONTRACT § 3.1.1).
+pub const MAX_HOLD: Duration = Duration::from_secs(30 * 60);
+
+/// When a prompt raised at `created` expires if it is held at `now`: one backstop from now, never later than
+/// `MAX_HOLD` after it was raised.
+pub fn held_until(created: Instant, now: Instant, kind: PromptKind) -> Instant {
+    (now + kind.timeout()).min(created + MAX_HOLD)
+}
+
 impl PromptKind {
     /// Unanswered after this long a prompt gets its safe answer (CONTRACT § 3.1.1).
     pub fn timeout(self) -> Duration {
-        Duration::from_secs(match self {
-            PromptKind::Dialog | PromptKind::Permission => 60,
-            PromptKind::Auth | PromptKind::FileChooser => 120,
+        // `MINI_PROMPT_BACKSTOP_MS` (tests and tools only) replaces the 60 s of dialogs and permissions; sign-in and
+        // file requests get twice that, as in the contract.
+        let base_ms = backstop_override().unwrap_or(60_000);
+        Duration::from_millis(match self {
+            PromptKind::Dialog | PromptKind::Permission => base_ms,
+            PromptKind::Auth | PromptKind::FileChooser => base_ms * 2,
         })
     }
     pub fn event(self) -> &'static str {
@@ -49,6 +66,9 @@ pub struct Prompt {
     pub session: String,
     /// Whatever finishing the prompt needs (backend node id, origin, hook id …).
     pub extra: Value,
+    /// When it was raised, and when it gets its safe answer (moved later by `holdPrompt`, up to `MAX_HOLD`).
+    pub created: Instant,
+    pub deadline: Instant,
 }
 
 /// Why `take` failed.
@@ -156,8 +176,28 @@ impl PageAuto {
         let mut st = self.st.lock().unwrap();
         st.next += 1;
         let id = format!("rq_{}_{}", st.next, &self.bind[self.bind.len().saturating_sub(4)..]);
-        st.prompts.insert(id.clone(), Prompt { kind, session: session.to_string(), extra });
+        let now = Instant::now();
+        st.prompts.insert(id.clone(), Prompt { kind, session: session.to_string(), extra, created: now, deadline: now + kind.timeout() });
         id
+    }
+    /// `holdPrompt`: push the prompt's backstop one full period past `now` (never past `MAX_HOLD` after it was
+    /// raised). `None` when the prompt is gone. Returns the new deadline.
+    pub fn hold_prompt(&self, id: &str, now: Instant) -> Option<Instant> {
+        let mut st = self.st.lock().unwrap();
+        let p = st.prompts.get_mut(id)?;
+        p.deadline = p.deadline.max(held_until(p.created, now, p.kind));
+        Some(p.deadline)
+    }
+    pub fn prompt_deadline(&self, id: &str) -> Option<Instant> {
+        self.st.lock().unwrap().prompts.get(id).map(|p| p.deadline)
+    }
+    /// Take the prompt if its time has come (the expiry task).
+    pub fn take_if_due(&self, id: &str, now: Instant) -> Option<Prompt> {
+        let mut st = self.st.lock().unwrap();
+        if st.prompts.get(id)?.deadline > now {
+            return None;
+        }
+        st.prompts.remove(id)
     }
     pub fn take_prompt(&self, id: &str, kind: PromptKind) -> Result<Prompt, Untaken> {
         let mut st = self.st.lock().unwrap();
@@ -400,6 +440,26 @@ mod tests {
         assert_eq!(a.take_dialog_of("s2"), Some(id2));
         assert_eq!(PromptKind::Auth.timeout().as_secs(), 120);
         assert_eq!(PromptKind::of_op("answerPermission"), Some(PromptKind::Permission));
+    }
+
+    #[test]
+    fn a_held_prompt_outlives_its_backstop_but_not_thirty_minutes() {
+        let a = PageAuto::new("abcdef123456");
+        let id = a.add_prompt(PromptKind::Permission, "s", json!({}));
+        let t0 = Instant::now();
+        let first = a.prompt_deadline(&id).unwrap();
+        assert!(a.take_if_due(&id, t0).is_none(), "not due yet");
+        // Held 50 s in: due one period after that, not after the original 60 s.
+        let held = a.hold_prompt(&id, t0 + Duration::from_secs(50)).unwrap();
+        assert!(held >= first + Duration::from_secs(49), "moved a period past the hold");
+        assert!(a.take_if_due(&id, first + Duration::from_secs(5)).is_none(), "the original backstop no longer applies");
+        // Holds never shorten, and never pass 30 minutes from creation.
+        assert_eq!(a.hold_prompt(&id, t0).unwrap(), held);
+        let far = a.hold_prompt(&id, t0 + Duration::from_secs(29 * 60 + 50)).unwrap();
+        assert!(far <= first + MAX_HOLD, "capped");
+        assert!(a.take_if_due(&id, far).is_some());
+        assert!(a.hold_prompt(&id, t0).is_none(), "gone");
+        assert_eq!(held_until(t0, t0 + Duration::from_secs(3600), PromptKind::Auth), t0 + MAX_HOLD);
     }
 
     #[test]

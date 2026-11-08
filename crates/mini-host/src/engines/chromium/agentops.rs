@@ -267,6 +267,10 @@ impl Chromium {
     pub async fn overlay(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
         let o = autoplan::parse_overlay(args)?;
         let (t, b) = self.owned(id, app)?;
+        // The overlay is drawn by page script, which a dialog suspends: say so at once instead of waiting.
+        if t.auto.dialog_open() {
+            return Err(err::dialog_open());
+        }
         if o["clear"] == json!(true) {
             for (s, f, _) in t.auto.cached_worlds() {
                 let _ = self.agent_call(&t, &b, &s, &f, "overlay", &[json!({ "clear": true })]).await;

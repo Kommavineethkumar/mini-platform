@@ -17,16 +17,21 @@ pub mod drive;
 pub mod events;
 pub mod geometry;
 pub mod ipc;
+pub mod mackeys;
 pub mod occlusion;
 pub mod ops;
+pub mod picker;
 pub mod registry;
 pub mod scripts;
+pub mod shortcuts;
 pub mod window_state;
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod native;
 #[cfg(target_os = "macos")]
 mod auto_mac;
+#[cfg(target_os = "macos")]
+mod auto_mac_ui;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "linux")]

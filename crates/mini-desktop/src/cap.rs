@@ -46,6 +46,10 @@ pub enum NativeCmd {
     OpenInspectorWindow { url: String, title: String },
     /// Developer mode changed: the shell and page views allow (or stop allowing) their own inspector.
     SetDeveloperMode { enabled: bool },
+    /// `holdPrompt`: keep a pending prompt of the page alive past its backstop.
+    Hold { id: String, request_id: String },
+    /// Show the operating system's open dialog over `window`. Replies `{paths}` (empty when the person cancelled).
+    PickFiles { window: String, multiple: bool, accept: Vec<String> },
     /// Third-party cookie policy of a store, for pages opened later and (where the engine allows) open ones.
     SetStorePolicy { store: Store, policy: CookiePolicy },
     /// `{cookies}`: every cookie of the store's engine storage.
@@ -101,6 +105,8 @@ impl Core {
             // No page is involved: the host asks for a store, under whatever app id it routes the call.
             (Actor::System, Op::CookiesExport { .. } | Op::CookiesImport { .. }) => Ok(call.app_id.clone().unwrap_or_else(|| "mini".to_string())),
             (_, Op::CookiesExport { .. } | Op::CookiesImport { .. }) => Err(MiniError::forbidden("Cookies are carried between engines by Mini itself; apps cannot use this.")),
+            (Actor::System, Op::PickFiles { .. }) => Ok(call.app_id.clone().unwrap_or_else(|| "mini".to_string())),
+            (_, Op::PickFiles { .. }) => Err(MiniError::forbidden("Mini shows file dialogs itself; apps cannot call this.")),
             (Actor::System, Op::DevtoolsWindow { .. } | Op::DevtoolsMode { .. }) => Ok(call.app_id.clone().unwrap_or_else(|| "mini".to_string())),
             (_, Op::DevtoolsWindow { .. } | Op::DevtoolsMode { .. }) => Err(MiniError::forbidden("Mini opens its own inspector windows; apps cannot call this.")),
             (Actor::System, _) => Err(MiniError::forbidden("Only apps can use webviews.")),
@@ -113,6 +119,9 @@ impl Core {
         if call.op.starts_with("cookies.") && !matches!(call.actor, Actor::System) {
             return Err(MiniError::forbidden("Cookies are carried between engines by Mini itself; apps cannot use this."));
         }
+        if call.op.starts_with("files.") && !matches!(call.actor, Actor::System) {
+            return Err(MiniError::forbidden("Mini shows file dialogs itself; apps cannot call this."));
+        }
         if call.op.starts_with("devtools.") && !matches!(call.actor, Actor::System) {
             return Err(MiniError::forbidden("Mini opens its own inspector windows; apps cannot call this."));
         }
@@ -120,6 +129,10 @@ impl Core {
         // Inspect Element: never an agent, and only with developer mode on (the host's router vouches for it).
         if let Op::Auto(AutoOp::Inspect { developer_mode, .. }) = &op {
             crate::automation::inspect_gate(&call.actor, *developer_mode)?;
+        }
+        // The person chooses files, never an agent.
+        if let Op::Auto(a) = &op {
+            crate::automation::file_pick_gate(&call.actor, a)?;
         }
         let app = Self::caller(&call, &op)?;
         if let Some(id) = op.target_id() {
@@ -230,6 +243,12 @@ impl Core {
             Op::DevtoolsMode { enabled } => {
                 self.send(NativeCmd::SetDeveloperMode { enabled }, native).await?;
                 Ok(json!({}))
+            }
+            Op::PickFiles { multiple, accept, view_instance } => {
+                // The dialog opens over the window that shows the view (a pop-out's frame, else the main window). The
+                // person may take minutes; the reply holds real paths and goes only to the host.
+                let window = self.registry.route(&app, &view_instance)?;
+                self.send(NativeCmd::PickFiles { window, multiple, accept }, Duration::from_secs(600)).await
             }
             Op::CookiesExport { store } => self.send(NativeCmd::CookiesExport { store }, script).await,
             Op::CookiesImport { store, cookies } => {
@@ -368,6 +387,8 @@ mod tests {
                     NativeCmd::OpenInspectorWindow { url, .. } => format!("devtools.window {url}"),
                     NativeCmd::SetDeveloperMode { enabled } => format!("devtools.mode {enabled}"),
                     NativeCmd::SetStorePolicy { store, policy } => format!("policy {store:?} {}", policy.as_str()),
+                    NativeCmd::Hold { id, request_id } => format!("hold {id} {request_id}"),
+                    NativeCmd::PickFiles { window, multiple, .. } => format!("pick files in {window} multiple={multiple}"),
                     NativeCmd::CookiesExport { store } => format!("cookies.export {store:?}"),
                     NativeCmd::CookiesImport { store, cookies } => format!("cookies.import {store:?} {}", cookies.len()),
                 };

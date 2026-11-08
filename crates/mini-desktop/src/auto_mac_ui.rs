@@ -1,0 +1,431 @@
+//! macOS: Mini's own `WKUIDelegate` and `WKNavigationDelegate` in front of wry's, and native input as `NSEvent`s.
+//!
+//! wry sets a UI delegate (new windows, the file panel, a default media-capture grant) and a navigation delegate (policy,
+//! commit/finish, downloads, process termination) on every view and never looks at who they are. Mini's delegates sit in front
+//! of them on the *page* views (never the shell, which keeps wry's media grant for voice): they answer what wry leaves
+//! unanswered (JavaScript dialogs, camera/microphone/location requests, HTTP logins, the file panel) by raising the same prompts
+//! as the other engines (`dialog`, `permission`, `authRequest`, `fileChooser`), and forward every other selector to wry's object
+//! (`respondsToSelector:` is true when either of the two answers it; `forwardingTargetForSelector:` hands the message over), so
+//! navigation, downloads, new windows and the IPC are untouched. WebKit holds delegates weakly and caches what they respond to
+//! when they are set, so [`install`] returns the owners and the page keeps them for its lifetime.
+//!
+//! Native input builds `NSEvent`s for the view and sends them to it (`mouseDown:`, `keyDown:`…), which WebKit treats as real
+//! input (`isTrusted`). Scrolling, a hidden view and keys with no hardware code are `unsupported`, and the caller falls back to
+//! the page script.
+//!
+//! Compiled by `cargo check --target aarch64-apple-darwin` only: it has not run on a Mac (see crates/mini-desktop/README.md for
+//! the checks to run there).
+
+use crate::automation::{self, normalize_origin, AnswerArgs, Button, PromptKind, RawEvent};
+use crate::autoshared::Shared;
+use crate::autostate::clip;
+use crate::mackeys;
+use block2::{Block, RcBlock};
+use mini_contract::MiniResult;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, Bool, Sel};
+use objc2::{class, define_class, msg_send, DefinedClass, MainThreadOnly};
+use objc2_foundation::{MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSPoint, NSString, NSURL};
+use serde_json::json;
+use std::ptr::null_mut;
+use std::rc::Rc;
+
+/// Where a page's prompts go.
+pub struct Hub {
+    pub shared: Rc<Shared>,
+    pub page: String,
+}
+
+pub struct Ivars {
+    inner: Option<Retained<AnyObject>>,
+    hub: Rc<Hub>,
+}
+
+/// `https://host[:port]` of a `WKSecurityOrigin`.
+fn origin_of(origin: &AnyObject) -> Option<String> {
+    // SAFETY: WKSecurityOrigin's documented read-only properties.
+    let (proto, host, port): (Retained<NSString>, Retained<NSString>, isize) = unsafe { (msg_send![origin, protocol], msg_send![origin, host], msg_send![origin, port]) };
+    let url = if port > 0 { format!("{proto}://{host}:{port}") } else { format!("{proto}://{host}") };
+    normalize_origin(&url)
+}
+
+/// Ask for `names` one after another (camera, then microphone): a remembered "no" ends it, a remembered "yes" skips the
+/// question. `done(true)` only when every one was allowed.
+fn ask(hub: &Rc<Hub>, origin: String, names: Vec<&'static str>, done: Box<dyn FnOnce(bool)>) {
+    let Some((first, rest)) = names.split_first() else { return done(true) };
+    let (name, rest) = (*first, rest.to_vec());
+    match hub.shared.remembered(&hub.page, &origin, name) {
+        Some(false) => return done(false),
+        Some(true) => return ask(hub, origin, rest, done),
+        None => {}
+    }
+    let (hub2, origin2) = (hub.clone(), origin.clone());
+    hub.shared.raise(
+        &hub.page,
+        PromptKind::Permission,
+        json!({ "origin": origin, "permission": name }),
+        Box::new(move |ans, reply| {
+            let (allow, remember) = match ans {
+                AnswerArgs::Permission { allow, remember } => (allow, remember),
+                _ => (false, false),
+            };
+            if remember {
+                hub2.shared.remember(&hub2.page, &origin2, &[name], allow);
+            }
+            let _ = reply.send(Ok(json!({})));
+            if allow {
+                ask(&hub2, origin2, rest, done);
+            } else {
+                done(false);
+            }
+        }),
+    );
+}
+
+fn dialog(hub: &Rc<Hub>, kind: &'static str, message: &NSString, default_text: Option<&NSString>, finish: Box<dyn FnOnce(bool, Option<String>)>) {
+    let mut fields = json!({ "kind": kind, "message": clip(&message.to_string(), 10_000) });
+    let default_text = default_text.map(|d| d.to_string()).unwrap_or_default();
+    if kind == "prompt" {
+        fields["defaultText"] = json!(clip(&default_text, 10_000));
+    }
+    hub.shared.raise(
+        &hub.page,
+        PromptKind::Dialog,
+        fields,
+        Box::new(move |ans, reply| {
+            let (accept, text) = match ans {
+                AnswerArgs::Dialog { accept, text } => (accept, text),
+                _ => (false, None),
+            };
+            finish(accept, if kind == "prompt" { Some(text.unwrap_or(default_text)) } else { None });
+            let _ = reply.send(Ok(json!({})));
+        }),
+    );
+}
+
+define_class!(
+    /// The page's `WKUIDelegate`.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "MiniPageUIDelegate"]
+    #[ivars = Ivars]
+    pub struct PageUiDelegate;
+
+    unsafe impl NSObjectProtocol for PageUiDelegate {}
+
+    impl PageUiDelegate {
+        // Anything wry's delegate answers, this one answers too (and forwards).
+        #[unsafe(method(respondsToSelector:))]
+        fn responds_to_selector(&self, sel: Sel) -> Bool {
+            // SAFETY: plain messages to NSObject and to wry's delegate.
+            let own: Bool = unsafe { msg_send![super(self), respondsToSelector: sel] };
+            let inner = self.ivars().inner.as_ref().map(|i| unsafe { msg_send![&**i, respondsToSelector: sel] }).unwrap_or(Bool::NO);
+            Bool::new(own.as_bool() || inner.as_bool())
+        }
+
+        #[unsafe(method_id(forwardingTargetForSelector:))]
+        fn forwarding_target(&self, _sel: Sel) -> Option<Retained<AnyObject>> {
+            self.ivars().inner.clone()
+        }
+
+        #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn alert(&self, _wv: &AnyObject, message: &NSString, _frame: &AnyObject, done: &Block<dyn Fn()>) {
+            let done = done.copy();
+            dialog(&self.ivars().hub, "alert", message, None, Box::new(move |_, _| done.call(())));
+        }
+
+        #[unsafe(method(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn confirm(&self, _wv: &AnyObject, message: &NSString, _frame: &AnyObject, done: &Block<dyn Fn(Bool)>) {
+            let done = done.copy();
+            dialog(&self.ivars().hub, "confirm", message, None, Box::new(move |accept, _| done.call((Bool::new(accept),))));
+        }
+
+        #[unsafe(method(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:))]
+        fn prompt(&self, _wv: &AnyObject, message: &NSString, default_text: Option<&NSString>, _frame: &AnyObject, done: &Block<dyn Fn(*mut NSString)>) {
+            let done = done.copy();
+            dialog(
+                &self.ivars().hub,
+                "prompt",
+                message,
+                default_text,
+                Box::new(move |accept, text| {
+                    let reply = if accept { text.map(|t| Retained::into_raw(NSString::from_str(&t))) } else { None };
+                    // The block copies the string if it needs it past this call; the autorelease pool owns our reference.
+                    done.call((reply.unwrap_or(null_mut()),));
+                    if let Some(p) = reply {
+                        // SAFETY: balances `into_raw` above.
+                        drop(unsafe { Retained::from_raw(p) });
+                    }
+                }),
+            );
+        }
+
+        // Camera and microphone (macOS 12+). `type`: 0 camera, 1 microphone, 2 both. Decision: 1 grant, 2 deny.
+        #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
+        fn media_capture(&self, _wv: &AnyObject, origin: &AnyObject, _frame: &AnyObject, kind: isize, decide: &Block<dyn Fn(isize)>) {
+            let decide = decide.copy();
+            let names: Vec<&'static str> = match kind {
+                0 => vec!["camera"],
+                1 => vec!["microphone"],
+                _ => vec!["camera", "microphone"],
+            };
+            match origin_of(origin) {
+                Some(o) => ask(&self.ivars().hub, o, names, Box::new(move |allow| decide.call((if allow { 1 } else { 2 },)))),
+                None => decide.call((2,)),
+            }
+        }
+
+        // Location: WebKit's private delegate method (the public one only arrived with macOS 15); asked about before it is used.
+        #[unsafe(method(_webView:requestGeolocationPermissionForFrame:decisionHandler:))]
+        fn geolocation(&self, _wv: &AnyObject, frame: &AnyObject, decide: &Block<dyn Fn(Bool)>) {
+            let decide = decide.copy();
+            // SAFETY: WKFrameInfo.securityOrigin is public API.
+            let origin: Retained<AnyObject> = unsafe { msg_send![frame, securityOrigin] };
+            match origin_of(&origin) {
+                Some(o) => ask(&self.ivars().hub, o, vec!["geolocation"], Box::new(move |allow| decide.call((Bool::new(allow),)))),
+                None => decide.call((Bool::NO,)),
+            }
+        }
+
+        // The file panel: a `fileChooser` prompt; only the person's `pick: true` opens the system panel (as a sheet on the window).
+        #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
+        fn open_panel(&self, wv: &AnyObject, params: &AnyObject, _frame: &AnyObject, done: &Block<dyn Fn(*const NSArray<NSURL>)>) {
+            let done = done.copy();
+            // SAFETY: WKOpenPanelParameters' public properties.
+            let (multiple, directories): (Bool, Bool) = unsafe { (msg_send![params, allowsMultipleSelection], msg_send![params, allowsDirectories]) };
+            let (multiple, directories) = (multiple.as_bool(), directories.as_bool());
+            // SAFETY: NSView.window of the page's view.
+            let window: Option<Retained<objc2_app_kit::NSWindow>> = unsafe { msg_send![wv, window] };
+            let cancel = |done: &RcBlock<dyn Fn(*const NSArray<NSURL>)>| done.call((std::ptr::null(),));
+            self.ivars().hub.shared.raise(
+                &self.ivars().hub.page,
+                PromptKind::FileChooser,
+                json!({ "multiple": multiple, "accept": Vec::<String>::new() }),
+                Box::new(move |ans, reply| match ans {
+                    AnswerArgs::FileChooser { pick: true } => {
+                        let done2 = done.clone();
+                        crate::picker::pick_in(
+                            window,
+                            multiple,
+                            directories,
+                            &[],
+                            Box::new(move |paths| {
+                                if paths.is_empty() {
+                                    return cancel(&done2);
+                                }
+                                let urls: Vec<Retained<NSURL>> = paths.iter().map(|p| NSURL::fileURLWithPath(&NSString::from_str(&p.to_string_lossy()))).collect();
+                                let list = NSArray::from_retained_slice(&urls);
+                                done2.call((Retained::as_ptr(&list),));
+                                let _ = reply.send(Ok(json!({ "picked": urls.len() })));
+                            }),
+                        );
+                    }
+                    _ => {
+                        cancel(&done);
+                        let _ = reply.send(Ok(json!({ "picked": 0 })));
+                    }
+                }),
+            );
+        }
+    }
+);
+
+define_class!(
+    /// The page's `WKNavigationDelegate`: HTTP logins only; everything else is wry's.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "MiniPageNavigationDelegate"]
+    #[ivars = Ivars]
+    pub struct PageNavDelegate;
+
+    unsafe impl NSObjectProtocol for PageNavDelegate {}
+
+    impl PageNavDelegate {
+        #[unsafe(method(respondsToSelector:))]
+        fn responds_to_selector(&self, sel: Sel) -> Bool {
+            // SAFETY: plain messages to NSObject and to wry's delegate.
+            let own: Bool = unsafe { msg_send![super(self), respondsToSelector: sel] };
+            let inner = self.ivars().inner.as_ref().map(|i| unsafe { msg_send![&**i, respondsToSelector: sel] }).unwrap_or(Bool::NO);
+            Bool::new(own.as_bool() || inner.as_bool())
+        }
+
+        #[unsafe(method_id(forwardingTargetForSelector:))]
+        fn forwarding_target(&self, _sel: Sel) -> Option<Retained<AnyObject>> {
+            self.ivars().inner.clone()
+        }
+
+        // Dispositions: 0 use the credential, 1 default handling, 2 cancel.
+        #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
+        fn challenge(&self, _wv: &AnyObject, challenge: &AnyObject, done: &Block<dyn Fn(isize, *mut AnyObject)>) {
+            let done = done.copy();
+            // SAFETY: NSURLAuthenticationChallenge / NSURLProtectionSpace read-only properties.
+            let (method, host, realm, proxy): (Retained<NSString>, Retained<NSString>, Option<Retained<NSString>>, Option<Retained<NSString>>) = unsafe {
+                let space: Retained<AnyObject> = msg_send![challenge, protectionSpace];
+                (msg_send![&*space, authenticationMethod], msg_send![&*space, host], msg_send![&*space, realm], msg_send![&*space, proxyType])
+            };
+            let method = method.to_string();
+            let scheme = match method.as_str() {
+                "NSURLAuthenticationMethodHTTPBasic" => "Basic",
+                "NSURLAuthenticationMethodHTTPDigest" => "Digest",
+                "NSURLAuthenticationMethodNTLM" => "NTLM",
+                // server trust, client certificates and the rest keep WebKit's own handling
+                _ => return done.call((1, null_mut())),
+            };
+            let mut fields = json!({ "host": host.to_string(), "scheme": automation::auth_scheme(scheme), "isProxy": proxy.is_some() });
+            if let Some(r) = realm.map(|r| r.to_string()).filter(|r| !r.is_empty()) {
+                fields["realm"] = json!(clip(&r, 200));
+            }
+            self.ivars().hub.shared.raise(
+                &self.ivars().hub.page,
+                PromptKind::Auth,
+                fields,
+                Box::new(move |ans, reply| {
+                    // The password goes straight to the credential object and is not kept or logged here.
+                    match ans {
+                        AnswerArgs::Auth { creds: Some((user, pass)) } => {
+                            // SAFETY: a class method taking two strings and an integer; persistence 0 = none.
+                            let cred: Retained<AnyObject> = unsafe { msg_send![class!(NSURLCredential), credentialWithUser: &*NSString::from_str(&user), password: &*NSString::from_str(pass.0.as_str()), persistence: 0usize] };
+                            done.call((0, Retained::as_ptr(&cred) as *mut AnyObject));
+                        }
+                        _ => done.call((2, null_mut())),
+                    }
+                    let _ = reply.send(Ok(json!({})));
+                }),
+            );
+        }
+    }
+);
+
+/// What the page must keep alive (WebKit holds delegates weakly).
+pub struct Delegates {
+    _ui: Retained<PageUiDelegate>,
+    _nav: Retained<PageNavDelegate>,
+}
+
+/// Put Mini's delegates in front of wry's on `wk`.
+pub fn install(mtm: MainThreadMarker, wk: &AnyObject, hub: Rc<Hub>) -> Delegates {
+    // SAFETY: WKWebView's delegate properties; the old values are wry's, kept as the forwarding targets.
+    let (old_ui, old_nav): (Option<Retained<AnyObject>>, Option<Retained<AnyObject>>) = unsafe { (msg_send![wk, UIDelegate], msg_send![wk, navigationDelegate]) };
+    let ui = mtm.alloc::<PageUiDelegate>().set_ivars(Ivars { inner: old_ui, hub: hub.clone() });
+    let ui: Retained<PageUiDelegate> = unsafe { msg_send![super(ui), init] };
+    let nav = mtm.alloc::<PageNavDelegate>().set_ivars(Ivars { inner: old_nav, hub });
+    let nav: Retained<PageNavDelegate> = unsafe { msg_send![super(nav), init] };
+    // SAFETY: the delegates outlive the view's use of them (the page owns them).
+    unsafe {
+        let () = msg_send![wk, setUIDelegate: &*ui];
+        let () = msg_send![wk, setNavigationDelegate: &*nav];
+    }
+    Delegates { _ui: ui, _nav: nav }
+}
+
+// ------------------------------------------------------------------------------------------------ native input
+
+const LEFT_DOWN: usize = 1;
+const LEFT_UP: usize = 2;
+const RIGHT_DOWN: usize = 3;
+const RIGHT_UP: usize = 4;
+const MOUSE_MOVED: usize = 5;
+const KEY_DOWN: usize = 10;
+const KEY_UP: usize = 11;
+const OTHER_DOWN: usize = 25;
+const OTHER_UP: usize = 26;
+
+fn uptime() -> f64 {
+    // SAFETY: NSProcessInfo is thread-safe.
+    unsafe {
+        let info: Retained<AnyObject> = msg_send![class!(NSProcessInfo), processInfo];
+        msg_send![&*info, systemUptime]
+    }
+}
+
+fn unsupported(why: &str) -> mini_contract::MiniError {
+    automation::err::unsupported(why)
+}
+
+/// Send `events` to `wk` as real `NSEvent`s. Everything is checked before the first event goes out, so a refused batch has
+/// done nothing and the caller can run the page script instead.
+pub fn send_input(wk: &AnyObject, events: &[RawEvent]) -> MiniResult<()> {
+    for e in events {
+        match e {
+            RawEvent::Wheel { .. } => return Err(unsupported("Scrolling by native input is not done on macOS; the page script scrolls instead.")),
+            RawEvent::KeyDown { key, .. } | RawEvent::KeyUp { key, .. } => {
+                if !key.is_modifier() && mackeys::key_code(&key.code).is_none() {
+                    return Err(unsupported("That key has no hardware code on macOS; the page script types it instead."));
+                }
+            }
+            _ => {}
+        }
+    }
+    // SAFETY: NSView/NSWindow properties of a live view, on the main thread.
+    let (window, hidden): (Option<Retained<AnyObject>>, Bool) = unsafe { (msg_send![wk, window], msg_send![wk, isHiddenOrHasHiddenAncestor]) };
+    let Some(window) = window.filter(|_| !hidden.as_bool()) else { return Err(unsupported("The page is not on screen, so it cannot take native input.")) };
+    // SAFETY: as above.
+    let number: isize = unsafe { msg_send![&*window, windowNumber] };
+    let at = |x: f64, y: f64| -> NSPoint {
+        // SAFETY: coordinate conversion from the view (flipped, CSS pixels) to window coordinates.
+        unsafe { msg_send![wk, convertPoint: NSPoint::new(x, y), toView: None::<&AnyObject>] }
+    };
+    let mouse = |kind: usize, x: f64, y: f64, count: isize, flags: usize| -> Option<Retained<AnyObject>> {
+        // SAFETY: NSEvent's documented factory.
+        unsafe { msg_send![class!(NSEvent), mouseEventWithType: kind, location: at(x, y), modifierFlags: flags, timestamp: uptime(), windowNumber: number, context: None::<&AnyObject>, eventNumber: 0isize, clickCount: count, pressure: 1.0f32] }
+    };
+    // SAFETY: first responder so keys reach the page.
+    let _: Bool = unsafe { msg_send![&*window, makeFirstResponder: wk] };
+    for e in events {
+        match e {
+            RawEvent::MouseMove { x, y, mods } => {
+                if let Some(ev) = mouse(MOUSE_MOVED, *x, *y, 0, mackeys::modifier_flags(mods.shift, mods.ctrl, mods.alt, mods.meta)) {
+                    // SAFETY: NSResponder.mouseMoved: takes the event.
+                    unsafe { msg_send![wk, mouseMoved: &*ev] }
+                }
+            }
+            RawEvent::MouseDown { x, y, button, count, mods } | RawEvent::MouseUp { x, y, button, count, mods } => {
+                let down = matches!(e, RawEvent::MouseDown { .. });
+                let kind = match (button, down) {
+                    (Button::Left, true) => LEFT_DOWN,
+                    (Button::Left, false) => LEFT_UP,
+                    (Button::Right, true) => RIGHT_DOWN,
+                    (Button::Right, false) => RIGHT_UP,
+                    (Button::Middle, true) => OTHER_DOWN,
+                    (Button::Middle, false) => OTHER_UP,
+                };
+                if let Some(ev) = mouse(kind, *x, *y, *count as isize, mackeys::modifier_flags(mods.shift, mods.ctrl, mods.alt, mods.meta)) {
+                    // SAFETY: the NSResponder mouse methods take the event.
+                    unsafe {
+                        match kind {
+                            LEFT_DOWN => msg_send![wk, mouseDown: &*ev],
+                            LEFT_UP => msg_send![wk, mouseUp: &*ev],
+                            RIGHT_DOWN => msg_send![wk, rightMouseDown: &*ev],
+                            RIGHT_UP => msg_send![wk, rightMouseUp: &*ev],
+                            OTHER_DOWN => msg_send![wk, otherMouseDown: &*ev],
+                            _ => msg_send![wk, otherMouseUp: &*ev],
+                        }
+                    }
+                }
+            }
+            RawEvent::KeyDown { key, mods } | RawEvent::KeyUp { key, mods } => {
+                // Modifier keys travel as flags on the other events.
+                let Some(code) = mackeys::key_code(&key.code) else { continue };
+                let down = matches!(e, RawEvent::KeyDown { .. });
+                let text = key.text.clone().or_else(|| mackeys::special_chars(&key.code).map(String::from)).unwrap_or_default();
+                let plain = if mods.shift { text.to_lowercase() } else { text.clone() };
+                let flags = mackeys::modifier_flags(mods.shift, mods.ctrl, mods.alt, mods.meta);
+                // SAFETY: NSEvent's documented key factory.
+                let ev: Option<Retained<AnyObject>> = unsafe {
+                    msg_send![class!(NSEvent), keyEventWithType: if down { KEY_DOWN } else { KEY_UP }, location: at(0.0, 0.0), modifierFlags: flags, timestamp: uptime(), windowNumber: number, context: None::<&AnyObject>, characters: &*NSString::from_str(&text), charactersIgnoringModifiers: &*NSString::from_str(&plain), isARepeat: Bool::NO, keyCode: code]
+                };
+                if let Some(ev) = ev {
+                    unsafe {
+                        if down {
+                            let () = msg_send![wk, keyDown: &*ev];
+                        } else {
+                            let () = msg_send![wk, keyUp: &*ev];
+                        }
+                    }
+                }
+            }
+            RawEvent::Wheel { .. } => {}
+        }
+    }
+    Ok(())
+}

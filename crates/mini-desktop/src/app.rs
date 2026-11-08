@@ -43,6 +43,8 @@ pub(crate) enum UserEvent {
     Shell(String, ShellIpc),
     /// Something finished on the main thread (a snapshot, a shell reload).
     Note(NativeNote),
+    /// A system-wide shortcut fired, was answered, or the session's support became known.
+    Shortcut(crate::shortcuts::Note),
     /// Tests and tools: look at the window from another thread.
     Probe(Probe),
     Quit,
@@ -307,6 +309,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     let mut finisher = Finisher { running: Some(running), rt: rt.handle().clone(), profile: profile.clone(), done: false };
     let mut last_normal = saved;
     let mut dirty = false;
+    let mut shortcuts: Option<crate::shortcuts::Shortcuts> = None;
     let mut next_tick = Instant::now() + TICK;
     #[cfg(target_os = "macos")]
     let mut menu_target = None;
@@ -354,6 +357,24 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 }
                 ShellIpc::Window(WindowOp::Title(t)) => native.set_pop_title(&win, &t),
                 ShellIpc::Windows => native.push_windows(Some(&win)),
+                // System-wide shortcuts belong to the main window's shell (the voice island lives there).
+                ShellIpc::Shortcut(_) if win != MAIN_WINDOW => tracing::debug!("a pop-out asked for a system-wide shortcut"),
+                ShellIpc::Shortcut(op) => {
+                    let s = shortcuts.get_or_insert_with(|| {
+                        let sp = Mutex::new(proxy.clone());
+                        crate::shortcuts::Shortcuts::for_session(Arc::new(move |note| {
+                            let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Shortcut(note));
+                        }))
+                    });
+                    match op {
+                        ipc::ShortcutIpc::Register { name, accelerator } => {
+                            // The shell learns first whether this session can do it at all (it toasts once if not).
+                            native.run_in_shell_of(&win, &scripts::global_shortcuts_script(&s.support().json()));
+                            s.register(&name, &accelerator);
+                        }
+                        ipc::ShortcutIpc::Unregister { name } => s.unregister(&name),
+                    }
+                }
                 ShellIpc::OpenWindow(req) => {
                     let outcome = if win == MAIN_WINDOW { native.open_window(target, &req) } else { Err("Only the main Mini window opens new windows.".to_string()) };
                     if outcome.as_ref().is_ok_and(|o| !o.reused) {
@@ -371,6 +392,23 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 _ => {}
             },
             Event::UserEvent(UserEvent::Note(note)) => native.note(note),
+            Event::UserEvent(UserEvent::Shortcut(note)) => {
+                use crate::shortcuts::Note;
+                match note {
+                    Note::Fired { name, down } => {
+                        if let Some(phase) = shortcuts.as_ref().and_then(|s| s.fire(&name, down)) {
+                            native.run_in_shell(&scripts::shortcut_script(&name, phase));
+                        }
+                    }
+                    Note::Result(r) => native.run_in_shell(&scripts::shortcut_result_script(&r)),
+                    Note::Status(st) => {
+                        if let Some(s) = shortcuts.as_mut() {
+                            s.set_support(st.clone());
+                        }
+                        native.run_in_shell(&scripts::global_shortcuts_script(&st.json()));
+                    }
+                }
+            }
             Event::UserEvent(UserEvent::Probe(Probe::ShellEval(win, script, tx))) => native.eval_shell_in(&win, &script, Box::new(move |r| {
                 let _ = tx.send(r);
             })),

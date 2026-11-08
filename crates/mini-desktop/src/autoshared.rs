@@ -82,6 +82,14 @@ impl Shared {
         }
     }
 
+    /// `holdPrompt {id, requestId}`: the person has the prompt now; keep it past its backstop.
+    pub fn hold(&self, page: &str, request_id: &str) -> MiniResult<Value> {
+        match self.prompts.borrow_mut().hold(request_id, page, Instant::now()) {
+            Ok(_) => Ok(json!({})),
+            Err(_) => Err(err::not_found("That request is not waiting for an answer. It may have been answered already, timed out, or belong to another page.")),
+        }
+    }
+
     /// Give prompts whose time has run out their safe answer (dismiss, deny, cancel).
     pub fn expire(&self, now: Instant) {
         let due = self.prompts.borrow_mut().expired(now);

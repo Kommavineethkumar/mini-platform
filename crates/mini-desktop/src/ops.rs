@@ -37,12 +37,16 @@ pub const OPS: &[&str] = &[
     "answerPermission",
     "answerAuth",
     "answerFileChooser",
+    "holdPrompt",
     "inspect",
     "overlay",
     "setStorePolicy",
     // Host-internal (`Actor::System` only): the inspector window and developer mode (D21)
     "devtools.window",
     "devtools.mode",
+    // Host-internal (`Actor::System` only): the operating system's open dialog for a page the host draws itself
+    // (the Chromium engine pack), over the window of the view that shows it. Replies with the real paths.
+    "files.pick",
 ];
 
 pub const MAX_URL_LEN: usize = 8192;
@@ -156,6 +160,9 @@ pub enum Op {
     DevtoolsWindow { url: String, title: String },
     /// Host-internal (`Actor::System` only): developer mode changed; the shell and page views follow.
     DevtoolsMode { enabled: bool },
+    /// Host-internal (`Actor::System` only): show the operating system's open dialog over the window `view_instance`
+    /// belongs to. `accept` is the input's `accept` list (MIME types and extensions).
+    PickFiles { multiple: bool, accept: Vec<String>, view_instance: String },
 }
 
 impl Op {
@@ -258,6 +265,19 @@ impl Op {
                 let title = opt_str(args, "title")?.unwrap_or("Inspect page").chars().filter(|c| !c.is_control()).take(80).collect();
                 Ok(Op::DevtoolsWindow { url, title })
             }
+            "files.pick" => {
+                let accept = match args.get("accept") {
+                    None | Some(Value::Null) => Vec::new(),
+                    Some(Value::Array(a)) if a.len() <= 50 => a
+                        .iter()
+                        .map(|v| v.as_str().filter(|s| s.len() <= 100 && !s.chars().any(|c| c.is_control())).map(String::from).ok_or_else(|| MiniError::invalid("accept holds short strings.")))
+                        .collect::<MiniResult<Vec<_>>>()?,
+                    Some(_) => return Err(MiniError::invalid("accept must be a short list of strings.")),
+                };
+                let view_instance = req_str(args, "viewInstance")?.to_string();
+                validate_label("viewInstance", &view_instance)?;
+                Ok(Op::PickFiles { multiple: opt_bool(args, "multiple")?.unwrap_or(false), accept, view_instance })
+            }
             "devtools.mode" => Ok(Op::DevtoolsMode { enabled: opt_bool(args, "enabled")?.ok_or_else(|| MiniError::invalid("enabled is required."))? }),
             "cookies.export" => Ok(Op::CookiesExport { store: crate::cookies::parse_store(args)? }),
             "cookies.import" => Ok(Op::CookiesImport { store: crate::cookies::parse_store(args)?, cookies: crate::cookies::parse_cookies(args)? }),
@@ -286,7 +306,7 @@ impl Op {
             | Op::Zoom { id, .. }
             | Op::Capture { id, .. } => Some(id),
             Op::Auto(a) => a.target_id(),
-            Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::CookiesImport { .. } | Op::DevtoolsWindow { .. } | Op::DevtoolsMode { .. } => None,
+            Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::CookiesImport { .. } | Op::DevtoolsWindow { .. } | Op::DevtoolsMode { .. } | Op::PickFiles { .. } => None,
         }
     }
 }
@@ -455,6 +475,17 @@ mod tests {
 
     fn code(r: MiniResult<Op>) -> ErrorCode {
         r.unwrap_err().code
+    }
+
+    #[test]
+    fn files_pick_parses_and_holds_prompt_is_a_known_op() {
+        let op = Op::parse("files.pick", &json!({"viewInstance": "vi_1", "multiple": true, "accept": ["image/*", ".pdf"]})).unwrap();
+        assert_eq!(op, Op::PickFiles { multiple: true, accept: vec!["image/*".into(), ".pdf".into()], view_instance: "vi_1".into() });
+        assert_eq!(op.target_id(), None);
+        assert_eq!(code(Op::parse("files.pick", &json!({"accept": []}))), ErrorCode::InvalidInput);
+        assert_eq!(code(Op::parse("files.pick", &json!({"viewInstance": "vi_1", "accept": [1]}))), ErrorCode::InvalidInput);
+        assert!(OPS.contains(&"files.pick") && OPS.contains(&"holdPrompt"));
+        assert!(matches!(Op::parse("holdPrompt", &json!({"id": "wv_1", "requestId": "p"})).unwrap(), Op::Auto(AutoOp::Hold { .. })));
     }
 
     #[test]

@@ -2,6 +2,12 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-11-08: Chromium engine availability
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D22 | Chromium engine | The Chromium engine pack is offered to everyone, not only in developer mode, with a clear "intended for developers" note (a testing build, updates via Mini). | ER1's developer-mode gate for Chrome for Testing is removed; staleness warn/refuse, signer pins, the DRM probe and the `MINI_ENGINE_LOCAL_*` override stay. Onboarding's engine choice and Settings → Browser engine show the note. |
+
 ## 2026-11-08: page prompts and developer tools
 
 | # | Topic | Decision | Consequence |

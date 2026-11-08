@@ -110,6 +110,15 @@ pub enum ShellIpc {
     OcclusionPainted { seq: u64 },
     /// The shell's viewport in CSS pixels (`innerWidth`, `innerHeight`), sent on load and on resize.
     Viewport { w: f64, h: f64 },
+    /// `{type:"shortcut.register", name, accelerator}` / `{type:"shortcut.unregister", name}`: a system-wide shortcut (CR IS1).
+    /// Only the main window's shell may ask.
+    Shortcut(ShortcutIpc),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShortcutIpc {
+    Register { name: String, accelerator: String },
+    Unregister { name: String },
 }
 
 /// Parse one message: `{"type":"window","op":"minimize|zoom|close|startDrag|moveBack"}`,
@@ -157,6 +166,14 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 (Some(w), Some(h)) => Ok(ShellIpc::Viewport { w, h }),
                 _ => Err(MiniError::invalid("w and h must be positive numbers.")),
             }
+        }
+        Some(t @ ("shortcut.register" | "shortcut.unregister")) => {
+            let name = v.get("name").and_then(|x| x.as_str()).filter(|x| !x.is_empty() && x.len() <= 32 && x.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))).ok_or_else(|| MiniError::invalid("name is not a valid shortcut name."))?.to_string();
+            if t == "shortcut.unregister" {
+                return Ok(ShellIpc::Shortcut(ShortcutIpc::Unregister { name }));
+            }
+            let accelerator = v.get("accelerator").and_then(|x| x.as_str()).filter(|x| !x.is_empty() && x.len() <= 64 && !x.chars().any(|c| c.is_control())).ok_or_else(|| MiniError::invalid("accelerator must be a short text."))?.to_string();
+            Ok(ShellIpc::Shortcut(ShortcutIpc::Register { name, accelerator }))
         }
         Some("openExternal") => {
             let url = v.get("url").and_then(|u| u.as_str()).ok_or_else(|| MiniError::invalid("url is required."))?;
@@ -253,6 +270,18 @@ mod tests {
         }
         assert!(parse(r#"{"type":"window","op":"fullscreen"}"#).is_err());
         assert!(parse(r#"{"type":"window"}"#).is_err());
+    }
+
+    #[test]
+    fn shortcut_requests_parse() {
+        assert_eq!(
+            parse(r#"{"type":"shortcut.register","name":"voice","accelerator":"Control+Alt+Shift+Super+KeyM"}"#).unwrap(),
+            ShellIpc::Shortcut(ShortcutIpc::Register { name: "voice".into(), accelerator: "Control+Alt+Shift+Super+KeyM".into() })
+        );
+        assert_eq!(parse(r#"{"type":"shortcut.unregister","name":"voice"}"#).unwrap(), ShellIpc::Shortcut(ShortcutIpc::Unregister { name: "voice".into() }));
+        for bad in [r#"{"type":"shortcut.register","name":"voice"}"#, r#"{"type":"shortcut.register","accelerator":"Control+KeyM"}"#, r#"{"type":"shortcut.register","name":"a b","accelerator":"Control+KeyM"}"#, r#"{"type":"shortcut.register","name":"v","accelerator":7}"#] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

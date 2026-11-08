@@ -5,6 +5,7 @@
 #![cfg(target_os = "linux")]
 
 use futures_util::StreamExt;
+use mini_host::mini_contract::{Actor, BoxFuture, CapCall, CapOutput, Capability, MiniError, MiniResult, SideEffect};
 use mini_host::{HostBuilder, RunningHost};
 use serde_json::{json, Value};
 use std::io::Write;
@@ -39,6 +40,8 @@ fn init() {
         unsafe {
             std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_AUTO_A", CHROME);
             std::env::set_var("MINI_ENGINE_IDLE_MS", "60000");
+            // Prompts get their safe answer after 4 s (dialogs, permissions) / 8 s (sign-in, files) instead of 60 / 120.
+            std::env::set_var("MINI_PROMPT_BACKSTOP_MS", "4000");
         }
     });
 }
@@ -230,9 +233,14 @@ struct T {
 }
 
 async fn start() -> T {
+    start_with(vec![]).await
+}
+
+/// `caps` may bring a stand-in for the desktop's native `host.webview` provider.
+async fn start_with(caps: Vec<Arc<dyn Capability>>) -> T {
     init();
     let dir = tempfile::tempdir().unwrap();
-    let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+    let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).capabilities(caps).build().unwrap().serve().await.unwrap();
     let shell = host.shell_token.clone();
     let pkgs = dir.path().join("pkgs");
     std::fs::create_dir_all(&pkgs).unwrap();
@@ -379,6 +387,19 @@ async fn snapshot_fill_frames_console_and_network() {
     // A React-style controlled input: fill reaches the framework's state.
     let id = t.open(&t.page("/react.html"), true).await;
     t.loaded(&id, "/react.html").await;
+
+    // ER1: DRM comes from asking the running browser, not from the manifest (the manifest here claims none).
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let features = loop {
+        let reg = t.req("GET", "/api/v1/engines", &t.shell.clone(), None).await.body;
+        let f = reg["engines"].as_array().unwrap().iter().find(|e| e["id"] == PACK).unwrap()["features"].clone();
+        if f["drmProbed"] == true || Instant::now() > deadline {
+            break f;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    assert_eq!(features["drmProbed"], true, "the browser was asked: {features}");
+    assert!(features["drm"].as_array().unwrap().iter().all(|k| k.as_str().is_some_and(|k| k.starts_with("com."))), "{features}");
     let snap = t.snapshot(&id).await;
     assert_eq!(snap["title"], "Controlled input");
     assert!(snap["documentId"].as_str().unwrap().len() >= 5);
@@ -434,6 +455,12 @@ async fn snapshot_fill_frames_console_and_network() {
     let sub = t.ok("snapshot", json!({ "id": id, "frameId": other["frameId"] })).await;
     assert_eq!(sub["nodes"].as_array().unwrap().len(), 1, "{sub}");
     assert_eq!(t.wv("snapshot", json!({ "id": id, "frameId": "nope" })).await.code(), "not_found");
+
+    // Network: the cross-origin frame's own document is in the log (its session attaches after the request starts).
+    let net = t.ok("network", json!({ "id": id })).await;
+    let inner_url = format!("http://localhost:{}/inner.html", t.web.b);
+    let inner_doc = net["entries"].as_array().unwrap().iter().find(|e| e["url"].as_str().is_some_and(|u| u.starts_with(&inner_url))).unwrap_or_else(|| panic!("the cross-origin iframe's document is missing from network: {net}"));
+    assert_eq!((inner_doc["type"].clone(), inner_doc["status"].clone(), inner_doc["method"].clone()), (json!("document"), json!(200), json!("GET")), "{inner_doc}");
 
     // Console and network.
     t.goto(&id, &t.page("/console.html")).await;
@@ -856,8 +883,150 @@ async fn ops_issued_during_an_open_dialog_return_promptly() {
         assert!(started.elapsed() < quick, "{op} waited {:?} behind the dialog", started.elapsed());
         assert_eq!(r.status, 200, "{op}: {}", r.body);
     }
-    // Known engine gap, measured with this scenario: `overlay` and `eval` (Runtime.evaluate) have no `dialog_open` guard, so
-    // they wait for the 20 s CDP limit behind an open dialog. They are not asserted here (each would add 20 s to the suite).
-    // The Browser never sends them while a dialog is open (it answers `blocked_by_dialog` first), but other callers can.
+    // `overlay` and `eval` answer `dialog_open` at once too (checked in held_prompts_outlive_the_backstop_…).
     t.ok("answerDialog", json!({ "id": id, "requestId": rq, "accept": false })).await;
+}
+
+
+/// A stand-in for the desktop: it offers the host-internal `files.pick` op and answers with one file, so the Chromium
+/// pack's `answerFileChooser {pick: true}` runs end to end (the real dialog is checked on a desktop).
+struct FakeDesktop {
+    file: PathBuf,
+    asked: Arc<Mutex<Vec<(Actor, Value)>>>,
+}
+
+impl Capability for FakeDesktop {
+    fn id(&self) -> &'static str {
+        "host.webview"
+    }
+    fn ops(&self) -> &'static [&'static str] {
+        &["files.pick"]
+    }
+    fn op_side_effect(&self, _op: &str) -> SideEffect {
+        SideEffect::Local
+    }
+    fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
+        let (file, asked) = (self.file.clone(), self.asked.clone());
+        Box::pin(async move {
+            if call.op != "files.pick" {
+                return Err(MiniError::not_found("no such op"));
+            }
+            asked.lock().unwrap().push((call.actor.clone(), json!({ "app": call.app_id, "args": call.args })));
+            if !matches!(call.actor, Actor::System) {
+                return Err(MiniError::forbidden("system only"));
+            }
+            Ok(CapOutput::Json(json!({ "paths": [file.display().to_string()] })))
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn file_chooser_pick_runs_through_the_hosts_dialog_and_the_app_never_sees_the_path() {
+    if !ready() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("secret-report.txt");
+    std::fs::write(&file, "hello").unwrap();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let mut t = start_with(vec![Arc::new(FakeDesktop { file: file.clone(), asked: asked.clone() })]).await;
+
+    // The registry says a picker exists.
+    let reg = t.req("GET", "/api/v1/engines", &t.shell.clone(), None).await.body;
+    let pack = reg["engines"].as_array().unwrap().iter().find(|e| e["id"] == PACK).unwrap();
+    assert_eq!(pack["features"]["automation"]["filePicker"], true, "{pack}");
+
+    let id = t.open(&t.page("/files.html"), true).await;
+    t.loaded(&id, "/files.html").await;
+    let snap = t.snapshot(&id).await;
+    t.ok("input", json!({ "id": id, "action": "click", "ref": find(&snap, "button", "Upload") })).await;
+    let c = t.wait("fileChooser", 15, |e| e["event"] == "fileChooser").await;
+    let r = t.ok("answerFileChooser", json!({ "id": id, "requestId": c["requestId"], "pick": true })).await;
+    assert_eq!(r["picked"], 1, "{r}");
+    assert_eq!(t.eval(&id, "document.getElementById('f').files.length").await, 1);
+    assert_eq!(t.eval(&id, "document.getElementById('f').files[0].name").await, "secret-report.txt");
+    // The dialog was asked by Mini itself, for this app's window, with what the input accepts.
+    {
+        let a = asked.lock().unwrap();
+        assert_eq!(a.len(), 1);
+        assert!(matches!(a[0].0, Actor::System));
+        assert_eq!((a[0].1["app"].clone(), a[0].1["args"]["viewInstance"].clone(), a[0].1["args"]["multiple"].clone()), (json!(BROWSER), json!("v1"), json!(true)), "{:?}", a[0].1);
+        assert_eq!(a[0].1["args"]["accept"], json!(["image/png", ".txt"]));
+    }
+    // Neither the reply nor any event carries a path.
+    let seen = serde_json::to_string(&t.log).unwrap() + &r.to_string();
+    assert!(!seen.contains("secret-report") && !seen.contains(dir.path().to_str().unwrap()), "a path leaked: {seen}");
+    // The request is used up; cancelling a second chooser still works.
+    assert_eq!(t.wv("answerFileChooser", json!({ "id": id, "requestId": c["requestId"], "pick": true })).await.code(), "not_found");
+    // The dialog op is Mini's own: an app cannot call it, with or without a page.
+    for body in [json!({ "multiple": true }), json!({ "id": id })] {
+        let r = t.wv("files.pick", body).await;
+        assert_eq!((r.status, r.code().as_str()), (403, "forbidden"), "{}", r.body);
+    }
+    assert_eq!(asked.lock().unwrap().len(), 1, "no second dialog");
+}
+
+/// `holdPrompt` keeps a prompt past its backstop (4 s here instead of 60 s), up to 30 minutes; one that is not held is
+/// dismissed at the backstop. `overlay` and `eval` answer `dialog_open` at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn held_prompts_outlive_the_backstop_and_eval_and_overlay_do_not_wait_behind_a_dialog() {
+    if !ready() {
+        return;
+    }
+    let mut t = start().await;
+    let id = t.open(&t.page("/dialogs.html"), true).await;
+    t.loaded(&id, "/dialogs.html").await;
+    let snap = t.snapshot(&id).await;
+    let confirm = find(&snap, "button", "Confirm");
+
+    // 1. A dialog that is held lives on, and refuses overlay and eval at once.
+    t.ok("input", json!({ "id": id, "action": "click", "ref": confirm })).await;
+    let d = t.wait("dialog", 10, |e| e["event"] == "dialog").await;
+    let rq = d["requestId"].as_str().unwrap().to_string();
+    let opened = Instant::now();
+    let quick = Duration::from_secs(2);
+    for (op, body) in [
+        ("overlay", json!({ "id": id, "cursor": {"x": 5, "y": 5} })),
+        ("overlay", json!({ "id": id, "clear": true })),
+        ("eval", json!({ "id": id, "script": "1 + 1" })),
+        ("find", json!({ "id": id, "text": "x" })),
+    ] {
+        let started = Instant::now();
+        let r = t.wv(op, body).await;
+        assert!(started.elapsed() < quick, "{op} waited {:?} behind the dialog", started.elapsed());
+        assert_eq!((r.status, r.body["error"]["detail"]["reason"].clone()), (409, json!("dialog_open")), "{op}: {}", r.body);
+    }
+    // holdPrompt: strangers and nonsense are refused, the owner's request is held.
+    assert_eq!(t.req("POST", "/api/v1/cap/host.webview/holdPrompt", &t.other.clone(), Some(json!({ "id": id, "requestId": rq }))).await.status, 403);
+    assert_eq!(t.wv("holdPrompt", json!({ "id": id, "requestId": "rq_nope" })).await.code(), "not_found");
+    assert_eq!(t.wv("holdPrompt", json!({ "id": id })).await.code(), "bad_args");
+    tokio::time::sleep(Duration::from_millis(2500).saturating_sub(opened.elapsed())).await;
+    t.ok("holdPrompt", json!({ "id": id, "requestId": rq })).await; // due at about 6.5 s instead of 4 s
+    tokio::time::sleep(Duration::from_millis(5000).saturating_sub(opened.elapsed())).await;
+    assert!(opened.elapsed() > Duration::from_millis(4500), "past the original backstop");
+    let r = t.wv("frames", json!({ "id": id })).await;
+    assert_eq!(r.body["error"]["detail"]["reason"], "dialog_open", "still open after its backstop: {}", r.body);
+    t.ok("answerDialog", json!({ "id": id, "requestId": rq, "accept": true })).await;
+    t.until(&id, "document.getElementById('out').textContent === 'confirm:true'", "the held dialog's answer").await;
+    assert_eq!(t.wv("holdPrompt", json!({ "id": id, "requestId": rq })).await.code(), "not_found", "answered prompts are gone");
+
+    // 2. A dialog nobody holds is dismissed at the backstop.
+    t.eval(&id, "document.getElementById('out').textContent = 'idle'").await;
+    t.ok("input", json!({ "id": id, "action": "click", "ref": confirm })).await;
+    let d = t.wait("second dialog", 10, |e| e["event"] == "dialog").await;
+    let rq2 = d["requestId"].as_str().unwrap().to_string();
+    let t1 = Instant::now();
+    loop {
+        // `eval` answers `dialog_open` while the dialog is up, then works once the backstop dismissed it.
+        let r = t.wv("eval", json!({ "id": id, "script": "document.getElementById('out').textContent" })).await;
+        if r.status == 200 {
+            assert_eq!(r.body["result"], "confirm:false", "dismissed means cancelled");
+            break;
+        }
+        assert_eq!(r.body["error"]["detail"]["reason"], "dialog_open", "{}", r.body);
+        assert!(t1.elapsed() < Duration::from_secs(12), "never dismissed");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(t1.elapsed() > Duration::from_secs(2), "not dismissed early: {:?}", t1.elapsed());
+    assert_eq!(t.wv("answerDialog", json!({ "id": id, "requestId": rq2, "accept": true })).await.code(), "not_found");
 }

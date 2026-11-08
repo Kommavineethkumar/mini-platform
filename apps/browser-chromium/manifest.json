@@ -57,6 +57,8 @@
         "entry": "chrome-win64/chrome.exe"
       }
     },
+    "minUpstream": "2026-11-03",
+    "minUpstreamSource": "Release date of Chrome 157.0.8103.38, the Stable build in Chrome for Testing (last-known-good-versions-with-downloads.json, updated 2026-11-07T10:10:51Z); the date comes from chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Linux (published 2026-11-03T21:11Z). Checked 2026-11-08. Update it with every version bump.",
     "pixels": [
       "screencast"
     ],

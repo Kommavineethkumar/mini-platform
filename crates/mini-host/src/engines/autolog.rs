@@ -253,9 +253,25 @@ impl NetTracker {
         stale.into_iter().filter_map(|k| self.live.remove(&k)).map(|r| finish(&r, r.responded.map_or(r.t0, |x| x.0), None, false)).collect()
     }
 
+    /// A cross-origin iframe's document is requested on the parent's session and finishes on the iframe's own
+    /// session (it is attached after the request started). Navigation request ids are globally unique, so a finish
+    /// event with no match on its own session may complete a live *document* of another session of the same page.
+    fn other_session_document(&self, session: &str, request: &str) -> Option<(String, String)> {
+        // Loader ids are 32 hex digits; the ids of other requests are short counters ("1000.1") that repeat per process.
+        if request.len() < 16 || !request.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        self.live.iter().find(|((s, r), q)| r == request && s != session && q.kind == "document").map(|(k, _)| k.clone())
+    }
+
     /// Feed one event; returns the entries it completed.
     pub fn event(&mut self, session: &str, method: &str, p: &Value, now: i64) -> Vec<NetEntry> {
-        let key = (session.to_string(), p["requestId"].as_str().unwrap_or("").to_string());
+        let mut key = (session.to_string(), p["requestId"].as_str().unwrap_or("").to_string());
+        if matches!(method, "Network.loadingFinished" | "Network.loadingFailed" | "Network.responseReceived") && !self.live.contains_key(&key) {
+            if let Some(k) = self.other_session_document(session, &key.1) {
+                key = k;
+            }
+        }
         let mut out = Vec::new();
         match method {
             "Network.requestWillBeSent" => {
@@ -519,6 +535,18 @@ mod tests {
         t.event(s, "Network.requestWillBeSent", &json!({ "requestId": "4", "request": { "url": "data:text/plain,hi", "method": "GET" }, "type": "Other", "timestamp": 3.0 }), 0);
         assert!(t.event(s, "Network.loadingFinished", &json!({ "requestId": "4", "timestamp": 3.1 }), 0).is_empty());
         assert!(t.event("s2", "Network.loadingFinished", &json!({ "requestId": "3", "timestamp": 3.1 }), 0).is_empty());
+    }
+
+    #[test]
+    fn an_iframe_document_requested_by_its_parent_finishes_on_its_own_session() {
+        let mut t = NetTracker::default();
+        t.event("page", "Network.requestWillBeSent", &json!({ "requestId": "3B9E9C9FB3DF47E4245D1589DDD8DD17", "request": { "url": "http://other/inner.html", "method": "GET" }, "type": "Document", "timestamp": 1.0 }), 0);
+        t.event("page", "Network.responseReceived", &json!({ "requestId": "3B9E9C9FB3DF47E4245D1589DDD8DD17", "response": { "status": 200 }, "type": "Document", "timestamp": 1.1 }), 0);
+        let done = t.event("frame", "Network.loadingFinished", &json!({ "requestId": "3B9E9C9FB3DF47E4245D1589DDD8DD17", "timestamp": 1.2, "encodedDataLength": 229.0 }), 0);
+        assert_eq!((done.len(), done[0].url.as_str(), done[0].status, done[0].bytes), (1, "http://other/inner.html", Some(200), Some(229)));
+        // A subresource id that merely repeats on another session is not borrowed.
+        t.event("page", "Network.requestWillBeSent", &json!({ "requestId": "1000.1", "request": { "url": "http://x/a.js", "method": "GET" }, "type": "Script", "timestamp": 2.0 }), 0);
+        assert!(t.event("frame", "Network.loadingFinished", &json!({ "requestId": "1000.1", "timestamp": 2.1 }), 0).is_empty());
     }
 
     fn tree() -> Value {

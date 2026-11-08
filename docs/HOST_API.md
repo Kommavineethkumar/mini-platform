@@ -31,6 +31,7 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 | Method | Path | Who | Purpose |
 | --- | --- | --- | --- |
 | GET | `/api/v1/apps?context=current` | S C X | Installed apps visible in a context: `[{id, version, name, icon, manifest, scope, enabled, required, source}]` |
+| GET | `/api/v1/apps/{id}/org-config?context=current` | S C, A (own) | The organization's settings for the app (`orgSettings` in its manifest, PORTAL_API "App configuration") for the context: `{values, sources, level, stale}`; cached for offline use, `{values: {}}` outside an org. An app reads only its own (DOC7). The Dashboard's team layout is one of these |
 | GET | `/api/v1/apps/{id}` | S C | One app + grants + settings + storage usage |
 | GET | `/api/v1/catalog?context=current&q=` | S | Listings visible in the context (local bundled catalog + each portal): `[{packageId, version, name, publisher, description, icon, category, scopeKind, scopeId, availability: available|required, sha256, manifest, installed, installedVersion, updateAvailable, suggested, source: "local"|"portal:<acct>"}]`. `publisher` is the display-name **string** (portal entries are flattened from `{id, name}`). Local entries are `scopeKind: "public"`, `availability: "available"`. `suggested` is true for packages in the workspace's template suggestions |
 | POST | `/api/v1/apps/install` | S C | `{source: {kind:"catalog", from:"local"|"<acct>", packageId, version?} | {kind:"file", path}, scope: {kind:"user"|"workspace"|"project", id?}}` → `{status:"installed", app}` or `{status:"review", review}` when permissions need confirmation (also emits `install.review {review}`). `source` may also be `{kind:"bytes", base64}`; `scope.kind` is `user`, `workspace`, `project` or `org` (`public` is refused; ids default to the active context). `review`: `{id, appId, name, version, publisher (display-name string), description, category, sha256, scope, source, capabilities:[{id, reason, constraints, label, autoGranted, perUse}], expiresAt, replaces?, warning?}` (valid 1 h). `perUse: true` (vault): accepting it only lets the app ask; each use raises a request. A package whose id is already installed from another publisher or source (the bundled and portal catalogs count as one source for the same publisher) is refused with `conflict` `detail {reason:"app_id_taken", existing}` unless the body says `replace: true`; then it always gets a review with `replaces` and a `warning`, and confirming it uninstalls the old app with all its data (kv, settings, grants, tokens). A package declaring an action id another installed app declares is refused (`conflict`, `detail.reason: "action_id_taken"`). A corrupt archive (a size or checksum that lies) is `invalid_input` |
@@ -52,7 +53,7 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 | GET | `/api/v1/layout?workspace=` | S | `{panes:[{id, appId, viewId, slot, size}], dock?, sidebarPanel?, mode:"1"|"2"|"3"}` |
 | PUT | `/api/v1/layout?workspace=` | S | Save layout |
 | POST | `/api/v1/views/open` | S A X C | `{appId, viewId, slot?, params?}` → emits `view.open` to the shell and returns its payload. `appId: "core"` opens one of Mini's own pages: `viewId` is `settings`, `library`, `requests`, `activity`, `onboarding`, `map` or `vault` (optionally with a sub-route, `settings/models`); no slot or grant. Any other app must be installed and enabled in the context; `slot: "window"` (pop-out) is always allowed. An app token opening another app's view needs `shell.views` |
-| GET | `/api/v1/sessions?context=current` | S C | Running sessions of the enabled apps visible in the context, oldest first: `[{appId, id, title, status:"running", startedAt, kind:"terminal", cwd}]`. Today these are the PTYs spawned through `host.pty` (`title` is `shell · folder`); the shell lists them under Sessions in the sidebar and refreshes on `sessions.changed` (F4) |
+| GET | `/api/v1/sessions?context=current` | S C A | Running sessions of the enabled apps visible in the context, oldest first: `[{appId, id, title, status:"running", startedAt, kind:"terminal", cwd}]`. These are the PTYs spawned through `host.pty` (`title` is `shell · folder`) plus the rows an app published with `notify/sessions` (`kind:"session"`, `status` `running`\|`background`\|`idle`, optional `viewId`/`params`; CONTRACT § 3.11); an app with `actions.invoke` or `activity.read` gets the same list without `cwd`; the shell lists them under Sessions in the sidebar and refreshes on `sessions.changed` (F4) |
 
 ## Skills
 
@@ -72,7 +73,7 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 | DELETE | `/api/v1/grants/{id}` | S | Revoke |
 | GET/POST | `/api/v1/rules` | S | List/create rules |
 | PATCH/DELETE | `/api/v1/rules/{id}` | S | Edit/remove (org rules refuse) |
-| GET | `/api/v1/requests?status=pending` | S | Inbox (A3) |
+| GET | `/api/v1/requests?status=pending` | S, A (`activity.read`) | Inbox (A3). An app with `activity.read` (the Dashboard's "Needs you") gets summaries only (`id, kind, summary, risk, status, createdAt, expiresAt, actor.kind, action`), never inputs; deciding stays with the person |
 | GET | `/api/v1/requests/{id}` | S, requester | One request |
 | GET | `/api/v1/requests/{id}/wait?timeoutMs=` | requester | Long-poll until decided/expired |
 | POST | `/api/v1/requests/{id}/decide` | S | `{decision:"allow_once"|"allow_task"|"allow_task_site"|"allow_always"|"answer"|"deny", limits?, note?, answer?}`. `allow_task_site` (action requests whose where is a site, CONTRACT § 4) allows the action for the rest of the task on that host; `answer {choiceId?, text?, done?}` (question requests only, § 4) stores the person's answer at `detail.answer`. `limits` is `{expiresInMs?: number, where?: "site"|"any"}`: it is stored on the request, but only narrows the result of `allow_always` (the new rule or grant expires after `expiresInMs`; `where: "site"` limits a rule to the request's site) and is ignored for `deny`. `allow_task` without a task behaves as `allow_once`. `allow_always` creates a rule for agentic actors and a grant for an app's own capability request. For an `agent_connect` request, `allow_always` is what Settings › Connected agents and the Requests page use for "Allow" (any allow activates the agent); `deny` sets the agent to `denied`, and its connect poll then fails with `request_denied` |
@@ -101,7 +102,7 @@ The file is also re-read when it changes on disk (checked on each of these calls
 
 ## Capabilities (called by apps through the SDK)
 
-`POST /api/v1/cap/{capability}/{op}` — body = op args, response = op result. Examples:
+`POST /api/v1/cap/{capability}/{op}` — body = op args, response = op result. The JSON body limit is 36 MB on this route (a `model/transcribe` clip or a `share` file is base64 inside it; each op keeps its own limit, e.g. 25 MB of audio), 2 MB on every other route. Examples:
 
 * `storage.kv/get {key}` → `{value}`; `set {key, value}`; `delete {key}`; `list {prefix}` → `{keys}`
 * `host.fs/read {path, encoding?}` → `{content}`; `write {path, content}`; `list {path}` → `{entries:[{name, kind, size, mtime}]}`; `stat`; `mkdir`; `remove`; `rename {from, to, overwrite?}` (atomic within one volume); `watch {path}` → `{watchId}` then `fs.changed {watchId, path, changes}` events; `unwatch {watchId}` (CONTRACT § 3.12)
@@ -152,19 +153,24 @@ All under `/api/v1`. Sealed reads while the key is missing answer 409 with `deta
 
 | Route | Who | What |
 | --- | --- | --- |
-| `GET data-protection/status` | shell | `state` (ready / locked / needsSetup), `unlockedBy` (os / recovery / passphrase), keystore backend and level, slots, migration progress, recovery fingerprint |
+| `GET data-protection/status` | shell | `state` (ready / locked / needs_setup), `reason` when locked (`needs_passphrase`, `os_key_lost`, `os_access_denied`, `keyring_lost`, `user_locked`), `unlockedBy` (os / recovery / passphrase), `keystore {backend, level, available}` (backend is `macos-keychain`, `windows-dpapi`, `secret-service`, `key-file`, `memory` or `none`), slots, `autoLock {idleMinutes, onSleep, custom}`, migration progress, recovery fingerprint |
 | `POST data-protection/setup` `{passphrase}` | shell | first passphrase when there is no OS keystore |
 | `POST data-protection/unlock` `{passphrase}` or `{recoveryKey}` or `{retryOs:true}` | shell | unlock; a recovery key also repairs the OS slot |
 | `GET data-protection/recovery-key`, `POST .../acknowledge` | shell | show once, then confirm saved (migration starts after this) |
 | `POST data-protection/recovery-key/regenerate` `{rotate}` | shell | new recovery key; `rotate` re-seals under new data keys and retires the old ones |
 | `PUT / DELETE data-protection/passphrase` | shell | add or remove the passphrase slot |
+| `POST data-protection/lock` `{reason?: "manual" \| "idle" \| "sleep"}` | shell | close the sealed data now (and the vault with it); status becomes `locked` / `user_locked`, and `canRetryOs` is false so the keychain does not undo it; unlock needs the passphrase or recovery key. `reason` goes to the activity log only |
+| `PUT data-protection/auto-lock` `{idleMinutes: 0..1440, onSleep: bool}` | shell | the shell locks after this long without input, and when the computer sleeps. Off by default with an OS slot; sleep is on for a passphrase-only keyring. The shell runs the timers; the host only stores the setting |
 | `POST data-protection/migrate`, `POST data-protection/erase`, `GET data-protection/sealed` | shell | resume or start migration; erase sealed data after a lost key; what is sealed |
 | `GET / PUT data-protection/retention`, `POST .../retention/answer`, `POST .../retention/sweep` | shell | effective retention per class (person value, org limit, hold), upgrade preview (`keep` / `delete`), run a sweep |
-| `GET / POST / DELETE history` | shell, Browser app, agent | entries have `actor: {kind: "person" \| "agent", run?, app?}`; private visits return `recorded: false`; DELETE takes `since`, `run`, `agent` or `id` |
+| `GET / POST / DELETE history` | shell, Browser app, agent | entries have `actor: {kind: "person" \| "agent", run?, app?, runName?}` (`runName` is what the Browser told the host, stored sealed; send it as `actor.runName` or `runName` when recording); private visits return `recorded: false`; DELETE takes `since`, `run`, `agent` or `id` |
 | `POST data/clear-browsing` `{since, ...}` | shell | Delete Browsing Data across the host table and the Browser app list |
+| `POST data/backup` `{passphrase}` or `{recoveryKey}`, `includeVault?` | shell, CLI | an encrypted `.minibackup` as `{file (base64), bytes, counts, info}`. CLI callers get a High-risk request (`via: cli`) and wait; MCP and apps are refused. A recovery key must be this computer's |
+| `POST data/backup/inspect` `{file}` | shell, CLI | the header only: `{version, createdAt, wrap: "passphrase" \| "recovery", recoveryFingerprint, producer}`; no secret, nothing opened |
+| `POST data/restore` `{file, passphrase}` or `{file, recoveryKey}` | shell, CLI | adds the backup's data to this computer, never overwrites; `{restored: {kv, activity, requests, history, vault}}` each `{restored, skipped}`. CLI callers need an approval bound to this file; a wrong secret, a damaged, truncated or newer file fails before anything is written |
 | `POST data/export` | shell, CLI, MCP | `mini-export.v1` JSON, decrypted by the host; CLI and MCP callers get a High-risk request and wait for approval |
 
-Requests carry `via` (`cli`, `mcp`, `integration`; absent for the shell and for an app acting for itself). The release setting is `privacy.release.<via>` (ask, allow, deny). Retention settings: `retention.transcripts.days` (30), `retention.audit.days` (90), `retention.history.days` (0). Org policy keys: `data.retention.<class>.maxDays` and `.minDays`. Env: `MINI_KEYSTORE`, `MINI_PASSPHRASE_FILE`.
+Requests carry `via` (`cli`, `mcp`, `integration`; absent for the shell and for an app acting for itself). The release setting is `privacy.release.<via>` (ask, allow, deny). Apps declare retention in the manifest (`retention: [{prefix, class: "transcripts" \| "history", days?}]`, CONTRACT § 2); the sweep uses the shortest of the person's, the organisation's and the app's period. Retention settings: `retention.transcripts.days` (30), `retention.audit.days` (90), `retention.history.days` (0). Org policy keys: `data.retention.<class>.maxDays` and `.minDays`. Env: `MINI_KEYSTORE`, `MINI_PASSPHRASE_FILE`.
 
 ## Settings, models, vault, agents
 

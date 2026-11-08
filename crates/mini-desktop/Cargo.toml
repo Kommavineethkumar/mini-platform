@@ -16,6 +16,8 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 wry = { workspace = true }
 tao = { workspace = true }
+# System-wide shortcuts (macOS Carbon, Windows RegisterHotKey, X11 XGrabKey; press and release). Wayland uses the GlobalShortcuts portal over zbus below.
+global-hotkey = "0.9"
 # PNG snapshots (occlusion, `capture`) travel as base64; already a workspace dependency.
 base64 = { workspace = true }
 
@@ -29,6 +31,8 @@ webkit2gtk = { version = "=2.0.2", features = ["v2_40"] }
 javascriptcore-rs = "1.1"
 # libsoup's `Cookie`, which the WebKitGTK cookie manager exchanges (cookie export and import); wry already links it.
 soup = { package = "soup3", version = "0.5" }
+# The GlobalShortcuts portal (Wayland); the blocking API on a worker thread. Already in the lock file through the keystore.
+zbus = { version = "5.19", default-features = false, features = ["blocking-api", "async-io"] }
 
 # macOS: the menu bar (no muda: hand-rolled NSMenu is ~150 lines and avoids a new dependency tree) and
 # native in-page search. Versions are exactly the ones already pinned in Cargo.lock for wry/tao.
@@ -46,6 +50,10 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "NSResponder",
   "NSView",
   "NSWindow",
+  "NSOpenPanel",
+  "NSSavePanel",
+  "NSPanel",
+  "block2",
   "NSButton",
   "NSControl",
   "NSAppearance",
@@ -86,6 +94,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Com",
   "Win32_System_Console",
   "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
   "Win32_UI_WindowsAndMessaging",
 ] }
 webview2-com = "0.39"

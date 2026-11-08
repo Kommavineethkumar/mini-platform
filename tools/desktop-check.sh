@@ -96,7 +96,7 @@ echo "WIN browser=\$(wins Browser)" >> "$work/pop.log"
 import -window root "$SHOTS/pop-2-both.png"
 # The page is already shown in the main window's Browser, and a page can only be shown once: the pop-out
 # offers "Show it here". Press it (the button is in the middle of the window, found from the window's origin).
-bw=\$(wins Browser); eval \$(xdotool getwindowgeometry --shell \$bw 2>/dev/null)
+bw=\$(wins Browser); X=0 Y=0; eval \$(xdotool getwindowgeometry --shell \$bw 2>/dev/null)
 xdotool mousemove \$((X + 490)) \$((Y + 454)) click 1; sleep 4
 echo "PAGES in the pop-out=\$(npages)" >> "$work/pop.log"
 import -window root "$SHOTS/pop-3-page-in-popout.png"
@@ -106,7 +106,7 @@ echo "WIN browser after close=\$(wins Browser)" >> "$work/pop.log"
 echo "WIN notes after browser close=\$(wins Notes)" >> "$work/pop.log"
 echo "PAGES after closing the browser window=\$(npages)" >> "$work/pop.log"
 import -window root "$SHOTS/pop-4-browser-closed.png"
-nw=\$(wins Notes); eval \$(xdotool getwindowgeometry --shell \$nw 2>/dev/null)
+nw=\$(wins Notes); X=0 Y=0; eval \$(xdotool getwindowgeometry --shell \$nw 2>/dev/null)
 xdotool mousemove \$((X + 300)) \$((Y + 19)) click 1; xdotool windowfocus \$nw; sleep 0.5; xdotool key ctrl+w; gone Notes
 echo "WIN notes after close=\$(wins Notes)" >> "$work/pop.log"
 import -window root "$SHOTS/pop-5-all-closed.png"
@@ -121,6 +121,14 @@ if [ -x /usr/bin/google-chrome ]; then
   sw dev.mini.engine.chromium > "$work/switch1.json"; sleep 5
   "$BIN" call browser.read.v1 '{}' > "$work/read1.json" 2>&1
   import -window root "$SHOTS/5-chromium.png"
+  # Developer mode: the Chromium page's inspector (Chrome's DevTools frontend) must draw in Mini's inspector window.
+  curl -s -X PUT -H "authorization: Bearer \$sh" -H 'content-type: application/json' -d '{"developer.mode":true}' http://127.0.0.1:\$port/api/v1/settings >/dev/null
+  pg=\$(curl -s -m 90 -X POST -H "authorization: Bearer \$btok" -H 'content-type: application/json' -d '{"url":"http://127.0.0.1:$SITE_PORT/","bounds":{"x":300,"y":100,"w":600,"h":500},"viewInstance":"vi_inspect"}' http://127.0.0.1:\$port/api/v1/cap/host.webview/create | python3 -c "import json,sys;print(json.load(sys.stdin).get('id',''))")
+  sleep 3
+  # The call answers as soon as the window is open, not when Chrome has loaded its DevTools frontend: it must return {} well inside the desktop's 10 s limit.
+  curl -s -m 60 -w '%{time_total}' -X POST -H "authorization: Bearer \$btok" -H 'content-type: application/json' -d "{\\"id\\":\\"\$pg\\"}" http://127.0.0.1:\$port/api/v1/cap/host.webview/inspect > "$work/inspect.json"; sleep 6
+  echo "WIN inspector=\$(wins 'Inspect page')" >> "$work/pop.log"
+  import -window root "$SHOTS/6-inspector.png"
   sw system > "$work/switch2.json"; sleep 4
   "$BIN" call browser.read.v1 '{}' > "$work/read2.json" 2>&1
   kill \$login 2>/dev/null
@@ -153,6 +161,16 @@ if [ -x /usr/bin/google-chrome ]; then
   if grep -q '"Account: signed in"' "$work/read1.json" && grep -q '"Account: signed in"' "$work/read2.json"; then
     echo "ok    a signed-in cookie survives Built-in -> Chromium -> Built-in"
   else echo "FAIL  engine switch lost the session"; cat "$work/switch1.json" "$work/read1.json" "$work/switch2.json" "$work/read2.json"; fail=1; fi
+fi
+if [ -x /usr/bin/google-chrome ]; then
+  insp=$(cat "$work/inspect.json" 2>/dev/null)
+  chk "$(python3 -c "import sys;b=sys.argv[1];print('true' if b.startswith('{}') and float(b[2:] or 99) < 3 else 'false')" "$insp")" "inspect answered as soon as the window opened (${insp#\{\}} s)"
+  chk "$([ -n "$(lg "WIN inspector")" ] && echo true)" "developer mode opened the Chromium page's inspector window (see $SHOTS/6-inspector.png)"
+  if [ -f "$SHOTS/6-inspector.png" ] && [ -n "$(lg "WIN inspector")" ]; then
+    # a rendered DevTools frontend is not a flat colour: count distinct colours in the screenshot
+    n=$(convert "$SHOTS/6-inspector.png" -colors 64 -unique-colors txt:- 2>/dev/null | wc -l)
+    chk "$([ "$n" -gt 8 ] && echo true)" "the inspector window is not blank ($n colours)"
+  fi
 fi
 echo "screenshots in $SHOTS"
 exit $fail

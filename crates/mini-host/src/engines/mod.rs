@@ -24,6 +24,7 @@ pub mod cdp;
 pub mod chromium;
 pub mod cookies;
 pub mod devmode;
+pub mod er1;
 
 use crate::api::JsonBody;
 use crate::auth::Caller;
@@ -62,11 +63,51 @@ const BASE_OPS: &[&str] = &[
 const ENGINE_OPS: &[&str] = &[
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
-    "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "inspect", "overlay",
+    "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay",
     "setStorePolicy",
 ];
+/// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
+/// chosen paths (`{paths}` or `{cancelled: true}`). `Actor::System` only; apps and agents never reach it.
+pub const PICK_FILES_OP: &str = "files.pick";
 
 // ---------------------------------------------------------------- basics
+
+/// The desktop's open dialog as a [`chromium::FilePicker`]: one `files.pick` call on the native provider. The
+/// answer holds the real paths and goes no further than the engine.
+struct SystemFilePicker {
+    sys: Arc<dyn Capability>,
+    state: Arc<OnceLock<Weak<HostState>>>,
+}
+
+impl chromium::FilePicker for SystemFilePicker {
+    fn pick(&self, req: chromium::PickRequest) -> BoxFuture<'static, Option<Vec<PathBuf>>> {
+        let sys = self.sys.clone();
+        let state = self.state.get().and_then(|w| w.upgrade());
+        Box::pin(async move {
+            let state = state?;
+            let call = CapCall {
+                actor: Actor::System,
+                app_id: Some(req.app_id.clone()),
+                context: req.context.clone(),
+                op: PICK_FILES_OP.into(),
+                args: json!({ "multiple": req.multiple, "accept": req.accept, "viewInstance": req.view_instance }),
+                constraints: json!({}),
+                env: crate::env::host_env(&state),
+            };
+            match sys.call(call).await {
+                Ok(CapOutput::Json(v)) => {
+                    let paths: Vec<PathBuf> = v.get("paths").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(PathBuf::from).collect()).unwrap_or_default();
+                    (!paths.is_empty()).then_some(paths)
+                }
+                Ok(_) => None,
+                Err(e) => {
+                    tracing::warn!(error = %e.message, "the file dialog failed");
+                    None
+                }
+            }
+        })
+    }
+}
 
 /// Website data store of a page (CONTRACT § 3.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -187,6 +228,10 @@ pub struct Artifact {
     pub sha256: String,
     pub size: u64,
     pub entry: String,
+    /// macOS: the Developer ID team the program must be signed by (ER1).
+    pub team_id: Option<String>,
+    /// Windows: text the Authenticode subject must contain (ER1).
+    pub publisher: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -202,6 +247,8 @@ pub struct EngineSpec {
     /// Where the artifacts come from, e.g. `chrome-for-testing`. A field, so a later pack version
     /// can swap the source without any change for apps.
     pub source: Option<String>,
+    /// `YYYY-MM-DD`: the upstream Chrome stable this build includes (ER1).
+    pub min_upstream: Option<String>,
 }
 
 fn safe_rel(p: &str) -> bool {
@@ -244,7 +291,15 @@ impl EngineSpec {
                 if !safe_rel(entry) {
                     return Err(MiniError::invalid(format!("engine.artifacts.{k}.entry must be a relative path inside the artifact.")));
                 }
-                artifacts.insert(k.clone(), Artifact { url: url.into(), sha256: sha, size, entry: entry.into() });
+                let pin = |key: &str, ok: fn(&str) -> bool| -> MiniResult<Option<String>> {
+                    match v.get(key) {
+                        None | Some(Value::Null) => Ok(None),
+                        Some(Value::String(x)) if ok(x) => Ok(Some(x.clone())),
+                        Some(_) => Err(MiniError::invalid(format!("engine.artifacts.{k}.{key} is not valid."))),
+                    }
+                };
+                let (team_id, publisher) = (pin("teamId", er1::valid_team_id)?, pin("publisher", er1::valid_publisher)?);
+                artifacts.insert(k.clone(), Artifact { url: url.into(), sha256: sha, size, entry: entry.into(), team_id, publisher });
             }
         }
         let label = |k: &str| -> MiniResult<Option<String>> {
@@ -266,6 +321,11 @@ impl EngineSpec {
             channel,
             signer: label("signer")?,
             source: label("source")?,
+            min_upstream: match o.get("minUpstream") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(d)) if er1::parse_date(d).is_some() => Some(d.clone()),
+                Some(_) => return Err(MiniError::invalid("engine.minUpstream must be a date like 2026-10-28.")),
+            },
         })
     }
 
@@ -273,14 +333,11 @@ impl EngineSpec {
         self.artifacts.get(platform())
     }
 
-    /// `{extensions?, devtools?, drm: [keySystems]}`.
+    /// `{extensions?, devtools?, drm: [keySystems]}`. `drm` is empty here: the host fills it from a probe of the
+    /// running browser (ER1), never from what the manifest claims.
     pub fn features_json(&self) -> Value {
         let f = &self.features;
-        let mut drm: Vec<Value> = f.get("drm").and_then(Value::as_array).cloned().unwrap_or_default();
-        if drm.is_empty() && f.get("widevine").and_then(Value::as_bool) == Some(true) {
-            drm.push(json!("com.widevine.alpha"));
-        }
-        let mut out = json!({ "drm": drm });
+        let mut out = json!({ "drm": [] });
         for k in ["extensions", "devtools", "codecs"] {
             if let Some(v) = f.get(k).filter(|v| !v.is_null()) {
                 out[k] = v.clone();
@@ -337,6 +394,12 @@ fn usable(state: &HostState, id: &str) -> MiniResult<(InstalledApp, EngineSpec, 
     if !app.enabled {
         return Err(MiniError::forbidden(format!("{} is turned off.", app.manifest.name)).with_detail(json!({ "reason": "disabled" })));
     }
+    // ER1: a build far behind Chrome's security fixes does not start (the default engine then falls back to Built-in).
+    if let Some((days, level)) = spec.min_upstream.as_deref().and_then(|d| er1::staleness(d, now_ms() / 86_400_000)) {
+        if level == er1::Level::Refused {
+            return Err(MiniError::new(ErrorCode::Conflict, er1::staleness_text(days, level).unwrap_or_default()).with_detail(json!({ "reason": "stale", "staleDays": days })));
+        }
+    }
     let exe = match local_override(id) {
         Some(p) => p,
         None => {
@@ -350,13 +413,17 @@ fn usable(state: &HostState, id: &str) -> MiniResult<(InstalledApp, EngineSpec, 
             if !is_exec(&p) {
                 return Err(MiniError::new(ErrorCode::Conflict, format!("{} is damaged; download it again.", app.manifest.name)).with_detail(json!({ "reason": "damaged" })));
             }
+            if art.team_id.is_some() || art.publisher.is_some() {
+                er1::verify_signer(art.team_id.as_deref(), art.publisher.as_deref(), &p).map_err(|m| MiniError::new(ErrorCode::Conflict, m).with_detail(json!({ "reason": "signature" })))?;
+            }
             p
         }
     };
     if spec.family != "chromium" {
         return Err(MiniError::new(ErrorCode::UnsupportedRole, "Only Chromium engine packs can open pages in this version of Mini.").with_detail(json!({ "reason": "family" })));
     }
-    Ok((app, spec, Launch { pack: id.to_string(), exe, root: pack_root(&state.profile, id) }))
+    let launch = Launch { pack: id.to_string(), version: spec.version.clone(), exe, root: pack_root(&state.profile, id) };
+    Ok((app, spec, launch))
 }
 
 /// The core setting `browser.engine` (default `"system"`).
@@ -390,7 +457,7 @@ pub struct Engines {
     system: Option<Arc<dyn Capability>>,
     pub chromium: Arc<Chromium>,
     downloads: Mutex<HashMap<String, (Progress, Arc<AtomicBool>)>>,
-    state: OnceLock<Weak<HostState>>,
+    state: Arc<OnceLock<Weak<HostState>>>,
     ops: &'static [&'static str],
 }
 
@@ -411,15 +478,20 @@ impl Engines {
                 ops.push(op);
             }
         }
-        Arc::new(Self {
+        let me = Arc::new(Self {
             dev_sync: tokio::sync::Mutex::new(None),
             profile: profile.into(),
             system,
             chromium: Chromium::new(idle),
             downloads: Mutex::new(HashMap::new()),
-            state: OnceLock::new(),
+            state: Arc::new(OnceLock::new()),
             ops: Box::leak(ops.into_boxed_slice()),
-        })
+        });
+        // A desktop that can show the operating system's open dialog is the Chromium pack's file picker.
+        if let Some(sys) = me.system.as_ref().filter(|s| s.ops().contains(&PICK_FILES_OP)) {
+            me.set_file_picker(Arc::new(SystemFilePicker { sys: sys.clone(), state: me.state.clone() }));
+        }
+        me
     }
 
     /// The host's open-file dialog for `answerFileChooser {pick: true}` on engine pages. The desktop registers it.
@@ -458,13 +530,14 @@ impl Engines {
             "reason": if self.system.is_some() { Value::Null } else { json!("This Mini has no window (mini serve), so it has no built-in engine.") },
             "features": { "drm": drm, "automation": if self.system.is_some() {
                 // CONTRACT § 3.1.1: what the built-in engine of this platform really does (crates/mini-desktop/src/auto_*.rs).
-                // macOS: scripts, console and timing only; native input and prompts are not done there. `inspect` is the engine's
-                // capability; it works only while developer mode is on (devmode.rs).
+                // macOS: native input (NSEvent; scrolling falls back to the page script), prompts and the file panel are Mini's own
+                // WKUIDelegate / WKNavigationDelegate in front of wry's (auto_mac_ui.rs; compiled, not yet run on a Mac); its network
+                // log is timing only. `inspect` is the engine's capability; it works only while developer mode is on (devmode.rs).
                 json!({
-                    "snapshot": true, "trustedInput": !cfg!(target_os = "macos"), "frames": true, "console": true,
+                    "snapshot": true, "trustedInput": true, "frames": true, "console": true,
                     "network": if cfg!(target_os = "macos") { json!("timing") } else { json!("full") },
-                    "dialogs": !cfg!(target_os = "macos"), "permissions": !cfg!(target_os = "macos"), "auth": !cfg!(target_os = "macos"),
-                    "fileChooser": cfg!(target_os = "linux"), "inspect": true, "isolatedWorld": true,
+                    "dialogs": true, "permissions": true, "auth": true,
+                    "fileChooser": true, "inspect": true, "isolatedWorld": true,
                 })
             } else {
                 json!({ "snapshot": false, "trustedInput": false, "frames": false, "console": false, "network": false,
@@ -487,8 +560,11 @@ impl Engines {
                 Ok(spec) => {
                     let art = spec.artifact();
                     let downloaded = local || is_downloaded(&self.profile, &app.id, &spec);
+                    let stale = spec.min_upstream.as_deref().and_then(|d| er1::staleness(d, now_ms() / 86_400_000));
                     let reason = if !app.enabled {
                         Some("This engine is turned off.".to_string())
+                    } else if let Some((days, er1::Level::Refused)) = stale {
+                        er1::staleness_text(days, er1::Level::Refused)
                     } else if art.is_none() && !local {
                         Some(format!("This engine has no build for this computer ({}).", platform()))
                     } else if spec.family != "chromium" {
@@ -503,6 +579,18 @@ impl Engines {
                     e["available"] = json!(reason.is_none());
                     e["reason"] = json!(reason);
                     e["features"] = spec.features_json();
+                    // DRM comes from asking the browser itself (probed on its first start, kept per version).
+                    let probed = self.chromium.drm_of(&app.id).or_else(|| er1::read_drm_cache(&er1::drm_cache_path(&pack_root(&self.profile, &app.id), &spec.version)));
+                    e["features"]["drm"] = json!(probed.clone().unwrap_or_default());
+                    e["features"]["drmProbed"] = json!(probed.is_some());
+                    if let Some(md) = &spec.min_upstream {
+                        e["minUpstream"] = json!(md);
+                    }
+                    if let Some((days, level)) = stale {
+                        e["staleDays"] = json!(days);
+                        e["stale"] = json!(level.as_str());
+                        e["warning"] = json!(er1::staleness_text(days, level));
+                    }
                     e["features"]["automation"] = autoplan::features();
                     if self.chromium.has_file_picker() {
                         e["features"]["automation"]["filePicker"] = json!(true);
@@ -566,6 +654,8 @@ impl Engines {
                     tracing::info!(pack = %id2, version = %spec.version, "engine downloaded");
                     report("ready", art.size);
                 }
+                // A download the person cancelled was reported when they cancelled it (below).
+                Err(_) if cancel.load(Ordering::Relaxed) => {}
                 Err(e) => {
                     tracing::warn!(pack = %id2, error = %e, "engine download failed");
                     me.set_progress(&id2, Progress { phase: "error", received: 0, total: art.size, error: Some(e) });
@@ -579,8 +669,13 @@ impl Engines {
     /// The pack stays installed, and so do its profiles (cookies, history of the engine).
     pub async fn delete_download(&self, state: &HostState, id: &str) -> MiniResult<Value> {
         let (_app, _spec) = find_pack(state, id)?;
-        if let Some((_, cancel)) = self.downloads.lock().unwrap().remove(id) {
+        let running = self.downloads.lock().unwrap().remove(id);
+        if let Some((p, cancel)) = running {
             cancel.store(true, Ordering::Relaxed);
+            // EUX3: tell every window at once, so a second Settings window does not wait for a poll.
+            if !matches!(p.phase, "ready" | "error") {
+                state.emit(Event::new("engine.progress", json!({ "id": id, "phase": "error", "received": p.received, "total": p.total, "error": "cancelled" })));
+            }
         }
         let stopped = self.chromium.stop_pack(id).await;
         let root = pack_root(&self.profile, id);
@@ -1092,6 +1187,14 @@ fn store_of(args: &Value) -> MiniResult<Store> {
     }
 }
 
+/// The person chooses files, never an agent (CONTRACT § 3.1.1). The Browser also refuses; this holds on every engine.
+pub(crate) fn refuse_agent_pick(actor: &Actor, op: &str, args: &Value) -> MiniResult<()> {
+    if op == "answerFileChooser" && actor.is_agentic() && args.get("pick").and_then(Value::as_bool) == Some(true) {
+        return Err(MiniError::forbidden("Only the person can choose files for a page; an agent cannot.").with_detail(json!({ "reason": "agent", "code": "forbidden" })));
+    }
+    Ok(())
+}
+
 impl WebviewRouter {
     async fn forward(&self, call: CapCall) -> MiniResult<CapOutput> {
         match &self.0.system {
@@ -1154,6 +1257,10 @@ impl WebviewRouter {
         if op.starts_with("devtools.") {
             return Err(MiniError::forbidden("Mini opens its own inspector windows; apps cannot call this."));
         }
+        if op.starts_with("files.") {
+            return Err(MiniError::forbidden("Mini shows file dialogs itself; apps cannot call this."));
+        }
+        refuse_agent_pick(&call.actor, &op, &args)?;
         // Inspect Element (D21): never for agents, and only while developer mode is on, on every engine.
         if op == "inspect" {
             let state = eng.state()?;
@@ -1327,6 +1434,7 @@ impl WebviewRouter {
                     "network" => cr.network_op(&id, &app, &args).await?,
                     "overlay" => cr.overlay(&id, &app, &args).await?,
                     "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => cr.answer(&id, &app, &op, &args).await?,
+                    "holdPrompt" => cr.hold(&id, &app, &args)?,
                     // handled above (developer mode gate); never reached
                     "inspect" => return Err(MiniError::internal("inspect is routed before this point")),
                     "frameAck" => {
@@ -1473,11 +1581,50 @@ mod tests {
         assert_eq!(m.id, "dev.mini.engine.chromium");
         let s = EngineSpec::parse(m.engine.as_ref().unwrap()).unwrap();
         assert_eq!((s.channel.as_str(), s.signer.as_deref()), ("developer", Some("google-cft")));
+        assert_eq!(s.min_upstream.as_deref(), Some("2026-11-03"), "the pack says which upstream stable it includes");
         for p in ["mac-arm64", "mac-x64", "linux64", "win64"] {
             let a = &s.artifacts[p];
             assert!(a.url.contains(&s.version) && a.url.ends_with(&format!("chrome-{p}.zip")), "{p}");
             assert!(a.size > 150_000_000, "{p}");
         }
+    }
+
+    #[test]
+    fn pins_and_dates_in_the_engine_block_are_checked() {
+        let mut b = block();
+        b["minUpstream"] = json!("2026-10-28");
+        let spec = EngineSpec::parse(&b).unwrap();
+        assert_eq!(spec.min_upstream.as_deref(), Some("2026-10-28"));
+        b["minUpstream"] = json!("2026-02-31");
+        assert!(EngineSpec::parse(&b).is_err());
+        let plat = "linux64";
+        let mut b = block();
+        b["artifacts"][plat]["teamId"] = json!("EQHXZ8M8AV");
+        b["artifacts"][plat]["publisher"] = json!("CN=Mini, O=Mini");
+        let spec = EngineSpec::parse(&b).unwrap();
+        let a = &spec.artifacts[plat];
+        assert_eq!((a.team_id.as_deref(), a.publisher.as_deref()), (Some("EQHXZ8M8AV"), Some("CN=Mini, O=Mini")));
+        b["artifacts"][plat]["teamId"] = json!("lowercase");
+        assert!(EngineSpec::parse(&b).is_err(), "a team id is ten capitals or digits");
+        b["artifacts"][plat]["teamId"] = json!("EQHXZ8M8AV");
+        b["artifacts"][plat]["publisher"] = json!("CN=\"quoted\"");
+        assert!(EngineSpec::parse(&b).is_err());
+        // DRM is never read from the manifest.
+        let mut b = block();
+        b["features"] = json!({ "drm": ["com.widevine.alpha"], "widevine": true });
+        assert_eq!(EngineSpec::parse(&b).unwrap().features_json()["drm"], json!([]));
+    }
+
+    #[test]
+    fn an_agent_can_never_pick_files() {
+        let agent = Actor::Agent { run_id: "r1".into(), app_id: "dev.mini.agent".into() };
+        let app = Actor::App { app_id: "dev.mini.browser".into() };
+        let pick = json!({ "id": "cr_1", "requestId": "rq_1", "pick": true });
+        let cancel = json!({ "id": "cr_1", "requestId": "rq_1", "cancel": true });
+        assert!(refuse_agent_pick(&agent, "answerFileChooser", &pick).is_err());
+        assert!(refuse_agent_pick(&agent, "answerFileChooser", &cancel).is_ok(), "an agent may cancel");
+        assert!(refuse_agent_pick(&app, "answerFileChooser", &pick).is_ok());
+        assert!(refuse_agent_pick(&agent, "answerDialog", &pick).is_ok());
     }
 
     #[test]
