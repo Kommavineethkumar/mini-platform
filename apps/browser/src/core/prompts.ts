@@ -14,11 +14,15 @@ export const DIALOG_TTL_MS = 60_000;
 export const AUTH_TTL_MS = 120_000;
 export const FILE_TTL_MS = 120_000;
 
-export interface PermissionPrompt { kind: "permission"; requestId: string; wvId: string; tabId: string; origin: string; permission: string; at: number }
-export interface AuthPrompt { kind: "auth"; requestId: string; wvId: string; tabId: string; host: string; realm: string; scheme: string; isProxy: boolean; at: number }
+/** Set when an agent run is waiting for the person to answer this prompt: the prompt is kept alive for it and shown with the run's name. */
+export interface Waiting { run: string; label: string; since: number }
+/** Fields every prompt has. `agent` is set when the prompt came up on a tab an agent was driving. */
+interface Base { requestId: string; wvId: string; tabId: string; at: number; agent?: boolean; waiting?: Waiting }
+export interface PermissionPrompt extends Base { kind: "permission"; origin: string; permission: string }
+export interface AuthPrompt extends Base { kind: "auth"; host: string; realm: string; scheme: string; isProxy: boolean }
 export type DialogKind = "alert" | "confirm" | "prompt" | "beforeunload";
-export interface DialogPrompt { kind: "dialog"; requestId: string; wvId: string; tabId: string; dialog: DialogKind; message: string; defaultText: string; at: number }
-export interface FilePrompt { kind: "file"; requestId: string; wvId: string; tabId: string; multiple: boolean; accept: string[]; at: number }
+export interface DialogPrompt extends Base { kind: "dialog"; dialog: DialogKind; message: string; defaultText: string }
+export interface FilePrompt extends Base { kind: "file"; multiple: boolean; accept: string[] }
 export type Prompt = PermissionPrompt | AuthPrompt | DialogPrompt | FilePrompt;
 
 export const ttlOf = (p: Pick<Prompt, "kind">): number => (p.kind === "auth" ? AUTH_TTL_MS : p.kind === "file" ? FILE_TTL_MS : p.kind === "dialog" ? DIALOG_TTL_MS : PERMISSION_TTL_MS);
@@ -57,8 +61,14 @@ export function parsePrompt(e: Record<string, unknown>, ctx: { wvId: string; tab
 
 export const MAX_PROMPTS = 8;
 export const addPrompt = (q: Prompt[], p: Prompt): Prompt[] => (q.some((x) => x.requestId === p.requestId) ? q : [...q, p].slice(-MAX_PROMPTS));
-/** Prompts whose answer the engine has already stopped waiting for. */
-export const dropExpired = (q: Prompt[], now: number): Prompt[] => (q.some((p) => now - p.at >= ttlOf(p)) ? q.filter((p) => now - p.at < ttlOf(p)) : q);
+/** How long a prompt an agent run is waiting on for the person is kept (the length of a question inside a task, CONTRACT § 4). */
+export const REARM_MAX_MS = 30 * 60_000;
+/** The moment a prompt is dropped from the list: the engine's backstop, or, while a run waits for the person, up to REARM_MAX_MS from when the wait began. */
+export const dueAt = (p: Prompt): number => (p.waiting ? Math.max(p.at + ttlOf(p), p.waiting.since + REARM_MAX_MS) : p.at + ttlOf(p));
+/** Prompts that are over: the engine stopped waiting, unless an agent run is waiting for the person (then they are kept, re-armed). */
+export const dropExpired = (q: Prompt[], now: number): Prompt[] => (q.some((p) => now >= dueAt(p)) ? q.filter((p) => now < dueAt(p)) : q);
+/** True for prompts that pause the page's JavaScript until answered (alert, confirm, prompt, leave-page). */
+export const isBlocking = (p: Pick<Prompt, "kind">): boolean => p.kind === "dialog";
 export const dropPrompt = (q: Prompt[], requestId: string): Prompt[] => q.filter((p) => p.requestId !== requestId);
 /** A tab that closed or moved to another site takes its questions with it. */
 export const dropForTab = (q: Prompt[], tabId: string): Prompt[] => q.filter((p) => p.tabId !== tabId);

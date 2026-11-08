@@ -181,3 +181,27 @@ describe("file chooser", () => {
     expect(wv.answerFileChooser).toHaveBeenCalledWith("wv1", "f1", { cancel: true });
   });
 });
+
+describe("a prompt an agent run handed to the person", () => {
+  const waiting = { run: "run_1", label: "Book the flight", since: Date.now() };
+  it("names the run, offers no 'remember for this site', and keeps the person's yes for the task only", async () => {
+    const p = queue({ kind: "permission", requestId: "r9", wvId: "wv1", tabId: "t1", origin: "https://maps.example", permission: "camera", at: Date.now(), agent: true, waiting });
+    await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false }));
+    expect(root.textContent).toContain("Book the flight is waiting for your answer");
+    expect(root.querySelector('input[type="checkbox"]')).toBeNull();
+    await click("Allow");
+    expect(wv.answerPermission).toHaveBeenCalledWith("wv1", "r9", true);
+    expect(Live.sitePerms.value).toEqual({});
+    expect(Live.permitFor("t1", "https://maps.example", "camera")).toBe(true);
+    Live.clearPermits();
+  });
+  it("shows the run's name on a dialog and a file request too", async () => {
+    const d = queue({ kind: "dialog", requestId: "d9", wvId: "wv1", tabId: "t1", dialog: "confirm", message: "Pay?", defaultText: "", at: Date.now(), waiting });
+    await mount(h(PageDialog, { prompt: d, host: "a.example" }));
+    expect(document.body.textContent).toContain("Book the flight is waiting for your answer");
+    render(null, root);
+    const f = queue({ kind: "file", requestId: "f9", wvId: "wv1", tabId: "t1", multiple: false, accept: [], at: Date.now(), waiting });
+    await mount(h(FileBar, { prompt: f, host: "a.example" }));
+    expect(root.textContent).toContain("Book the flight is waiting for your answer");
+  });
+});

@@ -4,26 +4,34 @@
 import { useEffect, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, MenuItem } from "@mini/kit";
 import { originLabel, permissionPhrase, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt } from "../core/prompts";
-import { rememberAnswer, settlePrompt } from "../live";
+import { grantFor, rememberAnswer, settlePrompt } from "../live";
 import { wv } from "../webview";
 import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
+
+/** "Sam's task is waiting for you" line for a prompt an agent run handed to the person. */
+const waitingLine = (p: { waiting?: { label: string } }) => (p.waiting ? <span class="muted"> · {p.waiting.label} is waiting for your answer</span> : null);
 
 const failed = (what: string) => (e: unknown) => mini.ui.toast(`${what} ${(e as Error).message ? "(" + (e as Error).message + ")" : ""}`.trim());
 
 /** A page asks for a permission (location, camera, notifications …). Shown as a bar above the page, in the Browser's own UI. */
 export function PermissionBar({ prompt, extra, privateTab, canRemember = !privateTab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; canRemember?: boolean }) {
   const [remember, setRemember] = useState(true);
+  // A permission an agent run handed over is the person's yes for that task only: it is never remembered for the site.
+  const forRun = !!prompt.waiting;
+  if (forRun) canRemember = false;
   const answer = async (allow: boolean) => {
-    settlePrompt(prompt.requestId);
+    settlePrompt(prompt.requestId, allow ? "allowed" : "blocked");
     // The Browser keeps the answers itself (site info lists them and can take them back), so the engine is not asked to remember.
     if (remember && canRemember) rememberAnswer(prompt.origin, prompt.permission, allow ? "allow" : "deny");
+    // If the engine has already given up on the question (its time limit), the yes still holds for the task when the page asks again.
+    if (forRun && allow) grantFor(prompt.tabId, prompt.origin, prompt.permission);
     await wv.answerPermission(prompt.wvId, prompt.requestId, allow).catch(failed("The page didn't get your answer."));
   };
   return (
     <div class="prompt-bar" role="alertdialog" aria-label="Permission request">
       <span class="prompt-ic"><Icon name="shield" size={15} /></span>
-      <span class="prompt-t"><b>{originLabel(prompt.origin)}</b> wants to {permissionPhrase(prompt.permission)}{extra > 0 && <span class="muted"> · {extra} more waiting</span>}</span>
+      <span class="prompt-t"><b>{originLabel(prompt.origin)}</b> wants to {permissionPhrase(prompt.permission)}{waitingLine(prompt)}{extra > 0 && <span class="muted"> · {extra} more waiting</span>}</span>
       {canRemember && <label class="prompt-rem"><input type="checkbox" checked={remember} onChange={(e) => setRemember((e.target as HTMLInputElement).checked)} />Remember for this site</label>}
       <Button size="sm" onClick={() => void answer(false)}>Block</Button>
       <Button size="sm" kind="primary" onClick={() => void answer(true)}>Allow</Button>
@@ -53,19 +61,19 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
     return () => { live = false; };
   }, [host]);
   const send = async (cancel: boolean) => {
-    settlePrompt(prompt.requestId);
+    settlePrompt(prompt.requestId, cancel ? "cancelled" : "signed in");
     await wv.answerAuth(prompt.wvId, prompt.requestId, cancel ? { cancel: true } : { username: user, password: pass }).catch(failed("The site didn't get your answer."));
   };
   // The vault answers the challenge for this request (CONTRACT § 3.1.1: `vault/fill` with `requestId`). If it cannot, say so and keep the dialog.
   const useLogin = async (l: Login) => {
     setBusy(true); setMsg(null);
-    try { await mini.cap("vault", "fill", { webviewId: prompt.wvId, itemId: l.id, requestId: prompt.requestId }); settlePrompt(prompt.requestId); }
+    try { await mini.cap("vault", "fill", { webviewId: prompt.wvId, itemId: l.id, requestId: prompt.requestId }); settlePrompt(prompt.requestId, "signed in from the vault"); }
     catch (e) { setBusy(false); if (l.username) setUser(l.username); setMsg(`Mini couldn't sign in with “${l.title}” here (${(e as Error).message}). Type the password instead.`); }
   };
   const what = prompt.isProxy ? `the network proxy at ${originLabel(host)}` : originLabel(host);
   const sub = prompt.realm ? `${prompt.isProxy ? "The proxy" : "The site"} calls this “${prompt.realm}”.` : `${prompt.isProxy ? "The proxy" : "The site"} asks for a user name and password.`;
   return (
-    <Dialog width={400} title={`Sign in to ${what}`} sub={sub} onClose={() => void send(true)} label="Sign in"
+    <Dialog width={400} title={`Sign in to ${what}`} sub={prompt.waiting ? `${sub} ${prompt.waiting.label} is waiting for your answer.` : sub} onClose={() => void send(true)} label="Sign in"
       footer={<><Button onClick={() => void send(true)}>Cancel</Button><Button kind="primary" onClick={() => void send(false)} disabled={!user || busy}>Sign in</Button></>}>
       {logins.length > 0 && (
         <div style={{ margin: "0 -8px 8px" }}>
@@ -93,12 +101,12 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
   const [text, setText] = useState(prompt.defaultText);
   useOcclusion(true, "page-dialog");
   const send = async (accept: boolean) => {
-    settlePrompt(prompt.requestId);
+    settlePrompt(prompt.requestId, accept ? "accepted" : "dismissed");
     await wv.answerDialog(prompt.wvId, prompt.requestId, accept, accept && prompt.dialog === "prompt" ? text : undefined).catch(failed("The page didn't get your answer."));
   };
   const message = prompt.dialog === "beforeunload" ? "Changes you made may not be saved." : prompt.message;
   return (
-    <Dialog width={400} title={words.title(host || "This page")} onClose={() => void send(false)} label="Page message"
+    <Dialog width={400} title={words.title(host || "This page")} sub={prompt.waiting ? `${prompt.waiting.label} is waiting for your answer.` : undefined} onClose={() => void send(false)} label="Page message"
       footer={<>{words.cancel && <Button onClick={() => void send(false)}>{words.cancel}</Button>}<Button kind={prompt.dialog === "beforeunload" ? "danger" : "primary"} onClick={() => void send(true)}>{words.ok}</Button></>}>
       <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: 13, maxHeight: 240, overflow: "auto" }}>{message}</div>
       {prompt.dialog === "prompt" && <div style={{ marginTop: 10 }}><Field label="Your answer" value={text} onInput={setText} autoFocus onEnter={() => void send(true)} /></div>}
@@ -110,17 +118,17 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
 export function FileBar({ prompt, host }: { prompt: FilePrompt; host: string }) {
   const kinds = prompt.accept.length ? ` (${prompt.accept.slice(0, 4).join(", ")}${prompt.accept.length > 4 ? ", …" : ""})` : "";
   const choose = async () => {
-    settlePrompt(prompt.requestId);
+    settlePrompt(prompt.requestId, "chose a file");
     await wv.answerFileChooser(prompt.wvId, prompt.requestId, { pick: true }).catch(failed("The page didn't get your file."));
   };
   const cancel = async () => {
-    settlePrompt(prompt.requestId);
+    settlePrompt(prompt.requestId, "cancelled");
     await wv.answerFileChooser(prompt.wvId, prompt.requestId, { cancel: true }).catch(() => {});
   };
   return (
     <div class="prompt-bar" role="alertdialog" aria-label="File request">
       <span class="prompt-ic"><Icon name="upload" size={15} /></span>
-      <span class="prompt-t"><b>{host || "This page"}</b> wants {prompt.multiple ? "files" : "a file"}{kinds}</span>
+      <span class="prompt-t"><b>{host || "This page"}</b> wants {prompt.multiple ? "files" : "a file"}{kinds}{waitingLine(prompt)}</span>
       <Button size="sm" onClick={() => void cancel()}>Cancel</Button>
       <Button size="sm" kind="primary" onClick={() => void choose()}>{prompt.multiple ? "Choose files" : "Choose file"}</Button>
     </div>

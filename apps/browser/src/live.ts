@@ -1,7 +1,9 @@
 // Small bits of live UI state that pages.ts feeds and the views draw: downloads, page prompts, quiet toasts.
 import { signal } from "@preact/signals";
 import { applyDownload, storable, type Download, type DownloadEvent } from "./core/downloads";
-import { addPrompt, dropExpired, dropForTab, dropPrompt, forgetOne, remember, remembered, type Prompt, type SitePerms } from "./core/prompts";
+import { addPrompt, dropExpired, dropForTab, dropPrompt, forgetOne, remember, remembered, type Prompt, type SitePerms, type Waiting } from "./core/prompts";
+import { grantPermit, hasPermit, permitKey, type Permits } from "./core/agentPrompts";
+import { noteForAgent } from "./agentNotes";
 import { KV } from "./core/types";
 import { mini } from "./mini";
 
@@ -32,9 +34,37 @@ export async function loadDownloads() {
 
 export const prompts = signal<Prompt[]>([]);
 export const sitePerms = signal<SitePerms>({});
-export const queuePrompt = (p: Prompt) => { prompts.value = addPrompt(prompts.value, p); };
+const queuedListeners = new Set<(p: Prompt) => void>();
+/** Be told when a new prompt is queued (the agent actions race their op against a dialog opening). Returns the way to stop. */
+export const onPromptQueued = (fn: (p: Prompt) => void) => { queuedListeners.add(fn); return () => { queuedListeners.delete(fn); }; };
+export const queuePrompt = (p: Prompt) => {
+  const before = prompts.value;
+  prompts.value = addPrompt(before, p);
+  if (prompts.value !== before) for (const f of [...queuedListeners]) { try { f(p); } catch { /* a listener must not stop the queue */ } }
+};
+export const promptsOf = (tabId: string): Prompt[] => prompts.value.filter((p) => p.tabId === tabId);
+/**
+ * An agent run is waiting for the person to answer this prompt: keep it past the engine's backstop and show it with the run's name.
+ * Returns false when the prompt is gone.
+ */
+export function holdForPerson(requestId: string, w: Omit<Waiting, "since">, now = Date.now()): boolean {
+  const p = prompts.value.find((x) => x.requestId === requestId);
+  if (!p) return false;
+  if (!p.waiting) prompts.value = prompts.value.map((x) => (x.requestId === requestId ? ({ ...x, waiting: { ...w, since: now } } as Prompt) : x));
+  return true;
+}
+/** The person answered (or the agent did): `outcome` is told to the agent in its next result when the prompt came up on an agent tab. */
+export const settlePrompt = (requestId: string, outcome?: string) => {
+  const p = prompts.value.find((x) => x.requestId === requestId);
+  if (p && outcome && (p.agent || p.waiting)) noteForAgent(p.tabId, `The person answered the page's ${p.kind === "dialog" ? p.dialog : p.kind} prompt: ${outcome}.`);
+  prompts.value = dropPrompt(prompts.value, requestId);
+};
+// The person's yes to a permission an agent run handed over, kept for that tab and origin for the task.
+export const permits = signal<Permits>({});
+export const permitFor = (tabId: string, origin: string, permission: string) => hasPermit(permits.value, permitKey(tabId, origin, permission), Date.now());
+export const grantFor = (tabId: string, origin: string, permission: string) => { permits.value = grantPermit(permits.value, permitKey(tabId, origin, permission), Date.now()); };
+export const clearPermits = () => { permits.value = {}; };
 export const dropExpiredPrompts = (now = Date.now()) => { const next = dropExpired(prompts.value, now); if (next !== prompts.value) prompts.value = next; };
-export const settlePrompt = (requestId: string) => { prompts.value = dropPrompt(prompts.value, requestId); };
 export const dropTabPrompts = (tabId: string) => { if (prompts.value.some((p) => p.tabId === tabId)) prompts.value = dropForTab(prompts.value, tabId); };
 export const rememberedAnswer = (origin: string, permission: string) => remembered(sitePerms.value, origin, permission);
 export function rememberAnswer(origin: string, permission: string, decision: "allow" | "deny") {

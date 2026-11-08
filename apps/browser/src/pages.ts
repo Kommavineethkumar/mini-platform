@@ -7,13 +7,13 @@ import { effect, signal, untracked } from "@preact/signals";
 import { audibleScript, findCountScript, clearFindScript } from "./core/scripts";
 import { READER_FETCH_SCRIPT, extractFromHtml, type Article } from "./core/reader";
 import { canPlace, claim, heartbeat, lostTabs, ownerOf, type Owners } from "./core/ownership";
-import { parsePrompt, type Prompt } from "./core/prompts";
+import { parsePrompt, permissionPhrase, type Prompt } from "./core/prompts";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { KV, type Tab } from "./core/types";
 import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
-import { dropExpiredPrompts, dropTabPrompts, noteDownload, queuePrompt, quietToast, rememberedAnswer } from "./live";
+import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
 import { occlusionHolders } from "./shell";
@@ -415,10 +415,20 @@ export const resetStorePolicy = () => { appliedPolicy = null; };
 export async function inspectTab(tabId: string): Promise<void> {
   const id = pages.value[tabId]?.wvId;
   if (!id) throw new MiniApiError("unsupported_role", "Inspect needs a page open in the Mini desktop app.");
+  const reasonOf = (e: unknown) => String((e as { detail?: { reason?: unknown } })?.detail?.reason ?? "");
   try { await wv.inspect(id); }
   catch (e) {
     if (String((e as { code?: unknown }).code) === "unsupported") throw new MiniApiError("unsupported_role", "This engine has no web inspector.");
-    throw e;
+    // Developer mode is off: the shell asks "Turn on developer mode?" (never an app-drawn dialog; it respects the organization's
+    // lock), and the inspector opens once the person says yes. Locked by the organization or declined: a plain sentence.
+    if (reasonOf(e) !== "developer_mode_off") throw e;
+    const r = await mini.ui.askDeveloperMode();
+    if (!r.enabled) throw new MiniApiError("forbidden", r.reason === "locked" ? "Your organization has turned developer mode off, so pages cannot be inspected." : "Developer mode stays off, so the page was not inspected.");
+    try { await wv.inspect(id); }
+    catch (e2) {
+      if (String((e2 as { code?: unknown }).code) === "unsupported") throw new MiniApiError("unsupported_role", "This engine has no web inspector.");
+      throw e2;
+    }
   }
 }
 
@@ -603,7 +613,7 @@ function afterLoad(tabId: string) {
 
 const answerRemembered = (e: WebviewEvent, allow: boolean) => { if (e.requestId) void wv.answerPermission(e.id, e.requestId, allow).catch(() => {}); };
 
-/** True while an agent drives the tab: nobody is looking at its dialogs, so the Browser answers them (and tells the agent). */
+/** True while an agent drives the tab: its prompts are the agent's to answer or hand to the person. */
 const agentDriven = (t: { agent: boolean; control?: string }) => t.agent && t.control !== "person";
 
 /** Drop questions the engine has stopped waiting for. */
@@ -659,8 +669,9 @@ function onEvent(e: WebviewEvent) {
       break;
     }
     case "permission": case "authRequest": case "dialog": case "fileChooser": {
-      const p = parsePrompt(e as unknown as Record<string, unknown>, { wvId: e.id, tabId, now: Date.now() });
-      if (!p) break;
+      const parsed = parsePrompt(e as unknown as Record<string, unknown>, { wvId: e.id, tabId, now: Date.now() });
+      if (!parsed) break;
+      const p: Prompt = agentDriven(tab) ? { ...parsed, agent: true } : parsed;
       if (autoAnswer(p, tab)) break;
       queuePrompt(p);
       break;
@@ -677,8 +688,10 @@ function onEvent(e: WebviewEvent) {
 }
 
 /**
- * Questions nobody needs to be asked: a remembered permission answer, and a dialog or file chooser on a tab the agent is driving
- * (the agent cannot pick files, and an alert must not hold it up). What was decided is kept for the agent's next result.
+ * Questions nobody needs to be asked: a remembered permission answer on the person's own tab, and a permission the person already
+ * allowed for the agent's task on an agent tab. Everything else stays queued. On a tab an agent drives, dialogs, sign-ins and file
+ * choosers are the agent's to answer (browser.prompt.answer.v1 / dismiss.v1, which every agent result points at) or to hand to the
+ * person; the engine's own backstop still applies if nobody does.
  */
 function autoAnswer(p: Prompt, tab: Tab): boolean {
   const quiet = (what: Promise<unknown>) => { void what.catch(() => {}); };
@@ -686,17 +699,9 @@ function autoAnswer(p: Prompt, tab: Tab): boolean {
     const known = rememberedAnswer(p.origin, p.permission);
     if (known) { quiet(wv.answerPermission(p.wvId, p.requestId, known === "allow")); return true; }
   }
-  if (!agentDriven(tab)) return false;
-  if (p.kind === "dialog") {
-    // An alert, or leaving the page, is let through; a question (confirm, prompt) is declined, as it would be if nobody answered.
-    const accept = p.dialog === "alert" || p.dialog === "beforeunload";
-    quiet(wv.answerDialog(p.wvId, p.requestId, accept));
-    noteForAgent(tab.id, `The page showed ${p.dialog === "beforeunload" ? "a leave-page warning" : `a${p.dialog === "alert" ? "n alert" : ` ${p.dialog} dialog`}`}${p.message ? ` (“${p.message.slice(0, 160)}”)` : ""} and it was ${accept ? "accepted" : "dismissed"}.`);
-    return true;
-  }
-  if (p.kind === "file") {
-    quiet(wv.answerFileChooser(p.wvId, p.requestId, { cancel: true }));
-    noteForAgent(tab.id, "The page asked for a file to upload. The agent cannot choose files, so the request was cancelled. Ask the person to do this step.");
+  if (p.kind === "permission" && tab.agent && permitFor(tab.id, p.origin, p.permission)) {
+    quiet(wv.answerPermission(p.wvId, p.requestId, true));
+    noteForAgent(tab.id, `The page asked to ${permissionPhrase(p.permission)} and was allowed, as the person said earlier in this task.`);
     return true;
   }
   return false;

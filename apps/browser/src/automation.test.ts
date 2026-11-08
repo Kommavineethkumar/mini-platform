@@ -663,25 +663,16 @@ describe("using the person's own tabs", () => {
 // ------------------------------------------------------------------------------------------------ dialogs and file choosers on agent tabs
 
 describe("what a page asks while the agent drives it", () => {
-  it("answers an alert and tells the agent; declines a confirm; cancels a file request", async () => {
-    const t = await start();
-    emit({ event: "dialog", requestId: "d1", kind: "alert", message: "Saved!" });
+  // The full scenarios (blocking host, per engine) are in prompts.agent.test.ts. Here: the Browser no longer answers for the agent.
+  it("keeps a dialog and a file request for the agent instead of answering them silently", async () => {
+    await start();
     emit({ event: "dialog", requestId: "d2", kind: "confirm", message: "Delete everything?" });
-    emit({ event: "dialog", requestId: "d3", kind: "beforeunload", message: "" });
     emit({ event: "fileChooser", requestId: "f1", multiple: false, accept: [".pdf"] });
-    expect(wv.answerDialog).toHaveBeenCalledWith("wv1", "d1", true);
-    expect(wv.answerDialog).toHaveBeenCalledWith("wv1", "d2", false);
-    expect(wv.answerDialog).toHaveBeenCalledWith("wv1", "d3", true);
-    expect(wv.answerFileChooser).toHaveBeenCalledWith("wv1", "f1", { cancel: true });
-    expect(Live.prompts.value).toEqual([]);
-    const r = await call("browser.snapshot.v1", {});
-    expect(r.notes).toHaveLength(4);
-    expect(r.notes.join(" ")).toContain("Saved!");
-    expect(r.notes.join(" ")).toContain("Delete everything?");
-    expect(r.notes.join(" ")).toContain("cannot choose files");
-    // the notes are given once
-    expect((await call("browser.snapshot.v1", {})).notes).toBeUndefined();
-    void t;
+    expect(wv.answerDialog).not.toHaveBeenCalled();
+    expect(wv.answerFileChooser).not.toHaveBeenCalled();
+    expect(Live.prompts.value.map((p) => p.kind)).toEqual(["dialog", "file"]);
+    const r = await call("browser.console.v1", {});
+    expect(r.prompts.map((p: any) => [p.id, p.kind])).toEqual([["d2", "confirm"], ["f1", "file"]]);
   });
 
   it("when the person has the page, the same questions go to them", async () => {
@@ -690,7 +681,7 @@ describe("what a page asks while the agent drives it", () => {
     emit({ event: "dialog", requestId: "d1", kind: "confirm", message: "Sure?" });
     emit({ event: "fileChooser", requestId: "f1", multiple: true, accept: [] });
     expect(wv.answerDialog).not.toHaveBeenCalled();
-    expect(Live.prompts.value.map((p) => p.kind)).toEqual(["dialog", "file"]);
+    expect(Live.prompts.value.map((p) => [p.kind, !!p.agent])).toEqual([["dialog", false], ["file", false]]);
   });
 
   it("notes for a tab are dropped when its page closes", async () => {

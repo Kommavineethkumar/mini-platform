@@ -11,7 +11,9 @@ import { evalIn, mode, navigate, settled, webviewIdOf, ensurePage, waitLoaded } 
 import { activeTab, dispatch, tabs, uid } from "./state";
 import { revokeAccess } from "./access";
 import { AUTOMATION_ACTIONS, clickByRef } from "./automation";
-import { agentTabs, assertNotStopped, ensureLive, mustBeDriving, pickTab } from "./agentGuard";
+import { agentTabs, assertNotBlocked, assertNotStopped, ensureLive, mustBeDriving, noteTab, pickTab } from "./agentGuard";
+import { PROMPT_ACTIONS, withPrompts } from "./agentPrompts";
+import { clearPermits } from "./live";
 import { clearAgentStep } from "./live";
 import { setFrame } from "./overlay";
 import { takeNotes } from "./agentNotes";
@@ -23,7 +25,7 @@ async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: s
   let tab: Tab | undefined;
   if (!input.newTab) {
     try { tab = await pickTab(input); } catch (e) { if (input.tabId) throw e; }
-    if (tab) mustBeDriving(tab);
+    if (tab) { mustBeDriving(tab); assertNotBlocked(tab); }
     // A per-task Incognito run needs a private agent tab: a normal one is left alone and a new private one is opened.
     if (tab && input.incognito === true && !tab.private) tab = undefined;
   }
@@ -38,9 +40,11 @@ async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: s
     void mini.cap("notify", "toast", { text: `The agent opened ${hostOf(url)} in its own ${incognito ? "private " : ""}tab` }).catch(() => {});
     tab = tabs.value.tabs.find((t) => t.id === id)!;
     // A tab that isn't on screen has no page yet: create it (hidden) and wait for it.
+    noteTab(input, id);
     await ensurePage(tab);
     await waitLoaded(id, 20000);
   } else {
+    noteTab(input, tab.id);
     await dispatch({ type: "touch", id: tab.id, now: Date.now() }, { type: "unsnooze", id: tab.id, now: Date.now() });
     await navigate(tab.id, url);
     await waitLoaded(tab.id, 20000);
@@ -53,6 +57,7 @@ async function readAction(input: { tabId?: string; runId?: string }) {
   await assertNotStopped();
   const t = await pickTab(input);
   mustBeDriving(t);
+  assertNotBlocked(t);
   await ensureLive(t);
   const r = await evalIn<{ url: string; title: string; text: string; links: { text: string; href: string }[] }>(t.id, readScript());
   const links = (r.links ?? []).slice(0, 100);
@@ -60,7 +65,7 @@ async function readAction(input: { tabId?: string; runId?: string }) {
   const injection = scanAll([r.title, r.text, ...links.map((l) => l.text)]);
   const source = hostOf(r.url) || hostOf(t.url) || "the page";
   const notes = takeNotes(t.id);
-  return { url: r.url, title: r.title, text: r.text, links, injection, untrusted: untrustedEnvelope(source, ["title", "text", "links"], injection), ...(notes.length ? { notes } : {}) };
+  return { tabId: t.id, url: r.url, title: r.title, text: r.text, links, injection, untrusted: untrustedEnvelope(source, ["title", "text", "links"], injection), ...(notes.length ? { notes } : {}) };
 }
 
 function pageResult(r: { ok: boolean; reason?: string; detail?: string } & Record<string, unknown>, what: string) {
@@ -80,11 +85,12 @@ async function clickAction(input: { selector?: string; text?: string; tabId?: st
   if (!input?.selector && !input?.text) throw new MiniApiError("invalid_input", "Give a ref from browser.snapshot.v1, a selector, or the text of the thing to click.");
   const t = await pickTab(input);
   mustBeDriving(t);
+  assertNotBlocked(t);
   await ensureLive(t);
   const r = await evalIn<any>(t.id, clickScript({ selector: input.selector, text: input.text }));
   pageResult(r, "Click");
   await settled(t.id); // a click that navigates is waited for; one that doesn't returns right away
-  return { ok: true, clicked: { tag: r.tag, text: r.text } };
+  return { ok: true, tabId: t.id, clicked: { tag: r.tag, text: r.text } };
 }
 
 async function typeAction(input: { selector?: string; text?: string; submit?: boolean; tabId?: string; runId?: string }) {
@@ -92,11 +98,12 @@ async function typeAction(input: { selector?: string; text?: string; submit?: bo
   if (!input?.selector || typeof input.text !== "string") throw new MiniApiError("invalid_input", "selector and text are required.");
   const t = await pickTab(input);
   mustBeDriving(t);
+  assertNotBlocked(t);
   await ensureLive(t);
   const r = await evalIn<any>(t.id, typeScript({ selector: input.selector, text: input.text, submit: !!input.submit }));
   pageResult(r, "Type");
   if (input.submit) await settled(t.id);
-  return { ok: true, submitted: !!r.submitted };
+  return { ok: true, tabId: t.id, submitted: !!r.submitted };
 }
 
 async function screenshotAction(input: { tabId?: string; runId?: string }) {
@@ -121,9 +128,15 @@ const ACTIONS: Record<string, (input: any) => Promise<unknown>> = {
   ...AUTOMATION_ACTIONS,
 };
 
+/** Every agent action runs inside `withPrompts`: it answers `blocked_by_dialog` at once, returns `dialogOpened` when the action opened a dialog, and lists the tab's pending prompts. */
+const WRAPPED: Record<string, (input: any) => Promise<unknown>> = {
+  ...Object.fromEntries(Object.entries(ACTIONS).map(([name, fn]) => [name, withPrompts(name, fn)])),
+  ...PROMPT_ACTIONS,
+};
+
 /** Main view: answers the actions itself. */
 export function registerAgentActions() {
-  for (const [name, fn] of Object.entries(ACTIONS)) mini.handle(name, fn);
+  for (const [name, fn] of Object.entries(WRAPPED)) mini.handle(name, fn);
 }
 
 /** Person pressed Pause / Take over / Hand back / Stop on an agent tab (the control bar, the sidebar menu). */
@@ -136,6 +149,7 @@ export const resume = async (id: string) => { await mini.kv.delete(KV.agentStop)
 export async function stopAgent(id: string) {
   await mini.kv.set(KV.agentStop, Date.now()).catch(() => {});
   revokeAccess();
+  clearPermits();
   clearAgentStep(id);
   const wvId = webviewIdOf(id);
   await dispatch({ type: "release", id });

@@ -4,6 +4,8 @@ import { MiniApiError } from "@mini/sdk";
 import { requirePersonalAccess } from "./access";
 import { KV, type Tab } from "./core/types";
 import { mini } from "./mini";
+import { isBlocking } from "./core/prompts";
+import { promptsOf } from "./live";
 import { ensurePage, pages, takePage, waitLoaded } from "./pages";
 import { dispatch, tabs } from "./state";
 
@@ -11,6 +13,21 @@ import { dispatch, tabs } from "./state";
 export const agentTabs = () => tabs.value.tabs.filter((t) => t.agent);
 
 export interface TabInput { tabId?: string; runId?: string }
+
+/** The bookkeeping of one agent call (see agentPrompts.ts `withPrompts`): which tab it works on, and whether the caller has stopped waiting for it. */
+export interface Call { tabId?: string; done: boolean }
+export const CALL = Symbol("agent call");
+export const callOf = (input: unknown): Call | undefined => (input as { [CALL]?: Call } | null | undefined)?.[CALL];
+export const noteTab = (input: unknown, tabId: string) => { const c = callOf(input); if (c) c.tabId = tabId; };
+
+/** A page dialog is open on this tab, so the page cannot do anything until it is answered. Turned into the `blocked_by_dialog` result. */
+export class BlockedByDialog extends Error {
+  constructor(readonly tabId: string) { super("A page dialog is open on this tab."); }
+}
+/** Refuse at once, before any op that would hang, when a dialog (alert, confirm, prompt, leave-page) is open on the tab. */
+export function assertNotBlocked(t: Pick<Tab, "id">) {
+  if (promptsOf(t.id).some(isBlocking)) throw new BlockedByDialog(t.id);
+}
 
 /**
  * The tab an action works on. Without `tabId`: the agent's latest tab. With one: an agent tab, or a personal tab once the person
@@ -21,13 +38,15 @@ export async function pickTab(input: TabInput | undefined): Promise<Tab> {
   if (tabId) {
     const t = tabs.value.tabs.find((x) => x.id === tabId);
     if (!t) throw new MiniApiError("not_found", `There is no tab ${tabId}.`);
-    if (t.agent) return t;
+    if (t.agent) { noteTab(input, t.id); return t; }
     if (t.private) throw new MiniApiError("forbidden", "That is one of the person's private tabs. The agent can't use it. Open a page with browser.navigate.v1 instead.");
     await requirePersonalAccess(t, input?.runId);
+    noteTab(input, t.id);
     return t;
   }
   const t = [...agentTabs()].sort((a, b) => b.lastActive - a.lastActive)[0];
   if (!t) throw new MiniApiError("not_found", "No agent tab is open yet. Call browser.navigate.v1 first.");
+  noteTab(input, t.id);
   return t;
 }
 

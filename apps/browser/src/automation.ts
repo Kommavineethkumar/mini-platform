@@ -18,7 +18,7 @@ import { failAgentStep, setAgentStep } from "./live";
 import { takeNotes } from "./agentNotes";
 import { automationOf } from "./engines/registry";
 import { forgetOverlay, pointAt } from "./overlay";
-import { ensureLive, assertNotStopped, assertStillAllowed, mustBeDriving, pickTab, type TabInput } from "./agentGuard";
+import { assertNotBlocked, callOf, ensureLive, assertNotStopped, assertStillAllowed, mustBeDriving, pickTab, type TabInput } from "./agentGuard";
 import { engineOfTab, evalIn, onPageClosed, pages, settled, waitNextLoad, webviewIdOf } from "./pages";
 import { tabs } from "./state";
 import { wv, type InputArgs } from "./webview";
@@ -53,6 +53,7 @@ async function prepare(input: TabInput | undefined, what: string, feature?: keyo
   await assertNotStopped();
   const tab = await pickTab(input);
   mustBeDriving(tab);
+  assertNotBlocked(tab);
   await ensureLive(tab);
   const wvId = webviewIdOf(tab.id);
   const current = tabNow(tab);
@@ -276,7 +277,12 @@ export async function waitForAction(input: TabInput & { text?: string; textGone?
     const started = Date.now();
     const deadline = started + seconds * 1000;
     const tabId = t.tab.id;
-    const stillOk = () => assertStillAllowed(tabId);
+    const call = callOf(input);
+    const stillOk = async () => {
+      await assertStillAllowed(tabId);
+      assertNotBlocked({ id: tabId });
+      if (call?.done) throw new MiniApiError("conflict", "The caller stopped waiting.");
+    };
     const timedOut = (what: string) => new MiniApiError("timeout", `Waited ${seconds} s for ${what}. It didn't happen. Call browser.snapshot.v1 to see where the page is.`);
     let matched: string;
 

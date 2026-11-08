@@ -120,7 +120,7 @@ describe("browser.read / click / type", () => {
     wv.eval.mockResolvedValueOnce({ ok: false, reason: "not_found" });
     await expect(call("browser.click.v1", { selector: "#x" })).rejects.toMatchObject({ code: "not_found" });
     wv.eval.mockResolvedValueOnce({ ok: true, submitted: true });
-    expect(await call("browser.type.v1", { selector: "#c", text: "hi", submit: true })).toEqual({ ok: true, submitted: true });
+    expect(await call("browser.type.v1", { selector: "#c", text: "hi", submit: true })).toMatchObject({ ok: true, submitted: true });
     wv.eval.mockResolvedValueOnce({ ok: false, reason: "guard", detail: "password or payment field" });
     await expect(call("browser.type.v1", { selector: "#pw", text: "x" })).rejects.toMatchObject({ code: "denied_by_rule", message: expect.stringContaining("Guard is on") });
   });
@@ -174,7 +174,7 @@ describe("browser.screenshot.v1", () => {
   it("returns the PNG when capture exists", async () => {
     await call("browser.navigate.v1", { url: "https://a.example/" });
     wv.capture.mockResolvedValueOnce({ png: "AAAA" });
-    expect(await call("browser.screenshot.v1", {})).toEqual({ ok: true, mime: "image/png", data: "AAAA" });
+    expect(await call("browser.screenshot.v1", {})).toMatchObject({ ok: true, mime: "image/png", data: "AAAA" });
   });
 });
 

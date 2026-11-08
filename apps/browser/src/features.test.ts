@@ -30,7 +30,7 @@ vi.mock("./mini", () => ({
       set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
       delete: async (k: string) => { store.delete(k); }, list: async () => [],
     },
-    ui: { toast: vi.fn(), openView: vi.fn() }, cap: vi.fn(async () => ({})),
+    ui: { toast: vi.fn(), openView: vi.fn(), askDeveloperMode: vi.fn(async () => ({ enabled: true })) }, cap: vi.fn(async () => ({})),
   },
 }));
 
@@ -184,6 +184,35 @@ describe("Inspect element", () => {
     wv.inspect.mockRejectedValueOnce(Object.assign(new Error("x"), { code: "unsupported" }));
     await expect(P.inspectTab("i2")).rejects.toMatchObject({ message: "This engine has no web inspector." });
     await expect(P.inspectTab("nope")).rejects.toMatchObject({ code: "unsupported_role" });
+  });
+  it("asks the shell to turn on developer mode when it is off, then opens the inspector", async () => {
+    const { mini } = await import("./mini");
+    const ask = mini.ui.askDeveloperMode as unknown as ReturnType<typeof vi.fn>;
+    stop = P.startPageEffects();
+    await open("i3", "https://a.example/");
+    const id = await ready("i3");
+    const off = () => Object.assign(new Error("Inspect Element needs developer mode."), { code: "forbidden", detail: { reason: "developer_mode_off" } });
+    ask.mockClear().mockResolvedValueOnce({ enabled: true });
+    wv.inspect.mockRejectedValueOnce(off());
+    await P.inspectTab("i3");
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(wv.inspect).toHaveBeenCalledTimes(2);
+    expect(wv.inspect).toHaveBeenLastCalledWith(id);
+    // the person says no: a plain sentence, and the inspector is not tried again
+    wv.inspect.mockClear();
+    ask.mockResolvedValueOnce({ enabled: false, reason: "declined" });
+    wv.inspect.mockRejectedValueOnce(off());
+    await expect(P.inspectTab("i3")).rejects.toMatchObject({ message: expect.stringMatching(/stays off/) });
+    expect(wv.inspect).toHaveBeenCalledTimes(1);
+    // the organization locks it: the host's refusal is not a reason to ask
+    wv.inspect.mockClear();
+    ask.mockClear();
+    wv.inspect.mockRejectedValueOnce(Object.assign(new Error("locked"), { code: "forbidden", detail: { reason: "developer_mode_locked" } }));
+    await expect(P.inspectTab("i3")).rejects.toMatchObject({ detail: { reason: "developer_mode_locked" } });
+    expect(ask).not.toHaveBeenCalled();
+    ask.mockResolvedValueOnce({ enabled: false, reason: "locked" });
+    wv.inspect.mockRejectedValueOnce(off());
+    await expect(P.inspectTab("i3")).rejects.toMatchObject({ message: expect.stringMatching(/organization/) });
   });
   it("an engine that reports no inspector is known from features.automation", async () => {
     Reg.engines.value = [
