@@ -102,6 +102,7 @@ fn package_root(dir: &Path) -> PathBuf {
 }
 
 /// Deterministic zip of `files` (posix-relative paths, sorted) read from `dir`.
+#[cfg(test)]
 fn zip_files(dir: &Path, files: &[String]) -> Result<Vec<u8>> {
     zip_files_with(dir, files, None)
 }
