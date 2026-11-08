@@ -148,7 +148,7 @@ else
 fi
 if grep -q "\"url\": *\"http://127.0.0.1:$SITE_PORT/\"" "$work/nav.json"; then echo "ok    the Browser opened a native page"; else echo "FAIL  navigation"; cat "$work/nav.json"; fail=1; fi
 # Pop-outs: windows exist, the Browser's page follows its window and closes with it, nothing else closes.
-lg() { grep "^$1=" "$work/pop.log" | tail -1 | cut -d= -f2-; }
+lg() { grep "^$1=" "$work/pop.log" | tail -1 | cut -d= -f2- || true; }
 before=$(lg "PAGES before"); inpop=$(lg "PAGES in the pop-out"); afterclose=$(lg "PAGES after closing the browser window")
 chk() { if [ "$1" = true ]; then echo "ok    $2"; else echo "FAIL  $2"; fail=1; fi; }
 chk "$([ -n "$(lg "WIN notes")" ] && echo true)" "Notes opened in its own native window"
