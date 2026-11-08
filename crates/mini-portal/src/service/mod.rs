@@ -177,12 +177,40 @@ pub fn register(
     invite_token: Option<&str>,
     closed: bool,
 ) -> MiniResult<(User, String, Option<Value>)> {
+    register_with_setup(tx, email, name, password_hash, invite_token, closed, SetupGate::Trusted)
+}
+
+/// How the operator account of a new portal is authorised.
+#[derive(Clone, Copy)]
+pub enum SetupGate<'a> {
+    /// In-process callers that already hold the data directory (the demo seed).
+    Trusted,
+    /// The HTTP path: the first account needs the one-time setup code.
+    Code(Option<&'a str>),
+}
+
+/// [`register`], with the operator bootstrap check. The setup code is checked and used up in the same
+/// transaction that creates the operator, so two requests cannot both win.
+pub fn register_with_setup(
+    tx: &mut dyn Tx,
+    email: &str,
+    name: &str,
+    password_hash: &str,
+    invite_token: Option<&str>,
+    closed: bool,
+    gate: SetupGate<'_>,
+) -> MiniResult<(User, String, Option<Value>)> {
     let email = normalize_email(email)?;
     let name = clean_name(name, "Name")?;
     if tx.user_by_email(&email)?.is_some() {
         return Err(conflict("An account with this email already exists. Sign in instead."));
     }
     let first = tx.user_count()? == 0;
+    if first {
+        if let SetupGate::Code(given) = gate {
+            crate::setup_code::consume(tx, given)?;
+        }
+    }
     if let Some(t) = invite_token {
         let inv = tx
             .invite_by_token_hash(&hash_token(t))?
@@ -228,6 +256,42 @@ pub fn create_session(tx: &mut dyn Tx, user: &User, device: Option<DeviceIn>) ->
     Ok((raw, device))
 }
 
+/// `devices.approval` of a published devices policy: `auto` (approved at once), `if_compliant` (approved when this
+/// Mini is at least `minVersion`, otherwise an admin decides) or `manual` (an admin approves every new device).
+/// A policy stored before the form existed has only the boolean `requireApproval`; it still means `manual` (true) or
+/// `auto` (false). A policy that says nothing approves, like every key an org has not published. `approval` wins
+/// when both are present: the form writes it, and the boolean is a leftover (migration 6 removes it).
+pub fn device_needs_approval(policy: &Value, mini_version: &str) -> bool {
+    let mode = match policy.get("approval").and_then(Value::as_str) {
+        Some(m @ ("auto" | "if_compliant" | "manual")) => m,
+        _ => match policy.get("requireApproval").and_then(Value::as_bool) {
+            Some(true) => "manual",
+            _ => "auto",
+        },
+    };
+    match mode {
+        "manual" => true,
+        "if_compliant" => {
+            let min = policy.get("minVersion").and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+            match min {
+                // A device that does not say which Mini it runs cannot show it is compliant.
+                Some(min) => !matches!((parse_version(mini_version), parse_version(min)), (Some(have), Some(min)) if have >= min) && parse_version(min).is_some(),
+                None => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
+    let core = v.trim().trim_start_matches('v').split(['-', '+']).next()?;
+    let mut it = core.split('.');
+    let a = it.next()?.parse().ok()?;
+    let b = it.next().unwrap_or("0").parse().ok()?;
+    let c = it.next().unwrap_or("0").parse().ok()?;
+    Some((a, b, c))
+}
+
 fn register_device(tx: &mut dyn Tx, user: &User, d: DeviceIn, now: i64) -> MiniResult<Device> {
     let trim = |s: &str, n: usize, dflt: &str| {
         let t: String = s.trim().chars().filter(|c| !c.is_control()).take(n).collect();
@@ -258,12 +322,7 @@ fn register_device(tx: &mut dyn Tx, user: &User, d: DeviceIn, now: i64) -> MiniR
     }
     let needs_approval = tx.orgs_for_user(&user.id)?.into_iter().any(|(o, m)| {
         m.status == MemberStatus::Active
-            && tx
-                .policy_published(&o.id, PolicyArea::Devices)
-                .ok()
-                .flatten()
-                .and_then(|p| p.json.get("requireApproval").and_then(|v| v.as_bool()))
-                .unwrap_or(false)
+            && tx.policy_published(&o.id, PolicyArea::Devices).ok().flatten().is_some_and(|p| device_needs_approval(&p.json, &ver))
     });
     let dev = Device {
         id: new_id("dev"),
@@ -371,5 +430,26 @@ mod tests {
         assert!(normalize_email("a@b@c.d").is_err());
         assert_eq!(random_token().len(), 43);
         assert_ne!(random_token(), random_token());
+    }
+
+    #[test]
+    fn device_approval_modes() {
+        let p = |v: Value| device_needs_approval(&v, "1.2.0");
+        assert!(!p(json!({})), "an org that publishes nothing about it approves");
+        assert!(!p(json!({"approval": "auto"})));
+        assert!(p(json!({"approval": "manual"})));
+        // the older boolean still works, and the form's choice wins when both are there
+        assert!(p(json!({"requireApproval": true})));
+        assert!(!p(json!({"requireApproval": false})));
+        assert!(!p(json!({"requireApproval": true, "approval": "auto"})));
+        assert!(p(json!({"requireApproval": false, "approval": "manual"})));
+        // "if compliant": at least the minimum Mini version, else an admin decides
+        assert!(!p(json!({"approval": "if_compliant"})), "no minimum, nothing to fail");
+        assert!(!p(json!({"approval": "if_compliant", "minVersion": "1.2.0"})));
+        assert!(!p(json!({"approval": "if_compliant", "minVersion": "1.1.9"})));
+        assert!(p(json!({"approval": "if_compliant", "minVersion": "1.10.0"})), "versions compare as numbers");
+        assert!(device_needs_approval(&json!({"approval": "if_compliant", "minVersion": "1.0.0"}), "unknown"));
+        assert!(!p(json!({"approval": "if_compliant", "minVersion": "oops"})), "a broken minimum never locks anyone out");
+        assert!(!p(json!({"approval": "maybe"})), "an unknown mode is ignored");
     }
 }

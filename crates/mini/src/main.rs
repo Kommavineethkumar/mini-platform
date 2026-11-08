@@ -3,16 +3,19 @@
 //! ```text
 //! mini serve [--port N] [--profile DIR] [--dev]
 //! mini call <action> [json-input] [--as-agent NAME] [--no-wait] [--profile DIR]
+//! mini backup --out FILE.minibackup [--no-vault] [secret flags] | mini restore FILE.minibackup [secret flags]
 //! mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--profile DIR]
 //! mini app new <name> [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
 //! mini app pack <built-folder> [--out FILE]
 //! mini --licenses
-//! mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo]
+//! mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo] [--closed]
+//! mini portal setup-code --rotate [--data DIR]
 //! mini mcp [--name NAME] [--profile DIR]
 //! mini --version
 //! ```
 
 mod appdev;
+mod datacmd;
 
 use anyhow::{anyhow, bail, Context as _, Result};
 use lexopt::prelude::*;
@@ -27,12 +30,20 @@ const USAGE: &str = "Usage:
   mini call <action> [json-input] [--as-agent NAME] [--no-wait]
                                                      invoke an action on the running host
   mini export --out FILE [--profile DIR]            save your own data, decrypted by the running host after you approve it in Mini
+  mini backup --out FILE.minibackup [--no-vault] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--force] [--profile DIR]
+                                                     save an encrypted backup of your data (approve it in Mini; asks for a passphrase)
+  mini restore FILE.minibackup [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--profile DIR]
+                                                     add a backup's data to this computer (approve it in Mini)
   mini app install <file.minipkg> [--scope user|workspace|project] [--yes]
   mini app new <name> [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
                                                      scaffold a new mini app
   mini app pack <built-folder> [--out FILE]          zip a built app into a .minipkg
-  mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo]
-                                                     run a Portal server (default 127.0.0.1:7420)
+  mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo] [--closed]
+                                                     run a Portal server (default 127.0.0.1:7420). --closed turns
+                                                     self-service sign-up off (invite only); it wins over MINI_PORTAL_CLOSED.
+                                                     A new portal prints a one-time setup code at start; the first
+                                                     account (the operator) must enter it.
+  mini portal setup-code --rotate [--data DIR]       print a fresh setup code (run on the server; only while there is no operator)
   mini mcp [--name NAME]                             MCP over stdio for an external agent
   mini [--profile DIR] [--dev]                       open the desktop app (default)
   mini --version
@@ -49,6 +60,8 @@ fn main() {
 
 fn init_logging() {
     use tracing_subscriber::EnvFilter;
+    // No panic payloads in logs, no core files (data protection, log hygiene).
+    mini_host::hygiene::harden_process();
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     let _ = tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).with_target(false).try_init();
 }
@@ -88,6 +101,8 @@ fn run() -> Result<()> {
             "serve" => serve(p),
             "call" => call(p),
             "export" => export(p),
+            "backup" => datacmd::backup(p),
+            "restore" => datacmd::restore(p),
             "app" => app(p),
             "portal" => portal(p),
             "mcp" => mcp(p),
@@ -196,8 +211,23 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
     let mut listen: std::net::SocketAddr = "127.0.0.1:7420".parse().unwrap();
     let mut public_url: Option<String> = None;
     let mut seed_demo = false;
+    let mut closed: Option<bool> = None;
+    let mut setup_code = false;
+    let mut rotate = false;
     while let Some(arg) = p.next()? {
         match arg {
+            Value(v) if v == "setup-code" && !setup_code => setup_code = true,
+            Long("rotate") if setup_code => rotate = true,
+            Long("closed") => {
+                closed = Some(match p.optional_value() {
+                    None => true,
+                    Some(v) => match v.string()?.as_str() {
+                        "true" | "1" => true,
+                        "false" | "0" => false,
+                        other => bail!("--closed takes true or false, got {other}"),
+                    },
+                })
+            }
             Long("data") => data = Some(p.value()?.into()),
             Long("listen") => {
                 let v = p.value()?.string()?;
@@ -214,6 +244,15 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
     }
     init_logging();
     let data = data.unwrap_or_else(|| mini_host::default_profile_dir().join("portal"));
+    if setup_code {
+        if !rotate {
+            bail!("the setup code is stored hashed and cannot be shown again; run `mini portal setup-code --rotate` to make a new one");
+        }
+        // Local only: this opens the portal's database directly. The code goes to stdout once and nowhere else.
+        let code = mini_portal::rotate_setup_code(&data)?;
+        println!("{}", mini_portal::setup_code::banner(&code, None));
+        return Ok(());
+    }
     // The apps bundled with this binary seed the demo catalog, so a fresh portal has real packages.
     let seed_packages: Vec<Vec<u8>> = if seed_demo {
         mini_host::apps::LOCAL_PACKAGES
@@ -230,6 +269,7 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
             listen,
             public_url,
             seed_demo,
+            closed,
             seed_packages,
         })
         .await?;
@@ -309,7 +349,8 @@ impl Client {
         };
         let mut resp = res.map_err(|e| anyhow!("cannot reach the Mini host at {} ({e}); is `mini serve` running?", self.base))?;
         let status = resp.status().as_u16();
-        let text = resp.body_mut().read_to_string().unwrap_or_default();
+        // A backup of a big profile is more than ureq's 10 MB default for a response body.
+        let text = resp.body_mut().with_config().limit(1024 * 1024 * 1024).read_to_string().unwrap_or_default();
         Ok((status, serde_json::from_str(&text).unwrap_or(Value::String(text))))
     }
 }

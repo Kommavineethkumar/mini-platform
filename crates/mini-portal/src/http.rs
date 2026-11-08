@@ -28,7 +28,7 @@ pub struct PortalState {
     pub store: Store,
     pub blobs: PathBuf,
     pub public_url: Option<String>,
-    /// Anyone may register and create orgs. Off when `MINI_PORTAL_CLOSED=1`.
+    /// Anyone may register and create orgs. Off with `--closed` or `MINI_PORTAL_CLOSED=1`.
     pub self_serve: bool,
     pub(crate) inner: Arc<Inner>,
 }
@@ -292,6 +292,9 @@ struct RegisterIn {
     password: String,
     #[serde(default)]
     invite_token: Option<String>,
+    /// The one-time code printed at server start; needed only for the first account (the operator).
+    #[serde(default)]
+    setup_code: Option<String>,
 }
 
 async fn register(State(s): State<PortalState>, JsonIn(b): JsonIn<RegisterIn>) -> ApiResult {
@@ -299,7 +302,7 @@ async fn register(State(s): State<PortalState>, JsonIn(b): JsonIn<RegisterIn>) -
     let closed = !s.self_serve;
     let (user, token, accepted) = s
         .store
-        .write(move |tx| service::register(tx, &b.email, &b.name, &hash, b.invite_token.as_deref(), closed))
+        .write(move |tx| service::register_with_setup(tx, &b.email, &b.name, &hash, b.invite_token.as_deref(), closed, service::SetupGate::Code(b.setup_code.as_deref())))
         .await?;
     Ok(Json(json!({"token": token, "user": user, "invite": accepted})))
 }

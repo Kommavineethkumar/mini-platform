@@ -15,6 +15,7 @@ import { desktopWindowId, isDesktop, openNativeWindow, paramsFit, popUrl, should
 import { viewParamsCommand } from "./viewParams";
 import { createMotionSync } from "./motion";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
+import { startTarget } from "./startPage";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -626,8 +627,9 @@ export async function init() {
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
     const start = readSetting<string>(settings, "general.startPage", "restore");
     if (!popMode) {
-      if (start === "library") openCore("library");
-      else if (typeof start === "string" && start.startsWith("app:") && appById.value.has(start.slice(4))) openView({ appId: start.slice(4) });
+      const target = startTarget(start, (id) => appById.value.has(id));
+      if (target?.kind === "library") openCore("library");
+      else if (target?.kind === "app") openView({ appId: target.appId });
     }
   } catch (e) {
     started = false;

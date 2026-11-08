@@ -8,6 +8,7 @@
 //!     listen: "127.0.0.1:7420".parse()?,
 //!     public_url: None,
 //!     seed_demo: true,
+//!     closed: None,
 //!     seed_packages: vec![],
 //! }).await?;
 //! println!("portal on {}", portal.url());
@@ -24,6 +25,7 @@ pub mod perm;
 pub mod scan;
 pub mod seed;
 pub mod service;
+pub mod setup_code;
 pub mod store;
 pub mod tasks;
 
@@ -45,6 +47,9 @@ pub struct PortalConfig {
     pub listen: SocketAddr,
     pub public_url: Option<String>,
     pub seed_demo: bool,
+    /// `Some(true)` closes registration (`--closed`), `Some(false)` opens it; `None` follows `MINI_PORTAL_CLOSED`.
+    /// A value here wins over the environment.
+    pub closed: Option<bool>,
     /// `.minipkg` bytes published to the public catalog when seeding.
     pub seed_packages: Vec<Vec<u8>>,
 }
@@ -90,12 +95,12 @@ impl RunningPortal {
 }
 
 /// Opens the store and blob dir under `data_dir`.
-pub fn open_state(data_dir: &std::path::Path, public_url: Option<String>) -> anyhow::Result<PortalState> {
+pub fn open_state(data_dir: &std::path::Path, public_url: Option<String>, closed: Option<bool>) -> anyhow::Result<PortalState> {
     std::fs::create_dir_all(data_dir).with_context(|| format!("cannot create {}", data_dir.display()))?;
     let blobs = data_dir.join("blobs");
     std::fs::create_dir_all(&blobs).with_context(|| format!("cannot create {}", blobs.display()))?;
     let backend = SqliteBackend::open(&data_dir.join("portal.db"), 4).map_err(|e| anyhow::anyhow!(e.message))?;
-    let closed = matches!(std::env::var("MINI_PORTAL_CLOSED").as_deref(), Ok("1") | Ok("true"));
+    let closed = closed.unwrap_or_else(|| matches!(std::env::var("MINI_PORTAL_CLOSED").as_deref(), Ok("1") | Ok("true")));
     let public_url = public_url.map(|u| u.trim_end_matches('/').to_string()).filter(|u| !u.is_empty());
     Ok(PortalState::new(Store::new(Arc::new(backend)), blobs, public_url, !closed))
 }
@@ -103,7 +108,8 @@ pub fn open_state(data_dir: &std::path::Path, public_url: Option<String>) -> any
 pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
     let data_dir = cfg.data_dir.clone();
     let public_url = cfg.public_url.clone();
-    let state = tokio::task::spawn_blocking(move || open_state(&data_dir, public_url)).await??;
+    let closed = cfg.closed;
+    let state = tokio::task::spawn_blocking(move || open_state(&data_dir, public_url, closed)).await??;
 
     let demo = if cfg.seed_demo {
         let creds = seed::seed(&state, &cfg.seed_packages).await.map_err(|e| anyhow::anyhow!("seed failed: {}", e.message))?;
@@ -116,6 +122,11 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
     let listener = tokio::net::TcpListener::bind(cfg.listen).await.with_context(|| format!("cannot listen on {}", cfg.listen))?;
     let addr = listener.local_addr()?;
     let url = state.public_url.clone().unwrap_or_else(|| format!("http://{addr}"));
+    // No operator yet: the first account needs a one-time code, shown here and nowhere else.
+    if let Some(code) = setup_code::issue_if_needed(&state.store).await.map_err(|e| anyhow::anyhow!("setup code: {}", e.message))? {
+        println!("{}", setup_code::banner(&code, Some(&url)));
+        tracing::info!("no operator yet: a setup code was printed to the console");
+    }
     let (stop, mut stop_rx) = watch::channel(false);
 
     // offboarding sweeper
@@ -149,4 +160,16 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
     });
     tracing::info!(%addr, "portal listening");
     Ok(RunningPortal { addr, url, demo, state, stop, server })
+}
+
+/// `mini portal setup-code --rotate`: opens the data directory locally, replaces the pending code and
+/// returns the new one. Refuses when the portal already has an operator. Needs file access to the
+/// database, which is what makes it "on the server only".
+pub fn rotate_setup_code(data_dir: &std::path::Path) -> anyhow::Result<String> {
+    if !data_dir.join("portal.db").exists() {
+        anyhow::bail!("no portal data found in {}; start the portal once first, or pass --data", data_dir.display());
+    }
+    let state = open_state(data_dir, None, None)?;
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    rt.block_on(state.store.write(|tx| setup_code::issue(tx))).map_err(|e| anyhow::anyhow!(e.message))
 }

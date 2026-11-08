@@ -1,8 +1,9 @@
 // General: theme, motion, start page, sidebar.
 import { useState } from "preact/hooks";
-import { Button, ErrorNote, getMotion, reducedMotion, Segmented, Select, SettingRow, setMotion } from "@mini/kit";
+import { Button, ErrorNote, getMotion, Locked, reducedMotion, Segmented, Select, SettingRow, setMotion } from "@mini/kit";
 import { launchable, setTheme, themePref, type ThemePref } from "../../state";
 import { sidebarCollapsed } from "../../state/store";
+import { startOptions } from "../../state/startPage";
 import { setSidebarLayout, sidebarLayout } from "../../state/sidebar";
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
 import { useAction } from "../common/hooks";
@@ -15,10 +16,13 @@ export function General(props: PageProps) {
   const cs = useCoreSettings();
   const act = useAction();
   const apps = launchable.value;
-  const startOptions = [{ value: "restore", label: "Where I left off" }, { value: "library", label: "Library" }, ...apps.map((a) => ({ value: `app:${a.id}`, label: a.manifest.name }))];
+  const startChoices = startOptions(apps.map((a) => ({ id: a.id, name: a.manifest.name })));
   // The host's default ("home") and apps that are gone behave like "restore" (see state/store.ts), so show that.
   const rawStart = cs.get<string>("general.startPage", "restore");
-  const start = startOptions.some((o) => o.value === rawStart) ? rawStart : "restore";
+  const start = startChoices.some((o) => o.value === rawStart) ? rawStart : "restore";
+  // The organization fixed where Mini opens in its workspaces (dashboard.startPage): the host says so, and saving would be refused.
+  const startLocked = cs.get<boolean>("general.startPageLocked", false) === true;
+  const startLabel = rawStart === "home" ? "New tab" : startChoices.find((o) => o.value === rawStart)?.label ?? "Where I left off";
   const collapsed = sidebarCollapsed.value;
   const [motion, setMotionState] = useState<"full" | "reduced">(() => (getMotion() === "system" ? (reducedMotion() ? "reduced" : "full") : (getMotion() as "full" | "reduced")));
   const pickMotion = (v: "full" | "reduced") => {
@@ -35,9 +39,11 @@ export function General(props: PageProps) {
             control={<Segmented<ThemePref> label="Theme" value={themePref.value} onChange={setTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
           <SettingRow title="Motion" sub="Reduced keeps fades and drops movement, pulses and shimmer. Mini starts from your system's Reduce motion setting."
             control={<Segmented<"full" | "reduced"> label="Motion" value={motion} onChange={pickMotion} items={[{ value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} />} />
-          <SettingRow title="Start page" sub="What Mini shows when it opens."
-            control={<Select width={240} value={start} onChange={(v) => void act.run(() => cs.save("general.startPage", v))}
-              options={startOptions} />} />
+          <SettingRow title="Start page" sub={startLocked ? "Your organization decides what Mini shows when it opens in its workspaces." : "What Mini shows when it opens."}
+            control={startLocked
+              ? <span style={{ display: "inline-flex", alignItems: "center", gap: 10, fontSize: 13 }}><span>{startLabel}</span><Locked text="Set by your organization" /></span>
+              : <Select width={240} value={start} onChange={(v) => void act.run(() => cs.save("general.startPage", v))}
+                options={startChoices} />} />
           <SettingRow title="Sidebar" sub="Collapse it to a narrow rail to give panes more room."
             control={<Segmented<"full" | "rail"> label="Sidebar" value={collapsed ? "rail" : "full"} onChange={(v) => { sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />
           <SettingRow title="Sidebar layout" sub="Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."

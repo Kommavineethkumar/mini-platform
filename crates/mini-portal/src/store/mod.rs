@@ -19,6 +19,12 @@ pub trait Tx {
     fn user_by_email(&mut self, email: &str) -> MiniResult<Option<(User, String)>>;
     fn set_operator(&mut self, user_id: &str, value: bool) -> MiniResult<()>;
 
+    // operator setup code (hash only; at most one row)
+    fn setup_code_put(&mut self, code_hash: &str, created_at: i64, expires_at: i64) -> MiniResult<()>;
+    /// The pending code's hash and expiry.
+    fn setup_code_get(&mut self) -> MiniResult<Option<(String, i64)>>;
+    fn setup_code_delete(&mut self) -> MiniResult<()>;
+
     // tokens
     fn insert_token(&mut self, t: &TokenRow, token_hash: &str) -> MiniResult<()>;
     fn token_by_hash(&mut self, token_hash: &str) -> MiniResult<Option<TokenRow>>;

@@ -154,7 +154,36 @@ CREATE TABLE skills(
   description TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   retracted_at INTEGER,
   PRIMARY KEY(org_id, name, version));
+"#,
+// 6: devices policy `approval` (auto | if_compliant | manual) replaces the boolean `requireApproval`. The
+// rewrite of stored rows is code (see `migrate_device_policies`), the SQL only needs to be a valid statement.
+"SELECT 1;",
+// 7: the one-time operator setup code (hash only).
+r#"
+CREATE TABLE setup_code(
+  id INTEGER PRIMARY KEY CHECK(id = 1), code_hash TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 "#];
+
+/// Migration 6: stored `devices` policies (published, older versions and drafts) that only say `requireApproval`
+/// get the equivalent `approval`; the boolean is dropped so the two can never disagree. A row with both keeps
+/// `approval`: the Portal form wrote it, the boolean is a leftover nothing used to read.
+fn migrate_device_policies(c: &Connection) -> MiniResult<()> {
+    let rows: Vec<(String, String)> = {
+        let mut st = c.prepare("SELECT id, json FROM policies WHERE area = 'devices'").map_err(db_err)?;
+        let it = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(db_err)?;
+        it.collect::<Result<_, _>>().map_err(db_err)?
+    };
+    for (id, text) in rows {
+        let Ok(Value::Object(mut obj)) = serde_json::from_str::<Value>(&text) else { continue };
+        let Some(old) = obj.remove("requireApproval") else { continue };
+        if !matches!(obj.get("approval").and_then(Value::as_str), Some("auto" | "if_compliant" | "manual")) {
+            let mode = if old.as_bool() == Some(true) { "manual" } else { "auto" };
+            obj.insert("approval".into(), Value::String(mode.into()));
+        }
+        c.execute("UPDATE policies SET json = ?1 WHERE id = ?2", params![Value::Object(obj).to_string(), id]).map_err(db_err)?;
+    }
+    Ok(())
+}
 
 pub struct SqliteBackend {
     pool: Mutex<Vec<Connection>>,
@@ -207,7 +236,17 @@ fn migrate(c: &Connection) -> MiniResult<()> {
         if v <= current {
             continue;
         }
-        c.execute_batch(&format!("BEGIN; {sql}\nPRAGMA user_version = {v}; COMMIT;")).map_err(db_err)?;
+        let step = (|| -> MiniResult<()> {
+            c.execute_batch(&format!("BEGIN; {sql}")).map_err(db_err)?;
+            if v == 6 {
+                migrate_device_policies(c)?;
+            }
+            c.execute_batch(&format!("PRAGMA user_version = {v}; COMMIT;")).map_err(db_err)
+        })();
+        if let Err(e) = step {
+            let _ = c.execute_batch("ROLLBACK");
+            return Err(e);
+        }
     }
     Ok(())
 }
@@ -591,6 +630,21 @@ impl SqliteTx<'_> {
 }
 
 impl Tx for SqliteTx<'_> {
+    fn setup_code_put(&mut self, code_hash: &str, created_at: i64, expires_at: i64) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO setup_code(id, code_hash, created_at, expires_at) VALUES (1,?1,?2,?3) \
+             ON CONFLICT(id) DO UPDATE SET code_hash = ?1, created_at = ?2, expires_at = ?3",
+            params![code_hash, created_at, expires_at],
+        )?;
+        Ok(())
+    }
+    fn setup_code_get(&mut self) -> MiniResult<Option<(String, i64)>> {
+        self.one("SELECT code_hash, expires_at FROM setup_code WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
+    }
+    fn setup_code_delete(&mut self) -> MiniResult<()> {
+        self.exec("DELETE FROM setup_code", [])?;
+        Ok(())
+    }
     fn user_count(&mut self) -> MiniResult<i64> {
         self.count("SELECT COUNT(*) FROM users")
     }
@@ -1388,5 +1442,46 @@ impl Tx for SqliteTx<'_> {
             CountTable::Invites => "SELECT COUNT(*) FROM invites",
             CountTable::AuditRows => "SELECT COUNT(*) FROM audit",
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A portal database written by version 5 (before `devices.approval`) is rewritten on open, and not twice.
+    #[test]
+    fn migration_6_turns_require_approval_into_approval() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("portal.db");
+        let c = Connection::open(&path).unwrap();
+        for (i, sql) in MIGRATIONS.iter().take(5).enumerate() {
+            c.execute_batch(&format!("BEGIN; {sql}\nPRAGMA user_version = {}; COMMIT;", i + 1)).unwrap();
+        }
+        c.execute_batch("INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1); INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');").unwrap();
+        let rows = [
+            ("p1", "devices", r#"{"requireApproval":true,"minVersion":"1.0.0"}"#),
+            ("p2", "devices", r#"{"requireApproval":false}"#),
+            ("p3", "devices", r#"{"requireApproval":true,"approval":"if_compliant"}"#),
+            ("p4", "devices", r#"{"approval":"manual"}"#),
+            ("p5", "devices", "not json"),
+            ("p6", "agent", r#"{"requireApproval":true}"#),
+        ];
+        for (id, area, json) in rows {
+            c.execute("INSERT INTO policies(id,org_id,area,version,json,published_by,published_at,is_draft) VALUES(?1,'o',?2,1,?3,'u',1,0)", params![id, area, json]).unwrap();
+        }
+        migrate(&c).unwrap();
+        let get = |id: &str| -> String { c.query_row("SELECT json FROM policies WHERE id = ?1", [id], |r| r.get(0)).unwrap() };
+        let v = |id: &str| -> Value { serde_json::from_str(&get(id)).unwrap() };
+        assert_eq!(v("p1"), serde_json::json!({"approval": "manual", "minVersion": "1.0.0"}), "true meant 'an admin approves each device'");
+        assert_eq!(v("p2"), serde_json::json!({"approval": "auto"}));
+        assert_eq!(v("p3"), serde_json::json!({"approval": "if_compliant"}), "the form's choice wins over the leftover boolean");
+        assert_eq!(v("p4"), serde_json::json!({"approval": "manual"}));
+        assert_eq!(get("p5"), "not json", "an unreadable row is left alone");
+        assert_eq!(v("p6"), serde_json::json!({"requireApproval": true}), "only the devices area is touched");
+        let ver: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(ver, MIGRATIONS.len() as i64);
+        migrate(&c).unwrap();
+        assert_eq!(v("p1")["approval"], "manual", "a second open changes nothing");
     }
 }

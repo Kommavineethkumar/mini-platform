@@ -208,7 +208,7 @@ Apps may let an organisation decide things. A manifest declares them in `orgSett
 {key, type: string|text|number|integer|boolean|enum|json, title, description?, options? (enum), default?, min?, max?, maxLength?, levels?: ["org"|"workspace"|"project"]}
 ```
 
-`levels` limits where a key may be set (default: all three). The Team board declares its own (`template`, `onboarded`, `columns`, `fields`, `cardFields`); the same list is built into the portal, so it works for any installed version.
+`levels` limits where a key may be set (default: all three). The Team board declares its own (`template`, `onboarded`, `columns`, `fields`, `cardFields`); the same list is built into the portal, so it works for any installed version. So does the **Dashboard** (`dev.mini.dashboard`): `layout` (`json`, `{"items": [{"widget": "builtin:needs-you", "size": "l"}, {"widget": "app:<appId>:<widgetId>"}]}`, default no items; a malformed item is refused on write with its position) and `layoutMode` (`suggested` = members may change it, `fixed` = they may not). The Dashboard reads the effective values through the host (`GET /api/v1/apps/dashboard/org-config`).
 
 Values are stored per app and level in `app_config`, one row per org, workspace or project. **Effective value = default ← org ← workspace ← project, per key**, and every key reports its level in `sources`. A value is validated against its declaration on every write (type, `min`/`max`, `maxLength`, enum options; a `json` value is at most 64 KB).
 
@@ -260,7 +260,7 @@ The host caches this per org and enforces what it can (CONTRACT § 4 "Org policy
 
 ## Device approval
 
-A token created by `POST /auth/login` with a `device` is bound to that device. With the devices policy `requireApproval` published, a new device starts `pending`. Enforcement is in authentication, on every request:
+A token created by `POST /auth/login` with a `device` is bound to that device. With the devices policy `approval` published, a new device is registered by `approval`: `auto` (default) approves it at once, `manual` leaves it `pending`, `if_compliant` approves it when the Mini's version meets `devices.minVersion` (no minimum: approved) and leaves it `pending` otherwise. The old `requireApproval: true` means `manual` and is rewritten to `approval` by migration 6; when both are stored, `approval` wins. Enforcement is in authentication, on every request:
 
 | device status | what its token can do |
 | --- | --- |
@@ -272,12 +272,32 @@ An administrator approving the device (`POST /orgs/{org}/devices/{id}/approve`) 
 
 ## Extensions implemented beyond v1 spec
 
-* Policy area `publishing`: `{approverCanApproveOrg: bool, publishRequires: "member"|"developer"}`; policy area `devices`: `{requireApproval: bool}` (new devices start `pending`).
+* Policy area `publishing`: `{approverCanApproveOrg: bool, publishRequires: "member"|"developer"}`; policy area `devices`: `{approval: "auto"|"if_compliant"|"manual", minVersion?, …}` (migration 6 rewrites `requireApproval`; PL-4).
 * `POST /packages/{id}/versions/{v}/listings {scopeKind, scopeId?, availability?}` — list an existing version in another scope (publisher only).
 * `GET /agent-requests/{id}` — requester or deciders (hosts poll it). `GET /health` — open.
 * Env `MINI_PORTAL_CLOSED=1` disables self-service registration and org creation (invites only).
 * Extra columns: `package_versions.blocked_at`, `package_versions.blocked_by` (operator-wide block), `org_members.offboard_at`, `org_members.transfer_to`, `invites.accepted_by`, `packages.updated_at`, `listings.org_id` (owning org for queues and counts).
 * `require` returns `not_found` (not `forbidden`) when the caller cannot see the org/workspace/project at all.
+
+## Hosting (D8)
+
+The same binary and code serve both setups; nothing is a build option. Covered by `crates/mini-portal/tests/hosting.rs`.
+
+* **One organisation on a server of its own.** Start with `mini portal --closed` (or `MINI_PORTAL_CLOSED=1`): self-service registration and org creation are off, so people join by invite only. Register the operator with the setup code (see below), create the org, then invite everyone else. `--closed` and the variable mean the same; the flag wins when both are given (`--closed=false` opens a portal whose environment says closed). The setting is read when the server opens its store.
+* **Several organisations on shared hosting.** Start without `--closed`: anyone may register and create an org. Orgs are isolated: a member of one gets `404` (not `403`) for every route of another, org slugs are unique on the whole server, and policy, skills, devices, invites, audit and app configuration are per org. The first account is the operator (server-wide package blocks, and creating orgs when the server is closed); being the operator gives no access to another org's data.
+* **Not done.** Postgres (the SQL is portable and the store is behind the `Tx` trait, but only SQLite exists) and per-org quotas (storage, members, rate limits). A single portal process is a single writer: scale up, not out.
+
+### First run: the operator setup code
+
+A new portal must not be taken by whoever reaches it first, so the first account needs a **one-time setup code**.
+
+1. On start, a portal with no operator creates a code (25 characters from a 32-symbol alphabet, 125 bits, shown as `ABCDE-FGHJK-...`), keeps only its SHA-256 hash (table `setup_code`, one row), and prints it **once** on the console with instructions. It is never logged, stored in the clear or returned by the API.
+2. The operator registers with `POST /auth/register {email, name, password, setupCode}`. The code is compared in constant time, ignoring case and separators, and is checked and used up in the same transaction that creates the account, so two requests cannot both use it. Without it: `403` with `detail.reason` `setup_code_required`; wrong: `setup_code_invalid`; older than 24 hours: `setup_code_expired`; none pending: `setup_code_missing`. A refused attempt creates nothing and does not use the code up. The Mini host forwards `setupCode` from `POST /api/v1/accounts` (`register: true`).
+3. The code ends when it is used or after 24 hours. Later accounts (members signing up on an open portal, people accepting invites) never need one, and a used code does not make a second operator.
+4. Lost or expired: on the server, run `mini portal setup-code --rotate [--data DIR]`. It opens the portal's database directly (so it works only where the data directory is), replaces any pending code and prints a new one. It refuses once an operator exists. A restart of a portal that still has no operator also replaces the code, and prints it.
+5. A portal that already has an operator is unaffected: it creates no code at start, and sign-in and sign-up work as before. `--seed-demo` creates its operator in-process and needs no code.
+
+Covered by `crates/mini-portal/tests/setup_code.rs` and `hosting.rs`.
 
 ## Seeding (`--seed-demo`)
 
