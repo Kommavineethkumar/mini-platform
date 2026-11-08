@@ -41,7 +41,7 @@ export function resolveInline(org: Approvals, mine: unknown): Inline {
 
 /** `layoutMode`: `suggested` is where a member starts (their own changes win once they make any); `fixed` is what every member sees. */
 export type LayoutMode = "suggested" | "fixed";
-export interface TeamItem { ref: WidgetRef; size?: Size }
+export interface TeamItem { ref: WidgetRef; size?: Size; label?: string }
 export interface TeamLayout { mode: LayoutMode; items: TeamItem[] }
 
 /** `"builtin:needs-you"` or `"app:dev.mini.notes:pinned"` (the same keys the Dashboard keeps its widgets under). */
@@ -51,6 +51,11 @@ export function parseWidgetKey(key: unknown): WidgetRef | null {
   if (key.startsWith("app:")) {
     const rest = key.slice(4), at = rest.indexOf(":");
     return at > 0 && at < rest.length - 1 ? { t: "app", app: rest.slice(0, at), widget: rest.slice(at + 1) } : null;
+  }
+  // `action:<appId>:<actionId>`: a pinned action. It runs for whoever presses it, with their own permissions (AK8).
+  if (key.startsWith("action:")) {
+    const rest = key.slice(7), at = rest.indexOf(":");
+    return at > 0 && at < rest.length - 1 ? { t: "action", app: rest.slice(0, at), action: rest.slice(at + 1), label: rest.slice(at + 1) } : null;
   }
   return null;
 }
@@ -66,6 +71,7 @@ export function parseTeamLayout(values: unknown): TeamLayout | null {
     if (!ref || seen.has(refKey(ref))) continue;
     seen.add(refKey(ref));
     items.push({ ref, ...((SIZES as unknown[]).includes(o.size) ? { size: o.size as Size } : {}) });
+    if (ref.t === "action" && typeof o.label === "string" && o.label) ref.label = o.label.slice(0, 60);
   }
   if (!items.length) return null;
   return { mode: values.layoutMode === "fixed" ? "fixed" : "suggested", items };
@@ -83,7 +89,10 @@ export function teamDoc(team: TeamLayout, available: WidgetDecl[]): Doc {
     } else if (t.ref.t === "app") {
       const r = t.ref;
       const w = available.find((x) => x.appId === r.app && x.id === r.widget);
-      if (w) items.push({ id: newId(r), ref: r, size: t.size && w.sizes.includes(t.size) ? t.size : w.sizes.includes(w.defaultSize) ? w.defaultSize : w.sizes[0] ?? "m" });
+      if (w && (!w.placements || w.placements.includes("dashboard"))) items.push({ id: newId(r), ref: r, size: t.size && w.sizes.includes(t.size) ? t.size : w.sizes.includes(w.defaultSize) ? w.defaultSize : w.sizes[0] ?? "m" });
+    } else if (t.ref.t === "action") {
+      // A pinned action is drawn for everyone; whether it works is decided when it is pressed, against the viewer's own permissions.
+      items.push({ id: newId(t.ref), ref: t.ref, size: t.size === "m" ? "m" : "s" });
     }
   }
   return { v: 1, items, customs: {}, edited: false, seeded: [] };

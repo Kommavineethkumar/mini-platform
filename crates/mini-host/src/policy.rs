@@ -56,6 +56,10 @@ pub const ENFORCEMENT: &[(&str, &str)] = &[
     ("apps.pins", "host"),
     ("dashboard.startPage", "app"),
     ("dashboard.inlineApprovals", "app"),
+    ("dashboard.audience.person", "host"),
+    ("dashboard.audience.locked", "host"),
+    ("dashboard.audience.presenting", "host"),
+    ("dashboard.audience.team", "host"),
     ("publishing.publishRequires", "portal"),
     ("publishing.approverCanApproveOrg", "portal"),
 ];
@@ -113,6 +117,24 @@ pub fn app_pins(eff: &Effective) -> Vec<(String, String)> {
 /// org has not published allows it; only an explicit `false` locks both settings off. See `background.rs`.
 pub fn background_allowed(eff: &Effective) -> bool {
     eff.flag("background", "allow") != Some(false)
+}
+
+/// `dashboard.audience.<person|locked|presenting|team>` (AK9, design § 7.4): the most a widget may show to that audience,
+/// `full` (no limit), `redacted`, `glance` or `hidden`. An organisation can only lower what the person's own settings allow.
+/// Written flat (`"audience.locked": "glance"`, what the portal form saves) or nested (`"audience": {"locked": "glance"}`);
+/// an unknown word is ignored, outside an org nothing is limited. The shell reads the same keys from `GET /api/v1/policy` and
+/// hands the result to `mini_contract::redaction::redact_widget_output`.
+pub fn dashboard_audience(eff: &Effective) -> mini_contract::redaction::AudiencePolicy {
+    use mini_contract::redaction::{AudiencePolicy, Level};
+    if eff.org.is_none() {
+        return AudiencePolicy::default();
+    }
+    let Some(d) = eff.area("dashboard") else { return AudiencePolicy::default() };
+    let pick = |k: &str| -> Option<Level> {
+        let v = d.get(&format!("audience.{k}")).or_else(|| d.get("audience").and_then(|a| a.get(k)));
+        v.and_then(|v| v.as_str()).and_then(Level::parse)
+    };
+    AudiencePolicy { person: pick("person"), locked: pick("locked"), presenting: pick("presenting"), team: pick("team") }
 }
 
 /// `agent.domains`: the sites an agent may act on. `None` when the org has not published a non-empty list.
@@ -518,6 +540,32 @@ mod tests {
         assert_eq!(pins, vec![("dev.mini.notes".to_string(), "1.2.0".to_string())]);
         assert!(app_pins(&Effective::default()).is_empty());
         assert!(ENFORCEMENT.contains(&("apps.autoUpdate", "host")) && ENFORCEMENT.contains(&("apps.pins", "host")));
+    }
+
+    #[test]
+    fn dashboard_audience_ceilings() {
+        use mini_contract::redaction::{redact_widget_output, AudienceContext, Level};
+        let dash = |v: Value| {
+            let mut areas = Map::new();
+            areas.insert("dashboard".into(), v);
+            Effective { org: Some("o".into()), areas, ..Default::default() }
+        };
+        assert_eq!(dashboard_audience(&Effective::default()), Default::default(), "outside an org nothing is limited");
+        assert_eq!(dashboard_audience(&dash(json!({"startPage": "dashboard"}))), Default::default(), "an unpublished key is not enforced");
+        let flat = dashboard_audience(&dash(json!({"audience.locked": "glance", "audience.presenting": "redacted", "audience.team": "hidden", "audience.person": "full"})));
+        assert_eq!((flat.locked, flat.presenting, flat.team, flat.person), (Some(Level::Glance), Some(Level::Redacted), Some(Level::Hidden), Some(Level::Full)));
+        let nested = dashboard_audience(&dash(json!({"audience": {"locked": "hidden"}})));
+        assert_eq!(nested.locked, Some(Level::Hidden));
+        assert_eq!(dashboard_audience(&dash(json!({"audience.locked": "sometimes", "audience.team": 3}))), Default::default(), "an unknown word never lowers a level");
+        for k in ["person", "locked", "presenting", "team"] {
+            let key = format!("dashboard.audience.{k}");
+            assert!(ENFORCEMENT.iter().any(|(n, v)| *n == key && *v == "host"), "{key} is labelled host");
+        }
+        // The org's ceiling is what the shell hands the redaction function: a locked Mini shows a private widget as glance.
+        let ctx = AudienceContext { locked: true, policy: dashboard_audience(&dash(json!({"audience.locked": "glance"}))), ..Default::default() };
+        let out = redact_widget_output(&json!({"kind": "metric", "value": 1, "glance": {"text": "1 open"}}), Some("private"), &ctx);
+        assert_eq!(out.level, Level::Glance);
+        assert_eq!(out.glance, Some(json!({"text": "1 open"})));
     }
 
     #[test]

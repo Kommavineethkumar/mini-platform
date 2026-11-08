@@ -107,6 +107,9 @@ export function Main() {
     const offSlot = onSlot(() => { void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); }); });
     void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); });
     const offCmd = mini.on("command", (c: { name: string }) => runCommand(c.name));
+    // Top-bar actions (AK17): "New tab" and "Reader" in the strip run the same commands as the keyboard shortcuts.
+    const offNewTab = mini.handle("browser.tab.new.v1", async () => { runCommand("browser.newTab"); return { opened: true }; });
+    const offReader = mini.handle("browser.reader.toggle.v1", async () => { runCommand("browser.reader"); return { toggled: true }; });
     // open.url (CONTRACT § 3.8): the shell opens this view with `{intent, data}`, or hands it to the running one.
     const offIntent = standalone ? () => {} : mini.on("intent", (i) => { const url = openUrlOf(i); if (url) void openTab(url); });
     // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list.
@@ -170,7 +173,7 @@ export function Main() {
     const onKey = (e: KeyboardEvent) => shortcut(e);
     addEventListener("keydown", onKey);
     return () => {
-      stops.forEach((s) => s()); offVis(); offRect(); offSlot(); offCmd(); offIntent(); offStatus(); offEngine(); clearInterval(pt); clearInterval(sleepT);
+      stops.forEach((s) => s()); offVis(); offRect(); offSlot(); offCmd(); offNewTab(); offReader(); offIntent(); offStatus(); offEngine(); clearInterval(pt); clearInterval(sleepT);
       removeEventListener("resize", onResize); removeEventListener("keydown", onKey);
       for (const ev of ["pointerdown", "keydown", "focus"]) removeEventListener(ev, touch, true);
     };

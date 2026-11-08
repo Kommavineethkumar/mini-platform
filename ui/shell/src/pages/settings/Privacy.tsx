@@ -12,6 +12,7 @@ import { daysLabel, parseDays, passphraseProblem } from "../onboarding/recoveryM
 import { SectionHead } from "./SettingsUi";
 import { LockSection } from "./PrivacyLock";
 import { BackupSection } from "./PrivacyBackup";
+import { WidgetsSection } from "./PrivacyWidgets";
 import { levelNote, unlockText } from "./privacyModel";
 
 type Release = "ask" | "allow" | "deny";
@@ -58,6 +59,7 @@ function Ready({ s, reload }: { s: DataProtectionStatus; reload: () => void }) {
       <RecoverySection s={s} reload={reload} />
       <PassphraseSection s={s} reload={reload} />
       <LockSection s={s} reload={reload} Card={Card} />
+      <WidgetsSection Card={Card} />
       <ReleaseSection />
       <RetentionSection />
       <SealedSection />

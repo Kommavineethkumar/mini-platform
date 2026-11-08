@@ -1,0 +1,14 @@
+/* The fixed top-bar action strip (AK17) and the Presenting switch (AK9). Tokens only. */
+.tb-acts { display: flex; align-items: center; gap: 1px; padding: 2px; border-radius: 9px; background: var(--fill); margin-right: 2px; }
+.tb-act { position: relative; border-radius: 7px; }
+.tb-act:disabled { opacity: .5; }
+.tb-act-n { position: absolute; right: 1px; top: 1px; min-width: 12px; height: 12px; padding: 0 3px; border-radius: 6px; font-size: 9px; line-height: 12px; text-align: center; background: var(--accent); color: var(--on-accent); }
+.tb-cust { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.tb-cust-row { display: flex; align-items: center; gap: 10px; padding: 4px 6px; border-radius: var(--r-sm); color: var(--muted); }
+.tb-cust-row:hover { background: var(--hover); }
+.tb-cust-t { flex: 1; min-width: 0; color: var(--ink); }
+
+/* Presenting: private details are hidden everywhere; the chip says so, so it is not forgotten. */
+.tb-pres[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
+.tb-pres-chip { font-size: 11.5px; color: var(--agent-ink); background: var(--agent-wash); border-radius: 999px; padding: 3px 8px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+@media (max-width: 1000px) { .tb-pres-chip { display: none; } }

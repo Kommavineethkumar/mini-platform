@@ -8,6 +8,7 @@ import { Icon, useOverlayHold } from "@mini/kit";
 import type { DataProtectionStatus } from "../api/client";
 import { LockedPanel } from "../pages/onboarding/Recovery";
 import { protection, showsLock, startLockWatch } from "../state/lock";
+import { LockWidgets } from "./LockWidgets";
 
 export function LockScreen({ st, onUnlocked }: { st: DataProtectionStatus; onUnlocked: (st: DataProtectionStatus) => void }) {
   // Native pages (Browser tabs) are taken off the screen while it is up.
@@ -20,6 +21,7 @@ export function LockScreen({ st, onUnlocked }: { st: DataProtectionStatus; onUnl
         <div class="card" style={{ padding: 18 }}>
           <LockedPanel st={st} onUnlocked={onUnlocked} allowErase={st.reason !== "user_locked"} />
         </div>
+        <LockWidgets />
       </div>
     </div>
   );

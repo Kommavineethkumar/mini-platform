@@ -697,7 +697,9 @@ describe("what a page asks while the agent drives it", () => {
 describe("registration", () => {
   it("every action in the manifest that has a UI handler is answered, and every new one is in the manifest", async () => {
     const manifest = (await import("../manifest.json")).default as any;
-    const ui = manifest.actions.filter((a: any) => a.handler === "ui").map((a: any) => a.id);
+    // The top-bar strip actions (AK17) are answered by the main view itself (ui/Main.tsx), not by the agent registration.
+    const strip = (manifest.topbar?.actions ?? []).map((a: any) => a.action);
+    const ui = manifest.actions.filter((a: any) => a.handler === "ui" && !strip.includes(a.id)).map((a: any) => a.id);
     for (const id of ui) expect(handlers.has(id), id).toBe(true);
     const added = ["snapshot", "fill", "press", "select", "hover", "scroll", "wait_for", "console", "network"].map((x) => `browser.${x}.v1`);
     for (const id of added) expect(ui, id).toContain(id);

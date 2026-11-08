@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1533,8 +1533,62 @@
       },
       "sideEffect": "local",
       "handler": "worker"
+    },
+    {
+      "id": "browser.tab.new.v1",
+      "title": "Open a new tab",
+      "description": "Opens a new tab with the start page and puts the cursor in the address bar. Needs the Browser view to be open.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "opened": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.reader.toggle.v1",
+      "title": "Toggle reader mode",
+      "description": "Shows the current page as a plain article, or goes back to the page. Needs the Browser view to be open.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "toggled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "ui"
     }
   ],
+  "topbar": {
+    "actions": [
+      {
+        "id": "tab",
+        "title": "New tab",
+        "icon": "plus",
+        "action": "browser.tab.new.v1"
+      },
+      {
+        "id": "reader",
+        "title": "Reader",
+        "icon": "reader",
+        "action": "browser.reader.toggle.v1"
+      }
+    ]
+  },
   "intents": [
     {
       "intent": "open.url",

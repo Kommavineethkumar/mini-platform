@@ -171,7 +171,14 @@ describe("every policy key says who enforces it", () => {
   it("round-trips the dashboard area", () => {
     const f = jsonToForm("dashboard", { startPage: "newtab", inlineApprovals: "off" });
     expect(f.warnings).toEqual([]);
-    expect(formToJson("dashboard", f.values)).toEqual({ startPage: "newtab", inlineApprovals: "off" });
+    expect(formToJson("dashboard", f.values)).toEqual({ startPage: "newtab", inlineApprovals: "off", "audience.person": "full", "audience.locked": "full", "audience.presenting": "full", "audience.team": "full" });
+    // what widgets may show to each audience (AK9): a ceiling the host reads, flat dotted keys like the retention ones
+    const a = jsonToForm("dashboard", { "audience.locked": "glance", "audience.team": "hidden" });
+    expect(a.warnings).toEqual([]);
+    expect(formToJson("dashboard", a.values)["audience.locked"]).toBe("glance");
+    expect(formToJson("dashboard", a.values)["audience.team"]).toBe("hidden");
+    expect(jsonToForm("dashboard", { "audience.locked": "sometimes" }).warnings).toHaveLength(1);
+    expect(enforcerOf("dashboard", "audience.locked")).toBe("host");
     expect(jsonToForm("dashboard", { startPage: "elsewhere" }).warnings).toHaveLength(1);
   });
 });

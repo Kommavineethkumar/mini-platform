@@ -86,7 +86,7 @@ function host(over: Partial<HostApi> = {}): HostApi {
 const orgHost = (values: Record<string, unknown>, dash: Record<string, unknown> = {}) =>
   host({ policy: async () => ({ org: "org_1", policy: { dashboard: dash } }), orgConfig: async () => ({ values, stale: false }) });
 const make = (h: HostApi, kv: Kv, settings?: Record<string, unknown>) => new Store({ host: h, kv, saveDelayMs: 0, settings, clock: { now: () => 1, setTimer: () => ({}) as any, clearTimer: () => {} } as any });
-const ids = (s: Store) => s.doc.value!.items.map((i) => (i.ref.t === "builtin" ? i.ref.id : i.ref.t === "app" ? i.ref.widget : i.ref.id));
+const ids = (s: Store) => s.doc.value!.items.map((i) => (i.ref.t === "builtin" ? i.ref.id : i.ref.t === "app" ? i.ref.widget : i.ref.t === "action" ? i.ref.action : i.ref.id));
 
 describe("Store with an organization", () => {
   it("outside an org nothing changes: the default dashboard, saved as before, Approve and Deny on", async () => {

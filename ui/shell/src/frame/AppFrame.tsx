@@ -9,6 +9,7 @@ import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
 import { contexts, dragging, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
 import { occlude } from "../state/occlusion";
+import { audienceContext } from "../state/audience";
 import { sameRect, shellZoom, toWindowRect, type Rect } from "./rect";
 import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
@@ -43,7 +44,7 @@ export function frameSrc(app: InstalledApp, viewId: string, instance: string): s
  * One app view's iframe. `layered`: it lives in the frame layer (frame/layer/), which places it over its slot and
  * tells it when it moved; `hidden` then flips without remounting anything (the iframe keeps running).
  */
-export function AppFrame({ item, app, hidden, slotOverride, layered }: { item: ViewItem; app: InstalledApp; hidden?: boolean; slotOverride?: Slot; layered?: boolean }) {
+export function AppFrame({ item, app, hidden, slotOverride, layered, surface }: { item: ViewItem; app: InstalledApp; hidden?: boolean; slotOverride?: Slot; layered?: boolean; surface?: string }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [err, setErr] = useState("");
@@ -94,7 +95,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered }: { item: V
     setLoaded(false);
     let rectOn = false;
     let raf = 0;
-    const tokenR = api.appToken(app.id, { id: view.id, instance: item.id });
+    const tokenR = api.appToken(app.id, { id: view.id, instance: item.id, surface });
     const tokenP = tokenR.then((r) => r.token);
     tokenP.catch((e) => { setErr(explain(e)); setPhase("error"); });
     // Tokens last 24 h: push a fresh one before the app's expires (`token` message, CONTRACT § 5).
@@ -103,7 +104,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered }: { item: V
     const scheduleRenew = (expiresAt?: number) => {
       renewTimer = setTimeout(async () => {
         try {
-          const r = await api.appToken(app.id, { id: view.id, instance: item.id });
+          const r = await api.appToken(app.id, { id: view.id, instance: item.id, surface });
           if (gone) return;
           post(reg.ctx, { type: "token", token: r.token });
           scheduleRenew(r.expiresAt);
@@ -152,6 +153,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered }: { item: V
             // A frame that loads after the setting or the layout changed still starts from the right values.
             post(reg.ctx, { type: "motion", motion: getMotion() });
             post(reg.ctx, { type: "sidebar", visible: sidebarShown.value });
+            post(reg.ctx, { type: "audience", audience: audienceContext.value });
           } catch (e) { setErr(explain(e)); setPhase("error"); reportStarted(a.id, false, explain(e)); }
           break;
         }

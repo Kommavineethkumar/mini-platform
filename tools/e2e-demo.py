@@ -207,7 +207,7 @@ def run(tmp, procs):
     s, r, _ = mcp({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, sid)
     tools = {t["name"] for t in r["result"]["tools"]}
     check(any("notes" in n for n in tools), "MCP tools/list exposes installed app actions", sorted(tools))
-    search = next(n for n in tools if "notes" in n and "search" in n)
+    search = next(n for n in tools if "notes" in n and "search" in n and "open" not in n)
     s, r, _ = mcp({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": search, "arguments": {"query": "checklist"}}}, sid)
     check(s == 200 and not r["result"].get("isError") and "Org launch checklist" in json.dumps(r["result"]),
           "the agent searches notes through MCP (read-only, no prompt)", r)

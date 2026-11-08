@@ -1,0 +1,102 @@
+// Fixed top-bar actions (docs/design/app-kinds.md § 7.5, AK17; CONTRACT § 2 "Top-bar actions"). The focused app's `topbar.actions`
+// as a compact strip in the top band: this file holds the state (which app, the person's choices) and runs a press; the screen is
+// frame/TopbarActions.tsx. What the strip shows for a manifest is `topbarStripModel` (`@mini/types/topbar`), shared with the Builder.
+//
+// The person's choices (hide, reorder, reset) are the core setting `topbar.actions.<appId>`, so they survive a restart and a
+// reinstall (the setting is not part of the app). The strip is not drawn while Mini is locked.
+import { computed, signal } from "@preact/signals";
+import type { TopbarAction } from "@mini/types";
+import { moveAction, normalizeStored, setActionShown, topbarSettingKey, topbarStripModel, type StoredTopbar, type StripModel } from "@mini/types/topbar";
+import { api, explain } from "../api/client";
+import { CORE } from "./layout";
+import { appById, confirmDlg, eventTaps, focused, openView, toast, winW } from "./store";
+import { planPress, stripCapacity } from "./topbarActionsModel";
+
+const PREFIX = "topbar.actions.";
+/** Every `topbar.actions.*` core setting, as the host stores it (flat keys). */
+export const storedSettings = signal<Record<string, unknown>>({});
+
+/** A manifest shown in the strip instead of the focused app's: the Builder's preview hook (`previewTopbar`). Presses do nothing. */
+export const topbarPreview = signal<{ appId: string; appName: string; manifest: unknown; stored?: unknown } | null>(null);
+/** Show how an app's strip will look (the Builder calls this with the manifest it is editing); `null` ends the preview. */
+export function previewTopbar(p: { appId: string; appName: string; manifest: unknown; stored?: unknown } | null) { topbarPreview.value = p; }
+
+export interface Strip { appId: string; appName: string; model: StripModel; capacity: number; preview: boolean }
+
+/** The strip for the focused app (or the preview), or null when there is nothing to show. */
+export const strip = computed<Strip | null>(() => {
+  const capacity = stripCapacity(winW.value);
+  const pv = topbarPreview.value;
+  if (pv) {
+    const model = topbarStripModel(pv.manifest, pv.stored, capacity);
+    return model.all.length ? { appId: pv.appId, appName: pv.appName, model, capacity, preview: true } : null;
+  }
+  const f = focused.value;
+  if (!f || f.appId === CORE) return null;
+  const app = appById.value.get(f.appId);
+  if (!app?.enabled) return null;
+  const model = topbarStripModel(app.manifest, storedSettings.value[topbarSettingKey(app.id)], capacity);
+  return model.all.length ? { appId: app.id, appName: app.manifest.name, model, capacity, preview: false } : null;
+});
+
+const pick = (s: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith(PREFIX)));
+
+let wired = false;
+/** Read the saved choices and keep them fresh (another window may change them). */
+export function wireTopbarActions(): void {
+  if (wired) return;
+  wired = true;
+  const load = async () => { const s = await api.coreSettings().catch(() => null); if (s) storedSettings.value = pick(s); };
+  void load();
+  eventTaps.add((ev) => { if (ev.type === "settings.changed") void load(); });
+}
+
+async function save(appId: string, value: StoredTopbar | null): Promise<void> {
+  const key = topbarSettingKey(appId);
+  const before = storedSettings.value;
+  const next = { ...before };
+  if (value) next[key] = value; else delete next[key];
+  storedSettings.value = next;
+  try { await api.saveCoreSettings({ [key]: value }); } catch (e) { storedSettings.value = before; toast(explain(e), { icon: "warn" }); }
+}
+
+const manifestOf = (appId: string) => appById.value.get(appId)?.manifest;
+const storedOf = (appId: string) => storedSettings.value[topbarSettingKey(appId)];
+
+export const hideAction = (appId: string, id: string) => save(appId, setActionShown(manifestOf(appId), storedOf(appId), id, false));
+export const showAction = (appId: string, id: string) => save(appId, setActionShown(manifestOf(appId), storedOf(appId), id, true));
+/** Move one action to `to` (0 is first) among all of the app's actions, hidden ones included. */
+export const moveActionTo = (appId: string, id: string, to: number) => save(appId, moveAction(manifestOf(appId), storedOf(appId), id, to));
+/** Back to the order and visibility the app declared. */
+export const resetActions = (appId: string) => save(appId, null);
+export const hasChoices = (appId: string) => normalizeStored(storedOf(appId)).order !== undefined || normalizeStored(storedOf(appId)).show !== undefined;
+
+/** Presses in flight, so a double click runs an action once. */
+export const running = signal<ReadonlySet<string>>(new Set());
+
+/** Press one action of an app's strip. */
+export async function pressTopbarAction(appId: string, a: TopbarAction): Promise<void> {
+  const app = appById.value.get(appId);
+  if (!app) return;
+  const mark = `${appId}/${a.id}`;
+  if (running.value.has(mark)) return;
+  const plan = planPress(a, app.manifest.actions.find((x) => x.id === a.action), { name: app.manifest.name, mainView: app.manifest.views[0]?.id });
+  if (plan.how === "none") { toast(plan.why, { icon: "warn" }); return; }
+  if (plan.how === "open") { openView({ appId, viewId: plan.viewId, params: { topbarAction: a.id } }); return; }
+  const go = async () => {
+    running.value = new Set(running.value).add(mark);
+    try {
+      const r = await api.invoke({ action: a.action, input: plan.input });
+      if (r.status === "pending") toast(`${app.manifest.name} needs your approval to ${a.title.toLowerCase()}. Open Requests to decide.`, { icon: "warn" });
+      else if (r.status === "denied") toast(r.error.message || `${app.manifest.name} could not do that.`, { icon: "warn" });
+    } catch (e) {
+      toast(explain(e), { icon: "warn" });
+    } finally {
+      const next = new Set(running.value);
+      next.delete(mark);
+      running.value = next;
+    }
+  };
+  if (plan.confirm) confirmDlg.value = { title: plan.confirm.title, body: plan.confirm.body, confirm: plan.confirm.button, danger: plan.confirm.danger, run: go };
+  else await go();
+}

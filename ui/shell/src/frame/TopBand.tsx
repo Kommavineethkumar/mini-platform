@@ -8,6 +8,8 @@ import { takeover } from "./voice/hostState";
 import { appName } from "../state/sidebar";
 import { statusView, wireStatus, type ShownStatus } from "../state/status";
 import { appCommand } from "./appCommand";
+import { TopbarActions } from "./TopbarActions";
+import { presenting, setPresenting } from "../state/audience";
 import "./intents.css";
 
 // ---------------------------------------------------------------- status items (CONTRACT § 5)
@@ -60,6 +62,20 @@ function StatusItems() {
   );
 }
 
+/** The Presenting switch (AK9): screen sharing mode. While it is on, private details of widgets are hidden everywhere. */
+function PresentingSwitch() {
+  const on = presenting.value;
+  return (
+    <>
+      {on && <span class="tb-pres-chip nodrag" role="status"><Icon name="eyeoff" size={12} />Presenting</span>}
+      <button type="button" class="ib tb-pres" aria-pressed={on} aria-label={on ? "Stop presenting: show private details again" : "Presenting: hide private details"}
+        title={on ? "Presenting: private details are hidden. Press to show them again." : "Presenting: hide private details while you share your screen"} onClick={() => setPresenting(!on)}>
+        <Icon name={on ? "eyeoff" : "eye"} size={15} />
+      </button>
+    </>
+  );
+}
+
 export function toggleSidebar() {
   if (sidebarMode.value === "full") sidebarCollapsed.value = true;
   else if (sidebarMode.value === "rail" && window.innerWidth >= 1100) sidebarCollapsed.value = false;
@@ -88,7 +104,9 @@ export function TopBand() {
       <div class="tb-center nodrag"><IslandView /></div>
       <span style={{ flex: 1 }} />
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
+      <TopbarActions />
       <StatusItems />
+      <PresentingSwitch />
       <div class="tb-layouts" role="group" aria-label="Layout">
         {([1, 2, 3] as const).map((m) => (
           <button key={m} type="button" class="ib" aria-label={`${m} pane${m > 1 ? "s" : ""}`} aria-pressed={layout.value.mode === m} title={`${m} pane${m > 1 ? "s" : ""} (⌘${m})`}

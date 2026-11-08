@@ -27,6 +27,7 @@ export const ENFORCEMENT: Record<string, Enforcer> = {
   "devices.minVersion": "warn", "devices.blockAfterDays": "none", "devices.requireEncryption": "none", "devices.approval": "portal",
   "devices.allowDeveloperMode": "host",
   "dashboard.startPage": "app", "dashboard.inlineApprovals": "app",
+  "dashboard.audience.person": "host", "dashboard.audience.locked": "host", "dashboard.audience.presenting": "host", "dashboard.audience.team": "host",
   "apps.autoUpdate": "host", "apps.pins": "host",
   "background.allow": "host",
   "publishing.publishRequires": "portal", "publishing.approverCanApproveOrg": "portal",
@@ -52,6 +53,15 @@ export const RULE_DECISIONS: { value: RiskRule["decision"]; label: string }[] = 
   { value: "member", label: "Member decides" },
   { value: "admin", label: "Admin approves" },
   { value: "blocked", label: "Blocked" },
+];
+
+/** What widgets may show to each audience (design § 7.4): a ceiling, never a raise. Mirrors `dashboard_audience` in crates/mini-host/src/policy.rs. */
+const AUDIENCE_LEVELS = [{ value: "full", label: "No limit" }, { value: "redacted", label: "Redacted" }, { value: "glance", label: "One line (glance)" }, { value: "hidden", label: "Hidden" }];
+const AUDIENCE_FIELDS: FieldSpec[] = [
+  { kind: "select", key: "audience.person", title: "Widgets for the person at an unlocked Mini", sub: "The most widgets may show when nobody else is looking. No limit shows everything the widget returns.", options: AUDIENCE_LEVELS, default: "full" },
+  { kind: "select", key: "audience.locked", title: "Widgets while Mini is locked", sub: "Redacted hides what apps mark private; one line shows only a short summary the app wrote; hidden shows nothing. A person can only choose less than this.", options: AUDIENCE_LEVELS, default: "full" },
+  { kind: "select", key: "audience.presenting", title: "Widgets while a person is presenting", sub: "Applies when someone turns on Presenting to share their screen.", options: AUDIENCE_LEVELS, default: "full" },
+  { kind: "select", key: "audience.team", title: "Widgets on team dashboards and wall displays", sub: "Each viewer's data is fetched as that viewer; this limits how much a shared display shows.", options: AUDIENCE_LEVELS, default: "full" },
 ];
 
 export type FieldValue = boolean | number | string | string[] | RiskRule[];
@@ -113,6 +123,7 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
   dashboard: [
     { kind: "select", key: "startPage", title: "Start page", sub: "Where Mini opens for members. Dashboard fixes it for them; New tab keeps the Dashboard from opening first.", options: [{ value: "person", label: "Each person chooses" }, { value: "dashboard", label: "Dashboard" }, { value: "newtab", label: "New tab" }], default: "person" },
     { kind: "select", key: "inlineApprovals", title: "Approvals on the Dashboard", sub: "Whether Approve and Deny buttons show on the Dashboard. Off sends members to Requests to decide.", options: [{ value: "person", label: "Each person chooses" }, { value: "on", label: "Always on" }, { value: "off", label: "Off" }], default: "person" },
+    ...AUDIENCE_FIELDS,
   ],
   background: [
     { kind: "toggle", key: "allow", title: "Background Mini", sub: "Members may keep Mini running in the background (its icon stays in the menu bar, notification area or tray) and start it at login. Off locks both settings off for everyone.", default: true },
