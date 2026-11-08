@@ -1,0 +1,76 @@
+{
+  "about": "Shared by crates/mini-contract/src/surfaces.rs and sdk/js/test/surfaces.test.ts. Each manifest is laid over a base app with a view `main` (full-page), a worker, and the actions surf.status.v1 (none) and surf.write.v1 (local). `error` is the first install error about surfaces or system.read, or null.",
+  "validate": [
+    { "name": "no surfaces", "manifest": {}, "error": null },
+    { "name": "a status surface in the sidebar footer", "manifest": { "surfaces": [ { "id": "status", "type": "status", "title": "Status", "action": "surf.status.v1", "placement": ["sidebar-footer", "topbar"], "refreshSec": 5, "defaultOn": true } ] }, "error": null },
+    { "name": "a settings page needs the slot on its view", "manifest": { "surfaces": [ { "id": "page", "type": "settings-page", "title": "Page", "view": "main" } ] }, "error": "surface page: view main must list the settings-page slot" },
+    { "name": "a settings page with its view", "manifest": { "views": [ { "id": "main", "title": "Main", "slots": ["full-page", "settings-page"] } ], "surfaces": [ { "id": "page", "type": "settings-page", "title": "Page", "view": "main", "section": "diagnostics" } ] }, "error": null },
+    { "name": "a section only for a settings page", "manifest": { "surfaces": [ { "id": "s", "type": "status", "title": "S", "action": "surf.status.v1", "section": "diagnostics" } ] }, "error": "surface s: section applies to a settings-page and must be one of: diagnostics" },
+    { "name": "unknown type", "manifest": { "surfaces": [ { "id": "s", "type": "banner", "title": "S" } ] }, "error": "surface s: unknown type banner (status, settings-page, widget, view, activity)" },
+    { "name": "bad id", "manifest": { "surfaces": [ { "id": "Bad Id", "type": "status", "title": "S", "action": "surf.status.v1" } ] }, "error": "surface id \"Bad Id\" must be 1-40 characters of a-z, 0-9 and -" },
+    { "name": "duplicate id", "manifest": { "surfaces": [ { "id": "s", "type": "status", "title": "S", "action": "surf.status.v1" }, { "id": "s", "type": "status", "title": "T", "action": "surf.status.v1" } ] }, "error": "duplicate surface s" },
+    { "name": "title too long", "manifest": { "surfaces": [ { "id": "s", "type": "status", "title": "This title is far longer than forty characters", "action": "surf.status.v1" } ] }, "error": "surface s needs a title of at most 40 characters" },
+    { "name": "status without an action", "manifest": { "surfaces": [ { "id": "s", "type": "status", "title": "S" } ] }, "error": "surface s: a status surface needs an action (one of this app's own actions)" },
+    { "name": "status with an unknown action", "manifest": { "surfaces": [ { "id": "s", "type": "status", "title": "S", "action": "other.thing.v1" } ] }, "error": "surface s names other.thing.v1, which is not one of this app's actions" },
+    { "name": "status action must be a read", "manifest": { "surfaces": [ { "id": "s", "type": "status", "title": "S", "action": "surf.write.v1" } ] }, "error": "surface s: action surf.write.v1 must have side effect none and run in the worker" },
+    { "name": "unknown placement", "manifest": { "surfaces": [ { "id": "s", "type": "status", "title": "S", "action": "surf.status.v1", "placement": ["lock-screen"] } ] }, "error": "surface s: unknown placement lock-screen (sidebar-footer, topbar)" },
+    { "name": "refresh too fast", "manifest": { "surfaces": [ { "id": "s", "type": "status", "title": "S", "action": "surf.status.v1", "refreshSec": 1 } ] }, "error": "surface s: refreshSec belongs to a status surface and must be between 2 and 3600" },
+    { "name": "unknown privacy", "manifest": { "surfaces": [ { "id": "s", "type": "status", "title": "S", "action": "surf.status.v1", "privacy": "friends" } ] }, "error": "surface s: privacy must be public, private or secret" },
+    { "name": "unknown view", "manifest": { "surfaces": [ { "id": "s", "type": "view", "title": "S", "view": "nope" } ] }, "error": "surface s names the unknown view nope" },
+    { "name": "widget needs a widget", "manifest": { "surfaces": [ { "id": "s", "type": "widget", "title": "S" } ] }, "error": "surface s needs a widget" },
+    { "name": "widget must exist", "manifest": { "surfaces": [ { "id": "s", "type": "widget", "title": "S", "widget": "nope" } ] }, "error": "surface s names the unknown widget nope" },
+    { "name": "too many surfaces", "manifest": { "surfaces": [ { "id": "a1", "type": "activity", "title": "A" }, { "id": "a2", "type": "activity", "title": "A" }, { "id": "a3", "type": "activity", "title": "A" }, { "id": "a4", "type": "activity", "title": "A" }, { "id": "a5", "type": "activity", "title": "A" }, { "id": "a6", "type": "activity", "title": "A" }, { "id": "a7", "type": "activity", "title": "A" }, { "id": "a8", "type": "activity", "title": "A" }, { "id": "a9", "type": "activity", "title": "A" } ] }, "error": "A package may declare at most 8 surfaces." },
+    { "name": "a surface cannot need what the app does not declare", "manifest": { "capabilities": [ { "id": "host.metrics", "reason": "x" } ], "surfaces": [ { "id": "s", "type": "status", "title": "S", "action": "surf.status.v1", "needs": ["host.process"] } ] }, "error": "surface s needs host.process, but the app does not declare it" },
+    { "name": "a surface may need what the app declares", "manifest": { "capabilities": [ { "id": "host.metrics", "reason": "x" }, { "id": "host.process", "commands": ["ls"], "reason": "x" } ], "surfaces": [ { "id": "s", "type": "status", "title": "S", "action": "surf.status.v1", "needs": ["host.metrics"] } ] }, "error": null },
+    { "name": "a need is a capability id", "manifest": { "surfaces": [ { "id": "s", "type": "status", "title": "S", "action": "surf.status.v1", "needs": ["cpu"] } ] }, "error": "surface s: need \"cpu\" does not name a capability" },
+    { "name": "only two capabilities can be narrowed", "manifest": { "capabilities": [ { "id": "host.process", "commands": ["ls"], "reason": "x" } ], "surfaces": [ { "id": "s", "type": "status", "title": "S", "action": "surf.status.v1", "needs": ["host.process:ls"] } ] }, "error": "surface s: need host.process cannot be narrowed with :ls yet (only system.read fields and host.metrics manage): list host.process whole" },
+    { "name": "system.read needs fields", "manifest": { "capabilities": [ { "id": "system.read", "reason": "x" } ] }, "error": "system.read needs fields: a list from cpu, mem, disk, net, procs" },
+    { "name": "system.read fields must be known", "manifest": { "capabilities": [ { "id": "system.read", "fields": ["cpu", "gpu"], "reason": "x" } ] }, "error": "system.read has no field gpu (cpu, mem, disk, net, procs)" },
+    { "name": "system.read with fields", "manifest": { "capabilities": [ { "id": "system.read", "fields": ["cpu", "mem"], "reason": "x" } ] }, "error": null },
+    { "name": "a surface cannot need a field the app lacks", "manifest": { "capabilities": [ { "id": "system.read", "fields": ["cpu", "mem"], "reason": "x" } ], "surfaces": [ { "id": "s", "type": "status", "title": "S", "action": "surf.status.v1", "needs": ["system.read:cpu,procs"] } ] }, "error": "surface s needs system.read field procs, but the app does not declare it" },
+    { "name": "a surface may need a subset of the fields", "manifest": { "capabilities": [ { "id": "system.read", "fields": ["cpu", "mem", "procs"], "reason": "x" } ], "surfaces": [ { "id": "s", "type": "status", "title": "S", "action": "surf.status.v1", "needs": ["system.read:cpu,mem"] } ] }, "error": null },
+    { "name": "manage must be declared by the app", "manifest": { "capabilities": [ { "id": "host.metrics", "reason": "x" } ], "surfaces": [ { "id": "s", "type": "status", "title": "S", "action": "surf.status.v1", "needs": ["host.metrics:manage"] } ] }, "error": "surface s needs host.metrics manage, but the app does not declare it" }
+  ],
+  "narrow": [
+    {
+      "name": "the status token may read what the status surface lists",
+      "manifest": { "capabilities": [ { "id": "host.metrics", "manage": true, "reason": "x" }, { "id": "host.process", "commands": ["ls"], "reason": "x" } ], "surfaces": [ { "id": "status", "type": "status", "title": "S", "action": "surf.status.v1", "needs": ["host.metrics"] } ] },
+      "surface": "status", "call": { "capability": "host.metrics", "op": "snapshot", "args": {} }, "allow": true
+    },
+    {
+      "name": "the status token calling host.process is forbidden, though the app has it",
+      "manifest": { "capabilities": [ { "id": "host.metrics", "manage": true, "reason": "x" }, { "id": "host.process", "commands": ["ls"], "reason": "x" } ], "surfaces": [ { "id": "status", "type": "status", "title": "S", "action": "surf.status.v1", "needs": ["host.metrics"] } ] },
+      "surface": "status", "call": { "capability": "host.process", "op": "run", "args": { "command": "ls" } }, "allow": false, "reason": "surface_not_declared"
+    },
+    {
+      "name": "a surface with no needs may use nothing",
+      "manifest": { "capabilities": [ { "id": "host.metrics", "reason": "x" } ], "surfaces": [ { "id": "status", "type": "status", "title": "S", "action": "surf.status.v1" } ] },
+      "surface": "status", "call": { "capability": "host.metrics", "op": "snapshot", "args": {} }, "allow": false, "reason": "surface_not_declared"
+    },
+    {
+      "name": "host.metrics clearCache is refused without :manage even when the app has manage",
+      "manifest": { "capabilities": [ { "id": "host.metrics", "manage": true, "reason": "x" } ], "surfaces": [ { "id": "status", "type": "status", "title": "S", "action": "surf.status.v1", "needs": ["host.metrics"] } ] },
+      "surface": "status", "call": { "capability": "host.metrics", "op": "clearCache", "args": { "category": "caches" } }, "allow": false, "reason": "surface_manage_not_declared"
+    },
+    {
+      "name": "host.metrics clearCache is allowed with :manage",
+      "manifest": { "capabilities": [ { "id": "host.metrics", "manage": true, "reason": "x" } ], "surfaces": [ { "id": "page", "type": "view", "title": "P", "view": "main", "needs": ["host.metrics:manage"] } ] },
+      "surface": "page", "call": { "capability": "host.metrics", "op": "clearCache", "args": { "category": "caches" } }, "allow": true
+    },
+    {
+      "name": "system.read fields the surface lists",
+      "manifest": { "capabilities": [ { "id": "system.read", "fields": ["cpu", "mem", "procs"], "reason": "x" } ], "surfaces": [ { "id": "status", "type": "status", "title": "S", "action": "surf.status.v1", "needs": ["system.read:cpu,mem"] } ] },
+      "surface": "status", "call": { "capability": "system.read", "op": "read", "args": { "fields": ["cpu", "mem"] } }, "allow": true
+    },
+    {
+      "name": "system.read procs is refused to a surface that lists cpu and mem, though the app has procs",
+      "manifest": { "capabilities": [ { "id": "system.read", "fields": ["cpu", "mem", "procs"], "reason": "x" } ], "surfaces": [ { "id": "status", "type": "status", "title": "S", "action": "surf.status.v1", "needs": ["system.read:cpu,mem"] } ] },
+      "surface": "status", "call": { "capability": "system.read", "op": "read", "args": { "fields": ["cpu", "procs"] } }, "allow": false, "reason": "surface_field_not_declared"
+    },
+    {
+      "name": "system.read listed whole gives every field the app has",
+      "manifest": { "capabilities": [ { "id": "system.read", "fields": ["cpu", "mem", "procs"], "reason": "x" } ], "surfaces": [ { "id": "page", "type": "view", "title": "P", "view": "main", "needs": ["system.read"] } ] },
+      "surface": "page", "call": { "capability": "system.read", "op": "read", "args": { "fields": ["procs"] } }, "allow": true
+    }
+  ]
+}

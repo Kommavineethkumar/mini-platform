@@ -25,7 +25,8 @@ mini.ready().then(() => {
   const live = new Live({
     cap: (op, args) => mini.cap("host.metrics", op, args),
     sidebar: mini.sidebar,
-    settings: () => ({ sidebarStatus: mini.settings.sidebarStatus !== false, refreshMs: refreshMs(mini.settings.refresh) }),
+    // The Settings page (a surface) may use only what that surface lists, which does not include the sidebar rows.
+    settings: () => ({ sidebarStatus: mini.view.slot !== "settings-page" && mini.settings.sidebarStatus !== false, refreshMs: refreshMs(mini.settings.refresh) }),
   });
   const mode = modeFor(mini.view.id, mini.view.slot);
   const actions: Actions = {

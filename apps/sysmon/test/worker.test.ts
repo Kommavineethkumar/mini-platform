@@ -38,7 +38,7 @@ describe("worker actions", () => {
     const { c, calls } = ctx();
     const r = await run("sysmon.report.v1", c);
     expect(calls[0]!.args).toEqual({ wait: true });
-    expect(r.report).toContain("System Monitor 1.0.0");
+    expect(r.report).toContain(`System Monitor ${manifest.version}`);
     expect(r.report).not.toMatch(/https?:|@|\/Users\//);
   });
   it("opens and clears only the caches category", async () => {
@@ -46,6 +46,14 @@ describe("worker actions", () => {
     expect(await run("sysmon.cache.open.v1", c)).toEqual({ opened: true });
     expect(await run("sysmon.cache.clear.v1", c)).toEqual({ freedBytes: 5, folders: 1, skippedRunning: [] });
     expect(calls.map((x) => [x.op, x.args])).toEqual([["reveal", { category: "caches" }], ["clearCache", { category: "caches" }]]);
+  });
+  it("the status line is one short line for the sidebar footer, from host.metrics only", async () => {
+    const { c, calls } = ctx();
+    const r = await run("sysmon.status.v1", c);
+    expect(r).toMatchObject({ text: "CPU 12% · 640 MB", icon: "cpu", menu: [{ id: "diagnostics", label: "Open Diagnostics", view: "diagnostics" }] });
+    expect(r.text.length).toBeLessThanOrEqual(24);
+    expect(r.progress).toBeGreaterThan(0.12); expect(r.progress).toBeLessThan(0.13);
+    expect(calls.map((x) => [x.capability, x.op])).toEqual([["host.metrics", "snapshot"]]);
   });
   it("both widgets return valid WidgetData", async () => {
     const { c } = ctx();

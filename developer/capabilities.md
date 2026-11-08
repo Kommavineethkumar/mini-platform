@@ -266,6 +266,30 @@ Record through the shell. App frames have an opaque origin, so the browser refus
 
 `portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them.
 
+## host.metrics and system.read
+
+Two capabilities read numbers about the machine. They are separate on purpose.
+
+| | `host.metrics` | `system.read` |
+| --- | --- | --- |
+| Measures | **Mini itself**: its processes, folders and caches | **The whole computer** |
+| Use it for | "How much does Mini cost?" (System Monitor) | A load meter, free disk space, the busiest programs |
+| Constraint | `manage: true` adds `reveal` and `clearCache` | `fields`: a list from `cpu`, `mem`, `disk`, `net`, `procs` |
+| Review text | "See how much memory, processor and disk space Mini itself uses (never other programs)" | "See how busy the processor is, how much memory is in use ... on this computer (read only)" |
+
+If you can say "only Mini", use `host.metrics`: the person sees a smaller promise and you can keep it. Asking for both shows both lines.
+
+```json
+{ "id": "system.read", "fields": ["cpu", "mem"], "reason": "Show how busy this computer is" }
+```
+
+`system.read` has one op, `read {fields, top?, cmd?}`. It returns only the fields you ask for (and declared): `cpu {percent, cores}`, `mem {totalBytes, usedBytes, availableBytes, swapTotalBytes, swapUsedBytes}`, `disk [{mount, fileSystem, totalBytes, availableBytes}]`, `net` (totals over all interfaces, no names or addresses) and `procs [{pid, name, cpu, rssBytes}]`.
+
+* A field you did not declare is `forbidden`, with the field in `detail.field`.
+* **No command lines** unless you declared `procs` and pass `cmd: true`. Without it a process is a name and numbers.
+* Readings are shared and sampled lazily: calling more often than every 500 ms (disk every 5 s, procs every 2 s) returns `cached: true`. At most 40 calls per 10 seconds per app.
+* A [surface](surfaces.md) can list fewer fields than the app: `"needs": ["system.read:cpu,mem"]`.
+
 ## Errors you should handle
 
 | Code | Typical cause | What to show |

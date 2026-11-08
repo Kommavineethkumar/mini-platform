@@ -7,6 +7,8 @@ import { useLoad } from "../common/hooks";
 import { Body, Page } from "../common/ui";
 import { Icon } from "@mini/kit";
 import type { PageProps } from "../common/shell";
+import { pageValue, parsePageValue, settingsPages, surfaces, wireSurfaces } from "../../state/surfaces";
+import { SurfacePage } from "./SurfacePage";
 import { About } from "./About";
 import { Accounts } from "./Accounts";
 import { AgentAccess } from "./AgentAccess";
@@ -52,19 +54,26 @@ const NAV = [
 ];
 
 export function SettingsPage(props: PageProps) {
-  const fromRoute = sectionOf(props.params?.section ?? props.params?.sub);
-  const [section, setSection] = useState<Section>(fromRoute);
+  useEffect(() => { wireSurfaces(); }, []);
+  const raw = props.params?.section ?? props.params?.sub;
+  // An app's settings page (a `settings-page` surface, CONTRACT § 3.14) is addressed as `page:<appId>/<surfaceId>`.
+  const fromRoute: Section | string = parsePageValue(raw) ? String(raw) : sectionOf(raw);
+  const [section, setSection] = useState<string>(fromRoute);
   useEffect(() => setSection(fromRoute), [fromRoute]);
-  const go = (s: Section) => { setSection(s); props.navigate("settings", { section: s }); };
+  const go = (s: string) => { setSection(s); props.navigate("settings", { section: s }); };
 
   // The organisation's policy can warn (this Mini is older than `devices.minVersion`); a failed load shows nothing.
   const policy = useLoad(() => api.policy().catch(() => undefined), []);
   const warnings = policy.data?.warnings ?? [];
-  const View = { general: General, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, about: About }[section];
+  const pages = settingsPages(surfaces.value);
+  const nav = pages.length ? [...NAV, { group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : NAV;
+  const picked = parsePageValue(section);
+  const page = picked ? pages.find((p) => p.appId === picked.appId && p.surface.id === picked.surface) : undefined;
+  const View = { general: General, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, about: About }[(picked ? "general" : section) as Section];
   return (
     <Page>
       <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
-        <SubNav<Section> title="Settings" items={NAV} value={section} onChange={go} />
+        <SubNav<string> title="Settings" items={nav} value={section} onChange={go} />
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
           <Body max={920} gap={20}>
             {warnings.map((w) => (
@@ -72,7 +81,7 @@ export function SettingsPage(props: PageProps) {
                 <Icon name="org" size={15} /><span>{w.message}</span>
               </div>
             ))}
-            <View key={section} {...props} />
+            {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: 13 }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <View key={section} {...props} />}
           </Body>
         </div>
       </div>

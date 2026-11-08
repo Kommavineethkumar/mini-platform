@@ -33,6 +33,16 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "schedule": return { id, title: "Schedule", sentence: "Run its own actions on a schedule while Mini is open", sensitive: false };
     case "device.microphone": return { id, title: "Microphone", sentence: "Use your microphone while you talk to it", sensitive: true };
     case "activity.read": return { id, title: "Activity log", sentence: "Read the activity log", sensitive: true };
+    case "host.metrics": return { id, title: "Mini's own resource use", sentence: "See how much memory, processor and disk space Mini itself uses (never your other programs)", sensitive: false };
+    case "system.read": {
+      // Same wording as the host's install review (crates/mini-host/src/sysread.rs `review_label`).
+      const f = list(k.fields);
+      const parts = [["cpu", "how busy the processor is"], ["mem", "how much memory is in use"], ["disk", "how full the disks are"], ["net", "how much data the network moves"]].filter(([n]) => f.includes(n)).map(([, t]) => t);
+      const procs = f.includes("procs");
+      const base = parts.length ? `See ${parts.join(", ")} on this computer (read only)` : "Read numbers about this computer";
+      const more = procs ? `${parts.length ? ", and" : ":"} the names, processor and memory of the programs that are running (including programs other than Mini)` : "";
+      return { id, title: "This computer's resource use", sentence: base + more, sensitive: procs };
+    }
     case "browser.data": return { id, title: "Browser data", sentence: "Read and change browser history, bookmarks and downloads", sensitive: true };
     default: return { id, title: id, sentence: reason || "Use a Mini capability", sensitive: false };
   }
