@@ -1,0 +1,381 @@
+//! HTTP for data protection (HOST_API.md "Data protection"): status, setup and unlock, the recovery key,
+//! passphrase, retention, host-owned browsing history, Delete Browsing Data and the export of a person's own
+//! data. Merged into the host router like `service::router`.
+
+use crate::auth::Caller;
+use crate::error::{err, forbidden, ApiError, ApiResult};
+use crate::retention;
+use crate::state::S;
+use axum::extract::{Query, State};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use mini_contract::{new_id, now_ms, Actor, Decision, ErrorCode, Event, MiniError, RequestKind, RequestStatus, Risk};
+use mini_store::{HistoryActor, HistoryEntry, HistoryQuery, TokenKind};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+type Q = Query<HashMap<String, String>>;
+const BROWSER_APP: &str = "dev.mini.browser";
+
+pub fn router(state: S) -> Router {
+    Router::new()
+        .route("/api/v1/data-protection/status", get(status))
+        .route("/api/v1/data-protection/setup", post(setup))
+        .route("/api/v1/data-protection/unlock", post(unlock))
+        .route("/api/v1/data-protection/recovery-key", get(recovery_key))
+        .route("/api/v1/data-protection/recovery-key/acknowledge", post(acknowledge))
+        .route("/api/v1/data-protection/recovery-key/regenerate", post(regenerate))
+        .route("/api/v1/data-protection/passphrase", put(set_passphrase).delete(remove_passphrase))
+        .route("/api/v1/data-protection/migrate", post(migrate_now))
+        .route("/api/v1/data-protection/erase", post(erase))
+        .route("/api/v1/data-protection/sealed", get(sealed_list))
+        .route("/api/v1/data-protection/retention", get(retention_get).put(retention_put))
+        .route("/api/v1/data-protection/retention/answer", post(retention_answer))
+        .route("/api/v1/data-protection/retention/sweep", post(retention_sweep))
+        .route("/api/v1/history", get(history_list).post(history_record).delete(history_delete))
+        .route("/api/v1/data/clear-browsing", post(clear_browsing))
+        .route("/api/v1/data/export", post(export))
+        .with_state(state)
+}
+
+fn dp_blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, MiniError> + Send + 'static) -> impl std::future::Future<Output = Result<T, ApiError>> {
+    async move { tokio::task::spawn_blocking(f).await.map_err(|e| err(ErrorCode::Internal, e.to_string()))?.map_err(ApiError) }
+}
+
+async fn status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let st = s.clone();
+    Ok(Json(dp_blocking(move || Ok(st.protection.status(&st.store))).await?))
+}
+
+fn passphrase_of(b: &Value) -> Result<String, ApiError> {
+    b["passphrase"].as_str().map(String::from).ok_or_else(|| err(ErrorCode::InvalidInput, "Choose a passphrase."))
+}
+
+/// After a key becomes available: sealing of legacy data, the daily sweep.
+fn after_unlock(s: &S) {
+    s.emit(Event::new("dataProtection.changed", json!({ "state": "ready" })));
+    crate::spawn_migration(s.clone());
+}
+
+async fn setup(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let pass = passphrase_of(&b)?;
+    let st = s.clone();
+    dp_blocking(move || st.protection.setup(&st.store, &pass)).await?;
+    after_unlock(&s);
+    Ok(Json(s.protection.status(&s.store)))
+}
+
+async fn unlock(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let st = s.clone();
+    let out: Value = if b["retryOs"].as_bool() == Some(true) {
+        dp_blocking(move || st.protection.retry_os(&st.store).map(|_| json!({}))).await?
+    } else if let Some(k) = b["recoveryKey"].as_str().map(String::from) {
+        match dp_blocking({
+            let st = st.clone();
+            let k = k.clone();
+            move || st.protection.unlock_recovery(&st.store, &k)
+        })
+        .await
+        {
+            Ok(v) => v,
+            Err(e) => {
+                // A typo gets a "did you mean" the person confirms; it never unlocks by itself.
+                let mut e = e;
+                if let Some(fix) = mini_seal::recovery::suggest_fix(&k) {
+                    e.0 = e.0.with_detail(json!({ "reason": "wrong_recovery_key", "suggestion": fix.to_string() }));
+                }
+                return Err(e);
+            }
+        }
+    } else {
+        let pass = passphrase_of(&b)?;
+        dp_blocking(move || st.protection.unlock_passphrase(&st.store, &pass).map(|_| json!({}))).await?
+    };
+    after_unlock(&s);
+    let mut st = s.protection.status(&s.store);
+    st["result"] = out;
+    Ok(Json(st))
+}
+
+async fn recovery_key(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let st = s.clone();
+    let doc = dp_blocking(move || st.protection.recovery_for_display()).await?;
+    Ok(Json(match doc {
+        Some(d) => json!({ "pending": true, "recovery": d }),
+        None => json!({ "pending": false }),
+    }))
+}
+
+async fn acknowledge(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let st = s.clone();
+    dp_blocking(move || st.protection.acknowledge()).await?;
+    s.log(&Actor::User, None, "dataProtection.recovery_saved", None, "Recovery key saved", "ok", json!({}), None, None);
+    crate::spawn_migration(s.clone());
+    Ok(Json(s.protection.status(&s.store)))
+}
+
+async fn regenerate(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let rotate = b["rotate"].as_bool().unwrap_or(true);
+    let st = s.clone();
+    let doc = dp_blocking(move || st.protection.regenerate(&st.store, rotate)).await?;
+    s.log(&Actor::User, None, "dataProtection.recovery_regenerated", None, "Recovery key regenerated", "ok", json!({ "rotated": rotate }), None, None);
+    if rotate {
+        crate::spawn_migration(s.clone());
+    }
+    Ok(Json(json!({ "recovery": doc })))
+}
+
+async fn set_passphrase(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let pass = passphrase_of(&b)?;
+    let st = s.clone();
+    dp_blocking(move || st.protection.set_passphrase(&pass)).await?;
+    s.log(&Actor::User, None, "dataProtection.passphrase_set", None, "Passphrase added", "ok", json!({}), None, None);
+    Ok(Json(s.protection.status(&s.store)))
+}
+
+async fn remove_passphrase(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let st = s.clone();
+    dp_blocking(move || st.protection.remove_passphrase()).await?;
+    s.log(&Actor::User, None, "dataProtection.passphrase_removed", None, "Passphrase removed", "ok", json!({}), None, None);
+    Ok(Json(s.protection.status(&s.store)))
+}
+
+async fn migrate_now(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    crate::spawn_migration(s.clone());
+    Ok(Json(s.protection.status(&s.store)))
+}
+
+async fn erase(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    if b["confirm"].as_str() != Some("erase") {
+        return Err(err(ErrorCode::InvalidInput, "Send {\"confirm\": \"erase\"} to erase sealed data."));
+    }
+    let st = s.clone();
+    dp_blocking(move || st.protection.erase(&st.store)).await?;
+    s.log(&Actor::User, None, "dataProtection.erased", None, "Sealed data erased", "ok", json!({}), None, None);
+    Ok(Json(s.protection.status(&s.store)))
+}
+
+/// "What is sealed": the classes, where they live and what stays visible.
+pub fn sealed_description() -> Value {
+    json!({
+        "sealed": [
+            { "id": "chats", "label": "Chats, agent runs and recipes", "where": "app storage (Agent)" },
+            { "id": "memory", "label": "Agent memory", "where": "app storage (Agent)" },
+            { "id": "terminal", "label": "Terminal snapshots and saved scrollback", "where": "app storage (Terminal)" },
+            { "id": "voice", "label": "Voice transcripts", "where": "app storage (Voice)" },
+            { "id": "apps", "label": "Everything else apps save with storage.kv", "where": "app storage" },
+            { "id": "history", "label": "Browsing history (address, title)", "where": "browsing history" },
+            { "id": "activity", "label": "Activity and request details (text, inputs)", "where": "activity log, requests" }
+        ],
+        "visible": [
+            "Settings, installed apps, permissions, rules and layouts",
+            "Names of stored items (keys), their sizes and times, who did what and when (actor, kind, result)",
+            "Notes (plain Markdown files by design) and files you save",
+            "Website data kept by the web engine (cookies, cache): clear it in the Browser"
+        ],
+        "notProtected": ["Malware running as you while Mini is unlocked", "Swap, hibernation and crash files: use disk encryption"]
+    })
+}
+
+async fn sealed_list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let mut d = sealed_description();
+    d["counts"] = json!({ "history": s.store.history_count()? });
+    Ok(Json(d))
+}
+
+// ---------------------------------------------------------------- retention
+
+fn retention_view(s: &S) -> Value {
+    let now = now_ms();
+    json!({
+        "classes": retention::effective(s),
+        "preview": retention::preview(s, now),
+        "lastSweep": retention::last_sweep(s),
+    })
+}
+
+async fn retention_get(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    Ok(Json(retention_view(&s)))
+}
+
+async fn retention_put(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let obj = b.as_object().ok_or_else(|| err(ErrorCode::InvalidInput, "Send an object such as {\"transcripts\": 30}."))?;
+    for (class, v) in obj {
+        if !retention::CLASSES.iter().any(|(c, _)| c == class) {
+            return Err(err(ErrorCode::InvalidInput, format!("Unknown class {class}. Use transcripts, audit or history.")));
+        }
+        let days = v.as_i64().filter(|d| (0..=3650).contains(d)).ok_or_else(|| err(ErrorCode::InvalidInput, format!("{class}: use a number of days from 0 (keep until deleted) to 3650.")))?;
+        s.store.setting_set(&format!("retention.{class}.days"), &json!(days))?;
+    }
+    s.emit(Event::new("settings.changed", json!({ "keys": obj.keys().map(|k| format!("retention.{k}.days")).collect::<Vec<_>>() })));
+    let st = s.clone();
+    let _ = dp_blocking(move || retention::sweep(&st, now_ms())).await;
+    Ok(Json(retention_view(&s)))
+}
+
+async fn retention_answer(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let choice = b["choice"].as_str().filter(|c| matches!(*c, "keep" | "delete")).ok_or_else(|| err(ErrorCode::InvalidInput, "choice must be keep or delete."))?;
+    retention::answer_preview(&s, choice, now_ms())?;
+    if choice == "delete" {
+        let st = s.clone();
+        let _ = dp_blocking(move || retention::sweep(&st, now_ms())).await;
+    }
+    Ok(Json(retention_view(&s)))
+}
+
+async fn retention_sweep(State(s): State<S>, c: Caller, body: Option<Json<Value>>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    // `now` is accepted so a test can move the clock; the shell never sends it.
+    let now = body.and_then(|b| b.0["now"].as_i64()).unwrap_or_else(now_ms);
+    let st = s.clone();
+    let r = dp_blocking(move || retention::sweep(&st, now)).await?;
+    Ok(Json(json!({ "report": r, "retention": retention_view(&s) })))
+}
+
+// ---------------------------------------------------------------- history
+
+fn history_caller(c: &Caller) -> Result<(), ApiError> {
+    if c.is_shell() || c.app_id.as_deref() == Some(BROWSER_APP) || matches!(c.actor, Actor::Agent { .. }) {
+        Ok(())
+    } else {
+        Err(forbidden("History content is not available to this caller. Use the Browser's history action, which asks first."))
+    }
+}
+
+async fn history_record(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+    history_caller(&c)?;
+    if b["private"].as_bool() == Some(true) || b["actor"]["kind"] == "private" {
+        // Never recorded (D7).
+        return Ok(Json(json!({ "recorded": false, "reason": "private" })));
+    }
+    let url = b["url"].as_str().filter(|u| u.starts_with("http://") || u.starts_with("https://")).ok_or_else(|| err(ErrorCode::InvalidInput, "url must be a web address."))?;
+    // Who: the agent's own token marks its visits; the Browser app (first party) may state it; anyone else is a person.
+    let actor = match &c.actor {
+        Actor::Agent { run_id, app_id } => HistoryActor { kind: "agent".into(), run: Some(run_id.clone()), app: Some(app_id.clone()) },
+        _ if (c.is_shell() || c.app_id.as_deref() == Some(BROWSER_APP)) && b["actor"]["kind"] == "agent" => {
+            HistoryActor { kind: "agent".into(), run: b["actor"]["run"].as_str().map(String::from), app: b["actor"]["app"].as_str().map(String::from) }
+        }
+        _ => HistoryActor { kind: "person".into(), run: None, app: None },
+    };
+    if actor.kind == "agent" && s.store.setting_get("browser.history.agent")?.and_then(|v| v.as_str().map(String::from)).as_deref() == Some("off") {
+        return Ok(Json(json!({ "recorded": false, "reason": "agent_history_off" })));
+    }
+    let e = HistoryEntry {
+        id: new_id("hist"),
+        url: url.into(),
+        title: b["title"].as_str().unwrap_or("").chars().take(300).collect(),
+        visited_at: b["visitedAt"].as_i64().unwrap_or_else(now_ms),
+        actor,
+    };
+    s.store.history_insert(&e)?;
+    Ok(Json(json!({ "recorded": true, "entry": e })))
+}
+
+async fn history_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    history_caller(&c)?;
+    if !s.store.protection().is_ready() {
+        // An empty list would be a lie while the key is missing.
+        return Err(ApiError(mini_store::protect::locked_error(&s.store.protection().lock_reason().unwrap_or_default())));
+    }
+    let hq = HistoryQuery {
+        q: q.get("q").cloned(),
+        actor_kind: q.get("actor").cloned().filter(|a| matches!(a.as_str(), "person" | "agent")),
+        run: q.get("run").cloned(),
+        since: q.get("since").and_then(|v| v.parse().ok()),
+        before: q.get("before").and_then(|v| v.parse().ok()),
+        limit: q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(50),
+    };
+    let entries = s.store.history_query(&hq)?;
+    Ok(Json(json!({ "entries": entries })))
+}
+
+async fn history_delete(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    history_caller(&c)?;
+    let n = if let Some(id) = q.get("id") {
+        s.store.history_delete_id(id)?
+    } else if let Some(run) = q.get("run") {
+        return Ok(Json(retention::clear_history(&s, None, false, Some(run))?));
+    } else if q.get("actor").map(String::as_str) == Some("agent") {
+        return Ok(Json(retention::clear_history(&s, None, true, None)?));
+    } else {
+        return Err(err(ErrorCode::InvalidInput, "Say what to delete: id, run or actor=agent. To clear everything use Delete Browsing Data."));
+    };
+    Ok(Json(json!({ "cleared": n })))
+}
+
+async fn clear_browsing(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+    if !(c.is_shell() || c.app_id.as_deref() == Some(BROWSER_APP)) {
+        return Err(forbidden("Only the shell and the Browser can delete browsing data."));
+    }
+    let since = b["since"].as_i64();
+    let agent_only = b["agentOnly"].as_bool().unwrap_or(false);
+    let r = retention::clear_history(&s, since, agent_only, b["run"].as_str())?;
+    Ok(Json(r))
+}
+
+// ---------------------------------------------------------------- export
+
+/// The person's own data, unsealed through the host. The shell gets it at once (the person confirmed in the
+/// UI); the CLI and external agents raise an approval request first and wait for the shell to decide.
+async fn export(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<axum::response::Response> {
+    use axum::response::IntoResponse;
+    let via = match c.kind {
+        TokenKind::Shell => None,
+        TokenKind::Cli => Some("cli"),
+        TokenKind::External => Some("mcp"),
+        _ => return Err(forbidden("Apps cannot export the person's data.")),
+    };
+    if let Some(v) = via {
+        if crate::release::mode(&s, v) == "deny" {
+            return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Mini does not hand your private content to this channel (Settings, Privacy and data).").with_detail(json!({ "via": v }))));
+        }
+        let wait = b["waitMs"].as_u64().unwrap_or(10 * 60 * 1000);
+        let hash = crate::dispatch::input_hash(&json!({ "export": b["include"] }));
+        let allowed = crate::dispatch::has_allowance(&s, &c.actor, "data.export", None, Some(&hash))?;
+        if !allowed {
+            let mut nr = crate::dispatch::new_request(RequestKind::Action, &c.actor, None, Some("data.export"), None, "Export all your Mini data (decrypted)".into(), json!({ "actionTitle": "Export my data", "appName": "Mini", "input": b["include"], "where": null }), Risk::High, None);
+            crate::release::mark_request(&mut nr, v, true);
+            let req = crate::dispatch::create_request_bound(&s, nr, Some(&hash))?;
+            if wait == 0 {
+                return Ok((axum::http::StatusCode::ACCEPTED, Json(json!({ "status": "pending", "request": req.id }))).into_response());
+            }
+            let d = crate::dispatch::wait_request(&s, &req.id, wait).await?;
+            match d.status {
+                RequestStatus::Allowed if d.decision != Some(Decision::Deny) => crate::dispatch::use_decided(&s, &d)?,
+                RequestStatus::Pending => return Ok((axum::http::StatusCode::ACCEPTED, Json(json!({ "status": "pending", "request": d.id }))).into_response()),
+                _ => return Err(err(ErrorCode::RequestDenied, "The export was not approved.")),
+            }
+        }
+    }
+    let st = s.clone();
+    let doc = dp_blocking(move || build_export(&st)).await?;
+    s.log(&c.actor, None, "data.export", Some("data.export"), "Exported the person's data", "ok", json!({ "via": via }), None, None);
+    Ok(Json(doc).into_response())
+}
+
+fn build_export(s: &S) -> Result<Value, MiniError> {
+    let kv: Vec<Value> = s.store.kv_dump()?.into_iter().map(|(ns, k, v, at)| json!({ "namespace": ns, "key": k, "value": v, "updatedAt": at })).collect();
+    let activity = s.store.activity_query(&mini_store::ActivityQuery { limit: 1000, ..Default::default() })?;
+    let requests = s.store.request_list(None, 1000)?;
+    let history = s.store.history_query(&HistoryQuery { limit: 1000, ..Default::default() })?;
+    Ok(json!({
+        "format": "mini-export.v1",
+        "exportedAt": now_ms(),
+        "note": "Decrypted by Mini on request. Keep this file as private as the data in it.",
+        "kv": kv, "activity": activity, "requests": requests, "history": history,
+    }))
+}

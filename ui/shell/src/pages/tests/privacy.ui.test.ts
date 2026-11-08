@@ -1,0 +1,117 @@
+// @vitest-environment happy-dom
+// The recovery-key step (D13) and Settings, Privacy and data, rendered.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionView } from "../../api/client";
+import { RecoveryBody } from "../onboarding/Recovery";
+import { Privacy } from "../settings/Privacy";
+
+const KEY = "7QX3-9MBD-04KF-ZT8N-C2WH-VJ5R-A61E-YP0G-HDS7-3KMX-N94B-QTW2-8FZC-6RA1";
+const doc: RecoveryDoc = { key: KEY, fingerprint: "8F2A-61C0", clipboard: KEY, sheet: "MINI RECOVERY KEY\n" + KEY, fileName: "mini-recovery-key-8f2a-61c0.txt", mime: "text/plain" };
+const ready = (o: Partial<DataProtectionStatus> = {}): DataProtectionStatus => ({
+  state: "ready", unlockedBy: "os", protection: "Standard", keystore: { backend: "secret-service", level: "Standard", available: true },
+  recovery: { acknowledged: false, fingerprint: "8F2A-61C0" }, recoveryPending: true, hasPassphrase: false, hasOsSlot: true,
+  migration: { needed: false, unsealed: 0, running: false }, ...o,
+});
+const retention: RetentionView = {
+  classes: {
+    transcripts: { days: 30, personDays: 30, default: 30, source: "default", orgMax: null, orgMin: null, locked: false },
+    audit: { days: 7, personDays: 90, default: 90, source: "org_max", orgMax: 7, orgMin: null, locked: true },
+    history: { days: 0, personDays: 0, default: 0, source: "default", orgMax: null, orgMin: null, locked: false },
+  },
+  preview: { count: 0, answered: null }, lastSweep: null,
+};
+
+let root: HTMLDivElement;
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+const text = () => root.textContent ?? "";
+const button = (label: string | RegExp) => [...root.querySelectorAll("button")].find((b) => (typeof label === "string" ? b.textContent === label : label.test(b.textContent ?? "")));
+const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
+const click = async (el: Element | undefined) => { expect(el).toBeDefined(); await act(() => { (el as HTMLElement).click(); }); };
+
+describe("onboarding: recovery key step", () => {
+  it("shows the key with Copy, Download and Print and allows Continue only after it is confirmed", async () => {
+    vi.spyOn(api, "dpStatus").mockResolvedValue(ready());
+    vi.spyOn(api, "dpRecoveryKey").mockResolvedValue({ pending: true, recovery: doc });
+    const write = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: write } });
+    const states: boolean[] = [];
+    const toast = vi.fn();
+    await act(() => { render(h(RecoveryBody, { toast, onReady: (r: boolean) => states.push(r) }), root); });
+    await settle();
+    expect(text()).toContain("7QX3");
+    expect(text()).toContain("Key check 8F2A-61C0");
+    for (const b of ["Copy", "Download", "Print"]) expect(button(b), b).toBeDefined();
+    expect(states.at(-1)).toBe(false);
+    await click(button("Copy"));
+    expect(write).toHaveBeenCalledWith(KEY);
+    expect(toast).toHaveBeenCalled();
+    const box = root.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    await act(() => { box.checked = true; box.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(states.at(-1)).toBe(true);
+  });
+
+  it("asks for a passphrase when this computer has no keychain, and never shows a key before that", async () => {
+    vi.spyOn(api, "dpStatus").mockResolvedValue(ready({ state: "needs_setup", why: "no Secret Service is running" }));
+    const rk = vi.spyOn(api, "dpRecoveryKey");
+    await act(() => { render(h(RecoveryBody, { toast: () => {}, onReady: () => {} }), root); });
+    await settle();
+    expect(text()).toContain("no Secret Service is running");
+    expect(text()).toContain("Choose a passphrase");
+    expect(rk).not.toHaveBeenCalled();
+    expect(button("Set passphrase")?.disabled).toBe(true);
+  });
+
+  it("shows the Locked screen with the recovery key option when the keychain entry is gone", async () => {
+    vi.spyOn(api, "dpStatus").mockResolvedValue(ready({ state: "locked", reason: "os_key_lost", canUseRecovery: true, canUsePassphrase: false }));
+    await act(() => { render(h(RecoveryBody, { toast: () => {}, onReady: () => {} }), root); });
+    await settle();
+    expect(text()).toContain("Mini cannot open your data");
+    expect(button("Unlock with recovery key")).toBeDefined();
+    expect(text()).toContain("Erase sealed data");
+  });
+});
+
+describe("Settings: Privacy and data", () => {
+  it("shows status, recovery key, passphrase, release gates, retention with the org lock, what is sealed and export", async () => {
+    vi.spyOn(api, "dpStatus").mockResolvedValue(ready({ recovery: { acknowledged: true, fingerprint: "8F2A-61C0" }, recoveryPending: false }));
+    vi.spyOn(api, "coreSettings").mockResolvedValue({ "privacy.release.mcp": "deny" });
+    vi.spyOn(api, "dpRetention").mockResolvedValue(retention);
+    vi.spyOn(api, "dpSealed").mockResolvedValue({ sealed: [{ id: "chats", label: "Chats, agent runs and recipes", where: "x" }], visible: ["Settings, installed apps"], notProtected: [] });
+    await act(() => { render(h(Privacy, { navigate: () => {}, toast: () => {} } as never), root); });
+    await settle();
+    expect(text()).toContain("Privacy and data");
+    expect(text()).toContain("Standard");
+    expect(text()).toContain("Unlocked with this computer's keychain");
+    expect(text()).toContain("Key check 8F2A-61C0");
+    expect(button("Make a new recovery key")).toBeDefined();
+    expect(button("Add passphrase")).toBeDefined();
+    expect(text()).toContain("External agents (MCP)");
+    expect(text()).toContain("Your organization limits this.");
+    expect(text()).toContain("Now: 7 days");
+    expect(text()).toContain("Chats, agent runs and recipes");
+    expect(text()).toContain("Settings, installed apps");
+    expect(button("Export my data")).toBeDefined();
+    expect(button("Delete history")).toBeDefined();
+  });
+
+  it("regenerating the recovery key explains the rotation and shows the new key once", async () => {
+    vi.spyOn(api, "dpStatus").mockResolvedValue(ready({ recovery: { acknowledged: true }, recoveryPending: false }));
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    vi.spyOn(api, "dpRetention").mockResolvedValue(retention);
+    vi.spyOn(api, "dpSealed").mockResolvedValue({ sealed: [], visible: [], notProtected: [] });
+    const regen = vi.spyOn(api, "dpRegenerate").mockResolvedValue({ recovery: { ...doc, key: KEY.replace("7QX3", "ZZZ3") } });
+    await act(() => { render(h(Privacy, { navigate: () => {}, toast: () => {} } as never), root); });
+    await settle();
+    await click(button("Make a new recovery key"));
+    expect(document.body.textContent).toContain("The old key stops working at once.");
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent === "Make new key"));
+    await settle();
+    expect(regen).toHaveBeenCalledWith(true);
+    expect(document.body.textContent).toContain("ZZZ3");
+    const done = [...document.querySelectorAll("button")].find((b) => b.textContent === "Done") as HTMLButtonElement;
+    expect(done.disabled).toBe(true);
+  });
+});

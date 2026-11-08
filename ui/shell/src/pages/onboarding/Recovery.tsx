@@ -1,0 +1,161 @@
+// The recovery key (D13): shown at first run for everyone with Copy, Download and Print, and a confirmation that
+// it was saved; also the Locked screen (passphrase, recovery key, retry) and the passphrase setup used when this
+// computer has no keychain. Shared by the onboarding step and Settings, Privacy and data.
+import { useEffect, useState } from "preact/hooks";
+import { Button, ErrorNote, Field, Icon, Spinner } from "@mini/kit";
+import { api, type DataProtectionStatus, type RecoveryDoc } from "../../api/client";
+import { humanError } from "../common/errors";
+import { useAction } from "../common/hooks";
+import { canContinue, keyLines, lockText, passphraseProblem, recoveryView } from "./recoveryModel";
+
+/** Save text as a file through a temporary link (works in the desktop webview and the browser). */
+export function downloadText(name: string, text: string, mime = "text/plain") {
+  const url = URL.createObjectURL(new Blob([text], { type: `${mime};charset=utf-8` }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name; a.style.display = "none";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** Print the sheet through a hidden frame, so no pop-up is needed. */
+export function printSheet(sheet: string) {
+  const f = document.createElement("iframe");
+  f.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
+  document.body.appendChild(f);
+  const d = f.contentDocument;
+  if (!d) { f.remove(); return; }
+  d.open(); d.write("<!doctype html><title>Mini recovery key</title><pre style=\"font:13px/1.5 ui-monospace,Menlo,monospace\"></pre>"); d.close();
+  const pre = d.querySelector("pre"); if (pre) pre.textContent = sheet;
+  f.contentWindow?.focus(); f.contentWindow?.print();
+  setTimeout(() => f.remove(), 3000);
+}
+
+/** The key itself with Copy, Download and Print. Nothing is stored or logged here. */
+export function RecoveryKeyBox({ doc, onCopied }: { doc: RecoveryDoc; onCopied?: (msg: string) => void }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(doc.clipboard); setCopied(true); onCopied?.("Recovery key copied. Paste it into a password manager."); setTimeout(() => setCopied(false), 2500); }
+    catch { onCopied?.("Mini could not copy it. Use Download instead."); }
+  };
+  return (
+    <div>
+      <div class="card" role="group" aria-label="Your recovery key" style={{ padding: "14px 16px", fontFamily: 'ui-monospace,"SF Mono",Menlo,monospace', fontSize: 14, lineHeight: 1.7, letterSpacing: "0.04em", userSelect: "all", background: "var(--raised)" }}>
+        {keyLines(doc.key).map((l) => <div>{l}</div>)}
+      </div>
+      <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap", alignItems: "center" }}>
+        <Button icon="copy" onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
+        <Button icon="download" onClick={() => downloadText(doc.fileName, doc.sheet, doc.mime)}>Download</Button>
+        <Button onClick={() => printSheet(doc.sheet)}>Print</Button>
+        <span class="muted num" style={{ fontSize: 12, marginLeft: "auto" }}>Key check {doc.fingerprint}</span>
+      </div>
+    </div>
+  );
+}
+
+/** Choose a passphrase (this computer has no keychain Mini can use). */
+export function PassphraseSetup({ why, onDone, cta = "Set passphrase" }: { why?: string; onDone: (st: DataProtectionStatus) => void; cta?: string }) {
+  const [p, setP] = useState(""); const [p2, setP2] = useState("");
+  const [shown, setShown] = useState(false);
+  const act = useAction();
+  const problem = p || p2 ? passphraseProblem(p, p2) : undefined;
+  const go = async () => {
+    if (passphraseProblem(p, p2)) return;
+    const st = await act.run(() => api.dpSetup(p));
+    setP(""); setP2("");
+    if (st) onDone(st);
+  };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div class="muted" style={{ fontSize: 13, lineHeight: 1.5 }}>{why ? `Mini cannot use a keychain on this computer (${why}). ` : ""}Choose a passphrase. Mini asks for it every time it starts, and it protects your chats, terminal text and history. It cannot be recovered; the recovery key on the next step can.</div>
+      <Field label="Passphrase" type={shown ? "text" : "password"} value={p} onInput={setP} autoFocus />
+      <Field label="Repeat passphrase" type={shown ? "text" : "password"} value={p2} onInput={setP2} onEnter={() => void go()} error={problem && p2 ? problem : undefined} />
+      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12.5 }}><input type="checkbox" checked={shown} onChange={(e) => setShown((e.target as HTMLInputElement).checked)} />Show passphrase</label>
+      <ErrorNote error={act.error} />
+      <div><Button kind="primary" onClick={() => void go()} disabled={act.busy || !!passphraseProblem(p, p2)}>{act.busy ? "Working..." : cta}</Button></div>
+    </div>
+  );
+}
+
+/** The Locked screen: passphrase, recovery key, retry the keychain, and (last, with a warning) erase. */
+export function LockedPanel({ st, onUnlocked }: { st: DataProtectionStatus; onUnlocked: (st: DataProtectionStatus) => void }) {
+  const [pass, setPass] = useState(""); const [rk, setRk] = useState("");
+  const [mode, setMode] = useState<"pass" | "key">(st.reason === "needs_passphrase" && st.canUsePassphrase !== false ? "pass" : "key");
+  const [suggest, setSuggest] = useState<string | undefined>();
+  const [erase, setErase] = useState(false);
+  const act = useAction();
+  const t = lockText(st.reason, st.why);
+  const unlock = async (b: Parameters<typeof api.dpUnlock>[0]) => {
+    setSuggest(undefined);
+    try { const r = await act.run(() => api.dpUnlock(b)); setPass(""); setRk(""); if (r) onUnlocked(r); }
+    catch { /* act shows it */ }
+  };
+  useEffect(() => { setSuggest(undefined); }, [rk]);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div><b style={{ fontSize: 15 }}>{t.title}</b><div class="muted" style={{ fontSize: 13, marginTop: 3, lineHeight: 1.5 }}>{t.sub}</div></div>
+      {st.canUsePassphrase && st.canUseRecovery && (
+        <div role="tablist" style={{ display: "flex", gap: 8 }}>
+          <Button size="sm" kind={mode === "pass" ? "primary" : "ghost"} onClick={() => setMode("pass")}>Passphrase</Button>
+          <Button size="sm" kind={mode === "key" ? "primary" : "ghost"} onClick={() => setMode("key")}>Recovery key</Button>
+        </div>
+      )}
+      {mode === "pass" && st.canUsePassphrase
+        ? <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={() => void unlock({ passphrase: pass })} autoFocus />
+        : st.canUseRecovery
+          ? <Field label="Recovery key" value={rk} onInput={setRk} mono placeholder="XXXX-XXXX-XXXX-..." onEnter={() => void unlock({ recoveryKey: rk })} autoFocus hint="Capitals, dashes and spaces do not matter." />
+          : null}
+      <ErrorNote error={act.error} />
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {mode === "pass" && st.canUsePassphrase
+          ? <Button kind="primary" onClick={() => void unlock({ passphrase: pass })} disabled={act.busy || !pass}>{act.busy ? "Unlocking..." : "Unlock"}</Button>
+          : st.canUseRecovery && <Button kind="primary" onClick={() => void unlock({ recoveryKey: rk })} disabled={act.busy || !rk.trim()}>{act.busy ? "Unlocking..." : "Unlock with recovery key"}</Button>}
+        {st.canRetryOs && <Button onClick={() => void unlock({ retryOs: true })} disabled={act.busy}>Try the keychain again</Button>}
+        <Button kind="ghost" onClick={() => setErase(!erase)}>Erase sealed data</Button>
+      </div>
+      {suggest && <div class="muted" style={{ fontSize: 12 }}>Did you mean <b>{suggest}</b>?</div>}
+      {erase && (
+        <div class="card" style={{ padding: 12, borderColor: "var(--danger)" }}>
+          <div style={{ fontSize: 13, lineHeight: 1.5 }}>This deletes your chats, agent memory, terminal text, history and activity details for good, and starts with a new key. Settings, apps and permissions stay.</div>
+          <div style={{ marginTop: 8 }}><Button kind="danger" size="sm" disabled={act.busy} onClick={async () => { const r = await act.run(() => api.dpErase()); if (r) onUnlocked(r); }}>Erase sealed data</Button></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The onboarding step body: whatever the host needs before the key can be shown, then the key and the confirmation. */
+export function RecoveryBody({ toast, onReady }: { toast: (m: string) => void; onReady: (ready: boolean) => void }) {
+  const [st, setSt] = useState<DataProtectionStatus | undefined>();
+  const [doc, setDoc] = useState<RecoveryDoc | undefined>();
+  const [confirmed, setConfirmed] = useState(false);
+  const [err, setErr] = useState<string | undefined>();
+  const act = useAction();
+  const load = async () => {
+    try {
+      const s = await api.dpStatus(); setSt(s);
+      if (s.state === "ready") { const r = await api.dpRecoveryKey(); setDoc(r.pending ? r.recovery : undefined); }
+    } catch (e) { setErr(humanError(e)); }
+  };
+  useEffect(() => { void load(); }, []);
+  const view = recoveryView(st, !!doc);
+  useEffect(() => onReady(canContinue(view, confirmed)), [view, confirmed]);
+  if (err) return <ErrorNote error={err} />;
+  if (view === "loading") return <div style={{ display: "flex", gap: 8, alignItems: "center" }}><Spinner /> <span class="muted">Opening your key file...</span></div>;
+  if (view === "setup") return <PassphraseSetup why={st?.why} onDone={() => void load()} />;
+  if (view === "unlock" && st) return <LockedPanel st={st} onUnlocked={() => void load()} />;
+  if (view === "saved") return <div style={{ display: "flex", gap: 8, alignItems: "center" }}><Icon name="check" size={15} /><span>Your recovery key is saved. You can make a new one in Settings, Privacy and data.</span></div>;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {doc && <RecoveryKeyBox doc={doc} onCopied={toast} />}
+      <div class="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>Keep it somewhere safe, like a password manager or a printed sheet. Anyone with this key and a copy of your Mini data can read it, and Mini cannot show it again. If this computer's keychain ever stops working, this key is the way back in.</div>
+      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13.5, fontWeight: 600 }}>
+        <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed((e.target as HTMLInputElement).checked)} />I saved my recovery key
+      </label>
+      <ErrorNote error={act.error} />
+      {st?.protection && <div class="muted" style={{ fontSize: 12 }}>Protection on this computer: {st.protection}.</div>}
+    </div>
+  );
+}
+
+/** Tell the host the key was saved. Called by Continue. */
+export const acknowledgeRecovery = () => api.dpAcknowledge();

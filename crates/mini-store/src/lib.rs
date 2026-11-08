@@ -5,6 +5,11 @@
 
 pub use mini_contract;
 
+pub mod protect;
+mod sealed;
+pub use protect::Protection;
+pub use sealed::{HistoryActor, HistoryEntry, HistoryQuery, SealColumn, SealSource};
+
 use mini_contract::{
     now_ms, Actor, ActivityEvent, ApprovalRequest, Context, ErrorCode, Grant, InstalledApp, Manifest, MiniError,
     MiniResult, RequestStatus, Rule, RuleDecision, Scope, ScopeKind,
@@ -78,6 +83,15 @@ const MIGRATIONS: &[&str] = &[
     // v2: an `allow_once` approval is bound to the exact input the person saw (canonical-JSON hash).
     r#"
     ALTER TABLE requests ADD COLUMN input_hash TEXT;
+    "#,
+    // v3: browsing history owned by the host (url and title are sealed; time and actor stay plain for retention).
+    r#"
+    CREATE TABLE history (
+        id TEXT PRIMARY KEY, visited_at INTEGER NOT NULL, actor_kind TEXT NOT NULL, run_id TEXT, app_id TEXT,
+        url TEXT NOT NULL, title TEXT NOT NULL
+    );
+    CREATE INDEX history_at ON history (visited_at);
+    CREATE INDEX history_run ON history (run_id);
     "#,
 ];
 
@@ -230,6 +244,16 @@ fn status_str(s: RequestStatus) -> &'static str {
     }
 }
 
+pub(crate) fn kv_aad(namespace: &str, key: &str) -> mini_seal::aad::Aad {
+    mini_seal::aad::Aad::new("kv", "kv", "value").key(namespace).key(key)
+}
+pub(crate) fn req_aad(id: &str) -> mini_seal::aad::Aad {
+    mini_seal::aad::Aad::new("requests", "requests", "json").key(id)
+}
+pub(crate) fn activity_aad(id: &str, column: &str) -> mini_seal::aad::Aad {
+    mini_seal::aad::Aad::new("activity", "activity", column).key(id)
+}
+
 fn to_json<T: Serialize>(v: &T) -> MiniResult<String> {
     serde_json::to_string(v).map_err(json_err)
 }
@@ -242,6 +266,7 @@ fn from_json<T: serde::de::DeserializeOwned>(s: &str) -> MiniResult<T> {
 pub struct Store {
     conn: Mutex<Connection>,
     path: Option<PathBuf>,
+    protection: Protection,
 }
 
 impl Store {
@@ -255,14 +280,27 @@ impl Store {
         conn.pragma_update(None, "synchronous", "NORMAL").map_err(db_err)?;
         conn.pragma_update(None, "foreign_keys", "ON").map_err(db_err)?;
         conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(db_err)?;
-        let store = Store { conn: Mutex::new(conn), path: Some(path.to_path_buf()) };
+        let store = Store { conn: Mutex::new(conn), path: Some(path.to_path_buf()), protection: Protection::off() };
         store.migrate()?;
         Ok(store)
     }
 
+    /// Open for the host: sealed columns are locked until a keyring is installed with
+    /// `protection().install(..)`; nothing personal is ever written as plaintext in between.
+    pub fn open_protected(path: &Path) -> MiniResult<Store> {
+        let store = Store::open(path)?;
+        store.protection.set_locked("starting");
+        store.conn().pragma_update(None, "secure_delete", "ON").map_err(db_err)?;
+        Ok(store)
+    }
+
+    pub fn protection(&self) -> &Protection {
+        &self.protection
+    }
+
     pub fn open_in_memory() -> MiniResult<Store> {
         let conn = Connection::open_in_memory().map_err(db_err)?;
-        let store = Store { conn: Mutex::new(conn), path: None };
+        let store = Store { conn: Mutex::new(conn), path: None, protection: Protection::off() };
         store.migrate()?;
         Ok(store)
     }
@@ -278,6 +316,11 @@ impl Store {
     fn migrate(&self) -> MiniResult<()> {
         let mut conn = self.conn();
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(db_err)?;
+        if version > MIGRATIONS.len() as i64 {
+            // One-way gate: a build that does not know this schema (and its sealed values) must not touch it.
+            return Err(MiniError::new(ErrorCode::Conflict, "This profile was written by a newer version of Mini. Update Mini to open it.")
+                .with_detail(serde_json::json!({ "reason": "profile_too_new", "found": version })));
+        }
         for (i, sql) in MIGRATIONS.iter().enumerate() {
             let v = i as i64 + 1;
             if v <= version {
@@ -852,6 +895,7 @@ impl Store {
     /// `allow_once` decision on it only covers a later call whose input hashes the same.
     pub fn request_insert_bound(&self, r: &ApprovalRequest, input_hash: Option<&str>) -> MiniResult<()> {
         let kind = to_json(&r.kind)?;
+        let sealed = self.protection.seal("requests", &req_aad(&r.id), &to_json(r)?)?;
         self.conn()
             .execute(
                 "INSERT INTO requests (id, kind, status, actor_json, action, task, consumed, created_at, expires_at, json, input_hash)
@@ -865,7 +909,7 @@ impl Store {
                     r.task,
                     r.created_at,
                     r.expires_at,
-                    to_json(r)?,
+                    sealed,
                     input_hash
                 ],
             )
@@ -874,11 +918,12 @@ impl Store {
     }
 
     pub fn request_update(&self, r: &ApprovalRequest) -> MiniResult<bool> {
+        let sealed = self.protection.seal("requests", &req_aad(&r.id), &to_json(r)?)?;
         let n = self
             .conn()
             .execute(
                 "UPDATE requests SET status = ?2, expires_at = ?3, json = ?4 WHERE id = ?1",
-                params![r.id, status_str(r.status), r.expires_at, to_json(r)?],
+                params![r.id, status_str(r.status), r.expires_at, sealed],
             )
             .map_err(db_err)?;
         Ok(n > 0)
@@ -890,27 +935,28 @@ impl Store {
             .query_row("SELECT json FROM requests WHERE id = ?1", [id], |r| r.get(0))
             .optional()
             .map_err(db_err)?;
-        s.map(|s| from_json(&s)).transpose()
+        s.map(|s| from_json(&self.protection.open("requests", &req_aad(id), &s)?)).transpose()
     }
 
     pub fn request_list(&self, status: Option<RequestStatus>, limit: usize) -> MiniResult<Vec<ApprovalRequest>> {
         let conn = self.conn();
         let limit = limit.clamp(1, 1000) as i64;
-        let rows: Vec<String> = match status {
+        let rows: Vec<(String, String)> = match status {
             Some(s) => {
                 let mut st = conn
-                    .prepare("SELECT json FROM requests WHERE status = ?1 ORDER BY created_at DESC LIMIT ?2")
+                    .prepare("SELECT id, json FROM requests WHERE status = ?1 ORDER BY created_at DESC LIMIT ?2")
                     .map_err(db_err)?;
-                let r = st.query_map(params![status_str(s), limit], |r| r.get(0)).map_err(db_err)?;
+                let r = st.query_map(params![status_str(s), limit], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err)?;
                 r.collect::<Result<_, _>>().map_err(db_err)?
             }
             None => {
-                let mut st = conn.prepare("SELECT json FROM requests ORDER BY created_at DESC LIMIT ?1").map_err(db_err)?;
-                let r = st.query_map([limit], |r| r.get(0)).map_err(db_err)?;
+                let mut st = conn.prepare("SELECT id, json FROM requests ORDER BY created_at DESC LIMIT ?1").map_err(db_err)?;
+                let r = st.query_map([limit], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err)?;
                 r.collect::<Result<_, _>>().map_err(db_err)?
             }
         };
-        rows.iter().map(|s| from_json(s)).collect()
+        drop(conn);
+        rows.iter().map(|(id, s)| from_json(&self.protection.open("requests", &req_aad(id), s)?)).collect()
     }
 
     /// Mark pending requests whose expiry passed as expired; returns their ids.
@@ -918,11 +964,11 @@ impl Store {
         let due: Vec<ApprovalRequest> = {
             let conn = self.conn();
             let mut st = conn
-                .prepare("SELECT json FROM requests WHERE status = 'pending' AND expires_at <= ?1")
+                .prepare("SELECT id, json FROM requests WHERE status = 'pending' AND expires_at <= ?1")
                 .map_err(db_err)?;
-            let r = st.query_map([now], |r| r.get::<_, String>(0)).map_err(db_err)?;
-            let raw: Vec<String> = r.collect::<Result<_, _>>().map_err(db_err)?;
-            raw.iter().map(|s| from_json(s)).collect::<MiniResult<_>>()?
+            let r = st.query_map([now], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(db_err)?;
+            let raw: Vec<(String, String)> = r.collect::<Result<_, _>>().map_err(db_err)?;
+            raw.iter().map(|(id, s)| from_json(&self.protection.open("requests", &req_aad(id), s)?)).collect::<MiniResult<_>>()?
         };
         let mut ids = Vec::new();
         for mut r in due {
@@ -960,21 +1006,21 @@ impl Store {
     ) -> MiniResult<Option<ApprovalRequest>> {
         let actor_json = to_json(actor)?;
         let now = now_ms();
-        let candidates: Vec<(String, i64, Option<String>)> = {
+        let candidates: Vec<(String, String, i64, Option<String>)> = {
             let conn = self.conn();
             let mut st = conn
                 .prepare(
-                    "SELECT json, consumed, input_hash FROM requests WHERE status = 'allowed' AND action = ?1
+                    "SELECT id, json, consumed, input_hash FROM requests WHERE status = 'allowed' AND action = ?1
                      AND (actor_json = ?2 OR (task IS NOT NULL AND task = ?3)) ORDER BY created_at DESC LIMIT 50",
                 )
                 .map_err(db_err)?;
             let r = st
-                .query_map(params![action, actor_json, task], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .query_map(params![action, actor_json, task], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
                 .map_err(db_err)?;
             r.collect::<Result<_, _>>().map_err(db_err)?
         };
-        for (json, consumed, hash) in candidates {
-            let req: ApprovalRequest = from_json(&json)?;
+        for (rid, json, consumed, hash) in candidates {
+            let req: ApprovalRequest = from_json(&self.protection.open("requests", &req_aad(&rid), &json)?)?;
             match req.decision {
                 Some(mini_contract::Decision::AllowTask) => {
                     let within = match (req.limits.get("expiresInMs").and_then(|v| v.as_i64()), req.decided_at) {
@@ -1059,18 +1105,19 @@ impl Store {
     // ------------------------------------------------------------ activity
 
     pub fn activity_insert(&self, e: &ActivityEvent) -> MiniResult<()> {
+        let (summary, body) = self.activity_columns(e)?;
         self.conn()
             .execute(
                 "INSERT INTO activity (id, at, actor_kind, app_id, kind, action, result, task, summary, json)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                params![e.id, e.at, e.actor.kind_str(), e.app_id, e.kind, e.action, e.result, e.task, e.summary, to_json(e)?],
+                params![e.id, e.at, e.actor.kind_str(), e.app_id, e.kind, e.action, e.result, e.task, summary, body],
             )
             .map_err(db_err)?;
         Ok(())
     }
 
     pub fn activity_query(&self, q: &ActivityQuery) -> MiniResult<Vec<ActivityEvent>> {
-        let mut sql = String::from("SELECT json FROM activity WHERE 1 = 1");
+        let mut sql = String::from("SELECT id, json FROM activity WHERE 1 = 1");
         let mut p: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         if let Some(a) = &q.actor_kind {
             p.push(Box::new(a.clone()));
@@ -1088,23 +1135,45 @@ impl Store {
             p.push(Box::new(b));
             sql.push_str(&format!(" AND at < ?{}", p.len()));
         }
-        if let Some(text) = q.q.as_ref().filter(|t| !t.is_empty()) {
-            let like = format!("%{}%", text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-            p.push(Box::new(like));
-            let n = p.len();
-            sql.push_str(&format!(
-                " AND (summary LIKE ?{n} ESCAPE '\\' OR action LIKE ?{n} ESCAPE '\\' OR kind LIKE ?{n} ESCAPE '\\')"
-            ));
+        let limit = if q.limit == 0 { 100 } else { q.limit.min(1000) };
+        // The summary is sealed, so text search happens after unsealing; page through the rows until enough match.
+        let needle = q.q.as_ref().filter(|t| !t.is_empty()).map(|t| t.to_lowercase());
+        let page = if needle.is_some() { 500usize } else { limit };
+        let mut out: Vec<ActivityEvent> = Vec::new();
+        let mut offset = 0usize;
+        loop {
+            let mut pp: Vec<&dyn rusqlite::ToSql> = p.iter().map(|b| b.as_ref()).collect();
+            let (l, o) = (page as i64, offset as i64);
+            pp.push(&l);
+            pp.push(&o);
+            let full = format!("{sql} ORDER BY at DESC, id DESC LIMIT ?{} OFFSET ?{}", p.len() + 1, p.len() + 2);
+            let raw: Vec<(String, String)> = {
+                let conn = self.conn();
+                let mut st = conn.prepare(&full).map_err(db_err)?;
+                let rows = st.query_map(pp.as_slice(), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(db_err)?;
+                rows.collect::<Result<_, _>>().map_err(db_err)?
+            };
+            let n = raw.len();
+            for (id, js) in raw {
+                let ev: ActivityEvent = from_json(&self.protection.open("activity", &activity_aad(&id, "json"), &js)?)?;
+                if let Some(t) = &needle {
+                    let hit = ev.summary.to_lowercase().contains(t)
+                        || ev.action.as_deref().unwrap_or("").to_lowercase().contains(t)
+                        || ev.kind.to_lowercase().contains(t);
+                    if !hit {
+                        continue;
+                    }
+                }
+                out.push(ev);
+                if out.len() >= limit {
+                    return Ok(out);
+                }
+            }
+            if needle.is_none() || n < page || offset > 50_000 {
+                return Ok(out);
+            }
+            offset += page;
         }
-        let limit = if q.limit == 0 { 100 } else { q.limit.min(1000) } as i64;
-        p.push(Box::new(limit));
-        sql.push_str(&format!(" ORDER BY at DESC, id DESC LIMIT ?{}", p.len()));
-        let conn = self.conn();
-        let mut st = conn.prepare(&sql).map_err(db_err)?;
-        let refs: Vec<&dyn rusqlite::ToSql> = p.iter().map(|b| b.as_ref()).collect();
-        let rows = st.query_map(refs.as_slice(), |r| r.get::<_, String>(0)).map_err(db_err)?;
-        let raw: Vec<String> = rows.collect::<Result<_, _>>().map_err(db_err)?;
-        raw.iter().map(|s| from_json(s)).collect()
     }
 
     /// `(day_start_ms_utc, actor_kind, count)` for activity since `since`.
@@ -1145,15 +1214,16 @@ impl Store {
             .query_row("SELECT value FROM kv WHERE namespace = ?1 AND key = ?2", [namespace, key], |r| r.get(0))
             .optional()
             .map_err(db_err)?;
-        s.map(|s| from_json(&s)).transpose()
+        s.map(|s| from_json(&self.kv_open(namespace, key, &s)?)).transpose()
     }
 
     pub fn kv_set(&self, namespace: &str, key: &str, value: &Value) -> MiniResult<()> {
+        let stored = self.kv_seal(namespace, key, &to_json(value)?)?;
         self.conn()
             .execute(
                 "INSERT INTO kv (namespace, key, value, updated_at) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT(namespace, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-                params![namespace, key, to_json(value)?, now_ms()],
+                params![namespace, key, stored, now_ms()],
             )
             .map_err(db_err)?;
         Ok(())
@@ -1520,6 +1590,7 @@ mod tests {
             decided_at: None,
             routed_to: "user".into(),
             answer: None,
+            via: None,
         };
         s.request_insert(&r).unwrap();
         assert_eq!(s.request_list(Some(RequestStatus::Pending), 10).unwrap().len(), 1);
@@ -1571,6 +1642,7 @@ mod tests {
             decided_at: Some(now_ms()),
             routed_to: "user".into(),
             answer: None,
+            via: None,
         };
         s.request_insert_bound(&r, Some("hash-seen")).unwrap();
         assert_eq!(s.request_input_hash(&r.id).unwrap().as_deref(), Some("hash-seen"));

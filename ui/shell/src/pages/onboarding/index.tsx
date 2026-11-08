@@ -22,6 +22,7 @@ import { Choice } from "../settings/SettingsUi";
 import { PermissionLines } from "../library/InstallFlow";
 import { acceptedIds, installSource, reviewLines, type ReviewLine } from "../library/logic";
 import { EngineChoice } from "./EngineStep";
+import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
 import { FLOWS, PROGRESS_KEY, askCount, dashboardId, defaultSelection, localEntries, newAccountId, nextStep, parseProgress, prevStep, sortFirstParty, stepInfo, type Start, type Step } from "./logic";
 
 const readProgress = () => { try { return parseProgress(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "null")); } catch { return undefined; } };
@@ -71,6 +72,7 @@ export function OnboardingPage(props: PageProps) {
           <div key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={`Setup, ${step === "welcome" ? "welcome" : `step ${info.index - 1} of ${info.total - 1}`}`}>
             {step === "welcome" && <Welcome {...ctx} />}
             {step === "workspace" && <Workspace {...ctx} value={start} onChange={setStart} />}
+            {step === "recovery" && <RecoveryStep {...ctx} />}
             {step === "engine" && <BrowserEngine {...ctx} />}
             {step === "apps" && <Apps {...ctx} picked={picked} onPick={setPicked} />}
             {step === "model" && <Model {...ctx} />}
@@ -220,6 +222,20 @@ function CombinedReview({ reviews, onClose, onDone }: { reviews: InstallReview[]
       ))}
       <ErrorNote error={act.error} />
     </Dialog>
+  );
+}
+
+// ------------------------------------------------------------------ recovery key (D13)
+function RecoveryStep(c: Ctx) {
+  const [ready, setReady] = useState(false);
+  const act = useAction();
+  const go = async () => { const ok = await act.run(() => acknowledgeRecovery()); if (ok !== undefined) c.next(); };
+  return (
+    <Frame title="Save your recovery key" sub="Your chats, terminal text and browsing history are encrypted on this computer. This key opens them if the keychain ever fails." left={stepText(c)}
+      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={() => void go()} disabled={!ready || act.busy}>{act.busy ? "Saving..." : "Continue"}</Button></>}>
+      <RecoveryBody toast={(m) => c.toast(m)} onReady={setReady} />
+      <ErrorNote error={act.error} />
+    </Frame>
   );
 }
 

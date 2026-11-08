@@ -3,13 +3,13 @@ import type { CatalogEntry } from "@mini/types";
 import type { InstallReview } from "../../api/client";
 
 export type Start = "me" | "org" | "portal";
-export type Step = "welcome" | "workspace" | "engine" | "apps" | "model" | "account" | "managed" | "portal" | "done";
+export type Step = "welcome" | "workspace" | "recovery" | "engine" | "apps" | "model" | "account" | "managed" | "portal" | "done";
 
 /** Every path: welcome, where Mini lives, the browser engine, starter apps, the agent's model. `done` ends each. */
 export const FLOWS: Record<Start, Step[]> = {
-  me: ["welcome", "workspace", "engine", "apps", "model"],
-  org: ["welcome", "workspace", "account", "managed", "engine", "apps", "model"],
-  portal: ["welcome", "workspace", "portal", "account", "managed", "engine", "apps", "model"],
+  me: ["welcome", "workspace", "recovery", "engine", "apps", "model"],
+  org: ["welcome", "workspace", "recovery", "account", "managed", "engine", "apps", "model"],
+  portal: ["welcome", "workspace", "recovery", "portal", "account", "managed", "engine", "apps", "model"],
 };
 
 export const stepInfo = (start: Start, step: Step) => ({ index: step === "done" ? FLOWS[start].length : FLOWS[start].indexOf(step) + 1, total: FLOWS[start].length });
