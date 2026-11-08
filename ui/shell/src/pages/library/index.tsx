@@ -18,7 +18,7 @@ import { AppSettings } from "./AppSettings";
 import { FileDialog } from "./FileDialog";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
 import { PublishDialog } from "./PublishDialog";
-import { KIND_CHIPS, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedStatus, installSource, kindLabel, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
+import { KIND_CHIPS, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedStatus, installSource, kindLabel, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
 
 export function LibraryPage(props: PageProps) {
   const tree = useContexts();
@@ -120,6 +120,12 @@ export function LibraryPage(props: PageProps) {
             {KIND_CHIPS.map((c) => <button type="button" class="kind-chip" aria-pressed={kind === c.value} onClick={() => setKind(c.value)}>{c.label}<span class="num muted"> {counts[c.value]}</span></button>)}
           </div>
         )}
+        {installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => <div role="alert" key={`${a.id}:${n.scope?.kind}:${n.scope?.id ?? ""}`} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 10, background: "var(--warn-wash)", color: "var(--ink)", fontSize: 13 }}>
+          <span style={{ color: "var(--warn-ink)", display: "flex" }}><Icon name="warn" size={15} /></span>
+          <span>{n.message}</span>
+          <span style={{ flex: 1 }} />
+          <Button size="sm" onClick={() => openSettings(a.id)}>Open</Button>
+        </div>))}
         {tab === "apps" && updates.length > 0 && (
           <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 10, background: "var(--progress-wash)", color: "var(--ink)", fontSize: 13 }}>
             <span style={{ color: "var(--progress)", display: "flex" }}><Icon name="refresh" size={15} /></span>

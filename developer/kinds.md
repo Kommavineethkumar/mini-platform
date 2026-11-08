@@ -109,17 +109,20 @@ No view: a worker and its actions.
   "kind": "service",
   "entry": { "worker": "worker.js" },
   "actions": [
-    { "id": "water.remind.v1", "title": "Remind me to drink", "sideEffect": "local", "handler": "worker" },
-    { "id": "water.schedule.v1", "title": "Remind me every hour", "sideEffect": "local", "handler": "worker" }
+    { "id": "water.remind.v1", "title": "Remind me to drink", "sideEffect": "local", "handler": "worker" }
   ],
   "capabilities": [
-    { "id": "schedule", "reason": "Run the reminder every hour" },
     { "id": "notify", "reason": "Show the reminder" }
-  ]
+  ],
+  "background": {
+    "triggers": [
+      { "id": "hourly", "on": "schedule", "action": "water.remind.v1", "schedule": { "every": "1h" } }
+    ]
+  }
 }
 ```
 
-Today a service runs when something calls one of its actions: an agent, the command line, another app, or a schedule that one of its own actions set up through the `schedule` capability (that is what `water.schedule.v1` does). The `background` block, with triggers that start work by themselves, is accepted in the manifest and makes a package a service, but Mini does not run it yet.
+A service runs when something calls one of its actions (an agent, the command line, another app) and, with a `background` block, by itself: when Mini starts, on a schedule, at an interval, or when one of a short list of events happens. It runs while Mini is running, including with no window open when the person keeps Mini in the background, and it stops when Mini quits. A service from outside Mini does nothing until the person turns it on in Settings, Running. See [Services and background work](background.md).
 
 ### Plugin (Add-on)
 

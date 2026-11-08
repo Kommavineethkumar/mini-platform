@@ -1,10 +1,10 @@
-// A service has no screen: its actions run in the host (QuickJS) when a schedule fires, an agent calls them or you press them in the palette.
+// A service has no screen: its actions run in the host (QuickJS) when a `background` trigger fires (manifest.json), an agent calls them or you press them in the palette.
+// A service from outside Mini does nothing until the person turns it on in Settings, Running.
 // Only `ctx.cap(...)` reaches the outside world, and only for capabilities declared in manifest.json.
 import { defineWorker } from "@mini/sdk/worker";
 
 export type Actions = {
   "__NS__.run.v1": { input: Record<string, never>; output: { runs: number; at: number } };
-  "__NS__.schedule.v1": { input: { every?: string }; output: { scheduled: string } };
 __SURFACE_TYPES__};
 
 export default defineWorker<Actions>({
@@ -14,10 +14,5 @@ export default defineWorker<Actions>({
     await ctx.cap("storage.kv", "set", { key: "runs", value: runs });
     ctx.log("ran", runs);
     return { runs, at: Date.now() };
-  },
-  async "__NS__.schedule.v1"(input, ctx) {
-    const every = String(input?.every ?? "1h");
-    await ctx.cap("schedule", "set", { id: "main", action: "__NS__.run.v1", every, label: "__TITLE__" });
-    return { scheduled: every };
   },
 __SURFACE_ACTIONS__});

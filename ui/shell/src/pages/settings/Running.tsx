@@ -1,0 +1,86 @@
+// Settings > Running (AK11, D27): every service and background task with its state, last run and result, next run, trigger and
+// what it uses, plus Pause, Resume, Run now and Turn off. A third-party service stays off until it is turned on here. The page
+// follows `running.changed` and checks again every few seconds so "next run" stays honest.
+import { useEffect, useState } from "preact/hooks";
+import { Button, ErrorNote, Pill, Section } from "@mini/kit";
+import type { RunningRow } from "@mini/types";
+import { api } from "../../api/client";
+import { eventTaps } from "../../state/store";
+import { useAction, useLoad } from "../common/hooks";
+import type { PageProps } from "../common/shell";
+import { SectionHead } from "./SettingsUi";
+import { agoText, nextText, offNote, pauseBanner, resultText, rowButtons, sortRows, STATE_LABEL, stateKind, summaryLine, usageText } from "./runningModel";
+
+export function Running(props: { toast: PageProps["toast"] }) {
+  const load = useLoad(() => api.running(), []);
+  const act = useAction();
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => { setNow(Date.now()); void load.reload(); }, 5000);
+    const tap = (ev: { type: string }) => { if (ev.type === "running.changed" || ev.type === "settings.changed") void load.reload(); };
+    eventTaps.add(tap as never);
+    return () => { clearInterval(t); eventTaps.delete(tap as never); };
+  }, []);
+  const list = load.data;
+  const banner = pauseBanner(list, now);
+  const paused = !!banner;
+  const rows = sortRows(list?.items ?? []);
+
+  const press = async (r: RunningRow, id: "enable" | "disable" | "pause" | "resume" | "run") => {
+    const done = await act.run(async () => {
+      if (id === "run") {
+        const out = await api.runningRun(r.appId);
+        return out.skipped ? `${r.name} is already running.` : `${r.name} started.`;
+      }
+      await api.runningAct(r.appId, id);
+      return { enable: `${r.name} is on.`, disable: `${r.name} is off.`, pause: `${r.name} is paused.`, resume: `${r.name} resumed.` }[id];
+    });
+    if (typeof done === "string") props.toast(done);
+    void load.reload();
+  };
+
+  return (
+    <>
+      <SectionHead title="Running" sub="Services and background tasks. They run while Mini is running, even with no window open when you keep Mini in the background, and stop when you quit Mini. Apps from outside Mini stay off until you turn them on." />
+      {banner && <div role="status" data-testid="running-paused" style={{ borderRadius: 10, background: "var(--warn-wash)", padding: "10px 12px", fontSize: 12.5 }}>{banner}</div>}
+      {list && !list.policy.allowThirdParty && <div role="status" data-testid="running-blocked" style={{ borderRadius: 10, background: "var(--warn-wash)", padding: "10px 12px", fontSize: 12.5 }}>Your organization does not allow services from outside Mini.</div>}
+      <Section title="Services and tasks" sub={summaryLine(list)}>
+        {rows.length === 0 && <span class="muted" style={{ fontSize: 12.5 }}>{list ? "Nothing here works in the background yet. An app that does shows up here after you install it." : "Loading..."}</span>}
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {rows.map((r) => <Row key={r.appId} r={r} now={now} paused={paused} busy={act.busy} onPress={(id) => void press(r, id)} />)}
+        </div>
+        <ErrorNote error={act.error} />
+      </Section>
+    </>
+  );
+}
+
+function Row(props: { r: RunningRow; now: number; paused: boolean; busy: boolean; onPress: (id: "enable" | "disable" | "pause" | "resume" | "run") => void }) {
+  const { r, now } = props;
+  const u = usageText(r);
+  const note = offNote(r);
+  const buttons = rowButtons(r, props.paused);
+  return (
+    <div data-testid={`running-${r.appId}`} style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <b style={{ fontWeight: 600 }}>{r.name}</b>
+          <span class="muted" style={{ display: "block", fontSize: 11.5 }}>{r.publisher}{r.firstParty ? "" : " (not from Mini)"}</span>
+        </div>
+        <Pill kind={stateKind(r.state)}>{r.state === "paused" || r.state === "error" ? r.stateText : STATE_LABEL[r.state]}</Pill>
+        {buttons.map((b) => <Button key={b.id} size="sm" kind={b.id === "enable" ? "primary" : undefined} disabled={props.busy} onClick={() => props.onPress(b.id)}>{b.label}</Button>)}
+      </div>
+      {note && <div class="muted" style={{ fontSize: 12.5 }}>{note}</div>}
+      {r.state === "paused" && r.pausedDetail && <div style={{ fontSize: 12.5 }}>{r.pausedDetail} Press Resume to let it try again.</div>}
+      <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "4px 14px", margin: 0, fontSize: 12.5 }}>
+        <dt class="muted">Last run</dt><dd data-testid="last-run" style={{ margin: 0 }}>{agoText(r.lastAt, now)}{r.lastAt ? `, ${resultText(r)}` : ""}</dd>
+        <dt class="muted">Next run</dt><dd data-testid="next-run" style={{ margin: 0 }}>{r.state === "enabled" || r.state === "running" ? nextText(r.nextAt, now) : "Not scheduled"}</dd>
+        <dt class="muted">Runs when</dt>
+        <dd style={{ margin: 0 }}>{r.triggers.map((t) => t.describe).join(" · ")}</dd>
+        <dt class="muted">Last run used</dt><dd style={{ margin: 0 }}>{u.last}</dd>
+        <dt class="muted">Limits</dt><dd class="muted" style={{ margin: 0 }}>{u.limits}</dd>
+      </dl>
+      {r.usage.throttled && r.state !== "paused" && <div style={{ fontSize: 12.5 }}>Slowed down: the last run {r.usage.overrunReason}.</div>}
+    </div>
+  );
+}

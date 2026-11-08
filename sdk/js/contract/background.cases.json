@@ -1,0 +1,557 @@
+{
+ "doc": "Shared by crates/mini-contract/src/background.rs and sdk/types/background.ts (sdk/js/test/background.test.ts). `base` plus each case's `background` is a manifest; `error` is the exact first install error, absent when it installs. Change all three together.",
+ "base": {
+  "schema": "mini.app/v1",
+  "id": "dev.acme.svc",
+  "name": "Svc",
+  "version": "1.0.0",
+  "publisher": {
+   "id": "acme",
+   "name": "Acme"
+  },
+  "entry": {
+   "worker": "worker.js"
+  },
+  "actions": [
+   {
+    "id": "svc.run.v1",
+    "title": "Run",
+    "sideEffect": "none",
+    "handler": "worker"
+   },
+   {
+    "id": "svc.view.v1",
+    "title": "View",
+    "sideEffect": "none",
+    "handler": "ui"
+   }
+  ],
+  "capabilities": [
+   {
+    "id": "storage.kv",
+    "reason": "Count runs"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "name": "startup",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.run.v1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "all four trigger types with budget, capabilities and concurrency",
+   "background": {
+    "triggers": [
+     {
+      "id": "hello",
+      "on": "startup",
+      "action": "svc.run.v1"
+     },
+     {
+      "id": "hourly",
+      "on": "schedule",
+      "action": "svc.run.v1",
+      "schedule": {
+       "every": "1h"
+      }
+     },
+     {
+      "id": "tick",
+      "on": "interval",
+      "action": "svc.run.v1",
+      "everySec": 300
+     },
+     {
+      "id": "ev",
+      "on": "event:schedule.fired",
+      "action": "svc.run.v1",
+      "minIntervalSec": 30
+     }
+    ],
+    "budget": {
+     "timeMs": 5000,
+     "cpuMs": 100,
+     "memoryMb": 8
+    },
+    "capabilities": [
+     "storage.kv"
+    ],
+    "concurrency": {
+     "overlap": "skip"
+    }
+   }
+  },
+  {
+   "name": "daily and weekdays",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "schedule",
+      "action": "svc.run.v1",
+      "schedule": {
+       "daily": "08:30",
+       "weekdays": true
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "cron",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "schedule",
+      "action": "svc.run.v1",
+      "schedule": {
+       "cron": "*/15 9-17 * * 1-5",
+       "tzOffsetMinutes": 330
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "every as an object and a number",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "schedule",
+      "action": "svc.run.v1",
+      "schedule": {
+       "every": 90
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "no worker",
+   "noWorker": true,
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.run.v1"
+     }
+    ]
+   },
+   "error": "background: the triggers run worker actions, so entry.worker is required"
+  },
+  {
+   "name": "no triggers",
+   "background": {
+    "triggers": []
+   },
+   "error": "background.triggers: list at least one trigger"
+  },
+  {
+   "name": "bad id",
+   "background": {
+    "triggers": [
+     {
+      "id": "Bad Id",
+      "on": "startup",
+      "action": "svc.run.v1"
+     }
+    ]
+   },
+   "error": "background.triggers[0].id must be 1 to 40 characters of a-z, 0-9, . _ -"
+  },
+  {
+   "name": "duplicate id",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.run.v1"
+     },
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.run.v1"
+     }
+    ]
+   },
+   "error": "background.triggers[1].id: `a` is declared twice"
+  },
+  {
+   "name": "unknown action",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.nope.v1"
+     }
+    ]
+   },
+   "error": "background.triggers[0].action names `svc.nope.v1`, which is not one of this package's actions"
+  },
+  {
+   "name": "a view action",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.view.v1"
+     }
+    ]
+   },
+   "error": "background.triggers[0].action `svc.view.v1` runs in a view; background work runs worker actions only"
+  },
+  {
+   "name": "input not an object",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.run.v1",
+      "input": [
+       1
+      ]
+     }
+    ]
+   },
+   "error": "background.triggers[0].input must be an object"
+  },
+  {
+   "name": "not a trigger",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "weekly",
+      "action": "svc.run.v1"
+     }
+    ]
+   },
+   "error": "background.triggers[0].on `weekly` is not a trigger. Use startup, schedule, interval or event:<type> (an allowed event, for example event:schedule.fired)"
+  },
+  {
+   "name": "schedule missing",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "schedule",
+      "action": "svc.run.v1"
+     }
+    ]
+   },
+   "error": "background.triggers[0].schedule is required for a schedule trigger, for example {\"every\": \"1h\"}"
+  },
+  {
+   "name": "every too long",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "schedule",
+      "action": "svc.run.v1",
+      "schedule": {
+       "every": "8d"
+      }
+     }
+    ]
+   },
+   "error": "background.triggers[0].schedule every must be between 1 minute and 7 days, like 15m, 2h or 1d"
+  },
+  {
+   "name": "two schedule kinds",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "schedule",
+      "action": "svc.run.v1",
+      "schedule": {
+       "every": "1h",
+       "cron": "* * * * *"
+      }
+     }
+    ]
+   },
+   "error": "background.triggers[0].schedule give exactly one of every, daily or cron"
+  },
+  {
+   "name": "bad daily",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "schedule",
+      "action": "svc.run.v1",
+      "schedule": {
+       "daily": "25:00"
+      }
+     }
+    ]
+   },
+   "error": "background.triggers[0].schedule daily must be a time like 08:30"
+  },
+  {
+   "name": "bad cron",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "schedule",
+      "action": "svc.run.v1",
+      "schedule": {
+       "cron": "*/0 * * * *"
+      }
+     }
+    ]
+   },
+   "error": "background.triggers[0].schedule cron needs five valid fields: minute hour day-of-month month day-of-week"
+  },
+  {
+   "name": "bad days",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "schedule",
+      "action": "svc.run.v1",
+      "schedule": {
+       "daily": "08:00",
+       "days": [
+        9
+       ]
+      }
+     }
+    ]
+   },
+   "error": "background.triggers[0].schedule days are 0 (Sunday) to 6 (Saturday)"
+  },
+  {
+   "name": "interval needs everySec",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "interval",
+      "action": "svc.run.v1"
+     }
+    ]
+   },
+   "error": "background.triggers[0].everySec is required for an interval trigger"
+  },
+  {
+   "name": "interval too fast",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "interval",
+      "action": "svc.run.v1",
+      "everySec": 10
+     }
+    ]
+   },
+   "error": "background.triggers[0].everySec must be between 60 and 86400 seconds"
+  },
+  {
+   "name": "a field of another trigger type",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.run.v1",
+      "everySec": 100
+     }
+    ]
+   },
+   "error": "background.triggers[0].everySec belongs to interval triggers, not startup triggers"
+  },
+  {
+   "name": "an event outside the allowlist fails install",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.run.v1"
+     },
+     {
+      "id": "b",
+      "on": "event:vault.status",
+      "action": "svc.run.v1"
+     }
+    ]
+   },
+   "error": "background.triggers[1].on: `vault.status` is not an event third-party code may listen to. Allowed events: app.event, schedule.fired, schedule.paused, service.exited, fs.changed, sidebar.changed, session.unlocked, network.online, download.finished."
+  },
+  {
+   "name": "event gap out of range",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "event:app.event",
+      "action": "svc.run.v1",
+      "minIntervalSec": 0
+     }
+    ]
+   },
+   "error": "background.triggers[0].minIntervalSec must be between 1 and 86400 seconds"
+  },
+  {
+   "name": "only skip",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.run.v1"
+     }
+    ],
+    "concurrency": {
+     "overlap": "queue"
+    }
+   },
+   "error": "background.concurrency.overlap: only \"skip\" exists. A run that is still going makes the next one skip."
+  },
+  {
+   "name": "memory above the worker cap",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.run.v1"
+     }
+    ],
+    "budget": {
+     "memoryMb": 200
+    }
+   },
+   "error": "background.budget.memoryMb must be between 1 and 64 MB"
+  },
+  {
+   "name": "time too small",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.run.v1"
+     }
+    ],
+    "budget": {
+     "timeMs": 5
+    }
+   },
+   "error": "background.budget.timeMs must be between 1000 and 600000 ms"
+  },
+  {
+   "name": "a capability the package does not declare",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.run.v1"
+     }
+    ],
+    "capabilities": [
+     "host.fs"
+    ]
+   },
+   "error": "background.capabilities[0]: `host.fs` is not declared in capabilities. Background work can use fewer capabilities than the package, never more"
+  }
+ ],
+ "review": [
+  {
+   "name": "third-party",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.run.v1"
+     },
+     {
+      "id": "u",
+      "on": "event:session.unlocked",
+      "action": "svc.run.v1"
+     },
+     {
+      "id": "e",
+      "on": "event:schedule.fired",
+      "action": "svc.run.v1"
+     },
+     {
+      "id": "s",
+      "on": "schedule",
+      "action": "svc.run.v1",
+      "schedule": {
+       "every": "1h"
+      }
+     }
+    ]
+   },
+   "firstParty": false,
+   "lines": [
+    "Runs in the background while Mini is running (even with no window open when you keep Mini in the background).",
+    "Starts its work each time Mini starts.",
+    "Wakes up when you unlock Mini.",
+    "Runs on a schedule.",
+    "Does nothing until you turn it on in Settings, Running."
+   ]
+  },
+  {
+   "name": "first-party follows its manifest default",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.run.v1"
+     }
+    ]
+   },
+   "firstParty": true,
+   "lines": [
+    "Runs in the background while Mini is running (even with no window open when you keep Mini in the background).",
+    "Starts its work each time Mini starts."
+   ]
+  },
+  {
+   "name": "first-party with autoStart off",
+   "background": {
+    "triggers": [
+     {
+      "id": "a",
+      "on": "startup",
+      "action": "svc.run.v1"
+     }
+    ],
+    "autoStart": false
+   },
+   "firstParty": true,
+   "lines": [
+    "Runs in the background while Mini is running (even with no window open when you keep Mini in the background).",
+    "Starts its work each time Mini starts.",
+    "Does nothing until you turn it on in Settings, Running."
+   ]
+  }
+ ]
+}

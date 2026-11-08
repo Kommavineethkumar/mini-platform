@@ -1,0 +1,267 @@
+{
+ "doc": "Shared by crates/mini-contract/src/events_allowlist.rs and sdk/types/eventsAllowlist.ts (sdk/js/test/eventsAllowlist.test.ts). Change all three together.",
+ "registry": [
+  {
+   "id": "app.event",
+   "scope": "own-app",
+   "privacy": "none",
+   "emitted": true,
+   "source": "app.event",
+   "required": [
+    "name"
+   ],
+   "optional": [
+    "data"
+   ]
+  },
+  {
+   "id": "schedule.fired",
+   "scope": "own-app",
+   "privacy": "none",
+   "emitted": true,
+   "source": "schedule.fired",
+   "required": [
+    "id",
+    "status",
+    "at"
+   ],
+   "optional": []
+  },
+  {
+   "id": "schedule.paused",
+   "scope": "own-app",
+   "privacy": "none",
+   "emitted": true,
+   "source": "schedule.paused",
+   "required": [
+    "id",
+    "reason"
+   ],
+   "optional": [
+    "failures"
+   ]
+  },
+  {
+   "id": "service.exited",
+   "scope": "own-app",
+   "privacy": "none",
+   "emitted": true,
+   "source": "service.exited",
+   "required": [
+    "id",
+    "expected"
+   ],
+   "optional": [
+    "code",
+    "signal"
+   ]
+  },
+  {
+   "id": "fs.changed",
+   "scope": "own-app",
+   "privacy": "none",
+   "emitted": true,
+   "source": "fs.changed",
+   "required": [
+    "watchId",
+    "path",
+    "changes"
+   ],
+   "optional": []
+  },
+  {
+   "id": "sidebar.changed",
+   "scope": "own-app",
+   "privacy": "none",
+   "emitted": true,
+   "source": "sidebar.changed",
+   "required": [
+    "workspace"
+   ],
+   "optional": []
+  },
+  {
+   "id": "session.unlocked",
+   "scope": "host",
+   "privacy": "presence",
+   "emitted": true,
+   "source": "dataProtection.changed",
+   "required": [
+    "at"
+   ],
+   "optional": []
+  },
+  {
+   "id": "network.online",
+   "scope": "host",
+   "privacy": "presence",
+   "emitted": false,
+   "source": "network.online",
+   "required": [
+    "at"
+   ],
+   "optional": []
+  },
+  {
+   "id": "download.finished",
+   "scope": "host",
+   "privacy": "activity",
+   "emitted": false,
+   "source": "download.finished",
+   "required": [
+    "ok"
+   ],
+   "optional": [
+    "bytes"
+   ]
+  }
+ ],
+ "check": [
+  {
+   "name": "an allowed event",
+   "path": "background.triggers[0].on",
+   "type": "app.event",
+   "ok": true
+  },
+  {
+   "name": "a host event outside the list",
+   "path": "background.triggers[2].on",
+   "type": "vault.status",
+   "error": "background.triggers[2].on: `vault.status` is not an event third-party code may listen to. Allowed events: app.event, schedule.fired, schedule.paused, service.exited, fs.changed, sidebar.changed, session.unlocked, network.online, download.finished."
+  },
+  {
+   "name": "an empty type",
+   "path": "topbar.activities[0].triggers[0].on",
+   "type": "",
+   "error": "topbar.activities[0].triggers[0].on: `` is not an event third-party code may listen to. Allowed events: app.event, schedule.fired, schedule.paused, service.exited, fs.changed, sidebar.changed, session.unlocked, network.online, download.finished."
+  }
+ ],
+ "deliver": [
+  {
+   "name": "a schedule firing goes to its own app with only the declared fields",
+   "event": {
+    "type": "schedule.fired",
+    "at": 5,
+    "appId": "dev.acme.a",
+    "id": "main",
+    "status": "ok",
+    "secret": "x"
+   },
+   "to": "dev.acme.a",
+   "payload": {
+    "id": "main",
+    "status": "ok",
+    "at": 5
+   }
+  },
+  {
+   "name": "... and to nobody else",
+   "event": {
+    "type": "schedule.fired",
+    "at": 5,
+    "appId": "dev.acme.a",
+    "id": "main",
+    "status": "ok"
+   },
+   "to": "dev.acme.b",
+   "payload": null
+  },
+  {
+   "name": "app.event keeps name and data",
+   "event": {
+    "type": "app.event",
+    "at": 9,
+    "appId": "dev.acme.a",
+    "name": "synced",
+    "data": {
+     "n": 2
+    },
+    "extra": 1
+   },
+   "to": "dev.acme.a",
+   "payload": {
+    "name": "synced",
+    "data": {
+     "n": 2
+    }
+   }
+  },
+  {
+   "name": "an own-app event with no owner is dropped",
+   "event": {
+    "type": "sidebar.changed",
+    "at": 1,
+    "workspace": "local:ws_1"
+   },
+   "to": "dev.acme.a",
+   "payload": null
+  },
+  {
+   "name": "a sidebar change goes to the app it names",
+   "event": {
+    "type": "sidebar.changed",
+    "at": 1,
+    "appId": "dev.acme.a",
+    "workspace": "local:ws_1"
+   },
+   "to": "dev.acme.a",
+   "payload": {
+    "workspace": "local:ws_1"
+   }
+  },
+  {
+   "name": "unlocking Mini reaches every subscriber, as session.unlocked",
+   "event": {
+    "type": "dataProtection.changed",
+    "at": 77,
+    "state": "ready"
+   },
+   "to": "dev.acme.b",
+   "payload": {
+    "at": 77
+   }
+  },
+  {
+   "name": "locking is not an event",
+   "event": {
+    "type": "dataProtection.changed",
+    "at": 77,
+    "state": "locked"
+   },
+   "to": "dev.acme.b",
+   "payload": null
+  },
+  {
+   "name": "a wrong type in a required field drops the event",
+   "event": {
+    "type": "schedule.fired",
+    "at": 5,
+    "appId": "dev.acme.a",
+    "id": 5,
+    "status": "ok"
+   },
+   "to": "dev.acme.a",
+   "payload": null
+  },
+  {
+   "name": "events that are not on the list are never seen",
+   "event": {
+    "type": "request.created",
+    "at": 5,
+    "appId": "dev.acme.a"
+   },
+   "to": "dev.acme.a",
+   "payload": null
+  },
+  {
+   "name": "vault status is not on the list",
+   "event": {
+    "type": "vault.status",
+    "at": 5,
+    "locked": false
+   },
+   "to": "dev.acme.a",
+   "payload": null
+  }
+ ]
+}

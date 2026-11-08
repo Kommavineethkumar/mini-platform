@@ -76,6 +76,8 @@ pub fn background_flag(args: impl IntoIterator<Item = String>) -> bool {
 pub enum TrayCommand {
     Open,
     Settings,
+    /// The count line, when something is running: opens Settings, Running (AK11).
+    Running,
     PauseOneHour,
     Resume,
     Quit,
@@ -86,13 +88,14 @@ impl TrayCommand {
         match self {
             TrayCommand::Open => "open",
             TrayCommand::Settings => "settings",
+            TrayCommand::Running => "running",
             TrayCommand::PauseOneHour => "pause",
             TrayCommand::Resume => "resume",
             TrayCommand::Quit => "quit",
         }
     }
     pub fn from_id(id: &str) -> Option<TrayCommand> {
-        [TrayCommand::Open, TrayCommand::Settings, TrayCommand::PauseOneHour, TrayCommand::Resume, TrayCommand::Quit].into_iter().find(|c| c.id() == id)
+        [TrayCommand::Open, TrayCommand::Settings, TrayCommand::Running, TrayCommand::PauseOneHour, TrayCommand::Resume, TrayCommand::Quit].into_iter().find(|c| c.id() == id)
     }
 }
 
@@ -128,13 +131,14 @@ pub fn menu_model(snap: &Snapshot) -> Vec<MenuEntry> {
     }
     let mut v = vec![open];
     let items = g.services + g.routines;
-    v.push(MenuEntry::Info(if g.paused_until.is_some() {
-        "Background work is paused".into()
+    v.push(if g.paused_until.is_some() {
+        MenuEntry::Info("Background work is paused".into())
     } else if items == 0 {
-        "Nothing running in the background".into()
+        MenuEntry::Info("Nothing running in the background".into())
     } else {
-        format!("{} running", plural(items, "background item", "background items"))
-    }));
+        // The count is a link to Settings, Running: what runs, when it last ran, and Pause (AK11).
+        MenuEntry::Item { command: TrayCommand::Running, label: format!("{} running", plural(items, "background item", "background items")) }
+    });
     if g.pending_approvals > 0 {
         v.push(MenuEntry::Info(format!("{} waiting", plural(g.pending_approvals, "approval", "approvals"))));
     }
@@ -251,7 +255,7 @@ mod tests {
             m,
             vec![
                 MenuEntry::Item { command: TrayCommand::Open, label: "Open Mini".into() },
-                MenuEntry::Info("4 background items running".into()),
+                MenuEntry::Item { command: TrayCommand::Running, label: "4 background items running".into() },
                 MenuEntry::Info("2 approvals waiting".into()),
                 MenuEntry::Separator,
                 MenuEntry::Item { command: TrayCommand::PauseOneHour, label: "Pause background work for 1 hour".into() },
@@ -260,6 +264,15 @@ mod tests {
                 MenuEntry::Item { command: TrayCommand::Quit, label: "Quit Mini".into() },
             ]
         );
+    }
+
+    #[test]
+    fn the_count_links_to_settings_running_only_when_something_runs() {
+        let has = |g: Glance| menu_model(&snap(g)).iter().any(|e| matches!(e, MenuEntry::Item { command: TrayCommand::Running, .. }));
+        assert!(has(Glance { routines: 1, ..Default::default() }));
+        assert!(!has(Glance::default()), "nothing running: plain text");
+        assert!(!has(Glance { routines: 1, paused_until: Some(1), ..Default::default() }));
+        assert!(!has(Glance { locked: true, routines: 1, ..Default::default() }));
     }
 
     #[test]
@@ -282,7 +295,7 @@ mod tests {
     fn pause_turns_into_resume() {
         let paused = menu_model(&snap(Glance { paused_until: Some(i64::MAX), services: 5, ..Default::default() }));
         let cmds: Vec<TrayCommand> = paused.iter().filter_map(|e| if let MenuEntry::Item { command, .. } = e { Some(*command) } else { None }).collect();
-        assert_eq!(cmds, [TrayCommand::Open, TrayCommand::Resume, TrayCommand::Settings, TrayCommand::Quit]);
+        assert_eq!(cmds, [TrayCommand::Open, TrayCommand::Resume, TrayCommand::Settings, TrayCommand::Quit], "paused: the count is not a link");
         assert!(menu_text(&paused).contains(&"Background work is paused"), "a paused Mini says so instead of counting");
     }
 
@@ -313,7 +326,7 @@ mod tests {
 
     #[test]
     fn command_ids_round_trip() {
-        for c in [TrayCommand::Open, TrayCommand::Settings, TrayCommand::PauseOneHour, TrayCommand::Resume, TrayCommand::Quit] {
+        for c in [TrayCommand::Open, TrayCommand::Settings, TrayCommand::Running, TrayCommand::PauseOneHour, TrayCommand::Resume, TrayCommand::Quit] {
             assert_eq!(TrayCommand::from_id(c.id()), Some(c));
         }
         assert_eq!(TrayCommand::from_id("nonsense"), None);

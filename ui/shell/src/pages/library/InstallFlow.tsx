@@ -177,6 +177,14 @@ export function ReviewDialog(props: {
         <div class="cap">Permissions</div>
         {lines.length ? <PermissionLines lines={lines} onToggle={toggle} /> : <div class="muted" style={{ padding: "10px 0", fontSize: 12.5 }}>It asks for no permissions.</div>}
       </div>
+      {review.background && (
+        <div data-testid="background-review">
+          <div class="cap">Works in the background</div>
+          <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 12.5, display: "flex", flexDirection: "column", gap: 3 }}>
+            {review.background.lines.map((l) => <li key={l}>{l}</li>)}
+          </ul>
+        </div>
+      )}
       <ErrorNote error={props.error} />
     </Dialog>
   );

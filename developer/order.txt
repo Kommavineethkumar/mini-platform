@@ -8,6 +8,8 @@ manifest.md
 surfaces.md
 widgets.md
 top-bar-and-privacy.md
+activities.md
+background.md
 sdk-reference.md
 capabilities.md
 actions-and-agents.md

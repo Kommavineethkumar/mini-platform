@@ -4,7 +4,7 @@
   "name": "__TITLE__",
   "version": "0.1.0",
   "publisher": { "id": "__PUBLISHER_ID__", "name": "__PUBLISHER_NAME__" },
-  "description": "__TITLE__: a Mini service. It has no screen; it does its work in the background when it is scheduled or called.",
+  "description": "__TITLE__: a Mini service. It has no screen; it does its work in the background on a schedule, and you can also call it.",
   "icon": "icon.svg",
   "category": "other",
   "kind": "__KIND__",
@@ -18,21 +18,16 @@
       "output": { "type": "object", "properties": { "runs": { "type": "integer" }, "at": { "type": "integer" } }, "required": ["runs", "at"] },
       "sideEffect": "local",
       "handler": "worker"
-    },
-    {
-      "id": "__NS__.schedule.v1",
-      "title": "Run the job on a schedule",
-      "description": "Schedules the job to run every so often while Mini is running (1 minute to 7 days, for example 15m, 2h, 1d).",
-      "input": { "type": "object", "properties": { "every": { "type": "string" } } },
-      "output": { "type": "object", "properties": { "scheduled": { "type": "string" } }, "required": ["scheduled"] },
-      "sideEffect": "local",
-      "handler": "worker"
     }__MANIFEST_ACTIONS__
   ],
   "capabilities": [
-    { "id": "storage.kv", "reason": "Count how many times the job ran" },
-    { "id": "schedule", "reason": "Run the job on a schedule" }__MANIFEST_CAPABILITIES__
+    { "id": "storage.kv", "reason": "Count how many times the job ran" }__MANIFEST_CAPABILITIES__
   ],
+  "background": {
+    "triggers": [
+      { "id": "hourly", "on": "schedule", "action": "__NS__.run.v1", "schedule": { "every": "1h" } }
+    ]
+  },
 __MANIFEST_WIDGETS__  "roles": ["desktop", "server"],
   "minHost": "0.1.0"
 }

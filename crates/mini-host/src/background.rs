@@ -211,7 +211,7 @@ impl Background {
             locked: false,
             pending_approvals,
             services: self.services.running_count().min(COUNT_CAP),
-            routines: crate::schedule::enabled_count(&self.state).min(COUNT_CAP),
+            routines: (crate::schedule::enabled_count(&self.state) + crate::bgwork::active_count(&self.state)).min(COUNT_CAP), // AK11: services and background tasks that are on count too
             paused_until: self.state.background.paused_until(),
         }
     }

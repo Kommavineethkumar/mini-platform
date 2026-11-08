@@ -168,7 +168,7 @@ pub fn manifest_json_schema() -> Value {
             } },
             "contributes": object("Plugins: what the package adds to each extension point, keyed by point id."),
             "webExtension": object("Extensions: the WebExtension that runs inside a browser engine."),
-            "background": object("Services: background triggers."),
+            "background": crate::background::json_schema(),
             "engine": object("Older way to write an engine pack (a top-level engine block). New packs use pack.engine."),
             "pack": {
                 "type": "object", "required": ["type"],

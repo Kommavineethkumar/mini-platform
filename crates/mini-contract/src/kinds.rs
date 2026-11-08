@@ -160,7 +160,7 @@ impl Manifest {
         };
         self.validate_extends()?;
         self.validate_pack()?;
-        for (name, v) in [("webExtension", &self.web_extension), ("background", &self.background)] {
+        for (name, v) in [("webExtension", &self.web_extension)] {
             if v.as_ref().is_some_and(|v| !v.is_object()) {
                 return Err(MiniError::invalid(format!("{name} must be an object")));
             }

@@ -67,6 +67,9 @@ export function Diagnostics(props: PageProps) {
           </div>
         )}
       </Section>}
+      <Section title="Services and background tasks" sub="What runs in the background, when it last ran and ran next, and what it costs. Pause or turn off any of it there.">
+        <Button icon="refresh" onClick={() => props.navigate("settings", { section: "running" })}>Open Running</Button>
+      </Section>
       <WidgetCosts />
       <Section title="Logs" sub="For when something goes wrong and you want to send support what Mini wrote down.">
         <LogActions />
