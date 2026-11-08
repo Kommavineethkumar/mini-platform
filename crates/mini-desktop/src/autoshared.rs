@@ -151,12 +151,14 @@ impl Shared {
 
     // ------------------------------------------------------------------------------------ logs
 
-    /// A message from the page hooks (console and, where the engine has no feed of its own, network).
-    pub fn hook(&self, page: &str, body: &str, nonce: &str) {
+    /// A message from the page hooks (console and, where the engine has no feed of its own, network; presses).
+    /// Returns whether the message reported a press in the page.
+    pub fn hook(&self, page: &str, body: &str, nonce: &str) -> bool {
         let events = parse_hook_message(body, nonce);
         if events.is_empty() {
-            return;
+            return false;
         }
+        let pressed = events.iter().any(|e| matches!(e, HookEvent::Press));
         let now = Instant::now();
         let mut errors = Vec::new();
         self.registry.with_logs(page, |logs| {
@@ -171,10 +173,12 @@ impl Shared {
                     HookEvent::Net(n) => {
                         logs.push_network(n);
                     }
+                    HookEvent::Press => {}
                 }
             }
         });
         self.announce_errors(page, &errors);
+        pressed
     }
 
     /// A console entry from the engine's own feed.

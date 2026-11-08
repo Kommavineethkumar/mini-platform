@@ -59,6 +59,7 @@ sleep 3
 xdotool mousemove 1218 25 click 1; sleep 1
 "$BIN" app install packages/dev.mini.notes.minipkg --yes >/dev/null
 "$BIN" app install packages/dev.mini.browser.minipkg --yes >/dev/null
+"$BIN" app install packages/dev.mini.recipes.minipkg --yes >/dev/null
 "$BIN" call notes.create.v1 '{"text":"Hello from the desktop check"}' >/dev/null
 tok=\$(python3 -c "import json;print(json.load(open('$work/home/runtime.json'))['cliToken'])")
 open() { curl -s -X POST -H "authorization: Bearer \$tok" -H 'content-type: application/json' -d "\$1" http://127.0.0.1:\$port/api/v1/views/open >/dev/null; }
@@ -72,6 +73,12 @@ xdotool key ctrl+k; sleep 1.5
 import -window root "$SHOTS/3-palette-over-page.png"
 xdotool key Escape; sleep 1.5
 import -window root "$SHOTS/4-page-back.png"
+# A press in the native page tells the shell (CONTRACT § 5, menus: __MINI_SHELL__.nativeClick()): the shell has no DOM
+# event for it. The desktop logs one "[mini] shell hook nativeClick" line per call; a burst of presses is one call.
+hc() { grep -c "\[mini\] shell hook \$1" "$work/desktop.log" || true; }
+echo "HOOK nativeClick before=\$(hc nativeClick)" >> "$work/hooks.log"
+xdotool mousemove 900 520 click 1; sleep 0.4; xdotool click 1; xdotool click 1; sleep 1.5
+echo "HOOK nativeClick after=\$(hc nativeClick)" >> "$work/hooks.log"
 # Pop-outs (CONTRACT § 5): Notes and the Browser each in their own native window, opened through the API
 # (slot "window", the same path as a pane's "Open in new window"). The Browser's native page must follow its
 # window, and closing a window must close its page and nothing else. No window manager runs here, so a window
@@ -110,6 +117,20 @@ nw=\$(wins Notes); X=0 Y=0; eval \$(xdotool getwindowgeometry --shell \$nw 2>/de
 xdotool mousemove \$((X + 300)) \$((Y + 19)) click 1; xdotool windowfocus \$nw; sleep 0.5; xdotool key ctrl+w; gone Notes
 echo "WIN notes after close=\$(wins Notes)" >> "$work/pop.log"
 import -window root "$SHOTS/pop-5-all-closed.png"
+# An app in a pop-out must finish the SDK handshake every time: the app says hello as soon as it loads, which can be before
+# the shell's next paint ("Mini did not answer the handshake within 4000 ms"). Open and close Recipes several times; each
+# window's frame must report ready (the shell logs "frame ready <id>" once the app's init was sent) and the page must not
+# show the handshake error.
+for i in 1 2 3 4; do
+  open '{"appId":"dev.mini.recipes","slot":"window"}'; sleep 3
+  rw=\$(wins Recipes)
+  echo "RECIPES window \$i=\$rw" >> "$work/pop.log"
+  import -window root "$SHOTS/pop-recipes-\$i.png"
+  if [ -n "\$rw" ]; then
+    X=0 Y=0; eval \$(xdotool getwindowgeometry --shell \$rw 2>/dev/null)
+    xdotool mousemove \$((X + 300)) \$((Y + 19)) click 1; xdotool windowfocus \$rw; sleep 0.5; xdotool key ctrl+w; gone Recipes
+  fi
+done
 # Engines: a signed-in (HttpOnly) cookie must survive Built-in -> Chromium -> Built-in.
 if [ -x /usr/bin/google-chrome ]; then
   python3 "$work/login.py" $LOGIN_PORT & login=\$!
@@ -123,7 +144,7 @@ if [ -x /usr/bin/google-chrome ]; then
   import -window root "$SHOTS/5-chromium.png"
   # Developer mode: the Chromium page's inspector (Chrome's DevTools frontend) must draw in Mini's inspector window.
   curl -s -X PUT -H "authorization: Bearer \$sh" -H 'content-type: application/json' -d '{"developer.mode":true}' http://127.0.0.1:\$port/api/v1/settings >/dev/null
-  pg=\$(curl -s -m 90 -X POST -H "authorization: Bearer \$btok" -H 'content-type: application/json' -d '{"url":"http://127.0.0.1:$SITE_PORT/","bounds":{"x":300,"y":100,"w":600,"h":500},"viewInstance":"vi_inspect"}' http://127.0.0.1:\$port/api/v1/cap/host.webview/create | python3 -c "import json,sys;print(json.load(sys.stdin).get('id',''))")
+  pg=\$(curl -s -m 90 -X POST -H "authorization: Bearer \$btok" -H 'content-type: application/json' -d '{"url":"http://127.0.0.1:$SITE_PORT/","bounds":{"x":300,"y":100,"w":600,"h":500},"viewInstance":"vi_inspect"}' http://127.0.0.1:\$port/api/v1/cap/host.webview/create | tee "$work/create.json" | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('id') or (d.get('output') or {}).get('id',''))")
   sleep 3
   # The call answers as soon as the window is open, not when Chrome has loaded its DevTools frontend: it must return {} well inside the desktop's 10 s limit.
   curl -s -m 60 -w '%{time_total}' -X POST -H "authorization: Bearer \$btok" -H 'content-type: application/json' -d "{\\"id\\":\\"\$pg\\"}" http://127.0.0.1:\$port/api/v1/cap/host.webview/inspect > "$work/inspect.json"; sleep 6
@@ -157,6 +178,14 @@ chk "$([ "$before" = 1 ] && [ "$inpop" = 1 ] && echo true)" "the Browser's nativ
 chk "$([ -z "$(lg "WIN browser after close")" ] && [ -n "$(lg "WIN notes after browser close")" ] && echo true)" "closing the Browser window left Notes' window open"
 chk "$([ "$afterclose" = 0 ] && echo true)" "closing the Browser window closed its native page ($inpop -> $afterclose)"
 chk "$([ -z "$(lg "WIN notes after close")" ] && echo true)" "closing the Notes window closed it"
+# The handshake: every Recipes pop-out answered its app's hello, and so did the Browser in the main window.
+nrec=$(grep -c "^RECIPES window [0-9]=." "$work/pop.log" || true)
+nready=$(grep -c "CONSOLE DEBUG.*\[mini\] frame ready pop_win_.* (dev.mini.recipes)" "$work/desktop.log" || true)
+chk "$([ "$nrec" = 4 ] && echo true)" "Recipes opened in a native window 4 times ($nrec)"
+chk "$([ "$nready" -ge "$nrec" ] && [ "$nrec" -gt 0 ] && echo true)" "each Recipes pop-out finished the SDK handshake ($nready ready lines for $nrec windows)"
+chk "$(grep -q "CONSOLE DEBUG.*\[mini\] frame ready .* (dev.mini.browser)" "$work/desktop.log" && echo true)" "the Browser opened in the main window finished the SDK handshake"
+if grep -q "did not answer the handshake" "$work/desktop.log"; then echo "FAIL  an app reported the handshake timeout"; grep "did not answer the handshake" "$work/desktop.log" | head -3; fail=1; else echo "ok    no app reported a handshake timeout"; fi
+echo "info  late hellos answered by the bridge: $(grep -c "answering the hello" "$work/desktop.log" || true)"
 if [ -x /usr/bin/google-chrome ]; then
   if grep -q '"Account: signed in"' "$work/read1.json" && grep -q '"Account: signed in"' "$work/read2.json"; then
     echo "ok    a signed-in cookie survives Built-in -> Chromium -> Built-in"
@@ -172,5 +201,11 @@ if [ -x /usr/bin/google-chrome ]; then
     chk "$([ "$n" -gt 8 ] && echo true)" "the inspector window is not blank ($n colours)"
   fi
 fi
+# Native-page presses and window switches reach the shell as single, bounded calls (no loop between focus and the hooks).
+hk() { grep "^HOOK $1" "$work/hooks.log" | tail -1 | sed 's/.*=//'; }
+nc0=$(hk "nativeClick before"); nc1=$(hk "nativeClick after")
+chk "$([ "$nc1" -gt "$nc0" ] 2>/dev/null && [ $((nc1 - nc0)) -le 3 ] && echo true)" "a press in the native page called the shell's nativeClick ($((nc1 - nc0)) calls for 3 presses, 1 to 3 allowed)"
+nb=$(grep -c "\[mini\] shell hook windowBlur" "$work/desktop.log" || true)
+chk "$([ "$nb" -le 40 ] && echo true)" "window switches called the shell's windowBlur a bounded number of times ($nb in the whole run)"
 echo "screenshots in $SHOTS"
 exit $fail

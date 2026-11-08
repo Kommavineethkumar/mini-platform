@@ -32,6 +32,8 @@ pub(crate) enum MenuAction {
     Settings,
     ToggleSidebar,
     Reload,
+    /// "All apps…" (⇧⌘A): the shell opens its launcher.
+    AllApps,
 }
 
 /// Messages to the main thread.
@@ -251,6 +253,10 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                         let _ = w.drag_window();
                     }
                 }
+                // The shell's own console warnings and errors, for the log file (docs/dev/LOGS.md).
+                Ok(ShellIpc::Log { error, text }) => {
+                    tracing::warn!(target: "mini_desktop::shell", window = %win_id, level = if error { "error" } else { "warn" }, "shell console: {text}")
+                }
                 Ok(ShellIpc::OpenExternal(url)) => {
                     if let Err(e) = ipc::open_external(&url) {
                         tracing::debug!("could not open a link: {}", e.message);
@@ -426,6 +432,12 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 }
                 MenuAction::ToggleSidebar => native.run_in_shell(&scripts::shell_command_script("toggleSidebar")),
                 MenuAction::Reload => native.reload_main(),
+                MenuAction::AllApps => {
+                    // The launcher lives in the main window's shell. `openLauncher` opens (never toggles): the menu item and the
+                    // shell's own ⇧⌘A handler can both see the same key press without cancelling each other.
+                    native.focus_main();
+                    native.run_in_shell(&scripts::shell_command_script("openLauncher"));
+                }
             },
             // The main window's close button (or Quit) ends the app; a pop-out's closes just that window.
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } if native.window_id_of(window_id).is_some_and(|id| id != MAIN_WINDOW) => {
@@ -441,6 +453,12 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 last_normal = capture_state(native.window(), last_normal);
                 finisher.finish(&mut native, last_normal);
                 exit = true;
+            }
+            // A window lost the keyboard: its shell closes pop-up menus. The hook only evaluates a script; it never moves focus.
+            Event::WindowEvent { window_id, event: WindowEvent::Focused(false), .. } => {
+                if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
+                    native.window_blurred(&id);
+                }
             }
             Event::WindowEvent { window_id, event: WindowEvent::Resized(_), .. } => {
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {

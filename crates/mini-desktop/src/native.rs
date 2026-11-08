@@ -15,6 +15,7 @@ use crate::app::UserEvent;
 use crate::automation::{self, CaptureArea, CookiePolicy, ImageFormat, RawEvent};
 use crate::autoshared::Shared;
 use crate::cap::NativeCmd;
+use crate::edge::{Debounce, Edge};
 use crate::events::{Emitter, EventSink};
 use crate::ipc::WindowRequest;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
@@ -56,6 +57,8 @@ pub enum NativeNote {
     Shot { win: String, gen: u64, id: String, png: Result<String, String> },
     /// The shell page of window `win` started loading (a reload): whatever it held is gone.
     ShellLoading { win: String },
+    /// The person pressed the mouse in page `page` (a native view: the shell gets no event for it).
+    PagePress { page: String },
 }
 
 /// Posts a [`NativeNote`] to the event loop.
@@ -268,6 +271,8 @@ pub struct Native {
     active: ActiveMap,
     downloads: Option<PathBuf>,
     notify: Notify,
+    /// Limits `nativeClick` / `windowBlur` calls into the shells (see [`crate::edge`]).
+    edge: Debounce,
     profile: PathBuf,
     pop_states: PopStates,
     pop_states_dirty: bool,
@@ -423,6 +428,7 @@ impl Native {
             active: Arc::new(Mutex::new(HashMap::new())),
             downloads: downloads_dir(),
             notify,
+            edge: Debounce::default(),
             profile: profile.to_path_buf(),
             pop_states: PopStates::load(profile),
             pop_states_dirty: false,
@@ -676,6 +682,7 @@ impl Native {
         }
         let mut ctx = self.windows.remove(id)?;
         self.by_tao.remove(&ctx.window.id());
+        self.edge.forget(id);
         self.registry.remove_window(id);
         let WinKind::Pop(pop) = &mut ctx.kind else { return None };
         let state = capture_state(&ctx.window, pop.state);
@@ -879,6 +886,14 @@ impl Native {
                 let fx = w.occlusion.shot(gen, &id, shot, Instant::now());
                 self.apply(&win, fx);
             }
+            NativeNote::PagePress { page } => {
+                // A press in a native page closes the shell's pop-up menus of that window (no event reaches the shell).
+                // It only evaluates a hook: nothing here moves keyboard focus, so it cannot start a focus change of its own.
+                let Some(win) = self.children.get(&page).map(|c| c.window.clone()) else { return };
+                if self.edge.allow(&win, Edge::PagePress, Instant::now()) {
+                    self.run_in_shell_of(&win, &crate::scripts::native_click_script());
+                }
+            }
             NativeNote::ShellLoading { win } => {
                 // A reloaded shell holds nothing: never leave pages hidden behind it.
                 let Some(w) = self.windows.get_mut(&win) else { return };
@@ -953,6 +968,17 @@ impl Native {
     /// Run a script in the main window's shell.
     pub fn run_in_shell(&self, script: &str) {
         self.run_in_shell_of(MAIN_WINDOW, script);
+    }
+
+    /// A Mini window lost the keyboard (to another window or another app): the shell closes its pop-up menus.
+    /// Inspector windows have no shell. It only evaluates a hook (no focus is moved), at most once per burst.
+    pub fn window_blurred(&mut self, win: &str) {
+        if self.is_inspector(win) || !self.windows.contains_key(win) {
+            return;
+        }
+        if self.edge.allow(win, Edge::WindowBlur, Instant::now()) {
+            self.run_in_shell_of(win, &scripts::window_blur_script());
+        }
     }
 
     /// Run a script in one window's shell.
@@ -1464,8 +1490,12 @@ impl Native {
         let builder = builder
             .with_initialization_script_for_main_only(automation::hooks_script(&nonce, !cfg!(windows), !crate::autostate::NETWORK_COMPLETE), false)
             .with_ipc_handler({
-                let (shared, page) = (shared.clone(), id.to_string());
-                move |req: wry::http::Request<String>| shared.hook(&page, req.body(), &nonce)
+                let (shared, page, notify) = (shared.clone(), id.to_string(), self.notify.clone());
+                move |req: wry::http::Request<String>| {
+                    if shared.hook(&page, req.body(), &nonce) {
+                        notify(NativeNote::PagePress { page: page.clone() });
+                    }
+                }
             });
 
         #[cfg(any(target_os = "macos", windows))]

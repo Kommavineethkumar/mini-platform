@@ -7,13 +7,15 @@ export const INIT = {
 };
 
 /** A fake shell: the app's `window.parent` is one end of a MessageChannel. */
-export function makeShell(opts: { autoInit?: boolean; init?: Record<string, unknown> } = {}) {
+export function makeShell(opts: { autoInit?: boolean; init?: Record<string, unknown>; /** Ignore this many `hello` messages (a shell that is not listening yet). */ dropHellos?: number } = {}) {
   const ch = new MessageChannel();
   const fromApp: any[] = [];
   const listeners = new Set<(d: unknown, fromParent: boolean) => void>();
   const autoInit = opts.autoInit ?? true;
+  let toDrop = opts.dropHellos ?? 0;
   ch.port2.onmessage = (e) => {
     fromApp.push(e.data);
+    if (e.data?.type === "hello" && toDrop > 0) { toDrop--; return; }
     if (autoInit && e.data?.type === "hello") ch.port2.postMessage({ mini: 1, type: "init", ...INIT, ...opts.init });
   };
   ch.port1.onmessage = (e) => listeners.forEach((cb) => cb(e.data, true));

@@ -238,6 +238,8 @@ impl PageLogs {
 pub enum HookEvent {
     Console(ConsoleEntry),
     Net(NetEntry),
+    /// The person pressed the mouse (or a pen, a finger) in the page.
+    Press,
 }
 
 /// Parse a hook message. Messages without the right nonce, or malformed, yield nothing; the page can send
@@ -274,6 +276,7 @@ pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
                     failed: ev.get("f").and_then(|f| f.as_bool()).unwrap_or(false),
                 }));
             }
+            Some("p") => out.push(HookEvent::Press),
             _ => {}
         }
     }
@@ -640,6 +643,13 @@ mod tests {
         // oversized messages are ignored outright
         let huge = format!("{{\"n\":\"secret\",\"b\":[],\"pad\":\"{}\"}}", "x".repeat(600_000));
         assert!(parse_hook_message(&huge, "secret").is_empty());
+    }
+
+    #[test]
+    fn a_press_in_the_page_is_a_hook_event_only_with_the_nonce() {
+        let msg = json!({"n": "secret", "b": [{"k": "p", "ts": 5}, {"k": "p"}]}).to_string();
+        assert_eq!(parse_hook_message(&msg, "secret"), vec![HookEvent::Press, HookEvent::Press]);
+        assert!(parse_hook_message(&msg, "guess").is_empty(), "a page cannot close the shell's menus without the nonce");
     }
 
     #[test]

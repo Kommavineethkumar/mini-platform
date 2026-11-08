@@ -8,6 +8,7 @@ const MAX_BODY: usize = 8 * 1024;
 /// The largest `params` (as JSON text) a window request may carry: they travel in the new window's URL.
 pub const MAX_WINDOW_PARAMS: usize = 6 * 1024;
 const MAX_TITLE: usize = 200;
+const MAX_LOG_TEXT: usize = 1000;
 
 fn is_id(s: &str, allow_slash: bool) -> bool {
     let mut chars = s.chars();
@@ -113,6 +114,9 @@ pub enum ShellIpc {
     /// `{type:"shortcut.register", name, accelerator}` / `{type:"shortcut.unregister", name}`: a system-wide shortcut (CR IS1).
     /// Only the main window's shell may ask.
     Shortcut(ShortcutIpc),
+    /// `{type:"log", level:"warn"|"error", text}`: a console warning or error of the shell itself (never of an app
+    /// frame: those lack the nonce) for the log file. The text is capped, and the log writer scrubs it.
+    Log { error: bool, text: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -150,6 +154,15 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             },
             _ => Err(MiniError::invalid("Unknown window operation.")),
         },
+        Some("log") => {
+            let error = match v.get("level").and_then(|l| l.as_str()) {
+                Some("error") => true,
+                Some("warn") => false,
+                _ => return Err(MiniError::invalid("level must be warn or error.")),
+            };
+            let text: String = v.get("text").and_then(|t| t.as_str()).ok_or_else(|| MiniError::invalid("text must be text."))?.chars().map(|c| if c.is_control() { ' ' } else { c }).take(MAX_LOG_TEXT).collect();
+            Ok(ShellIpc::Log { error, text })
+        }
         Some("windows") => Ok(ShellIpc::Windows),
         Some("window.open") => Ok(ShellIpc::OpenWindow(parse_window_request(&v)?)),
         Some("occlude") => match v.get("on").and_then(|o| o.as_bool()) {
@@ -270,6 +283,22 @@ mod tests {
         }
         assert!(parse(r#"{"type":"window","op":"fullscreen"}"#).is_err());
         assert!(parse(r#"{"type":"window"}"#).is_err());
+    }
+
+    #[test]
+    fn shell_console_lines_parse() {
+        assert_eq!(parse(r#"{"type":"log","level":"warn","text":"a b"}"#).unwrap(), ShellIpc::Log { error: false, text: "a b".into() });
+        assert_eq!(parse(r#"{"type":"log","level":"error","text":"x\ny"}"#).unwrap(), ShellIpc::Log { error: true, text: "x y".into() });
+        let long = format!(r#"{{"type":"log","level":"warn","text":"{}"}}"#, "z".repeat(9000));
+        assert!(matches!(parse(&long), Err(_)), "over the message limit");
+        let capped = format!(r#"{{"type":"log","level":"warn","text":"{}"}}"#, "z".repeat(3000));
+        match parse(&capped).unwrap() {
+            ShellIpc::Log { text, .. } => assert_eq!(text.len(), MAX_LOG_TEXT),
+            other => panic!("{other:?}"),
+        }
+        for bad in [r#"{"type":"log","level":"info","text":"x"}"#, r#"{"type":"log","text":"x"}"#, r#"{"type":"log","level":"warn","text":7}"#] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

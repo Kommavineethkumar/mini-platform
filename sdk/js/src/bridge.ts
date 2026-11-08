@@ -25,6 +25,9 @@ export function windowEnv(win: Window = window): BridgeEnv {
 
 type Handler = (m: Envelope) => void;
 
+/** Gaps between the repeats of `hello` while the shell has not answered (250, 750, 1750, 3750 ms after the first). */
+export const HELLO_RETRY_GAPS_MS = [250, 500, 1000, 2000];
+
 /** postMessage transport between the app iframe and the shell: handshake, fire-and-forget posts, request/reply. */
 export class Bridge {
   private seq = 0;
@@ -35,14 +38,24 @@ export class Bridge {
 
   constructor(private env: BridgeEnv) {}
 
-  /** Send `hello`, wait for a valid `init` from the parent window. Rejects with a helpful error outside Mini. */
+  /**
+   * Send `hello`, wait for a valid `init` from the parent window. Rejects with a helpful error outside Mini.
+   *
+   * `hello` is sent again after 250, 750, 1750 and 3750 ms while no `init` has come: the shell registers a frame
+   * after the frame's own document may already have loaded (a new native window, a window the OS has not shown
+   * yet, a busy shell), and a `hello` nobody listens for is not queued by the browser. The shell answers every
+   * `hello` the same way, so a repeated one is harmless.
+   */
   handshake(timeoutMs = 4000): Promise<InitInfo> {
     const { env } = this;
     if (env.isTop || !env.parent) {
       return Promise.reject(new MiniApiError("not_in_mini", "This page is not running inside Mini (it is not framed by the shell). Open it from Mini, or pass `standalone` to mini.ready() when developing outside the shell."));
     }
     return new Promise<InitInfo>((resolve, reject) => {
+      const resends: ReturnType<typeof setTimeout>[] = [];
+      const stop = () => { resends.forEach(clearTimeout); resends.length = 0; };
       const timer = setTimeout(() => {
+        stop();
         this.off?.(); this.off = null;
         reject(new MiniApiError("not_in_mini", `Mini did not answer the handshake within ${timeoutMs} ms. Is this page loaded by the Mini shell? (The shell must reply to {mini:1,type:"hello"} with an "init" message.)`));
       }, timeoutMs);
@@ -51,15 +64,23 @@ export class Bridge {
         if (!this.initDone) {
           if (data.type !== "init") return;
           const r = parseInit(data);
-          if (!r.ok) { clearTimeout(timer); this.off?.(); this.off = null; reject(new MiniApiError("invalid_input", `Mini sent an invalid init message: ${r.problem}`)); return; }
+          if (!r.ok) { clearTimeout(timer); stop(); this.off?.(); this.off = null; reject(new MiniApiError("invalid_input", `Mini sent an invalid init message: ${r.problem}`)); return; }
           this.initDone = true;
           clearTimeout(timer);
+          stop();
           resolve(r.init);
           return;
         }
         this.dispatch(data);
       });
-      env.parent!.postMessage({ mini: PROTOCOL, type: "hello" }, "*");
+      const hello = () => env.parent!.postMessage({ mini: PROTOCOL, type: "hello" }, "*");
+      let at = 0;
+      for (const gap of HELLO_RETRY_GAPS_MS) {
+        at += gap;
+        if (at >= timeoutMs) break;
+        resends.push(setTimeout(() => { if (!this.initDone) hello(); }, at));
+      }
+      hello();
     });
   }
 

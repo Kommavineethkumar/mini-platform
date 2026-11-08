@@ -1,0 +1,100 @@
+// @vitest-environment happy-dom
+// A frame's `hello` can arrive before the shell registered the frame (a new native window, a busy shell): the
+// browser does not queue a message nobody listens for, so the bridge remembers it and answers on registration.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { LATE_HELLO_TTL_MS, frameById, registerFrame } from "./bridge";
+
+const HOST = "http://127.0.0.1:7410";
+/** A stand-in for an iframe's WindowProxy. */
+const fakeWin = () => ({ postMessage: vi.fn() }) as unknown as Window & { postMessage: ReturnType<typeof vi.fn> };
+const say = (source: Window, data: unknown, origin = "null") => { window.dispatchEvent(new MessageEvent("message", { data, source: source as unknown as MessageEventSource, origin })); };
+const hello = (id?: string) => ({ mini: 1, type: "hello", ...(id ? { id } : {}) });
+const flush = () => new Promise<void>((r) => queueMicrotask(r));
+
+const regs: { unregister(): void }[] = [];
+const register = (win: Window, handler = vi.fn(), itemId = "i1") => {
+  const r = registerFrame({ itemId, appId: "dev.test.app", win, hostOrigin: HOST, handler });
+  regs.push(r);
+  return { ...r, handler };
+};
+afterEach(() => { regs.splice(0).forEach((r) => r.unregister()); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+describe("hello before registration", () => {
+  it("answers a hello that came first, once the frame is registered", async () => {
+    const win = fakeWin();
+    say(win, hello("h1"));
+    const { handler } = register(win);
+    expect(handler).not.toHaveBeenCalled(); // the caller has the registration in hand before the answer runs
+    await flush();
+    expect(handler).toHaveBeenCalledWith({ type: "hello", id: "h1" });
+  });
+
+  it("is handled like any hello when the frame was registered first", async () => {
+    const win = fakeWin();
+    const { handler } = register(win);
+    say(win, hello());
+    expect(handler).toHaveBeenCalledWith({ type: "hello", id: undefined });
+  });
+
+  it("answers only the frame that spoke, and only once", async () => {
+    const a = fakeWin(), b = fakeWin();
+    say(a, hello());
+    const ra = register(a, vi.fn(), "a"), rb = register(b, vi.fn(), "b");
+    await flush();
+    expect(ra.handler).toHaveBeenCalledTimes(1);
+    expect(rb.handler).not.toHaveBeenCalled();
+    ra.unregister();
+    const again = register(a, vi.fn(), "a2");
+    await flush();
+    expect(again.handler).not.toHaveBeenCalled(); // consumed
+  });
+
+  it("keeps the latest hello of a window that reloaded", async () => {
+    const win = fakeWin();
+    say(win, hello("old"));
+    say(win, hello("new"));
+    const { handler } = register(win);
+    await flush();
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledWith({ type: "hello", id: "new" });
+  });
+
+  it("ignores everything that is not a hello, and a hello with the wrong origin", async () => {
+    const win = fakeWin();
+    say(win, { mini: 1, type: "toast", text: "x" });
+    say(win, { type: "hello" });
+    say(win, hello(), "https://evil.example");
+    const { handler } = register(win);
+    await flush();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("forgets a hello nobody registered for within the time limit", async () => {
+    vi.useFakeTimers();
+    const win = fakeWin();
+    say(win, hello());
+    vi.advanceTimersByTime(LATE_HELLO_TTL_MS + 1000);
+    const { handler } = register(win);
+    await flush();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("does not answer for a frame that was unregistered before the answer ran", async () => {
+    const win = fakeWin();
+    say(win, hello());
+    const r = register(win);
+    r.unregister();
+    await flush();
+    expect(r.handler).not.toHaveBeenCalled();
+    expect(frameById("i1")).toBeUndefined();
+  });
+
+  it("remembers a bounded number of unknown windows", async () => {
+    const first = fakeWin();
+    say(first, hello());
+    for (let i = 0; i < 40; i++) say(fakeWin(), hello());
+    const { handler } = register(first);
+    await flush();
+    expect(handler).not.toHaveBeenCalled(); // the oldest was dropped to keep the table small
+  });
+});

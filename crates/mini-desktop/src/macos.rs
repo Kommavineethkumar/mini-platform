@@ -37,6 +37,11 @@ define_class!(
             self.post(UserEvent::Menu(MenuAction::ToggleSidebar));
         }
 
+        #[unsafe(method(miniAllApps:))]
+        fn all_apps(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::AllApps));
+        }
+
         #[unsafe(method(miniReload:))]
         fn reload(&self, _sender: Option<&AnyObject>) {
             self.post(UserEvent::Menu(MenuAction::Reload));
@@ -130,6 +135,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
         view_items.push(sep());
     }
     view_items.push(item(mtm, "Toggle Sidebar", Some(sel!(miniToggleSidebar:)), "\\", cmd, Some(t)));
+    view_items.push(item(mtm, "All Apps…", Some(sel!(miniAllApps:)), "a", cmd | NSEventModifierFlags::Shift, Some(t)));
     view_items.push(item(mtm, "Enter Full Screen", Some(sel!(toggleFullScreen:)), "f", cmd | NSEventModifierFlags::Control, None));
     let (view_top, _view_menu) = submenu(mtm, "View", &view_items);
 

@@ -14,6 +14,7 @@ pub mod autostate;
 pub mod cap;
 pub mod cookies;
 pub mod drive;
+pub mod edge;
 pub mod events;
 pub mod geometry;
 pub mod ipc;

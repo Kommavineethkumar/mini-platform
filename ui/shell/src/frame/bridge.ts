@@ -1,6 +1,6 @@
 // Runtime side of the app bridge (CONTRACT § 5): a registry of live app iframes and one global `message` listener.
 // Validation lives in state/bridgeMsg.ts (pure, tested); this file only routes validated messages.
-import { parseAppMessage, type AppMessage } from "../state/bridgeMsg";
+import { parseAppMessage, type AppMessage, type RawEvent } from "../state/bridgeMsg";
 
 export interface FrameCtx {
   itemId: string;
@@ -13,6 +13,9 @@ export interface FrameCtx {
   handler: (msg: AppMessage) => void;
   readyWaiters: (() => void)[];
 }
+
+/** `localStorage["mini.debug.bridge"] = "1"` (then reload) logs every shell → app message with console.debug: what a window focus change sends to the frames. */
+const DEBUG_BRIDGE = (() => { try { return typeof localStorage !== "undefined" && localStorage.getItem("mini.debug.bridge") === "1"; } catch { return false; } })();
 
 const frames = new Map<Window, FrameCtx>();
 /** Messages the shell handles centrally instead of in the frame's own handler (intents: frame/IntentChooser.tsx). */
@@ -27,13 +30,36 @@ export function tapFrameMessages(fn: (ctx: FrameCtx, msg: AppMessage) => void): 
   return () => { taps.delete(fn); };
 }
 const pending = new Map<string, { ctx: FrameCtx; resolve: (r: { output?: unknown; error?: { code?: string; message?: string } }) => void; timer: ReturnType<typeof setTimeout> }>();
-let listening = false;
 let seq = 0;
+
+// ---- a `hello` that comes before its frame is registered
+// A frame's document can load, and its SDK say `hello`, before the shell has registered the frame: in a new native
+// window (the first paint, and with it the effects of a component, can be tens of milliseconds late, and much later
+// in a window the OS has not shown yet) and in a busy shell. The browser does not queue a message nobody listens for,
+// so the `hello` would be lost and the app would wait out its handshake timeout. The listener is therefore installed
+// when this module loads, such a `hello` is remembered by the window that sent it, and `registerFrame` answers it.
+interface Late { ev: RawEvent; at: number }
+const late = new Map<Window, Late>();
+const LATE_MAX = 32;
+export const LATE_HELLO_TTL_MS = 15_000;
+
+function noteLate(ev: MessageEvent) {
+  const d = ev.data as { mini?: unknown; type?: unknown } | null;
+  if (!ev.source || !d || typeof d !== "object" || d.mini !== 1 || d.type !== "hello") return;
+  const now = Date.now();
+  for (const [w, l] of late) if (now - l.at > LATE_HELLO_TTL_MS) late.delete(w);
+  if (late.size >= LATE_MAX) { const first = late.keys().next(); if (!first.done) late.delete(first.value); }
+  late.set(ev.source as Window, { ev: { data: ev.data, source: ev.source, origin: ev.origin }, at: now });
+}
 
 function onMessage(ev: MessageEvent) {
   const ctx = ev.source ? frames.get(ev.source as Window) : undefined;
-  if (!ctx) return; // not one of our iframes: ignore
-  const msg = parseAppMessage({ data: ev.data, source: ev.source, origin: ev.origin }, ctx.win, ctx.hostOrigin);
+  if (!ctx) { noteLate(ev); return; } // not (yet) one of our iframes
+  handle(ctx, { data: ev.data, source: ev.source, origin: ev.origin });
+}
+
+function handle(ctx: FrameCtx, ev: RawEvent) {
+  const msg = parseAppMessage(ev, ctx.win, ctx.hostOrigin);
   if (!msg) return;
   if (msg.type === "commandResult") {
     const p = pending.get(msg.re);
@@ -49,14 +75,28 @@ function onMessage(ev: MessageEvent) {
   try { if (c) c(ctx, msg); else ctx.handler(msg); } catch (e) { console.error("[mini] bridge handler failed", e); }
 }
 
+if (typeof window !== "undefined") window.addEventListener("message", onMessage);
+
 export function registerFrame(ctx: Omit<FrameCtx, "ready" | "readyWaiters">): { ctx: FrameCtx; unregister: () => void } {
-  if (!listening) { window.addEventListener("message", onMessage); listening = true; }
   const full: FrameCtx = { ...ctx, ready: false, readyWaiters: [] };
   frames.set(ctx.win, full);
+  // The frame spoke first: answer it now that someone listens (after the caller has the registration in hand).
+  const l = late.get(ctx.win);
+  if (l) {
+    late.delete(ctx.win);
+    if (Date.now() - l.at <= LATE_HELLO_TTL_MS) {
+      queueMicrotask(() => {
+        if (frames.get(ctx.win) !== full) return;
+        console.debug(`[mini] bridge: answering the hello that ${ctx.itemId} sent before it was registered (${Date.now() - l.at} ms ago)`);
+        handle(full, l.ev);
+      });
+    }
+  }
   return {
     ctx: full,
     unregister() {
-      frames.delete(ctx.win);
+      if (frames.get(ctx.win) === full) frames.delete(ctx.win);
+      late.delete(ctx.win);
       for (const [id, p] of pending) if (p.ctx === full) { clearTimeout(p.timer); pending.delete(id); p.resolve({ error: { code: "internal", message: "The view was closed." } }); }
     },
   };
@@ -64,6 +104,7 @@ export function registerFrame(ctx: Omit<FrameCtx, "ready" | "readyWaiters">): { 
 
 /** Messages to an app. The iframe origin is opaque (sandbox without same-origin), so the target origin must be "*". */
 export function post(ctx: FrameCtx, msg: { type: string; [k: string]: unknown }) {
+  if (DEBUG_BRIDGE) console.debug(`[mini:bridge] -> ${ctx.itemId} ${msg.type}${msg.type === "visibility" ? ` ${String(msg.visible)}` : ""}${msg.type === "lifecycle" ? ` ${String(msg.state)}` : ""}`);
   try { ctx.win.postMessage({ mini: 1, ...msg }, "*"); } catch { /* frame gone */ }
 }
 

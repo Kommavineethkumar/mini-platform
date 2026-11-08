@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { Bridge } from "../src/bridge";
+import { Bridge, HELLO_RETRY_GAPS_MS } from "../src/bridge";
 import { createMini } from "../src/mini";
 import { INIT, fakeRoot, makeFetch, makeShell, tick } from "./harness";
 
@@ -28,6 +28,32 @@ describe("bridge handshake", () => {
   it("times out with a helpful message when the shell never answers", async () => {
     const s = shellOf({ autoInit: false });
     await expect(new Bridge(s.bridge).handshake(30)).rejects.toThrow(/Is this page loaded by the Mini shell/);
+  });
+
+  it("sends hello again when the shell was not listening for the first one", async () => {
+    // The shell registers a pop-out's frame after the frame's page loaded: the first hello falls on deaf ears.
+    const s = shellOf({ dropHellos: 2 });
+    const init = await new Bridge(s.bridge).handshake(4000);
+    expect(init.app).toEqual(INIT.app);
+    expect(s.fromApp.filter((m) => m.type === "hello").length).toBe(3);
+  });
+
+  it("stops repeating hello once init arrived, and on failure", async () => {
+    const s = shellOf();
+    await new Bridge(s.bridge).handshake(4000);
+    await tick(HELLO_RETRY_GAPS_MS[0]! + 100);
+    expect(s.fromApp.filter((m) => m.type === "hello").length).toBe(1);
+    const dead = shellOf({ autoInit: false });
+    await expect(new Bridge(dead.bridge).handshake(600)).rejects.toMatchObject({ code: "not_in_mini" });
+    const n = dead.fromApp.length;
+    await tick(HELLO_RETRY_GAPS_MS[0]! + 200);
+    expect(dead.fromApp.length).toBe(n);
+  });
+
+  it("does not repeat hello beyond the timeout", async () => {
+    const s = shellOf({ autoInit: false });
+    await expect(new Bridge(s.bridge).handshake(300)).rejects.toThrow();
+    expect(s.fromApp.filter((m) => m.type === "hello").length).toBe(2); // t=0 and t=250
   });
 
   it("fails fast when the page is not framed", async () => {

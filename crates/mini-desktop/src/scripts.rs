@@ -252,6 +252,23 @@ pub fn shell_command_script(name: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.command && window.__MINI_SHELL__.command({})", js_string(name))
 }
 
+/// The person pressed the mouse in a native page (no DOM event reaches the shell): `window.__MINI_SHELL__.nativeClick()`
+/// closes the shell's open pop-up menus. A no-op when none is open (and in a shell that has no such hook).
+pub fn native_click_script() -> String {
+    hook_script("nativeClick")
+}
+
+/// The window lost the keyboard: `window.__MINI_SHELL__.windowBlur()` closes the shell's open pop-up menus.
+pub fn window_blur_script() -> String {
+    hook_script("windowBlur")
+}
+
+/// `window.__MINI_SHELL__.<name>()`, guarded, with one debug line (visible with `MINI_WEBVIEW_CONSOLE=1`) so that
+/// `tools/desktop-check.sh` and a person reading the console can count how often the desktop calls the shell.
+fn hook_script(name: &str) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.{name} && (console.debug(\"[mini] shell hook {name}\"), window.__MINI_SHELL__.{name}())")
+}
+
 /// A system-wide shortcut went down or up: `window.__MINI_SHELL__.shortcut(name, "down" | "up")`.
 pub fn shortcut_script(name: &str, phase: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.shortcut && window.__MINI_SHELL__.shortcut({}, {})", js_string(name), js_string(phase))
@@ -270,6 +287,15 @@ pub fn global_shortcuts_script(msg: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn menu_hooks_are_guarded_calls_of_the_shells_hooks() {
+        for (script, name) in [(native_click_script(), "nativeClick"), (window_blur_script(), "windowBlur")] {
+            assert!(script.starts_with(&format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.{name} && (")), "{script}");
+            assert!(script.ends_with(&format!("window.__MINI_SHELL__.{name}())")), "{script}");
+            assert_eq!(script.matches(&format!("{name}(")).count(), 1, "one call: {script}");
+        }
+    }
 
     #[test]
     fn js_strings_are_safe_literals() {
