@@ -63,7 +63,7 @@ function treeRss(pid) {
 }
 
 const tmp = mkdtempSync(join(tmpdir(), "mini-frames-"));
-const env = { ...process.env, MINI_HOME: join(tmp, "home"), RUST_LOG: "warn", ...(UI ? { MINI_DEV_UI: resolve(UI) } : {}) };
+const env = { ...process.env, MINI_HOME: join(tmp, "home"), RUST_LOG: "warn", MINI_KEYSTORE: "keyfile", ...(UI ? { MINI_DEV_UI: resolve(UI) } : {}) };
 const hport = await freePort();
 const H = `http://127.0.0.1:${hport}`;
 const host = spawn(BIN, ["serve", "--port", String(hport), "--profile", join(tmp, "home"), "--dev"], { env, stdio: "ignore" });

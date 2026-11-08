@@ -43,6 +43,7 @@ cat > "$work/run.sh" <<EOF
 #!/usr/bin/env bash
 set -u
 export MINI_HOME="$work/home"
+export MINI_KEYSTORE=keyfile   # no OS keyring in test runs (see docs/design/data-protection.md)
 # A local Chrome stands in for the downloaded Chromium engine (read by the host at start).
 [ -x /usr/bin/google-chrome ] && export MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM=/usr/bin/google-chrome
 (cd "$work/site" && exec python3 -m http.server $SITE_PORT --bind 127.0.0.1 >/dev/null 2>&1) & site=\$!

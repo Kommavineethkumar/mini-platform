@@ -1,0 +1,67 @@
+// `BridgeMessage` (@mini/types) is the contract apps are written against: it must name every message the shell posts
+// to a frame and every message the shell accepts from one (docs/PUNCHLIST.md PL-6). A new `post(ctx, {type: "…"})`
+// or parser case without a type fails here.
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import type { BridgeMessage } from "@mini/types";
+
+/** Every `type` of the union. The `Record` makes the compiler fail when the union gains or loses a member. */
+const KNOWN = {
+  hello: true, init: true, setTitle: true, island: true, openView: true, toast: true, focus: true, requestRect: true,
+  theme: true, context: true, visibility: true, rect: true, settings: true, lifecycle: true, slot: true, token: true,
+  sidebar: true, motion: true, command: true, commandResult: true, occlude: true, contextMenu: true,
+  "intent.send": true, "intent.result": true,
+  "developerMode.ask": true, "developerMode.result": true,
+  "mic.start": true, "mic.stop": true, "mic.cancel": true, "mic.devices": true, "mic.pending": true, "mic.started": true,
+  "mic.level": true, "mic.clip": true, "mic.error": true,
+  "island.mode": true, "island.dock": true, "island.start": true, "island.state": true, "island.act": true,
+  "link.hello": true, "link.bye": true, "link.ping": true, "link.publish": true, "link.call": true, "link.result": true,
+  "link.status": true, "link.data": true,
+} satisfies Record<BridgeMessage["type"], true>;
+
+const here = dirname(fileURLToPath(import.meta.url));
+const src = join(here, "..");
+function walk(dir: string, out: string[] = []): string[] {
+  for (const f of readdirSync(dir)) {
+    const p = join(dir, f);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else if (/\.(ts|tsx)$/.test(f) && !/\.test\.tsx?$/.test(f)) out.push(p);
+  }
+  return out;
+}
+// popWindows.ts and occlusion.ts talk to the desktop window (native messages), not to app frames.
+const files = [...walk(join(src, "frame")), ...walk(join(src, "state"))].filter((f) => !/(popWindows|occlusion)\.ts$/.test(f));
+
+/** Message types the shell posts: `post(ctx, { type: "x" … })`, `broadcast({ type: "x" … })`, `frame.post({ type: "x" … })`. */
+function posted(): Map<string, string> {
+  const found = new Map<string, string>();
+  const re = /\b(?:post|broadcast)\(([^;]{0,400}?)\btype:\s*"([a-zA-Z][\w.]*)"/g;
+  for (const f of files) {
+    const text = readFileSync(f, "utf8");
+    for (const m of text.matchAll(re)) found.set(m[2]!, f.slice(src.length + 1));
+  }
+  return found;
+}
+
+describe("BridgeMessage covers the bridge", () => {
+  it("names every message the shell sends to a frame", () => {
+    const sent = posted();
+    expect(sent.size).toBeGreaterThan(10); // the scan found the posts at all
+    const missing = [...sent].filter(([t]) => !(t in KNOWN)).map(([t, f]) => `${t} (${f})`);
+    expect(missing).toEqual([]);
+  });
+
+  it("names every message the shell accepts from a frame", () => {
+    const text = readFileSync(join(src, "state", "bridgeMsg.ts"), "utf8");
+    const body = text.slice(text.indexOf("switch (d.type)") >= 0 ? text.indexOf("switch (d.type)") : text.indexOf("switch ("));
+    const cases = [...body.matchAll(/case "([\w.]+)"/g)].map((m) => m[1]!);
+    expect(cases.length).toBeGreaterThan(10);
+    expect(cases.filter((t) => !(t in KNOWN))).toEqual([]);
+  });
+
+  it("includes the messages punch-list PL-6 found missing", () => {
+    for (const t of ["contextMenu", "slot", "token", "lifecycle", "sidebar", "motion", "occlude", "island.mode", "island.state", "island.act"]) expect(KNOWN).toHaveProperty([t]);
+  });
+});

@@ -19,8 +19,11 @@ export const ENFORCEMENT: Record<string, Enforcer> = {
   "agent.allowAsk": "host", "agent.allowFull": "host", "agent.allowRead": "host", "agent.fullModeForGuests": "host", "agent.highRisk": "host", "agent.domains": "none",
   "browser.allowExtensions": "none", "browser.httpsOnly": "app", "browser.downloads": "app", "browser.blockedDomains": "app",
   "data.auditRetentionDays": "none", "data.allowExport": "none", "data.syncEnabled": "none", "data.blockSecretsInPrompts": "none",
+  "data.retention.transcripts.maxDays": "host", "data.retention.transcripts.minDays": "host", "data.retention.audit.maxDays": "host", "data.retention.audit.minDays": "host",
+  "data.retention.history.maxDays": "host", "data.retention.history.minDays": "host",
   "models.allowedProviders": "host", "models.allowOwnKeys": "host", "models.defaultModel": "none", "models.maxTokensPerRun": "host",
   "devices.minVersion": "warn", "devices.blockAfterDays": "none", "devices.requireEncryption": "none", "devices.approval": "none",
+  "devices.allowDeveloperMode": "host",
   "dashboard.startPage": "app", "dashboard.inlineApprovals": "app",
   "publishing.publishRequires": "portal", "publishing.approverCanApproveOrg": "portal",
 };
@@ -82,6 +85,12 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
     { kind: "toggle", key: "allowExport", title: "Allow export", sub: "Members may export organisation data from apps.", default: true },
     { kind: "toggle", key: "syncEnabled", title: "Sync", sub: "Organisation workspaces sync between members' devices.", default: true },
     { kind: "toggle", key: "blockSecretsInPrompts", title: "Keep secrets out of prompts", sub: "Block credentials from being sent to models.", default: true },
+    { kind: "number", key: "retention.transcripts.maxDays", title: "Chats and transcripts: keep at most", sub: "Caps how long a member may choose to keep them. 0 means no cap.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "retention.transcripts.minDays", title: "Chats and transcripts: keep at least", sub: "A hold: nothing is deleted sooner, and it wins over the cap. 0 means no hold.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "retention.audit.maxDays", title: "Activity log on devices: keep at most", sub: "Caps how long a member may choose to keep them. 0 means no cap.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "retention.audit.minDays", title: "Activity log on devices: keep at least", sub: "A hold: nothing is deleted sooner, and it wins over the cap. 0 means no hold.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "retention.history.maxDays", title: "Browsing history: keep at most", sub: "Caps how long a member may choose to keep them. 0 means no cap.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "retention.history.minDays", title: "Browsing history: keep at least", sub: "A hold: nothing is deleted sooner, and it wins over the cap. 0 means no hold.", min: 0, max: 3650, unit: "days", default: 0 },
   ],
   models: [
     { kind: "multi", key: "allowedProviders", title: "Providers members may use", options: [{ value: "anthropic", label: "Anthropic" }, { value: "openai", label: "OpenAI" }, { value: "ollama", label: "Ollama (local)" }, { value: "openai_compatible", label: "OpenAI-compatible" }], default: ["anthropic", "openai", "ollama", "openai_compatible"] },
@@ -93,6 +102,7 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
     { kind: "text", key: "minVersion", title: "Minimum Mini version", sub: "Older devices are warned, then blocked. Format 1.4.0; empty means any.", placeholder: "1.4.0", pattern: SEMVER, patternHint: "Use the form 1.4.0.", default: "" },
     { kind: "number", key: "blockAfterDays", title: "Block out-of-date devices after", min: 1, max: 365, unit: "days", default: 14 },
     { kind: "toggle", key: "requireEncryption", title: "Disk encryption", sub: "Required for organisation workspaces.", default: false },
+    { kind: "toggle", key: "allowDeveloperMode", title: "Developer mode", sub: "Members may turn on developer mode (Inspect Element for web pages and for Mini's own app views). Off locks it off for everyone and refuses every inspector.", default: true },
     { kind: "select", key: "approval", title: "Approve new devices", options: [{ value: "auto", label: "Automatically" }, { value: "if_compliant", label: "If compliant" }, { value: "manual", label: "An admin approves each one" }], default: "if_compliant" },
   ],
   dashboard: [

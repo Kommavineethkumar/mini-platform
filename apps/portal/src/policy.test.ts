@@ -113,6 +113,20 @@ describe("publishing area", () => {
   });
 });
 
+describe("devices.allowDeveloperMode", () => {
+  it("is a toggle that defaults to allowed and is enforced by the host", () => {
+    const f = FIELDS.devices.find((x) => x.key === "allowDeveloperMode")!;
+    expect(f.kind).toBe("toggle");
+    expect(f.title).toBe("Developer mode");
+    expect(defaultValues("devices").allowDeveloperMode).toBe(true);
+    expect(enforcerOf("devices", "allowDeveloperMode")).toBe("host");
+    // an organisation that switches it off publishes a real false, which the host reads
+    const f2 = jsonToForm("devices", { allowDeveloperMode: false });
+    expect(f2.warnings).toEqual([]);
+    expect(formToJson("devices", f2.values).allowDeveloperMode).toBe(false);
+  });
+});
+
 describe("every policy key says who enforces it", () => {
   const keys = AREAS.flatMap((a) => FIELDS[a.id].map((f) => `${a.id}.${f.key}`));
   it("has an entry for each form field and no entry without a field", () => {

@@ -26,7 +26,7 @@ const check = (cond, what, detail) => { console.log(`${cond ? "ok  " : "FAIL"}  
 
 const tmp = mkdtempSync(join(tmpdir(), "mini-shots-"));
 const procs = [];
-const env = { ...process.env, MINI_HOME: join(tmp, "home"), RUST_LOG: "warn" };
+const env = { ...process.env, MINI_HOME: join(tmp, "home"), RUST_LOG: "warn", MINI_KEYSTORE: "keyfile" };
 const [pport, hport] = [await freePort(), await freePort()];
 const P = `http://127.0.0.1:${pport}`, H = `http://127.0.0.1:${hport}`;
 
@@ -163,6 +163,11 @@ try {
   await snap("11-activity");
   await openCore("settings", { section: "accounts" });
   await snap("12-settings-accounts");
+  for (const [section, name] of [["privacy", "12b-settings-privacy-and-data"], ["developer", "12c-settings-developer"], ["about", "12d-settings-about"]]) {
+    await openCore("settings", { section });
+    await page.waitForTimeout(500);
+    await snap(name);
+  }
 
   await page.click('button.app-btn[aria-label="Portal"]').catch(() => {});
   await page.waitForTimeout(2500);

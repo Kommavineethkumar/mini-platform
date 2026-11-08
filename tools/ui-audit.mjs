@@ -242,7 +242,7 @@ if (isMain) {
   const tmp = mkdtempSync(join(tmpdir(), "mini-audit-"));
   const port = await freePort();
   const H = `http://127.0.0.1:${port}`;
-  const host = spawn(BIN, ["serve", "--port", String(port), "--profile", join(tmp, "home"), "--dev"], { env: { ...process.env, MINI_HOME: join(tmp, "home"), RUST_LOG: "warn" }, stdio: "ignore" });
+  const host = spawn(BIN, ["serve", "--port", String(port), "--profile", join(tmp, "home"), "--dev"], { env: { ...process.env, MINI_HOME: join(tmp, "home"), RUST_LOG: "warn", MINI_KEYSTORE: "keyfile" }, stdio: "ignore" });
   let browser;
   let code = 0;
   try {
