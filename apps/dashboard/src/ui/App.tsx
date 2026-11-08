@@ -9,11 +9,15 @@ import type { Store } from "../store";
 
 function Toolbar({ store }: { store: Store }) {
   const editing = store.editing.value;
+  const fixed = store.fixed.value;
+  const startsHere = store.policy.value.startPage === "dashboard";
   return (
     <header class="bar">
       <h1>Dashboard</h1>
+      {fixed && <span class="muted org-note" role="note"><Icon name="lock" size={13} /> Your organization sets this dashboard</span>}
+      {!fixed && startsHere && <span class="muted org-note" role="note"><Icon name="info" size={13} /> Your organization opens Mini here</span>}
       <span class="grow" />
-      {editing ? (
+      {editing && !fixed ? (
         <div class="bar-btns" role="toolbar" aria-label="Edit dashboard">
           <Button kind="primary" icon="plus" onClick={() => (modal.value = { t: "gallery" })}>Add widget</Button>
           <Button icon="wand" onClick={() => (modal.value = { t: "builder" })}>Build widget</Button>
@@ -24,7 +28,7 @@ function Toolbar({ store }: { store: Store }) {
       ) : (
         <div class="bar-btns">
           <Button kind="ghost" icon="refresh" label="Refresh all widgets" onClick={() => store.refreshAll()}>Refresh</Button>
-          <Button icon="edit" onClick={() => { store.editing.value = true; }}>Edit</Button>
+          {!fixed && <Button icon="edit" onClick={() => { store.editing.value = true; }}>Edit</Button>}
         </div>
       )}
     </header>

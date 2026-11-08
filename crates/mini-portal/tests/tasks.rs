@@ -9,9 +9,14 @@ struct TestPortal {
     base: String,
     agent: ureq::Agent,
     _dir: Option<tempfile::TempDir>,
+    setup_code: Option<String>,
 }
 
 fn start_at(path: &std::path::Path, seed_demo: bool, seed_packages: Vec<Vec<u8>>) -> TestPortal {
+    start_closed(path, seed_demo, seed_packages, None)
+}
+
+fn start_closed(path: &std::path::Path, seed_demo: bool, seed_packages: Vec<Vec<u8>>, closed: Option<bool>) -> TestPortal {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let portal = rt
         .block_on(serve(PortalConfig {
@@ -19,12 +24,15 @@ fn start_at(path: &std::path::Path, seed_demo: bool, seed_packages: Vec<Vec<u8>>
             listen: "127.0.0.1:0".parse().unwrap(),
             public_url: None,
             seed_demo,
+            closed,
             seed_packages,
         }))
         .expect("portal starts");
     let base = portal.api_url();
     let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).proxy(None).build().into();
-    TestPortal { rt, portal: Some(portal), base, agent, _dir: None }
+    // The code the server printed is not recoverable (only its hash is kept), so make a known one the way an operator would.
+    let setup_code = rt.block_on(portal.state().store.write(|tx| mini_portal::setup_code::issue(tx))).ok();
+    TestPortal { rt, portal: Some(portal), base, agent, _dir: None, setup_code }
 }
 
 fn start() -> TestPortal {
@@ -104,7 +112,7 @@ impl TestPortal {
             "POST",
             "/auth/register",
             None,
-            Some(json!({"email": email, "name": name, "password": "correct horse", "inviteToken": invite})),
+            Some(json!({"email": email, "name": name, "password": "correct horse", "inviteToken": invite, "setupCode": self.setup_code})),
         ));
         (v["token"].as_str().unwrap().to_string(), v)
     }

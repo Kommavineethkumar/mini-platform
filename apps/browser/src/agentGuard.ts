@@ -6,6 +6,7 @@ import { KV, type Tab } from "./core/types";
 import { mini } from "./mini";
 import { isBlocking } from "./core/prompts";
 import { promptsOf } from "./live";
+import { blockedTabs } from "./orgPolicy";
 import { ensurePage, pages, takePage, waitLoaded } from "./pages";
 import { dispatch, tabs } from "./state";
 
@@ -58,7 +59,10 @@ export async function assertNotStopped() {
 }
 
 /** The person's own tabs have no "control"; an agent tab does, and the agent only acts while it holds it. */
-export function mustBeDriving(t: Tab) {
+export function mustBeDriving(t: Tab, opts: { navigating?: boolean } = {}) {
+  // A link the agent followed (or a redirect) landed on a site the organization blocks: the page was closed, so say why instead of "no page".
+  const b = blockedTabs.value[t.id];
+  if (b && t.agent && !opts.navigating) throw new MiniApiError("denied_by_rule", `${b.title}. ${b.text} Go back to a page you may use with browser.navigate.v1, or tell the person the organization's policy stopped it.`, 403, { host: b.host });
   if (!t.agent || t.control !== "person") return;
   if (t.paused) throw new MiniApiError("conflict", "The person paused the agent on this tab, so agent actions are paused here. Wait for them to resume it, or open a new agent tab with browser.navigate.v1 and newTab: true.");
   throw new MiniApiError("conflict", "The person took over this tab, so agent actions are paused here. Ask them to resume the agent, or open a new agent tab with browser.navigate.v1 and newTab: true.");

@@ -199,6 +199,7 @@ pub(crate) fn blank_manifest() -> mini_contract::Manifest {
         skills: None,
         provides: vec![],
         consumes: vec![],
+        retention: vec![],
     }
 }
 
@@ -1105,6 +1106,25 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             }
         }
     }
+    // Org policy `agent.domains`: an agent in an org's context may only act on the listed sites. It applies to
+    // actions whose input names a site (`url`, `href`, `domain`, `host`); the Browser checks the same list
+    // for navigations an agent tab makes on its own (apps/browser/src/orgPolicy.ts).
+    if ctx.org.is_some() && actor.is_agentic() && !matches!(verdict, Verdict::Deny(_)) {
+        if let Some(site) = site_for_action(&def, &req.input) {
+            let eff = crate::policy::effective(state, &ctx);
+            if let Some(list) = crate::policy::agent_domains(&eff) {
+                if !crate::policy::domain_listed(&list, &site, false) {
+                    verdict = Verdict::Deny(
+                        MiniError::new(
+                            ErrorCode::DeniedByRule,
+                            format!("Your organization's policy only lets the agent work on certain sites, and {site} is not one of them."),
+                        )
+                        .with_detail(json!({ "policy": "agent.domains", "site": site })),
+                    );
+                }
+            }
+        }
+    }
     // Data protection (D7): sealed content reaches the CLI, MCP and other apps only after an approval.
     let via = crate::release::effective_via(via, &actor, &app.id);
     if let Some(v) = via {
@@ -1202,7 +1222,12 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     });
     match result {
         Ok(output) => {
-            state.log(&actor, Some(&app.id), "action.invoke", Some(&def.id), format!("{}: {}", actor.label(), def.title), "ok", detail, task, log_ctx);
+            // A read (`sideEffect: none`) an app's own view makes of its own action is not worth a row: any view that
+            // refreshes would fill the log (CR RC5). Writes, other actors and other apps' actions are always logged.
+            let own_quiet_read = def.side_effect == SideEffect::None && matches!(&actor, Actor::App { app_id } if app_id == &app.id);
+            if !own_quiet_read {
+                state.log(&actor, Some(&app.id), "action.invoke", Some(&def.id), format!("{}: {}", actor.label(), def.title), "ok", detail, task, log_ctx);
+            }
             Ok(InvokeResponse::Ok { output, invocation })
         }
         Err(e) => {

@@ -64,3 +64,18 @@ export const connectLabel = (mode: ConnectForm["mode"], busy = false): string =>
 
 /** Toast shown after connecting. */
 export const connectDoneText = (mode: ConnectForm["mode"]): string => (mode === "invite" ? "You joined the organisation" : mode === "create" ? "Account created" : "Signed in");
+
+/**
+ * How an account's status reads in Settings. `pending_approval` is a device an administrator has not approved yet: it is signed in, so
+ * it is not an error and not "offline", but nothing of the organisation is shown until it is approved.
+ */
+export function accountStatus(status: string): { label: string; kind: "ok" | "warn"; hint?: string } {
+  switch (status) {
+    case "connected":
+    case "online": return { label: status === "online" ? "Online" : "Connected", kind: "ok" };
+    case "pending_approval": return { label: "Waiting for approval", kind: "warn", hint: "An administrator of this organisation has to approve this Mac before you see its workspaces, policy and apps. You are signed in; this page updates when they do." };
+    case "signed_out": return { label: "Signed out", kind: "warn", hint: "Sign in again to keep using this organisation's workspaces." };
+    case "offline": return { label: "Offline", kind: "warn" };
+    default: return { label: status ? status[0]!.toUpperCase() + status.slice(1).replace(/_/g, " ") : "Unknown", kind: "warn" };
+  }
+}

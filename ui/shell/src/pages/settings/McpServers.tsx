@@ -2,7 +2,8 @@
 import { useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Pill, Section, Select, Table } from "@mini/kit";
 import { api } from "../../api/client";
-import { useAction, useLoad } from "../common/hooks";
+import { mcpTick } from "../../state";
+import { useAction, useLoad, useWatch } from "../common/hooks";
 import { ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { RowMenu, SectionHead } from "./SettingsUi";
@@ -10,6 +11,8 @@ import { EFFECT_TEXT, STATUS_META, bodyOf, consentText, draftOfServer, emptyMcpD
 
 export function McpServers(props: PageProps) {
   const list = useLoad(() => api.mcpServers(), []);
+  // A server started, stopped, failed or was edited elsewhere: the host says so, and the list follows.
+  useWatch(() => mcpTick.value, () => { void list.reload(); });
   const act = useAction();
   const [editing, setEditing] = useState<{ editing: boolean; draft: McpDraft } | undefined>();
   const [consent, setConsent] = useState<McpServer | undefined>();

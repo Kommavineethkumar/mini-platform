@@ -222,3 +222,33 @@ fn deleting_a_workspace_or_project_drops_its_configuration() {
     let l = p.ok(p.get(&format!("/orgs/{}/apps", w.org), &w.op));
     assert_eq!(l["apps"][0]["configured"], json!({"org": 0, "workspaces": 0, "projects": 0}));
 }
+
+// ---------------------------------------------------------------- the Dashboard's team layout
+
+#[test]
+fn the_dashboards_team_layout_works_without_uploading_the_app_and_is_checked_on_write() {
+    // No package is uploaded: the portal knows the Dashboard's settings itself, like the Team board's.
+    let p = start();
+    let c = crew(&p);
+    let w = &c.w;
+    let url = format!("/orgs/{}/apps/dev.mini.dashboard/config", w.org);
+    let v = p.ok(p.get(&url, &c.rahul));
+    assert_eq!(v["values"], json!({"layout": {"items": []}, "layoutMode": "suggested"}), "defaults: no team layout");
+
+    let layout = json!({"items": [{"widget": "builtin:needs-you", "size": "l"}, "app:dev.mini.teamboard:due-soon"]});
+    let (st, e) = p.put(&url, &c.rahul, json!({"values": {"layout": layout}}));
+    assert_eq!(st, 403, "a member cannot set the org's layout: {e}");
+    let (st, e) = p.put(&url, &w.op, json!({"values": {"layout": {"items": [{"widget": "builtin:nope"}]}}}));
+    assert_eq!(st, 400, "{e}");
+    assert!(e["error"]["message"].as_str().unwrap().contains("Team layout"), "{e}");
+    let (st, e) = p.put(&url, &w.op, json!({"values": {"layoutMode": "locked"}}));
+    assert_eq!(st, 400, "{e}");
+
+    let r = p.ok(p.put(&url, &w.op, json!({"values": {"layout": layout, "layoutMode": "fixed"}})));
+    assert_eq!(r["values"]["layoutMode"], "fixed");
+    assert_eq!(r["sources"]["layout"], "org");
+    // Stored in full form, and every member reads it.
+    let v = p.ok(p.get(&url, &c.lena));
+    assert_eq!(v["values"]["layout"]["items"][1], json!({"widget": "app:dev.mini.teamboard:due-soon"}));
+    assert_eq!(v["values"]["layout"]["items"][0], json!({"widget": "builtin:needs-you", "size": "l"}));
+}

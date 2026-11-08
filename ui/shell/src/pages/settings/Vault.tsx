@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, KV, Pill, Segmented, Select, TextArea, ago } from "@mini/kit";
 import { api, type VaultItemMeta } from "../../api/client";
-import { useAction, useLoad } from "../common/hooks";
+import { vaultLocked, vaultTick } from "../../state";
+import { useAction, useLoad, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { SectionHead } from "./SettingsUi";
@@ -10,6 +11,8 @@ import { KINDS, emptyItem, filterItems, itemBody, mask, revealedFields, validate
 
 export function Vault(props: PageProps) {
   const status = useLoad(() => api.vaultStatus(), []);
+  // Locked or unlocked elsewhere (the lock screen, auto-lock, another window): the page follows at once.
+  useWatch(() => [vaultLocked.value, vaultTick.value], () => { void status.reload(); });
   const st = status.data;
   return (
     <>
@@ -38,6 +41,7 @@ function Unlock({ initialized, onDone }: { initialized: boolean; onDone: () => v
 
 function Items(props: PageProps & { count: number; onChanged: () => void }) {
   const items = useLoad(() => api.vaultItems(), []);
+  useWatch(() => vaultTick.value, () => { void items.reload(); });
   const [kind, setKind] = useState<VaultKind>("login");
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<string | undefined>();

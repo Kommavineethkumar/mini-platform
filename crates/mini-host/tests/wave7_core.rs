@@ -358,7 +358,8 @@ async fn org_policy_is_cached_enforced_in_the_org_and_team_skills_are_listed() {
     assert_eq!(p["policy"]["browser"]["downloads"], "block");
     assert_eq!(p["enforcement"]["agent.allowFull"], "host");
     assert_eq!(p["enforcement"]["browser.httpsOnly"], "app");
-    assert_eq!(p["enforcement"]["agent.domains"], "none");
+    assert_eq!(p["enforcement"]["agent.domains"], "host");
+    assert_eq!(p["enforcement"]["browser.allowExtensions"], "none");
     assert_eq!(p["stale"], false);
     assert!(p["warnings"][0]["message"].as_str().unwrap().contains("99.0.0"), "{p}");
     // an app token can read it too (Browser and Dashboard enforce their own keys)

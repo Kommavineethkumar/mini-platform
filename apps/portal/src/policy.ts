@@ -16,13 +16,13 @@ export const AREAS: { id: PolicyArea; label: string; blurb: string }[] = [
 /** Who acts on a key. `none` is shown as "Not enforced yet". Mirrors `ENFORCEMENT` in crates/mini-host/src/policy.rs (a test compares them). */
 export type Enforcer = "host" | "app" | "portal" | "warn" | "none";
 export const ENFORCEMENT: Record<string, Enforcer> = {
-  "agent.allowAsk": "host", "agent.allowFull": "host", "agent.allowRead": "host", "agent.fullModeForGuests": "host", "agent.highRisk": "host", "agent.domains": "none",
+  "agent.allowAsk": "host", "agent.allowFull": "host", "agent.allowRead": "host", "agent.fullModeForGuests": "host", "agent.highRisk": "host", "agent.domains": "host",
   "browser.allowExtensions": "none", "browser.httpsOnly": "app", "browser.downloads": "app", "browser.blockedDomains": "app",
-  "data.auditRetentionDays": "none", "data.allowExport": "none", "data.syncEnabled": "none", "data.blockSecretsInPrompts": "none",
+  "data.auditRetentionDays": "host", "data.allowExport": "none", "data.syncEnabled": "none", "data.blockSecretsInPrompts": "host",
   "data.retention.transcripts.maxDays": "host", "data.retention.transcripts.minDays": "host", "data.retention.audit.maxDays": "host", "data.retention.audit.minDays": "host",
   "data.retention.history.maxDays": "host", "data.retention.history.minDays": "host",
-  "models.allowedProviders": "host", "models.allowOwnKeys": "host", "models.defaultModel": "none", "models.maxTokensPerRun": "host",
-  "devices.minVersion": "warn", "devices.blockAfterDays": "none", "devices.requireEncryption": "none", "devices.approval": "none",
+  "models.allowedProviders": "host", "models.allowOwnKeys": "host", "models.defaultModel": "host", "models.maxTokensPerRun": "host",
+  "devices.minVersion": "warn", "devices.blockAfterDays": "none", "devices.requireEncryption": "none", "devices.approval": "portal",
   "devices.allowDeveloperMode": "host",
   "dashboard.startPage": "app", "dashboard.inlineApprovals": "app",
   "publishing.publishRequires": "portal", "publishing.approverCanApproveOrg": "portal",
@@ -72,19 +72,19 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
     { kind: "toggle", key: "allowRead", title: "Read mode", sub: "The agent may look but not change.", default: true },
     { kind: "toggle", key: "fullModeForGuests", title: "Full mode for guests", sub: "Off keeps guests in Ask or Read mode.", default: false },
     { kind: "rules", key: "highRisk", title: "High-risk actions", sub: "Who decides when an agent wants to do these.", default: [] },
-    { kind: "tags", key: "domains", title: "Domains the agent may act on", sub: "Leave empty to allow any domain. Use *.example.com for subdomains.", placeholder: "*.example.com", default: [] },
+    { kind: "tags", key: "domains", title: "Domains the agent may act on", sub: "Leave empty to allow any domain. Use *.example.com for subdomains. Applies to agents only: a person can still open any site.", placeholder: "*.example.com", default: [] },
   ],
   browser: [
     { kind: "toggle", key: "allowExtensions", title: "Extensions", sub: "Members may install browser extensions.", default: true },
-    { kind: "toggle", key: "httpsOnly", title: "HTTPS only", sub: "Warn before opening sites without HTTPS.", default: false },
-    { kind: "select", key: "downloads", title: "Downloads", sub: "What happens when a site starts a download.", options: [{ value: "ask", label: "Ask each time" }, { value: "allow", label: "Allow" }, { value: "block", label: "Block" }], default: "ask" },
-    { kind: "tags", key: "blockedDomains", title: "Blocked domains", sub: "The Browser refuses to open these.", placeholder: "example.com", default: [] },
+    { kind: "toggle", key: "httpsOnly", title: "HTTPS only", sub: "The Browser refuses sites that open over plain http. Addresses on this computer are fine.", default: false },
+    { kind: "select", key: "downloads", title: "Downloads", sub: "What happens when a site starts a download. The Browser tells members where it came from (Ask) or marks it blocked (Block); the file may already be saved, so Block is not a guarantee yet.", options: [{ value: "ask", label: "Ask each time" }, { value: "allow", label: "Allow" }, { value: "block", label: "Block" }], default: "ask" },
+    { kind: "tags", key: "blockedDomains", title: "Blocked domains", sub: "The Browser refuses to open these and everything under them (example.com also blocks www.example.com).", placeholder: "example.com", default: [] },
   ],
   data: [
     { kind: "number", key: "auditRetentionDays", title: "Audit retention", sub: "How long audit records are kept.", min: 30, max: 3650, unit: "days", default: 365 },
     { kind: "toggle", key: "allowExport", title: "Allow export", sub: "Members may export organisation data from apps.", default: true },
     { kind: "toggle", key: "syncEnabled", title: "Sync", sub: "Organisation workspaces sync between members' devices.", default: true },
-    { kind: "toggle", key: "blockSecretsInPrompts", title: "Keep secrets out of prompts", sub: "Block credentials from being sent to models.", default: true },
+    { kind: "toggle", key: "blockSecretsInPrompts", title: "Keep secrets out of prompts", sub: "Passwords, API keys and tokens found in a prompt are replaced with [secret] before it reaches a model.", default: true },
     { kind: "number", key: "retention.transcripts.maxDays", title: "Chats and transcripts: keep at most", sub: "Caps how long a member may choose to keep them. 0 means no cap.", min: 0, max: 3650, unit: "days", default: 0 },
     { kind: "number", key: "retention.transcripts.minDays", title: "Chats and transcripts: keep at least", sub: "A hold: nothing is deleted sooner, and it wins over the cap. 0 means no hold.", min: 0, max: 3650, unit: "days", default: 0 },
     { kind: "number", key: "retention.audit.maxDays", title: "Activity log on devices: keep at most", sub: "Caps how long a member may choose to keep them. 0 means no cap.", min: 0, max: 3650, unit: "days", default: 0 },
@@ -95,7 +95,7 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
   models: [
     { kind: "multi", key: "allowedProviders", title: "Providers members may use", options: [{ value: "anthropic", label: "Anthropic" }, { value: "openai", label: "OpenAI" }, { value: "ollama", label: "Ollama (local)" }, { value: "openai_compatible", label: "OpenAI-compatible" }], default: ["anthropic", "openai", "ollama", "openai_compatible"] },
     { kind: "toggle", key: "allowOwnKeys", title: "Members may add their own keys", sub: "Off limits members to the providers the organisation configures.", default: true },
-    { kind: "text", key: "defaultModel", title: "Default model", sub: "Optional. Leave empty to let each person choose.", placeholder: "claude-sonnet-4-5", default: "" },
+    { kind: "text", key: "defaultModel", title: "Default model", sub: "Optional. Used when a person has not chosen a model; what they choose still wins. Leave empty to let each person choose.", placeholder: "claude-sonnet-4-5", default: "" },
     { kind: "number", key: "maxTokensPerRun", title: "Token limit per run", sub: "0 means no limit.", min: 0, max: 10_000_000, unit: "tokens", default: 0 },
   ],
   devices: [
@@ -103,11 +103,11 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
     { kind: "number", key: "blockAfterDays", title: "Block out-of-date devices after", min: 1, max: 365, unit: "days", default: 14 },
     { kind: "toggle", key: "requireEncryption", title: "Disk encryption", sub: "Required for organisation workspaces.", default: false },
     { kind: "toggle", key: "allowDeveloperMode", title: "Developer mode", sub: "Members may turn on developer mode (Inspect Element for web pages and for Mini's own app views). Off locks it off for everyone and refuses every inspector.", default: true },
-    { kind: "select", key: "approval", title: "Approve new devices", options: [{ value: "auto", label: "Automatically" }, { value: "if_compliant", label: "If compliant" }, { value: "manual", label: "An admin approves each one" }], default: "if_compliant" },
+    { kind: "select", key: "approval", title: "Approve new devices", sub: "Automatically: a new device signs in at once. If compliant: at once when it runs at least the minimum version above, otherwise an admin approves it. An admin approves each one: always.", options: [{ value: "auto", label: "Automatically" }, { value: "if_compliant", label: "If compliant" }, { value: "manual", label: "An admin approves each one" }], default: "if_compliant" },
   ],
   dashboard: [
-    { kind: "select", key: "startPage", title: "Start page", sub: "Where Mini opens for members.", options: [{ value: "person", label: "Each person chooses" }, { value: "dashboard", label: "Dashboard" }, { value: "newtab", label: "New tab" }], default: "person" },
-    { kind: "select", key: "inlineApprovals", title: "Approvals on the Dashboard", sub: "Whether requests can be allowed or denied right on the Dashboard.", options: [{ value: "person", label: "Each person chooses" }, { value: "on", label: "Always on" }, { value: "off", label: "Off" }], default: "person" },
+    { kind: "select", key: "startPage", title: "Start page", sub: "Where Mini opens for members. Dashboard fixes it for them; New tab keeps the Dashboard from opening first.", options: [{ value: "person", label: "Each person chooses" }, { value: "dashboard", label: "Dashboard" }, { value: "newtab", label: "New tab" }], default: "person" },
+    { kind: "select", key: "inlineApprovals", title: "Approvals on the Dashboard", sub: "Whether Approve and Deny buttons show on the Dashboard. Off sends members to Requests to decide.", options: [{ value: "person", label: "Each person chooses" }, { value: "on", label: "Always on" }, { value: "off", label: "Off" }], default: "person" },
   ],
   // Keys read by the portal server (crates/mini-portal/src/perm.rs `org_policy`).
   publishing: [
@@ -142,6 +142,15 @@ export function jsonToForm(area: PolicyArea, json: unknown): FormState {
   const warnings: string[] = [];
   if (json != null && (typeof json !== "object" || Array.isArray(json))) warnings.push("Stored policy was not an object; showing defaults.");
   const values: Values = {};
+  // Devices: before the form wrote `approval`, a policy had the on/off switch `requireApproval`. Show it as the choice it meant and
+  // do not write the old key back (the server reads `approval` first, so a leftover would only confuse the next person to read it).
+  if (area === "devices" && "requireApproval" in obj) {
+    if (typeof obj.approval !== "string" && typeof obj.requireApproval === "boolean") {
+      obj.approval = obj.requireApproval ? "manual" : "auto";
+      warnings.push(`This policy used the older "require approval" switch; it is shown as "${obj.approval === "manual" ? "An admin approves each one" : "Automatically"}".`);
+    }
+    delete obj.requireApproval;
+  }
   for (const f of FIELDS[area]) {
     const raw = obj[f.key];
     delete obj[f.key];

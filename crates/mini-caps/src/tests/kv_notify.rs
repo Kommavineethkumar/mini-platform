@@ -356,9 +356,12 @@ fn activity_at_every_field_limit_still_fits_in_4kb() {
 #[tokio::test]
 async fn notify_toast_carries_undo_and_view_and_rejects_foreign_views() {
     let env = FakeEnv::temp();
+    // The host fills `ownActions` from the calling app's manifest.
+    let own = json!({ "ownActions": ["notes.restore.v1"] });
     let toast = |args: serde_json::Value| {
         let env = env.clone();
-        async move { call_cap(&env, &NotifyCap, Some("dev.t"), "w", "toast", args, json!({})).await }
+        let own = own.clone();
+        async move { call_cap(&env, &NotifyCap, Some("dev.t"), "w", "toast", args, own).await }
     };
     toast(json!({"text": "Deleted", "action": "Undo", "undo": {"action": "notes.restore.v1", "input": {"id": 7}}}))
         .await
@@ -372,4 +375,27 @@ async fn notify_toast_carries_undo_and_view_and_rejects_foreign_views() {
     assert!(evs[1].payload.get("undo").is_none());
     assert_eq!(toast(json!({"text": "x", "view": {"appId": "dev.other"}})).await.unwrap_err().code, ErrorCode::Forbidden);
     assert_eq!(toast(json!({"text": "x", "undo": {}})).await.unwrap_err().code, ErrorCode::InvalidInput);
+}
+
+/// Security: the click on a toast runs `undo.action` as the person, so an app may only name its own actions.
+#[tokio::test]
+async fn notify_toast_undo_refuses_actions_of_other_apps() {
+    let env = FakeEnv::temp();
+    let own = json!({ "ownActions": ["notes.restore.v1"] });
+    let call = |constraints: serde_json::Value, action: &str| {
+        let env = env.clone();
+        let action = action.to_string();
+        async move {
+            call_cap(&env, &NotifyCap, Some("dev.t"), "w", "toast", json!({"text": "Gone", "action": "Undo", "undo": {"action": action}}), constraints).await
+        }
+    };
+    let e = call(own.clone(), "files.delete.v1").await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert_eq!(e.detail.unwrap()["reason"], "undo_action_not_own");
+    // a host that gives no list (or an empty one) allows no undo at all
+    assert_eq!(call(json!({}), "notes.restore.v1").await.unwrap_err().code, ErrorCode::Forbidden);
+    assert_eq!(call(json!({"ownActions": []}), "notes.restore.v1").await.unwrap_err().code, ErrorCode::Forbidden);
+    assert!(env.events_of("toast").is_empty(), "a refused toast is never shown");
+    call(own, "notes.restore.v1").await.unwrap();
+    assert_eq!(env.events_of("toast").len(), 1);
 }

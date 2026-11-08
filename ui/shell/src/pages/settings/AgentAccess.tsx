@@ -4,7 +4,8 @@ import type { Rule, RuleDecision } from "@mini/types";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Section, Select, Table } from "@mini/kit";
 import { api } from "../../api/client";
 import { useContexts } from "../common/data";
-import { useAction, useLoad } from "../common/hooks";
+import { rulesTick } from "../../state";
+import { useAction, useLoad, useWatch } from "../common/hooks";
 import { orgName } from "../common/scopes";
 import { ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
@@ -18,6 +19,8 @@ const DLABEL: Record<RuleDecision, string> = { allow: "Allow", ask: "Ask", deny:
 export function AgentAccess(props: PageProps) {
   const cs = useCoreSettings();
   const rules = useLoad(() => api.rules(), []);
+  // Rules made elsewhere (Activity, Requests, the portal's org rules arriving): the table follows.
+  useWatch(() => rulesTick.value, () => { void rules.reload(); });
   const tree = useContexts();
   const modeAct = useAction();
   const del = useAction();

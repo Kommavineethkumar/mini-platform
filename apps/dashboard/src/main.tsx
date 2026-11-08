@@ -14,7 +14,7 @@ const root = document.getElementById("app")!;
 
 mini.ready().then(async () => {
   const host = createHost(bridge);
-  const store = new Store({ host, kv: mini.kv });
+  const store = new Store({ host, kv: mini.kv, settings: mini.settings });
   render(<App store={store} />, root);
   mini.ui.setTitle("Dashboard");
 
@@ -25,6 +25,7 @@ mini.ready().then(async () => {
   window.addEventListener("focus", () => store.focused());
   window.addEventListener("pagehide", () => void store.flush());
   mini.on("context", () => void store.load());
+  mini.on("settings", (s) => store.setMine(s as Record<string, unknown>));
   mini.on("apps.changed", () => void store.refreshDecls());
   mini.on("activity.appended", (e) => { const a = (e as { activity?: { appId?: string } }).activity; if (a?.appId === "dev.mini.dashboard") void store.pullInbox(); });
   setInterval(() => { if (!store.hidden) store.minute.value = Date.now(); }, 30_000);

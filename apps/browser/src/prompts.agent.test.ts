@@ -273,7 +273,7 @@ describe("permission, sign-in and file prompts never block ops", () => {
     expect(JSON.stringify(snap.prompts)).not.toContain('"password"');
     const r = await call("browser.prompt.answer.v1", { tabId: agentTab().id, promptId: "u1", vaultItemId: "7" });
     expect(r).toMatchObject({ ok: true, result: "signed in from the vault" });
-    expect(cap).toHaveBeenCalledWith("vault", "fill", { webviewId: "wv1", itemId: "7", requestId: "u1" });
+    expect(cap).toHaveBeenCalledWith("vault", "fill", { webviewId: "wv1", itemId: "7", requestId: "u1", host: "staging.shop.example" });
     expect(wv.answerAuth).not.toHaveBeenCalled();
     // the vault refusing (the person said no to this use) is an error with a way forward, and the prompt stays
     H().emit({ event: "authRequest", requestId: "u2", host: "a.example" });

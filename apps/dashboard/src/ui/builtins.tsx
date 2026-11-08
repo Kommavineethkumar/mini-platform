@@ -68,6 +68,7 @@ function NeedsYou({ state }: { state: WState }) {
   const store = useStore();
   const data = state.data as RequestsResult | undefined;
   const openRequests = (id?: string, decision?: string) => { store.open({ app: "core", view: "requests", params: id ? { request: id, decision } : undefined }); if (id) store.say("Opening Requests so you can confirm."); };
+  const inline = store.inline.value;
   if (!data) return null;
   if (!data.ok) {
     return (
@@ -91,12 +92,17 @@ function NeedsYou({ state }: { state: WState }) {
             </span>
             {r.risk !== "low" && <Pill kind={r.risk === "high" ? "danger" : "warn"}>{r.risk} risk</Pill>}
             <span class="ny-btns">
-              <Button size="sm" kind="danger" label={`Deny: ${r.summary}`} onClick={() => openRequests(r.id, "deny")}>Deny</Button>
-              <Button size="sm" kind="primary" label={`Approve: ${r.summary}`} onClick={() => openRequests(r.id, "approve")}>Approve</Button>
+              {inline.on ? (
+                <>
+                  <Button size="sm" kind="danger" label={`Deny: ${r.summary}`} onClick={() => openRequests(r.id, "deny")}>Deny</Button>
+                  <Button size="sm" kind="primary" label={`Approve: ${r.summary}`} onClick={() => openRequests(r.id, "approve")}>Approve</Button>
+                </>
+              ) : <Button size="sm" label={`Review: ${r.summary}`} onClick={() => openRequests(r.id)}>Review</Button>}
             </span>
           </li>
         ))}
       </ul>
+      {!inline.on && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
       <button type="button" class="wv-foot link" onClick={() => openRequests()}>Open Requests<Icon name="right" size={12} /></button>
     </div>
   );

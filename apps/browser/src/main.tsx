@@ -9,6 +9,7 @@ import { ErrorNote } from "@mini/kit";
 import { Main } from "./ui/Main";
 import { loadEngines, loadRules } from "./engines/registry";
 import { KV } from "./core/types";
+import { loadOrgPolicy, startOrgPolicy } from "./orgPolicy";
 
 async function start() {
   const root = document.getElementById("app")!;
@@ -16,9 +17,10 @@ async function start() {
     await ready();
     await boot({ wipePrivate: !(await hasOtherMain()) });
     // Which engine new pages open in decides how the first page is made, so ask before any exists (but do not wait long).
-    await Promise.race([Promise.all([loadEngines(), loadRules()]), new Promise((r) => setTimeout(r, 2000))]).catch(() => {});
+    await Promise.race([Promise.all([loadEngines(), loadRules(), loadOrgPolicy()]), new Promise((r) => setTimeout(r, 2000))]).catch(() => {});
     registerAgentActions();
     render(<Main />, root);
+    startOrgPolicy();
   } catch (e) {
     render(<div style={{ padding: 16 }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);
   }

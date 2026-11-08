@@ -105,7 +105,7 @@ describe("HTTP sign-in", () => {
     await mount(h(AuthDialog, { prompt: prompt() }));
     expect(document.body.textContent).toContain("Staging admin");
     await click(/Staging admin/);
-    expect(cap).toHaveBeenCalledWith("vault", "fill", { webviewId: "wv1", itemId: "7", requestId: "u1" });
+    expect(cap).toHaveBeenCalledWith("vault", "fill", { webviewId: "wv1", itemId: "7", requestId: "u1", host: "staging.example" });
     expect(wv.answerAuth).not.toHaveBeenCalled();
     expect(Live.prompts.value).toEqual([]);
   });

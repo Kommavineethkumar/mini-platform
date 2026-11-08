@@ -1,0 +1,97 @@
+// @vitest-environment happy-dom
+// Settings sections that show host state follow the shell's change ticks (models, rules, MCP servers, vault) without a reload.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { api } from "../../api/client";
+import { mcpTick, modelsTick, rulesTick, vaultLocked, vaultTick } from "../../state";
+import { Models } from "../settings/Models";
+import { McpServers } from "../settings/McpServers";
+import { Vault } from "../settings/Vault";
+import { AgentAccess } from "../settings/AgentAccess";
+import { General } from "../settings/General";
+import { accountStatus } from "../settings/accountsLogic";
+import type { PageProps } from "../common/shell";
+
+const props = { navigate: () => {}, openApp: () => {}, toast: () => {} };
+let root: HTMLDivElement;
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });
+const text = () => root.textContent ?? "";
+const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
+const mount = async (c: (p: PageProps) => unknown) => { await act(() => { render(h(c as never, props as never), root); }); await settle(); };
+const bump = async (s: { value: number }) => { await act(() => { s.value++; }); await settle(); };
+
+describe("Settings follows the host's change events", () => {
+  it("Models: providers and routing are read again on models.changed", async () => {
+    const providers = vi.spyOn(api, "providers").mockResolvedValue([]);
+    const routing = vi.spyOn(api, "routing").mockResolvedValue({});
+    await mount(Models);
+    expect([providers.mock.calls.length, routing.mock.calls.length]).toEqual([1, 1]);
+    providers.mockResolvedValue([{ id: "p1", name: "Work Anthropic", kind: "anthropic", models: ["claude-x"] } as never]);
+    await bump(modelsTick);
+    expect([providers.mock.calls.length, routing.mock.calls.length]).toEqual([2, 2]);
+    expect(text()).toContain("claude-x");
+  });
+
+  it("MCP servers: the list is read again on mcp.changed", async () => {
+    const list = vi.spyOn(api, "mcpServers").mockResolvedValue({ servers: [] } as never);
+    await mount(McpServers);
+    expect(list).toHaveBeenCalledTimes(1);
+    await bump(mcpTick);
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it("Rules: the table is read again on rules.changed", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    const rules = vi.spyOn(api, "rules").mockResolvedValue([]);
+    await mount(AgentAccess);
+    expect(rules).toHaveBeenCalledTimes(1);
+    rules.mockResolvedValue([{ id: "r9", actorKind: "agent", actionPattern: "terminal.run", where: "*", decision: "deny", source: "local", createdAt: 1 }]);
+    await bump(rulesTick);
+    expect(rules).toHaveBeenCalledTimes(2);
+    expect(text()).toContain("terminal.run");
+  });
+
+  it("Vault: locking elsewhere shows the unlock form; unlocking elsewhere shows the items", async () => {
+    const status = vi.spyOn(api, "vaultStatus").mockResolvedValue({ initialized: true, locked: false, itemCount: 0 });
+    const items = vi.spyOn(api, "vaultItems").mockResolvedValue([]);
+    await mount(Vault);
+    expect(text()).not.toContain("The vault is locked");
+    status.mockResolvedValue({ initialized: true, locked: true, itemCount: 0 });
+    await act(() => { vaultLocked.value = true; vaultTick.value++; });
+    await settle();
+    expect(text()).toContain("The vault is locked");
+    status.mockResolvedValue({ initialized: true, locked: false, itemCount: 0 });
+    await act(() => { vaultLocked.value = false; vaultTick.value++; });
+    await settle();
+    expect(text()).not.toContain("The vault is locked");
+    expect(items.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("Accounts: a device waiting for approval", () => {
+  it("is named, not shown as an error or as 'Pending_approval'", () => {
+    expect(accountStatus("pending_approval")).toMatchObject({ label: "Waiting for approval", kind: "warn" });
+    expect(accountStatus("pending_approval").hint).toMatch(/administrator/);
+    expect(accountStatus("online")).toEqual({ label: "Online", kind: "ok" });
+    expect(accountStatus("connected").kind).toBe("ok");
+    expect(accountStatus("offline")).toEqual({ label: "Offline", kind: "warn" });
+    expect(accountStatus("signed_out").label).toBe("Signed out");
+    expect(accountStatus("something_new").label).toBe("Something new");
+  });
+});
+
+describe("General: the start page", () => {
+  it("is a choice for the person, and a fixed statement when the organization decided", async () => {
+    const core = vi.spyOn(api, "coreSettings").mockResolvedValue({ "general.startPage": "library" });
+    await mount(General);
+    expect(root.querySelector("select, [role=combobox], button[aria-haspopup]")).not.toBeNull();
+    expect(text()).not.toContain("Set by your organization");
+    core.mockResolvedValue({ "general.startPage": "app:dev.mini.dashboard", "general.startPageLocked": true });
+    await act(() => { render(null, root); });
+    await mount(General);
+    expect(text()).toContain("Set by your organization");
+    expect(text()).toContain("Your organization decides what Mini shows when it opens");
+  });
+});

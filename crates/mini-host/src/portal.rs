@@ -35,9 +35,27 @@ impl PortalResponse {
         let body = self.json();
         let msg = body["error"]["message"].as_str().unwrap_or("The portal refused the request.").to_string();
         let code: ErrorCode = serde_json::from_value(body["error"]["code"].clone()).unwrap_or(ErrorCode::UpstreamError);
-        Err(MiniError::new(code, msg).with_detail(json!({ "portalStatus": self.status })))
+        // Keep the portal's own `detail` (PS1): `{code: "device_pending", reason, deviceId}` is how the shell
+        // tells "waiting for an administrator" from a refusal. The host adds `portalStatus` next to it.
+        let mut detail = match body["error"]["detail"].clone() {
+            Value::Object(m) => Value::Object(m),
+            _ => json!({}),
+        };
+        detail["portalStatus"] = json!(self.status);
+        if self.device_pending() {
+            detail["reason"] = json!("device_pending");
+        }
+        Err(MiniError::new(code, msg).with_detail(detail))
+    }
+
+    /// `403` with `detail.code == "device_pending"`: this device signed in but an administrator has not approved it.
+    pub fn device_pending(&self) -> bool {
+        self.status == 403 && self.json()["error"]["detail"]["code"].as_str() == Some("device_pending")
     }
 }
+
+/// The account status for a pending device (see [`call`]); `online` and `offline` are the others.
+pub const STATUS_PENDING: &str = "pending_approval";
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
@@ -134,7 +152,9 @@ pub fn token(state: &S, acct: &AccountRow) -> MiniResult<String> {
 }
 
 fn set_status(state: &S, acct: &AccountRow, status: &str) {
-    if acct.status != status {
+    // Compare with what is stored now, not with the row the caller loaded: one refresh makes several calls.
+    let current = state.store.account_get(&acct.id).ok().flatten().map(|a| a.status).unwrap_or_else(|| acct.status.clone());
+    if current != status {
         let _ = state.store.account_set_status(&acct.id, status);
         state.emit(Event::new("portal.status", json!({ "account": acct.id, "portalUrl": acct.portal_url, "status": status })));
     }
@@ -145,7 +165,7 @@ pub async fn call(state: &S, acct: &AccountRow, method: &str, path: &str, body: 
     let tok = token(state, acct)?;
     match request(method, api(&acct.portal_url, path), Some(tok), body).await {
         Ok(r) => {
-            set_status(state, acct, if r.status == 401 { "signed_out" } else { "online" });
+            set_status(state, acct, if r.status == 401 { "signed_out" } else if r.device_pending() { STATUS_PENDING } else { "online" });
             Ok(r)
         }
         Err(e) => {
@@ -187,7 +207,7 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
     } else if body["register"].as_bool().unwrap_or(false) {
         // First-time sign-up on a self-serve portal (or the first operator of a new one).
         let name = body["name"].as_str().unwrap_or(&email).to_string();
-        request("POST", api(&url, "auth/register"), None, json_body(&json!({ "email": email, "name": name, "password": password })))
+        request("POST", api(&url, "auth/register"), None, json_body(&json!({ "email": email, "name": name, "password": password, "setupCode": body["setupCode"] })))
             .await?
             .into_result()?
     } else {
@@ -230,7 +250,10 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
     if let Ok(me) = refresh_me(state, &acct.id).await {
         acct.me = me;
     }
-    state.emit(Event::new("portal.status", json!({ "account": acct.id, "portalUrl": acct.portal_url, "status": "online" })));
+    // `refresh_me` has set the real status (a device an administrator has not approved yet is `pending_approval`).
+    let status = state.store.account_get(&acct.id).ok().flatten().map(|a| a.status).unwrap_or_else(|| "online".into());
+    acct.status = status.clone();
+    state.emit(Event::new("portal.status", json!({ "account": acct.id, "portalUrl": acct.portal_url, "status": status })));
     state.log(&mini_contract::Actor::User, None, "account.connected", None, format!("Connected to {}", acct.portal_url), "ok", json!({ "account": acct.id }), None, None);
     Ok(account_json(&acct))
 }
@@ -400,6 +423,46 @@ pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
     let r = proxy(state, &account_id, method, path, query.as_deref(), body).await?;
     let body = if r.content_type.contains("json") { r.json() } else { Value::String(String::from_utf8_lossy(&r.body).into_owned()) };
     Ok(CapOutput::Json(json!({ "status": r.status, "body": body })))
+}
+
+/// The organization's settings for `app_id` in `ctx` (`GET /orgs/{o}/apps/{app}/config`), reduced to what an app needs:
+/// `{appId, orgId, level, values, sources, fetchedAt, stale}`. The last good answer is cached, so a Dashboard
+/// opened offline still shows the team's layout (`stale: true`). Outside an org, or when the app declares no
+/// organization settings, `values` is empty.
+pub async fn org_config(state: &S, ctx: &Context, app_id: &str) -> MiniResult<Value> {
+    let empty = |org: Option<&str>| json!({ "appId": app_id, "orgId": org, "level": null, "values": {}, "sources": {}, "fetchedAt": null, "stale": false });
+    let (Some(account), Some(org)) = (ctx.account.as_deref(), ctx.org.as_deref()) else { return Ok(empty(None)) };
+    let key = format!("{account}:{org}:{app_id}:{}:{}", ctx.workspace, ctx.project.as_deref().unwrap_or(""));
+    let mut params: Vec<String> = Vec::new();
+    if let Some(w) = raw_workspace(ctx) {
+        params.push(format!("workspace={}", enc(&w)));
+    }
+    if let Some(p) = &ctx.project {
+        params.push(format!("project={}", enc(p)));
+    }
+    let path = format!("orgs/{}/apps/{}/config{}", enc(org), enc(app_id), if params.is_empty() { String::new() } else { format!("?{}", params.join("&")) });
+    let acct = self::account(state, account)?;
+    let fresh = match call(state, &acct, "GET", &path, None).await {
+        Ok(r) if r.ok() => Some(r.json()),
+        // The portal does not know the app's settings (it declares none, or is not listed for the org): nothing configured.
+        Ok(r) if r.status == 404 => return Ok(empty(Some(org))),
+        _ => None,
+    };
+    if let Some(v) = fresh {
+        let out = json!({
+            "appId": app_id, "orgId": org, "level": v["level"], "values": v["values"], "sources": v["sources"],
+            "fetchedAt": now_ms(), "stale": false,
+        });
+        let _ = state.store.kv_set("core:orgconfig", &key, &out);
+        return Ok(out);
+    }
+    match state.store.kv_get("core:orgconfig", &key)? {
+        Some(mut cached) => {
+            cached["stale"] = json!(true);
+            Ok(cached)
+        }
+        None => Ok(json!({ "appId": app_id, "orgId": org, "level": null, "values": {}, "sources": {}, "fetchedAt": null, "stale": true })),
+    }
 }
 
 pub fn enc(s: &str) -> String {
@@ -577,4 +640,30 @@ pub async fn publish(state: &S, account_id: &str, bytes: Vec<u8>, scope_kind: &s
         None,
     );
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn resp(status: u16, body: Value) -> PortalResponse {
+        PortalResponse { status, content_type: "application/json".into(), body: serde_json::to_vec(&body).unwrap() }
+    }
+
+    /// PS1 / PL-26: the portal's `detail` survives, so "waiting for approval" is not a generic refusal.
+    #[test]
+    fn a_pending_device_keeps_its_detail() {
+        let r = resp(403, json!({"error": {"code": "forbidden", "message": "This device is waiting for an administrator.", "detail": {"code": "device_pending", "reason": "device_pending", "deviceId": "dev_1"}}}));
+        assert!(r.device_pending());
+        let e = r.into_result().unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        assert_eq!(e.message, "This device is waiting for an administrator.");
+        let d = e.detail.unwrap();
+        assert_eq!((d["code"].as_str(), d["reason"].as_str(), d["deviceId"].as_str(), d["portalStatus"].as_u64()), (Some("device_pending"), Some("device_pending"), Some("dev_1"), Some(403)));
+        // an ordinary refusal is not mistaken for it
+        let other = resp(403, json!({"error": {"code": "forbidden", "message": "No.", "detail": {"reason": "role"}}}));
+        assert!(!other.device_pending());
+        assert_eq!(other.into_result().unwrap_err().detail.unwrap()["reason"], "role");
+        assert_eq!(resp(500, json!("oops")).into_result().unwrap_err().detail.unwrap(), json!({"portalStatus": 500}));
+    }
 }

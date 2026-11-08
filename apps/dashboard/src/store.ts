@@ -1,19 +1,20 @@
 // The Dashboard's state, held in signals so that a refresh redraws one widget and nothing else:
 // the document (layout), edit mode, the widget declarations, and one state signal per widget instance.
-import { batch, signal, type Signal } from "@preact/signals";
+import { batch, computed, signal, type Signal } from "@preact/signals";
 import { asDashError, type HostApi } from "./client";
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData } from "./core/data";
 import { DOC_KEY, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, uid, upsertCustom } from "./core/doc";
 import { INBOX_KEY, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
+import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
 import { Scheduler, type Clock } from "./core/scheduler";
 import type { ActionRef, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
 
 export interface Kv { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; delete?(key: string): Promise<void> }
 export interface WState<T = unknown> { status: "loading" | "ok" | "error"; data?: T; error?: string; code?: string; at?: number; busy?: boolean }
 
-export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayMs?: number; now?: () => number }
+export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayMs?: number; now?: () => number; /** This app's own settings (`mini.settings`): the person's choices. */ settings?: Record<string, unknown> }
 
 export class Store {
   readonly doc = signal<Doc | null>(null);
@@ -28,6 +29,18 @@ export class Store {
   readonly toastText = signal<string | undefined>(undefined);
   /** The instance whose keyboard focus must survive a re-render. */
   focusId: string | null = null;
+  /** The organization's published Dashboard policy (D4). Absent outside an org. */
+  readonly policy = signal<DashPolicy>(NO_POLICY);
+  /** The person's own settings (manifest `settings`). */
+  readonly mine = signal<Record<string, unknown>>({});
+  /** Approve / Deny on "Needs you": the org's choice when it made one, else the person's. */
+  readonly inline = computed(() => resolveInline(this.policy.value.inlineApprovals, this.mine.value.inlineApprovals));
+  /** The organization fixed this dashboard: members cannot change it. */
+  readonly fixed = signal(false);
+  /** The dashboard on screen is the team's, not yet the person's own (it is not saved until they change something). */
+  private fromTeam = false;
+  private team: TeamLayout | null = null;
+  private stored: Doc | null = null;
 
   readonly host: HostApi;
   readonly scheduler: Scheduler;
@@ -41,7 +54,7 @@ export class Store {
   private epoch = 0;
 
   constructor(o: StoreOptions) {
-    this.host = o.host; this.kv = o.kv; this.saveDelay = o.saveDelayMs ?? 400; this.now = o.now ?? Date.now;
+    this.host = o.host; this.kv = o.kv; this.mine.value = o.settings ?? {}; this.saveDelay = o.saveDelayMs ?? 400; this.now = o.now ?? Date.now;
     this.scheduler = new Scheduler({ clock: o.clock });
   }
 
@@ -57,9 +70,19 @@ export class Store {
     try { stored = sanitizeDoc(await this.kv.get(DOC_KEY)); }
     catch (e) { this.loadError.value = asDashError(e).message; }
     await this.refreshDecls(false);
+    await this.readOrg();
     if (epoch !== this.epoch) return;
-    let doc = stored ? reconcilePristine(stored, this.decls.value) : defaultDoc(this.decls.value);
-    if (!stored || doc !== stored) { this.doc.value = doc; this.saveSoon(); }
+    this.stored = stored;
+    const chosen = chooseDoc(stored, this.team, this.decls.value);
+    this.fixed.value = chosen.fixed;
+    this.fromTeam = chosen.fromTeam;
+    if (chosen.fixed) this.editing.value = false;
+    let doc: Doc;
+    if (chosen.fromTeam && chosen.doc) { doc = chosen.doc; this.doc.value = doc; }
+    else {
+      doc = stored ? reconcilePristine(stored, this.decls.value) : defaultDoc(this.decls.value);
+      if (!stored || doc !== stored) { this.doc.value = doc; this.saveSoon(); }
+    }
     const inbox = await this.pullInbox(doc);
     if (epoch !== this.epoch) return;
     doc = inbox ?? doc;
@@ -77,7 +100,11 @@ export class Store {
       const w = await this.host.widgets();
       batch(() => { this.decls.value = w.decls; this.declsNote.value = w.note; });
       const doc = this.doc.value;
-      if (doc && resync) {
+      if (doc && resync && this.fromTeam && !doc.edited) {
+        // The team's dashboard follows the apps that are installed here.
+        const next = chooseDoc(this.stored, this.team, w.decls).doc;
+        if (next && JSON.stringify(next.items.map((i) => i.id)) !== JSON.stringify(doc.items.map((i) => i.id))) { this.doc.value = next; this.sync(); }
+      } else if (doc && resync) {
         const next = reconcilePristine(doc, w.decls);
         if (next !== doc) { this.doc.value = next; this.saveSoon(); }
         // A widget whose app came or went changes what its instance can load: `sync` notices through the declaration.
@@ -86,8 +113,22 @@ export class Store {
     } catch (e) { this.declsNote.value = asDashError(e).message; }
   }
 
+  /** The org's policy and the team layout. Fail-soft: outside an org, offline, or on a host without these routes there are none. */
+  private async readOrg(): Promise<void> {
+    const [pol, cfg] = await Promise.all([
+      (this.host.policy?.() ?? Promise.resolve(null)).catch(() => null),
+      (this.host.orgConfig?.() ?? Promise.resolve(null)).catch(() => null),
+    ]);
+    this.policy.value = parsePolicy(pol);
+    this.team = cfg ? parseTeamLayout(cfg.values) : null;
+  }
+
+  /** The person changed their settings. */
+  setMine(settings: Record<string, unknown>): void { this.mine.value = settings ?? {}; }
+
   /** Specs the Agent queued with `dashboard.widget.add.v1` become widgets. */
   async pullInbox(base?: Doc): Promise<Doc | null> {
+    if (this.fixed.value) return null; // the specs wait in the inbox: this dashboard is the organization's
     try {
       const inbox = await this.kv.get(INBOX_KEY);
       if (!Array.isArray(inbox) || !inbox.length) return null;
@@ -112,7 +153,8 @@ export class Store {
   flush(): Promise<void> {
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     const doc = this.doc.value;
-    if (!doc) return this.saving;
+    // The team's dashboard is not the person's own until they change something; a fixed one never is.
+    if (!doc || this.fixed.value || (this.fromTeam && !doc.edited)) return this.saving;
     this.saving = this.saving.then(() => this.kv.set(DOC_KEY, doc)).catch((e) => this.say(`Couldn't save your dashboard: ${asDashError(e).message}`));
     return this.saving;
   }
@@ -120,6 +162,7 @@ export class Store {
   // ---------------------------------------------------------------- edits
   private edit(fn: (d: Doc) => Doc): void {
     const d = this.doc.value; if (!d) return;
+    if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here."); return; }
     const next = fn(d);
     if (next === d) return;
     this.doc.value = next;
@@ -138,10 +181,22 @@ export class Store {
   resize(id: string, size: Size): void { this.edit((d) => setSize(d, id, size)); }
   setSettings(id: string, input: Record<string, unknown> | undefined): void { this.edit((d) => setInput(d, id, input)); }
   rename(id: string, title: string): void { this.edit((d) => ({ ...d, edited: true, items: d.items.map((i) => (i.id === id ? { ...i, title: title || undefined } : i)) })); }
-  replaceDoc(next: Doc): void { this.doc.value = { ...next, edited: true }; this.sync(); this.saveSoon(); }
-  resetToDefault(): void { this.doc.value = defaultDoc(this.decls.value); this.sync(); this.saveSoon(); }
+  replaceDoc(next: Doc): void { if (this.fixed.value) return; this.fromTeam = false; this.doc.value = { ...next, edited: true }; this.sync(); this.saveSoon(); }
+  resetToDefault(): void {
+    if (this.fixed.value) return;
+    // With a team layout, "default" is the team's; the person's own saved dashboard goes away so it stays that way after a reload.
+    const t = chooseDoc(null, this.team, this.decls.value);
+    if (t.fromTeam && t.doc) {
+      this.doc.value = t.doc; this.fromTeam = true; this.stored = null; this.sync();
+      void (this.kv.delete ? this.kv.delete(DOC_KEY) : this.kv.set(DOC_KEY, t.doc)).catch(() => {});
+      return;
+    }
+    this.fromTeam = false;
+    this.doc.value = defaultDoc(this.decls.value); this.sync(); this.saveSoon();
+  }
   saveCustom(w: CustomWidget): void {
-    const d = this.doc.value; if (!d) return;
+    const d = this.doc.value; if (!d || this.fixed.value) return;
+    this.fromTeam = false;
     this.doc.value = upsertCustom(d, w);
     // A changed source or map reloads every instance of it.
     for (const i of d.items) if (i.ref.t === "custom" && i.ref.id === w.id) { this.registered.delete(i.id); this.scheduler.remove(i.id); }

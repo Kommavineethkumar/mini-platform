@@ -179,6 +179,85 @@ pub struct AppSchema {
     pub defs: Vec<OrgSettingDef>,
 }
 
+pub const DASHBOARD_ID: &str = "dev.mini.dashboard";
+pub const DASHBOARD_NAME: &str = "Dashboard";
+const DASHBOARD_LAYOUT_KEY: &str = "layout";
+const MAX_LAYOUT_ITEMS: usize = 40;
+
+/// The Dashboard's `orgSettings`, as the portal itself knows them, so an organization can set a team layout before anyone
+/// uploads a newer package. `apps/dashboard/manifest.json` declares the same list (a test keeps the two equal).
+pub fn dashboard_schema() -> Vec<OrgSettingDef> {
+    let def = |key: &str, kind: &str, title: &str, description: &str, default: Value| OrgSettingDef {
+        key: key.into(),
+        kind: kind.into(),
+        title: title.into(),
+        description: Some(description.into()),
+        options: vec![],
+        default: Some(default),
+        min: None,
+        max: None,
+        max_length: None,
+        levels: vec![],
+    };
+    let layout = def(
+        DASHBOARD_LAYOUT_KEY,
+        "json",
+        "Team layout",
+        "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock and summary; an app's widget is app:<appId>:<widgetId>. An empty list means no team layout.",
+        json!({"items": []}),
+    );
+    let mut mode = def(
+        "layoutMode",
+        "enum",
+        "Team layout is",
+        "Suggested: members start from it and their own changes win. Fixed: every member sees it and cannot change it.",
+        json!("suggested"),
+    );
+    mode.options = vec!["suggested".into(), "fixed".into()];
+    vec![layout, mode]
+}
+
+/// Apps whose settings the portal knows itself: `(display name, declared settings)`.
+pub fn builtin_schema(app_id: &str) -> Option<(&'static str, Vec<OrgSettingDef>)> {
+    if let Some(defs) = boardcfg::builtin_schema(app_id) {
+        return Some((boardcfg::TEAMBOARD_NAME, defs));
+    }
+    (app_id == DASHBOARD_ID).then(|| (DASHBOARD_NAME, dashboard_schema()))
+}
+
+/// The Dashboard's team layout is checked when it is written, so a typo is refused with its place instead of silently showing nothing:
+/// `{items: [{widget: "builtin:<id>" | "app:<appId>:<widgetId>", size?: s|m|l|xl}]}`, at most 40.
+fn dashboard_layout(v: Value) -> MiniResult<Value> {
+    let bad = |what: String| MiniError::invalid(format!("Team layout: {what}"));
+    let items = v.get("items").and_then(Value::as_array).ok_or_else(|| bad("expected {\"items\": [...]}.".into()))?;
+    if items.len() > MAX_LAYOUT_ITEMS {
+        return Err(bad(format!("at most {MAX_LAYOUT_ITEMS} widgets.")));
+    }
+    let mut out = Vec::new();
+    for (i, it) in items.iter().enumerate() {
+        // A bare string is accepted as shorthand for {widget: "..."}.
+        let (widget, size) = match it {
+            Value::String(w) => (w.as_str(), None),
+            Value::Object(o) => (o.get("widget").and_then(Value::as_str).unwrap_or_default(), o.get("size")),
+            _ => return Err(bad(format!("item {} must be an object with a \"widget\".", i + 1))),
+        };
+        let builtin = widget.strip_prefix("builtin:").is_some_and(|id| ["greeting", "needs-you", "activity", "links", "clock", "summary"].contains(&id));
+        let app = widget.strip_prefix("app:").is_some_and(|r| r.split_once(':').is_some_and(|(a, w)| !a.is_empty() && !w.is_empty() && !r.contains(char::is_whitespace)));
+        if !builtin && !app {
+            return Err(bad(format!("item {} (\"{}\") must be builtin:<greeting|needs-you|activity|links|clock|summary> or app:<appId>:<widgetId>.", i + 1, widget.chars().take(60).collect::<String>())));
+        }
+        let mut row = json!({"widget": widget});
+        if let Some(sz) = size {
+            match sz.as_str() {
+                Some(z) if ["s", "m", "l", "xl"].contains(&z) => row["size"] = json!(z),
+                _ => return Err(bad(format!("item {} has a size that is not s, m, l or xl.", i + 1))),
+            }
+        }
+        out.push(row);
+    }
+    Ok(json!({"items": out}))
+}
+
 fn defs_of_manifest(manifest: &Value) -> Vec<OrgSettingDef> {
     parse_org_settings(manifest).unwrap_or_default()
 }
@@ -186,8 +265,8 @@ fn defs_of_manifest(manifest: &Value) -> Vec<OrgSettingDef> {
 /// The declared settings of `app_id` as the caller's org sees it: the portal's own definition for apps it
 /// validates itself (Team board), else the `orgSettings` of the latest approved listing visible to the org.
 pub fn app_schema(tx: &mut dyn Tx, user: &User, org_id: &str, app_id: &str) -> MiniResult<AppSchema> {
-    if let Some(defs) = boardcfg::builtin_schema(app_id) {
-        return Ok(AppSchema { app_id: app_id.into(), name: boardcfg::TEAMBOARD_NAME.into(), version: String::new(), defs });
+    if let Some((name, defs)) = builtin_schema(app_id) {
+        return Ok(AppSchema { app_id: app_id.into(), name: name.into(), version: String::new(), defs });
     }
     let items = packages::catalog_items(tx, user, Some(org_id), None, None, None)?;
     for it in items {
@@ -330,7 +409,7 @@ pub fn list_apps(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Valu
     };
     for it in &items {
         let id = it["packageId"].as_str().unwrap_or_default();
-        let defs = boardcfg::builtin_schema(id).unwrap_or_else(|| defs_of_manifest(&it["manifest"]));
+        let defs = builtin_schema(id).map(|(_, d)| d).unwrap_or_else(|| defs_of_manifest(&it["manifest"]));
         add(id, it["name"].as_str().unwrap_or(id), it["version"].as_str().unwrap_or_default(), it["icon"].clone(), defs);
     }
     apps.sort_by(|a, b| a["name"].as_str().map(str::to_lowercase).cmp(&b["name"].as_str().map(str::to_lowercase)));
@@ -476,6 +555,9 @@ fn normalize_setting(app_id: &str, key: &str, v: Value) -> MiniResult<Value> {
     if app_id == boardcfg::TEAMBOARD_ID {
         return boardcfg::normalize_setting(key, v);
     }
+    if app_id == DASHBOARD_ID && key == DASHBOARD_LAYOUT_KEY {
+        return dashboard_layout(v);
+    }
     Ok(v)
 }
 
@@ -488,4 +570,39 @@ fn guard(tx: &mut dyn Tx, scope: &ScopeIds, app_id: &str, level: Level, next: &M
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod dashboard_tests {
+    use super::*;
+
+    /// The manifest and the portal must declare the same settings.
+    #[test]
+    fn the_dashboard_manifest_declares_what_the_portal_knows() {
+        let ours = serde_json::to_value(dashboard_schema()).unwrap();
+        let manifest: Value = serde_json::from_str(include_str!("../../../apps/dashboard/manifest.json")).unwrap();
+        assert_eq!(manifest["orgSettings"], ours, "apps/dashboard/manifest.json orgSettings is out of date");
+        assert_eq!(parse_org_settings(&manifest).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_team_layout_is_checked_when_it_is_written() {
+        let ok = dashboard_layout(json!({"items": [{"widget": "builtin:needs-you", "size": "l"}, "app:dev.mini.notes:pinned", {"widget": "builtin:clock"}]})).unwrap();
+        assert_eq!(ok["items"][1], json!({"widget": "app:dev.mini.notes:pinned"}), "the shorthand is stored in full");
+        assert_eq!(ok["items"][0]["size"], "l");
+        assert!(dashboard_layout(json!({"items": []})).is_ok(), "an empty list means no team layout");
+        for bad in [
+            json!([]),
+            json!({"items": "x"}),
+            json!({"items": [{"widget": "builtin:nope"}]}),
+            json!({"items": [{"widget": "notes:pinned"}]}),
+            json!({"items": [{"widget": "app:dev.mini.notes"}]}),
+            json!({"items": [{"widget": "builtin:clock", "size": "huge"}]}),
+            json!({"items": [42]}),
+        ] {
+            let e = dashboard_layout(bad.clone()).unwrap_err();
+            assert!(e.message.starts_with("Team layout:"), "{bad}: {}", e.message);
+        }
+        assert!(dashboard_layout(json!({"items": (0..41).map(|_| json!("builtin:clock")).collect::<Vec<_>>()})).is_err());
+    }
 }

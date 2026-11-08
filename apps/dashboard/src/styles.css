@@ -263,3 +263,6 @@ button.li-main:hover { background: var(--hover); }
   .gal { grid-template-columns: 1fr; } .gal-apps { display: none; } .gal-pv, .bd-pv { border-left: 0; border-top: 1px solid var(--hair); }
   .bd { grid-template-columns: 1fr; }
 }
+
+.org-note { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; margin-left: 10px; }
+.ny-note { margin: 6px 12px 0; }

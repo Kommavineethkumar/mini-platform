@@ -4,7 +4,13 @@
 //! * `models.allowedProviders`: provider kinds members may use.
 //! * `models.allowOwnKeys`: `false` refuses providers that use an API key the person added (local keyless ones stay).
 //! * `models.maxTokensPerRun`: input + output tokens an agent run may use through `model/complete` (0 = no limit).
+//! * `models.defaultModel`: `model` or `provider/model`, used when neither the call nor the person's own routing
+//!   names one. A default no configured (and allowed) provider offers is ignored, never an error.
+//! * `data.blockSecretsInPrompts`: `true` removes what looks like a credential (API keys, tokens, private keys,
+//!   `password=…` pairs) from everything sent to a model and leaves a visible marker in its place.
 
+use super::wire::{Block, Request};
+use super::Provider;
 use mini_contract::{ErrorCode, MiniError, MiniResult};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -31,6 +37,173 @@ pub fn check_provider(policy: &Value, kind: &str, has_key: bool) -> MiniResult<(
 /// `models.maxTokensPerRun`, 0 when absent.
 pub fn run_limit(policy: &Value) -> u64 {
     policy["models"]["maxTokensPerRun"].as_u64().unwrap_or(0)
+}
+
+/// `models.defaultModel` resolved against what is configured: `(provider id, model)`. Only a provider the org
+/// allows counts, so the default can never route a call somewhere `check_provider` would refuse.
+pub fn default_route(policy: &Value, providers: &[Provider]) -> Option<(String, String)> {
+    let want = policy["models"]["defaultModel"].as_str().map(str::trim).filter(|s| !s.is_empty())?;
+    let allowed = |p: &Provider| check_provider(policy, p.kind.as_str(), p.api_key_item.is_some()).is_ok();
+    if let Some((pid, model)) = want.split_once('/') {
+        if let Some(p) = providers.iter().find(|p| p.id == pid && allowed(p)) {
+            return Some((p.id.clone(), model.to_string()));
+        }
+    }
+    providers.iter().find(|p| allowed(p) && p.models.iter().any(|m| m == want)).map(|p| (p.id.clone(), want.to_string()))
+}
+
+/// `data.blockSecretsInPrompts` is on only for an explicit `true`.
+pub fn block_secrets(policy: &Value) -> bool {
+    policy["data"]["blockSecretsInPrompts"].as_bool() == Some(true)
+}
+
+pub const SECRET_MARK: &str = "[removed: looks like a secret, blocked by your organization's policy]";
+
+fn is_sep(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '"' | '\'' | '`' | ',' | ';' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>')
+}
+
+fn token_chars(t: &str, ok: impl Fn(char) -> bool) -> bool {
+    t.chars().all(ok)
+}
+
+/// Does a token (no spaces) look like a credential by its shape? Prefixes of well-known providers with the
+/// length they really have, or a JWT. Deliberately narrow: a false alarm replaces text the model needed.
+fn secret_shape(t: &str) -> bool {
+    let key = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    let n = t.len();
+    for (prefix, min) in [("sk-ant-", 24), ("sk-", 28), ("sk_live_", 24), ("sk_test_", 24), ("rk_live_", 24), ("ghp_", 36), ("gho_", 36), ("ghu_", 36), ("ghs_", 36), ("ghr_", 36), ("github_pat_", 40), ("glpat-", 20), ("xoxb-", 24), ("xoxp-", 24), ("xoxa-", 24), ("xoxs-", 24), ("npm_", 36), ("AIza", 39)] {
+        if t.starts_with(prefix) && n >= min && token_chars(&t[prefix.len()..], key) {
+            return true;
+        }
+    }
+    if (t.starts_with("AKIA") || t.starts_with("ASIA")) && n == 20 && token_chars(t, |c| c.is_ascii_uppercase() || c.is_ascii_digit()) {
+        return true;
+    }
+    // JWT: header and payload are base64url JSON ("eyJ…"), then a signature.
+    let parts: Vec<&str> = t.split('.').collect();
+    parts.len() == 3 && n >= 40 && parts[0].starts_with("eyJ") && parts[1].starts_with("eyJ") && parts.iter().all(|p| !p.is_empty() && token_chars(p, key))
+}
+
+/// Names that make the value after `=` or `:` a secret (`password=hunter2`, `API_KEY: abc123`).
+fn secret_name(name: &str) -> bool {
+    let n: String = name.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_').to_ascii_lowercase().replace(['-', '_'], "");
+    ["password", "passwd", "pwd", "secret", "apikey", "accesstoken", "authtoken", "privatekey", "clientsecret"].iter().any(|k| n.ends_with(k))
+}
+
+fn placeholder(v: &str) -> bool {
+    v.chars().all(|c| matches!(c, '*' | 'x' | 'X' | '.' | '•')) || v.starts_with('$') || v.starts_with("<") || v.eq_ignore_ascii_case("null") || v.eq_ignore_ascii_case("none") || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("false")
+}
+
+fn scrub_token(t: &str, hits: &mut usize, out: &mut String) {
+    if secret_shape(t) {
+        *hits += 1;
+        out.push_str(SECRET_MARK);
+        return;
+    }
+    if let Some(i) = t.find(['=', ':']) {
+        let (name, rest) = (&t[..i], &t[i + 1..]);
+        let rest = rest.trim_start_matches(['=', ':']);
+        if !name.is_empty() && secret_name(name) && rest.len() >= 6 && !placeholder(rest) {
+            *hits += 1;
+            out.push_str(&t[..i + 1]);
+            out.push_str(SECRET_MARK);
+            return;
+        }
+        if secret_shape(rest) {
+            *hits += 1;
+            out.push_str(&t[..i + 1]);
+            out.push_str(SECRET_MARK);
+            return;
+        }
+    }
+    out.push_str(t);
+}
+
+/// Replace what looks like a credential in `text`; returns the new text and how many things were replaced.
+pub fn scrub(text: &str) -> (String, usize) {
+    let mut hits = 0;
+    // PEM blocks first: they contain spaces and newlines.
+    let mut body = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("-----BEGIN ") {
+        let after = &rest[start..];
+        let Some(label_end) = after[11..].find("-----") else { break };
+        if !after[11..11 + label_end].contains("PRIVATE KEY") {
+            body.push_str(&rest[..start + 11]);
+            rest = &rest[start + 11..];
+            continue;
+        }
+        body.push_str(&rest[..start]);
+        hits += 1;
+        body.push_str(SECRET_MARK);
+        rest = match after.find("-----END ") {
+            Some(e) => match after[e + 9..].find("-----") {
+                Some(close) => &after[e + 9 + close + 5..],
+                None => "",
+            },
+            None => "",
+        };
+    }
+    body.push_str(rest);
+    let mut out = String::with_capacity(body.len());
+    let mut tok = String::new();
+    for c in body.chars() {
+        if is_sep(c) {
+            scrub_token(&tok, &mut hits, &mut out);
+            tok.clear();
+            out.push(c);
+        } else {
+            tok.push(c);
+        }
+    }
+    scrub_token(&tok, &mut hits, &mut out);
+    (out, hits)
+}
+
+fn scrub_value(v: &mut Value, hits: &mut usize) {
+    match v {
+        Value::String(s) => {
+            let (t, n) = scrub(s);
+            if n > 0 {
+                *s = t;
+                *hits += n;
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| scrub_value(x, hits)),
+        Value::Object(o) => o.values_mut().for_each(|x| scrub_value(x, hits)),
+        _ => {}
+    }
+}
+
+/// Remove credentials from everything a request would send (system prompt, text, tool results and tool inputs).
+/// Returns how many were removed.
+pub fn scrub_request(req: &mut Request) -> usize {
+    let mut hits = 0;
+    if let Some(sys) = req.system.as_mut() {
+        let (t, n) = scrub(sys);
+        *sys = t;
+        hits += n;
+    }
+    for m in &mut req.messages {
+        for b in &mut m.blocks {
+            match b {
+                Block::Text(t) => {
+                    let (x, n) = scrub(t);
+                    *t = x;
+                    hits += n;
+                }
+                Block::ToolResult { content, .. } => {
+                    let (x, n) = scrub(content);
+                    *content = x;
+                    hits += n;
+                }
+                Block::ToolUse { input, .. } => scrub_value(input, &mut hits),
+                Block::Thinking { .. } | Block::RedactedThinking { .. } => {}
+            }
+        }
+    }
+    hits
 }
 
 /// Tokens used so far by each agent run (this process only; a run is short-lived).
@@ -70,6 +243,67 @@ mod tests {
         assert_eq!(e.detail.unwrap()["policy"], "models.allowOwnKeys");
         assert!(check_provider(&json!({}), "openai", true).is_ok(), "nothing published, nothing enforced");
         assert!(check_provider(&json!({"models": {"allowedProviders": []}}), "openai", true).is_ok());
+    }
+
+
+    #[test]
+    fn default_model_resolves_only_to_an_allowed_configured_provider() {
+        let providers = super::super::parse_providers(Some(json!([
+            {"id": "local", "kind": "ollama", "models": ["llama3"]},
+            {"id": "cloud", "kind": "anthropic", "apiKeyItem": "it_1", "models": ["claude-sonnet-4-5"]}
+        ])))
+        .unwrap();
+        let by = |m: &str| json!({"models": {"defaultModel": m}});
+        assert_eq!(default_route(&by("claude-sonnet-4-5"), &providers), Some(("cloud".into(), "claude-sonnet-4-5".into())));
+        assert_eq!(default_route(&by("local/llama3"), &providers), Some(("local".into(), "llama3".into())));
+        assert_eq!(default_route(&by("nope"), &providers), None, "an unknown model is ignored, not an error");
+        assert_eq!(default_route(&json!({}), &providers), None);
+        assert_eq!(default_route(&by("  "), &providers), None);
+        let no_keys = json!({"models": {"defaultModel": "claude-sonnet-4-5", "allowOwnKeys": false}});
+        assert_eq!(default_route(&no_keys, &providers), None, "never routes to a provider the org refuses");
+    }
+
+    #[test]
+    fn secrets_are_removed_but_ordinary_text_is_not() {
+        let key = format!("sk-ant-api03-{}", "a1B2c3D4".repeat(4));
+        let (t, n) = scrub(&format!("use {key} for the call, then API_KEY={key}"));
+        assert_eq!(n, 2, "{t}");
+        assert!(!t.contains("a1B2c3D4") && t.contains(SECRET_MARK) && t.contains("API_KEY="), "{t}");
+        let (t, n) = scrub("password=hunter2hunter2 and \"token\": \"abcdef123456\" ok");
+        assert!(n >= 1 && !t.contains("hunter2hunter2"), "{t}");
+        let (t, n) = scrub(&format!("aws {} done", "AKIAIOSFODNN7EXAMPLE"));
+        assert_eq!((n, t.contains("AKIA")), (1, false));
+        let jwt = format!("eyJ{}.eyJ{}.{}", "h".repeat(20), "p".repeat(20), "s".repeat(20));
+        assert_eq!(scrub(&jwt).1, 1);
+        let pem = "before\n-----BEGIN RSA PRIVATE KEY-----\nMIIEabc\n-----END RSA PRIVATE KEY-----\nafter";
+        let (t, n) = scrub(pem);
+        assert_eq!(n, 1);
+        assert!(t.starts_with("before") && t.ends_with("after") && !t.contains("MIIE"), "{t}");
+        for ok in ["The password field is required", "token: abc", "sk-short", "password=***", "password=$PASSWORD", "see https://example.com/a?b=c", "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----", "commit 0123456789abcdef0123456789abcdef01234567"] {
+            let (t, n) = scrub(ok);
+            assert_eq!((n, t.as_str()), (0, ok), "false alarm on {ok:?}");
+        }
+        assert!(block_secrets(&json!({"data": {"blockSecretsInPrompts": true}})));
+        assert!(!block_secrets(&json!({"data": {"blockSecretsInPrompts": "yes"}})), "only a real true turns it on");
+        assert!(!block_secrets(&json!({})));
+    }
+
+    #[test]
+    fn a_request_is_scrubbed_everywhere_it_carries_text() {
+        let key = format!("ghp_{}", "Z9y8X7w6".repeat(5));
+        let mut req = Request::parse(&json!({
+            "system": format!("token is {key}"),
+            "messages": [
+                {"role": "user", "content": format!("here {key}")},
+                {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "run", "input": {"cmd": format!("curl -H {key}")}}]},
+                {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": format!("echo {key}")}]}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(scrub_request(&mut req), 4);
+        let all = format!("{:?}", (&req.system, &req.messages));
+        assert!(!all.contains("Z9y8X7w6"), "{all}");
+        assert_eq!(scrub_request(&mut req), 0, "nothing left to remove");
     }
 
     #[test]

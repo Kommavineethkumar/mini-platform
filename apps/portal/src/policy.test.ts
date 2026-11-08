@@ -133,12 +133,20 @@ describe("every policy key says who enforces it", () => {
     expect([...keys].sort()).toEqual(Object.keys(ENFORCEMENT).sort());
   });
   it("labels the keys that are not enforced yet", () => {
-    expect(enforcementNote("agent", "domains")).toBe("Not enforced yet.");
+    expect(enforcementNote("browser", "allowExtensions")).toBe("Not enforced yet.");
     expect(enforcementNote("data", "allowExport")).toBe("Not enforced yet.");
+    expect(enforcementNote("data", "syncEnabled")).toBe("Not enforced yet.");
     expect(enforcementNote("agent", "highRisk")).toMatch(/Mini on members/);
     expect(enforcerOf("devices", "minVersion")).toBe("warn");
     expect(enforcerOf("publishing", "publishRequires")).toBe("portal");
     expect(enforcementNote("browser", "httpsOnly")).toMatch(/app/);
+  });
+  it("says so for the keys that now have a reader", () => {
+    for (const [area, key] of [["agent", "domains"], ["data", "auditRetentionDays"], ["data", "blockSecretsInPrompts"], ["models", "defaultModel"]] as const) {
+      expect(enforcerOf(area, key), `${area}.${key}`).toBe("host");
+    }
+    expect(enforcerOf("devices", "approval")).toBe("portal");
+    expect(enforcementNote("devices", "approval")).toBe("Enforced by this portal.");
   });
   it("matches the host's ENFORCEMENT table (crates/mini-host/src/policy.rs)", () => {
     const src = readFileSync(new URL("../../../crates/mini-host/src/policy.rs", import.meta.url), "utf8");
@@ -151,5 +159,26 @@ describe("every policy key says who enforces it", () => {
     expect(f.warnings).toEqual([]);
     expect(formToJson("dashboard", f.values)).toEqual({ startPage: "newtab", inlineApprovals: "off" });
     expect(jsonToForm("dashboard", { startPage: "elsewhere" }).warnings).toHaveLength(1);
+  });
+});
+
+describe("devices.approval", () => {
+  it("is the choice the portal reads: auto, if_compliant or manual", () => {
+    const f = FIELDS.devices.find((x) => x.key === "approval")!;
+    expect(f.kind === "select" && f.options.map((o) => o.value)).toEqual(["auto", "if_compliant", "manual"]);
+    expect(formToJson("devices", { ...defaultValues("devices"), approval: "manual" }).approval).toBe("manual");
+    expect("requireApproval" in formToJson("devices", defaultValues("devices"))).toBe(false);
+  });
+  it("shows an older stored `requireApproval` as the choice it meant, and does not write the old key back", () => {
+    const on = jsonToForm("devices", { requireApproval: true, minVersion: "1.2.0" });
+    expect(on.values.approval).toBe("manual");
+    expect(on.warnings.join(" ")).toMatch(/older/);
+    expect("requireApproval" in formToJson("devices", on.values, on.extra)).toBe(false);
+    expect(jsonToForm("devices", { requireApproval: false }).values.approval).toBe("auto");
+    // when both are there the form's own key wins and the leftover goes
+    const both = jsonToForm("devices", { requireApproval: true, approval: "auto" });
+    expect(both.values.approval).toBe("auto");
+    expect(both.warnings).toEqual([]);
+    expect("requireApproval" in formToJson("devices", both.values, both.extra)).toBe(false);
   });
 });

@@ -29,6 +29,10 @@ export interface HostApi {
   /** `ask.agent`: the intent chooser first; when no one answers, the Agent's own panel. */
   askAgent(prompt: string, attachments?: { kind: string; title: string; label: string; text: string }[]): Promise<"intent" | "view" | "cancelled" | "pending">;
   toast(text: string): void;
+  /** The org policy of the current workspace (`GET /api/v1/policy`). Answers "no policy" when there is none or the host cannot say. */
+  policy?(): Promise<unknown>;
+  /** This app's effective org settings from the portal (`GET /api/v1/apps/{id}/org-config`); null outside an org or when unavailable. */
+  orgConfig?(): Promise<{ values: Record<string, unknown>; stale?: boolean } | null>;
 }
 
 /** What went wrong, in words a person can act on. */

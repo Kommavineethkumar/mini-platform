@@ -57,6 +57,9 @@ function bareHost(authority: string): string {
   return a.replace(/:\d+$/, "");
 }
 
+/** The `host` that `vault/fill` needs to answer an HTTP-auth prompt (CONTRACT § 3): the prompt's host without the port. */
+export const authHost = (authority: string): string => bareHost(authority).toLowerCase();
+
 export function isLocalHost(host: string): boolean {
   const h = host.toLowerCase();
   return h === "localhost" || h === "[::1]" || IPV4_RE.test(h) || LOCAL_SUFFIX_RE.test(h) || !h.includes(".");

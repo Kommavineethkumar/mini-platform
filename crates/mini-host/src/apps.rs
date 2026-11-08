@@ -283,8 +283,15 @@ fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
             let roots = c.constraints.get("roots").map(|v| v.to_string()).unwrap_or_else(|| "[]".into());
             format!("{} files in {roots}", if mode == "rw" { "Read and change" } else { "Read" })
         }
-        "host.pty" => "Open terminals on this Mac".into(),
-        "host.process" => "Run programs on this Mac".into(),
+        "host.pty" => "Open terminals on this computer".into(),
+        "host.process" => "Run programs on this computer".into(),
+        "host.service" => {
+            let cmds = c.constraints.get("commands").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).filter(|s| !s.is_empty());
+            match cmds {
+                Some(cmds) => format!("Run helper programs in the background: {cmds}"),
+                None => "Run helper programs in the background".into(),
+            }
+        }
         "net.fetch" => format!(
             "Connect to {}",
             c.constraints.get("hosts").map(|v| v.to_string()).unwrap_or_else(|| "the internet".into())
@@ -569,6 +576,7 @@ pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> Min
     state.store.grants_delete_for_app(id, Some(scope))?;
     let remaining = state.store.apps_by_id(id)?;
     if remaining.is_empty() {
+        forget_sessions(state, id);
         state.store.tokens_delete_for_app(id)?;
         state.store.grants_delete_for_app(id, None)?;
     }
@@ -604,6 +612,7 @@ pub fn set_enabled(state: &HostState, id: &str, scope: Option<&Scope>, enabled: 
     state.store.app_set_enabled(id, &app.scope, enabled)?;
     if !enabled {
         state.store.tokens_delete_for_app(id)?;
+        forget_sessions(state, id);
     }
     state.emit(Event::new("apps.changed", json!({ "appId": id, "change": if enabled { "enabled" } else { "disabled" } })));
     Ok(())
@@ -628,6 +637,7 @@ pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
         }
     }
     let tokens = state.store.tokens_delete_for_app(id)?;
+    forget_sessions(state, id);
     // Questions its runs asked can no longer be answered into a run that is gone.
     crate::dispatch::expire_questions(state, None, Some(id));
     state.emit(Event::new("island", json!({ "appId": id, "state": "rest", "text": "", "progress": null })).for_app(id));
@@ -646,14 +656,20 @@ pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
     Ok(json!({ "id": id, "stopped": { "workerCalls": worker_calls, "terminals": terminals, "uiInvocations": ui_invocations, "tokens": tokens } }))
 }
 
+/// An app that stopped or is gone has no sessions any more.
+fn forget_sessions(state: &HostState, id: &str) {
+    if state.app_sessions.lock().unwrap().remove(id).is_some() {
+        state.emit(Event::new("sessions.changed", json!({ "appId": id })));
+    }
+}
+
 /// Running sessions of the apps visible in `ctx` (CR F4): terminal PTYs for now.
 /// `[{appId, id, title, status, startedAt, kind, cwd}]`, oldest first.
 pub fn list_sessions(state: &HostState, ctx: &Context) -> MiniResult<Value> {
-    let Some(pty) = state.pty.as_ref() else { return Ok(json!([])) };
     let visible: std::collections::HashSet<String> = visible_apps(state, ctx)?.into_iter().filter(|a| a.enabled).map(|a| a.id).collect();
     let base = |p: &str| p.trim_end_matches('/').rsplit('/').next().unwrap_or(p).to_string();
     let mut out = Vec::new();
-    for (owner, info) in pty.sessions() {
+    for (owner, info) in state.pty.as_ref().map(|p| p.sessions()).unwrap_or_default() {
         let Some(owner) = owner.filter(|o| visible.contains(o)) else { continue };
         if info["status"] != "running" {
             continue;
@@ -670,6 +686,13 @@ pub fn list_sessions(state: &HostState, ctx: &Context) -> MiniResult<Value> {
             "kind": "terminal",
             "cwd": cwd,
         }));
+    }
+    // Chats, runs and anything else an app published with `notify/sessions` (CR HF3).
+    let published = state.app_sessions.lock().unwrap();
+    let mut apps: Vec<&String> = published.keys().filter(|id| visible.contains(*id)).collect();
+    apps.sort();
+    for id in apps {
+        out.extend(published[id].iter().cloned());
     }
     Ok(Value::Array(out))
 }

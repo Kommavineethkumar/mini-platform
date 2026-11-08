@@ -626,6 +626,65 @@ async fn complete_streams_from_anthropic_compatible_server() {
         .contains("sk-test-123"));
 }
 
+fn sent_body(req: &str) -> Value {
+    serde_json::from_str(&req[req.find("\r\n\r\n").unwrap() + 4..]).unwrap()
+}
+
+#[tokio::test]
+async fn org_default_model_fills_in_when_nobody_chose_but_the_person_still_wins() {
+    // The organization's default is used when neither the call nor the person's routing names a model.
+    let (port, seen) = mock("200 OK", "text/event-stream", ANTHROPIC_TEXT_AND_TOOL.to_string(), false);
+    let env = env_with(
+        json!([{"id": "claude", "kind": "anthropic", "baseUrl": format!("http://127.0.0.1:{port}"), "apiKeyItem": "vit_key", "models": ["claude-a", "claude-b"]}]),
+    );
+    env.kv_set("test:org", "policy", &json!({"models": {"defaultModel": "claude-b"}})).unwrap();
+    complete(&env, json!({"messages": [{"role": "user", "content": "hi"}]})).await.unwrap();
+    assert_eq!(sent_body(&seen.lock().unwrap()[0])["model"], "claude-b");
+
+    // the person's own routing is their choice and wins over the org default
+    let (port, seen) = mock("200 OK", "text/event-stream", ANTHROPIC_TEXT_AND_TOOL.to_string(), false);
+    let env = env_with(
+        json!([{"id": "claude", "kind": "anthropic", "baseUrl": format!("http://127.0.0.1:{port}"), "apiKeyItem": "vit_key", "models": ["claude-a", "claude-b"]}]),
+    );
+    env.kv_set("test:org", "policy", &json!({"models": {"defaultModel": "claude-b"}})).unwrap();
+    env.kv_set("core:models", "routing", &json!({"default": "claude/claude-a"})).unwrap();
+    complete(&env, json!({"messages": [{"role": "user", "content": "hi"}]})).await.unwrap();
+    assert_eq!(sent_body(&seen.lock().unwrap()[0])["model"], "claude-a");
+
+    // a default nobody offers is ignored, not an error
+    let (port, seen) = mock("200 OK", "text/event-stream", ANTHROPIC_TEXT_AND_TOOL.to_string(), false);
+    let env = env_with(
+        json!([{"id": "claude", "kind": "anthropic", "baseUrl": format!("http://127.0.0.1:{port}"), "apiKeyItem": "vit_key", "models": ["claude-a"]}]),
+    );
+    env.kv_set("test:org", "policy", &json!({"models": {"defaultModel": "gpt-9"}})).unwrap();
+    complete(&env, json!({"messages": [{"role": "user", "content": "hi"}]})).await.unwrap();
+    assert_eq!(sent_body(&seen.lock().unwrap()[0])["model"], "claude-a");
+}
+
+#[tokio::test]
+async fn block_secrets_in_prompts_removes_credentials_before_the_provider_sees_them() {
+    let key = format!("ghp_{}", "Q1w2E3r4".repeat(5));
+    let run = |policy: Value| {
+        let key = key.clone();
+        async move {
+            let (port, seen) = mock("200 OK", "text/event-stream", ANTHROPIC_TEXT_AND_TOOL.to_string(), false);
+            let env = env_with(
+                json!([{"id": "claude", "kind": "anthropic", "baseUrl": format!("http://127.0.0.1:{port}"), "apiKeyItem": "vit_key", "models": ["claude-a"]}]),
+            );
+            env.kv_set("test:org", "policy", &policy).unwrap();
+            complete(&env, json!({"system": "be brief", "messages": [{"role": "user", "content": format!("deploy with {key} please")}]})).await.unwrap();
+            let sent = seen.lock().unwrap()[0].clone();
+            sent
+        }
+    };
+    let sent = run(json!({"data": {"blockSecretsInPrompts": true}})).await;
+    assert!(!sent.contains("Q1w2E3r4"), "the credential reached the provider: {sent}");
+    assert!(sent.contains("deploy with [removed: looks like a secret") && sent.contains("please"), "{sent}");
+    // not published (or off): nothing changes
+    assert!(run(json!({})).await.contains("Q1w2E3r4"));
+    assert!(run(json!({"data": {"blockSecretsInPrompts": false}})).await.contains("Q1w2E3r4"));
+}
+
 #[tokio::test]
 async fn complete_non_streaming_and_other_wire_formats() {
     // ollama NDJSON, collected into one JSON result

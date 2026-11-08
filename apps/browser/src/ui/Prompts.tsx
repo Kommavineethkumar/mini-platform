@@ -4,6 +4,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, MenuItem } from "@mini/kit";
 import { originLabel, permissionPhrase, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt } from "../core/prompts";
+import { authHost } from "../core/url";
 import { grantFor, rememberAnswer, settlePrompt } from "../live";
 import { wv } from "../webview";
 import { mini } from "../mini";
@@ -67,7 +68,7 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   // The vault answers the challenge for this request (CONTRACT § 3.1.1: `vault/fill` with `requestId`). If it cannot, say so and keep the dialog.
   const useLogin = async (l: Login) => {
     setBusy(true); setMsg(null);
-    try { await mini.cap("vault", "fill", { webviewId: prompt.wvId, itemId: l.id, requestId: prompt.requestId }); settlePrompt(prompt.requestId, "signed in from the vault"); }
+    try { await mini.cap("vault", "fill", { webviewId: prompt.wvId, itemId: l.id, requestId: prompt.requestId, host: authHost(prompt.host) }); settlePrompt(prompt.requestId, "signed in from the vault"); }
     catch (e) { setBusy(false); if (l.username) setUser(l.username); setMsg(`Mini couldn't sign in with “${l.title}” here (${(e as Error).message}). Type the password instead.`); }
   };
   const what = prompt.isProxy ? `the network proxy at ${originLabel(host)}` : originLabel(host);

@@ -14,7 +14,7 @@ import { runKey } from "./core/access";
 import { pageWords, promptView, decideAnswer, decideDismiss, type Decision, type Login, type PromptView } from "./core/agentPrompts";
 import { scanAll, untrustedEnvelope, type InjectionResult } from "./core/injection";
 import { isBlocking, type Prompt } from "./core/prompts";
-import { hostOf } from "./core/url";
+import { authHost, hostOf } from "./core/url";
 import { assertNotStopped, BlockedByDialog, CALL, mustBeDriving, pickTab, type Call } from "./agentGuard";
 import { holdForPerson, onPromptQueued, promptsOf, settlePrompt } from "./live";
 import { mini } from "./mini";
@@ -167,7 +167,7 @@ async function act(tabId: string, p: Prompt, d: Decision, input: PromptInput) {
       return done("cancelled");
     case "auth-vault":
       // The vault answers the challenge itself and asks the person to approve this use; the password never reaches the Browser.
-      try { await mini.cap("vault", "fill", { webviewId: p.wvId, itemId: d.itemId, requestId: p.requestId }); }
+      try { await mini.cap("vault", "fill", { webviewId: p.wvId, itemId: d.itemId, requestId: p.requestId, host: p.kind === "auth" ? authHost(p.host) : "" }); }
       catch (e) { throw new MiniApiError((e as { code?: string })?.code === "request_denied" ? "request_denied" : "upstream_error", `The vault could not sign in here${(e as Error)?.message ? ` (${(e as Error).message})` : ""}. Cancel the prompt, or hand it to the person.`); }
       return done("signed in from the vault");
     case "handoff": {

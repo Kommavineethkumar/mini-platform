@@ -5,7 +5,7 @@ use crate::dispatch::{self, Verdict};
 use crate::state::S;
 use crate::{apps, portal};
 use mini_contract::{
-    Actor, CapCall, CapOutput, Context, ErrorCode, Event, InvokeRequest, MiniError, MiniResult, RequestKind,
+    now_ms, Actor, CapCall, CapOutput, Context, ErrorCode, Event, InvokeRequest, MiniError, MiniResult, RequestKind,
     RequestStatus, SideEffect,
 };
 use serde_json::{json, Value};
@@ -58,6 +58,13 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
         }
         Err(e) => return Err(e),
     };
+    // `notify/toast`'s undo button runs an action as the person: the provider may only accept the calling app's
+    // own actions, and the list comes from the installed manifest, never from what the app declared as constraints.
+    let constraints = if cap == "notify" {
+        json!({ mini_caps::notify::OWN_ACTIONS: app.manifest.actions.iter().map(|a| a.id.clone()).collect::<Vec<_>>() })
+    } else {
+        constraints
+    };
     if cap == "vault" && !per_use_vault && !matches!(actor, Actor::User | Actor::System) {
         // Other vault ops (`use`) are refused by the provider for apps; keep the grant check.
         dispatch::grant_constraints(state, &app, cap)?;
@@ -107,6 +114,7 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
         "activity.read" => activity_read(state, call),
         "portal.api" => portal::cap_request(state, call).await,
         "vault" if call.op == "fill" && call.args.get("requestId").is_some() => vault_answer_auth(state, &app, call).await,
+        "notify" if call.op == "sessions" => notify_sessions(state, &app, call),
         "browser.data" => Err(MiniError::new(
             ErrorCode::UnsupportedRole,
             "browser.data is reserved for the first-party Browser app and is not available yet.",
@@ -435,4 +443,63 @@ async fn vault_answer_auth(state: &S, app: &mini_contract::InstalledApp, call: C
     call.env.cap(Actor::System, app.id.clone(), call.context.clone(), "host.webview".into(), "answerAuth".into(), args).await?;
     state.log(&call.actor, Some(&app.id), "vault.auth_filled", None, format!("Filled {title} for {host}"), "ok", json!({ "item": item, "host": host }), None, Some(&call.context));
     Ok(CapOutput::Json(json!({ "ok": true })))
+}
+
+/// `notify/sessions {sessions: [{id, title, status?, viewId?, params?}]}`: the app says which sessions (chats, runs, anything with a
+/// view to reopen) it has right now. The list replaces the app's earlier one; `[]` clears it. `GET /api/v1/sessions` lists them next to
+/// the terminals, and `sessions.changed` fires (CONTRACT § 3.8, CR HF3).
+fn notify_sessions(state: &S, app: &mini_contract::InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
+    const MAX_SESSIONS: usize = 50;
+    let rows = call.args.get("sessions").and_then(|v| v.as_array()).ok_or_else(|| MiniError::invalid("sessions must be a list."))?;
+    if rows.len() > MAX_SESSIONS {
+        return Err(MiniError::invalid(format!("An app can publish at most {MAX_SESSIONS} sessions.")));
+    }
+    let text = |row: &Value, k: &str, max: usize| -> MiniResult<Option<String>> {
+        match row.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) if !s.trim().is_empty() && s.chars().count() <= max => Ok(Some(s.trim().to_string())),
+            _ => Err(MiniError::invalid(format!("A session's {k} must be 1 to {max} characters."))),
+        }
+    };
+    let mut out: Vec<Value> = Vec::new();
+    for row in rows {
+        let id = text(row, "id", 100)?.ok_or_else(|| MiniError::invalid("Every session needs an id."))?;
+        if out.iter().any(|r| r["id"] == json!(id)) {
+            return Err(MiniError::invalid(format!("Session {id} is listed twice.")));
+        }
+        let title = text(row, "title", 120)?.ok_or_else(|| MiniError::invalid("Every session needs a title."))?;
+        let status = text(row, "status", 20)?.unwrap_or_else(|| "running".into());
+        if !matches!(status.as_str(), "running" | "background" | "idle") {
+            return Err(MiniError::invalid("A session's status is running, background or idle."));
+        }
+        let mut item = json!({ "appId": app.id, "id": id, "title": title, "status": status, "kind": "session", "startedAt": row.get("startedAt").and_then(|v| v.as_i64()).unwrap_or_else(now_ms) });
+        if let Some(v) = text(row, "viewId", 60)? {
+            item["viewId"] = json!(v);
+        }
+        if let Some(p) = row.get("params").filter(|p| !p.is_null()) {
+            if serde_json::to_vec(p).map(|b| b.len()).unwrap_or(usize::MAX) > 4096 {
+                return Err(MiniError::invalid("A session's params can be at most 4 KB."));
+            }
+            item["params"] = p.clone();
+        }
+        out.push(item);
+    }
+    let count = out.len();
+    let changed = {
+        let mut all = state.app_sessions.lock().unwrap();
+        let before = all.get(&app.id).cloned().unwrap_or_default();
+        let same = before.len() == out.len() && before.iter().zip(&out).all(|(a, b)| a["id"] == b["id"] && a["title"] == b["title"] && a["status"] == b["status"] && a["viewId"] == b["viewId"] && a["params"] == b["params"]);
+        if out.is_empty() {
+            all.remove(&app.id);
+        } else if !same {
+            all.insert(app.id.clone(), out);
+        } else {
+            // Nothing changed: keep the original start times and stay quiet.
+        }
+        !same
+    };
+    if changed {
+        state.emit(Event::new("sessions.changed", json!({ "appId": app.id })));
+    }
+    Ok(CapOutput::Json(json!({ "count": count })))
 }

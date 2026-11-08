@@ -229,6 +229,14 @@ impl Services {
                 let kind = a.and_then(|a| a.get("kind")).and_then(Value::as_str);
                 let purge = a.and_then(|a| a.get("detail")).and_then(|d| d.get("purge")).and_then(Value::as_bool);
                 let app = a.and_then(|a| a.get("appId")).and_then(Value::as_str);
+                // The person revoked `host.service`: the helpers it allowed must not keep running (PL-28, CR EN4).
+                let revoked = a.and_then(|a| a.get("detail")).and_then(|d| d.get("capability")).and_then(Value::as_str);
+                if let (Some("grant.revoked"), Some(CAPABILITY), Some(app)) = (kind, revoked, app) {
+                    let n = self.stop_app(app).await;
+                    if n > 0 {
+                        tracing::info!(app, n, "stopped app services after the grant was revoked");
+                    }
+                }
                 if let (Some("app.uninstalled"), Some(true), Some(app)) = (kind, purge, app) {
                     if state.store.apps_by_id(app).map(|v| v.is_empty()).unwrap_or(false) {
                         self.stop_app(app).await;

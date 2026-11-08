@@ -16,9 +16,9 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 const rid = () => `d_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?: string; now?: number }) {
+export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?: string; now?: number; blocked?: boolean }) {
   const before = downloads.value;
-  const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId });
+  const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, blocked: ctx.blocked });
   downloads.value = next;
   downloadsUnseen.value++;
   if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); }, 1500);

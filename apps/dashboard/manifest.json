@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.dashboard",
   "name": "Dashboard",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own.",
   "icon": "icon.svg",
@@ -49,6 +49,32 @@
     { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions" },
     { "id": "activity.read", "reason": "Show recent activity on your dashboard" },
     { "id": "shell.views", "reason": "Open an app's view when you click a widget, and hand questions to the Agent" }
+  ],
+  "settings": [
+    {
+      "key": "inlineApprovals",
+      "type": "boolean",
+      "title": "Approve and deny on the dashboard",
+      "description": "Show Approve and Deny on each request in Needs you. Turn off to decide in Requests only. Your organization may decide this for you.",
+      "default": true
+    }
+  ],
+  "orgSettings": [
+    {
+      "key": "layout",
+      "type": "json",
+      "title": "Team layout",
+      "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock and summary; an app's widget is app:<appId>:<widgetId>. An empty list means no team layout.",
+      "default": { "items": [] }
+    },
+    {
+      "key": "layoutMode",
+      "type": "enum",
+      "title": "Team layout is",
+      "description": "Suggested: members start from it and their own changes win. Fixed: every member sees it and cannot change it.",
+      "options": ["suggested", "fixed"],
+      "default": "suggested"
+    }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

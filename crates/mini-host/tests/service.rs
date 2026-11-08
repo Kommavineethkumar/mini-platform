@@ -321,3 +321,40 @@ async fn host_stop_kills_helpers_and_limits_apply() {
     }
     assert_eq!(closed, ports.len(), "every helper died with the host");
 }
+
+/// PL-28 / CR EN3, EN4: the install review names the helper programs, and revoking the grant stops them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn revoking_the_grant_stops_helpers_and_the_review_names_the_commands() {
+    let t = start().await;
+    let p = pkg(&t.dir, A, &["python3"]);
+    let r = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "file", "path": p }, "scope": { "kind": "user" } })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let label = r.body["review"]["capabilities"][0]["label"].as_str().unwrap_or_default().to_string();
+    assert_eq!(label, "Run helper programs in the background: python3", "{}", r.body);
+    let r = t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r.body["review"]["id"], "grants": ["host.service"] })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+
+    let tok = t.app_token(A).await;
+    let r = t.svc(&tok, "start", json!({ "id": "web", "command": "python3", "args": ["-m", "http.server", "${port}", "--bind", "127.0.0.1"] })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let port = r.body["service"]["port"].as_u64().unwrap() as u16;
+    assert!(tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok());
+
+    let grants = t.get("/api/v1/grants", Some(&t.shell)).await;
+    let gid = grants.body.as_array().unwrap().iter().find(|g| g["appId"] == A && g["capability"] == "host.service").expect("grant listed")["id"].as_str().unwrap().to_string();
+    let r = call("DELETE", format!("{}/api/v1/grants/{gid}", t.host.url()), Some(t.shell.clone()), None).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+
+    let mut stopped = false;
+    for _ in 0..100 {
+        if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err() {
+            stopped = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(stopped, "the helper must not keep running after its grant was revoked");
+    let r = t.svc(&tok, "start", json!({ "id": "again", "command": "python3", "args": ["-c", "pass"] })).await;
+    assert_eq!(r.status, 403, "no new helper without the grant: {}", r.body);
+    t.host.stop().await.unwrap();
+}

@@ -28,6 +28,7 @@ import { DownloadsPopover } from "./Downloads";
 import { AuthDialog, FileBar, PageDialog, PermissionBar } from "./Prompts";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
 import { PageNote } from "./PageNotes";
+import { blockedTabs } from "../orgPolicy";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { TabStrip } from "./TabStrip";
 import { OffscreenPages } from "./Offscreen";
@@ -62,6 +63,7 @@ export function Main() {
   const rd = tab ? readers.value[tab.id] : undefined;
   const internal = tab ? internalPage(tab.url) : null;
   const web = !!tab && isWebUrl(tab.url);
+  const blockedInfo = tab ? blockedTabs.value[tab.id] : undefined;
   const covered = !!internal || !!rd;
   const engInfo = tab ? engineInfoOfTab(tab.id) : undefined;
   const badge = web ? badgeFor(engInfo) : null;
@@ -357,13 +359,19 @@ export function Main() {
               sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-same-origin"
               style={{ display: t.id === tab?.id && !covered ? "block" : "none", zoom: t.zoom ?? 1 }} />
           ))}
-          <OffscreenPages shownId={!covered && !info?.failed && !info?.askEngine ? tab?.id ?? null : null} />
+          <OffscreenPages shownId={!covered && !info?.failed && !info?.askEngine && !blockedInfo ? tab?.id ?? null : null} />
           {internal === "newtab" && <StartPage privateTab={!!tab?.private} onOpen={go} />}
           {internal === "history" && <HistoryPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
           {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
           {rd?.state === "ready" && !internal && <ReaderView article={rd.article} prefs={prefs} />}
           {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
-          {info?.failed && web && !covered && <PageNote icon="warn" title="This page didn't open" action={{ label: "Try again", run: () => void retryPage(tab!.id) }}>{info.failed}</PageNote>}
+          {blockedInfo && web && !covered && tab && (
+            <PageNote icon="shield" title={blockedInfo.title}
+              action={blockedInfo.upgrade ? { label: "Open the https address", run: () => void navigate(tab.id, blockedInfo.upgrade!) } : undefined}>
+              {blockedInfo.text} {tab.agent ? "The agent was told." : "If you need this site, ask your administrator."}
+            </PageNote>
+          )}
+          {info?.failed && !blockedInfo && web && !covered && <PageNote icon="warn" title="This page didn't open" action={{ label: "Try again", run: () => void retryPage(tab!.id) }}>{info.failed}</PageNote>}
           {info?.askEngine && web && !covered && tab && (
             <PageNote icon="cpu" title={`${info.askEngine.host} is set to open in ${shortName(engineById(info.askEngine.engine))}`}
               action={{ label: `Open in ${shortName(engineById(info.askEngine.engine))}`, run: () => void acceptEngine(tab.id) }} secondary={{ label: "Open here", run: () => void declineEngine(tab.id) }}>

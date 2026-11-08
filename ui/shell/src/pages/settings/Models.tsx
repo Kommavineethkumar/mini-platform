@@ -2,7 +2,8 @@
 import { useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Section, Select, Table } from "@mini/kit";
 import { api, type ModelProvider } from "../../api/client";
-import { useAction, useLoad } from "../common/hooks";
+import { modelsTick } from "../../state";
+import { useAction, useLoad, useWatch } from "../common/hooks";
 import { ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { PROVIDER_KINDS, ROUTING_TASKS, kindLabel, modelOptions, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
@@ -11,6 +12,8 @@ import { Choice, SectionHead } from "./SettingsUi";
 export function Models(props: PageProps) {
   const providers = useLoad(() => api.providers(), []);
   const routing = useLoad(() => api.routing(), []);
+  // The host says providers or routing changed (another window, the Agent, the CLI): read them again.
+  useWatch(() => modelsTick.value, () => { void providers.reload(); void routing.reload(); });
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<ModelProvider | undefined>();
   const rm = useAction();

@@ -3,13 +3,13 @@ import { useState } from "preact/hooks";
 import type { AccountNode, ContextsTree } from "@mini/types";
 import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Segmented } from "@mini/kit";
 import { api } from "../../api/client";
-import { apps as appsSignal, refreshApps, refreshContexts, switchContext } from "../../state";
+import { apps as appsSignal, refreshApps, refreshContexts, rulesTick, switchContext } from "../../state";
 import { useContexts } from "../common/data";
-import { useAction, useLoad } from "../common/hooks";
+import { useAction, useLoad, useWatch } from "../common/hooks";
 import { plural } from "../common/format";
 import { ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { connectBody, connectDoneText, connectLabel, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "./accountsLogic";
+import { accountStatus, connectBody, connectDoneText, connectLabel, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "./accountsLogic";
 import { SectionHead } from "./SettingsUi";
 
 export function Accounts(props: PageProps) {
@@ -18,6 +18,7 @@ export function Accounts(props: PageProps) {
   const [leaving, setLeaving] = useState<AccountNode | undefined>();
   const act = useAction();
   const rules = useLoad(() => api.rules(), []);
+  useWatch(() => rulesTick.value, () => { void rules.reload(); });
   const t = tree.data;
 
   return (
@@ -43,6 +44,7 @@ export function Accounts(props: PageProps) {
 function AccountCard({ acct, tree, orgRules, onLeave, onOpen }: { acct: AccountNode; tree: ContextsTree; orgRules: { source: string }[]; onLeave: () => void; onOpen: (c: { account: string; org: string; workspace: string }) => void }) {
   const required = appsSignal.value.filter((a) => a.required);
   const status = acct.status ?? "connected";
+  const shown = accountStatus(status);
   return (
     <div class="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -51,10 +53,11 @@ function AccountCard({ acct, tree, orgRules, onLeave, onOpen }: { acct: AccountN
           <div style={{ fontWeight: 600, fontSize: 14 }}>{acct.user.name || acct.user.email}</div>
           <div class="muted" style={{ fontSize: 12.5 }}>{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</div>
         </div>
-        <Pill kind={status === "connected" || status === "online" ? "ok" : "warn"} dot>{status[0]!.toUpperCase() + status.slice(1)}</Pill>
+        <Pill kind={shown.kind} dot>{shown.label}</Pill>
         <Button kind="danger" onClick={onLeave}>Leave...</Button>
       </div>
-      {acct.orgs.length === 0 && <div class="muted" style={{ fontSize: 12.5 }}>This account is not in an organisation yet.</div>}
+      {shown.hint && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{shown.hint}</div>}
+      {acct.orgs.length === 0 && !shown.hint && <div class="muted" style={{ fontSize: 12.5 }}>This account is not in an organisation yet.</div>}
       {acct.orgs.map((o) => (
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>

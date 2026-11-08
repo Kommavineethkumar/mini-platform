@@ -172,6 +172,17 @@ pub fn select<'a>(
     routing: Option<&Value>,
     req: &Request,
 ) -> MiniResult<(&'a Provider, String)> {
+    select_with(providers, routing, req, None)
+}
+
+/// [`select`] with the organization's default model (`models.defaultModel`, already resolved by
+/// [`policy::default_route`]). It comes after the person's own routing and before "the default provider".
+pub fn select_with<'a>(
+    providers: &'a [Provider],
+    routing: Option<&Value>,
+    req: &Request,
+    org_default: Option<&(String, String)>,
+) -> MiniResult<(&'a Provider, String)> {
     if providers.is_empty() {
         return Err(MiniError::not_found(
             "no model provider is set up yet; add one in Settings → Models",
@@ -195,7 +206,13 @@ pub fn select<'a>(
             if let Some((p, m)) = hit {
                 prov = p;
                 model = m;
+            } else if let Some((p, m)) = org_default {
+                prov = Some(p.clone());
+                model = Some(m.clone());
             }
+        } else if let Some((p, m)) = org_default {
+            prov = Some(p.clone());
+            model = Some(m.clone());
         }
     }
     let provider = match &prov {
@@ -621,7 +638,9 @@ impl Capability for ModelCap {
             let routing = call.env.kv_get(KV_NS, "routing")?;
             match call.op.as_str() {
                 "models" => {
-                    let default = select(&providers, routing.as_ref(), &Request::default())
+                    let org = call.env.org_policy(&call.context);
+                    let org_default = policy::default_route(&org, &providers);
+                    let default = select_with(&providers, routing.as_ref(), &Request::default(), org_default.as_ref())
                         .ok()
                         .map(|(p, m)| (p.id.clone(), m));
                     let models: Vec<Value> = providers
@@ -641,10 +660,15 @@ impl Capability for ModelCap {
                 }
                 "complete" => {
                     let mut req = Request::parse(&call.args)?;
-                    let (provider, model) = select(&providers, routing.as_ref(), &req)?;
                     // The organization's limits (models.*), read from the published policy.
                     let org = call.env.org_policy(&call.context);
+                    let org_default = policy::default_route(&org, &providers);
+                    let (provider, model) = select_with(&providers, routing.as_ref(), &req, org_default.as_ref())?;
                     policy::check_provider(&org, provider.kind.as_str(), provider.api_key_item.is_some())?;
+                    // data.blockSecretsInPrompts: credentials never leave in a prompt.
+                    if policy::block_secrets(&org) {
+                        policy::scrub_request(&mut req);
+                    }
                     let run = match (&call.actor, policy::run_limit(&org)) {
                         (Actor::Agent { run_id, .. }, limit) if limit > 0 => {
                             let left = runs.remaining(run_id, limit)?;

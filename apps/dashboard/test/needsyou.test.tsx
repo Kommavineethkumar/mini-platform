@@ -1,0 +1,76 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { Store } from "../src/store";
+import { StoreCtx } from "../src/ui/ctx";
+import { BuiltinView } from "../src/ui/builtins";
+import { App } from "../src/ui/App";
+import type { HostApi } from "../src/client";
+
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(() => render(null, root));
+
+const request = { id: "r1", kind: "action", summary: "Send the report", risk: "low" as const, createdAt: Date.now() };
+function host(over: Partial<HostApi> = {}): HostApi {
+  return {
+    async widgets() { return { decls: [], source: "widgets" }; }, async actions() { return []; },
+    async invokeRead() { return {}; }, async invokePerson() { return {}; }, async activity() { return []; },
+    async requests() { return { ok: true, requests: [request] }; },
+    async summary() { return { count: 0, apps: [], sessions: null, source: "actions" }; },
+    appIconUrl: () => "", openView: vi.fn(), async askAgent() { return "intent"; }, toast: vi.fn(), ...over,
+  };
+}
+const kv = { async get() { return null; }, async set() {} };
+const buttons = () => [...root.querySelectorAll("button")].map((b) => b.textContent?.trim());
+
+function draw(store: Store) {
+  render(<StoreCtx.Provider value={store}><BuiltinView inst={{ id: "n", ref: { t: "builtin", id: "needs-you" }, size: "l" }} id="needs-you" state={{ status: "ok", data: { ok: true, requests: [request] } }} /></StoreCtx.Provider>, root);
+}
+
+describe("Needs you follows the inline approvals choice", () => {
+  it("Approve and Deny by default", async () => {
+    const s = new Store({ host: host(), kv }); await s.load();
+    draw(s);
+    expect(buttons()).toEqual(expect.arrayContaining(["Approve", "Deny"]));
+    expect(buttons()).not.toContain("Review");
+    s.dispose();
+  });
+
+  it("the org turns them off: one Review button that opens Requests on that request, and a sentence that says who decided", async () => {
+    const h = host({ policy: async () => ({ org: "o", policy: { dashboard: { inlineApprovals: "off" } } }) });
+    const s = new Store({ host: h, kv, settings: { inlineApprovals: true } }); await s.load();
+    draw(s);
+    expect(buttons()).toContain("Review");
+    expect(buttons()).not.toContain("Approve");
+    expect(root.textContent).toContain("Your organization asks you to decide requests in Requests");
+    [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Review")!.click();
+    expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "requests", params: { request: "r1", decision: undefined } }));
+    s.dispose();
+  });
+
+  it("the person turns them off for themselves", async () => {
+    const s = new Store({ host: host(), kv, settings: { inlineApprovals: false } }); await s.load();
+    draw(s);
+    expect(buttons()).toContain("Review");
+    expect(root.textContent).toContain("You chose to decide requests in Requests");
+    s.dispose();
+  });
+});
+
+describe("the toolbar", () => {
+  it("a fixed dashboard has no Edit button and says who set it; an org start page is mentioned", async () => {
+    const s = new Store({ host: host({ policy: async () => ({ org: "o", policy: { dashboard: { startPage: "dashboard" } } }), orgConfig: async () => ({ values: { layout: { items: ["builtin:clock"] }, layoutMode: "fixed" } }) }), kv });
+    await s.load();
+    render(<App store={s} />, root);
+    expect(buttons()).not.toContain("Edit");
+    expect(root.textContent).toContain("Your organization sets this dashboard");
+    s.dispose();
+    const open = new Store({ host: host({ policy: async () => ({ org: "o", policy: { dashboard: { startPage: "dashboard" } } }) }), kv });
+    await open.load();
+    render(<App store={open} />, root);
+    expect(buttons()).toContain("Edit");
+    expect(root.textContent).toContain("Your organization opens Mini here");
+    open.dispose();
+  });
+});

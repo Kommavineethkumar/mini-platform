@@ -335,8 +335,15 @@ pub fn activity_event(args: &Value) -> MiniResult<(Value, Vec<String>)> {
     Ok((payload, ignored))
 }
 
-/// `undo {action, input?}`: clicking the toast button invokes that action (CONTRACT § 7 `toast`).
-fn toast_undo(args: &Value) -> MiniResult<Option<Value>> {
+/// Key the host puts in `CapCall.constraints` for `notify`: the ids of the actions the calling app declares.
+/// The host overwrites whatever the manifest says, so an app cannot name actions it does not own.
+pub const OWN_ACTIONS: &str = "ownActions";
+
+/// `undo {action, input?}`: clicking the toast button invokes that action as the person (CONTRACT § 7 `toast`).
+/// Only an action of the app that shows the toast is accepted: the click runs with the person's authority, so
+/// naming another app's action would let any app borrow it (a confused deputy). The click still goes through
+/// the normal dispatcher (rules and sealed-content gates apply to it as to any call by the person).
+fn toast_undo(args: &Value, own_actions: &[String]) -> MiniResult<Option<Value>> {
     let Some(u) = args.get("undo").filter(|v| !v.is_null()) else {
         return Ok(None);
     };
@@ -345,6 +352,12 @@ fn toast_undo(args: &Value) -> MiniResult<Option<Value>> {
         .and_then(Value::as_str)
         .filter(|a| !a.is_empty() && a.len() <= 128)
         .ok_or_else(|| MiniError::invalid("`undo.action` must be an action id"))?;
+    if !own_actions.iter().any(|a| a == action) {
+        return Err(MiniError::forbidden(
+            "A toast can only offer to undo an action of the app that shows it.",
+        )
+        .with_detail(json!({ "reason": "undo_action_not_own", "action": action })));
+    }
     let mut out = json!({ "action": action });
     if let Some(input) = u.get("input").filter(|v| !v.is_null()) {
         if input.to_string().len() > 8 * 1024 {
@@ -432,7 +445,13 @@ impl Capability for NotifyCap {
                     let text = text_of(&call.args)?;
                     let action = call.args.get("action").cloned().unwrap_or(Value::Null);
                     let mut payload = json!({ "appId": app, "text": text, "action": action });
-                    if let Some(undo) = toast_undo(&call.args)? {
+                    let own: Vec<String> = call
+                        .constraints
+                        .get(OWN_ACTIONS)
+                        .and_then(Value::as_array)
+                        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                        .unwrap_or_default();
+                    if let Some(undo) = toast_undo(&call.args, &own)? {
                         payload["undo"] = undo;
                     }
                     if let Some(view) = toast_view(&call.args, &app)? {

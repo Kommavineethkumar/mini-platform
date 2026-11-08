@@ -23,6 +23,10 @@ use std::collections::HashMap;
 
 type Q = Query<HashMap<String, String>>;
 
+/// Largest JSON body of `POST /api/v1/cap/{capability}/{op}`: `model/transcribe` accepts 25 MB of audio, which is
+/// about 33.4 MB of base64, plus the rest of the JSON.
+pub const CAP_BODY_LIMIT: usize = 36 * 1024 * 1024;
+
 /// JSON body with contract errors (instead of axum's plain-text rejection).
 pub struct JsonBody<T>(pub T);
 
@@ -67,6 +71,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/stop", post(stop_app))
         .route("/apps/{id}/settings", get(get_settings).put(put_settings))
         .route("/apps/{id}/icon", get(app_icon))
+        .route("/apps/{id}/org-config", get(app_org_config))
         .route("/apps/{id}/token", post(app_token))
         .route("/catalog", get(catalog))
         .route("/packages/publish", post(publish))
@@ -102,7 +107,9 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/requests/{id}/decide", post(decide_request))
         .route("/activity", get(activity))
         .route("/activity/stats", get(activity_stats))
-        .route("/cap/{capability}/{op}", post(cap_call))
+        // `model/transcribe` takes up to 25 MB of audio (about 34 MB as base64 in JSON): the default 2 MB limit
+        // refused clips of a minute or two (CR V4). Every other body stays small because the ops validate sizes.
+        .route("/cap/{capability}/{op}", post(cap_call).layer(axum::extract::DefaultBodyLimit::max(CAP_BODY_LIMIT)))
         .route("/settings", get(get_core_settings).put(put_core_settings))
         .route("/settings/core", get(get_core_settings).put(put_core_settings))
         .route("/models/providers", get(list_providers).post(upsert_provider))
@@ -346,10 +353,37 @@ async fn portal_proxy(
 
 // ---------------------------------------------------------------- apps
 
+/// Apps (the Dashboard's Workspace summary) hold `actions.invoke` or `activity.read` and may read a **short**
+/// overview of apps and sessions: no manifests, no paths, nothing they could not already learn from `/widgets`.
+/// Returns `true` for such a caller. Agent-run tokens and apps without either grant are refused.
+fn overview_reader(s: &S, c: &Caller) -> Result<bool, ApiError> {
+    if matches!(c.kind, TokenKind::Shell | TokenKind::Cli | TokenKind::External) {
+        return Ok(false);
+    }
+    let (Actor::App { app_id }, Some(_)) = (&c.actor, &c.app_id) else {
+        return Err(forbidden("Only the shell, the CLI and apps with actions.invoke or activity.read can list this."));
+    };
+    let app = apps::find_app(s, app_id)?.ok_or_else(|| forbidden("App not installed."))?;
+    if dispatch::grant_constraints(s, &app, "actions.invoke").is_err() {
+        dispatch::grant_constraints(s, &app, "activity.read")?;
+    }
+    Ok(true)
+}
+
 async fn list_apps(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
-    c.need_scx()?;
+    let slim = overview_reader(&s, &c)?;
     let ctx = ctx_from_query(&s, &q)?;
-    ok(env::list_apps_json(&s, &ctx)?)
+    let all = env::list_apps_json(&s, &ctx)?;
+    if !slim {
+        return ok(all);
+    }
+    let rows: Vec<Value> = all
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|a| json!({ "id": a["id"], "name": a["name"], "version": a["version"], "icon": a["icon"], "enabled": a["enabled"], "required": a["required"] }))
+        .collect();
+    ok(Value::Array(rows))
 }
 
 async fn get_app(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -363,6 +397,22 @@ async fn get_app(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiRe
     v["storage"] = json!({ "keys": keys, "bytes": bytes });
     v["installs"] = Value::Array(installs);
     ok(v)
+}
+
+/// The organisation's settings for one app, as the portal serves them for the active context (`orgSettings` in the
+/// app's manifest, PORTAL_API "App configuration"): `{values, sources, level, stale}`. The shell and CLI may read any
+/// app's; an app only its own (DOC7), so a third-party app can finally see what its admins configured. Cached for
+/// offline use. Outside an org it answers `{values: {}}`.
+async fn app_org_config(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
+    match (&c.actor, &c.app_id) {
+        (Actor::App { app_id }, Some(_)) if app_id == &id => {}
+        _ if c.is_user() => {}
+        _ => return Err(forbidden("An app can read only its own organization settings.")),
+    }
+    apps::find_app(&s, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
+    let supplied = ctx_from_query(&s, &q)?;
+    let ctx = dispatch::effective_context(&s, &c.actor, Some(&supplied))?;
+    ok(portal::org_config(&s, &ctx, &id).await?)
 }
 
 #[derive(Deserialize)]
@@ -705,9 +755,20 @@ async fn put_layout(State(s): State<S>, c: Caller, Query(q): Q, JsonBody(b): Jso
 
 /// Running sessions in a context (CR F4). `context=current` (the default) or `?workspace=…` like the other lists.
 async fn list_sessions(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
-    c.need_sc()?;
+    let slim = if c.is_user() { false } else { overview_reader(&s, &c)? };
     let ctx = ctx_from_query(&s, &q)?;
-    ok(apps::list_sessions(&s, &ctx)?)
+    let all = apps::list_sessions(&s, &ctx)?;
+    if !slim {
+        return ok(all);
+    }
+    // Apps get who has what open, not where (`cwd` is a path on the person's disk).
+    let rows: Vec<Value> = all
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| json!({ "appId": r["appId"], "id": r["id"], "title": r["title"], "status": r["status"], "startedAt": r["startedAt"], "kind": r["kind"] }))
+        .collect();
+    ok(Value::Array(rows))
 }
 
 /// Every visible app's `shell.sidebar` entries in a context (CONTRACT § 3.4), for the shell.
@@ -891,7 +952,7 @@ async fn delete_grant(State(s): State<S>, c: Caller, Path(id): Path<String>) -> 
     c.need_shell()?;
     let g = s.store.grant_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such grant."))?;
     s.store.grant_delete(&id)?;
-    s.log(&Actor::User, Some(&g.app_id), "grant.revoked", None, format!("Revoked {} for {}", g.capability, g.app_id), "ok", json!({ "grant": id }), None, None);
+    s.log(&Actor::User, Some(&g.app_id), "grant.revoked", None, format!("Revoked {} for {}", g.capability, g.app_id), "ok", json!({ "grant": id, "capability": g.capability }), None, None);
     ok(json!({}))
 }
 
@@ -1174,7 +1235,11 @@ async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     let mut all = s.store.settings_all()?;
     all.entry("agent.mode").or_insert(json!("ask"));
     all.entry("theme").or_insert(json!("system"));
-    all.entry("general.startPage").or_insert(json!("home"));
+    // Where Mini opens (D4): the person's choice, a fresh profile lands on the Dashboard when it is installed
+    // (CR DB4), and an organization can enforce `dashboard.startPage` inside its workspaces.
+    let (start, start_locked) = start_page(&s, all.get("general.startPage").and_then(|v| v.as_str()));
+    all.insert("general.startPage".into(), json!(start));
+    all.insert("general.startPageLocked".into(), json!(start_locked));
     all.entry("onboarding").or_insert(json!({ "done": false }));
     all.entry(crate::engines::SETTING).or_insert(json!(crate::engines::SYSTEM));
     // Developer mode (D21): what the person chose, forced off while the organisation locks it (`devices.allowDeveloperMode`).
@@ -1182,6 +1247,27 @@ async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     all.insert(crate::engines::devmode::SETTING.into(), json!(crate::engines::devmode::setting_on(&s) && !locked));
     all.insert("developer.modeLocked".into(), json!(locked));
     ok(Value::Object(all))
+}
+
+const DASHBOARD_APP: &str = "dev.mini.dashboard";
+
+/// The effective `general.startPage` and whether the organization fixed it: `saved` is what the person stored
+/// (`None` on a fresh profile). `dashboard.startPage` = `dashboard` opens the Dashboard, `newtab` keeps it off the
+/// start (the shell treats `home` as "open nothing extra"); `person`, absent, or no org leaves the choice alone.
+pub fn start_page(s: &S, saved: Option<&str>) -> (String, bool) {
+    let dash = format!("app:{DASHBOARD_APP}");
+    let dash_on = apps::find_app(s, DASHBOARD_APP).ok().flatten().is_some_and(|a| a.enabled);
+    let mine = match saved {
+        Some(v) => v.to_string(),
+        None if dash_on => dash.clone(),
+        None => "home".to_string(),
+    };
+    let org = s.current_context().ok().map(|c| crate::policy::effective(s, &c));
+    match org.as_ref().and_then(|e| e.area("dashboard")).and_then(|d| d.get("startPage")).and_then(|v| v.as_str()) {
+        Some("dashboard") if dash_on => (dash, true),
+        Some("newtab") => (if mine == dash { "home".to_string() } else { mine }, true),
+        _ => (mine, false),
+    }
 }
 
 async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -1193,6 +1279,12 @@ async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<
         }
         if k == "agent.mode" && !matches!(v.as_str(), Some("ask" | "full" | "read")) {
             return Err(err(ErrorCode::InvalidInput, "agent.mode must be ask, full or read."));
+        }
+        if k == "general.startPage" && !v.is_null() {
+            let (effective, locked) = start_page(&s, s.store.setting_get("general.startPage")?.as_ref().and_then(|x| x.as_str()));
+            if locked && v.as_str() != Some(effective.as_str()) {
+                return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Your organization decides where Mini opens in its workspaces.").with_detail(json!({ "policy": "dashboard.startPage" }))));
+            }
         }
         if k == "theme" && !v.is_null() && !matches!(v.as_str(), Some("system" | "light" | "dark")) {
             return Err(err(ErrorCode::InvalidInput, "theme must be system, light or dark."));
@@ -1208,7 +1300,11 @@ async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<
     let dev_before = crate::engines::devmode::setting_on(&s);
     for (k, v) in obj {
         // `developer.modeLocked` is read-only (it follows the organization's policy); an echo of it is not stored.
-        if k == "developer.modeLocked" {
+        if k == "developer.modeLocked" || k == "general.startPageLocked" {
+            continue;
+        }
+        // While the organization fixes the start page, an echo of the enforced value is not stored as the person's own.
+        if k == "general.startPage" && start_page(&s, s.store.setting_get("general.startPage")?.as_ref().and_then(|x| x.as_str())).1 {
             continue;
         }
         if v.is_null() {

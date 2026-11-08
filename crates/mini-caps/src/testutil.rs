@@ -87,6 +87,10 @@ impl HostEnv for FakeEnv {
         self.events.lock().unwrap().push(event);
     }
     fn log_activity(&self, _event: ActivityEvent) {}
+    /// Tests publish an org policy by writing `kv_set("test:org", "policy", {area: {key: value}})`.
+    fn org_policy(&self, _context: &Context) -> Value {
+        self.kv_get("test:org", "policy").ok().flatten().unwrap_or_else(|| serde_json::json!({}))
+    }
     fn kv_get(&self, ns: &str, key: &str) -> MiniResult<Option<Value>> {
         Ok(self
             .kv

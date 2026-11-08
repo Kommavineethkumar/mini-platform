@@ -88,5 +88,12 @@ export function createHost(bridge: Bridge): HostApi {
       return "view";
     },
     toast: (t) => mini.ui.toast(t),
+    async policy() { try { return await get("/api/v1/policy?context=current"); } catch { return null; } },
+    async orgConfig() {
+      try {
+        const r = await get<{ values?: Record<string, unknown>; stale?: boolean }>(`/api/v1/apps/${encodeURIComponent(mini.app.id)}/org-config?context=current`);
+        return r && typeof r.values === "object" && r.values ? { values: r.values, stale: r.stale === true } : null;
+      } catch { return null; }
+    },
   };
 }

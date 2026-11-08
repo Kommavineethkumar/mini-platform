@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayUrl, normalizeWebUrl, parseInput, searchUrl, urlKey } from "./url";
+import { authHost, displayUrl, normalizeWebUrl, parseInput, searchUrl, urlKey } from "./url";
 
 const url = (s: string) => { const p = parseInput(s); return p.kind === "url" ? p.url : p.kind; };
 
@@ -81,5 +81,13 @@ describe("without a global URL (worker runtime)", () => {
       expect(displayUrl("https://www.github.com/mini/pull/18/")).toBe("github.com/mini/pull/18");
       expect(urlKey("HTTP://www.Example.com/a/#frag")).toBe(urlKey("https://example.com/a"));
     } finally { vi.unstubAllGlobals(); }
+  });
+});
+
+describe("authHost (the `host` of vault/fill for an HTTP-auth prompt, CONTRACT § 3)", () => {
+  it("is the prompt's host without its port, in lower case", () => {
+    expect(authHost("Staging.Example:8443")).toBe("staging.example");
+    expect(authHost("staging.example")).toBe("staging.example");
+    expect(authHost("[::1]:3000")).toBe("[::1]");
   });
 });
