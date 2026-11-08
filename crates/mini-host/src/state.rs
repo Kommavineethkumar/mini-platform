@@ -72,6 +72,10 @@ pub struct HostState {
     pub background: crate::background::Shared,
     /// The lightweight widget runtime: data, watchers and budgets of every widget on screen (widgetrt.rs).
     pub widgets: crate::widgetrt::Hub,
+    /// Services and background tasks: triggers, runs, budgets (bgwork.rs).
+    pub bgwork: crate::bgwork::Hub,
+    /// Proactive top-bar activities: rate limits and what is live (proactive.rs, AK18).
+    pub proactive: crate::proactive::Hub,
 }
 
 pub fn random_token(prefix: &str) -> String {

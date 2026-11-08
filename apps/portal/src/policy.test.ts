@@ -127,6 +127,17 @@ describe("devices.allowDeveloperMode", () => {
   });
 });
 
+describe("notifications.details", () => {
+  it("is a choice between each person and never, enforced by the host", () => {
+    const f = FIELDS.notifications.find((x) => x.key === "details")!;
+    expect(f.kind).toBe("select");
+    expect(defaultValues("notifications").details).toBe("allow");
+    expect(enforcerOf("notifications", "details")).toBe("host");
+    expect(AREAS.some((a) => a.id === "notifications")).toBe(true);
+    expect(formToJson("notifications", jsonToForm("notifications", { details: "never" }).values)).toEqual({ details: "never" });
+  });
+});
+
 describe("background.allow", () => {
   it("is a toggle that defaults to allowed and is enforced by the host", () => {
     const f = FIELDS.background.find((x) => x.key === "allow")!;
@@ -138,6 +149,14 @@ describe("background.allow", () => {
     const f2 = jsonToForm("background", { allow: false });
     expect(f2.warnings).toEqual([]);
     expect(formToJson("background", f2.values)).toEqual({ allow: false });
+  });
+});
+
+describe("top bar alerts (AK18)", () => {
+  it("is a host-enforced toggle that defaults to on and round-trips", () => {
+    expect(enforcerOf("topbar", "proactive")).toBe("host");
+    expect(formToJson("topbar", jsonToForm("topbar", {}).values)).toEqual({ proactive: true });
+    expect(formToJson("topbar", jsonToForm("topbar", { proactive: false }).values)).toEqual({ proactive: false });
   });
 });
 
@@ -171,7 +190,11 @@ describe("every policy key says who enforces it", () => {
   it("round-trips the dashboard area", () => {
     const f = jsonToForm("dashboard", { startPage: "newtab", inlineApprovals: "off" });
     expect(f.warnings).toEqual([]);
-    expect(formToJson("dashboard", f.values)).toEqual({ startPage: "newtab", inlineApprovals: "off", "audience.person": "full", "audience.locked": "full", "audience.presenting": "full", "audience.team": "full" });
+    expect(formToJson("dashboard", f.values)).toEqual({ startPage: "newtab", inlineApprovals: "off", "audience.person": "full", "audience.locked": "full", "audience.presenting": "full", "audience.team": "full", proactive: "on" });
+    // widget suggestions (AK10): on unless the organisation says off; the host reads it (`dashboard_proactive`)
+    expect(formToJson("dashboard", jsonToForm("dashboard", { proactive: "off" }).values).proactive).toBe("off");
+    expect(jsonToForm("dashboard", { proactive: "sometimes" }).warnings).toHaveLength(1);
+    expect(enforcerOf("dashboard", "proactive")).toBe("host");
     // what widgets may show to each audience (AK9): a ceiling the host reads, flat dotted keys like the retention ones
     const a = jsonToForm("dashboard", { "audience.locked": "glance", "audience.team": "hidden" });
     expect(a.warnings).toEqual([]);

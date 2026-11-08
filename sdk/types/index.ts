@@ -13,8 +13,16 @@ export * from "./surfaces";
 // Fixed top-bar actions (AK17) and presentation levels of widgets (AK9): ./topbar, ./redaction.
 import type { TopbarBlock } from "./topbar";
 export * from "./topbar";
+// Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
+import type { BackgroundBlock } from "./background";
+export * from "./background";
+export * from "./eventsAllowlist";
 import type { AudienceContext, WidgetPrivacy } from "./redaction";
+import type { SuggestionCard, SuggestionOp } from "./suggestions";
 export * from "./redaction";
+export * from "./sidebarPrivacy"; // privacy of sidebar rows (AK9 gap, phase 3)
+export * from "./suggestions"; // widget suggestions (AK10)
+export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
 
 export type ErrorCode =
   | "unauthenticated" | "forbidden" | "not_found" | "invalid_input" | "capability_not_declared"
@@ -77,8 +85,8 @@ export interface Manifest {
   webExtension?: Record<string, unknown>;
   /** Packs: `{type, engine | languagePack | theme}`. A pack never has `entry.worker`. */
   pack?: PackBlock;
-  /** Services: background triggers (AK11). */
-  background?: Record<string, unknown>;
+  /** Services and background work: triggers, budgets, consent (AK11; `./background`). */
+  background?: BackgroundBlock;
   /** Where the app shows up (status line, settings page, ...) and what each place may use (AK7; `./surfaces`). */
   surfaces?: SurfaceDef[];
   /** Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). */
@@ -372,6 +380,13 @@ export type BridgeMessage =
   | { mini: 1; type: "motion"; motion: "system" | "full" | "reduced" }
   // Who is looking at widgets: locked, presenting (screen sharing), `privacy.widgetsWhenLocked` and the organisation's ceilings. Pass widget output through `redactWidgetOutput` with it (AK9).
   | { mini: 1; type: "audience"; audience: AudienceContext }
+  // Widget suggestions (AK10, CONTRACT § 3.7): an app → shell `widgets.suggest` (answered with `widgets.suggest.result {re, accepted, reason?}`);
+  // shell → the Dashboard `suggestions {cards}` (names and a reason, never data), and the Dashboard → shell `suggestion.act` and `suggestions.watch`.
+  | { mini: 1; type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: "glance" }
+  | { mini: 1; type: "widgets.suggest.result"; re: string; accepted: boolean; reason?: string }
+  | { mini: 1; type: "suggestions"; cards: SuggestionCard[] }
+  | { mini: 1; type: "suggestion.act"; card: string; op: SuggestionOp }
+  | { mini: 1; type: "suggestions.watch"; visible: boolean }
   // `command`: UI-handled actions (`name` = action id, `args` = input, answered with `commandResult`), `toast.action`, `view.params`
   // (`args.params` = the full params, an object's fields are also spread into `args`), `palette.ask`, `status.click`, `status.menu`,
   // `sidebar.*`, `voice.*`, `island.collapse`, link commands. A frame with no handler for a command that carries an `id` answers `not_found`.

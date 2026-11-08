@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.4.0",
-    "sha256": "1ba4977d672ece4a01f6bc60443a0f8dece9ca04a2091c0c7b1f0f4aa1332607",
-    "size": 165344,
+    "sha256": "0b847e5c1345e2c582515db60979a2dacc65fc521f76da0ca31bb246d49648df",
+    "size": 165689,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -834,7 +834,8 @@
         },
         {
           "id": "shell.sidebar",
-          "reason": "Show your chats and running tasks in Mini's sidebar"
+          "reason": "Show your chats and running tasks in Mini's sidebar",
+          "privacy": "private"
         },
         {
           "id": "notify",
@@ -1008,8 +1009,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.5.0",
-    "sha256": "ba262afc2bc3f70b22782697136a5188377307046a7e717091ddf5ebb753ca87",
-    "size": 124710,
+    "sha256": "a5786154094864433ed10e9c44cccc6a20b8d331af556ac11a0d0f47def57e20",
+    "size": 125032,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -2703,8 +2704,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.2.0",
-    "sha256": "c0e1046ea790b3b9762e256ddd4ba864fa75654648cfc2b06dbcebbc15f6f219",
-    "size": 91223,
+    "sha256": "6857df93bb86fffd8ff9cad8bc4aea87bcb3298f22807fda196fba19dbfc7233",
+    "size": 92636,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -3027,8 +3028,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "fc0e51ed1268f4f56edd4e1c7a9133e9e051f711e1fe1393631d1142c5d7ab5a",
-    "size": 297342,
+    "sha256": "d54fe41fa97b06e60700e1fa3cc8dab57d43d50554bfd3ac3931dc6211ae9c31",
+    "size": 297651,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -3213,8 +3214,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "73daf73c6b0f229b4a1279b6e5c0f487d2b8ef7a5b73175afd06dad40b173f9b",
-    "size": 39392,
+    "sha256": "0fd79e2d0c56acb0370794a10ebd026e66e7dd3efee1c1be15dd9b4318a7dfb9",
+    "size": 39701,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -3301,8 +3302,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "f339e5c03f0f62697481fbe16e31671158da77e2363edcf89ae35c6baccd1997",
-    "size": 54108,
+    "sha256": "e4c0a622ac7e014ba710083288def4e5e5512ec557acf2cfa8105bd8424a9906",
+    "size": 54459,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -3386,8 +3387,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.2.0",
-    "sha256": "578db0d5e87ca21bd1ece4a867a315142fa3818315f6b8dc4cf5f1afb85bd73f",
-    "size": 73697,
+    "sha256": "99fb0f7de349fa3d05b7254f5d4f8f85afa64882c752c44ceae243049558ddf2",
+    "size": 74030,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -3830,7 +3831,8 @@
         },
         {
           "id": "shell.sidebar",
-          "reason": "Show your pinned notes in Mini's sidebar"
+          "reason": "Show your pinned notes in Mini's sidebar",
+          "privacy": "private"
         }
       ],
       "settings": [
@@ -3870,8 +3872,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "623e4a0b22430c00596faf2fa367baf6798731970c596baa0c076a06e417a45d",
-    "size": 88808,
+    "sha256": "24a6d70d95bb17595fbfd5c0c83ee7e9f02636673848eca4ae09118b068a3f87",
+    "size": 89846,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -3950,14 +3952,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.2.0",
-    "sha256": "2664c8eb3ebbcdf6f8bd6992d06964e1560ea7b81fa7f6865335f051b922829c",
-    "size": 71523,
+    "version": "1.3.0",
+    "sha256": "75b2d8c2e73a36ac6ddca6d1c518b99a6a78251cd2c100af7ca8b308c7a8469b",
+    "size": 72086,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -4498,6 +4500,38 @@
           "handler": "worker"
         }
       ],
+      "topbar": {
+        "activities": [
+          {
+            "id": "routine-failed",
+            "kind": "generic",
+            "title": "A routine did not finish",
+            "subtitle": "Open Recipes to see why",
+            "priority": "high",
+            "tint": "warn",
+            "icon": "warn",
+            "privacy": "private",
+            "expiresSec": 900,
+            "compact": {
+              "icon": "warn",
+              "text": "Routine failed",
+              "tint": "warn"
+            },
+            "expanded": {
+              "body": "A routine stopped with an error. Its history says which step failed and why."
+            },
+            "triggers": [
+              {
+                "id": "failed",
+                "on": "schedule",
+                "schedule": "*",
+                "when": "status=error",
+                "minIntervalSec": 30
+              }
+            ]
+          }
+        ]
+      },
       "widgets": [
         {
           "id": "next-routines",
@@ -4594,8 +4628,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.0",
-    "sha256": "23267634c9f63838d31aef66b1d12b591d14221139d2d9c8b90647e7d62dc224",
-    "size": 93514,
+    "sha256": "64a41e66c9a965b513a9b44aebc3d27ef270f94740378ea513105c5f092ddedd",
+    "size": 93810,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -4999,8 +5033,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.0.0",
-    "sha256": "e2cccb1c7dea32ab1d4a548e937d074ef60507742fa89c6725bb7c429ba7be16",
-    "size": 72422,
+    "sha256": "644791d99a80439f37a04feeb5a38065fc62ffb9a7962080506bc7e04441d381",
+    "size": 72714,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -5575,14 +5609,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.2.0",
-    "sha256": "39d362b9f7b4b2c50b8bdaeccfd0ca8bed62e21256d7774f3d6a94df8c4a677c",
-    "size": 204267,
+    "version": "1.3.0",
+    "sha256": "925f8899a7cf3d3e9e9a8a6607abf9952fe6747267005534660be3d6db757969",
+    "size": 205111,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5781,6 +5815,92 @@
             "icon": "x",
             "action": "terminal.clear.v1"
           }
+        ],
+        "activities": [
+          {
+            "id": "session-failed",
+            "kind": "generic",
+            "title": "{title} ended",
+            "subtitle": "Exit code {exit}",
+            "priority": "high",
+            "tint": "warn",
+            "icon": "term",
+            "privacy": "private",
+            "expiresSec": 900,
+            "compact": {
+              "icon": "term",
+              "text": "Shell ended: {exit}",
+              "tint": "warn"
+            },
+            "expanded": {
+              "body": "A shell that had been running for a while ended with an error while you were elsewhere.",
+              "rows": [
+                {
+                  "label": "Exit code",
+                  "value": "{exit}"
+                },
+                {
+                  "label": "Ran for",
+                  "value": "{ran} s"
+                }
+              ]
+            },
+            "actions": [
+              {
+                "id": "tab",
+                "label": "New tab",
+                "action": "terminal.start.v1"
+              }
+            ],
+            "triggers": [
+              {
+                "id": "failed",
+                "on": "app:session.ended",
+                "when": "exit!=0",
+                "minIntervalSec": 60
+              }
+            ]
+          },
+          {
+            "id": "session-ended",
+            "kind": "generic",
+            "title": "{title} ended",
+            "subtitle": "Finished",
+            "priority": "low",
+            "tint": "ok",
+            "icon": "term",
+            "privacy": "private",
+            "expiresSec": 300,
+            "compact": {
+              "icon": "check",
+              "text": "Shell ended",
+              "tint": "ok"
+            },
+            "expanded": {
+              "body": "A shell that had been running for a while ended while you were elsewhere.",
+              "rows": [
+                {
+                  "label": "Ran for",
+                  "value": "{ran} s"
+                }
+              ]
+            },
+            "actions": [
+              {
+                "id": "tab",
+                "label": "New tab",
+                "action": "terminal.start.v1"
+              }
+            ],
+            "triggers": [
+              {
+                "id": "ended",
+                "on": "app:session.ended",
+                "when": "exit=0",
+                "minIntervalSec": 60
+              }
+            ]
+          }
         ]
       },
       "widgets": [
@@ -5830,7 +5950,8 @@
         },
         {
           "id": "shell.sidebar",
-          "reason": "List your running shells in Mini's sidebar"
+          "reason": "List your running shells in Mini's sidebar",
+          "privacy": "private"
         }
       ],
       "settings": [
@@ -5938,8 +6059,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.0.0",
-    "sha256": "aef5c4d09c83bef6b7fd7411f2621eb38d5b8335408da2a004395467c8a6bd31",
-    "size": 58140,
+    "sha256": "1c1d50a921cba0d1e09d0a5514414da550b1ba6dbea0f9a93d9937a1cf6db56b",
+    "size": 58457,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

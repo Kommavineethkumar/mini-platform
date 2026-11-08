@@ -17,11 +17,14 @@ mod assets;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
 pub mod auth;
 pub mod background;
+pub mod bgwork; // AK11: services and background tasks
 pub mod backends;
 pub mod backup;
 #[cfg(feature = "caps")]
 mod caps_adapters;
 pub mod caps;
+pub mod events_allowlist; // AK11: the host events third-party code may listen to
+pub mod delivery; // P3d: native notification delivery
 pub mod dispatch;
 mod dataapi;
 pub mod engines;
@@ -38,6 +41,7 @@ pub mod orgdata;
 pub mod personscope;
 pub mod policy;
 pub mod portal;
+pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
 pub mod protect;
 pub mod release;
 pub mod retention;
@@ -49,6 +53,7 @@ pub mod state;
 pub mod surfaces; // AK7: the person's surface picker, status data, surface tokens
 pub mod sysread; // AK7b: `system.read`
 pub mod updates;
+pub mod usage; // AK10: local usage counters for widget suggestions
 #[cfg(feature = "caps")]
 mod vaultkeys;
 pub mod widgetrt;
@@ -281,6 +286,8 @@ impl HostBuilder {
             mcp: mcp_client::McpHub::new(&self.profile_dir),
             background: background::Shared::default(),
             widgets: widgetrt::Hub::default(),
+            bgwork: bgwork::Hub::default(),
+            proactive: proactive::Hub::default(),
         });
         state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
         schedule_cap.bind(&state);
@@ -342,8 +349,10 @@ impl Host {
             app = app.merge(f(gateway, auth));
         }
         let background = background::Background::new(state.clone(), self.services.clone());
+        let delivery = delivery::Delivery::new(state.clone(), background.clone());
         let app = app
             .merge(background::router(state.clone(), background.clone()))
+            .merge(delivery::router(state.clone(), delivery.clone()))
             .merge(service::router(state.clone(), self.services.clone()))
             .merge(surfaces::router(state.clone()))
             .merge(engines::router(state.clone(), self.engines.clone()))
@@ -351,6 +360,9 @@ impl Host {
             .merge(logs_api::router(state.clone()))
             .merge(backup::router(state.clone()))
             .merge(widgetrt::router(state.clone()))
+            .merge(proactive::router(state.clone()))
+            .merge(bgwork::router(state.clone()))
+            .merge(usage::router(state.clone()))
             .layer(axum::middleware::from_fn(metrics::track_http))
             .layer(cors);
 
@@ -389,6 +401,12 @@ impl Host {
                 }
             });
         }
+        // Namespace rule (apps::check_namespace): an install of a `dev.mini.*` id that did not come from Mini is turned off, never deleted.
+        match apps::quarantine_namespace_violations(&state) {
+            Ok(off) if !off.is_empty() => tracing::warn!(apps = ?off, "turned off installs that use Mini's reserved names"),
+            Err(e) => tracing::warn!(error = %e.message, "namespace check at startup failed"),
+            _ => {}
+        }
         // Data protection: seal legacy plaintext (once the recovery key is saved) and run the daily retention job.
         spawn_migration(state.clone());
         {
@@ -415,6 +433,12 @@ impl Host {
         updates::spawn(state.clone(), stop_rx.clone());
         // Widgets (AK19): the watched ones refresh, within their budgets.
         widgetrt::spawn(state.clone(), stop_rx.clone());
+        // Proactive top-bar activities (AK18): triggers on the event stream start ordinary island activities.
+        proactive::spawn(state.clone(), stop_rx.clone());
+        // Services and background tasks (AK11): triggers, within their budgets, while Mini is alive.
+        bgwork::spawn(state.clone(), stop_rx.clone());
+        // Native notifications (P3d): follows host events, decides, hands the result to the desktop's sink.
+        delivery.spawn(stop_rx.clone());
         // Helpers die with their app (stop/disable/uninstall) and with the host.
         self.services.watch(state.clone(), stop_rx.clone());
         self.engines.watch(state.clone(), stop_rx.clone());
@@ -450,6 +474,7 @@ impl Host {
             state,
             scheduler,
             background,
+            delivery,
         })
     }
 }
@@ -472,9 +497,14 @@ pub struct RunningHost {
     state: S,
     scheduler: schedule::Scheduler,
     background: background::Background,
+    delivery: delivery::Delivery,
 }
 
 impl RunningHost {
+    /// Native notifications (P3d): the desktop subscribes, reports its windows and platform, and reports clicks.
+    pub fn delivery(&self) -> delivery::Delivery {
+        self.delivery.clone()
+    }
     /// Background Mini (AK20): the settings in force, the icon menu's glance model, pause and resume, requests to show a window.
     pub fn background(&self) -> background::Background {
         self.background.clone()
@@ -497,6 +527,16 @@ impl RunningHost {
     /// Returns how many ran. For tests and tools; the host ticks on its own.
     pub async fn run_schedules(&self, now_ms: i64) -> usize {
         let runs = self.scheduler.tick(now_ms);
+        let n = runs.len();
+        for r in runs {
+            let _ = r.await;
+        }
+        n
+    }
+    /// Fire the background triggers due at `now_ms` right away (as the host's own loop does) and wait for those runs. Returns how many ran.
+    /// For tests and tools.
+    pub async fn run_background(&self, now_ms: i64) -> usize {
+        let runs = bgwork::tick(&self.state, now_ms);
         let n = runs.len();
         for r in runs {
             let _ = r.await;

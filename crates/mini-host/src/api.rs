@@ -484,6 +484,9 @@ async fn install(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<InstallBod
                     }
                 }
                 (apps::local_package_bytes(pid)?, "local".to_string(), listing.and_then(|l| l.sha256))
+            } else if mini_contract::namespace::id_is_reserved(pid) {
+                // Mini's own ids never install from a portal (apps::check_namespace): a portal that lists one gets the bundled copy.
+                (apps::local_package_bytes(pid)?, "local".to_string(), None)
             } else {
                 let bytes = portal::download(&s, from, pid, src["version"].as_str()).await?;
                 (bytes, format!("portal:{from}"), src["sha256"].as_str().map(String::from))
@@ -1335,6 +1338,8 @@ async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     all.insert(crate::background::KEEP_SETTING.into(), json!(bg.keep_running));
     all.insert(crate::background::LOGIN_SETTING.into(), json!(bg.start_at_login));
     all.insert("background.locked".into(), json!(!bg.allowed));
+    // Mini's own widget suggestions from local usage counters (AK10): on unless the person switched them off.
+    all.insert(crate::usage::SETTING.into(), json!(crate::usage::enabled(&s)));
     ok(Value::Object(all))
 }
 
@@ -1375,6 +1380,10 @@ async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<
                 return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Your organization decides where Mini opens in its workspaces.").with_detail(json!({ "policy": "dashboard.startPage" }))));
             }
         }
+        // Top-bar alerts (AK18): Do Not Disturb and the per-app choices.
+        if k == crate::proactive::SETTING_DND || k == crate::proactive::SETTING_DND_UNTIL || k == crate::proactive::SETTING_ALERTS {
+            crate::proactive::validate_setting(k, v)?;
+        }
         if k == "theme" && !v.is_null() && !matches!(v.as_str(), Some("system" | "light" | "dark")) {
             return Err(err(ErrorCode::InvalidInput, "theme must be system, light or dark."));
         }
@@ -1406,6 +1415,8 @@ async fn put_core_settings(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<
             s.store.setting_set(k, v)?;
         }
     }
+    // Switching usage suggestions off deletes the counters (AK10).
+    crate::usage::on_settings_saved(&s, obj);
     // Turning developer mode on or off is a security-relevant choice: it is written to Activity.
     let dev_after = crate::engines::devmode::setting_on(&s);
     if dev_after != dev_before {

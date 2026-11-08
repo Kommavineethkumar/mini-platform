@@ -54,7 +54,7 @@ str_enum!(DeviceStatus { Pending => "pending", Approved => "approved", Revoked =
 str_enum!(TokenKind { Session => "session", Device => "device" });
 str_enum!(
     /// Policy areas. `publishing` is a portal extension (approver may approve org listings, publish role floor).
-    PolicyArea { Agent => "agent", Browser => "browser", Data => "data", Models => "models", Devices => "devices", Publishing => "publishing", Dashboard => "dashboard", Background => "background", Apps => "apps" }
+    PolicyArea { Agent => "agent", Browser => "browser", Data => "data", Models => "models", Devices => "devices", Publishing => "publishing", Dashboard => "dashboard", Background => "background", Topbar => "topbar", Services => "services", Notifications => "notifications", Apps => "apps" }
 );
 str_enum!(AgentRequestStatus { Pending => "pending", Allowed => "allowed", Denied => "denied", Expired => "expired" });
 str_enum!(Risk { Low => "low", Medium => "medium", High => "high" });

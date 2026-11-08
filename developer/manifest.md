@@ -122,7 +122,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `contributes?` | `Record<string, unknown>` | Plugins: what the package adds to each extension point, keyed by point id (validated against the point by AK2). |
 | `webExtension?` | `Record<string, unknown>` | Extensions: the WebExtension that runs inside a browser engine (shape settled by AK12). |
 | `pack?` | `PackBlock` | Packs: `{type, engine \| languagePack \| theme}`. A pack never has `entry.worker`. |
-| `background?` | `Record<string, unknown>` | Services: background triggers (AK11). |
+| `background?` | `BackgroundBlock` | Services and background work: triggers, budgets, consent (AK11; `./background`). |
 | `surfaces?` | `SurfaceDef[]` | Where the app shows up (status line, settings page, ...) and what each place may use (AK7; `./surfaces`). |
 | `topbar?` | `TopbarBlock` | Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). |
 | `engine?` | `Record<string, unknown>` | Engine packs, the older way: the engine block at the top level. New packs use `pack.engine`; read it with `engineBlock(manifest)`. |
@@ -309,6 +309,8 @@ A value of the wrong type, or a key you did not declare, is refused. See [Storag
 ## topbar and widget privacy
 
 **New** (CONTRACT § 2 "Top-bar actions", § 3.7 "Presentation levels"; the guide is [Top-bar actions and widget privacy](top-bar-and-privacy.md)). `topbar.actions` lists up to 12 of your own actions to show as buttons in the top band while your app is focused (five at a time, the rest behind More). `widgets[].privacy` is `public`, `private` (the default) or `secret` and decides how much of a widget Presenting mode, the lock screen and team views draw.
+
+`topbar.activities` (AK18) declares up to 8 alerts that Mini starts from a trigger (your app's own event, one of its schedules, or an allowed host event) under the person's consent, Do Not Disturb, mute and rate limits. The guide is [Alerts in the top bar](activities.md).
 
 ## surfaces
 

@@ -1,7 +1,7 @@
 // Policy areas as structured forms. A policy is stored on the portal as a JSON object per area;
 // the form is declared as data (FIELDS), so the same table drives the editor, validation, defaults and diffs.
 
-export type PolicyArea = "agent" | "browser" | "data" | "models" | "devices" | "publishing" | "dashboard" | "background" | "apps";
+export type PolicyArea = "agent" | "browser" | "data" | "models" | "devices" | "publishing" | "dashboard" | "background" | "topbar" | "services" | "notifications" | "apps";
 
 export const AREAS: { id: PolicyArea; label: string; blurb: string }[] = [
   { id: "agent", label: "Agent", blurb: "Which agent modes members may use, who decides high-risk actions, and where agents may act." },
@@ -12,6 +12,9 @@ export const AREAS: { id: PolicyArea; label: string; blurb: string }[] = [
   { id: "publishing", label: "Publishing", blurb: "Who may publish apps and who may approve organisation-wide listings. The portal enforces this one itself." },
   { id: "dashboard", label: "Dashboard", blurb: "Where members land and whether the Dashboard may show approvals inline." },
   { id: "background", label: "Background", blurb: "Whether Mini may keep running with no window open and start when members sign in to their computer." },
+  { id: "topbar", label: "Top bar", blurb: "Whether apps may show alerts in the top bar when something happens (a command finished, a routine failed). Members can still mute any app or turn on Do Not Disturb." },
+  { id: "services", label: "Services", blurb: "Whether services and background work from outside Mini's own apps may run on members' devices." },
+  { id: "notifications", label: "Notifications", blurb: "What native notifications on members' computers may show. They show only the app and a short line unless a member turns on details." },
   { id: "apps", label: "Apps", blurb: "How apps on members' devices update, and which version of an app to stay on." },
 ];
 
@@ -28,8 +31,10 @@ export const ENFORCEMENT: Record<string, Enforcer> = {
   "devices.allowDeveloperMode": "host",
   "dashboard.startPage": "app", "dashboard.inlineApprovals": "app",
   "dashboard.audience.person": "host", "dashboard.audience.locked": "host", "dashboard.audience.presenting": "host", "dashboard.audience.team": "host",
+  "dashboard.proactive": "host", "topbar.proactive": "host",
   "apps.autoUpdate": "host", "apps.pins": "host",
-  "background.allow": "host",
+  "background.allow": "host", "services.allowThirdParty": "host",
+  "notifications.details": "host",
   "publishing.publishRequires": "portal", "publishing.approverCanApproveOrg": "portal",
 };
 const ENFORCER_NOTE: Record<Enforcer, string> = {
@@ -124,9 +129,19 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
     { kind: "select", key: "startPage", title: "Start page", sub: "Where Mini opens for members. Dashboard fixes it for them; New tab keeps the Dashboard from opening first.", options: [{ value: "person", label: "Each person chooses" }, { value: "dashboard", label: "Dashboard" }, { value: "newtab", label: "New tab" }], default: "person" },
     { kind: "select", key: "inlineApprovals", title: "Approvals on the Dashboard", sub: "Whether Approve and Deny buttons show on the Dashboard. Off sends members to Requests to decide.", options: [{ value: "person", label: "Each person chooses" }, { value: "on", label: "Always on" }, { value: "off", label: "Off" }], default: "person" },
     ...AUDIENCE_FIELDS,
+    { kind: "select", key: "proactive", title: "Widget suggestions", sub: "Whether Mini may suggest widgets to add or build, from apps that ask and from how a person uses Mini (counts kept on their computer). Off shows no suggestion anywhere in the organisation's workspaces.", options: [{ value: "on", label: "Allowed" }, { value: "off", label: "Off" }], default: "on" },
   ],
   background: [
     { kind: "toggle", key: "allow", title: "Background Mini", sub: "Members may keep Mini running in the background (its icon stays in the menu bar, notification area or tray) and start it at login. Off locks both settings off for everyone.", default: true },
+  ],
+  topbar: [
+    { kind: "toggle", key: "proactive", title: "Alerts from apps", sub: "Apps may show an alert in the top bar when something happens, if the person allowed it when they added the app. Off hides every such alert for everyone; the alerts an app asks for with a request or a notification are not affected.", default: true },
+  ],
+  services: [
+    { kind: "toggle", key: "allowThirdParty", title: "Third-party services", sub: "Members may turn on services and background work from outside Mini's own apps (Settings, Running). Off blocks them for everyone: they cannot be turned on and do not run. Mini's own services are not affected.", default: true },
+  ],
+  notifications: [
+    { kind: "select", key: "details", title: "Details in notifications", sub: "Notifications that appear outside Mini's window (a request waiting, an app's alert) show the app and a short line such as \"1 approval waiting\". Allowed lets each member choose to include the request or message text; Never keeps every notification to the short line and locks the member's Show details switch off.", options: [{ value: "allow", label: "Each person chooses" }, { value: "never", label: "Never" }], default: "allow" },
   ],
   apps: [
     { kind: "select", key: "autoUpdate", title: "Updating apps", sub: "Each person chooses lets members pick for every app (click to update by default). The other choices decide for everyone: Click to update shows the update icon and installs on a click; Automatic installs updates that add no new permissions after they have been out for 12 hours; Off stops updates, including from the Library.", options: [{ value: "person", label: "Each person chooses" }, { value: "click", label: "Click to update" }, { value: "auto-safe", label: "Automatic when safe" }, { value: "off", label: "Off" }], default: "person" },

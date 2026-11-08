@@ -87,7 +87,105 @@
       "type": "array"
     },
     "background": {
-      "description": "Services: background triggers.",
+      "description": "Background work: triggers that run the package's own worker actions while Mini is running. A third-party package does nothing until the person turns it on. See developer/background.md.",
+      "properties": {
+        "autoStart": {
+          "description": "First-party packages only: start switched on. Everyone else starts off.",
+          "type": "boolean"
+        },
+        "budget": {
+          "properties": {
+            "cpuMs": {
+              "description": "Most processor time a run may use.",
+              "maximum": 60000,
+              "minimum": 10,
+              "type": "integer"
+            },
+            "memoryMb": {
+              "description": "Most worker memory a run may hold.",
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "timeMs": {
+              "description": "Longest a run may take.",
+              "maximum": 600000,
+              "minimum": 1000,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "capabilities": {
+          "description": "The capabilities background runs may use; each must also be declared in capabilities.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "concurrency": {
+          "properties": {
+            "overlap": {
+              "description": "A run that is still going makes the next one skip.",
+              "enum": [
+                "skip"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "triggers": {
+          "items": {
+            "properties": {
+              "action": {
+                "description": "One of the package's own worker actions.",
+                "type": "string"
+              },
+              "everySec": {
+                "description": "interval triggers: seconds between runs.",
+                "maximum": 86400,
+                "minimum": 60,
+                "type": "integer"
+              },
+              "id": {
+                "pattern": "^[a-z0-9._-]{1,40}$",
+                "type": "string"
+              },
+              "input": {
+                "description": "Fixed input for the action, at most 16 KB.",
+                "type": "object"
+              },
+              "minIntervalSec": {
+                "description": "event triggers: the least gap between two runs.",
+                "maximum": 86400,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "on": {
+                "description": "startup, schedule, interval or event:<type> (an event on the host allowlist).",
+                "pattern": "^(startup|schedule|interval|event:[a-z.]+)$",
+                "type": "string"
+              },
+              "schedule": {
+                "description": "schedule triggers: the keys of the schedule capability (every, daily with days or weekdays, cron, tzOffsetMinutes).",
+                "type": "object"
+              }
+            },
+            "required": [
+              "id",
+              "on",
+              "action"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "triggers"
+      ],
       "type": "object"
     },
     "capabilities": {
@@ -670,7 +768,160 @@
           "type": "array"
         },
         "activities": {
-          "description": "Proactive activities (not available yet).",
+          "description": "Proactive activities: alerts in the top band that start when a trigger fires (developer/activities.md).",
+          "items": {
+            "properties": {
+              "actions": {
+                "items": {
+                  "properties": {
+                    "action": {
+                      "description": "One of the app's own actions, run as the person.",
+                      "type": "string"
+                    },
+                    "id": {
+                      "pattern": "^[a-z0-9._-]{1,64}$",
+                      "type": "string"
+                    },
+                    "input": {
+                      "type": "object"
+                    },
+                    "label": {
+                      "maxLength": 24,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 3,
+                "type": "array"
+              },
+              "compact": {
+                "description": "The band: icon, text of at most 24 characters, tint.",
+                "type": "object"
+              },
+              "expanded": {
+                "description": "The card: body of at most 300 characters and up to 4 label/value rows.",
+                "type": "object"
+              },
+              "expiresSec": {
+                "description": "Default 900.",
+                "maximum": 28800,
+                "minimum": 30,
+                "type": "integer"
+              },
+              "icon": {
+                "pattern": "^[a-z0-9-]{1,40}$",
+                "type": "string"
+              },
+              "id": {
+                "pattern": "^[a-z0-9._-]{1,40}$",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "progress",
+                  "timer",
+                  "recording",
+                  "media",
+                  "agent",
+                  "download",
+                  "call",
+                  "generic"
+                ]
+              },
+              "priority": {
+                "description": "The ceiling. urgent is lowered to high unless the person approved the app.",
+                "enum": [
+                  "low",
+                  "normal",
+                  "high",
+                  "urgent"
+                ]
+              },
+              "privacy": {
+                "description": "How much shows while Mini is locked or presenting. Default private.",
+                "enum": [
+                  "public",
+                  "private",
+                  "secret"
+                ]
+              },
+              "subtitle": {
+                "maxLength": 120,
+                "type": "string"
+              },
+              "tint": {
+                "enum": [
+                  "accent",
+                  "agent",
+                  "ok",
+                  "warn",
+                  "danger"
+                ]
+              },
+              "title": {
+                "description": "May name event fields as {field}.",
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              "triggers": {
+                "items": {
+                  "properties": {
+                    "id": {
+                      "pattern": "^[a-z0-9._-]{1,40}$",
+                      "type": "string"
+                    },
+                    "minIntervalSec": {
+                      "description": "Default 60.",
+                      "maximum": 86400,
+                      "minimum": 30,
+                      "type": "integer"
+                    },
+                    "on": {
+                      "description": "app:<event>, schedule, or host:<event on the host event allowlist>.",
+                      "type": "string"
+                    },
+                    "priority": {
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ]
+                    },
+                    "schedule": {
+                      "description": "With on: schedule. The id of the app's schedule, or * for any.",
+                      "type": "string"
+                    },
+                    "when": {
+                      "description": "field=value or field!=value on the event's data.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "on"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "triggers"
+            ],
+            "type": "object"
+          },
+          "maxItems": 8,
           "type": "array"
         }
       },

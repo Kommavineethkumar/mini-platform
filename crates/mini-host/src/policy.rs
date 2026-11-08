@@ -52,6 +52,9 @@ pub const ENFORCEMENT: &[(&str, &str)] = &[
     ("devices.approval", "portal"),
     ("devices.allowDeveloperMode", "host"),
     ("background.allow", "host"),
+    ("topbar.proactive", "host"),
+    ("services.allowThirdParty", "host"),
+    ("notifications.details", "host"),
     ("apps.autoUpdate", "host"),
     ("apps.pins", "host"),
     ("dashboard.startPage", "app"),
@@ -60,6 +63,7 @@ pub const ENFORCEMENT: &[(&str, &str)] = &[
     ("dashboard.audience.locked", "host"),
     ("dashboard.audience.presenting", "host"),
     ("dashboard.audience.team", "host"),
+    ("dashboard.proactive", "host"),
     ("publishing.publishRequires", "portal"),
     ("publishing.approverCanApproveOrg", "portal"),
 ];
@@ -119,6 +123,41 @@ pub fn background_allowed(eff: &Effective) -> bool {
     eff.flag("background", "allow") != Some(false)
 }
 
+/// `notifications.details` (default `allow`): may a native notification (outside Mini's window) carry details such as a request
+/// summary or a toast's text? `never` (or an explicit `false`) limits every notification to the glance line; the person's
+/// Show details switch is then locked off. A key the org has not published, or any other value, allows it. See `delivery.rs`.
+pub fn notification_details_allowed(eff: &Effective) -> bool {
+    if eff.org.is_none() {
+        return true;
+    }
+    match eff.area("notifications").and_then(|a| a.get("details")) {
+        Some(Value::Bool(false)) => false,
+        Some(Value::String(s)) => !matches!(s.as_str(), "never" | "off" | "false"),
+        _ => true,
+    }
+}
+
+/// `services.allowThirdParty` (default true): may services and background work from third parties (anything that is not Mini's own
+/// bundled packages) run (AK11, design § 9.1)? A key the org has not published allows it; only an explicit `false` blocks them: they
+/// show as "Blocked by your organization" in Settings, Running, cannot be turned on and do not run. See `bgwork.rs`.
+pub fn services_third_party_allowed(eff: &Effective) -> bool {
+    eff.flag("services", "allowThirdParty") != Some(false)
+}
+
+/// `topbar.proactive` (AK18, default on): may apps start alerts in the top bar when something happens? A key the org has not
+/// published allows them; `false` or `"off"` turns every proactive activity off in the organisation's workspaces. Do Not Disturb and
+/// per-app mute are the person's own and live in `proactive.rs`.
+pub fn proactive_allowed(eff: &Effective) -> bool {
+    if eff.org.is_none() {
+        return true;
+    }
+    match eff.area("topbar").and_then(|a| a.get("proactive")) {
+        Some(Value::Bool(false)) => false,
+        Some(Value::String(s)) => s != "off",
+        _ => true,
+    }
+}
+
 /// `dashboard.audience.<person|locked|presenting|team>` (AK9, design § 7.4): the most a widget may show to that audience,
 /// `full` (no limit), `redacted`, `glance` or `hidden`. An organisation can only lower what the person's own settings allow.
 /// Written flat (`"audience.locked": "glance"`, what the portal form saves) or nested (`"audience": {"locked": "glance"}`);
@@ -135,6 +174,20 @@ pub fn dashboard_audience(eff: &Effective) -> mini_contract::redaction::Audience
         v.and_then(|v| v.as_str()).and_then(Level::parse)
     };
     AudiencePolicy { person: pick("person"), locked: pick("locked"), presenting: pick("presenting"), team: pick("team") }
+}
+
+/// `dashboard.proactive` (AK10, design § 7.3): may Mini suggest widgets (an app's `mini.widgets.suggest`, its `relevance` rules and
+/// Mini's own usage suggestions)? Default on; only an explicit `off` (or `false`) turns every suggestion off in the org's workspaces.
+/// Read by `usage.rs` (`GET /api/v1/usage` says `proactive`), which the shell and the Dashboard obey before they show a shelf.
+pub fn dashboard_proactive(eff: &Effective) -> bool {
+    if eff.org.is_none() {
+        return true;
+    }
+    match eff.area("dashboard").and_then(|d| d.get("proactive")) {
+        Some(Value::String(s)) => !s.eq_ignore_ascii_case("off"),
+        Some(Value::Bool(b)) => *b,
+        _ => true,
+    }
 }
 
 /// `agent.domains`: the sites an agent may act on. `None` when the org has not published a non-empty list.
@@ -457,6 +510,22 @@ mod tests {
     }
 
     #[test]
+    fn proactive_alerts_are_on_unless_the_org_turns_them_off() {
+        let topbar = |v: Value| {
+            let mut areas = Map::new();
+            areas.insert("topbar".into(), v);
+            Effective { org: Some("o".into()), areas, ..Default::default() }
+        };
+        assert!(proactive_allowed(&Effective::default()), "outside an org nothing is enforced");
+        assert!(proactive_allowed(&topbar(json!({}))), "an unpublished key is not enforced");
+        assert!(proactive_allowed(&topbar(json!({"proactive": true}))));
+        assert!(proactive_allowed(&topbar(json!({"proactive": "on"}))));
+        assert!(!proactive_allowed(&topbar(json!({"proactive": false}))));
+        assert!(!proactive_allowed(&topbar(json!({"proactive": "off"}))));
+        assert!(ENFORCEMENT.iter().any(|(k, who)| *k == "topbar.proactive" && *who == "host"), "the key is listed as host-enforced");
+    }
+
+    #[test]
     fn developer_mode_is_allowed_unless_the_org_says_no() {
         let devices = |v: Value| {
             let mut areas = Map::new();
@@ -470,6 +539,37 @@ mod tests {
         // only a real boolean locks it: a mistyped value never silently locks people out
         assert!(developer_mode_allowed(&devices(json!({"allowDeveloperMode": "no"}))));
         assert!(ENFORCEMENT.contains(&("devices.allowDeveloperMode", "host")));
+    }
+
+    #[test]
+    fn notification_details_are_allowed_unless_the_org_says_never() {
+        let eff = |v: Value| {
+            let mut areas = Map::new();
+            areas.insert("notifications".into(), v);
+            Effective { org: Some("o".into()), areas, ..Default::default() }
+        };
+        assert!(notification_details_allowed(&Effective::default()), "outside an org nothing is enforced");
+        assert!(notification_details_allowed(&eff(json!({}))), "an unpublished key is not enforced");
+        assert!(notification_details_allowed(&eff(json!({"details": "allow"}))));
+        assert!(!notification_details_allowed(&eff(json!({"details": "never"}))));
+        assert!(!notification_details_allowed(&eff(json!({"details": false}))));
+        assert!(notification_details_allowed(&eff(json!({"details": 3}))), "a wrongly typed value is not an explicit never");
+        assert!(ENFORCEMENT.contains(&("notifications.details", "host")));
+    }
+
+    #[test]
+    fn third_party_services_are_allowed_unless_the_org_says_no() {
+        let svc = |v: Value| {
+            let mut areas = Map::new();
+            areas.insert("services".into(), v);
+            Effective { org: Some("o".into()), areas, ..Default::default() }
+        };
+        assert!(services_third_party_allowed(&Effective::default()), "outside an org nothing is enforced");
+        assert!(services_third_party_allowed(&svc(json!({}))), "an unpublished key is not enforced");
+        assert!(services_third_party_allowed(&svc(json!({"allowThirdParty": true}))));
+        assert!(!services_third_party_allowed(&svc(json!({"allowThirdParty": false}))));
+        assert!(services_third_party_allowed(&svc(json!({"allowThirdParty": "no"}))), "a wrongly typed value is not an explicit false");
+        assert!(ENFORCEMENT.contains(&("services.allowThirdParty", "host")));
     }
 
     #[test]
@@ -540,6 +640,23 @@ mod tests {
         assert_eq!(pins, vec![("dev.mini.notes".to_string(), "1.2.0".to_string())]);
         assert!(app_pins(&Effective::default()).is_empty());
         assert!(ENFORCEMENT.contains(&("apps.autoUpdate", "host")) && ENFORCEMENT.contains(&("apps.pins", "host")));
+    }
+
+    #[test]
+    fn dashboard_proactive_is_on_unless_the_org_says_off() {
+        let dash = |v: Value| {
+            let mut areas = Map::new();
+            areas.insert("dashboard".into(), v);
+            Effective { org: Some("o".into()), areas, ..Default::default() }
+        };
+        assert!(dashboard_proactive(&Effective::default()), "outside an org nothing is limited");
+        assert!(dashboard_proactive(&dash(json!({}))), "an unpublished key is not enforced");
+        assert!(dashboard_proactive(&dash(json!({"proactive": "on"}))));
+        assert!(!dashboard_proactive(&dash(json!({"proactive": "off"}))));
+        assert!(!dashboard_proactive(&dash(json!({"proactive": "OFF"}))));
+        assert!(!dashboard_proactive(&dash(json!({"proactive": false}))));
+        assert!(dashboard_proactive(&dash(json!({"proactive": "sometimes"}))), "an unknown word never turns suggestions off");
+        assert!(ENFORCEMENT.contains(&("dashboard.proactive", "host")));
     }
 
     #[test]

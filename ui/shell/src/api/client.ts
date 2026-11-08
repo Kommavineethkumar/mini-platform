@@ -2,9 +2,12 @@
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
   ActionInfo, ActivityEvent, ApprovalRequest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
-  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage,
+  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
+
+/** `GET /usage`: Mini's own suggestion counters, and whether suggestions are allowed at all (`proactive`: the organization's `dashboard.proactive`). */
+export interface UsageInfo { enabled: boolean; proactive: boolean; /** Mini's Do Not Disturb is on (the host's `proactive::dnd_active`). */ focus?: boolean; windowDays: number; apps: { app: string; opens: number; actions: { action: string; count: number }[] }[] }
 
 export class HostError extends Error {
   code: string; status: number; detail?: unknown;
@@ -95,6 +98,8 @@ export interface InstallReview {
   warning?: string;
   /** Set when this review is for an update (AK6): the version it moves from and the permissions it adds (marked in the dialog). */
   update?: UpdateInfo;
+  /** Set when the package works in the background (AK11): what that means in plain words, and whether the person must turn it on. */
+  background?: { lines: string[]; needsEnable: boolean };
 }
 /** What the host says an update changes. `added` lists the permissions this version asks for that the installed one did not. */
 export interface UpdateInfo { from: string; to?: string; via?: string; added: AddedPermission[] }
@@ -121,6 +126,7 @@ export function normalizeReview(raw: any): InstallReview {
     ...(raw?.replaces && typeof raw.replaces === "object" ? { replaces: raw.replaces as ExistingApp } : {}),
     ...(typeof raw?.warning === "string" && raw.warning ? { warning: raw.warning } : {}),
     ...(raw?.update && typeof raw.update === "object" ? { update: normalizeUpdate(raw.update) } : {}),
+    ...(Array.isArray(raw?.background?.lines) && raw.background.lines.length ? { background: { lines: raw.background.lines.map(String), needsEnable: raw.background.needsEnable === true } } : {}),
   };
 }
 export type UpdatePolicyValue = "click" | "auto-safe" | "off";
@@ -266,6 +272,14 @@ export const api = {
   widgetWatch: (holder: string, keys: { app: string; widget: string; input?: unknown }[]) => req<{ watching: number }>("POST", "/api/v1/widgets/watch", { holder, keys }),
   widgetResume: (app: string, widget: string, input?: unknown) => req<WidgetState>("POST", "/api/v1/widgets/resume", { app, widget, input }),
   widgetUsage: () => req<WidgetUsage>("GET", "/api/v1/widgets/usage"),
+  // services and background tasks (AK11): Settings, Running
+  running: () => req<RunningList>("GET", "/api/v1/running"),
+  runningAct: (app: string, what: "enable" | "disable" | "pause" | "resume") => req<RunningRow>("POST", `/api/v1/running/${encodeURIComponent(app)}/${what}`, {}),
+  runningRun: (app: string, trigger?: string) => req<{ started: boolean; skipped?: boolean; reason?: string; row: RunningRow }>("POST", `/api/v1/running/${encodeURIComponent(app)}/run`, trigger ? { trigger } : {}),
+  // widget suggestions (AK10): local usage counters (counts of apps opened and actions pressed, no content)
+  usage: () => req<UsageInfo>("GET", "/api/v1/usage"),
+  usageRecord: (app: string, action?: string) => req<{ recorded: boolean }>("POST", "/api/v1/usage/record", { app, action }),
+  usageClear: () => req<{ cleared: boolean }>("DELETE", "/api/v1/usage"),
   /** `replace: true` is the person's answer to `app_id_taken`: the review then carries `replaces` and a warning. */
   install: async (source: unknown, scope: { kind: string; id?: string }, replace = false): Promise<{ status: "installed"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
     const r = await req<any>("POST", "/api/v1/apps/install", { source, scope, ...(replace ? { replace: true } : {}) });
@@ -327,6 +341,8 @@ export const api = {
   mcpDelete: (name: string) => req("DELETE", `/api/v1/mcp/servers/${encodeURIComponent(name)}`),
   mcpAction: (name: string, action: "start" | "stop" | "enable" | "disable") => req<McpServer>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/${action}`),
   policy: () => req<OrgPolicyInfo>("GET", "/api/v1/policy?context=current"),
+  /** Top-bar alerts (AK18): each app's proactive activities, the person's switches and what was held back. Parsed by `overviewOf`. */
+  proactive: () => req<unknown>("GET", "/api/v1/proactive"),
   refreshPolicy: () => req<OrgPolicyInfo>("POST", "/api/v1/policy/refresh"),
   activity: (f: { actor?: string; app?: string; q?: string; since?: number; limit?: number } = {}) => req<ActivityEvent[]>("GET", `/api/v1/activity${q(f as any)}`),
   activityStats: (weeks = 20) => req<{ days: { date: string; count: number }[]; totals: Record<string, number> }>("GET", `/api/v1/activity/stats${q({ weeks })}`),
@@ -336,6 +352,8 @@ export const api = {
   saveCoreSettings: (s: Record<string, unknown>) => req("PUT", "/api/v1/settings", s),
   background: () => req<unknown>("GET", "/api/v1/background"),
   backgroundResume: () => req("POST", "/api/v1/background/resume"),
+  notifications: () => req<unknown>("GET", "/api/v1/notifications"),
+  notificationsTest: () => req("POST", "/api/v1/notifications/test"),
   providers: () => req<ModelProvider[]>("GET", "/api/v1/models/providers"),
   addProvider: (p: Omit<ModelProvider, "id" | "apiKeyItem"> & { apiKey?: string }) => req<ModelProvider>("POST", "/api/v1/models/providers", p),
   deleteProvider: (id: string) => req("DELETE", `/api/v1/models/providers/${id}`),

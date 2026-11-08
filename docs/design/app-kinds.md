@@ -512,7 +512,7 @@ Mini can keep running after its last window closes. The shell stays alive with a
 | Show the icon | on while the setting above is on (cannot be hidden then, so the process is never invisible) | the OS icon below |
 | Start at login | off | registers the login item below |
 | Services allowed in background | only those the person enabled (§ 9.1 consent) | per service switch, also in the Running page |
-| Notifications from background Mini | off until allowed | OS notifications for activities when no window is open |
+| Notifications from background Mini | off until allowed (Settings > Notifications, P3d) | OS notifications when no window has the person's attention, including with no window open: glance text by default, details only when the person allows them and the org does not forbid them (`notifications.details`); CONTRACT § 3.11 "Native notifications" |
 
 | OS | Icon | Start at login | Notes |
 | --- | --- | --- | --- |
@@ -605,7 +605,7 @@ Org policy keys added across these: `apps.allowKinds`, `plugins.allow`, `plugins
 | 0 | Done: this document; developer pages `kinds.md`, `automation.md`, `surfaces.md` written against today's contract; the sysmon agent ships with existing primitives and adopts `surfaces` later | none | 1 wk |
 | **1 (next build)** | In this order: **AK1** (kind derivation, S), **AK13** (pack block, S), **AK5** (listing, screenshots in package, Library kind chips with "Add-ons" wording, M), **AK23** (update icon, S), **AK6** (click-to-update policy and review, M), plus the `check` command and JSON Schema export from **AK14** (S). Exit: Library shows kinds and screenshots, an app with a newer catalogue version shows the update icon with the tip and updates on click, no silent update | none | 2.5 wk |
 | 2 | AK7, AK7b, AK8, AK9, AK19, AK17: multi-surface apps, widget placements and Widget Gallery (sidebar, Dashboard), lightweight widget runtime and budget, fixed top-bar action strip, presentation levels; sysmon moves to `surfaces` | AK1 | 5 wk |
-| 3 | AK20 (background Mini: menu bar, tray, login item), AK11 (services, consent, Running page, event allowlist), AK10 (widget suggestions incl. usage), AK18 (event-triggered top-bar activities; its host triggers need AK11's allowlist) | AK19 (widgets feed the menu), AK1 | 6 wk |
+| 3 | **Done** (AK20 earlier, then AK11, AK10 and AK18 together): AK20 (background Mini: menu bar, tray, login item), AK11 (services, consent, Running page, event allowlist), AK10 (widget suggestions incl. usage), AK18 (event-triggered top-bar activities; its host triggers need AK11's allowlist). Also shipped with it: native notifications (D27) and the source-bound first-party namespace (D34) | AK19 (widgets feed the menu), AK1 | 6 wk |
 | 4 | AK2, AK3, AK4, **AK21**: plugins (Add-ons) with background code and UI slots, packs (language packs use it) | AK1, AK13, AK19 | 6 wk |
 | 5 | **AK22** (team and workspace sharing, admin approval; needs the portal) and AK12 (web extensions, joins PARITY Wave 11B, EX1-EX7) | AK5, AK1, EX1 | 5 wk |
 | 6 | Rest of AK14 (CLI), AK15 (Builder app with manual tools; Share and Publish use AK22), AK16 (optional agent skill, docs pages) | AK1, AK5, AK22 | 4 wk |

@@ -24,7 +24,14 @@ pub mod widgets;
 pub use widgets::{RunStats, WidgetClaim, WidgetDetail, WidgetExt, WidgetSource};
 pub mod redaction; // AK9: presentation levels, the one redaction function for widget output
 pub mod topbar; // AK17: the `topbar` block, fixed top-bar actions
+pub mod topbar_activities; // AK18: proactive top-bar activities, triggers, limits, DND, presentation
+pub mod background; // AK11: the `background` block, triggers and budgets of services and background work
+pub use background::{BackgroundBlock, BackgroundTrigger};
+pub mod events_allowlist; // AK11/AK18: the one registry of host events third-party code may subscribe to
 pub use topbar::{TopbarAction, TopbarBlock};
+pub mod sidebar_privacy; // AK9 gap (phase 3): `private` marks on sidebar rows, the app's `shell.sidebar` privacy declaration
+pub mod suggestions; // AK10: widget suggestions, `relevance` rules of widget surfaces
+pub mod namespace; // the reserved first-party namespace `dev.mini.*` (ids and publisher ids)
 
 pub const MANIFEST_SCHEMA: &str = "mini.app/v1";
 pub const HOST_API_VERSION: &str = "v1";
@@ -197,9 +204,9 @@ pub struct Manifest {
     /// Packs: `{type, engine | languagePack | theme}` (AK13). A pack never has `entry.worker`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pack: Option<PackBlock>,
-    /// Services: background triggers (design § 9.1). Raw JSON until AK11.
+    /// Services and background work: triggers, budgets, consent (AK11, `background.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub background: Option<Value>,
+    pub background: Option<BackgroundBlock>,
     /// Where the app shows up and what each place may use (AK7, `surfaces.rs`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub surfaces: Vec<SurfaceDef>,
@@ -562,7 +569,10 @@ impl Manifest {
         self.validate_retention()?;
         self.validate_surfaces()?;
         self.validate_topbar()?;
+        self.validate_background()?;
         self.validate_widget_privacy()?;
+        self.validate_sidebar_privacy()?;
+        self.validate_relevance()?;
         Ok(())
     }
 
