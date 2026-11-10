@@ -32,6 +32,8 @@ pub enum Perm {
     /// Publish a team skill: org owner, admin or developer.
     PublishSkill,
     ReadAudit,
+    /// Share a read-only snapshot: org members except guests.
+    CreateSnapshot,
     ManageDevices,
     /// Decide agent requests routed to `admin`.
     DecideAgentAdmin,
@@ -118,6 +120,7 @@ pub fn allowed(r: &Roles, perm: Perm) -> bool {
         Perm::PublishSkill => op || matches!(r.org, Some(Owner) | Some(Admin) | Some(Developer)),
         Perm::DecideAgentApprover => org_admin || r.org == Some(Approver),
         Perm::ReadAudit => org_admin || r.org == Some(Approver),
+        Perm::CreateSnapshot => op || r.org.map(|o| o != Guest).unwrap_or(false),
         Perm::ViewWorkspace => can_see_ws,
         Perm::ManageWorkspace | Perm::CreateProject => org_member && (org_admin || ws_admin),
         Perm::ViewProject => can_see_project,

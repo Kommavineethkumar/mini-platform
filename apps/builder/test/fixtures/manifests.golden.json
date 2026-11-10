@@ -1,0 +1,1837 @@
+{
+  "focus/default": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.focus",
+    "name": "Focus",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Focus",
+        "slots": [
+          "full-page",
+          "pane",
+          "sidebar-panel"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "focus.today.v1",
+        "title": "Today's focus",
+        "description": "Sessions, minutes and notes for today.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "sessions": {
+              "type": "integer"
+            },
+            "minutes": {
+              "type": "integer"
+            },
+            "notes": {
+              "type": "array"
+            }
+          },
+          "required": [
+            "sessions",
+            "minutes",
+            "notes"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "focus.session.log.v1",
+        "title": "Log a focus session",
+        "description": "Adds a finished session of the given length to today.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "minutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 240
+            }
+          },
+          "required": [
+            "minutes"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "sessions": {
+              "type": "integer"
+            },
+            "minutes": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "focus.notes.save.v1",
+        "title": "Save a focus note",
+        "description": "Keeps a short note with today's sessions.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 500
+            }
+          },
+          "required": [
+            "text"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "focus.widget.today.v1",
+        "title": "Focus today (widget data)",
+        "description": "Widget data: today's focused minutes.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      }
+    ],
+    "widgets": [
+      {
+        "id": "today",
+        "title": "Focus today",
+        "description": "Minutes focused today and how many sessions",
+        "action": "focus.widget.today.v1",
+        "sizes": [
+          "s",
+          "m"
+        ],
+        "defaultSize": "s",
+        "refreshSec": 60,
+        "placements": [
+          "sidebar",
+          "dashboard"
+        ],
+        "preview": {
+          "kind": "metric",
+          "title": "Focus today",
+          "value": 75,
+          "unit": "min",
+          "caption": "3 sessions"
+        }
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your sessions and notes."
+      },
+      {
+        "id": "notify",
+        "reason": "Tell you when a session is done."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "focus/all-surfaces": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.focus",
+    "name": "Focus",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Focus",
+        "slots": [
+          "full-page",
+          "pane",
+          "sidebar-panel"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "focus.today.v1",
+        "title": "Today's focus",
+        "description": "Sessions, minutes and notes for today.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "sessions": {
+              "type": "integer"
+            },
+            "minutes": {
+              "type": "integer"
+            },
+            "notes": {
+              "type": "array"
+            }
+          },
+          "required": [
+            "sessions",
+            "minutes",
+            "notes"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "focus.session.log.v1",
+        "title": "Log a focus session",
+        "description": "Adds a finished session of the given length to today.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "minutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 240
+            }
+          },
+          "required": [
+            "minutes"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "sessions": {
+              "type": "integer"
+            },
+            "minutes": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "focus.notes.save.v1",
+        "title": "Save a focus note",
+        "description": "Keeps a short note with today's sessions.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 500
+            }
+          },
+          "required": [
+            "text"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "focus.widget.today.v1",
+        "title": "Focus today (widget data)",
+        "description": "Widget data: today's focused minutes.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      }
+    ],
+    "widgets": [
+      {
+        "id": "today",
+        "title": "Focus today",
+        "description": "Minutes focused today and how many sessions",
+        "action": "focus.widget.today.v1",
+        "sizes": [
+          "s",
+          "m"
+        ],
+        "defaultSize": "s",
+        "refreshSec": 60,
+        "placements": [
+          "sidebar",
+          "dashboard"
+        ],
+        "preview": {
+          "kind": "metric",
+          "title": "Focus today",
+          "value": 75,
+          "unit": "min",
+          "caption": "3 sessions"
+        }
+      }
+    ],
+    "skills": "skills/",
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your sessions and notes."
+      },
+      {
+        "id": "notify",
+        "reason": "Tell you when a session is done."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "focus/no-view": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.focus",
+    "name": "Focus",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "worker": "worker.js"
+    },
+    "actions": [
+      {
+        "id": "focus.today.v1",
+        "title": "Today's focus",
+        "description": "Sessions, minutes and notes for today.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "sessions": {
+              "type": "integer"
+            },
+            "minutes": {
+              "type": "integer"
+            },
+            "notes": {
+              "type": "array"
+            }
+          },
+          "required": [
+            "sessions",
+            "minutes",
+            "notes"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "focus.session.log.v1",
+        "title": "Log a focus session",
+        "description": "Adds a finished session of the given length to today.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "minutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 240
+            }
+          },
+          "required": [
+            "minutes"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "sessions": {
+              "type": "integer"
+            },
+            "minutes": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "focus.notes.save.v1",
+        "title": "Save a focus note",
+        "description": "Keeps a short note with today's sessions.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 500
+            }
+          },
+          "required": [
+            "text"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "focus.widget.today.v1",
+        "title": "Focus today (widget data)",
+        "description": "Widget data: today's focused minutes.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      }
+    ],
+    "widgets": [
+      {
+        "id": "today",
+        "title": "Focus today",
+        "description": "Minutes focused today and how many sessions",
+        "action": "focus.widget.today.v1",
+        "sizes": [
+          "s",
+          "m"
+        ],
+        "defaultSize": "s",
+        "refreshSec": 60,
+        "placements": [
+          "sidebar",
+          "dashboard"
+        ],
+        "preview": {
+          "kind": "metric",
+          "title": "Focus today",
+          "value": 75,
+          "unit": "min",
+          "caption": "3 sessions"
+        }
+      }
+    ],
+    "skills": "skills/",
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your sessions and notes."
+      },
+      {
+        "id": "notify",
+        "reason": "Tell you when a session is done."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "quick/default": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.quick",
+    "name": "Quick commands",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command palette.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Quick commands",
+        "slots": [
+          "full-page",
+          "pane",
+          "sidebar-panel"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "quick.list.v1",
+        "title": "List snippets",
+        "description": "The saved snippets, with today's date filled in.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "snippets": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "snippets"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "quick.add.v1",
+        "title": "Add a snippet",
+        "description": "Saves a snippet with a title and text.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "title",
+            "text"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "quick.copy.v1",
+        "title": "Copy snippet",
+        "description": "Puts the named snippet on the clipboard.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "copied": {
+              "type": "boolean"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "copied"
+          ]
+        },
+        "sideEffect": "local",
+        "handler": "ui",
+        "view": "main"
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your snippets."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "quick/all-surfaces": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.quick",
+    "name": "Quick commands",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command palette.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Quick commands",
+        "slots": [
+          "full-page",
+          "pane",
+          "sidebar-panel"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "quick.list.v1",
+        "title": "List snippets",
+        "description": "The saved snippets, with today's date filled in.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "snippets": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "snippets"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "quick.add.v1",
+        "title": "Add a snippet",
+        "description": "Saves a snippet with a title and text.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "title",
+            "text"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "quick.copy.v1",
+        "title": "Copy snippet",
+        "description": "Puts the named snippet on the clipboard.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "copied": {
+              "type": "boolean"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "copied"
+          ]
+        },
+        "sideEffect": "local",
+        "handler": "ui",
+        "view": "main"
+      }
+    ],
+    "skills": "skills/",
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your snippets."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "quick/no-view": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.quick",
+    "name": "Quick commands",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command palette.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "worker": "worker.js"
+    },
+    "actions": [
+      {
+        "id": "quick.list.v1",
+        "title": "List snippets",
+        "description": "The saved snippets, with today's date filled in.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "snippets": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "snippets"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "quick.add.v1",
+        "title": "Add a snippet",
+        "description": "Saves a snippet with a title and text.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "title",
+            "text"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      }
+    ],
+    "skills": "skills/",
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your snippets."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "watch/default": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.watchdog",
+    "name": "Watchdog",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "Checks the endpoints you list every few minutes and puts an alert in the top bar when one is down.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Watchdog",
+        "slots": [
+          "full-page",
+          "pane",
+          "sidebar-panel"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "watch.check.v1",
+        "title": "Check the endpoints",
+        "description": "Fetches every endpoint and fails, naming them, when one is down.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            },
+            "checked": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "external",
+        "handler": "worker",
+        "timeoutMs": 60000
+      },
+      {
+        "id": "watch.status.v1",
+        "title": "Last results",
+        "description": "The results of the last check.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "results": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "at": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "results"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "watch.add.v1",
+        "title": "Add an endpoint",
+        "description": "Watches another https address. Its host must be on the allowed list.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "url"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      }
+    ],
+    "background": {
+      "triggers": [
+        {
+          "id": "boot",
+          "on": "startup",
+          "action": "watch.check.v1"
+        },
+        {
+          "id": "tick",
+          "on": "schedule",
+          "action": "watch.check.v1",
+          "schedule": {
+            "every": "5m"
+          }
+        }
+      ],
+      "concurrency": {
+        "overlap": "skip"
+      },
+      "budget": {
+        "timeMs": 30000
+      }
+    },
+    "topbar": {
+      "activities": [
+        {
+          "id": "endpoint-down",
+          "kind": "generic",
+          "title": "An endpoint is down",
+          "subtitle": "Open Watchdog to see which one",
+          "priority": "high",
+          "tint": "danger",
+          "icon": "warn",
+          "privacy": "private",
+          "expiresSec": 900,
+          "compact": {
+            "icon": "warn",
+            "text": "Endpoint down",
+            "tint": "danger"
+          },
+          "expanded": {
+            "body": "A check failed. Open Watchdog to see which endpoint did not answer."
+          },
+          "triggers": [
+            {
+              "id": "down",
+              "on": "schedule",
+              "schedule": "*",
+              "when": "status=error",
+              "minIntervalSec": 60
+            }
+          ]
+        }
+      ]
+    },
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep the endpoints and the last results."
+      },
+      {
+        "id": "net.fetch",
+        "hosts": [
+          "example.com"
+        ],
+        "reason": "Check the sites you list."
+      },
+      {
+        "id": "schedule",
+        "reason": "Run the check every few minutes while Mini is open."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "watch/all-surfaces": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.watchdog",
+    "name": "Watchdog",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "Checks the endpoints you list every few minutes and puts an alert in the top bar when one is down.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Watchdog",
+        "slots": [
+          "full-page",
+          "pane",
+          "sidebar-panel"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "watch.check.v1",
+        "title": "Check the endpoints",
+        "description": "Fetches every endpoint and fails, naming them, when one is down.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            },
+            "checked": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "external",
+        "handler": "worker",
+        "timeoutMs": 60000
+      },
+      {
+        "id": "watch.status.v1",
+        "title": "Last results",
+        "description": "The results of the last check.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "results": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "at": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "results"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "watch.add.v1",
+        "title": "Add an endpoint",
+        "description": "Watches another https address. Its host must be on the allowed list.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "url"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      }
+    ],
+    "skills": "skills/",
+    "background": {
+      "triggers": [
+        {
+          "id": "boot",
+          "on": "startup",
+          "action": "watch.check.v1"
+        },
+        {
+          "id": "tick",
+          "on": "schedule",
+          "action": "watch.check.v1",
+          "schedule": {
+            "every": "5m"
+          }
+        }
+      ],
+      "concurrency": {
+        "overlap": "skip"
+      },
+      "budget": {
+        "timeMs": 30000
+      }
+    },
+    "topbar": {
+      "activities": [
+        {
+          "id": "endpoint-down",
+          "kind": "generic",
+          "title": "An endpoint is down",
+          "subtitle": "Open Watchdog to see which one",
+          "priority": "high",
+          "tint": "danger",
+          "icon": "warn",
+          "privacy": "private",
+          "expiresSec": 900,
+          "compact": {
+            "icon": "warn",
+            "text": "Endpoint down",
+            "tint": "danger"
+          },
+          "expanded": {
+            "body": "A check failed. Open Watchdog to see which endpoint did not answer."
+          },
+          "triggers": [
+            {
+              "id": "down",
+              "on": "schedule",
+              "schedule": "*",
+              "when": "status=error",
+              "minIntervalSec": 60
+            }
+          ]
+        }
+      ]
+    },
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep the endpoints and the last results."
+      },
+      {
+        "id": "net.fetch",
+        "hosts": [
+          "example.com"
+        ],
+        "reason": "Check the sites you list."
+      },
+      {
+        "id": "schedule",
+        "reason": "Run the check every few minutes while Mini is open."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "watch/no-view": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.watchdog",
+    "name": "Watchdog",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "Checks the endpoints you list every few minutes and puts an alert in the top bar when one is down.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "worker": "worker.js"
+    },
+    "actions": [
+      {
+        "id": "watch.check.v1",
+        "title": "Check the endpoints",
+        "description": "Fetches every endpoint and fails, naming them, when one is down.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            },
+            "checked": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "external",
+        "handler": "worker",
+        "timeoutMs": 60000
+      },
+      {
+        "id": "watch.status.v1",
+        "title": "Last results",
+        "description": "The results of the last check.",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "results": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "at": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "results"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "watch.add.v1",
+        "title": "Add an endpoint",
+        "description": "Watches another https address. Its host must be on the allowed list.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "url"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      }
+    ],
+    "skills": "skills/",
+    "background": {
+      "triggers": [
+        {
+          "id": "boot",
+          "on": "startup",
+          "action": "watch.check.v1"
+        },
+        {
+          "id": "tick",
+          "on": "schedule",
+          "action": "watch.check.v1",
+          "schedule": {
+            "every": "5m"
+          }
+        }
+      ],
+      "concurrency": {
+        "overlap": "skip"
+      },
+      "budget": {
+        "timeMs": 30000
+      }
+    },
+    "topbar": {
+      "activities": [
+        {
+          "id": "endpoint-down",
+          "kind": "generic",
+          "title": "An endpoint is down",
+          "subtitle": "Open Watchdog to see which one",
+          "priority": "high",
+          "tint": "danger",
+          "icon": "warn",
+          "privacy": "private",
+          "expiresSec": 900,
+          "compact": {
+            "icon": "warn",
+            "text": "Endpoint down",
+            "tint": "danger"
+          },
+          "expanded": {
+            "body": "A check failed. Open Watchdog to see which endpoint did not answer."
+          },
+          "triggers": [
+            {
+              "id": "down",
+              "on": "schedule",
+              "schedule": "*",
+              "when": "status=error",
+              "minIntervalSec": 60
+            }
+          ]
+        }
+      ]
+    },
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep the endpoints and the last results."
+      },
+      {
+        "id": "net.fetch",
+        "hosts": [
+          "example.com"
+        ],
+        "reason": "Check the sites you list."
+      },
+      {
+        "id": "schedule",
+        "reason": "Run the check every few minutes while Mini is open."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "triage/default": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.triage",
+    "name": "Triage",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "Rank sprint tickets by impact over effort, save the list to your workspace, and let the agent do the same with a skill.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Sprint triage",
+        "slots": [
+          "full-page",
+          "pane",
+          "sidebar-panel"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "triage.score.v1",
+        "title": "Rank tickets",
+        "description": "Scores tickets by impact over effort and returns them best first.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "impact": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "effort": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  }
+                },
+                "required": [
+                  "title"
+                ]
+              }
+            }
+          },
+          "required": [
+            "items"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "ranked": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "ranked"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "triage.save.v1",
+        "title": "Save the ranking",
+        "description": "Keeps the ranking and writes triage.md into the workspace folder.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "items"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      }
+    ],
+    "skills": "skills/",
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep the last ranking."
+      },
+      {
+        "id": "host.fs",
+        "roots": [
+          "${workspace}"
+        ],
+        "mode": "rw",
+        "reason": "Write triage.md into your workspace folder."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "triage/all-surfaces": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.triage",
+    "name": "Triage",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "Rank sprint tickets by impact over effort, save the list to your workspace, and let the agent do the same with a skill.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Sprint triage",
+        "slots": [
+          "full-page",
+          "pane",
+          "sidebar-panel"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "triage.score.v1",
+        "title": "Rank tickets",
+        "description": "Scores tickets by impact over effort and returns them best first.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "impact": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "effort": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  }
+                },
+                "required": [
+                  "title"
+                ]
+              }
+            }
+          },
+          "required": [
+            "items"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "ranked": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "ranked"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "triage.save.v1",
+        "title": "Save the ranking",
+        "description": "Keeps the ranking and writes triage.md into the workspace folder.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "items"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      }
+    ],
+    "skills": "skills/",
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep the last ranking."
+      },
+      {
+        "id": "host.fs",
+        "roots": [
+          "${workspace}"
+        ],
+        "mode": "rw",
+        "reason": "Write triage.md into your workspace folder."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  },
+  "triage/no-view": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.triage",
+    "name": "Triage",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "Rank sprint tickets by impact over effort, save the list to your workspace, and let the agent do the same with a skill.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "worker": "worker.js"
+    },
+    "actions": [
+      {
+        "id": "triage.score.v1",
+        "title": "Rank tickets",
+        "description": "Scores tickets by impact over effort and returns them best first.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "impact": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "effort": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  }
+                },
+                "required": [
+                  "title"
+                ]
+              }
+            }
+          },
+          "required": [
+            "items"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "ranked": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "ranked"
+          ]
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "triage.save.v1",
+        "title": "Save the ranking",
+        "description": "Keeps the ranking and writes triage.md into the workspace folder.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "items"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "count": {
+              "type": "integer"
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      }
+    ],
+    "skills": "skills/",
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep the last ranking."
+      },
+      {
+        "id": "host.fs",
+        "roots": [
+          "${workspace}"
+        ],
+        "mode": "rw",
+        "reason": "Write triage.md into your workspace folder."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
+  }
+}

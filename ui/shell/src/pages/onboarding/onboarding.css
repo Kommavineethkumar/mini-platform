@@ -1,0 +1,113 @@
+/* First run: tactile craft (docs/design/onboarding-and-tactile-craft.md).
+   Concentric geometry: outer radius = inner radius + padding. A 16px card with 8px padding holds 8px tiles and controls.
+   The base layout (.onb-wrap, .onb-card, .onb-head, .onb-foot …) lives in styles.css; this file adds to it. */
+
+.onb-wrap {
+  --onb-r-outer: 16px;
+  --onb-pad: 8px;
+  --onb-r-inner: calc(var(--onb-r-outer) - var(--onb-pad)); /* 8px */
+  --onb-hit: 36px;
+  --onb-swap-ease: cubic-bezier(0.2, 0, 0, 1);
+  --onb-swap-dur: 160ms;
+  --onb-press-dur: 90ms;
+}
+
+/* Optical typography */
+.onb-wrap .onb-desc { text-wrap: pretty; }
+.onb-wrap .t-head { text-wrap: balance; }
+.onb-wrap .onb-count, .onb-wrap .onb-foot .num, .onb-dots { font-variant-numeric: tabular-nums; }
+.onb-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.onb-fine { font-size: 12px; line-height: 1.45; display: inline-flex; gap: 6px; align-items: center; }
+
+/* Tactile press physics: a small, quick press; release eases back. */
+.onb-press { transition: transform var(--t-release, 150ms) var(--onb-swap-ease), box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.onb-press:active:not(:disabled):not([aria-disabled="true"]) { transform: scale(0.985); transition-duration: var(--onb-press-dur); }
+.onb-wrap .onb-foot .btn, .onb-act { min-height: var(--onb-hit); }
+.onb-act { border-radius: var(--onb-r-inner); padding-inline: 14px; display: inline-flex; align-items: center; gap: 6px; }
+.onb-act.sm { min-height: 32px; padding-inline: 12px; }
+
+/* Zero-bounce icon swaps: scale and blur settle in, no overshoot. */
+.onb-swap { display: inline-flex; animation: onb-swap-in var(--onb-swap-dur) var(--onb-swap-ease) both; }
+@keyframes onb-swap-in { from { transform: scale(0.25); filter: blur(4px); opacity: 0; } to { transform: none; filter: blur(0); opacity: 1; } }
+
+/* Shared tile: 32px, inner radius, concentric with its card. */
+.onb-tile { width: 32px; height: 32px; flex: none; border-radius: var(--onb-r-inner); display: inline-flex; align-items: center; justify-content: center; background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow); }
+
+/* ---------------------------------------------------------------- welcome bento */
+.onb-bento { display: grid; grid-template-columns: 1.25fr 1fr; grid-template-rows: auto auto; gap: 8px; }
+.onb-mode-card { border-radius: var(--onb-r-outer); padding: var(--onb-pad); background: var(--raised); box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: var(--onb-pad); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); min-width: 0; }
+.onb-mode-card.lead { grid-row: span 2; }
+.onb-mode-card:hover { box-shadow: var(--hover-shadow, var(--card-shadow)); }
+.onb-mode-card.on { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--card-shadow); background: color-mix(in srgb, var(--sys-accent) 4%, var(--raised)); }
+.onb-mode-hit { display: flex; gap: 10px; align-items: flex-start; width: 100%; min-height: 52px; padding: 6px; border: 0; border-radius: var(--onb-r-inner); background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.onb-mode-hit:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.onb-mode-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.onb-mode-tx b { font-size: 13.5px; font-weight: 600; }
+.onb-mode-tx .muted { font-size: 12px; line-height: 1.4; }
+.onb-radio { width: 16px; height: 16px; flex: none; margin-top: 2px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--hair3); transition: box-shadow var(--dur-base) var(--onb-swap-ease); }
+.onb-mode-card.on .onb-radio { box-shadow: inset 0 0 0 5px var(--accent, var(--sys-accent)); }
+.onb-mode-card.on .onb-tile { background: var(--sys-accent); color: var(--on-accent); box-shadow: none; }
+.onb-quick { display: flex; flex-direction: column; gap: 10px; padding: 2px 6px 6px; animation: mini-line-in var(--dur-base) var(--ease) both; }
+.onb-quick-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.onb-quick-acts .primary { flex: 1 1 auto; justify-content: center; }
+@media (max-width: 560px) {
+  .onb-bento { grid-template-columns: 1fr; }
+  .onb-mode-card.lead { grid-row: auto; }
+}
+
+/* ---------------------------------------------------------------- starter apps */
+.onb-app.onb-press:active:not([aria-disabled="true"]) { transform: scale(0.985); }
+.onb-app { min-height: var(--onb-hit); }
+
+/* ---------------------------------------------------------------- models found on this computer */
+.onb-found { border-radius: var(--onb-r-outer); padding: var(--onb-pad); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); display: flex; flex-direction: column; gap: 4px; }
+.onb-found-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; justify-content: space-between; padding: 4px 6px; }
+.onb-detect { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px; border-radius: var(--onb-r-inner); background: var(--raised); box-shadow: var(--card-shadow); animation: mini-line-in var(--dur-base) var(--ease) both; }
+.onb-detect-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
+.onb-detect-tx .muted { font-size: 12px; }
+.onb-ready { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ok-ink, var(--ok)); padding-inline: 8px; min-height: 32px; }
+
+/* ---------------------------------------------------------------- team portal */
+.onb-portal { border-radius: var(--onb-r-outer); padding: calc(var(--onb-pad) + 4px); background: var(--raised); box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: 12px; }
+.onb-portal[data-running] { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ok) 60%, transparent), var(--card-shadow); }
+.onb-portal-head { display: flex; gap: 10px; align-items: flex-start; }
+.onb-check { display: flex; gap: 10px; align-items: flex-start; min-height: var(--onb-hit); padding: 8px; margin: 0 -8px; border-radius: var(--onb-r-inner); cursor: pointer; position: relative; }
+.onb-check:hover { background: var(--wash); }
+.onb-check input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.onb-check-box { width: 18px; height: 18px; flex: none; margin-top: 1px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1.5px var(--hair3); color: transparent; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.onb-check input:checked + .onb-check-box { background: var(--sys-accent); box-shadow: none; color: var(--on-accent, #fff); }
+.onb-check input:focus-visible + .onb-check-box { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.onb-check input:disabled ~ * { opacity: .6; }
+.onb-code { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 8px 8px 12px; border-radius: var(--onb-r-outer); background: var(--field); box-shadow: var(--pill-shadow); }
+.onb-code-v { flex: 1; min-width: 0; font-size: 14px; letter-spacing: .06em; font-variant-numeric: tabular-nums; user-select: all; overflow-wrap: anywhere; }
+.onb-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--onb-r-inner); background: var(--raised); color: inherit; font: inherit; font-size: 12.5px; box-shadow: var(--pill-shadow); cursor: pointer; }
+.onb-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.onb-more { border-radius: var(--onb-r-outer); box-shadow: inset 0 0 0 1px var(--hair); }
+.onb-more > summary { min-height: var(--onb-hit); padding: 0 14px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; font-weight: 550; list-style: none; border-radius: var(--onb-r-outer); }
+.onb-more > summary::-webkit-details-marker { display: none; }
+.onb-more > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--dur-base) var(--onb-swap-ease); opacity: .6; }
+.onb-more[open] > summary::before { transform: rotate(45deg); }
+.onb-more > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.onb-more-body { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+
+/* ---------------------------------------------------------------- setting up, done */
+.onb-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+.onb-row { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px 6px 6px; border-radius: var(--onb-r-inner); background: var(--raised); box-shadow: var(--card-shadow); transition: background-color var(--dur-base) var(--ease), opacity var(--dur-base) var(--ease); }
+.onb-row[data-state="waiting"] { opacity: .62; }
+.onb-row[data-state="installed"] { background: color-mix(in srgb, var(--ok) 6%, var(--raised)); }
+.onb-row-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onb-row .onb-st { font-size: 11.5px; }
+.onb-st-review { color: var(--agent-ink); }
+.onb-st-fail { color: var(--danger-ink); }
+.onb-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.onb-pills:empty { display: none; }
+.onb-pill { display: inline-flex; align-items: center; gap: 6px; min-height: var(--onb-hit); padding: 0 14px 0 12px; border: 0; border-radius: 999px; background: var(--raised); color: inherit; font: inherit; font-size: 12.5px; font-weight: 550; box-shadow: var(--pill-shadow), 0 0 0 1px color-mix(in srgb, var(--warn, var(--agent)) 30%, transparent); cursor: pointer; }
+.onb-pill .muted { font-weight: 400; }
+.onb-pill.ok { box-shadow: var(--pill-shadow); color: var(--ok-ink, var(--ok)); cursor: default; }
+.onb-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .onb-swap, .onb-quick, .onb-detect { animation: none; }
+  .onb-press, .onb-radio, .onb-more > summary::before, .onb-row, .onb-check-box { transition: none; }
+  .onb-press:active:not(:disabled):not([aria-disabled="true"]) { transform: none; }
+}

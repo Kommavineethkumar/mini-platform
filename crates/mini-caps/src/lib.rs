@@ -15,6 +15,7 @@ pub mod process;
 pub mod pty;
 pub mod pty_stream;
 pub mod vault;
+pub mod totp;
 mod vault_cap;
 
 use mini_contract::Capability;

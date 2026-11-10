@@ -448,6 +448,19 @@ mod tests {
         assert_eq!(i.payload, json!({ "name": "n" }));
     }
 
+    /// `portal.event` (the org event feed the host syncs from a portal) carries who did what in a team. It is for the shell and
+    /// first-party apps over the host's own event stream, never for third-party triggers: a manifest that names it fails install
+    /// and the raw host event is dropped by [`from_host_event`].
+    #[test]
+    fn portal_org_events_stay_off_the_third_party_list() {
+        for kind in ["portal.event", "portal.invalidate", "portal.resync"] {
+            assert!(!is_allowed(kind), "{kind}");
+            assert!(from_host_event(&ev(kind, Some("dev.acme.a"), json!({ "action": "task.create", "actorId": "u1", "seq": 1 }))).is_none(), "{kind}");
+            let e = check_on("background.triggers[0].on", &format!("event:{kind}")).unwrap_err();
+            assert!(e.message.starts_with(&format!("background.triggers[0].on: `{kind}` is not an event")), "{}", e.message);
+        }
+    }
+
     #[test]
     fn events_that_are_not_on_the_list_are_not_seen() {
         for kind in ["vault.status", "request.created", "apps.changed", "settings.changed", "portal.status", "toast"] {

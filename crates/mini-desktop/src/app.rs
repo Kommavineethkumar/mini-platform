@@ -27,6 +27,7 @@ use tao::window::{Window, WindowBuilder};
 const TICK: Duration = Duration::from_millis(500);
 /// How often the host is asked whether apps that own pages are still allowed to.
 const JANITOR_EVERY: Duration = Duration::from_secs(5);
+const MEMORY_SAMPLE_EVERY: Duration = Duration::from_secs(5);
 
 /// Menu commands that the shell handles (only the macOS menu bar sends them).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -371,6 +372,8 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     let mut dirty = false;
     let mut shortcuts: Option<crate::shortcuts::Shortcuts> = None;
     let mut next_tick = Instant::now() + TICK;
+    let mut next_memory_sample = Instant::now();
+    let mut memory_pressure = crate::memory_pressure::PressureMonitor::new(next_memory_sample);
     #[cfg(target_os = "macos")]
     let mut menu_target = None;
     #[cfg(target_os = "macos")]
@@ -606,6 +609,12 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 last_normal.save(&profile);
             }
         }
+        if now >= next_memory_sample {
+            next_memory_sample = now + MEMORY_SAMPLE_EVERY;
+            if let Some(level) = memory_pressure.observe(crate::memory_pressure::sample(), now) {
+                sink.emit(HostEvent::new("memoryPressure", json!({ "level": level.as_str() })));
+            }
+        }
         if native.needs_tick() || dirty {
             *control_flow = ControlFlow::WaitUntil(next_tick);
         }
@@ -614,6 +623,13 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             let until = match *control_flow {
                 ControlFlow::WaitUntil(u) => u.min(t),
                 _ => t,
+            };
+            *control_flow = ControlFlow::WaitUntil(until);
+        }
+        if !matches!(*control_flow, ControlFlow::Exit) {
+            let until = match *control_flow {
+                ControlFlow::WaitUntil(u) => u.min(next_memory_sample),
+                _ => next_memory_sample,
             };
             *control_flow = ControlFlow::WaitUntil(until);
         }

@@ -1,0 +1,165 @@
+// Bookmark import: the Netscape bookmark HTML that Safari, Chrome, Arc, Edge and Firefox all export.
+//   <DT><H3 ...>Folder</H3>
+//   <DL><p>
+//     <DT><A HREF="https://..." ADD_DATE="1700000000">Title</A>
+//   </DL><p>
+// Pure: a small tag scanner, no DOM, so it runs anywhere and never executes or loads anything from the file.
+import { addFolder } from "./bookmarks";
+import type { BookmarksState } from "./types";
+import { hostOf, parseUrl, urlKey } from "./url";
+
+export interface ImportedBookmark { url: string; title: string; folder: string | null; addedAt?: number }
+export interface BookmarkImport {
+  /** Bookmarks to add, in file order, already de-duplicated and capped. */
+  items: ImportedBookmark[];
+  /** Folder names the items use, in first-seen order. */
+  folders: string[];
+  /** Links in the file, before anything was dropped. */
+  found: number;
+  skipped: { unsafe: number; duplicate: number; overCap: number };
+  /** False when the file has no bookmark links at all (probably not a bookmarks export). */
+  recognized: boolean;
+}
+
+export const IMPORT_MAX = 1000;
+const MAX_INPUT = 8 * 1024 * 1024;
+const MAX_TITLE = 300;
+const MAX_FOLDER = 80;
+
+/**
+ * Folders that are a browser's own containers rather than ones the person made ("Bookmarks bar", "Other bookmarks").
+ * Their contents keep the next folder down as their folder, or stay unfiled.
+ */
+const CONTAINERS = new Set([
+  "bookmarks", "bookmarks bar", "bookmarks toolbar", "bookmarksbar", "bookmarks menu", "other bookmarks", "mobile bookmarks",
+  "favorites", "favourites", "favorites bar", "favourites bar", "unsorted bookmarks", "imported", "menu",
+]);
+const CONTAINER_ATTRS = ["personal_toolbar_folder", "unfiled_bookmarks_folder"];
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'" };
+export function decodeEntities(s: string): string {
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+    const k = e.toLowerCase();
+    if (k.startsWith("#x")) { const n = parseInt(k.slice(2), 16); return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ""; }
+    if (k.startsWith("#")) { const n = parseInt(k.slice(1), 10); return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ""; }
+    return ENTITIES[k] ?? m;
+  });
+}
+
+const clean = (s: string, max: number) => decodeEntities(s.replace(/<[^>]*>/g, "")).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+
+function attrs(raw: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const re = /([a-z_:][a-z0-9_:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(raw))) out[m[1]!.toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? "";
+  return out;
+}
+
+/** An http(s) address from a bookmark's HREF, normalised, or null for anything else (javascript:, data:, file:, place:, ...). */
+export function safeBookmarkUrl(raw: string): string | null {
+  // Browsers drop tabs and newlines anywhere in an address: drop them before deciding the scheme ("java\tscript:").
+  const s = decodeEntities(raw).replace(/[\t\n\r]/g, "").trim();
+  if (/[\x00-\x1f\x7f\s]/.test(s)) return null;
+  if (!/^https?:\/\//i.test(s)) return null;
+  const u = parseUrl(s);
+  if (!u || (u.protocol !== "http:" && u.protocol !== "https:") || !u.host) return null;
+  return u.href;
+}
+
+type Frame = { name: string; container: boolean } | null;
+
+/** Read a bookmarks export. `existing` URLs are skipped (as duplicates); at most `max` bookmarks are returned. */
+export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<string>; max?: number } = {}): BookmarkImport {
+  const max = Math.max(0, opts.max ?? IMPORT_MAX);
+  const src = html.length > MAX_INPUT ? html.slice(0, MAX_INPUT) : html;
+  const seen = new Set<string>();
+  for (const u of opts.existing ?? []) seen.add(urlKey(u));
+  const items: ImportedBookmark[] = [];
+  const folders: string[] = [];
+  const skipped = { unsafe: 0, duplicate: 0, overCap: 0 };
+  let found = 0;
+
+  const stack: Frame[] = [];
+  let pending: Frame | undefined;
+  const folderFor = (): string | null => {
+    const path = stack.filter((f): f is NonNullable<Frame> => !!f);
+    let i = 0;
+    while (i < path.length && path[i]!.container) i++;
+    return path[i]?.name || null;
+  };
+
+  const TAG = /<(\/?)(dl|h3|a)\b([^>]*)>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = TAG.exec(src))) {
+    const close = m[1] === "/";
+    const tag = m[2]!.toLowerCase();
+    if (tag === "dl") {
+      if (close) stack.pop();
+      else { stack.push(pending ?? null); pending = undefined; }
+      continue;
+    }
+    if (close) continue;
+    // The text runs to the matching close tag (or the next tag that starts an entry, for files that never close it).
+    const end = new RegExp(`</${tag}\\s*>|<(?:dt|dl|/dl)\\b`, "i");
+    const rest = src.slice(TAG.lastIndex);
+    const e = end.exec(rest);
+    const text = e ? rest.slice(0, e.index) : rest;
+    if (e && e[0].startsWith("</")) TAG.lastIndex += e.index + e[0].length;
+    else TAG.lastIndex += e ? e.index : rest.length;
+    const at = attrs(m[3] ?? "");
+
+    if (tag === "h3") {
+      const name = clean(text, MAX_FOLDER);
+      pending = { name, container: !name || CONTAINERS.has(name.toLowerCase()) || CONTAINER_ATTRS.some((k) => k in at) };
+      continue;
+    }
+
+    // <A>
+    pending = undefined;
+    found++;
+    const url = safeBookmarkUrl(at.href ?? "");
+    if (!url) { skipped.unsafe++; continue; }
+    const k = urlKey(url);
+    if (seen.has(k)) { skipped.duplicate++; continue; }
+    if (items.length >= max) { skipped.overCap++; continue; }
+    seen.add(k);
+    const folder = folderFor();
+    if (folder && !folders.some((f) => f.toLowerCase() === folder.toLowerCase())) folders.push(folder);
+    const added = Number(at.add_date);
+    items.push({
+      url,
+      title: clean(text, MAX_TITLE) || hostOf(url) || url,
+      folder: folder ? folders.find((f) => f.toLowerCase() === folder.toLowerCase())! : null,
+      ...(Number.isFinite(added) && added > 0 ? { addedAt: added < 1e11 ? added * 1000 : Math.floor(added / 1000) } : {}),
+    });
+  }
+  return { items, folders, found, skipped, recognized: found > 0 };
+}
+
+/**
+ * Merge an import into the stored bookmarks: folders are matched by name (case-insensitive) or created, bookmarks already
+ * stored are left as they are. Returns the new state and how many bookmarks and folders were added.
+ */
+export function mergeBookmarkImport(s: BookmarksState, imp: BookmarkImport, newId: (prefix: string) => string, now = Date.now()): { state: BookmarksState; added: number; foldersAdded: number } {
+  let state = s;
+  const before = state.folders.length;
+  const folderId = new Map<string, string>();
+  for (const name of imp.folders) {
+    let f = state.folders.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (!f) { state = addFolder(state, newId("f"), name); f = state.folders.find((x) => x.name.toLowerCase() === name.toLowerCase()); }
+    if (f) folderId.set(name.toLowerCase(), f.id);
+  }
+  const have = new Set(state.items.map((b) => urlKey(b.url)));
+  const add = [];
+  for (const it of imp.items) {
+    const k = urlKey(it.url);
+    if (have.has(k)) continue;
+    have.add(k);
+    add.push({ id: newId("b"), url: it.url, title: it.title, folder: it.folder ? folderId.get(it.folder.toLowerCase()) ?? null : null, addedAt: it.addedAt ?? now });
+  }
+  // Folders created for items that all turned out to be stored already would be empty: keep only the ones in use.
+  const used = new Set(add.map((b) => b.folder).filter(Boolean));
+  const folders = state.folders.filter((f, i) => i < before || used.has(f.id));
+  return { state: { folders, items: [...state.items, ...add] }, added: add.length, foldersAdded: folders.length - before };
+}

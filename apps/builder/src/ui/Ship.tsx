@@ -1,0 +1,105 @@
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { ErrorNote, Icon } from "@mini/kit";
+import { LIMITS, bundleText, byteLength, scaffoldFiles, slugify, totalBytes } from "../core/generate";
+import { zipFiles } from "../core/zip";
+import { canExport } from "../core/validate";
+import type { Draft, Issue } from "../core/types";
+import { CopyButton } from "./CopyButton";
+
+/** Where the folder can be written. `ready`: host.fs works; the others say why a download is offered instead. */
+export type FsState = "probing" | "ready" | "denied" | "no-folder" | "standalone";
+
+export interface FsApi {
+  stat(path: string): Promise<unknown>;
+  mkdir(path: string, o?: { recursive?: boolean }): Promise<void>;
+  write(path: string, content: string, o?: { createDirs?: boolean }): Promise<void>;
+}
+
+const WHY: Record<Exclude<FsState, "ready" | "probing">, string> = {
+  denied: "Builder was not given access to your files, so it offers a download.",
+  "no-folder": "This workspace has no folder to write into, so it offers a download.",
+  standalone: "Builder is running outside Mini, so it offers a download.",
+};
+
+export function download(name: string, bytes: Uint8Array) {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/zip" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/** One-click export: write the app folder with host.fs, or hand over a .zip (and a copy of every file) when files are not available. */
+export function Ship({ draft, issues, fs, fsState }: { draft: Draft; issues: Issue[]; fs: FsApi | null; fsState: FsState }) {
+  const files = useMemo(() => scaffoldFiles(draft), [draft]);
+  const slug = slugify(draft.name);
+  const [folder, setFolder] = useState(`exports/${slug}`);
+  const [touched, setTouched] = useState(false);
+  useEffect(() => { if (!touched) setFolder(`exports/${slug}`); }, [slug, touched]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<{ n: number; folder: string } | null>(null);
+  const [replace, setReplace] = useState(false);
+  useEffect(() => { setReplace(false); setDone(null); }, [folder, draft.id]);
+
+  const ok = canExport(issues);
+  const total = totalBytes(files);
+  const writable = fsState === "ready" && !!fs;
+  const clean = folder.trim().replace(/^\/+|\/+$/g, "");
+  const badFolder = !clean || clean.split("/").some((s) => s === ".." || s === "." || !s);
+
+  const write = async () => {
+    if (!fs || badFolder) return;
+    setBusy(true); setError(null);
+    try {
+      const exists = await fs.stat(`${clean}/manifest.json`).then(() => true, () => false);
+      if (exists && !replace) { setReplace(true); setBusy(false); return; }
+      await fs.mkdir(clean, { recursive: true });
+      for (const [path, text] of Object.entries(files)) await fs.write(`${clean}/${path}`, text, { createDirs: true });
+      setDone({ n: Object.keys(files).length, folder: clean }); setReplace(false);
+    } catch (e) { setError((e as Error).message || "Could not write the files."); }
+    setBusy(false);
+  };
+  const downloadZip = () => download(`${slug}.zip`, zipFiles(files, slug));
+
+  const why = !ok ? "Fix the errors above to export." : undefined;
+  return (
+    <section class="ship" aria-label="Export">
+      <h3 class="cap-t">Export</h3>
+      {writable ? (
+        <div class="stack">
+          <div>
+            <label class="lbl" for="folder">Folder in your workspace</label>
+            <input id="folder" class="inp mono" value={folder} onInput={(e) => { setTouched(true); setFolder((e.target as HTMLInputElement).value); }} aria-invalid={badFolder} aria-describedby="folder-h" />
+            <div id="folder-h" class="hint">{badFolder ? "Use a folder name without .. or empty parts." : `Writes ${Object.keys(files).length} files into ${clean}/.`}</div>
+          </div>
+          <div class="row-gap">
+            <button type="button" class="btn primary" onClick={write} disabled={!ok || busy || badFolder} aria-describedby={why ? "ship-why" : undefined}>
+              {busy ? "Writing…" : replace ? "Replace the files" : "Write to workspace"}
+            </button>
+            <button type="button" class="btn" onClick={downloadZip} disabled={!ok} aria-describedby={why ? "ship-why" : undefined}>Download .zip</button>
+            <CopyButton text={() => bundleText(files)} label="Copy all files as text" word="Copy all files" />
+          </div>
+          {replace && <p class="note warn" role="alert">{clean}/ already has a manifest.json. Press the button again to replace the files in it.</p>}
+        </div>
+      ) : (
+        <div class="stack">
+          {fsState !== "probing" && fsState !== "ready" && <p class="muted small">{WHY[fsState]}</p>}
+          <div class="row-gap">
+            <button type="button" class="btn primary" onClick={downloadZip} disabled={!ok} aria-describedby={why ? "ship-why" : undefined}><Icon name="download" size={14} />Download .zip</button>
+            <CopyButton text={() => bundleText(files)} label="Copy all files as text" word="Copy all files" />
+          </div>
+        </div>
+      )}
+      {why && <p id="ship-why" class="muted small">{why}</p>}
+      {done && <p class="ok" role="status"><Icon name="check" size={13} /> Wrote {done.n} files to {done.folder}/. Next: <code>pnpm install</code> then build it (see README.md).</p>}
+      <ErrorNote error={error} />
+      <ul class="files" aria-label="Files in the export">
+        {Object.entries(files).map(([p, t]) => <li key={p}><span class="mono ell">{p}</span><span class="muted num">{(byteLength(t) / 1024).toFixed(1)} KB</span></li>)}
+      </ul>
+      <div class="budget">
+        <span class="muted small num">{(total / 1024).toFixed(1)} KB of {LIMITS.totalBytes / 1024} KB</span>
+        <progress max={LIMITS.totalBytes} value={total} aria-label="Size of the export against the budget" />
+      </div>
+    </section>
+  );
+}

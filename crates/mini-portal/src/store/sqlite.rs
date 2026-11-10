@@ -162,6 +162,16 @@ CREATE TABLE skills(
 r#"
 CREATE TABLE setup_code(
   id INTEGER PRIMARY KEY CHECK(id = 1), code_hash TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+"#,
+// 8: shared read-only snapshots (E1). Only the hash of the link token is stored.
+r#"
+CREATE TABLE snapshots(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL, kind TEXT NOT NULL, content TEXT NOT NULL, visibility TEXT NOT NULL,
+  workspace_id TEXT NULL, project_id TEXT NULL, created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER NULL, revoked_by TEXT NULL);
+CREATE INDEX snapshots_org ON snapshots(org_id, created_at);
+CREATE INDEX snapshots_expiry ON snapshots(expires_at);
 "#];
 
 /// Migration 6: stored `devices` policies (published, older versions and drafts) that only say `requireApproval`
@@ -257,7 +267,7 @@ impl Backend for SqliteBackend {
         let result = (|| {
             let behavior = if write { TransactionBehavior::Immediate } else { TransactionBehavior::Deferred };
             let tx = conn.transaction_with_behavior(behavior).map_err(db_err)?;
-            let mut stx = SqliteTx { tx: &tx };
+            let mut stx = SqliteTx { tx: &tx, audit_log: Vec::new() };
             f(&mut stx)?;
             tx.commit().map_err(db_err)
         })();
@@ -277,6 +287,8 @@ pub fn db_err(e: rusqlite::Error) -> MiniError {
 
 struct SqliteTx<'a> {
     tx: &'a Transaction<'a>,
+    /// Audit rows inserted in this transaction (see [`Tx::take_audit_log`]).
+    audit_log: Vec<AuditRow>,
 }
 
 // ---------------------------------------------------------------- row mapping
@@ -553,6 +565,26 @@ fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
 }
 fn comment_row(r: &Row) -> rusqlite::Result<TaskComment> {
     Ok(TaskComment { id: r.get(0)?, task_id: r.get(1)?, author_id: r.get(2)?, via: r.get(3)?, body: r.get(4)?, created_at: r.get(5)? })
+}
+
+const SNAP_COLS: &str = "id, org_id, token_hash, title, kind, content, visibility, workspace_id, project_id, created_by, created_at, expires_at, revoked_at, revoked_by";
+fn snap_row(r: &Row) -> rusqlite::Result<SnapshotRow> {
+    Ok(SnapshotRow {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        token_hash: r.get(2)?,
+        title: r.get(3)?,
+        kind: r.get(4)?,
+        content: r.get(5)?,
+        visibility: r.get(6)?,
+        workspace_id: r.get(7)?,
+        project_id: r.get(8)?,
+        created_by: r.get(9)?,
+        created_at: r.get(10)?,
+        expires_at: r.get(11)?,
+        revoked_at: r.get(12)?,
+        revoked_by: r.get(13)?,
+    })
 }
 
 const SKILL_COLS: &str = "org_id, name, version, description, body, created_by, created_at, retracted_at";
@@ -1220,7 +1252,11 @@ impl Tx for SqliteTx<'_> {
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
             params![a.id, a.org_id, a.actor_user_id, a.actor_kind, a.action, a.target_kind, a.target_id, js(&a.detail), a.at],
         )?;
+        self.audit_log.push(a.clone());
         Ok(())
+    }
+    fn take_audit_log(&mut self) -> Vec<AuditRow> {
+        std::mem::take(&mut self.audit_log)
     }
     fn audit(&mut self, q: &AuditQuery) -> MiniResult<Vec<AuditRow>> {
         self.many(
@@ -1407,6 +1443,32 @@ impl Tx for SqliteTx<'_> {
             params![org_id, name, at],
         )
     }
+    fn insert_snapshot(&mut self, s: &SnapshotRow) -> MiniResult<()> {
+        self.exec(
+            &format!("INSERT INTO snapshots({SNAP_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"),
+            params![
+                s.id, s.org_id, s.token_hash, s.title, s.kind, s.content, s.visibility, s.workspace_id, s.project_id,
+                s.created_by, s.created_at, s.expires_at, s.revoked_at, s.revoked_by
+            ],
+        )?;
+        Ok(())
+    }
+    fn snapshot_by_id(&mut self, id: &str) -> MiniResult<Option<SnapshotRow>> {
+        self.one(&format!("SELECT {SNAP_COLS} FROM snapshots WHERE id = ?1"), [id], snap_row)
+    }
+    fn snapshot_by_token_hash(&mut self, token_hash: &str) -> MiniResult<Option<SnapshotRow>> {
+        self.one(&format!("SELECT {SNAP_COLS} FROM snapshots WHERE token_hash = ?1"), [token_hash], snap_row)
+    }
+    fn snapshots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<SnapshotRow>> {
+        self.many(&format!("SELECT {SNAP_COLS} FROM snapshots WHERE org_id = ?1 ORDER BY created_at DESC, id DESC"), [org_id], snap_row)
+    }
+    fn revoke_snapshot(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool> {
+        Ok(self.exec("UPDATE snapshots SET revoked_at = ?2, revoked_by = ?3 WHERE id = ?1 AND revoked_at IS NULL", params![id, at, by])? > 0)
+    }
+    fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64> {
+        self.exec("DELETE FROM snapshots WHERE expires_at < ?1", [before])
+    }
+
     fn skill_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
         self.many("SELECT DISTINCT name FROM skills WHERE org_id = ?1 AND retracted_at IS NULL", [org_id], |r| r.get(0))
     }

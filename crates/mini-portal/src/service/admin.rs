@@ -377,7 +377,7 @@ pub fn create_agent_request(tx: &mut dyn Tx, user: &User, org_key: &str, input: 
         expires_at: now + ttl,
     };
     tx.insert_agent_request(&r)?;
-    audit(tx, Some(&org.id), Some(user), "agent_request.create", "agent_request", &r.id, json!({"summary": r.summary, "risk": r.risk}))?;
+    audit(tx, Some(&org.id), Some(user), "agent_request.create", "agent_request", &r.id, json!({"summary": r.summary, "risk": r.risk, "routedTo": r.routed_to_role, "requesterId": r.user_id}))?;
     Ok(r)
 }
 
@@ -463,7 +463,7 @@ pub fn decide_agent_request(tx: &mut dyn Tx, user: &User, id: &str, input: Agent
         "agent_request.decide",
         "agent_request",
         &r.id,
-        json!({"decision": input.decision, "status": r.status}),
+        json!({"decision": input.decision, "status": r.status, "routedTo": r.routed_to_role, "requesterId": r.user_id}),
     )?;
     Ok(r)
 }

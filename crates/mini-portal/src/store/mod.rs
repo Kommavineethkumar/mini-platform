@@ -3,6 +3,7 @@
 
 pub mod sqlite;
 
+use crate::events::EventHub;
 use crate::model::*;
 use crate::tasks::{Board, TaskComment, TaskRow};
 use mini_contract::{MiniError, MiniResult, ScopeKind};
@@ -176,6 +177,21 @@ pub trait Tx {
     fn insert_board_template(&mut self, t: &BoardTemplateRow) -> MiniResult<()>;
     fn delete_board_template(&mut self, id: &str) -> MiniResult<()>;
 
+    // shared snapshots
+    fn insert_snapshot(&mut self, s: &SnapshotRow) -> MiniResult<()>;
+    fn snapshot_by_id(&mut self, id: &str) -> MiniResult<Option<SnapshotRow>>;
+    fn snapshot_by_token_hash(&mut self, token_hash: &str) -> MiniResult<Option<SnapshotRow>>;
+    /// Every snapshot of the org (any state), newest first.
+    fn snapshots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<SnapshotRow>>;
+    /// Marks a snapshot revoked; returns false when it already was.
+    fn revoke_snapshot(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool>;
+    /// Hard-deletes snapshots that expired before `before`; returns how many.
+    fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64>;
+
+    /// Audit rows written through this transaction so far, drained. The [`Store`] turns them into
+    /// real-time events once the transaction has committed.
+    fn take_audit_log(&mut self) -> Vec<AuditRow>;
+
     // stats
     fn table_count(&mut self, table: CountTable) -> MiniResult<i64>;
 }
@@ -199,11 +215,17 @@ pub trait Backend: Send + Sync + 'static {
 #[derive(Clone)]
 pub struct Store {
     backend: Arc<dyn Backend>,
+    events: Arc<EventHub>,
 }
 
 impl Store {
     pub fn new(backend: Arc<dyn Backend>) -> Self {
-        Self { backend }
+        Self { backend, events: Arc::new(EventHub::new()) }
+    }
+
+    /// The real-time event hub fed by committed audit rows.
+    pub fn events(&self) -> &Arc<EventHub> {
+        &self.events
     }
 
     /// Read-only (deferred) transaction.
@@ -230,9 +252,14 @@ impl Store {
         F: FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + 'static,
     {
         let backend = self.backend.clone();
-        tokio::task::spawn_blocking(move || backend_run(&*backend, write, f))
-            .await
-            .map_err(|e| MiniError::internal(format!("database task failed: {e}")))?
+        let hub = self.events.clone();
+        tokio::task::spawn_blocking(move || {
+            let (out, audit) = backend_run(&*backend, write, f)?;
+            hub.publish_audit(&audit);
+            Ok(out)
+        })
+        .await
+        .map_err(|e| MiniError::internal(format!("database task failed: {e}")))?
     }
 
     /// Synchronous variant for use inside blocking code.
@@ -240,20 +267,26 @@ impl Store {
     where
         F: FnOnce(&mut dyn Tx) -> MiniResult<T>,
     {
-        backend_run(&*self.backend, true, f)
+        let (out, audit) = backend_run(&*self.backend, true, f)?;
+        self.events.publish_audit(&audit);
+        Ok(out)
     }
 }
 
-fn backend_run<T, F>(backend: &dyn Backend, write: bool, f: F) -> MiniResult<T>
+/// Runs `f` in one transaction. The audit rows it wrote are returned only when the transaction committed.
+fn backend_run<T, F>(backend: &dyn Backend, write: bool, f: F) -> MiniResult<(T, Vec<AuditRow>)>
 where
     F: FnOnce(&mut dyn Tx) -> MiniResult<T>,
 {
     let mut f = Some(f);
     let mut out = None;
+    let mut audit = Vec::new();
     backend.run(write, &mut |tx| {
         let f = f.take().ok_or_else(|| MiniError::internal("transaction closure ran twice"))?;
         out = Some(f(tx)?);
+        audit = tx.take_audit_log();
         Ok(())
     })?;
-    out.ok_or_else(|| MiniError::internal("transaction produced no result"))
+    let out = out.ok_or_else(|| MiniError::internal("transaction produced no result"))?;
+    Ok((out, audit))
 }

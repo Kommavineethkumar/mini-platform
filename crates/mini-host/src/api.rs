@@ -117,6 +117,11 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/cap/{capability}/{op}", post(cap_call).layer(axum::extract::DefaultBodyLimit::max(CAP_BODY_LIMIT)))
         .route("/settings", get(get_core_settings).put(put_core_settings))
         .route("/settings/core", get(get_core_settings).put(put_core_settings))
+        .route("/models/providers/discover", get(discover_providers))
+        .route("/models/providers/auto-connect", post(auto_connect_provider))
+        .route("/portal/local", get(local_portal_status))
+        .route("/portal/local/start", post(local_portal_start))
+        .route("/portal/local/stop", post(local_portal_stop))
         .route("/models/providers", get(list_providers).post(upsert_provider))
         .route("/models/providers/{id}", get(get_provider).delete(delete_provider))
         .route("/models/routing", get(get_routing).put(put_routing))
@@ -184,6 +189,7 @@ async fn status(State(s): State<S>, _c: Caller) -> ApiResult<Json<Value>> {
         "worker": s.worker.is_some(),
         "capabilities": s.caps.keys().collect::<Vec<_>>(),
         "portals": portals,
+        "vaultUnlocked": s.vault.as_ref().and_then(|v| v.status().ok()).and_then(|v| v["locked"].as_bool()).map(|locked| !locked).unwrap_or(false),
     }))
 }
 
@@ -1449,6 +1455,43 @@ fn provider_public(p: &Value) -> Value {
     let mut v = p.clone();
     v["hasKey"] = json!(p.get("apiKeyItem").map(|k| !k.is_null()).unwrap_or(false));
     v
+}
+
+async fn discover_providers(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let runtimes = crate::model_discovery::discover(s.model_discovery_targets.clone()).await;
+    ok(json!({ "runtimes": runtimes, "envKeys": crate::model_discovery::env_hints() }))
+}
+
+async fn auto_connect_provider(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let entry = if let Some(env_var) = b["envVar"].as_str() {
+        let provider = crate::model_discovery::ENV_KEYS.iter().find(|(name, _)| *name == env_var)
+            .map(|(_, provider)| *provider).ok_or_else(|| err(ErrorCode::InvalidInput, "Unknown environment variable"))?;
+        let key = std::env::var(env_var).ok().filter(|v| !v.is_empty()).ok_or_else(|| err(ErrorCode::InvalidInput, "Environment variable is not set"))?;
+        if provider == "gemini" {
+            json!({"kind": "openai_compatible", "name": "Gemini", "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai", "apiKey": key})
+        } else { json!({"kind": provider, "apiKey": key}) }
+    } else {
+        let kind = b["kind"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "kind or envVar is required"))?;
+        let target = s.model_discovery_targets.iter().cloned().find(|t| t.kind == kind).ok_or_else(|| err(ErrorCode::InvalidInput, "Unknown local runtime"))?;
+        let runtime = crate::model_discovery::discover(vec![target]).await.remove(0);
+        if !runtime.reachable { return Err(err(ErrorCode::InvalidInput, "Local runtime is not reachable")); }
+        json!({"kind": if kind == "ollama" { "ollama" } else { "openai_compatible" }, "name": runtime.label, "baseUrl": runtime.base_url, "models": runtime.models})
+    };
+    upsert_provider(State(s), c, JsonBody(entry)).await
+}
+
+async fn local_portal_status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?; ok(to_value(&s.local_portal.status().await))
+}
+async fn local_portal_start(State(s): State<S>, c: Caller, JsonBody(options): JsonBody<crate::local_portal::StartOptions>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let status = s.local_portal.start(options).await.map_err(|e| err(ErrorCode::InvalidInput, e))?;
+    ok(to_value(&status))
+}
+async fn local_portal_stop(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?; ok(to_value(&s.local_portal.stop().await))
 }
 
 async fn list_providers(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {

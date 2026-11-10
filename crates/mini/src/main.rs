@@ -19,6 +19,8 @@
 
 mod appdev;
 mod datacmd;
+mod doctor;
+mod shortcuts;
 
 use anyhow::{anyhow, bail, Context as _, Result};
 use lexopt::prelude::*;
@@ -29,6 +31,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const USAGE: &str = "Usage:
+  mini doctor [--json] [--egress] [--profile DIR]     inspect this profile and its network targets
+  mini open <url> | tabs | snapshot | click <ref> | text  browser shortcuts
+  mini ask <prompt...> | chats | runs | activity | requests | skills  agent and host shortcuts
+  mini repl [--profile DIR]                           interactive or scripted commands
   mini serve [--port N] [--profile DIR] [--dev]       run the host headless on 127.0.0.1
   mini call <action> [json-input] [--as-agent NAME] [--no-wait]
                                                      invoke an action on the running host
@@ -114,6 +120,9 @@ fn run() -> Result<()> {
             Ok(())
         }
         Value(cmd) => match cmd.string()?.as_str() {
+            "doctor" => doctor::run(p),
+            "repl" => shortcuts::repl(p),
+            name @ ("open" | "tabs" | "snapshot" | "click" | "text" | "ask" | "chats" | "runs" | "activity" | "requests" | "skills") => shortcuts::run(name, p),
             "serve" => serve(p),
             "call" => call(p),
             "export" => export(p),

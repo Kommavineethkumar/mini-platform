@@ -1,29 +1,42 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogEntry, ContextsTree, Layout } from "@mini/types";
-import { FLOWS, askCount, dashboardId, defaultSelection, localEntries, newAccountId, nextStep, parseProgress, prevStep, sortFirstParty, stepInfo } from "../onboarding/logic";
+import type { ProviderDiscovery } from "../../api/client";
+import {
+  DEFAULT_APPS, DEFAULT_LISTEN, DEFAULT_WORKSPACE, EXPRESS, FLOWS, MAX_NAME, NO_MODEL_APPS, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeyLabel,
+  flowOf, isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel,
+  settledCount, sortFirstParty, stepInfo, workspacePlan,
+} from "../onboarding/logic";
 import { framesOf, layoutSummary, tilesOf } from "../map/logic";
 
 const e = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0]!.toUpperCase() + id.slice(1), publisher: "Mini", description: "", category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
 
 describe("onboarding", () => {
-  it("walks each flow", () => {
+  it("walks each customizable flow; welcome picks the path and the recovery key is no longer a wall", () => {
     expect(nextStep("me", "welcome")).toBe("workspace");
-    expect(nextStep("me", "workspace")).toBe("recovery");
-    expect(nextStep("me", "recovery")).toBe("engine");
+    expect(nextStep("me", "workspace")).toBe("engine");
     expect(nextStep("me", "engine")).toBe("apps");
     expect(nextStep("me", "apps")).toBe("model");
     expect(nextStep("me", "model")).toBe("done");
-    expect(nextStep("org", "workspace")).toBe("recovery");
-    expect(nextStep("org", "recovery")).toBe("account");
+    expect(nextStep("org", "welcome")).toBe("account");
     expect(nextStep("org", "managed")).toBe("engine");
+    expect(nextStep("portal", "welcome")).toBe("portal");
     expect(nextStep("portal", "portal")).toBe("account");
     expect(prevStep("me", "welcome")).toBeUndefined();
     expect(prevStep("me", "model")).toBe("apps");
     expect(prevStep("me", "done")).toBe("model");
-    expect(stepInfo("me", "apps")).toEqual({ index: 5, total: 6 });
-    expect(stepInfo("me", "done")).toEqual({ index: 6, total: 6 });
-    expect(FLOWS.portal).toHaveLength(9);
-    for (const f of Object.values(FLOWS)) expect(f.slice(0, 2)).toEqual(["welcome", "workspace"]);
+    expect(stepInfo("me", "apps")).toEqual({ index: 4, total: 5 });
+    expect(stepInfo("me", "done")).toEqual({ index: 5, total: 5 });
+    expect(FLOWS.portal).toHaveLength(7);
+    for (const f of Object.values(FLOWS)) { expect(f[0]).toBe("welcome"); expect(f).not.toContain("recovery"); expect(f[f.length - 1]).toBe("model"); }
+  });
+  it("Quick start goes from Welcome straight to done, only for the personal path", () => {
+    expect(EXPRESS).toEqual(["welcome"]);
+    expect(flowOf("me", true)).toBe(EXPRESS);
+    expect(flowOf("org", true)).toBe(FLOWS.org);
+    expect(nextStep("me", "welcome", true)).toBe("done");
+    expect(prevStep("me", "done", true)).toBe("welcome");
+    expect(stepInfo("me", "done", true)).toEqual({ index: 1, total: 1 });
+    expect(nextStep("portal", "welcome", true)).toBe("portal");
   });
   it("resumes from stored progress and ignores anything stale", () => {
     expect(parseProgress({ v: 1, start: "org", step: "managed", apps: ["dev.mini.notes", 3] })).toEqual({ v: 1, start: "org", step: "managed", apps: ["dev.mini.notes"] });
@@ -33,6 +46,30 @@ describe("onboarding", () => {
     expect(parseProgress({ v: 1, start: "team", step: "apps" })).toBeUndefined();
     expect(parseProgress(null)).toBeUndefined();
   });
+  it("resumes a run saved by an older build at the first step instead of starting over", () => {
+    expect(parseProgress({ v: 1, start: "me", step: "recovery" })?.step).toBe("workspace");
+    expect(parseProgress({ v: 1, start: "org", step: "recovery" })?.step).toBe("account");
+    expect(parseProgress({ v: 1, start: "portal", step: "workspace" })?.step).toBe("portal");
+  });
+  it("keeps Quick start and the workspace name across a quit", () => {
+    expect(parseProgress({ v: 1, start: "me", step: "done", express: true, name: "Home" })).toEqual({ v: 1, start: "me", step: "done", apps: undefined, express: true, name: "Home" });
+    // A stale express flag on another path, or a step that Quick start does not have, is dropped.
+    expect(parseProgress({ v: 1, start: "org", step: "account", express: true })?.express).toBeUndefined();
+    expect(parseProgress({ v: 1, start: "me", step: "apps", express: true })?.step).toBe("welcome");
+    expect(parseProgress({ v: 1, start: "me", step: "welcome", name: 42 })?.name).toBeUndefined();
+    expect(parseProgress({ v: 1, start: "me", step: "welcome", name: "x".repeat(200) })?.name).toHaveLength(MAX_NAME);
+  });
+  it("checks the workspace name and decides whether to rename or create", () => {
+    expect(DEFAULT_WORKSPACE).toBe("Personal");
+    expect(nameProblem("  ")).toMatch(/name/);
+    expect(nameProblem("x".repeat(61))).toMatch(/under 60/);
+    expect(nameProblem("Personal")).toBeUndefined();
+    const local = [{ id: "local:ws_1", name: "Personal" }, { id: "local:ws_2", name: "Home" }];
+    expect(workspacePlan("Personal", local, "local:ws_1")).toEqual({ kind: "keep" });
+    expect(workspacePlan(" Studio ", local, "local:ws_2")).toEqual({ kind: "rename", id: "local:ws_2" });
+    expect(workspacePlan("Studio", local, "acct:ws")).toEqual({ kind: "rename", id: "local:ws_1" });
+    expect(workspacePlan("Studio", [])).toEqual({ kind: "create" });
+  });
   it("finds the Dashboard and leaves browser engines to their own step", () => {
     expect(dashboardId(["dev.mini.notes", "dev.mini.dashboard"])).toBe("dev.mini.dashboard");
     expect(dashboardId(["dev.mini.notes"])).toBeUndefined();
@@ -40,14 +77,22 @@ describe("onboarding", () => {
     expect(sortFirstParty([e("notes"), e("dashboard"), e("browser")]).map((x) => x.name)).toEqual(["Dashboard", "Browser", "Notes"]);
     expect(defaultSelection([e("dashboard"), e("calendar")])).toEqual(["dev.mini.dashboard"]);
   });
-  it("preselects the five first-party apps that are not installed yet", () => {
-    const all = [e("browser"), e("agent"), e("terminal"), e("editor"), e("notes", { installed: true }), e("calendar"), e("board", { source: "portal:a" })];
+  it("preselects the whole first-party starter pack that is not installed yet, in sidebar order", () => {
+    expect(DEFAULT_APPS).toEqual(["dashboard", "browser", "agent", "notes", "editor", "terminal", "files", "sysmon", "recipes", "teamboard", "vault", "builder"]);
+    const all = [...DEFAULT_APPS].reverse().map((id) => e(id, { installed: id === "notes" })).concat([e("calendar"), e("board", { source: "portal:a" })]);
     const local = localEntries(all);
-    expect(local).toHaveLength(6);
-    expect(defaultSelection(local)).toEqual(["dev.mini.browser", "dev.mini.agent", "dev.mini.terminal", "dev.mini.editor"]);
+    expect(local).toHaveLength(13);
+    expect(defaultSelection(local)).toEqual(DEFAULT_APPS.filter((x) => x !== "notes").map((x) => `dev.mini.${x}`));
   });
   it("sorts first-party apps in sidebar order", () => {
-    expect(sortFirstParty([e("notes"), e("calendar"), e("browser"), e("terminal")]).map((x) => x.name)).toEqual(["Browser", "Terminal", "Notes", "Calendar"]);
+    expect(sortFirstParty([e("notes"), e("calendar"), e("browser"), e("terminal")]).map((x) => x.name)).toEqual(["Browser", "Notes", "Terminal", "Calendar"]);
+  });
+  it("installs in small batches and counts settled rows", () => {
+    expect(batches([1, 2, 3, 4, 5, 6, 7], 3)).toEqual([[1, 2, 3], [4, 5, 6], [7]]);
+    expect(batches([], 3)).toEqual([]);
+    expect(batches([1, 2], 0)).toEqual([[1], [2]]);
+    expect(settledCount({ a: "waiting", b: "installing", c: "installed", d: "failed", e: "review" })).toBe(3);
+    expect(ROW_TEXT.installed).toBe("Ready");
   });
   it("counts permissions that need a decision", () => {
     expect(askCount([{ reviewId: "1", app: { id: "a", name: "A", version: "1", publisher: "p" }, scope: { kind: "user" }, capabilities: [{ id: "storage.kv", autoGranted: true }, { id: "host.pty", autoGranted: false }] }])).toBe(1);
@@ -57,6 +102,53 @@ describe("onboarding", () => {
     expect(newAccountId(["a1"], after)).toBe("a2");
     expect(newAccountId(["a1", "a2"], after, "https://ACME.test")).toBe("a2");
     expect(newAccountId([], [])).toBeUndefined();
+  });
+});
+
+describe("onboarding: zero-config models", () => {
+  const rt = (kind: string, o: Partial<ProviderDiscovery["runtimes"][number]> = {}) => ({ kind, label: kind === "ollama" ? "Ollama" : "LM Studio", baseUrl: "http://localhost", reachable: true, models: ["m1"], ...o });
+  const key = (envVar: string, provider: string, present = true) => ({ envVar, provider, present });
+  it("connects nothing when a provider is already set up", () => {
+    expect(pickAutoConnect({ runtimes: [rt("ollama")], envKeys: [] }, [{ kind: "anthropic" }])).toBeUndefined();
+  });
+  it("prefers a local runtime with models, then an env key, then a bare runtime", () => {
+    expect(pickAutoConnect({ runtimes: [rt("lmstudio", { models: [] }), rt("ollama")], envKeys: [key("OPENAI_API_KEY", "openai")] }, [])).toEqual({ kind: "ollama" });
+    expect(pickAutoConnect({ runtimes: [rt("ollama", { reachable: false })], envKeys: [key("OPENAI_API_KEY", "openai"), key("ANTHROPIC_API_KEY", "anthropic")] }, [])).toEqual({ envVar: "ANTHROPIC_API_KEY" });
+    expect(pickAutoConnect({ runtimes: [rt("lmstudio", { models: [] })], envKeys: [key("GEMINI_API_KEY", "gemini", false)] }, [])).toEqual({ kind: "lmstudio" });
+    expect(pickAutoConnect({ runtimes: [], envKeys: [] }, [])).toBeUndefined();
+  });
+  it("labels what it found in plain words", () => {
+    expect(runtimeLabel(rt("ollama", { models: ["a", "b", "c"] }))).toBe("Ollama · 3 models on this computer");
+    expect(runtimeLabel(rt("ollama", { models: ["a"] }))).toBe("Ollama · 1 model on this computer");
+    expect(runtimeLabel(rt("ollama", { models: [] }))).toMatch(/no models yet/);
+    expect(runtimeLabel(rt("ollama", { reachable: false }))).toMatch(/not running/);
+    expect(envKeyLabel(key("ANTHROPIC_API_KEY", "anthropic"))).toBe("ANTHROPIC_API_KEY detected in environment");
+    const d = { runtimes: [rt("ollama")], envKeys: [key("OPENAI_API_KEY", "openai")] };
+    expect(autoConnectName(d, { kind: "ollama" })).toBe("Ollama");
+    expect(autoConnectName(d, { envVar: "OPENAI_API_KEY" })).toBe("openai");
+    expect(isConnected("ollama", [{ kind: "ollama" }])).toBe(true);
+    expect(NO_MODEL_APPS).toContain("Team Board");
+  });
+});
+
+describe("onboarding: 1-click team portal", () => {
+  it("checks the listen address", () => {
+    expect(DEFAULT_LISTEN).toBe("127.0.0.1:7420");
+    expect(listenProblem("127.0.0.1:7420")).toBeUndefined();
+    expect(listenProblem("0.0.0.0:80")).toBeUndefined();
+    expect(listenProblem("portal.local:7420")).toBeUndefined();
+    expect(listenProblem("127.0.0.1")).toMatch(/host:port/);
+    expect(listenProblem("127.0.0.1:99999")).toMatch(/host:port/);
+    expect(listenProblem("http://x:1")).toMatch(/host:port/);
+  });
+  it("connects to the host's address, else the listen address on this computer", () => {
+    expect(portalUrlOf({ listenUrl: "http://127.0.0.1:7420/" }, "x:1")).toBe("http://127.0.0.1:7420");
+    expect(portalUrlOf(undefined, "0.0.0.0:7420")).toBe("http://127.0.0.1:7420");
+    expect(portalUrlOf({ listenUrl: null }, " 10.0.0.2:9000 ")).toBe("http://10.0.0.2:9000");
+  });
+  it("keeps the command for operators hosting elsewhere", () => {
+    expect(portalCommand("127.0.0.1:7420", false)).toBe("mini portal --data ~/mini-portal --listen 127.0.0.1:7420");
+    expect(portalCommand("", true)).toBe("mini portal --data ~/mini-portal --listen 127.0.0.1:7420 --seed-demo");
   });
 });
 

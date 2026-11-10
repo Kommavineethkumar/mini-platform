@@ -244,6 +244,26 @@ export interface RetentionInfo { days: number; personDays: number; default: numb
 export interface RetentionView { classes: Record<RetentionClass, RetentionInfo>; preview: { count: number; answered: string | null }; lastSweep: number | null }
 export interface SealedInfo { sealed: { id: string; label: string; where: string }[]; visible: string[]; notProtected: string[] }
 
+/** `GET /models/providers/discover`: what Mini found without asking. */
+export interface ProviderDiscovery {
+  runtimes: { kind: string; label: string; baseUrl: string; reachable: boolean; models: string[] }[];
+  envKeys: { envVar: string; provider: string; present: boolean }[];
+}
+/** Keep only well-formed rows, so a partial answer never breaks first run. */
+export function normalizeDiscovery(raw: unknown): ProviderDiscovery {
+  const r = (raw ?? {}) as Partial<Record<keyof ProviderDiscovery, unknown>>;
+  const runtimes = (Array.isArray(r.runtimes) ? r.runtimes : []).filter((x: any) => x && typeof x.kind === "string").map((x: any) => ({
+    kind: x.kind as string, label: typeof x.label === "string" && x.label ? x.label : x.kind, baseUrl: typeof x.baseUrl === "string" ? x.baseUrl : "",
+    reachable: x.reachable === true, models: Array.isArray(x.models) ? x.models.filter((m: unknown): m is string => typeof m === "string") : [],
+  }));
+  const envKeys = (Array.isArray(r.envKeys) ? r.envKeys : []).filter((x: any) => x && typeof x.envVar === "string").map((x: any) => ({
+    envVar: x.envVar as string, provider: typeof x.provider === "string" ? x.provider : "", present: x.present === true,
+  }));
+  return { runtimes, envKeys };
+}
+/** `GET /portal/local`: the portal Mini runs for a team on this computer. */
+export interface LocalPortalStatus { running: boolean; listenUrl?: string | null; dataDir: string; pid?: number | null; lastError?: string | null; setupCode?: string | null }
+
 export const api = {
   status: () => req<{ version: string; role: string; profile: string; uptimeMs: number; portals: { id: string; url: string; status: string }[] }>("GET", "/api/v1/status"),
 
@@ -258,6 +278,11 @@ export const api = {
   accounts: () => req<any[]>("GET", "/api/v1/accounts"),
   connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string; register?: boolean }) => req<any>("POST", "/api/v1/accounts", b),
   removeAccount: (id: string) => req("DELETE", `/api/v1/accounts/${id}`),
+  /** The portal Mini manages on this computer (`mini portal` in the background). */
+  localPortal: () => req<LocalPortalStatus>("GET", "/api/v1/portal/local"),
+  /** Start it and wait until it is healthy. */
+  localPortalStart: (b: { listen?: string; dataDir?: string; seedDemo?: boolean } = {}) => req<LocalPortalStatus>("POST", "/api/v1/portal/local/start", b),
+  localPortalStop: () => req<LocalPortalStatus>("POST", "/api/v1/portal/local/stop", {}),
   portal: <T = any>(account: string, method: string, path: string, body?: unknown) => req<T>(method, `/api/v1/portal/${account}/${path.replace(/^\//, "")}`, body),
 
   // apps and catalog
@@ -281,8 +306,13 @@ export const api = {
   usageRecord: (app: string, action?: string) => req<{ recorded: boolean }>("POST", "/api/v1/usage/record", { app, action }),
   usageClear: () => req<{ cleared: boolean }>("DELETE", "/api/v1/usage"),
   /** `replace: true` is the person's answer to `app_id_taken`: the review then carries `replaces` and a warning. */
-  install: async (source: unknown, scope: { kind: string; id?: string }, replace = false): Promise<{ status: "installed"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
-    const r = await req<any>("POST", "/api/v1/apps/install", { source, scope, ...(replace ? { replace: true } : {}) });
+  /**
+   * Install a package. `trustFirstParty` (first run's express install of bundled apps) asks the host to install a
+   * first-party package without a review; a host that still wants one answers `status: "review"` as usual.
+   */
+  install: async (source: unknown, scope: { kind: string; id?: string; trustFirstParty?: boolean }, replace = false): Promise<{ status: "installed"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
+    const { trustFirstParty, ...sc } = scope;
+    const r = await req<any>("POST", "/api/v1/apps/install", { source, scope: sc, ...(replace ? { replace: true } : {}), ...(trustFirstParty ? { trustFirstParty: true } : {}) });
     return r?.status === "review" ? { status: "review", review: normalizeReview(r.review) } : r;
   },
   confirmInstall: (reviewId: string, grants: string[]) => req<{ status: "installed"; app: InstalledApp }>("POST", "/api/v1/apps/install/confirm", { reviewId, grants }),
@@ -357,6 +387,13 @@ export const api = {
   providers: () => req<ModelProvider[]>("GET", "/api/v1/models/providers"),
   addProvider: (p: Omit<ModelProvider, "id" | "apiKeyItem"> & { apiKey?: string }) => req<ModelProvider>("POST", "/api/v1/models/providers", p),
   deleteProvider: (id: string) => req("DELETE", `/api/v1/models/providers/${id}`),
+  /** Local runtimes (Ollama, LM Studio) and model keys in the host's environment. An older host (404) or no host: nothing found. */
+  discoverProviders: async (): Promise<ProviderDiscovery> => {
+    try { return normalizeDiscovery(await req<unknown>("GET", "/api/v1/models/providers/discover")); }
+    catch { return { runtimes: [], envKeys: [] }; }
+  },
+  /** 1-click connect: register a discovered runtime (`kind`) or import an env key into the vault (`envVar`). */
+  autoConnectProvider: (b: { kind: string } | { envVar: string }) => req<ModelProvider>("POST", "/api/v1/models/providers/auto-connect", b),
   routing: () => req<Record<string, string>>("GET", "/api/v1/models/routing"),
   saveRouting: (r: Record<string, string>) => req("PUT", "/api/v1/models/routing", r),
   dpStatus: () => req<DataProtectionStatus>("GET", "/api/v1/data-protection/status"),

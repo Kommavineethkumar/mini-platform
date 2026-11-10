@@ -612,7 +612,7 @@ async fn drain<R: AsyncRead + Unpin>(mut r: R, svc: Arc<Svc>) {
     }
 }
 
-/// Memory and CPU of a helper's whole process group (Linux `/proc`). `None` elsewhere.
+/// Memory and CPU of a helper's whole process group.
 pub fn group_stats(pgid: u32) -> Option<Value> {
     #[cfg(target_os = "linux")]
     {
@@ -642,11 +642,45 @@ pub fn group_stats(pgid: u32) -> Option<Value> {
         }
         Some(json!({ "processes": procs, "memoryBytes": rss, "cpuMs": cpu_ticks * 1000 / tick }))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        let output = std::process::Command::new("ps").args(["-axo", "pid=,pgid=,rss=,time="]).output().ok()?;
+        if !output.status.success() { return None; }
+        parse_group_stats(&String::from_utf8_lossy(&output.stdout), pgid)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = pgid;
         None
     }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_group_stats(output: &str, pgid: u32) -> Option<Value> {
+    let (mut processes, mut memory_bytes, mut cpu_ms) = (0u32, 0u64, 0u64);
+    for line in output.lines() {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        if fields.len() != 4 || fields[0].parse::<u32>().is_err() || fields[1].parse::<u32>().ok() != Some(pgid) { continue; }
+        let Some(rss) = fields[2].parse::<u64>().ok().and_then(|v| v.checked_mul(1024)) else { continue };
+        let time = fields[3];
+        let (days, time) = match time.split_once('-') {
+            Some((days, time)) => match days.parse::<u64>() { Ok(days) => (days, time), Err(_) => continue },
+            None => (0, time),
+        };
+        let parts: Vec<_> = time.split(':').collect();
+        let (hours, minutes, seconds) = match parts.as_slice() {
+            [minutes, seconds] => (Some(0), minutes.parse::<u64>().ok(), *seconds),
+            [hours, minutes, seconds] => (hours.parse::<u64>().ok(), minutes.parse::<u64>().ok(), *seconds),
+            _ => continue,
+        };
+        let (Some(hours), Some(minutes), Ok(seconds)) = (hours, minutes, seconds.parse::<f64>()) else { continue };
+        if !seconds.is_finite() || !(0.0..60.0).contains(&seconds) { continue; }
+        let Some(ms) = days.checked_mul(24).and_then(|v| v.checked_add(hours)).and_then(|v| v.checked_mul(60)).and_then(|v| v.checked_add(minutes)).and_then(|v| v.checked_mul(60_000)).and_then(|v| v.checked_add((seconds * 1000.0).round() as u64)) else { continue };
+        processes += 1;
+        memory_bytes = memory_bytes.saturating_add(rss);
+        cpu_ms = cpu_ms.saturating_add(ms);
+    }
+    (processes > 0).then(|| json!({ "processes": processes, "memoryBytes": memory_bytes, "cpuMs": cpu_ms }))
 }
 
 // ---------------------------------------------------------------- loopback proxy
@@ -875,6 +909,24 @@ async fn bridge_ws(client: WebSocket, port: u16, target: String, mut done: watch
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_macos_group_stats() {
+        let ps = " 12 42 100 1:02.50\n13 42 200 1:02:03.25\n14 7 999 0:01.00\n15 42 bad 0:01.00\n";
+        assert_eq!(parse_group_stats(ps, 42), Some(json!({"processes": 2, "memoryBytes": 307200, "cpuMs": 3785750})));
+        assert_eq!(parse_group_stats(ps, 99), None);
+        assert_eq!(parse_group_stats("1 42 1 64:47.96", 42).unwrap()["cpuMs"], 3887960);
+        assert_eq!(parse_group_stats("1 42 1 1-02:03:04.00", 42).unwrap()["cpuMs"], 93784000);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn group_stats_finds_own_process_group() {
+        let pgid = unsafe { libc::getpgrp() } as u32;
+        let stats = group_stats(pgid).expect("own process group is visible");
+        assert!(stats["processes"].as_u64().unwrap() > 0);
+        assert!(stats["memoryBytes"].as_u64().unwrap() > 0);
+    }
 
     #[test]
     fn strips_only_the_token() {

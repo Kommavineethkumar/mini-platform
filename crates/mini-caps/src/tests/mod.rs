@@ -8,3 +8,5 @@ mod process;
 #[cfg(unix)]
 mod pty;
 mod vault;
+
+mod totp;

@@ -5,6 +5,7 @@ pub mod admin;
 pub mod orgs;
 pub mod packages;
 pub mod skills;
+pub mod snapshots;
 
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
@@ -320,10 +321,17 @@ fn register_device(tx: &mut dyn Tx, user: &User, d: DeviceIn, now: i64) -> MiniR
             return Ok(existing);
         }
     }
-    let needs_approval = tx.orgs_for_user(&user.id)?.into_iter().any(|(o, m)| {
-        m.status == MemberStatus::Active
-            && tx.policy_published(&o.id, PolicyArea::Devices).ok().flatten().is_some_and(|p| device_needs_approval(&p.json, &ver))
-    });
+    // the orgs whose device policy holds this device back until an admin approves it
+    let approving_orgs: Vec<String> = tx
+        .orgs_for_user(&user.id)?
+        .into_iter()
+        .filter(|(o, m)| {
+            m.status == MemberStatus::Active
+                && tx.policy_published(&o.id, PolicyArea::Devices).ok().flatten().is_some_and(|p| device_needs_approval(&p.json, &ver))
+        })
+        .map(|(o, _)| o.id)
+        .collect();
+    let needs_approval = !approving_orgs.is_empty();
     let dev = Device {
         id: new_id("dev"),
         user_id: user.id.clone(),
@@ -335,7 +343,7 @@ fn register_device(tx: &mut dyn Tx, user: &User, d: DeviceIn, now: i64) -> MiniR
         last_seen_at: now,
     };
     tx.insert_device(&dev)?;
-    audit(tx, None, Some(user), "device.register", "device", &dev.id, json!({"name": dev.name, "os": dev.os}))?;
+    audit(tx, None, Some(user), "device.register", "device", &dev.id, json!({"name": dev.name, "os": dev.os, "status": dev.status, "orgIds": approving_orgs}))?;
     Ok(dev)
 }
 

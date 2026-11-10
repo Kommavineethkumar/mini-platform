@@ -1,21 +1,194 @@
 // In-app sections: start page, history, bookmarks manager.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { signal } from "@preact/signals";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Button, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select } from "@mini/kit";
+import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml } from "../core/bookmarkImport";
 import { groupByDay, searchHistory } from "../core/history";
-import { hostOf } from "../core/url";
-import { allHistory, bm, bookmarks, clearHistory, history, loadHostHistory, mutateBookmarks, uid } from "../state";
+import type { SearchEngine } from "../core/types";
+import { hostOf, parseInput, urlKey } from "../core/url";
+import { mini } from "../mini";
+import { allHistory, bm, bookmarks, clearHistory, history, loadHostHistory, mutateBookmarks, settings, uid } from "../state";
 import { SiteTile } from "./common";
 
+// ---------------------------------------------------------------- start page
+
+export type SearchScope = "web" | "github" | "mdn" | "wikipedia";
+export const SEARCH_SCOPES: { value: SearchScope; label: string; url?: string }[] = [
+  { value: "web", label: "Web" },
+  { value: "github", label: "GitHub", url: "https://github.com/search?type=repositories&q=" },
+  { value: "mdn", label: "MDN", url: "https://developer.mozilla.org/en-US/search?q=" },
+  { value: "wikipedia", label: "Wikipedia", url: "https://en.wikipedia.org/w/index.php?search=" },
+];
+
+/**
+ * What to open for what was typed on the start page: an address opens as is (the omnibox's rules); anything else is a
+ * search, with the person's engine for Web or on the chosen site. Null when there is nothing to open.
+ */
+export function resolveStartInput(text: string, scope: SearchScope = "web", engine: SearchEngine = settings.value.searchEngine): string | null {
+  const p = parseInput(text, engine);
+  if (p.kind === "empty") return null;
+  if (p.kind !== "search") return p.url;
+  const site = SEARCH_SCOPES.find((x) => x.value === scope)?.url;
+  return site ? site + encodeURIComponent(p.query) : p.url;
+}
+
+/** A few well-known places so a fresh install opens onto somewhere to go, not an empty page. */
+export const STARTERS: { url: string; title: string; sub: string }[] = [
+  { url: "https://en.wikipedia.org/", title: "Wikipedia", sub: "Encyclopedia" },
+  { url: "https://github.com/", title: "GitHub", sub: "Code" },
+  { url: "https://developer.mozilla.org/", title: "MDN Web Docs", sub: "Web reference" },
+  { url: "https://news.ycombinator.com/", title: "Hacker News", sub: "Tech news" },
+  { url: "https://www.youtube.com/", title: "YouTube", sub: "Video" },
+  { url: "https://www.openstreetmap.org/", title: "OpenStreetMap", sub: "Maps" },
+  { url: "https://stackoverflow.com/", title: "Stack Overflow", sub: "Q&A" },
+  { url: "https://arxiv.org/", title: "arXiv", sub: "Papers" },
+];
+
+/** Stored per person: the start page's suggestions were hidden. */
+export const HIDE_STARTERS_KEY = "browser.startHideSuggestions";
+export const startersHidden = signal<boolean | null>(null);
+async function loadStartersHidden() {
+  if (startersHidden.value !== null) return;
+  try { startersHidden.value = (await mini.kv.get<boolean>(HIDE_STARTERS_KEY)) === true; } catch { startersHidden.value = false; }
+}
+function setStartersHidden(v: boolean) {
+  startersHidden.value = v;
+  void mini.kv.set(HIDE_STARTERS_KEY, v).catch(() => { /* still hidden for this session */ });
+}
+
+function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privateTab: boolean }) {
+  const [text, setText] = useState("");
+  const [scope, setScope] = useState<SearchScope>("web");
+  const pills = useRef<HTMLDivElement>(null);
+  const label = SEARCH_SCOPES.find((x) => x.value === scope)!.label;
+  const submit = (e: Event) => {
+    e.preventDefault();
+    const url = resolveStartInput(text, scope);
+    if (url) onOpen(url);
+  };
+  const stepScope = (e: KeyboardEvent) => {
+    const i = SEARCH_SCOPES.findIndex((x) => x.value === scope);
+    const n = e.key === "ArrowRight" || e.key === "ArrowDown" ? (i + 1) % SEARCH_SCOPES.length : e.key === "ArrowLeft" || e.key === "ArrowUp" ? (i - 1 + SEARCH_SCOPES.length) % SEARCH_SCOPES.length : -1;
+    if (n < 0) return;
+    e.preventDefault();
+    setScope(SEARCH_SCOPES[n]!.value);
+    requestAnimationFrame(() => pills.current?.querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus());
+  };
+  return (
+    <div class="start-search-wrap">
+      <form role="search" aria-label="Search or enter address" class={`start-search${privateTab ? " private" : ""}`} onSubmit={submit}>
+        <Icon name={privateTab ? "eyeoff" : "search"} size={16} />
+        <input type="text" name="q" value={text} aria-label="Search or enter address" autoComplete="off" spellcheck={false}
+          placeholder={scope === "web" ? "Search or enter address" : `Search ${label} or enter address`}
+          onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+        <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label}`} disabled={!text.trim()}><Icon name="right" size={14} /></button>
+      </form>
+      <div ref={pills} role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={stepScope}>
+        {SEARCH_SCOPES.map((x) => (
+          <button type="button" role="radio" aria-checked={x.value === scope} tabIndex={x.value === scope ? 0 : -1} class="start-scope" onClick={() => setScope(x.value)}>{x.label}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PrivateShield() {
+  const rows: [string, string, string][] = [
+    ["history", "No history", "Pages you open here aren't saved to history or suggestions."],
+    ["trash", "Cookies cleared on close", "Sign-ins and site data from this tab are deleted when it closes."],
+    ["shield", "Kept from the agent", "The agent never reads, drives or remembers a private page."],
+  ];
+  return (
+    <section class="start-shield" aria-label="Private browsing">
+      <div class="start-shield-head">
+        <span class="start-shield-ic" aria-hidden="true"><Icon name="shield" size={18} /></span>
+        <div><div class="t">You're browsing privately</div><div class="s">Downloads and bookmarks you make here are still kept.</div></div>
+      </div>
+      <ul>{rows.map(([icon, t, d]) => <li><Icon name={icon} size={14} /><span><b>{t}</b><span class="muted">{d}</span></span></li>)}</ul>
+    </section>
+  );
+}
+
+/** "Import bookmarks…": pick an exported bookmarks file (Safari, Chrome, Arc, Edge, Firefox) and merge it in. */
+export function ImportBookmarksButton({ size = "sm", kind }: { size?: "" | "sm"; kind?: "" | "ghost" | "primary" }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const onFile = async (e: Event) => {
+    const el = e.currentTarget as HTMLInputElement;
+    const file = el.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    try {
+      const html = await file.text();
+      const imp = parseBookmarkHtml(html, { existing: bookmarks.value.items.map((b) => b.url) });
+      if (!imp.recognized) { setStatus("No bookmarks found in that file"); return; }
+      let added = 0, foldersAdded = 0;
+      if (imp.items.length) {
+        await mutateBookmarks((s) => { const r = mergeBookmarkImport(s, imp, uid); added = r.added; foldersAdded = r.foldersAdded; return r.state; });
+      }
+      setStatus(importSummary(added, foldersAdded, imp.skipped.duplicate, imp.skipped.overCap));
+    } catch {
+      setStatus("Couldn't import that file");
+    } finally {
+      setBusy(false);
+      el.value = "";
+    }
+  };
+  return (
+    <span class="imp">
+      <Button size={size} kind={kind} icon="upload" disabled={busy} onClick={() => input.current?.click()}>Import bookmarks…</Button>
+      <input ref={input} type="file" accept=".html,.htm,text/html" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
+      <span class="imp-status" role="status" aria-live="polite">{status}</span>
+    </span>
+  );
+}
+
+export function importSummary(added: number, folders: number, duplicates: number, overCap: number): string {
+  const n = (k: number, w: string) => `${k.toLocaleString()} ${w}${k === 1 ? "" : "s"}`;
+  if (!added) return duplicates ? "Those bookmarks are already here" : "No new bookmarks found in that file";
+  let s = `Imported ${n(added, "bookmark")}`;
+  if (folders) s += ` into ${n(folders, "new folder")}`;
+  if (overCap) s += ` · ${overCap.toLocaleString()} more skipped (limit ${IMPORT_MAX.toLocaleString()})`;
+  return s;
+}
+
+function StarterTile({ s, onOpen }: { s: (typeof STARTERS)[number]; onOpen(url: string): void }) {
+  const saved = bookmarks.value.items.find((b) => urlKey(b.url) === urlKey(s.url));
+  const toggle = () => void mutateBookmarks((st) => (saved ? bm.remove(st, saved.id) : bm.add(st, { id: uid("b"), url: s.url, title: s.title, at: Date.now() })));
+  return (
+    <div class="qtile starter">
+      <button type="button" class="starter-open" onClick={() => onOpen(s.url)} title={s.url} aria-label={`Open ${s.title}`}>
+        <SiteTile url={s.url} title={s.title} size={28} /><span class="n">{s.title}</span><span class="d">{s.sub}</span>
+      </button>
+      <button type="button" class={`starter-pin${saved ? " on" : ""}`} aria-pressed={!!saved} aria-label={saved ? `Remove ${s.title} from bookmarks` : `Add ${s.title} to bookmarks`} title={saved ? "In bookmarks" : "Add to bookmarks"} onClick={toggle}>
+        <span class="starter-pin-ic" data-on={saved ? "0" : "1"}><Icon name="plus" size={12} /></span>
+        <span class="starter-pin-ic" data-on={saved ? "1" : "0"}><Icon name="check" size={12} /></span>
+      </button>
+    </div>
+  );
+}
+
 export function StartPage({ onOpen, privateTab }: { onOpen(url: string): void; privateTab: boolean }) {
-  const quick = bookmarks.value.items.slice(0, 8);
+  useEffect(() => { void loadStartersHidden(); }, []);
   const recent = useMemo(() => {
     const seen = new Set<string>(); const out = [];
     for (let i = history.value.length - 1; i >= 0 && out.length < 6; i--) { const h = history.value[i]!; const k = hostOf(h.url); if (seen.has(k)) continue; seen.add(k); out.push(h); }
     return out;
   }, [history.value]);
+  const marks = bookmarks.value.items;
+  // A fresh start: nothing visited yet. Suggestions stay until there is history, or the person hides them.
+  const fresh = !privateTab && !recent.length;
+  const showStarters = fresh && startersHidden.value === false;
+  const starterKeys = new Set(STARTERS.map((x) => urlKey(x.url)));
+  const quick = (showStarters ? marks.filter((b) => !starterKeys.has(urlKey(b.url))) : marks).slice(0, 8);
   return (
-    <div class="int"><div class="int-in">
-      <PageHead icon={privateTab ? "eyeoff" : "globe"} title={privateTab ? "Private tab" : "New tab"} sub={privateTab ? "Pages you open here aren't saved to history, and cookies are cleared when the tab closes. They never reach the agent." : "Search or type an address above."} />
+    <div class="int"><div class={`int-in start${privateTab ? " private" : ""}`}>
+      <div class="start-hero">
+        <h1 class="start-title">{privateTab ? "Private tab" : "New tab"}</h1>
+        <StartSearch onOpen={onOpen} privateTab={privateTab} />
+      </div>
+      {privateTab && <PrivateShield />}
       {quick.length > 0 && (
         <section aria-label="Bookmarks"><div class="cap" style={{ marginBottom: 8 }}>Bookmarks</div>
           <div class="qgrid">{quick.map((b) => <button type="button" class="qtile" onClick={() => onOpen(b.url)} title={b.url}><SiteTile url={b.url} title={b.title} size={28} /><span class="n">{b.title}</span></button>)}</div>
@@ -26,7 +199,27 @@ export function StartPage({ onOpen, privateTab }: { onOpen(url: string): void; p
           <div class="qgrid">{recent.map((h) => <button type="button" class="qtile" onClick={() => onOpen(h.url)} title={h.url}><SiteTile url={h.url} title={h.title} size={28} /><span class="n">{h.title || hostOf(h.url)}</span></button>)}</div>
         </section>
       )}
-      {!quick.length && (privateTab || !recent.length) && <Empty icon="globe" title="Nothing here yet" sub="Bookmark a page with the star and it will show up here." />}
+      {showStarters && (
+        <section aria-labelledby="starter-cap" class="starters">
+          <div class="start-row">
+            <div class="cap" id="starter-cap">Starter essentials</div>
+            <span style={{ flex: 1 }} />
+            <Button size="sm" kind="ghost" onClick={() => setStartersHidden(true)}>Hide suggestions</Button>
+          </div>
+          <div class="qgrid">{STARTERS.map((s) => <StarterTile s={s} onOpen={onOpen} />)}</div>
+        </section>
+      )}
+      {fresh && (
+        <section class="start-import" aria-label="Bring your bookmarks">
+          <span class="start-import-ic" aria-hidden="true"><Icon name="bookmark" size={16} /></span>
+          <div class="start-import-t">
+            <div class="t">{marks.length ? "Bring the rest of your bookmarks" : "Bring your bookmarks"}</div>
+            <div class="muted">Export them from Safari, Chrome, Arc, Edge or Firefox as an HTML file, then import it here.</div>
+          </div>
+          <ImportBookmarksButton />
+          {startersHidden.value === true && <Button size="sm" kind="ghost" onClick={() => setStartersHidden(false)}>Show suggestions</Button>}
+        </section>
+      )}
     </div></div>
   );
 }
@@ -83,7 +276,7 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
   const addFolder = () => { if (!name.trim()) return; const n = name; setName(""); void mutateBookmarks((s) => bm.addFolder(s, uid("f"), n)); };
   return (
     <div class="int"><div class="int-in" style={{ maxWidth: 960 }}>
-      <PageHead icon="bookmark" title="Bookmarks" count={b.items.length} sub="mini://bookmarks" />
+      <PageHead icon="bookmark" title="Bookmarks" count={b.items.length} sub="mini://bookmarks" right={<ImportBookmarksButton />} />
       <div style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
         <nav aria-label="Folders" style={{ width: 200, flex: "none", display: "flex", flexDirection: "column", gap: 2 }}>
           {nav("all", "All bookmarks", b.items.length)}

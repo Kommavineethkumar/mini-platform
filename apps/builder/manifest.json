@@ -1,0 +1,20 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.builder",
+  "name": "Builder",
+  "version": "1.0.0",
+  "publisher": { "id": "mini", "name": "Mini" },
+  "description": "A studio for making a Mini app. Start from a working blueprint, tick what it may use and read exactly what a person will be asked, edit the code beside a live preview, and export a folder that builds.",
+  "icon": "icon.svg",
+  "category": "developer",
+  "entry": { "ui": "ui/index.html" },
+  "views": [
+    { "id": "main", "title": "Builder", "slots": ["full-page", "pane"], "default": "full-page" }
+  ],
+  "capabilities": [
+    { "id": "storage.kv", "reason": "Keep your drafts and the blueprint you were working on." },
+    { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Write the app folder you export into your workspace folder. Without it, Builder offers a download instead." }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}

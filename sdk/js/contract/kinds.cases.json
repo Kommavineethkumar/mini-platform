@@ -4,6 +4,7 @@
     {"name": "apps/agent", "file": "apps/agent/manifest.json", "kind": "app"},
     {"name": "apps/browser-chromium", "file": "apps/browser-chromium/manifest.json", "kind": "pack"},
     {"name": "apps/browser", "file": "apps/browser/manifest.json", "kind": "app"},
+    {"name": "apps/builder", "file": "apps/builder/manifest.json", "kind": "app"},
     {"name": "apps/dashboard", "file": "apps/dashboard/manifest.json", "kind": "app"},
     {"name": "apps/editor", "file": "apps/editor/manifest.json", "kind": "app"},
     {"name": "apps/island", "file": "apps/island/manifest.json", "kind": "app"},

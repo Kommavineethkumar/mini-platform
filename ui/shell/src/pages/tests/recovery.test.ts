@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DataProtectionStatus } from "../../api/client";
-import { canContinue, daysLabel, keyLines, lockText, parseDays, passphraseProblem, recoveryView } from "../onboarding/recoveryModel";
+import { canContinue, needsRecovery, daysLabel, keyLines, lockText, parseDays, passphraseProblem, recoveryView } from "../onboarding/recoveryModel";
 
 const base: DataProtectionStatus = { state: "ready", keystore: { backend: "x", level: "Standard", available: true }, recoveryPending: false, recovery: { acknowledged: false }, migration: { needed: false, unsealed: 0, running: false } };
 
@@ -19,6 +19,14 @@ describe("recovery key step (D13)", () => {
     expect(canContinue("saved", false)).toBe(true);
     expect(canContinue("setup", true)).toBe(false);
     expect(canContinue("unlock", true)).toBe(false);
+  });
+  it("offers the key as a non-blocking pill at the end of first run, not a wall", () => {
+    expect(needsRecovery(undefined)).toBe(false);
+    expect(needsRecovery(base)).toBe(true);
+    expect(needsRecovery({ ...base, recovery: { acknowledged: true } })).toBe(false);
+    expect(needsRecovery({ ...base, recovery: { acknowledged: true }, recoveryPending: true })).toBe(true);
+    expect(needsRecovery({ ...base, state: "needs_setup", recovery: { acknowledged: true } })).toBe(true);
+    expect(needsRecovery({ ...base, state: "locked" })).toBe(false);
   });
   it("checks the passphrase", () => {
     expect(passphraseProblem("short", "short")).toMatch(/at least 8/);

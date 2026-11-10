@@ -1,0 +1,230 @@
+//! Shared read-only snapshots (E1): a sanitized copy of a conversation, run, note or report that people
+//! outside the original app can open through an expiring, revocable link.
+//!
+//! Only the SHA-256 of the link token is stored, so the link exists only in the response of the create
+//! call. `visibility: "org"` needs a signed-in, active member of the org (and, for a snapshot tied to a
+//! workspace or project, someone who can see it); `"link"` needs only the link.
+
+use super::{audit, find_org, random_token};
+use crate::model::*;
+use crate::perm::{self, Perm, Target};
+use crate::redact;
+use crate::store::Tx;
+use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+pub const MAX_CONTENT_BYTES: usize = 512 * 1024;
+pub const DEFAULT_TTL_SEC: i64 = 30 * 24 * 3600;
+pub const MAX_TTL_SEC: i64 = 365 * 24 * 3600;
+pub const MIN_TTL_SEC: i64 = 60;
+const KINDS: &[&str] = &["conversation", "run", "note", "report"];
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotIn {
+    pub title: String,
+    pub kind: String,
+    pub content: String,
+    #[serde(default)]
+    pub visibility: Option<String>,
+    #[serde(default)]
+    pub workspace_id: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub expires_in_sec: Option<i64>,
+    /// Replace obvious secrets with `[REDACTED:kind]` instead of refusing the snapshot.
+    #[serde(default)]
+    pub redact: Option<bool>,
+}
+
+fn meta(tx: &mut dyn Tx, s: &SnapshotRow) -> MiniResult<Value> {
+    let by = match tx.user_by_id(&s.created_by)? {
+        Some(u) => json!({"id": u.id, "name": u.name}),
+        None => json!({"id": s.created_by, "name": "Unknown"}),
+    };
+    Ok(json!({
+        "id": s.id, "orgId": s.org_id, "title": s.title, "kind": s.kind, "visibility": s.visibility,
+        "workspaceId": s.workspace_id, "projectId": s.project_id, "createdBy": by,
+        "createdAt": s.created_at, "expiresAt": s.expires_at, "revokedAt": s.revoked_at, "bytes": s.content.len(),
+    }))
+}
+
+fn live(s: &SnapshotRow, now: i64) -> bool {
+    s.revoked_at.is_none() && s.expires_at > now
+}
+
+fn clean_title(t: &str) -> MiniResult<String> {
+    let t = t.trim();
+    if t.is_empty() || t.chars().count() > 200 || t.chars().any(|c| c.is_control()) {
+        return Err(MiniError::invalid("title must be 1–200 characters."));
+    }
+    Ok(t.to_string())
+}
+
+fn secrets_error(found: &[(&str, redact::Finding)]) -> MiniError {
+    let list: Vec<Value> = found.iter().map(|(field, f)| json!({"field": field, "kind": f.kind, "line": f.line})).collect();
+    MiniError::invalid("This snapshot contains what looks like a secret (API key, token or private key). Remove it, or set redact=true to replace it with a placeholder.")
+        .with_detail(json!({"code": "secrets_detected", "findings": list}))
+}
+
+/// May `user` see the snapshot's workspace / project (true when it has none)?
+fn scope_visible(tx: &mut dyn Tx, user: &User, s: &SnapshotRow) -> bool {
+    if let Some(p) = &s.project_id {
+        return perm::can(tx, user, Perm::ViewProject, &Target::Project(p.clone())).unwrap_or(false);
+    }
+    if let Some(w) = &s.workspace_id {
+        return perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.clone())).unwrap_or(false);
+    }
+    true
+}
+
+pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: SnapshotIn, public_url: Option<&str>) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(org.id.clone()))?;
+    let mut title = clean_title(&input.title)?;
+    if !KINDS.contains(&input.kind.as_str()) {
+        return Err(MiniError::invalid(format!("kind must be one of {}.", KINDS.join(", "))));
+    }
+    let visibility = input.visibility.as_deref().filter(|v| !v.is_empty()).unwrap_or("org").to_string();
+    if !matches!(visibility.as_str(), "org" | "link") {
+        return Err(MiniError::invalid("visibility must be org or link."));
+    }
+    if input.content.trim().is_empty() {
+        return Err(MiniError::invalid("content is empty."));
+    }
+    if input.content.len() > MAX_CONTENT_BYTES {
+        return Err(MiniError::invalid(format!("A snapshot is limited to {} KB of content.", MAX_CONTENT_BYTES / 1024)));
+    }
+    let ttl = input.expires_in_sec.unwrap_or(DEFAULT_TTL_SEC);
+    if !(MIN_TTL_SEC..=MAX_TTL_SEC).contains(&ttl) {
+        return Err(MiniError::invalid(format!("expiresInSec must be between {MIN_TTL_SEC} and {MAX_TTL_SEC} (one year).")));
+    }
+
+    // scope: a project implies its workspace; both must belong to this org and be visible to the creator
+    let (mut workspace_id, project_id) = (input.workspace_id.filter(|s| !s.is_empty()), input.project_id.filter(|s| !s.is_empty()));
+    if let Some(pid) = &project_id {
+        let p = tx.project_by_id(pid)?.ok_or_else(|| MiniError::not_found("Project not found."))?;
+        if p.org_id != org.id || workspace_id.as_ref().is_some_and(|w| w != &p.workspace_id) {
+            return Err(MiniError::invalid("The project does not belong to this organization / workspace."));
+        }
+        perm::require(tx, user, Perm::ViewProject, &Target::Project(p.id.clone()))?;
+        workspace_id = Some(p.workspace_id);
+    } else if let Some(wid) = &workspace_id {
+        let w = tx.workspace_by_id(wid)?.ok_or_else(|| MiniError::not_found("Workspace not found."))?;
+        if w.org_id != org.id {
+            return Err(MiniError::invalid("The workspace does not belong to this organization."));
+        }
+        perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.id.clone()))?;
+    }
+
+    // secrets: refuse, or replace when the caller asked for it
+    let mut content = input.content;
+    let mut found: Vec<(&str, redact::Finding)> = Vec::new();
+    let title_hits = redact::scan(&title);
+    let content_hits = redact::scan(&content);
+    found.extend(title_hits.iter().cloned().map(|f| ("title", f)));
+    found.extend(content_hits.iter().cloned().map(|f| ("content", f)));
+    let redactions = found.len();
+    if redactions > 0 {
+        if input.redact != Some(true) {
+            return Err(secrets_error(&found));
+        }
+        title = redact::redact(&title, &title_hits);
+        content = redact::redact(&content, &content_hits);
+    }
+
+    let now = now_ms();
+    let token = random_token();
+    let row = SnapshotRow {
+        id: new_id("snap"),
+        org_id: org.id.clone(),
+        token_hash: super::hash_token(&token),
+        title,
+        kind: input.kind,
+        content,
+        visibility,
+        workspace_id,
+        project_id,
+        created_by: user.id.clone(),
+        created_at: now,
+        expires_at: now + ttl * 1000,
+        revoked_at: None,
+        revoked_by: None,
+    };
+    tx.insert_snapshot(&row)?;
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        "snapshot.create",
+        "snapshot",
+        &row.id,
+        json!({
+            "title": row.title, "kind": row.kind, "visibility": row.visibility, "bytes": row.content.len(),
+            "workspaceId": row.workspace_id, "projectId": row.project_id, "expiresAt": row.expires_at, "redactions": redactions,
+        }),
+    )?;
+    let path = format!("/portal/v1/snapshots/{token}");
+    Ok(json!({
+        "snapshot": meta(tx, &row)?,
+        "token": token,
+        "path": path,
+        "url": public_url.map(|u| format!("{u}{path}")),
+        "redactions": redactions,
+    }))
+}
+
+/// Active snapshots of the org that `user` may see: their own, everything for org admins, and the others'
+/// whose workspace / project (if any) the user can see.
+pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let admin = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
+    let now = now_ms();
+    let mut out = Vec::new();
+    for s in tx.snapshots_for_org(&org.id)? {
+        if !live(&s, now) {
+            continue;
+        }
+        if s.created_by == user.id || admin || scope_visible(tx, user, &s) {
+            out.push(meta(tx, &s)?);
+        }
+    }
+    Ok(json!({"snapshots": out}))
+}
+
+/// `GET /snapshots/{token}`: the snapshot, when it is live and `viewer` may open it.
+pub fn open(tx: &mut dyn Tx, viewer: Option<&User>, token: &str) -> MiniResult<Value> {
+    let gone = || MiniError::not_found("This snapshot link is expired, revoked or does not exist.");
+    if token.is_empty() || token.len() > 200 {
+        return Err(gone());
+    }
+    let s = tx.snapshot_by_token_hash(&super::hash_token(token))?.ok_or_else(gone)?;
+    if !live(&s, now_ms()) {
+        return Err(gone());
+    }
+    if s.visibility == "org" {
+        let user = viewer.ok_or_else(|| MiniError::new(ErrorCode::Unauthenticated, "Sign in to open this snapshot."))?;
+        if !perm::can(tx, user, Perm::ReadOrg, &Target::Org(s.org_id.clone()))? || !scope_visible(tx, user, &s) {
+            return Err(gone());
+        }
+    }
+    Ok(json!({"snapshot": meta(tx, &s)?, "content": s.content, "readOnly": true}))
+}
+
+/// `DELETE /orgs/{org}/snapshots/{id}`: the creator or an org owner/admin revokes it at once.
+pub fn revoke(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let s = tx.snapshot_by_id(id)?.filter(|s| s.org_id == org.id).ok_or_else(|| MiniError::not_found("Snapshot not found."))?;
+    if s.created_by != user.id && !perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))? {
+        return Err(MiniError::forbidden("Only the person who shared this snapshot or an organization admin can revoke it."));
+    }
+    let changed = tx.revoke_snapshot(&s.id, now_ms(), &user.id)?;
+    if changed {
+        audit(tx, Some(&org.id), Some(user), "snapshot.revoke", "snapshot", &s.id, json!({"title": s.title, "createdBy": s.created_by}))?;
+    }
+    Ok(json!({"ok": true, "revoked": true, "alreadyRevoked": !changed}))
+}

@@ -3,6 +3,7 @@
 use crate::util::*;
 use crate::vault::Vault;
 use mini_contract::*;
+use rand::{seq::SliceRandom, Rng};
 use serde_json::{json, Value};
 
 pub struct VaultCap;
@@ -12,11 +13,18 @@ impl Capability for VaultCap {
         "vault"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["list", "fill", "use"]
+        &[
+            "list",
+            "fill",
+            "use",
+            "totpCode",
+            "generatePassword",
+            "checkPassword",
+        ]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
-            "list" => SideEffect::None,
+            "list" | "generatePassword" | "checkPassword" => SideEffect::None,
             _ => SideEffect::External,
         }
     }
@@ -34,6 +42,46 @@ impl Capability for VaultCap {
                         .collect();
                     json(json!({ "items": items, "locked": vault.status().locked }))
                 }
+                "totpCode" => {
+                    // The host currently applies per-use credential approval only to fill/list.
+                    // Until it recognizes this operation, refuse untrusted callers rather than bypass approval.
+                    if !matches!(call.actor, Actor::User | Actor::System) {
+                        return Err(MiniError::forbidden(
+                            "TOTP requires credential approval from the host",
+                        ));
+                    }
+                    let id = arg_str(&call.args, "id")?.to_string();
+                    let dir = call.env.profile_dir();
+                    let code = blocking(move || {
+                        let vault = Vault::open(&dir)?;
+                        if vault.status().locked {
+                            return Err(MiniError::forbidden("the vault is locked"));
+                        }
+                        let item = vault.reveal(&id)?;
+                        match &item.data {
+                            crate::vault::VaultData::Login {
+                                totp_secret: Some(secret),
+                                ..
+                            } if !secret.is_empty() => {
+                                let now = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map_err(|_| {
+                                        MiniError::internal("system clock is before Unix epoch")
+                                    })?
+                                    .as_secs();
+                                crate::totp::generate(secret, now)
+                            }
+                            _ => Err(MiniError::not_found("this login has no TOTP secret")),
+                        }
+                    })
+                    .await?;
+                    json(
+                        serde_json::to_value(code)
+                            .map_err(|_| MiniError::internal("could not serialize TOTP code"))?,
+                    )
+                }
+                "generatePassword" => json(generate_password(&call.args)?),
+                "checkPassword" => json(check_password(arg_str(&call.args, "password")?)),
                 "fill" => {
                     let webview = arg_str(&call.args, "webviewId")?.to_string();
                     let item_id = arg_str(&call.args, "itemId")?.to_string();
@@ -49,7 +97,10 @@ impl Capability for VaultCap {
                                 ));
                             }
                             let meta = vault.list(None).into_iter().find(|m| m.id == item_id);
-                            let site = meta.as_ref().and_then(|m| m.site.clone()).unwrap_or_default();
+                            let site = meta
+                                .as_ref()
+                                .and_then(|m| m.site.clone())
+                                .unwrap_or_default();
                             match meta.map(|m| m.kind).as_deref() {
                                 None => return Err(MiniError::not_found("no such vault item")),
                                 Some("login") => {}
@@ -104,4 +155,133 @@ impl Capability for VaultCap {
             }
         })
     }
+}
+
+fn option_bool(args: &Value, name: &str, default: bool) -> MiniResult<bool> {
+    match args.get(name) {
+        None => Ok(default),
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| MiniError::invalid(format!("{name} must be a boolean"))),
+    }
+}
+fn option_number(args: &Value, name: &str, default: u64) -> MiniResult<u64> {
+    match args.get(name) {
+        None => Ok(default),
+        Some(v) => v
+            .as_u64()
+            .ok_or_else(|| MiniError::invalid(format!("{name} must be a positive integer"))),
+    }
+}
+fn generate_password(args: &Value) -> MiniResult<Value> {
+    let mut rng = rand::rng();
+    if option_bool(args, "passphrase", false)? {
+        const WORDS: &[&str] = &[
+            "apple", "arch", "bamboo", "beacon", "berry", "birch", "bloom", "blue", "brave",
+            "brook", "cabin", "cedar", "cloud", "coral", "crane", "dawn", "delta", "drift",
+            "eagle", "earth", "ember", "fern", "field", "flame", "forest", "frost", "garden",
+            "glade", "glass", "globe", "gold", "grove", "harbor", "hazel", "hill", "island",
+            "jade", "lake", "lemon", "lunar", "maple", "meadow", "mist", "moon", "moss", "north",
+            "ocean", "olive", "opal", "orchid", "pearl", "pine", "rain", "river", "rose", "sky",
+            "snow", "solar", "stone", "sun", "tiger", "trail", "wave", "willow",
+        ];
+        let count = option_number(args, "words", 6)?;
+        if !(3..=20).contains(&count) {
+            return Err(MiniError::invalid("words must be between 3 and 20"));
+        }
+        let password = (0..count)
+            .map(|_| WORDS[rng.random_range(0..WORDS.len())])
+            .collect::<Vec<_>>()
+            .join("-");
+        return Ok(json!({"password": password}));
+    }
+    let length = option_number(args, "length", 20)? as usize;
+    if !(1..=1024).contains(&length) {
+        return Err(MiniError::invalid("length must be between 1 and 1024"));
+    }
+    let mut classes: Vec<&[u8]> = Vec::new();
+    for (name, chars, default) in [
+        ("uppercase", &b"ABCDEFGHIJKLMNOPQRSTUVWXYZ"[..], true),
+        ("lowercase", &b"abcdefghijklmnopqrstuvwxyz"[..], true),
+        ("digits", &b"0123456789"[..], true),
+        ("symbols", &b"!@#$%^&*()-_=+[]{}?"[..], true),
+    ] {
+        if option_bool(args, name, default)? {
+            classes.push(chars);
+        }
+    }
+    if classes.is_empty() || length < classes.len() {
+        return Err(MiniError::invalid(
+            "select character classes that fit the requested length",
+        ));
+    }
+    let all: Vec<u8> = classes.iter().flat_map(|c| c.iter().copied()).collect();
+    let mut password: Vec<u8> = classes
+        .iter()
+        .map(|c| c[rng.random_range(0..c.len())])
+        .collect();
+    while password.len() < length {
+        password.push(all[rng.random_range(0..all.len())]);
+    }
+    password.shuffle(&mut rng);
+    Ok(json!({"password": String::from_utf8(password).expect("ASCII password")}))
+}
+fn check_password(password: &str) -> Value {
+    let mut pool = 0u32;
+    if password.chars().any(|c| c.is_ascii_lowercase()) {
+        pool += 26;
+    }
+    if password.chars().any(|c| c.is_ascii_uppercase()) {
+        pool += 26;
+    }
+    if password.chars().any(|c| c.is_ascii_digit()) {
+        pool += 10;
+    }
+    if password
+        .chars()
+        .any(|c| c.is_ascii_punctuation() || c == ' ')
+    {
+        pool += 33;
+    }
+    if password.chars().any(|c| !c.is_ascii()) {
+        pool += 32;
+    }
+    let count = password.chars().count();
+    let unique = password
+        .chars()
+        .collect::<std::collections::HashSet<_>>()
+        .len();
+    let lower = password.to_lowercase();
+    let common = ["password", "123456", "qwerty", "letmein", "admin"]
+        .iter()
+        .any(|s| lower.contains(s));
+    let mut entropy = count as f64 * f64::from(pool.max(1)).log2();
+    if common {
+        entropy = entropy.min(20.0);
+    }
+    if unique <= 2 {
+        entropy = entropy.min(count as f64);
+    }
+    let score = if entropy < 28.0 {
+        0
+    } else if entropy < 36.0 {
+        1
+    } else if entropy < 60.0 {
+        2
+    } else if entropy < 80.0 {
+        3
+    } else {
+        4
+    };
+    let mut suggestions = Vec::new();
+    if count < 12 {
+        suggestions.push("Use at least 12 characters.");
+    }
+    if common || unique <= 2 {
+        suggestions.push("Avoid common words and repeated characters.");
+    }
+    if score < 4 {
+        suggestions.push("Use a longer random password or passphrase.");
+    }
+    json!({"entropyBits": (entropy * 10.0).round() / 10.0, "score": score, "label": (["Very weak", "Weak", "Fair", "Strong", "Very strong"][score]), "suggestions": suggestions})
 }

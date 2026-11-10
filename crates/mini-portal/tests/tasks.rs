@@ -403,7 +403,8 @@ fn every_change_writes_an_audit_row() {
     assert_eq!(create["detail"]["via"], "Release agent");
     assert_eq!(create["actorKind"], "user");
     let mv = rows.iter().find(|r| r["action"] == "task.move").unwrap();
-    assert_eq!(mv["detail"], json!({"title": "Audit me", "from": "To do", "to": "Doing"}));
+    // the scope rides along so the real-time stream can route the event to the people who see that board
+    assert_eq!(mv["detail"], json!({"title": "Audit me", "from": "To do", "to": "Doing", "workspaceId": c.w.eng, "projectId": null}));
     let cols = p.ok(p.get(&format!("/orgs/{}/audit?action=board.columns", c.w.org), &c.w.op));
     assert_eq!(cols["audit"].as_array().unwrap().len(), 1);
     // a no-op patch does not write

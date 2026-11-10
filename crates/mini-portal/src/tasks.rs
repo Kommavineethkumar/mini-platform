@@ -713,9 +713,9 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> Mini
     if !fields.is_empty() {
         let only_move = fields.iter().all(|f| f == "column" || f == "order");
         let (action, detail) = if only_move {
-            ("task.move", json!({"title": t.title, "from": column_name(&board, &from_column), "to": column_name(&board, &t.column_id)}))
+            ("task.move", json!({"title": t.title, "from": column_name(&board, &from_column), "to": column_name(&board, &t.column_id), "workspaceId": t.workspace_id, "projectId": t.project_id}))
         } else {
-            ("task.update", json!({"title": t.title, "fields": fields, "from": column_name(&board, &from_column), "to": column_name(&board, &t.column_id)}))
+            ("task.update", json!({"title": t.title, "fields": fields, "from": column_name(&board, &from_column), "to": column_name(&board, &t.column_id), "workspaceId": t.workspace_id, "projectId": t.project_id}))
         };
         audit(tx, &t.org_id, user, None, action, "task", &t.id, detail)?;
     }
@@ -753,7 +753,7 @@ pub fn delete_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> 
     let board = board_or_default(tx, &sc)?;
     tx.delete_task(&t.id)?;
     compact(tx, &board, &t.column_id)?;
-    audit(tx, &t.org_id, user, None, "task.delete", "task", &t.id, json!({"title": t.title, "column": column_name(&board, &t.column_id), "createdBy": t.created_by}))?;
+    audit(tx, &t.org_id, user, None, "task.delete", "task", &t.id, json!({"title": t.title, "column": column_name(&board, &t.column_id), "createdBy": t.created_by, "workspaceId": t.workspace_id, "projectId": t.project_id}))?;
     Ok(json!({"ok": true}))
 }
 
@@ -773,7 +773,7 @@ pub fn add_comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> 
     let via = clean_via(input.via.as_deref())?;
     let c = TaskComment { id: new_id("tcm"), task_id: t.id.clone(), author_id: user.id.clone(), via, body, created_at: now_ms() };
     tx.insert_task_comment(&c)?;
-    audit(tx, &t.org_id, user, c.via.as_deref(), "task.comment", "task", &t.id, json!({"title": t.title, "commentId": c.id}))?;
+    audit(tx, &t.org_id, user, c.via.as_deref(), "task.comment", "task", &t.id, json!({"title": t.title, "commentId": c.id, "workspaceId": t.workspace_id, "projectId": t.project_id}))?;
     let mut names = Names::default();
     Ok(json!({"comment": comment_json(tx, &mut names, &c)?}))
 }

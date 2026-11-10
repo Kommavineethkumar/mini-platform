@@ -1,0 +1,23 @@
+import { describe, expect, it } from "vitest";
+import { checkManifest } from "@mini/sdk/vite";
+import manifest from "../manifest.json";
+import { CAPABILITY_IDS } from "../src/core/capabilities";
+
+describe("Builder's own manifest", () => {
+  it("is valid for the SDK's check", () => {
+    expect(checkManifest(manifest)).toEqual([]);
+  });
+  it("is Mini's own app: dev.mini.builder, publisher mini, category developer", () => {
+    expect(manifest).toMatchObject({ schema: "mini.app/v1", id: "dev.mini.builder", name: "Builder", category: "developer", publisher: { id: "mini", name: "Mini" } });
+  });
+  it("asks for storage and one workspace folder, and has no worker", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "host.fs"]);
+    expect(manifest.capabilities.every((c) => c.reason.length > 10)).toBe(true);
+    expect(manifest.capabilities.every((c) => (CAPABILITY_IDS as readonly string[]).includes(c.id))).toBe(true);
+    expect(manifest.capabilities[1]).toMatchObject({ roots: ["${workspace}"], mode: "rw" });
+    expect(manifest.entry).toEqual({ ui: "ui/index.html" });
+  });
+  it("opens as a full page and in a pane", () => {
+    expect(manifest.views).toEqual([{ id: "main", title: "Builder", slots: ["full-page", "pane"], default: "full-page" }]);
+  });
+});

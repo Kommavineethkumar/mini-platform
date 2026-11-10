@@ -1,0 +1,148 @@
+// From a Draft to a runnable Mini app: the manifest, and the whole folder (manifest, package.json, src/main.tsx, src/styles.css, README…).
+import { partsOf } from "./blueprints";
+import { review, toManifestCapability } from "./capabilities";
+import type { Draft } from "./types";
+
+/** Size budgets. The skill limit is the host's (files over 64 KB are skipped); the rest keep a starter small and its review readable. */
+export const LIMITS = {
+  manifestBytes: 64 * 1024,
+  skillBytes: 64 * 1024,
+  fileBytes: 256 * 1024,
+  totalBytes: 1024 * 1024,
+  nameChars: 40,
+  descriptionChars: 300,
+} as const;
+
+const enc = new TextEncoder();
+export const byteLength = (s: string) => enc.encode(s).length;
+
+/** `Quick commands` → `quick-commands`: a folder and package name. */
+export function slugify(name: string): string {
+  const s = name.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/g, "");
+  return s || "my-app";
+}
+
+/** The `name:` line of a SKILL.md, when it has one. */
+export function skillName(md: string): string {
+  const m = /^---\s*\n([\s\S]*?)\n---/.exec(md);
+  const line = m?.[1]?.split("\n").find((l) => /^name\s*:/.test(l));
+  return line ? line.replace(/^name\s*:\s*/, "").trim().replace(/^["']|["']$/g, "") : "";
+}
+
+function merge(into: Record<string, unknown>, key: string, value: unknown) {
+  if (value === undefined) return;
+  const cur = into[key];
+  if (Array.isArray(value)) into[key] = [...((cur as unknown[]) ?? []), ...value];
+  else if (value && typeof value === "object") into[key] = { ...((cur as object) ?? {}), ...(value as object) };
+  else into[key] = value;
+}
+
+/** The manifest for a draft, as the object that goes into manifest.json. */
+export function draftToManifest(d: Draft): Record<string, unknown> {
+  const m: Record<string, unknown> = {};
+  for (const p of partsOf(d)) {
+    merge(m, "views", p.views);
+    merge(m, "actions", p.actions);
+    merge(m, "widgets", p.widgets);
+    merge(m, "background", p.background);
+    merge(m, "topbar", p.topbar);
+    merge(m, "skills", p.skills);
+  }
+  const hasView = Array.isArray(m.views) && (m.views as unknown[]).length > 0;
+  const out: Record<string, unknown> = {
+    schema: "mini.app/v1",
+    id: d.id,
+    name: d.name,
+    version: d.version,
+    publisher: { id: d.publisherId, name: d.publisherName },
+    description: d.description,
+    icon: "icon.svg",
+    category: "developer",
+    entry: { ...(hasView ? { ui: "ui/index.html" } : {}), worker: "worker.js" },
+  };
+  for (const k of ["views", "actions", "widgets", "skills", "background", "topbar"]) if (m[k] !== undefined) out[k] = m[k];
+  out.capabilities = d.capabilities.map(toManifestCapability);
+  out.roles = ["desktop", "server"];
+  out.minHost = "0.1.0";
+  return out;
+}
+
+export const manifestJson = (d: Draft) => JSON.stringify(draftToManifest(d), null, 2) + "\n";
+
+const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1.2"/></svg>\n';
+
+function readme(d: Draft): string {
+  const slug = slugify(d.name);
+  const caps = d.capabilities.map((c) => {
+    const r = review(c);
+    return `| ${r.title} | ${r.sentence}${r.sensitive ? " (needs a careful look)" : ""} | ${c.reason.trim() || "-"} |`;
+  });
+  return [
+    `# ${d.name}`,
+    "",
+    d.description,
+    "",
+    `A Mini app (\`${d.id}\`, version ${d.version}), made with Builder.`,
+    "",
+    "## Run it",
+    "",
+    `Put this folder in the Mini repository's \`apps/\` folder, then:`,
+    "",
+    "```sh",
+    "pnpm install",
+    `pnpm --filter @mini-app/${slug} build`,
+    `node tools/pack-apps.mjs --apps ${slug}`,
+    "```",
+    "",
+    "`mini app check .` tells you what is wrong with the manifest, naming the field.",
+    "",
+    "## What it asks for",
+    "",
+    ...(caps.length ? ["| Permission | What the review says | Why |", "| --- | --- | --- |", ...caps] : ["Nothing. It asks for no permissions."]),
+    "",
+    "## Files",
+    "",
+    "* `manifest.json`: id, views, actions, widgets and the permissions above.",
+    "* `src/main.tsx`, `src/styles.css`: the view.",
+    "* `src/worker.ts`: the actions. They run in the host and are the only code that reaches outside, through `ctx.cap(...)`.",
+    ...(d.surfaces.includes("skill") ? ["* `static/skills/*/SKILL.md`: the agent skill. It is guidance only; the agent still asks before every action."] : []),
+    "",
+  ].join("\n");
+}
+
+/** Every file of the exported app, path → text. Paths are relative to the app folder and always use `/`. */
+export function scaffoldFiles(d: Draft): Record<string, string> {
+  const slug = slugify(d.name);
+  const m = draftToManifest(d);
+  const hasView = !!(m.entry as { ui?: string }).ui;
+  const files: Record<string, string> = {
+    "manifest.json": JSON.stringify(m, null, 2) + "\n",
+    "package.json": JSON.stringify({
+      name: `@mini-app/${slug}`, version: d.version, private: true, type: "module",
+      scripts: { dev: "vite", build: "vite build", typecheck: "tsc -p tsconfig.json --noEmit", test: "vitest run --passWithNoTests" },
+      dependencies: { "@mini/kit": "workspace:*", "@mini/sdk": "workspace:*", "@mini/types": "workspace:*", preact: "10.29.8" },
+      devDependencies: { "@preact/preset-vite": "2.10.6", typescript: "5.9.3", vite: "7.3.7", vitest: "3.2.7" },
+    }, null, 2) + "\n",
+    "tsconfig.json": JSON.stringify({ extends: "../../tsconfig.base.json", compilerOptions: { noImplicitAny: false }, include: ["src", "test", "*.ts"] }, null, 2) + "\n",
+    "vite.config.ts": `import { defineMiniApp } from "@mini/sdk/vite";\n\nexport default defineMiniApp({ root: import.meta.dirname${hasView ? "" : ", headless: true"} });\n`,
+    "icon.svg": ICON,
+    "src/worker.ts": d.files.worker,
+    "README.md": readme(d),
+  };
+  if (hasView) {
+    files["index.html"] = `<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="utf-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1" />\n    <title>${escapeHtml(d.name)}</title>\n  </head>\n  <body>\n    <div id="app"></div>\n    <script type="module" src="./src/main.tsx"></script>\n  </body>\n</html>\n`;
+    files["src/main.tsx"] = d.files.view;
+    files["src/styles.css"] = d.files.styles;
+  }
+  if (m.skills) files[`static/skills/${slugify(skillName(d.files.skill) || slug)}/SKILL.md`] = d.files.skill;
+  return Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+/** The whole app as one text block, for "Copy all": `=== path ===` before each file. */
+export function bundleText(files: Record<string, string>): string {
+  return Object.entries(files).map(([p, t]) => `=== ${p} ===\n${t.endsWith("\n") ? t : t + "\n"}`).join("\n");
+}
+
+export const totalBytes = (files: Record<string, string>) => Object.values(files).reduce((n, t) => n + byteLength(t), 0);

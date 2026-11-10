@@ -380,3 +380,25 @@ pub struct BoardTemplateRow {
     pub created_by: String,
     pub created_at: i64,
 }
+
+/// A shared read-only snapshot (docs/design/portal-realtime-and-gateway.md § Shared snapshots). Only the
+/// SHA-256 of the link token is stored.
+#[derive(Debug, Clone)]
+pub struct SnapshotRow {
+    pub id: String,
+    pub org_id: String,
+    pub token_hash: String,
+    pub title: String,
+    /// conversation | run | note | report
+    pub kind: String,
+    pub content: String,
+    /// org | link
+    pub visibility: String,
+    pub workspace_id: Option<String>,
+    pub project_id: Option<String>,
+    pub created_by: String,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub revoked_at: Option<i64>,
+    pub revoked_by: Option<String>,
+}

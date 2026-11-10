@@ -1,48 +1,91 @@
-// First-run logic (pure, unit tested).
+// First-run logic (pure, unit tested in tests/flows.test.ts and tests/onboarding.express.ui.test.ts).
 import type { CatalogEntry } from "@mini/types";
-import type { InstallReview } from "../../api/client";
+import type { InstallReview, LocalPortalStatus, ModelProvider, ProviderDiscovery } from "../../api/client";
 
 export type Start = "me" | "org" | "portal";
-export type Step = "welcome" | "workspace" | "recovery" | "engine" | "apps" | "model" | "account" | "managed" | "portal" | "done";
+export type Step = "welcome" | "workspace" | "engine" | "apps" | "model" | "account" | "managed" | "portal" | "done";
 
-/** Every path: welcome, where Mini lives, the browser engine, starter apps, the agent's model. `done` ends each. */
+/**
+ * The customizable paths. Welcome picks the path (Just me / Join my organisation / Set up a portal); `done` ends each.
+ * The recovery key is not a step any more: it is a non-blocking pill on `done` (and in Settings, Privacy and data).
+ */
 export const FLOWS: Record<Start, Step[]> = {
-  me: ["welcome", "workspace", "recovery", "engine", "apps", "model"],
-  org: ["welcome", "workspace", "recovery", "account", "managed", "engine", "apps", "model"],
-  portal: ["welcome", "workspace", "recovery", "portal", "account", "managed", "engine", "apps", "model"],
+  me: ["welcome", "workspace", "engine", "apps", "model"],
+  org: ["welcome", "account", "managed", "engine", "apps", "model"],
+  portal: ["welcome", "portal", "account", "managed", "engine", "apps", "model"],
+};
+/** Quick start (personal only): Welcome, then straight to `done` with the full starter pack. */
+export const EXPRESS: Step[] = ["welcome"];
+
+/** The steps of a run. Express only applies to the personal path. */
+export const flowOf = (start: Start, express = false): Step[] => (express && start === "me" ? EXPRESS : FLOWS[start]);
+
+export const stepInfo = (start: Start, step: Step, express = false) => {
+  const f = flowOf(start, express);
+  return { index: step === "done" ? f.length : f.indexOf(step) + 1, total: f.length };
+};
+export const nextStep = (start: Start, step: Step, express = false): Step => { const f = flowOf(start, express); return f[f.indexOf(step) + 1] ?? "done"; };
+export const prevStep = (start: Start, step: Step, express = false): Step | undefined => {
+  const f = flowOf(start, express);
+  return step === "done" ? f[f.length - 1] : f[f.indexOf(step) - 1];
 };
 
-export const stepInfo = (start: Start, step: Step) => ({ index: step === "done" ? FLOWS[start].length : FLOWS[start].indexOf(step) + 1, total: FLOWS[start].length });
-export const nextStep = (start: Start, step: Step): Step => FLOWS[start][FLOWS[start].indexOf(step) + 1] ?? "done";
-export const prevStep = (start: Start, step: Step): Step | undefined => (step === "done" ? FLOWS[start][FLOWS[start].length - 1] : FLOWS[start][FLOWS[start].indexOf(step) - 1]);
-
 // ---------------------------------------------------------------- resume after a quit
-/** What first run remembers between launches: the path, the step and the apps picked so far. */
-export interface Progress { start: Start; step: Step; apps?: string[]; v: 1 }
+/** What first run remembers between launches: the path, the step, quick start or not, the apps and the workspace name. */
+export interface Progress { start: Start; step: Step; apps?: string[]; express?: boolean; name?: string; v: 1 }
 export const PROGRESS_KEY = "mini.onboarding.progress";
 const STARTS: Start[] = ["me", "org", "portal"];
+/** Steps of older builds that are gone now: resume at the first step after Welcome instead of starting over. */
+const RETIRED = ["recovery", "workspace"];
 
-/** Parse stored progress; anything unknown or stale falls back to the start (`undefined`). */
+/** Parse stored progress; anything unknown or stale falls back to the start (`welcome`, or `undefined` when unusable). */
 export function parseProgress(raw: unknown): Progress | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const p = raw as Partial<Progress>;
+  const p = raw as Partial<Progress> & { step?: string };
   if (p.v !== 1 || !STARTS.includes(p.start as Start)) return undefined;
   const start = p.start as Start;
-  const step = p.step === "done" || FLOWS[start].includes(p.step as Step) ? (p.step as Step) : "welcome";
+  const express = p.express === true && start === "me" ? true : undefined;
+  const flow = flowOf(start, express);
+  const step: Step = p.step === "done" || flow.includes(p.step as Step) ? (p.step as Step)
+    : typeof p.step === "string" && RETIRED.includes(p.step) && !express ? (flow[1] ?? "welcome")
+    : "welcome";
   const apps = Array.isArray(p.apps) ? p.apps.filter((x): x is string => typeof x === "string").slice(0, 64) : undefined;
-  return { v: 1, start, step, apps };
+  const name = typeof p.name === "string" ? p.name.slice(0, MAX_NAME) : undefined;
+  const out: Progress = { v: 1, start, step, apps };
+  if (express) out.express = true;
+  if (name !== undefined) out.name = name;
+  return out;
+}
+
+// ---------------------------------------------------------------- workspace name
+export const DEFAULT_WORKSPACE = "Personal";
+export const MAX_NAME = 60;
+/** A message for the workspace name field, or `undefined` when it can be used. */
+export function nameProblem(name: string): string | undefined {
+  const t = name.trim();
+  if (!t) return "Give your workspace a name.";
+  if (t.length > MAX_NAME) return `Keep it under ${MAX_NAME} characters.`;
+  return undefined;
+}
+/** What to do with the local workspace: nothing, rename the active one, or create one. */
+export function workspacePlan(name: string, local: { id: string; name: string }[], active?: string): { kind: "keep" } | { kind: "rename"; id: string } | { kind: "create" } {
+  const t = name.trim();
+  const cur = local.find((w) => w.id === active) ?? local[0];
+  if (!cur) return { kind: "create" };
+  return cur.name === t ? { kind: "keep" } : { kind: "rename", id: cur.id };
 }
 
 // ---------------------------------------------------------------- starter apps
-const DEFAULT_APPS = ["dashboard", "browser", "agent", "terminal", "editor", "notes"];
+/** The full first-party starter pack, in sidebar order. Every bundled app is preselected so Mini is complete on day one. */
+export const DEFAULT_APPS = ["dashboard", "browser", "agent", "notes", "editor", "terminal", "files", "sysmon", "recipes", "teamboard", "vault", "builder"];
 const base = (e: Pick<CatalogEntry, "packageId" | "name">) => (e.packageId.split(".").pop() ?? e.name).toLowerCase();
 
 /** Apps offered on first run: the local (built-in) catalog, without browser engines (the engine step offers those). */
 export const localEntries = (all: CatalogEntry[]) => all.filter((e) => e.source === "local" && !/\.engine\./.test(e.packageId));
 
-/** First-party apps preselected for first run (the Dashboard when it is bundled); already installed ones are left out. */
+/** First-party apps preselected for first run; already installed ones are left out. */
 export function defaultSelection(entries: CatalogEntry[]): string[] {
-  return entries.filter((e) => !e.installed && DEFAULT_APPS.includes(base(e))).map((e) => e.packageId);
+  return sortFirstParty(entries).filter((e) => !e.installed && DEFAULT_APPS.includes(base(e))).map((e) => e.packageId);
 }
 
 /** Order the first-party apps the way the sidebar lists them, then the rest by name. */
@@ -53,6 +96,20 @@ export function sortFirstParty(entries: CatalogEntry[]): CatalogEntry[] {
 
 /** The Dashboard's package id among installed app ids, if there is one. */
 export const dashboardId = (ids: string[]) => ids.find((id) => id.split(".").pop() === "dashboard");
+
+/** Split work into small batches, installed concurrently one batch at a time. */
+export function batches<T>(items: T[], size = 3): T[][] {
+  const n = Math.max(1, Math.floor(size));
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += n) out.push(items.slice(i, i + n));
+  return out;
+}
+
+export type RowState = "waiting" | "installing" | "installed" | "review" | "skipped" | "failed";
+/** Plain words for an install row. */
+export const ROW_TEXT: Record<RowState, string> = { waiting: "Waiting", installing: "Installing", installed: "Ready", review: "Needs your review", skipped: "Skipped", failed: "Failed" };
+/** Rows that have finished one way or another. */
+export const settledCount = (rows: Record<string, RowState>) => Object.values(rows).filter((v) => v !== "waiting" && v !== "installing").length;
 
 export interface InstallOutcome { installed: string[]; reviews: InstallReview[]; failed: { name: string; error: string }[] }
 
@@ -66,3 +123,56 @@ export function newAccountId(before: string[], after: { id: string; portalUrl: s
   const norm = (u: string) => u.replace(/\/+$/, "").toLowerCase();
   return portalUrl ? after.find((a) => norm(a.portalUrl) === norm(portalUrl))?.id : after[after.length - 1]?.id;
 }
+
+// ---------------------------------------------------------------- zero-config models
+export type AutoConnect = { kind: string } | { envVar: string };
+/** Env keys in the order Quick start prefers them. */
+const ENV_ORDER = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"];
+
+/**
+ * What Quick start connects on its own: nothing when a provider is already set up; else the first reachable local
+ * runtime that has models (on-device first, nothing leaves the computer), else a detected env key, else a reachable
+ * runtime without models yet.
+ */
+export function pickAutoConnect(d: ProviderDiscovery, providers: Pick<ModelProvider, "kind">[]): AutoConnect | undefined {
+  if (providers.length) return undefined;
+  const live = d.runtimes.filter((r) => r.reachable);
+  const withModels = live.find((r) => r.models.length > 0);
+  if (withModels) return { kind: withModels.kind };
+  const keys = d.envKeys.filter((k) => k.present).sort((a, b) => rank(a.envVar) - rank(b.envVar));
+  if (keys[0]) return { envVar: keys[0].envVar };
+  return live[0] ? { kind: live[0].kind } : undefined;
+}
+const rank = (v: string) => { const i = ENV_ORDER.indexOf(v); return i < 0 ? 99 : i; };
+
+/** "Ollama · 3 models on this computer". */
+export function runtimeLabel(r: ProviderDiscovery["runtimes"][number]): string {
+  if (!r.reachable) return `${r.label} · not running`;
+  const n = r.models.length;
+  return `${r.label} · ${n === 0 ? "running, no models yet" : `${n} ${n === 1 ? "model" : "models"} on this computer`}`;
+}
+/** "ANTHROPIC_API_KEY detected in environment". */
+export const envKeyLabel = (k: ProviderDiscovery["envKeys"][number]) => `${k.envVar} detected in environment`;
+/** What a 1-click connect is called in messages. */
+export const autoConnectName = (d: ProviderDiscovery, a: AutoConnect) =>
+  "kind" in a ? d.runtimes.find((r) => r.kind === a.kind)?.label ?? a.kind : d.envKeys.find((k) => k.envVar === a.envVar)?.provider ?? a.envVar;
+/** Is the provider a discovered item would create already connected? */
+export const isConnected = (kind: string, providers: Pick<ModelProvider, "kind">[]) => providers.some((p) => p.kind === kind);
+/** Apps that work right away without a model (the reassuring copy on Skip). */
+export const NO_MODEL_APPS = ["Browser", "Notes", "Files", "Editor", "Terminal", "Recipes", "Vault", "Team Board"];
+
+// ---------------------------------------------------------------- 1-click team portal
+export const DEFAULT_LISTEN = "127.0.0.1:7420";
+/** A message for the listen address, or `undefined` when it is `host:port`. */
+export function listenProblem(listen: string): string | undefined {
+  const m = /^([a-z0-9.-]+|\[[0-9a-f:]+\]):(\d{1,5})$/i.exec(listen.trim());
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 65535) return "Use host:port, like 127.0.0.1:7420.";
+  return undefined;
+}
+/** The address Mini connects to: the host's answer, else the listen address over http (0.0.0.0 means this computer). */
+export function portalUrlOf(st: Pick<LocalPortalStatus, "listenUrl"> | undefined, listen: string): string {
+  if (st?.listenUrl) return st.listenUrl.replace(/\/+$/, "");
+  return `http://${listen.trim().replace(/^0\.0\.0\.0:/, "127.0.0.1:")}`;
+}
+/** The command for operators who host the portal on another server. */
+export const portalCommand = (listen: string, seedDemo: boolean) => `mini portal --data ~/mini-portal --listen ${listen.trim() || DEFAULT_LISTEN}${seedDemo ? " --seed-demo" : ""}`;

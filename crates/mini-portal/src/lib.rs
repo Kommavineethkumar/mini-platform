@@ -19,9 +19,12 @@
 pub mod appconfig;
 pub mod boardcfg;
 pub mod boardtpl;
+pub mod events;
 pub mod http;
 pub mod model;
 pub mod perm;
+pub mod ratelimit;
+pub mod redact;
 pub mod scan;
 pub mod seed;
 pub mod service;
@@ -83,8 +86,9 @@ impl RunningPortal {
     pub fn state(&self) -> &PortalState {
         &self.state
     }
-    /// Graceful shutdown: stop accepting, finish in-flight requests.
+    /// Graceful shutdown: stop accepting, end event streams, finish in-flight requests.
     pub async fn shutdown(self) {
+        self.state.events().shutdown();
         let _ = self.stop.send(true);
         let _ = self.server.await;
     }
@@ -142,10 +146,15 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
             if let Err(e) = sweep_state.store.write(move |tx| service::orgs::process_due_offboarding(tx, now)).await {
                 tracing::warn!(error = %e.message, "offboarding sweep failed");
             }
+            // snapshots stay (as "expired") for a week after their link stopped working, then go
+            if let Err(e) = sweep_state.store.write(move |tx| tx.delete_expired_snapshots(now - 7 * 24 * 3600 * 1000)).await {
+                tracing::warn!(error = %e.message, "snapshot sweep failed");
+            }
         }
     });
 
     let app = router(state.clone());
+    let hub = state.events().clone();
     let server = tokio::spawn(async move {
         let shutdown = async move {
             while !*stop_rx.borrow() {
@@ -153,7 +162,10 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
                     break;
                 }
             }
+            // open event streams never end on their own: close them so the graceful stop can finish
+            hub.shutdown();
         };
+        let app = app.into_make_service_with_connect_info::<SocketAddr>();
         if let Err(e) = axum::serve(listener, app).with_graceful_shutdown(shutdown).await {
             tracing::error!(error = %e, "portal server stopped");
         }

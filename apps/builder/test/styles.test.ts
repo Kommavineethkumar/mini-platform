@@ -1,0 +1,40 @@
+// The look is Mini's: no colour or font of our own, corners that follow the concentric rule, motion that is opacity only.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+describe("styles.css", () => {
+  it("writes no colour: only tokens", () => {
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(css).not.toMatch(/\b(rgb|rgba|hsl|hsla)\(/);
+    expect(css).not.toMatch(/font-family\s*:/);
+  });
+  it("every radius is a token, a calc of tokens or 50%", () => {
+    const radii = [...css.matchAll(/border-radius\s*:\s*([^;]+);/g)].map((m) => m[1]!.trim());
+    expect(radii.length).toBeGreaterThan(20);
+    for (const r of radii) expect(r, r).toMatch(/^(var\(--[a-z-]+\)|calc\(var\(--[a-z-]+\) [+-] var\(--[a-z-]+\)\)|50%|0)$/);
+  });
+  it("is concentric: panel radius = control radius + padding, inset radius = control radius - inset", () => {
+    expect(css).toMatch(/--r-panel:\s*calc\(var\(--r-in\) \+ var\(--pad\)\)/);
+    expect(css).toMatch(/--r-tile:\s*calc\(var\(--r-in\) - var\(--pad-in\)\)/);
+    expect(css).toMatch(/\.panel \{[^}]*border-radius: var\(--r-panel\)[^}]*padding: var\(--pad\)/);
+    expect(css).toMatch(/\.bp \{[^}]*padding: var\(--pad-in\)[^}]*border-radius: var\(--r-in\)|\.bp \{[^}]*border-radius: var\(--r-in\)[^}]*padding: var\(--pad-in\)/);
+    expect(css).toMatch(/\.bp-tile \{[^}]*border-radius: var\(--r-tile\)/);
+  });
+  it("only animates opacity (and colour), never size or position", () => {
+    const t = [...css.matchAll(/transition\s*:\s*([^;]+);/g)].map((m) => m[1]!);
+    expect(t.length).toBeGreaterThan(0);
+    for (const x of t) expect(x, x).toMatch(/^(opacity|background-color|none)\b/);
+    expect(css).not.toMatch(/@keyframes/);
+  });
+  it("swaps Copy and Copied in one grid cell so nothing moves", () => {
+    expect(css).toMatch(/\.copy \{[^}]*display: inline-grid/);
+    expect(css).toMatch(/\.copy \.swap \{[^}]*grid-area: 1 \/ 1/);
+    expect(css).toMatch(/\.copy \.swap\[data-on="false"\] \{[^}]*opacity: 0/);
+  });
+  it("holds up in a narrow pane: one section at a time, no fixed widths over 300px", () => {
+    expect(css).toMatch(/@media \(max-width: 1039px\)/);
+    expect(css).toMatch(/\.col\[data-active="true"\]/);
+  });
+});

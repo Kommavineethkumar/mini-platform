@@ -1,0 +1,325 @@
+//! `GET /orgs/{org}/events`: live SSE, replay by cursor, JSON poll fallback and strict visibility.
+
+mod common;
+use common::*;
+use serde_json::{json, Value};
+use std::time::Duration;
+
+fn events_path(org: &str) -> String {
+    format!("/orgs/{org}/events")
+}
+
+fn types(frames: &[SseFrame]) -> Vec<String> {
+    frames.iter().map(|f| f.event.clone()).collect()
+}
+
+fn poll_types(v: &Value) -> Vec<String> {
+    v["events"].as_array().unwrap().iter().map(|e| e["type"].as_str().unwrap().to_string()).collect()
+}
+
+/// An org-wide event every member sees: used as the "everything before this has been delivered" marker.
+fn marker(p: &TestPortal, c: &Crew, name: &str) {
+    p.ok(p.post(&format!("/orgs/{}/skills", c.w.org), &c.w.op, json!({"name": name, "body": format!("body of {name}")})));
+}
+
+#[test]
+fn live_stream_carries_board_task_policy_and_skill_changes_in_order() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let ws = format!("/workspaces/{}", c.w.eng);
+    let s = p.sse(&events_path(org), &c.rahul, None);
+    assert_eq!(s.status, 200);
+    assert!(s.content_type.starts_with("text/event-stream"), "{}", s.content_type);
+    let ready = s.next_event(WAIT).expect("ready");
+    assert_eq!(ready.event, "ready");
+    assert_eq!(ready.json()["head"], 0);
+    assert_eq!(ready.json()["orgId"], org.as_str());
+
+    let t = p.ok(p.post(&format!("{ws}/tasks"), &c.rahul, json!({"title": "Ship it"})));
+    let id = t["task"]["id"].as_str().unwrap().to_string();
+    p.ok(p.patch(&format!("/tasks/{id}"), &c.rahul, json!({"notes": "soon"})));
+    p.ok(p.post(&format!("/tasks/{id}/move"), &c.rahul, json!({"column": "doing"})));
+    p.ok(p.post(&format!("/tasks/{id}/comments"), &c.rahul, json!({"body": "on it"})));
+    p.ok(p.put(&format!("{ws}/board"), &c.priya, json!({"columns": [{"id": "todo", "name": "To do"}, {"id": "doing", "name": "Doing"}]})));
+    p.ok(p.delete(&format!("/tasks/{id}"), &c.rahul));
+    p.ok(p.put(&format!("/orgs/{org}/policies/devices"), &c.w.op, json!({"approval": "auto"})));
+    p.ok(p.post(&format!("/orgs/{org}/policies/devices/publish"), &c.w.op, json!({})));
+    marker(&p, &c, "done");
+
+    let got = s.collect_until("skill.published", WAIT).expect("all events arrive");
+    assert_eq!(
+        types(&got),
+        [
+            "task.created", "task.updated", "task.moved", "task.commented", "appconfig.updated", "board.updated", "task.deleted",
+            "policy.published", "skill.published"
+        ]
+    );
+    // ids are the per-org sequence: 1, 2, 3, …
+    let seqs: Vec<u64> = got.iter().map(|f| f.id.as_ref().unwrap().parse().unwrap()).collect();
+    assert_eq!(seqs, (1..=9).collect::<Vec<u64>>());
+    let created = got[0].json();
+    assert_eq!(created["seq"], 1);
+    assert_eq!(created["type"], "task.created");
+    assert_eq!(created["orgId"], org.as_str());
+    assert_eq!(created["target"], json!({"kind": "task", "id": id}));
+    assert_eq!(created["scope"], json!({"kind": "workspace", "workspaceId": c.w.eng}));
+    assert_eq!(created["data"]["title"], "Ship it");
+    assert_eq!(got[2].json()["data"]["to"], "Doing");
+    assert_eq!(got[4].json()["data"]["level"], "workspace");
+    assert_eq!(got[7].json()["data"]["area"], "devices");
+    assert_eq!(got[8].json()["scope"], json!({"kind": "org"}));
+}
+
+#[test]
+fn poll_and_resume_cursors_replay_exactly_the_missed_events() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let ws = format!("/workspaces/{}", c.w.eng);
+    // no cursor: nothing to replay, the response says where "now" is
+    let now = p.ok(p.get(&events_path(org), &c.rahul));
+    assert_eq!((now["events"].as_array().unwrap().len(), now["cursor"].as_u64()), (0, Some(0)));
+
+    for n in 1..=4 {
+        p.ok(p.post(&format!("{ws}/tasks"), &c.rahul, json!({"title": format!("task {n}")})));
+    }
+    marker(&p, &c, "skill-a");
+    let all = p.ok(p.get(&format!("{}?since=0", events_path(org)), &c.rahul));
+    assert_eq!(poll_types(&all), ["task.created", "task.created", "task.created", "task.created", "skill.published"]);
+    assert_eq!((all["cursor"].as_u64(), all["head"].as_u64(), all["hasMore"].as_bool()), (Some(5), Some(5), Some(false)));
+    assert_eq!(all["resync"], false);
+    assert!(all["epoch"].as_i64().unwrap() > 0);
+
+    // paging: limit 2 moves the cursor by two and says there is more
+    let page1 = p.ok(p.get(&format!("{}?since=0&limit=2", events_path(org)), &c.rahul));
+    assert_eq!(page1["events"].as_array().unwrap().len(), 2);
+    assert_eq!((page1["cursor"].as_u64(), page1["hasMore"].as_bool()), (Some(2), Some(true)));
+    let page2 = p.ok(p.get(&format!("{}?since={}&limit=10", events_path(org), page1["cursor"]), &c.rahul));
+    assert_eq!(page2["events"][0]["seq"], 3);
+    assert_eq!(page2["events"].as_array().unwrap().len(), 3);
+    assert_eq!(page2["hasMore"], false);
+    // caught up: an empty page, cursor unchanged
+    let idle = p.ok(p.get(&format!("{}?since=5", events_path(org)), &c.rahul));
+    assert_eq!((idle["events"].as_array().unwrap().len(), idle["cursor"].as_u64()), (0, Some(5)));
+
+    // a cursor from before a restart (ahead of the head) asks for a resync and returns nothing
+    let stale = p.ok(p.get(&format!("{}?since=9999", events_path(org)), &c.rahul));
+    assert_eq!((stale["resync"].as_bool(), stale["events"].as_array().unwrap().len(), stale["cursor"].as_u64()), (Some(true), 0, Some(5)));
+
+    // SSE resumes from Last-Event-ID: only 4 and 5 are replayed, then live events follow
+    let s = p.sse(&events_path(org), &c.rahul, Some("3"));
+    let ready = s.next_event(WAIT).unwrap();
+    assert_eq!((ready.event.as_str(), ready.json()["head"].as_u64(), ready.json()["resync"].as_bool()), ("ready", Some(5), Some(false)));
+    let replay = [s.next_event(WAIT).unwrap(), s.next_event(WAIT).unwrap()];
+    assert_eq!(replay.iter().map(|f| f.id.clone().unwrap()).collect::<Vec<_>>(), ["4", "5"]);
+    marker(&p, &c, "skill-b");
+    let live = s.next_event(WAIT).unwrap();
+    assert_eq!((live.event.as_str(), live.id.as_deref()), ("skill.published", Some("6")));
+    // `?since=` works for SSE too, and a cursor ahead of the head is a resync
+    let s2 = p.sse(&format!("{}?since=100", events_path(org)), &c.rahul, None);
+    let frames = [s2.next_event(WAIT).unwrap(), s2.next_event(WAIT).unwrap()];
+    assert_eq!(types(&frames), ["ready", "resync"]);
+    assert_eq!(frames[1].json()["head"], 6);
+}
+
+#[test]
+fn people_outside_a_workspace_or_project_never_get_its_task_events() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    // bob is in the org and in the Mini 1.4 project only (not in the Engineering workspace)
+    let (bob, bob_id) = p.join(&c.w.op, org, "bob@acme.test", "member", &[]);
+    p.ok(p.put(&format!("/projects/{}/members", c.w.project), &c.w.op, json!({"members": [{"userId": bob_id, "role": "member"}]})));
+
+    let outsider = p.sse(&events_path(org), &c.outsider, None); // Support only
+    let project_member = p.sse(&events_path(org), &bob, None);
+    let insider = p.sse(&events_path(org), &c.rahul, None); // Engineering
+    let guest = p.sse(&events_path(org), &c.lena, None); // guest in Engineering: may read
+    for s in [&outsider, &project_member, &insider, &guest] {
+        assert_eq!(s.next_event(WAIT).unwrap().event, "ready");
+    }
+
+    let in_ws = p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.eng), &c.rahul, json!({"title": "workspace secret"})));
+    let in_project = p.ok(p.post(&format!("/projects/{}/tasks", c.w.project), &c.rahul, json!({"title": "project secret"})));
+    let in_support = p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.support), &c.outsider, json!({"title": "support ticket"})));
+    p.ok(p.post(&format!("/tasks/{}/comments", in_project["task"]["id"].as_str().unwrap()), &c.rahul, json!({"body": "hidden comment"})));
+    p.ok(p.put(&format!("/projects/{}/board", c.w.project), &c.priya, json!({"columns": [{"id": "todo", "name": "Backlog"}, {"id": "done", "name": "Done"}]})));
+    p.ok(p.put(&format!("/workspaces/{}/apps/dev.mini.teamboard/config", c.w.eng), &c.w.op, json!({"values": {"fields": [{"id": "x", "name": "X", "type": "text"}]}})));
+    marker(&p, &c, "everyone-sees-this");
+
+    let seen = |s: &SseClient| -> Vec<(String, Value)> {
+        s.collect_until("skill.published", WAIT).expect("marker arrives").into_iter().map(|f| (f.event.clone(), f.json())).collect()
+    };
+    let kinds = |v: &[(String, Value)]| v.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>();
+
+    let o = seen(&outsider);
+    assert_eq!(kinds(&o), ["task.created", "skill.published"], "Support's own task and the org-wide marker only: {o:?}");
+    assert_eq!(o[0].1["data"]["title"], "support ticket");
+    let all_text = serde_json::to_string(&o).unwrap();
+    assert!(!all_text.contains("secret") && !all_text.contains("hidden comment") && !all_text.contains(in_ws["task"]["id"].as_str().unwrap()));
+
+    // bob sees the project's tasks and board, not the workspace-level ones
+    let b = seen(&project_member);
+    assert_eq!(kinds(&b), ["task.created", "task.commented", "appconfig.updated", "board.updated", "skill.published"], "{b:?}");
+    assert_eq!(b[0].1["data"]["title"], "project secret");
+    assert_eq!(b[0].1["scope"]["kind"], "project");
+
+    // workspace members see everything in the workspace and its projects
+    let i = seen(&insider);
+    assert_eq!(
+        kinds(&i),
+        ["task.created", "task.created", "task.commented", "appconfig.updated", "board.updated", "appconfig.updated", "skill.published"],
+        "{i:?}"
+    );
+    assert_eq!(seen(&guest).len(), 7, "a guest of the workspace reads its board");
+
+    // the poll fallback applies the same rules
+    let polled = |t: &str| poll_types(&p.ok(p.get(&format!("{}?since=0", events_path(org)), t)));
+    assert_eq!(polled(&c.outsider), ["task.created", "skill.published"]);
+    assert_eq!(polled(&bob), ["task.created", "task.commented", "appconfig.updated", "board.updated", "skill.published"]);
+    assert_eq!(polled(&c.rahul).len(), 7);
+    // and an org admin sees all of it (org-level admins can read every workspace)
+    assert_eq!(polled(&c.w.op).len(), 8);
+    let _ = in_support;
+}
+
+#[test]
+fn access_removed_mid_stream_stops_delivery_immediately() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let s = p.sse(&events_path(org), &c.rahul, None);
+    s.next_event(WAIT).unwrap();
+    p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.eng), &c.priya, json!({"title": "visible"})));
+    assert_eq!(s.next_event(WAIT).unwrap().event, "task.created");
+    // rahul leaves the Engineering workspace (only priya stays): later task events no longer reach his open stream
+    let priya_id = p.ok(p.get("/me", &c.priya))["user"]["id"].as_str().unwrap().to_string();
+    p.ok(p.put(&format!("/workspaces/{}/members", c.w.eng), &c.w.op, json!({"members": [{"userId": priya_id, "role": "admin"}]})));
+    p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.eng), &c.priya, json!({"title": "after removal"})));
+    marker(&p, &c, "after");
+    let got = s.collect_until("skill.published", WAIT).unwrap();
+    assert_eq!(types(&got), ["skill.published"], "no task event after the removal: {got:?}");
+}
+
+#[test]
+fn admin_only_and_routed_events_reach_only_the_people_who_may_see_them() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let (sara, _) = p.join(&c.w.op, org, "sara@acme.test", "approver", &[&c.w.eng]);
+    let admin = p.sse(&events_path(org), &c.w.op, None);
+    let approver = p.sse(&events_path(org), &sara, None);
+    let member = p.sse(&events_path(org), &c.rahul, None);
+    for s in [&admin, &approver, &member] {
+        assert_eq!(s.next_event(WAIT).unwrap().event, "ready");
+    }
+
+    // a device that has to wait for approval
+    p.ok(p.put(&format!("/orgs/{org}/policies/devices"), &c.w.op, json!({"approval": "manual"})));
+    p.ok(p.post(&format!("/orgs/{org}/policies/devices/publish"), &c.w.op, json!({})));
+    let login = p.ok(p.call(
+        "POST",
+        "/auth/login",
+        None,
+        Some(json!({"email": "rahul@acme.test", "password": "correct horse", "device": {"name": "Laptop", "os": "linux", "miniVersion": "1.0.0"}})),
+    ));
+    assert_eq!(login["device"]["status"], "pending");
+    let device_id = login["device"]["id"].as_str().unwrap().to_string();
+    p.ok(p.post(&format!("/orgs/{org}/devices/{device_id}/approve"), &c.w.op, json!({})));
+
+    // agent requests: one for admins, one for approvers
+    let to_admin = p.ok(p.post(&format!("/orgs/{org}/agent-requests"), &c.rahul, json!({"summary": "push to main", "risk": "high"})));
+    let to_approver = p.ok(p.post(&format!("/orgs/{org}/agent-requests"), &c.rahul, json!({"summary": "new host", "routedToRole": "approver"})));
+    let id_admin = to_admin["request"]["id"].as_str().unwrap().to_string();
+    let id_approver = to_approver["request"]["id"].as_str().unwrap().to_string();
+    p.ok(p.post(&format!("/agent-requests/{id_approver}/decide"), &sara, json!({"decision": "deny"})));
+    p.ok(p.post(&format!("/agent-requests/{id_admin}/decide"), &c.w.op, json!({"decision": "allow"})));
+    marker(&p, &c, "end");
+
+    let kinds = |s: &SseClient| types(&s.collect_until("skill.published", WAIT).unwrap());
+    // admins: policy, the pending device and its decision, and both requests
+    assert_eq!(
+        kinds(&admin),
+        [
+            "policy.published", "device.pending", "device.decided", "agent_request.created", "agent_request.created",
+            "agent_request.decided", "agent_request.decided", "skill.published"
+        ]
+    );
+    // the approver: the policy, the request routed to approvers and its decision (not devices, not the admin request)
+    assert_eq!(kinds(&approver), ["policy.published", "agent_request.created", "agent_request.decided", "skill.published"]);
+    // the requester sees both his requests being raised and decided, but nothing about devices
+    let m = member.collect_until("skill.published", WAIT).unwrap();
+    assert_eq!(types(&m), ["policy.published", "agent_request.created", "agent_request.created", "agent_request.decided", "agent_request.decided", "skill.published"]);
+    let decided = m.iter().find(|f| f.event == "agent_request.decided").unwrap().json();
+    assert_eq!(decided["data"]["requestId"], id_approver.as_str());
+    // a plain member who is not the requester sees none of it
+    let (other, _) = p.join(&c.w.op, org, "nina@acme.test", "member", &[&c.w.eng]);
+    let polled = p.ok(p.get(&format!("{}?since=0", events_path(org)), &other));
+    assert_eq!(poll_types(&polled), ["policy.published", "skill.published"]);
+    let device_event = p.ok(p.get(&format!("{}?since=0", events_path(org)), &c.w.op));
+    let pending = device_event["events"].as_array().unwrap().iter().find(|e| e["type"] == "device.pending").unwrap();
+    assert_eq!(pending["data"]["deviceId"], device_id.as_str());
+    assert_eq!(pending["data"]["name"], "Laptop");
+}
+
+#[test]
+fn listing_decisions_follow_their_scope() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let (dev, _) = p.join(&c.w.op, org, "dev@acme.test", "developer", &[&c.w.eng]);
+    let outsider = p.sse(&events_path(org), &c.outsider, None);
+    let insider = p.sse(&events_path(org), &c.rahul, None);
+    outsider.next_event(WAIT).unwrap();
+    insider.next_event(WAIT).unwrap();
+
+    let pkg = settings_package("dev.acme.events", json!([]));
+    let up = p.ok(p.upload(&dev, &pkg, &[("scopeKind", "workspace"), ("scopeId", &c.w.eng)]));
+    let listing = up["listing"]["id"].as_str().unwrap().to_string();
+    p.ok(p.post(&format!("/listings/{listing}/decide"), &c.w.op, json!({"decision": "approve"})));
+    let up2 = p.ok(p.upload(&dev, &settings_package("dev.acme.orgwide", json!([])), &[("scopeKind", "org"), ("scopeId", org)]));
+    p.ok(p.post(&format!("/listings/{}/decide", up2["listing"]["id"].as_str().unwrap()), &c.w.op, json!({"decision": "approve"})));
+    marker(&p, &c, "end");
+
+    let i = insider.collect_until("skill.published", WAIT).unwrap();
+    assert_eq!(types(&i), ["listing.decided", "listing.decided", "skill.published"]);
+    assert_eq!(i[0].json()["data"]["decision"], "approve");
+    assert_eq!(i[0].json()["scope"], json!({"kind": "workspace", "workspaceId": c.w.eng}));
+    assert_eq!(i[1].json()["scope"], json!({"kind": "org"}));
+    let o = outsider.collect_until("skill.published", WAIT).unwrap();
+    assert_eq!(types(&o), ["listing.decided", "skill.published"], "only the org-scope decision: {o:?}");
+    assert_eq!(o[0].json()["data"]["packageId"], "dev.acme.orgwide");
+}
+
+#[test]
+fn keepalives_flow_and_a_dead_token_ends_the_stream() {
+    let p = start();
+    let c = crew(&p);
+    p.portal.as_ref().unwrap().state().events().set_keepalive(Duration::from_millis(100));
+    let s = p.sse(&events_path(&c.w.org), &c.rahul, None);
+    assert_eq!(s.next_event(WAIT).unwrap().event, "ready");
+    let frame = s.next(WAIT).expect("a keepalive arrives");
+    assert_eq!(frame.comment.as_deref(), Some("keepalive"));
+    // signing out kills the token; the stream notices on its next check and ends
+    p.ok(p.post("/auth/logout", &c.rahul, json!({})));
+    assert!(s.ended(WAIT), "the stream of a signed-out token ends");
+    // an anonymous request, a non-member and a bad org are refused up front
+    assert_eq!(p.call("GET", &events_path(&c.w.org), None, None).0, 401);
+    let (stranger, _) = p.register("stranger@else.test", "Stranger", None);
+    assert_eq!(p.get(&events_path(&c.w.org), &stranger).0, 404);
+    assert_eq!(p.get("/orgs/org_missing/events", &c.priya).0, 404);
+}
+
+#[test]
+fn shutdown_ends_open_streams_instead_of_hanging() {
+    let mut p = start();
+    let c = crew(&p);
+    let s = p.sse(&events_path(&c.w.org), &c.rahul, None);
+    assert_eq!(s.next_event(WAIT).unwrap().event, "ready");
+    let portal = p.portal.take().unwrap();
+    let started = std::time::Instant::now();
+    p.rt.block_on(portal.shutdown());
+    assert!(started.elapsed() < Duration::from_secs(5), "graceful shutdown finished despite an open stream");
+    assert!(s.ended(WAIT), "the stream was closed by the server");
+}

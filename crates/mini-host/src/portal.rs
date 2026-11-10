@@ -1,6 +1,10 @@
 //! Portal client (PORTAL_API.md): accounts, `/me` tree, catalog merge, downloads, templates, proxy, publish.
 //! Blocking `ureq` calls run inside `spawn_blocking`. An unreachable portal marks the account `offline`
-//! and the cached tree keeps working.
+//! and the cached tree keeps working. A portal that answers `429 rate_limited` is spoken to again only after its `Retry-After`.
+//!
+//! Org event sync (PORTAL_API.md § Org events): [`poll_org_events`] reads `GET /orgs/{org}/events?since=&limit=` for one
+//! `(account, org)`, keeps the cursor, and turns what it reads into host events (`portal.event`, `portal.invalidate`, ...) so the
+//! shell and the team apps stay live. [`spawn_event_sync`] runs it for every connected org in the background.
 
 use crate::apps;
 use crate::backends::portal_token_item;
@@ -10,6 +14,8 @@ use mini_contract::{
 };
 use mini_store::AccountRow;
 use serde_json::{json, Value};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 const MAX_BODY: u64 = 60 * 1024 * 1024;
@@ -18,6 +24,19 @@ pub struct PortalResponse {
     pub status: u16,
     pub content_type: String,
     pub body: Vec<u8>,
+    /// The `Retry-After` header in milliseconds, when the portal sent one in seconds (an HTTP date is ignored).
+    pub retry_after_ms: Option<u64>,
+}
+
+/// How long to leave a rate-limiting portal alone when it names no time, and the bounds of what it may ask for.
+pub const DEFAULT_RETRY_AFTER_MS: u64 = 30_000;
+const MIN_RETRY_AFTER_MS: u64 = 1_000;
+const MAX_RETRY_AFTER_MS: u64 = 15 * 60_000;
+
+/// `Retry-After: 3` (seconds, decimals allowed) → `3000`. `None` for an HTTP date or anything else.
+pub fn parse_retry_after(v: &str) -> Option<u64> {
+    let secs: f64 = v.trim().parse().ok()?;
+    (secs.is_finite() && secs >= 0.0).then(|| (secs * 1000.0).round() as u64)
 }
 
 impl PortalResponse {
@@ -34,7 +53,12 @@ impl PortalResponse {
         }
         let body = self.json();
         let msg = body["error"]["message"].as_str().unwrap_or("The portal refused the request.").to_string();
-        let code: ErrorCode = serde_json::from_value(body["error"]["code"].clone()).unwrap_or(ErrorCode::UpstreamError);
+        // A 429 is `rate_limited` whatever the body says.
+        let code: ErrorCode = if self.status == 429 {
+            ErrorCode::RateLimited
+        } else {
+            serde_json::from_value(body["error"]["code"].clone()).unwrap_or(ErrorCode::UpstreamError)
+        };
         // Keep the portal's own `detail` (PS1): `{code: "device_pending", reason, deviceId}` is how the shell
         // tells "waiting for an administrator" from a refusal. The host adds `portalStatus` next to it.
         let mut detail = match body["error"]["detail"].clone() {
@@ -42,10 +66,18 @@ impl PortalResponse {
             _ => json!({}),
         };
         detail["portalStatus"] = json!(self.status);
+        if self.status == 429 {
+            detail["retryAfterMs"] = json!(self.backoff_ms());
+        }
         if self.device_pending() {
             detail["reason"] = json!("device_pending");
         }
         Err(MiniError::new(code, msg).with_detail(detail))
+    }
+
+    /// How long to wait after a `429`: the `Retry-After` the portal sent (or [`DEFAULT_RETRY_AFTER_MS`]), kept within sane bounds.
+    pub fn backoff_ms(&self) -> u64 {
+        self.retry_after_ms.unwrap_or(DEFAULT_RETRY_AFTER_MS).clamp(MIN_RETRY_AFTER_MS, MAX_RETRY_AFTER_MS)
     }
 
     /// `403` with `detail.code == "device_pending"`: this device signed in but an administrator has not approved it.
@@ -112,6 +144,7 @@ fn blocking_request(method: &str, url: &str, token: Option<&str>, body: Option<(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("application/octet-stream")
         .to_string();
+    let retry_after_ms = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(parse_retry_after);
     let mut resp = resp;
     let body = resp
         .body_mut()
@@ -119,7 +152,7 @@ fn blocking_request(method: &str, url: &str, token: Option<&str>, body: Option<(
         .limit(MAX_BODY)
         .read_to_vec()
         .map_err(|e| MiniError::new(ErrorCode::UpstreamError, format!("Portal answer was cut off: {e}")))?;
-    Ok(PortalResponse { status, content_type, body })
+    Ok(PortalResponse { status, content_type, body, retry_after_ms })
 }
 
 pub async fn request(method: &str, url: String, token: Option<String>, body: Option<(Vec<u8>, String)>) -> MiniResult<PortalResponse> {
@@ -276,6 +309,8 @@ pub async fn refresh_me(state: &S, id: &str) -> MiniResult<Value> {
 }
 
 pub async fn refresh_all(state: &S) {
+    // The host calls this at start-up and every ten minutes: the first call also starts the live org event sync.
+    spawn_event_sync(state);
     if let Ok(list) = state.store.account_list() {
         for a in list {
             if let Err(e) = refresh_me(state, &a.id).await {
@@ -365,6 +400,7 @@ pub async fn disconnect(state: &S, id: &str) -> MiniResult<()> {
     }
     state.store.account_delete(id)?;
     crate::orgdata::forget_account(state, id);
+    forget_event_sync(state, id);
     let ctx = state.current_context()?;
     if ctx.account.as_deref() == Some(id) {
         state.store.active_set(&Context { workspace: String::new(), ..Default::default() })?;
@@ -649,12 +685,454 @@ pub async fn publish(state: &S, account_id: &str, bytes: Vec<u8>, scope_kind: &s
     Ok(out)
 }
 
+// ---------------------------------------------------------------- org event sync (PORTAL_API.md § Org events)
+
+/// Where the cursors live: key `{account}/{org}` → `{since, at}`. Survives restarts, so a host that was closed for a day catches up
+/// from where it stopped (or is told to resync) instead of replaying nothing or everything.
+const CURSOR_NS: &str = "core:portalevents";
+/// Events asked for per request, and the most requests one poll makes (so a long gap drains over a few polls, never in a hot loop).
+pub const EVENTS_PAGE: usize = 100;
+const MAX_PAGES: usize = 20;
+/// An event's `detail` longer than this (serialised) is replaced by `{"truncated": true}` before it reaches the event stream.
+const DETAIL_CAP: usize = 8 * 1024;
+/// Poll spacing: `MINI_PORTAL_EVENTS_POLL_MS` (tests, tuning), within these bounds.
+pub const POLL_ENV: &str = "MINI_PORTAL_EVENTS_POLL_MS";
+const DEFAULT_POLL_MS: i64 = 5_000;
+/// After a failed poll (offline portal, 5xx, signed out) the wait doubles from the poll spacing up to this.
+const FAILURE_BACKOFF_MAX_MS: i64 = 60_000;
+/// A portal without the events endpoint (`404`) is asked again this much later (it may be upgraded).
+const UNSUPPORTED_RECHECK_MS: i64 = 10 * 60_000;
+
+fn poll_interval_ms() -> i64 {
+    std::env::var(POLL_ENV).ok().and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(DEFAULT_POLL_MS).clamp(50, 10 * 60_000)
+}
+
+/// One entry of an org's event feed (`GET /orgs/{org}/events`), already filtered by the portal to what this member may see.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OrgEvent {
+    pub seq: u64,
+    pub ts: Value,
+    pub action: String,
+    pub actor_id: String,
+    pub workspace_id: Option<String>,
+    pub project_id: Option<String>,
+    pub target_type: Option<String>,
+    pub target_id: Option<String>,
+    pub detail: Value,
+}
+
+impl OrgEvent {
+    /// `None` when the entry has no numeric `seq` or no `action`: it cannot be ordered or acted on, so it is skipped.
+    pub fn parse(v: &Value) -> Option<OrgEvent> {
+        let text = |k: &str| v[k].as_str().filter(|s| !s.is_empty()).map(String::from);
+        let detail = match v.get("detail") {
+            Some(d) if d.to_string().len() > DETAIL_CAP => json!({ "truncated": true }),
+            Some(Value::Null) | None => json!({}),
+            Some(d) => d.clone(),
+        };
+        Some(OrgEvent {
+            seq: v["seq"].as_u64()?,
+            ts: v.get("ts").cloned().unwrap_or(Value::Null),
+            action: text("action")?,
+            actor_id: text("actorId").unwrap_or_default(),
+            workspace_id: text("workspaceId"),
+            project_id: text("projectId"),
+            target_type: text("targetType"),
+            target_id: text("targetId"),
+            detail,
+        })
+    }
+
+    /// The payload of the host event `portal.event`.
+    pub fn host_payload(&self, account: &str, org: &str, me: Option<&str>) -> Value {
+        let mut m = json!({
+            "account": account, "orgId": org, "seq": self.seq, "ts": self.ts, "action": self.action,
+            "actorId": self.actor_id, "detail": self.detail,
+        });
+        for (k, v) in [("workspaceId", &self.workspace_id), ("projectId", &self.project_id), ("targetType", &self.target_type), ("targetId", &self.target_id)] {
+            if let Some(v) = v {
+                m[k] = json!(v);
+            }
+        }
+        // `mine`: the person did this on this very computer's account, so a screen that already shows it need not flash.
+        m["mine"] = json!(me.is_some_and(|u| !u.is_empty() && u == self.actor_id));
+        m
+    }
+}
+
+/// One answer of the feed: `{events, nextSeq, resync}`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EventPage {
+    pub events: Vec<OrgEvent>,
+    pub next_seq: u64,
+    pub resync: bool,
+    /// How many entries the portal sent (before unusable ones were dropped): a full page means there may be more.
+    pub raw_len: usize,
+}
+
+/// Read an answer. `since` stands in for a missing `nextSeq`; events come back in `seq` order.
+pub fn parse_page(v: &Value, since: u64) -> EventPage {
+    let raw = v["events"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut events: Vec<OrgEvent> = raw.iter().filter_map(OrgEvent::parse).collect();
+    events.sort_by_key(|e| e.seq);
+    let last = events.last().map(|e| e.seq).unwrap_or(since);
+    EventPage { next_seq: v["nextSeq"].as_u64().unwrap_or(last), resync: v["resync"].as_bool().unwrap_or(false), raw_len: raw.len(), events }
+}
+
+/// What a batch of events means for the host's caches and for the screens.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Effects {
+    pub tasks: bool,
+    pub snapshots: bool,
+    pub members: bool,
+    pub catalog: bool,
+    /// The account's own `/me` tree may have changed (membership, workspaces, projects, org): refresh it.
+    pub tree: bool,
+    /// The published policy or team skills changed: `orgdata` is re-read with the tree.
+    pub org_data: bool,
+    pub workspaces: BTreeSet<String>,
+    pub projects: BTreeSet<String>,
+}
+
+impl Effects {
+    pub fn none(&self) -> bool {
+        self.scopes().is_empty()
+    }
+    /// The names in `portal.invalidate.scopes`, in a fixed order.
+    pub fn scopes(&self) -> Vec<&'static str> {
+        [("tasks", self.tasks), ("snapshots", self.snapshots), ("members", self.members), ("catalog", self.catalog), ("tree", self.tree), ("policy", self.org_data)]
+            .into_iter()
+            .filter_map(|(n, on)| on.then_some(n))
+            .collect()
+    }
+    fn all() -> Effects {
+        Effects { tasks: true, snapshots: true, members: true, catalog: true, tree: true, org_data: true, ..Default::default() }
+    }
+}
+
+/// Audit-style actions (`task.move`, `snapshot.create`, `member.role`, ...) → what to refresh. Unknown actions refresh nothing: they
+/// still arrive as `portal.event`.
+pub fn effects_of(events: &[OrgEvent]) -> Effects {
+    let mut fx = Effects::default();
+    for e in events {
+        let (area, rest) = e.action.split_once('.').unwrap_or((e.action.as_str(), ""));
+        match area {
+            "task" | "board" => fx.tasks = true,
+            "snapshot" => fx.snapshots = true,
+            "member" => {
+                fx.members = true;
+                fx.tree = matches!(rest, "role" | "remove" | "offboard");
+            }
+            "invite" => {
+                fx.members = true;
+                fx.tree |= rest == "accept";
+            }
+            "workspace" | "project" => {
+                fx.members |= rest == "members";
+                fx.tree = true;
+            }
+            "org" => fx.tree = true,
+            "package" | "listing" | "template" | "appconfig" => fx.catalog = true,
+            "skill" | "policy" => fx.org_data = true,
+            _ => continue,
+        }
+        if let Some(w) = &e.workspace_id {
+            fx.workspaces.insert(w.clone());
+        }
+        if let Some(p) = &e.project_id {
+            fx.projects.insert(p.clone());
+        }
+    }
+    fx
+}
+
+// ---- cursors (persisted) and timing (in memory)
+
+fn cursor_key(account: &str, org: &str) -> String {
+    format!("{account}/{org}")
+}
+
+/// The newest `seq` this host has handled for `(account, org)`; `None` before the first poll.
+pub fn event_cursor(state: &S, account: &str, org: &str) -> Option<u64> {
+    state.store.kv_get(CURSOR_NS, &cursor_key(account, org)).ok().flatten().and_then(|v| v["since"].as_u64())
+}
+
+fn set_event_cursor(state: &S, account: &str, org: &str, since: u64) {
+    if let Err(e) = state.store.kv_set(CURSOR_NS, &cursor_key(account, org), &json!({ "since": since, "at": now_ms() })) {
+        tracing::warn!(account, org, error = %e.message, "could not save the portal event cursor");
+    }
+}
+
+/// Forget the cursors and timers of a removed account.
+pub fn forget_event_sync(state: &S, account: &str) {
+    let prefix = format!("{account}/");
+    if let Ok(keys) = state.store.kv_list(CURSOR_NS, &prefix) {
+        for k in keys {
+            let _ = state.store.kv_delete(CURSOR_NS, &k);
+        }
+    }
+    rt().lock().unwrap().retain(|(a, _), _| a != account);
+}
+
+#[derive(Default)]
+struct Timing {
+    /// Not before this (unix ms) does the loop poll again.
+    next_at: i64,
+    /// A `429` told us to stay away until this.
+    backoff_until: i64,
+    failures: u32,
+    polling: bool,
+}
+
+type Key = (String, String);
+
+fn rt() -> &'static Mutex<HashMap<Key, Timing>> {
+    static RT: OnceLock<Mutex<HashMap<Key, Timing>>> = OnceLock::new();
+    RT.get_or_init(Default::default)
+}
+
+fn with_timing<R>(key: &Key, f: impl FnOnce(&mut Timing) -> R) -> R {
+    f(rt().lock().unwrap().entry(key.clone()).or_default())
+}
+
+/// One poll at a time per org: a second caller (the loop and a manual refresh) steps aside rather than doubling every event.
+struct PollGuard(Key);
+
+impl PollGuard {
+    fn enter(key: &Key) -> Option<PollGuard> {
+        with_timing(key, |t| !std::mem::replace(&mut t.polling, true)).then(|| PollGuard(key.clone()))
+    }
+}
+
+impl Drop for PollGuard {
+    fn drop(&mut self) {
+        with_timing(&self.0, |t| t.polling = false);
+    }
+}
+
+fn note_failure(key: &Key) {
+    with_timing(key, |t| t.failures = t.failures.saturating_add(1));
+}
+
+/// What one poll did.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PollOutcome {
+    /// `portal.event`s emitted.
+    pub delivered: usize,
+    /// The cursor before and after (`cursor` never goes down, except across a resync, where the portal's head replaces it).
+    pub since: Option<u64>,
+    pub cursor: u64,
+    /// The portal said `resync: true`: the account tree and org data were re-read before `cursor` moved.
+    pub resynced: bool,
+    /// The first poll of an org: the cursor was set to the portal's head and nothing from the past was replayed.
+    pub baseline: bool,
+    /// The portal has no events endpoint (`404`).
+    pub unsupported: bool,
+    /// Another poll of this org was already running.
+    pub skipped: bool,
+}
+
+/// Poll one org's event feed once (draining up to a few full pages), emit what it says, and keep the cursor.
+///
+/// * `since` is the stored cursor; the very first poll sends none and the portal answers with its head, so history is never replayed.
+/// * Events at or below the cursor are dropped (duplicates), the cursor only moves up.
+/// * `resync: true` re-reads `/me` and the org data first; if that fails the cursor stays and the error is returned, so the next poll asks again.
+/// * `429` stores the wait (`Retry-After`), emits `portal.rate_limited` and returns `rate_limited` with `detail.retryAfterMs`; no request is made until it passes.
+/// * An unreachable portal marks the account offline (as every call does) and returns the `upstream_error`; nothing panics.
+pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> MiniResult<PollOutcome> {
+    let key: Key = (acct.id.clone(), org_id.to_string());
+    let now = now_ms();
+    let until = with_timing(&key, |t| t.backoff_until);
+    if until > now {
+        return Err(MiniError::rate_limited("The portal asked for a pause.", (until - now) as u64));
+    }
+    let mut out = PollOutcome { since: event_cursor(state, &acct.id, org_id), ..Default::default() };
+    out.cursor = out.since.unwrap_or(0);
+    let Some(_guard) = PollGuard::enter(&key) else {
+        out.skipped = true;
+        return Ok(out);
+    };
+    let baseline = out.since.is_none();
+    out.baseline = baseline;
+    let me_id = acct.user["id"].as_str().map(String::from);
+    let live = live_apps(state);
+
+    for _ in 0..MAX_PAGES {
+        let mut path = format!("orgs/{}/events?limit={EVENTS_PAGE}", enc(org_id));
+        if let Some(c) = out.since.map(|_| out.cursor) {
+            path.push_str(&format!("&since={c}"));
+        }
+        let resp = match call(state, acct, "GET", &path, None).await {
+            Ok(r) => r,
+            Err(e) => {
+                note_failure(&key);
+                return Err(e);
+            }
+        };
+        match resp.status {
+            429 => {
+                let wait = resp.backoff_ms();
+                with_timing(&key, |t| t.backoff_until = now_ms() + wait as i64);
+                tracing::info!(account = %acct.id, org = org_id, retry_after_ms = wait, "portal rate limited the event feed");
+                emit_live(state, &live, "portal.rate_limited", json!({ "account": acct.id, "orgId": org_id, "retryAfterMs": wait }));
+                return Err(MiniError::rate_limited("The portal is rate limiting this device; Mini will try again later.", wait));
+            }
+            404 => {
+                out.unsupported = true;
+                return Ok(out);
+            }
+            _ => {}
+        }
+        let body = match resp.into_result() {
+            Ok(b) => b,
+            Err(e) => {
+                note_failure(&key);
+                return Err(e);
+            }
+        };
+        let page = parse_page(&body, out.cursor);
+
+        if page.resync {
+            // The portal cannot give the events between our cursor and its head: re-read everything, then jump to its head.
+            if let Err(e) = refresh_me(state, &acct.id).await {
+                note_failure(&key);
+                return Err(e);
+            }
+            out.cursor = page.next_seq;
+            out.since = Some(out.cursor);
+            out.resynced = true;
+            set_event_cursor(state, &acct.id, org_id, out.cursor);
+            emit_live(state, &live, "portal.resync", json!({ "account": acct.id, "orgId": org_id, "seq": out.cursor }));
+            emit_invalidate(state, &live, &acct.id, org_id, &Effects::all(), out.cursor);
+            break;
+        }
+
+        let before = out.cursor;
+        let fresh: Vec<OrgEvent> = page.events.into_iter().filter(|e| out.since.is_none() || e.seq > out.cursor).collect();
+        let top = fresh.last().map(|e| e.seq).unwrap_or(0).max(page.next_seq).max(out.cursor);
+        if !baseline {
+            for e in &fresh {
+                emit_live(state, &live, "portal.event", e.host_payload(&acct.id, org_id, me_id.as_deref()));
+            }
+            out.delivered += fresh.len();
+            let fx = effects_of(&fresh);
+            if !fx.none() {
+                if fx.tree || fx.org_data {
+                    // Soft: the events are delivered either way, and the periodic refresh heals a failure here.
+                    match refresh_me(state, &acct.id).await {
+                        Ok(_) => state.emit(Event::new("contexts.changed", json!({ "account": acct.id, "orgId": org_id }))),
+                        Err(e) => tracing::info!(account = %acct.id, error = %e.message, "account tree not refreshed after portal events"),
+                    }
+                }
+                emit_invalidate(state, &live, &acct.id, org_id, &fx, top);
+            }
+        }
+        out.cursor = top;
+        out.since = Some(top);
+        set_event_cursor(state, &acct.id, org_id, top);
+        // A short page is the end of the feed; so is a page that moved nothing.
+        if page.raw_len < EVENTS_PAGE || top == before && !baseline {
+            break;
+        }
+    }
+    with_timing(&key, |t| t.failures = 0);
+    Ok(out)
+}
+
+/// First-party apps that follow the org live (Team Board, Portal, Dashboard). An app token only receives events tagged with its own id
+/// (ws.rs `visible`), so each installed one gets its own tagged copy of the `portal.*` events; the shell gets the untagged one (and, being
+/// the shell, sees the copies too: it should use the event that has no `app_id`).
+pub const LIVE_APPS: &[&str] = &["dev.mini.teamboard", "dev.mini.portal", "dev.mini.dashboard"];
+
+fn live_apps(state: &S) -> Vec<String> {
+    let installed = state.store.app_list().unwrap_or_default();
+    LIVE_APPS.iter().filter(|id| installed.iter().any(|a| a.id == **id && a.enabled)).map(|s| s.to_string()).collect()
+}
+
+fn emit_live(state: &S, live: &[String], kind: &str, payload: Value) {
+    state.emit(Event::new(kind, payload.clone()));
+    for app in live {
+        state.emit(Event::new(kind, payload.clone()).for_app(app));
+    }
+}
+
+fn emit_invalidate(state: &S, live: &[String], account: &str, org: &str, fx: &Effects, seq: u64) {
+    emit_live(state, live, "portal.invalidate", json!({ "account": account, "orgId": org, "scopes": fx.scopes(), "workspaceIds": fx.workspaces, "projectIds": fx.projects, "seq": seq }));
+    if fx.catalog {
+        // The shell's catalog list refetches on this one (CONTRACT § 7); the shape stays `{workspace, installed, suggested}` plus where it came from.
+        state.emit(Event::new("catalog.changed", json!({ "workspace": "", "installed": [], "suggested": [], "account": account, "orgId": org, "reason": "portal.event" })));
+    }
+}
+
+/// When the loop should next look at `(account, org)` after `result`.
+fn schedule_next(key: &Key, result: &MiniResult<PollOutcome>, now: i64) {
+    let spacing = poll_interval_ms();
+    with_timing(key, |t| {
+        t.next_at = match result {
+            Ok(o) if o.unsupported => now + UNSUPPORTED_RECHECK_MS,
+            Ok(_) => now + spacing,
+            Err(e) if e.code == ErrorCode::RateLimited => t.backoff_until.max(now + spacing),
+            Err(_) => now + (spacing << t.failures.saturating_sub(1).min(10)).min(FAILURE_BACKOFF_MAX_MS.max(spacing)),
+        };
+    });
+}
+
+/// Poll every org of every account that is due at `now`. Accounts that are signed out or waiting for device approval are left alone
+/// until a refresh brings them back. Returns what each poll did.
+pub async fn sync_due(state: &S, now: i64) -> Vec<(String, String, MiniResult<PollOutcome>)> {
+    let mut done = Vec::new();
+    let Ok(accounts) = state.store.account_list() else { return done };
+    for acct in accounts {
+        if matches!(acct.status.as_str(), "signed_out" | STATUS_PENDING) || acct.token_item.is_none() {
+            continue;
+        }
+        let orgs: Vec<String> = acct.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str().map(String::from)).collect();
+        for org in orgs {
+            let key: Key = (acct.id.clone(), org.clone());
+            if with_timing(&key, |t| t.next_at) > now {
+                continue;
+            }
+            // The row may have changed while an earlier poll ran (a resync re-reads it): poll with the latest status.
+            let Ok(Some(fresh)) = state.store.account_get(&acct.id) else { continue };
+            let r = poll_org_events(state, &fresh, &org).await;
+            if let Err(e) = &r {
+                tracing::debug!(account = %acct.id, org = %org, code = ?e.code, error = %e.message, "portal events not synced");
+            }
+            schedule_next(&key, &r, now_ms());
+            done.push((acct.id.clone(), org, r));
+        }
+    }
+    done
+}
+
+/// Start the background org event sync for this host (once; later calls do nothing). It wakes about once a second, polls the orgs
+/// that are due, and stops when the host is dropped. Called by [`refresh_all`], which the host runs at start-up.
+pub fn spawn_event_sync(state: &S) -> bool {
+    static STARTED: OnceLock<Mutex<HashSet<usize>>> = OnceLock::new();
+    let id = Arc::as_ptr(state) as usize;
+    let started = STARTED.get_or_init(Default::default);
+    if !started.lock().unwrap().insert(id) {
+        return false;
+    }
+    let weak = Arc::downgrade(state);
+    tokio::spawn(async move {
+        loop {
+            let tick = poll_interval_ms().clamp(50, 1_000) as u64;
+            tokio::time::sleep(Duration::from_millis(tick)).await;
+            let Some(s) = weak.upgrade() else { break };
+            sync_due(&s, now_ms()).await;
+        }
+        started.lock().unwrap().remove(&id);
+    });
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn resp(status: u16, body: Value) -> PortalResponse {
-        PortalResponse { status, content_type: "application/json".into(), body: serde_json::to_vec(&body).unwrap() }
+        PortalResponse { status, content_type: "application/json".into(), body: serde_json::to_vec(&body).unwrap(), retry_after_ms: None }
     }
 
     /// PS1 / PL-26: the portal's `detail` survives, so "waiting for approval" is not a generic refusal.
@@ -672,5 +1150,135 @@ mod tests {
         assert!(!other.device_pending());
         assert_eq!(other.into_result().unwrap_err().detail.unwrap()["reason"], "role");
         assert_eq!(resp(500, json!("oops")).into_result().unwrap_err().detail.unwrap(), json!({"portalStatus": 500}));
+    }
+
+    #[test]
+    fn a_429_is_rate_limited_with_the_wait_from_retry_after() {
+        let mut r = resp(429, json!({"error": {"code": "rate_limited", "message": "Slow down."}}));
+        r.retry_after_ms = parse_retry_after("2");
+        let e = r.into_result().unwrap_err();
+        assert_eq!((e.code, e.message.as_str()), (ErrorCode::RateLimited, "Slow down."));
+        let d = e.detail.unwrap();
+        assert_eq!((d["retryAfterMs"].as_u64(), d["portalStatus"].as_u64()), (Some(2000), Some(429)));
+        // a 429 is rate_limited even when the body says nothing useful; no header → the default; absurd values are bounded
+        let e = resp(429, json!("slow")).into_result().unwrap_err();
+        assert_eq!((e.code, e.detail.unwrap()["retryAfterMs"].as_u64()), (ErrorCode::RateLimited, Some(DEFAULT_RETRY_AFTER_MS)));
+        let mut r = resp(429, Value::Null);
+        r.retry_after_ms = Some(10_000_000);
+        assert_eq!(r.backoff_ms(), 15 * 60_000);
+        r.retry_after_ms = Some(0);
+        assert_eq!(r.backoff_ms(), 1_000);
+        assert_eq!((parse_retry_after("3"), parse_retry_after(" 0.5 "), parse_retry_after("-1"), parse_retry_after("Wed, 21 Oct 2026 07:28:00 GMT")), (Some(3000), Some(500), None, None));
+    }
+
+    #[test]
+    fn an_event_page_is_read_in_seq_order_and_unusable_entries_are_dropped() {
+        let v = json!({"events": [
+            {"seq": 7, "ts": 1, "action": "task.move", "actorId": "u1", "workspaceId": "ws_1", "targetType": "task", "targetId": "t1", "detail": {"to": "Done"}},
+            {"seq": 5, "action": "snapshot.create", "actorId": "u2", "detail": null},
+            {"action": "task.create"},
+            {"seq": 6},
+            {"seq": "x", "action": "a.b"},
+        ], "nextSeq": 7, "resync": false});
+        let p = parse_page(&v, 4);
+        assert_eq!((p.events.iter().map(|e| e.seq).collect::<Vec<_>>(), p.next_seq, p.resync, p.raw_len), (vec![5, 7], 7, false, 5));
+        assert_eq!(p.events[0].detail, json!({}));
+        assert_eq!(p.events[1].workspace_id.as_deref(), Some("ws_1"));
+        // a missing nextSeq falls back to the last event, then to where we were
+        assert_eq!(parse_page(&json!({"events": [{"seq": 9, "action": "task.create"}]}), 4).next_seq, 9);
+        assert_eq!(parse_page(&json!({}), 4), EventPage { events: vec![], next_seq: 4, resync: false, raw_len: 0 });
+        assert!(parse_page(&json!({"events": [], "nextSeq": 80, "resync": true}), 4).resync);
+    }
+
+    #[test]
+    fn a_huge_detail_is_cut_and_the_host_payload_has_only_what_is_known() {
+        let big = "x".repeat(DETAIL_CAP + 1);
+        let e = OrgEvent::parse(&json!({"seq": 1, "action": "task.update", "actorId": "u1", "detail": {"notes": big}})).unwrap();
+        assert_eq!(e.detail, json!({"truncated": true}));
+        let p = e.host_payload("acct_1", "org_1", Some("u1"));
+        assert_eq!(p["mine"], true);
+        assert!(p.get("workspaceId").is_none() && p.get("targetId").is_none());
+        assert_eq!(e.host_payload("acct_1", "org_1", None)["mine"], false);
+        assert_eq!(e.host_payload("acct_1", "org_1", Some(""))["mine"], false);
+    }
+
+    fn ev(action: &str, ws: Option<&str>, project: Option<&str>) -> OrgEvent {
+        OrgEvent::parse(&json!({"seq": 1, "action": action, "workspaceId": ws, "projectId": project})).unwrap()
+    }
+
+    #[test]
+    fn actions_map_to_the_caches_they_stale() {
+        let fx = effects_of(&[ev("task.move", Some("ws_1"), Some("prj_1")), ev("task.comment", Some("ws_1"), None)]);
+        assert_eq!((fx.scopes(), fx.workspaces.len(), fx.projects.len()), (vec!["tasks"], 1, 1));
+        assert_eq!(effects_of(&[ev("snapshot.delete", None, None)]).scopes(), vec!["snapshots"]);
+        assert_eq!(effects_of(&[ev("member.role", None, None)]).scopes(), vec!["members", "tree"]);
+        assert_eq!(effects_of(&[ev("workspace.members", Some("ws_1"), None)]).scopes(), vec!["members", "tree"]);
+        assert_eq!(effects_of(&[ev("project.update", None, None)]).scopes(), vec!["tree"]);
+        assert_eq!(effects_of(&[ev("invite.create", None, None)]).scopes(), vec!["members"]);
+        assert_eq!(effects_of(&[ev("package.upload", None, None), ev("template.create", None, None)]).scopes(), vec!["catalog"]);
+        assert_eq!(effects_of(&[ev("policy.publish", None, None)]).scopes(), vec!["policy"]);
+        // unknown actions arrive as portal.event only
+        assert!(effects_of(&[ev("device.approve", None, None), ev("plain", None, None)]).none());
+        assert_eq!(Effects::all().scopes(), vec!["tasks", "snapshots", "members", "catalog", "tree", "policy"]);
+    }
+
+    #[test]
+    fn rate_limit_and_failure_back_off_are_remembered_per_org() {
+        let key: Key = ("acct_unit".into(), "org_unit".into());
+        let ok: MiniResult<PollOutcome> = Ok(PollOutcome::default());
+        let now = 1_000_000;
+        schedule_next(&key, &ok, now);
+        assert_eq!(with_timing(&key, |t| t.next_at), now + poll_interval_ms());
+        schedule_next(&key, &Ok(PollOutcome { unsupported: true, ..Default::default() }), now);
+        assert_eq!(with_timing(&key, |t| t.next_at), now + UNSUPPORTED_RECHECK_MS);
+        // failures double the wait, up to a minute
+        let down: MiniResult<PollOutcome> = Err(MiniError::new(ErrorCode::UpstreamError, "offline"));
+        let spacing = poll_interval_ms();
+        for n in 1..=12u32 {
+            note_failure(&key);
+            schedule_next(&key, &down, now);
+            let want = (spacing << (n - 1).min(10)).min(FAILURE_BACKOFF_MAX_MS.max(spacing));
+            assert_eq!(with_timing(&key, |t| t.next_at), now + want, "failure {n}");
+        }
+        with_timing(&key, |t| t.backoff_until = now + 7_000);
+        schedule_next(&key, &Err(MiniError::rate_limited("x", 7_000)), now);
+        assert_eq!(with_timing(&key, |t| t.next_at), now + 7_000.max(spacing));
+        rt().lock().unwrap().remove(&key);
+    }
+
+    #[test]
+    fn only_one_poll_of_an_org_runs_at_a_time() {
+        let key: Key = ("acct_guard".into(), "org_guard".into());
+        let g = PollGuard::enter(&key).expect("first");
+        assert!(PollGuard::enter(&key).is_none(), "second must step aside");
+        drop(g);
+        assert!(PollGuard::enter(&key).is_some());
+        rt().lock().unwrap().remove(&key);
+    }
+
+    #[test]
+    fn live_events_are_tagged_for_the_first_party_apps_that_are_installed_and_on() {
+        use mini_contract::InstalledApp;
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let s = &host.state;
+        let app = |id: &str, enabled: bool| InstalledApp {
+            id: id.into(), version: "1.0.0".into(),
+            manifest: serde_json::from_value(json!({"schema": "mini.app/v1", "id": id, "name": "A", "version": "1.0.0", "publisher": {"id": "mini", "name": "Mini"}})).unwrap(),
+            scope: Scope { kind: ScopeKind::User, id: None }, enabled, required: false, source: "local".into(), sha256: "x".into(), installed_at: 0,
+            dir: std::env::temp_dir().join("mini-portal-live-test-not-used"),
+        };
+        s.store.app_upsert(&app("dev.mini.teamboard", true)).unwrap();
+        s.store.app_upsert(&app("dev.mini.portal", false)).unwrap(); // switched off: no copy
+        s.store.app_upsert(&app("dev.acme.board", true)).unwrap(); // not first-party: never
+        let live = live_apps(s);
+        assert_eq!(live, vec!["dev.mini.teamboard".to_string()]);
+        let mut rx = s.events.subscribe();
+        emit_live(s, &live, "portal.event", json!({"seq": 1, "action": "task.create"}));
+        let (a, b) = (rx.try_recv().unwrap(), rx.try_recv().unwrap());
+        assert_eq!((a.kind.as_str(), a.app_id.as_deref()), ("portal.event", None));
+        assert_eq!((b.kind.as_str(), b.app_id.as_deref()), ("portal.event", Some("dev.mini.teamboard")));
+        assert_eq!(a.payload, b.payload);
+        assert!(rx.try_recv().is_err());
     }
 }
