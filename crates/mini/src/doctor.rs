@@ -84,37 +84,8 @@ fn app_hosts(apps: &Value) -> Vec<Value> {
     out
 }
 
-fn offline(profile: &Path) -> (Value, Value, Value) {
-    let db = profile.join("mini.db");
-    if !db.is_file() {
-        return (Value::Null, Value::Null, Value::Null);
-    }
-    // The store applies its normal migrations when opened, just as the host does.
-    let Ok(store) = mini_host::mini_store::Store::open_protected(&db) else {
-        return (Value::Null, Value::Null, Value::Null);
-    };
-    let apps = store
-        .app_list()
-        .ok()
-        .and_then(|v| serde_json::to_value(v).ok())
-        .unwrap_or(Value::Null);
-    let accounts = store
-        .account_list()
-        .ok()
-        .map(|a| {
-            Value::Array(
-                a.into_iter()
-                    .map(|a| json!({"portalUrl": a.portal_url, "status": a.status}))
-                    .collect(),
-            )
-        })
-        .unwrap_or(Value::Null);
-    let providers = store
-        .kv_get("core:models", "providers")
-        .ok()
-        .flatten()
-        .unwrap_or(Value::Null);
-    (apps, accounts, providers)
+fn offline(profile: &Path) -> (bool, Value, Value, Value) {
+    mini_host::inspect_offline_profile(profile)
 }
 
 pub fn run(mut p: lexopt::Parser) -> Result<()> {
@@ -152,7 +123,7 @@ pub fn run(mut p: lexopt::Parser) -> Result<()> {
         .as_ref()
         .and_then(|c| get(c, "/api/v1/status"))
         .is_some();
-    let (offline_apps, offline_accounts, offline_providers) = offline(&profile);
+    let (db_exists, offline_apps, offline_accounts, offline_providers) = offline(&profile);
     let query = |path| {
         client
             .as_ref()
@@ -171,7 +142,7 @@ pub fn run(mut p: lexopt::Parser) -> Result<()> {
     let engines = query("/api/v1/engines").map(|v| json!({"current":v["current"],"engines":v["engines"].as_array().map(|es| es.iter().map(|e| json!({"id": e["id"], "status": e["status"]})).collect::<Vec<_>>())}));
     let vault =
         query("/api/v1/vault/status").map(|v| json!({"locked":v["locked"], "state":v["state"]}));
-    let mut result = json!({"profile": profile.display().to_string(), "databaseExists": profile.join("mini.db").is_file(), "runtime": {"exists": runtime.is_file(), "permissions0600": permissions, "hostRunning": running}, "apps": if apps.is_null() { Value::Null } else { json!(app_summary(&apps)) }, "engines": engines, "vault": vault, "portalAccounts": if accounts.is_null() { Value::Null } else { json!({"count":accounts.as_array().map_or(0, Vec::len)}) }});
+    let mut result = json!({"profile": profile.display().to_string(), "databaseExists": db_exists, "runtime": {"exists": runtime.is_file(), "permissions0600": permissions, "hostRunning": running}, "apps": if apps.is_null() { Value::Null } else { json!(app_summary(&apps)) }, "engines": engines, "vault": vault, "portalAccounts": if accounts.is_null() { Value::Null } else { json!({"count":accounts.as_array().map_or(0, Vec::len)}) }});
     if egress {
         let mcp = query("/api/v1/mcp/servers")
             .map(|v| v["servers"].clone())

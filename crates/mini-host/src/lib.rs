@@ -651,6 +651,26 @@ pub fn default_profile_dir() -> PathBuf {
     }
 }
 
+/// Read-only offline summary `(database_exists, apps, portal_accounts, model_providers)` for `mini doctor` when the host is stopped.
+pub fn inspect_offline_profile(profile: &std::path::Path) -> (bool, serde_json::Value, serde_json::Value, serde_json::Value) {
+    use serde_json::{json, Value};
+    let db = profile.join("mini.db");
+    if !db.is_file() {
+        return (false, Value::Null, Value::Null, Value::Null);
+    }
+    let Ok(store) = mini_store::Store::open_protected(&db) else {
+        return (true, Value::Null, Value::Null, Value::Null);
+    };
+    let apps = store.app_list().ok().and_then(|v| serde_json::to_value(v).ok()).unwrap_or(Value::Null);
+    let accounts = store
+        .account_list()
+        .ok()
+        .map(|a| Value::Array(a.into_iter().map(|a| json!({"portalUrl": a.portal_url, "status": a.status})).collect()))
+        .unwrap_or(Value::Null);
+    let providers = store.kv_get("core:models", "providers").ok().flatten().unwrap_or(Value::Null);
+    (true, apps, accounts, providers)
+}
+
 /// Seal legacy plaintext or finish a rotation in the background; resumable, so calling it again is harmless.
 /// Also runs the first retention sweep when the keys are available.
 pub fn spawn_migration(s: S) {
