@@ -24,9 +24,7 @@ async function copyText(text: string): Promise<boolean> {
 mini.ready().then(() => {
   const live = new Live({
     cap: (op, args) => mini.cap("host.metrics", op, args),
-    sidebar: mini.sidebar,
-    // The Settings page (a surface) may use only what that surface lists, which does not include the sidebar rows.
-    settings: () => ({ sidebarStatus: mini.view.slot !== "settings-page" && mini.settings.sidebarStatus !== false, refreshMs: refreshMs(mini.settings.refresh) }),
+    settings: () => ({ refreshMs: refreshMs(mini.settings.refresh) }),
   });
   const mode = modeFor(mini.view.id, mini.view.slot);
   const actions: Actions = {
@@ -42,10 +40,6 @@ mini.ready().then(() => {
   mini.on("visibility", (v) => live.setHidden(!v));
   mini.on("lifecycle", ({ state }) => live.setHidden(state !== "active"));
   document.addEventListener("visibilitychange", () => live.setHidden(document.visibilityState === "hidden"));
-  mini.on("settings", () => void live.publish(true));
-  window.addEventListener("pagehide", () => void live.unpublish());
-  // A click on one of the sidebar rows opens the full page (the shell opens this app's main view first when none is open).
-  mini.sidebar.on("activate", () => { if (mode === "compact") openDiagnostics(); return true; });
   void live.start();
   (window as unknown as { __sysmon?: Live }).__sysmon = live;
 }, (e) => { root.textContent = ""; const p = document.createElement("p"); p.className = "boot-error"; p.textContent = explainError(e); root.append(p); });

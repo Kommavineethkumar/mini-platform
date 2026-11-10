@@ -70,24 +70,56 @@ export const unwatchWidgets = (holder: string) => api.widgetWatch(holder, []).ca
 
 // ---------------------------------------------------------------- the sidebar list
 
-let loaded = false;
+let settingsGeneration = 0;
+let pendingSidebarSaves = 0;
+let reloadAfterSidebarSave = false;
+let sidebarSaveQueue = Promise.resolve();
+let confirmedSidebarWidgets: SidebarWidget[] = [];
+const SYSMON_MIGRATED = "sysmonSummaryMigrated";
 export async function loadSidebarWidgets(): Promise<void> {
+  if (pendingSidebarSaves) { reloadAfterSidebarSave = true; return; }
+  const generation = ++settingsGeneration;
   try {
     const s = await api.coreSettings();
+    if (generation !== settingsGeneration) return;
     // Assign only a change: a new, equal array would wake every effect that reads the list (the wiring effect below reloads when the
     // lists are empty, so an unconditional assignment made it request the settings again and again).
-    const side = parseSidebarWidgets(readSetting<unknown>(s as Record<string, unknown>, SIDEBAR_WIDGETS_KEY, null));
+    const settings = s as Record<string, unknown>;
+    const rawSide = SIDEBAR_WIDGETS_KEY in settings ? settings[SIDEBAR_WIDGETS_KEY] : (settings.sidebar as Record<string, unknown> | undefined)?.widgets;
+    const sysmon = appById.peek().get("dev.mini.sysmon");
+    const available = sysmon?.enabled && sysmon.manifest.widgets?.some((w) => w.id === "summary" && w.placements?.includes("sidebar"));
+    let side = rawSide === undefined && available
+      ? [{ id: "sysmon-summary", app: "dev.mini.sysmon", widget: "summary", size: "m" as const }]
+      : parseSidebarWidgets(rawSide);
+    // ponytail: keep the default in memory until an explicit edit; a load cannot safely rewrite a concurrent settings update.
+    const stored = rawSide && typeof rawSide === "object" && !Array.isArray(rawSide) ? rawSide as Record<string, unknown> : null;
+    const items = Array.isArray(rawSide) ? rawSide : stored?.items;
+    if (available && Array.isArray(items) && items.length > 0 && !stored?.[SYSMON_MIGRATED] && items.length < SIDEBAR_WIDGETS_MAX && !side.some((w) => w.app === "dev.mini.sysmon" && w.widget === "summary")) {
+      let id = "sysmon-summary";
+      for (let i = 1; side.some((w) => w.id === id); i++) id = `sysmon-summary-${i}`;
+      side = [...side, { id, app: "dev.mini.sysmon", widget: "summary", size: "m" }];
+    }
     const top = parseTopbarWidgets(readSetting<unknown>(s as Record<string, unknown>, TOPBAR_WIDGETS_KEY, null));
     if (JSON.stringify(side) !== JSON.stringify(sidebarWidgets.peek())) sidebarWidgets.value = side;
     if (JSON.stringify(top) !== JSON.stringify(topbarWidgets.peek())) topbarWidgets.value = top;
-    loaded = true;
   } catch { /* offline: keep what is shown */ }
 }
 
 function save(next: SidebarWidget[]): void {
-  const before = sidebarWidgets.value;
+  ++settingsGeneration;
+  if (!pendingSidebarSaves) confirmedSidebarWidgets = sidebarWidgets.peek();
   sidebarWidgets.value = next;
-  api.saveCoreSettings({ [SIDEBAR_WIDGETS_KEY]: serializeSidebarWidgets(next) }).catch((e) => { sidebarWidgets.value = before; toast(explain(e), { icon: "warn" }); });
+  queueSidebarSave(next);
+}
+
+function queueSidebarSave(next: SidebarWidget[]): void {
+  ++pendingSidebarSaves;
+  sidebarSaveQueue = sidebarSaveQueue.then(() => api.saveCoreSettings({ [SIDEBAR_WIDGETS_KEY]: { ...serializeSidebarWidgets(next), [SYSMON_MIGRATED]: true } }))
+    .then(() => { confirmedSidebarWidgets = next; }, (e) => {
+      if (sidebarWidgets.peek() === next) sidebarWidgets.value = confirmedSidebarWidgets;
+      toast(explain(e), { icon: "warn" });
+    })
+    .finally(() => { if (--pendingSidebarSaves === 0 && reloadAfterSidebarSave) { reloadAfterSidebarSave = false; void loadSidebarWidgets(); } });
 }
 
 function saveTopbar(next: SidebarWidget[]): void {
@@ -194,7 +226,7 @@ export function wireWidgets(): void {
     void activeWorkspaceId.value;
     void apps.value;
     // The lists are read untracked: this effect runs when the shell, the workspace or the app list changes, never because a list did.
-    untracked(() => { if (!loaded || (sidebarWidgets.peek().length === 0 && topbarWidgets.peek().length === 0)) void loadSidebarWidgets(); });
+    untracked(() => { void loadSidebarWidgets(); });
   });
   setInterval(() => { widgetNow.value = Date.now(); }, 30_000);
 }

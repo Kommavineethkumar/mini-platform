@@ -1,8 +1,5 @@
-// What System Monitor does with host.metrics answers: keep a short history, give each process group a steady colour, and shape
-// the sidebar rows. Pure (no DOM, no host): the view, the worker and the tests all use it.
-import type { MetricsGroup, MetricsHistory, MetricsSnapshot, SidebarEntry } from "./types";
-import { bytes, cpu as fmtCpu, plural } from "./format";
-import { niceMax } from "./chart";
+// Keep a short history and give each process group a steady colour.
+import type { MetricsGroup, MetricsHistory, MetricsSnapshot } from "./types";
 
 export interface Point { t: number; cpu: number; rss: number; g: Record<string, [number, number]> }
 /** About five minutes at the host's poll hint of two seconds. */
@@ -64,34 +61,6 @@ export function seriesFor(hist: readonly Point[], snap: MetricsSnapshot, colors:
   drawn.sort((a, b) => a.slot - b.slot);
   if (restAny) drawn.push({ id: "rest", name: "Everything else", slot: -1, values: rest, current: restNow });
   return drawn;
-}
-
-// ---------------------------------------------------------------- sidebar rows (CONTRACT § 3.4)
-
-const SPARK_POINTS = 30;
-/** Rows are kept in the same order as their `order`; ids never change, so a new publish updates them in place. */
-export function sidebarEntries(snap: MetricsSnapshot, hist: readonly Point[], now: number): SidebarEntry[] {
-  const tail = hist.slice(-SPARK_POINTS);
-  const peak = (f: (p: Point) => number) => tail.reduce((m, p) => Math.max(m, f(p)), 0);
-  const spark = (values: number[], max: number, tint: "accent" | "warn", label: string) => (values.length >= 2 ? { spark: { values, max, tint, label } } : {});
-  const at = `Updated ${new Date(now).toLocaleTimeString()}. Numbers are fresh while a System Monitor view is open.`;
-  const cores = snap.host.cores;
-  return [
-    {
-      id: "cpu", kind: "item", title: `CPU ${fmtCpu(snap.totals.cpu)}`, order: 0, lastActiveAt: snap.t,
-      subtitle: `Mini uses ${fmtCpu(snap.totals.cpu)} of one processor core (${plural(cores, "core")} in all). ${at}`,
-      ...spark(tail.map((p) => p.cpu), niceMax(peak((p) => p.cpu) * 1.1, 10), snap.totals.cpu >= 80 ? "warn" : "accent", "Mini's processor use, last minute"),
-    },
-    {
-      id: "memory", kind: "item", title: `Memory ${bytes(snap.totals.rssBytes)}`, order: 1, lastActiveAt: snap.t,
-      subtitle: `Mini's ${plural(snap.totals.processes, "process", "processes")} hold ${bytes(snap.totals.rssBytes)} of memory. ${at}`,
-      ...spark(tail.map((p) => p.rss), Math.max(peak((p) => p.rss) * 1.15, 1), "accent", "Mini's memory use, last minute"),
-    },
-    {
-      id: "disk", kind: "item", title: `Disk ${snap.disk.scannedAt ? bytes(snap.disk.totalBytes) : "measuring"}`, order: 2, lastActiveAt: snap.t,
-      subtitle: snap.disk.scannedAt ? `Mini's own folders take ${bytes(snap.disk.totalBytes)} on disk.${snap.disk.partial ? " Counted partly: there are very many files." : ""}` : "Mini is adding up its folders.",
-    },
-  ];
 }
 
 export const groupName = (g: Pick<MetricsGroup, "id" | "label" | "appId" | "kind">, appName: (id: string | null | undefined) => string): string => {

@@ -44,10 +44,15 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
   const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [detail, setDetail] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const title = def?.title ?? w.widget;
   const f = st?.data ? audienceFilter(st.data, def?.privacy, "sidebar") : null;
+  // The filter needs an object to decide policy; this placeholder is never rendered.
+  const interactive = f?.interactive ?? audienceFilter({}, def?.privacy, "sidebar").interactive;
   const line = statusLine(st, widgetNow.value, app?.manifest.name);
   const drawn = f?.level === "glance" ? f.glance : null;
+  const data = f?.level === "full" && st?.status !== "off" ? f.data as unknown as WidgetData | undefined : undefined;
+  const subtitle = data?.subtitle ?? (data?.kind === "metric" && data.value != null ? `${data.value}${data.unit ? ` ${data.unit}` : ""}${data.caption ? ` · ${data.caption}` : ""}` : undefined) ?? drawn?.text ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
   const size = w.size ?? "s";
   const click = () => {
     if (def?.detail) openWidgetTarget({ app: w.app, view: def.detail.view, params: def.detail.params });
@@ -63,13 +68,14 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
   return (
     <section class={`sw sw-${size}`} aria-label={title} data-widget={`${w.app}/${w.widget}`}>
       <header class="sw-h">
-        <button type="button" class="sw-title" onClick={click} title={def?.detail || def?.detailAction ? `${title}: details` : `Open ${app?.manifest.name ?? "app"}`}>
-          <AppIcon src={api.iconUrl(w.app)} size={13} fallback="box" />
-          <span class="t">{title}</span>
+        <button type="button" class="sw-title" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+          <span class="sw-icon"><AppIcon src={api.iconUrl(w.app)} size={18} fallback="box" /></span>
+          <span class="sw-text"><span class="t">{title}</span>{subtitle && <span class="sw-subtitle">{subtitle}</span>}</span>
+          <Icon name={expanded ? "up" : "down"} size={12} />
         </button>
         <button type="button" class="sw-more" aria-haspopup="menu" aria-expanded={!!menu} aria-label={`${title} options`} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 200), y: r.bottom + 4 }); }}><Icon name="more" size={14} /></button>
       </header>
-      <div class="sw-body" aria-live="off">
+      {expanded && <div class="sw-body" aria-live="off">
         {st?.status === "off" || !st ? (
           <div class="wv wv-empty">{st ? "" : "Loading"}</div>
         ) : f?.level === "hidden" ? (
@@ -83,7 +89,8 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
         ) : (
           <div class="wv wv-empty">Loading</div>
         )}
-      </div>
+        {app && interactive && <button type="button" class="sw-open" onClick={click}>{def?.detail || def?.detailAction ? "Details" : `Open ${app.manifest.name}`}</button>}
+      </div>}
       {line && (
         <div class={`sw-status ${line.tone}`} role="status">
           <span class="t">{line.text}</span>

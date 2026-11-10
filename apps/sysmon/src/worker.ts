@@ -1,10 +1,8 @@
-// Headless actions: the sidebar status line reads its text here, the Agent (or the command line) can ask how Mini is doing with every view closed, the Dashboard reads its
-// widgets here, and the Diagnostics view runs its two cache actions here so the host checks them like any other action.
+// Headless actions serve the Agent, widgets, and Diagnostics cache controls.
 import { defineWorker } from "@mini/sdk/worker";
 import type { MetricsHistory, MetricsSnapshot, WidgetData } from "./core/types";
 import { buildReport } from "./core/report";
 import { groupsWidget, summaryWidget } from "./core/widgets";
-import { statusLine, type StatusData } from "./core/status";
 import { appName, bytes } from "./core/format";
 import { groupName } from "./core/model";
 import manifest from "../manifest.json";
@@ -14,7 +12,6 @@ export type Actions = {
   "sysmon.report.v1": { input: Record<string, never>; output: { report: string } };
   "sysmon.cache.open.v1": { input: Record<string, never>; output: { opened: boolean } };
   "sysmon.cache.clear.v1": { input: Record<string, never>; output: { freedBytes: number; folders: number; skippedRunning: string[] } };
-  "sysmon.status.v1": { input: Record<string, never>; output: StatusData };
   "sysmon.widget.summary.v1": { input: Record<string, never>; output: WidgetData };
   "sysmon.widget.groups.v1": { input: Record<string, never>; output: WidgetData };
 };
@@ -44,11 +41,6 @@ export default defineWorker<Actions>({
     const r = await ctx.cap<{ freedBytes: number; folders: number; skippedRunning: string[] }>("host.metrics", "clearCache", { category: "caches" });
     ctx.log("caches cleared", r.folders);
     return { freedBytes: r.freedBytes, folders: r.folders, skippedRunning: r.skippedRunning };
-  },
-
-  // The sidebar-footer status surface. It runs under that surface's claim, which lists only host.metrics.
-  async "sysmon.status.v1"(_input, ctx) {
-    return statusLine(await ctx.cap<MetricsSnapshot>("host.metrics", "snapshot", {}));
   },
 
   async "sysmon.widget.summary.v1"(_input, ctx) {

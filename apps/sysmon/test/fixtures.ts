@@ -31,10 +31,9 @@ export function snapshot(over: Partial<MetricsSnapshot> = {}): MetricsSnapshot {
   };
 }
 
-/** A fake `host.metrics` + sidebar + clock for `Live`. */
-export function fakeDeps(snaps: MetricsSnapshot[] | ((n: number) => MetricsSnapshot | Error), settings = { sidebarStatus: true, refreshMs: 2000 }) {
+/** A fake `host.metrics` + clock for `Live`. */
+export function fakeDeps(snaps: MetricsSnapshot[] | ((n: number) => MetricsSnapshot | Error), settings = { refreshMs: 2000 }) {
   const calls: { op: string; args: unknown }[] = [];
-  const sidebar = { sets: [] as unknown[][], removes: [] as string[][] };
   const timers: { fn: () => void; ms: number; id: number; live: boolean }[] = [];
   let n = 0, tid = 0, clock = 1_700_000_000_000;
   const deps = {
@@ -45,17 +44,12 @@ export function fakeDeps(snaps: MetricsSnapshot[] | ((n: number) => MetricsSnaps
       if (r instanceof Error) throw r;
       return r as T;
     },
-    sidebar: {
-      async set(e: unknown[]) { sidebar.sets.push(e); },
-      async remove(ids: string[]) { sidebar.removes.push(ids); },
-    },
     settings: () => settings,
-    now: () => clock,
     setTimer(fn: () => void, ms: number) { const t = { fn, ms, id: ++tid, live: true }; timers.push(t); return t.id; },
     clearTimer(id: unknown) { const t = timers.find((x) => x.id === id); if (t) t.live = false; },
   };
   return {
-    deps, calls, sidebar, timers, settings,
+    deps, calls, timers, settings,
     pending: () => timers.filter((t) => t.live),
     /** Fire the newest live timer and let promises settle. */
     async fire(advance = 0) { clock += advance; const t = timers.filter((x) => x.live).pop(); if (!t) throw new Error("no timer"); t.live = false; t.fn(); await settle(); },

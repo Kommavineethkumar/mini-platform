@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { explainError, Live, PUBLISH_EVERY_MS } from "../src/live";
+import { explainError, Live } from "../src/live";
 import { fakeDeps, settle } from "./fixtures";
 import { snapshot } from "./fixtures";
 
@@ -24,7 +24,7 @@ describe("the live feed", () => {
   });
 
   it("never asks faster than the host's own minimum", async () => {
-    const f = fakeDeps(snaps(), { sidebarStatus: true, refreshMs: 200 });
+    const f = fakeDeps(snaps(), { refreshMs: 200 });
     const live = new Live(f.deps);
     await live.start();
     expect(f.pending()[0]!.ms).toBe(1000);
@@ -66,44 +66,6 @@ describe("the live feed", () => {
     for (let i = 0; i < 8; i++) { last = f.pending()[0]!.ms; await f.fire(); }
     expect(last).toBeLessThanOrEqual(30_000);
     expect(f.pending()[0]!.ms).toBe(30_000);
-    live.stop();
-  });
-
-  it("publishes three sidebar rows, then at most every few seconds", async () => {
-    const f = fakeDeps(snaps(10));
-    const live = new Live(f.deps);
-    await live.start();
-    expect(f.sidebar.sets).toHaveLength(1);
-    expect((f.sidebar.sets[0] as { id: string }[]).map((e) => e.id)).toEqual(["cpu", "memory", "disk"]);
-    await f.fire(2000);
-    await f.fire(2000);
-    expect(f.sidebar.sets).toHaveLength(1);
-    await f.fire(PUBLISH_EVERY_MS);
-    expect(f.sidebar.sets).toHaveLength(2);
-    live.stop();
-  });
-
-  it("removes its rows when the setting is switched off and when the view closes", async () => {
-    const f = fakeDeps(snaps(10));
-    const live = new Live(f.deps);
-    await live.start();
-    f.settings.sidebarStatus = false;
-    await live.publish(true);
-    expect(f.sidebar.removes).toEqual([["cpu", "memory", "disk"]]);
-    f.settings.sidebarStatus = true;
-    await live.publish(true);
-    await live.unpublish();
-    expect(f.sidebar.removes).toHaveLength(2);
-    live.stop();
-  });
-
-  it("keeps working when the sidebar refuses", async () => {
-    const f = fakeDeps(snaps());
-    f.deps.sidebar.set = async () => { throw new Error("denied"); };
-    const live = new Live(f.deps);
-    await live.start();
-    expect(live.snap).not.toBeNull();
-    expect(live.error).toBeNull();
     live.stop();
   });
 

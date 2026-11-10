@@ -4627,19 +4627,19 @@
   },
   {
     "packageId": "dev.mini.sysmon",
-    "version": "1.1.0",
-    "sha256": "64a41e66c9a965b513a9b44aebc3d27ef270f94740378ea513105c5f092ddedd",
-    "size": 93810,
+    "version": "1.1.1",
+    "sha256": "d77684fc2d768ebdefe7bc77a85b86cc6e2e58d0697712a1d97ad1b81afde9c1",
+    "size": 92774,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
       "name": "System Monitor",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "How much memory, processor and disk space Mini itself uses: a small status in the sidebar footer, a Dashboard widget and a Diagnostics page in Settings that you can copy for support. It only ever looks at Mini, never at your other programs.",
+      "description": "How much memory, processor and disk space Mini itself uses: a sidebar and Dashboard widget and a Diagnostics page in Settings that you can copy for support. It only ever looks at Mini, never at your other programs.",
       "icon": "icon.svg",
       "category": "admin",
       "entry": {
@@ -4786,28 +4786,6 @@
           "handler": "worker"
         },
         {
-          "id": "sysmon.status.v1",
-          "title": "Sidebar status line",
-          "description": "One short line with Mini's processor and memory use, for the status in the sidebar footer.",
-          "input": {
-            "type": "object",
-            "properties": {}
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "text"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
           "id": "sysmon.widget.summary.v1",
           "title": "System use widget",
           "description": "Mini's processor use over the last minutes, with memory and disk in the subtitle.",
@@ -4865,8 +4843,12 @@
           "defaultSize": "m",
           "refreshSec": 30,
           "placements": [
+            "sidebar",
             "topbar",
             "dashboard"
+          ],
+          "needs": [
+            "host.metrics"
           ],
           "preview": {
             "kind": "chart",
@@ -4921,6 +4903,9 @@
             "sidebar",
             "dashboard"
           ],
+          "needs": [
+            "host.metrics"
+          ],
           "preview": {
             "kind": "list",
             "title": "Biggest users",
@@ -4947,22 +4932,6 @@
       ],
       "surfaces": [
         {
-          "id": "status",
-          "type": "status",
-          "title": "Usage in the sidebar footer",
-          "description": "One line with Mini's processor and memory use.",
-          "action": "sysmon.status.v1",
-          "placement": [
-            "sidebar-footer"
-          ],
-          "defaultOn": true,
-          "refreshSec": 5,
-          "privacy": "public",
-          "needs": [
-            "host.metrics"
-          ]
-        },
-        {
           "id": "diagnostics",
           "type": "settings-page",
           "title": "Diagnostics",
@@ -4981,25 +4950,14 @@
           "id": "host.metrics",
           "manage": true,
           "reason": "Read how much memory, processor and disk space Mini uses, and open or clear the caches Mini can rebuild"
-        },
-        {
-          "id": "shell.sidebar",
-          "reason": "Show a small status in the sidebar"
         }
       ],
       "settings": [
         {
-          "key": "sidebarStatus",
-          "type": "boolean",
-          "title": "Show usage in the sidebar",
-          "description": "Three small rows under System Monitor while one of its views is open.",
-          "default": true
-        },
-        {
           "key": "refresh",
           "type": "enum",
           "title": "Refresh every",
-          "description": "How often the open view looks again. Nothing is measured while no view is open.",
+          "description": "How often the open view looks again. This controls open views; widgets refresh separately.",
           "options": [
             "2 seconds",
             "5 seconds",

@@ -47,21 +47,17 @@ describe("worker actions", () => {
     expect(await run("sysmon.cache.clear.v1", c)).toEqual({ freedBytes: 5, folders: 1, skippedRunning: [] });
     expect(calls.map((x) => [x.op, x.args])).toEqual([["reveal", { category: "caches" }], ["clearCache", { category: "caches" }]]);
   });
-  it("the status line is one short line for the sidebar footer, from host.metrics only", async () => {
-    const { c, calls } = ctx();
-    const r = await run("sysmon.status.v1", c);
-    expect(r).toMatchObject({ text: "CPU 12% · 640 MB", icon: "cpu", menu: [{ id: "diagnostics", label: "Open Diagnostics", view: "diagnostics" }] });
-    expect(r.text.length).toBeLessThanOrEqual(24);
-    expect(r.progress).toBeGreaterThan(0.12); expect(r.progress).toBeLessThan(0.13);
-    expect(calls.map((x) => [x.capability, x.op])).toEqual([["host.metrics", "snapshot"]]);
-  });
   it("both widgets return valid WidgetData", async () => {
-    const { c } = ctx();
+    const { c, calls } = ctx();
     expect(checkWidgetData(await run("sysmon.widget.summary.v1", c))).toBeNull();
+    expect(calls.map(({ capability, op }) => [capability, op])).toEqual([["host.metrics", "snapshot"], ["host.metrics", "history"]]);
     expect(checkWidgetData(await run("sysmon.widget.groups.v1", c))).toBeNull();
   });
   it("lets a refusal from the host through", async () => {
     const { c } = ctx({ snapshot: () => { throw Object.assign(new Error("not granted"), { code: "capability_not_granted" }); } });
     await expect(run("sysmon.snapshot.v1", c)).rejects.toThrow("not granted");
+    await expect(run("sysmon.widget.summary.v1", c)).rejects.toThrow("not granted");
+    const historyDenied = ctx({ history: () => { throw new Error("history denied"); } });
+    await expect(run("sysmon.widget.summary.v1", historyDenied.c)).rejects.toThrow("history denied");
   });
 });

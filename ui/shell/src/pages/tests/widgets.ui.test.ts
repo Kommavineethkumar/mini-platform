@@ -9,8 +9,9 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { CatalogEntry, InstalledApp, WidgetInfo, WidgetState } from "@mini/types";
 import { api, bootstrap } from "../../api/client";
-import { apps } from "../../state/store";
-import { presenting } from "../../state/audience";
+import { apps, layout } from "../../state/store";
+import { orgAudience, presenting, widgetsWhenLocked } from "../../state/audience";
+import { protection } from "../../state/lock";
 import { sidebarWidgets, widgetNow, widgetStates } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
 import { SidebarWidgets } from "../../frame/sidebar/Widgets";
@@ -89,7 +90,7 @@ describe("the Widget Gallery", () => {
     await act(async () => { button(card("dev.test.notes/recent"), "Add to sidebar")!.click(); });
     await settle();
     expect(sidebarWidgets.value.map((w) => `${w.app}/${w.widget}`)).toEqual(["dev.test.notes/recent"]);
-    expect(save).toHaveBeenCalledWith({ "sidebar.widgets": { items: [expect.objectContaining({ app: "dev.test.notes", widget: "recent" })] } });
+    expect(save).toHaveBeenCalledWith({ "sidebar.widgets": expect.objectContaining({ items: [expect.objectContaining({ app: "dev.test.notes", widget: "recent" })] }) });
     await act(async () => { button(card("dev.test.sysmon/cpu"), "Add to Dashboard")!.click(); });
     await settle();
     expect(invoke).toHaveBeenCalledWith({ action: "dashboard.tile.add.v1", input: { kind: "widget", app: "dev.test.sysmon", widget: "cpu", size: "s" } });
@@ -140,6 +141,48 @@ describe("the sidebar widget block", () => {
     await settle();
   };
 
+  it("opens the app while loading and after the initial read fails", async () => {
+    sidebarWidgets.value = [{ id: "a", app: NOTES.id, widget: "recent" }];
+    vi.spyOn(api, "widgetWatch").mockResolvedValue({ watching: 1 });
+    let fail!: (error: Error) => void;
+    read.mockImplementation(() => new Promise((_, reject) => { fail = reject; }));
+    await act(async () => { render(h(SidebarWidgets, {}), root); });
+    await settle();
+    await act(async () => { root.querySelector<HTMLButtonElement>(".sw-title")!.click(); });
+    expect(button(root, "Open Notes")).toBeDefined();
+    try {
+      await act(async () => { presenting.value = true; });
+      expect(button(root, "Open Notes")).toBeUndefined();
+      await act(async () => { presenting.value = false; orgAudience.value = { person: "hidden" }; });
+      expect(button(root, "Open Notes")).toBeUndefined();
+    } finally { await act(async () => { presenting.value = false; orgAudience.value = {}; }); }
+    await act(async () => { fail(new Error("read failed")); });
+    await settle();
+    expect(root.textContent).toContain("read failed");
+    await act(async () => { button(root, "Open Notes")!.click(); });
+    expect(layout.value.items.some((item) => item.appId === NOTES.id)).toBe(true);
+  });
+
+  it("only offers details without data when the audience permits interaction", async () => {
+    apps.value = [app(NOTES.id, "Notes", [def("recent", "Recent notes", { detailAction: "recent.detail" })])];
+    const detail = vi.spyOn(api, "widgetDetail").mockResolvedValue({ data: null } as never);
+    try {
+      await mountBlock(st({ status: "error", data: null }));
+      await act(async () => { root.querySelector<HTMLButtonElement>(".sw-title")!.click(); });
+      expect(button(root, "Details")).toBeDefined();
+      await act(async () => { presenting.value = true; });
+      expect(button(root, "Details")).toBeUndefined();
+      await act(async () => { orgAudience.value = { presenting: "hidden" }; });
+      expect(button(root, "Details")).toBeUndefined();
+      await act(async () => { presenting.value = false; orgAudience.value = {}; widgetsWhenLocked.value = "show"; protection.value = { state: "locked" } as never; });
+      expect(button(root, "Details")).toBeUndefined();
+      expect(detail).not.toHaveBeenCalled();
+      await act(async () => { protection.value = null; });
+      await act(async () => { button(root, "Details")!.click(); });
+      expect(detail).toHaveBeenCalledWith(NOTES.id, "recent", undefined);
+    } finally { presenting.value = false; orgAudience.value = {}; protection.value = null; widgetsWhenLocked.value = "redact"; }
+  });
+
   it("draws the data compactly with no frame", async () => {
     await mountBlock(st({}));
     expect(root.textContent).toContain("12");
@@ -147,11 +190,67 @@ describe("the sidebar widget block", () => {
     expect(root.querySelectorAll("iframe")).toHaveLength(0);
   });
 
+  it("shows a chart subtitle while collapsed and expands the live chart", async () => {
+    await mountBlock(st({ data: { kind: "chart", subtitle: "CPU 12% · 1 GB memory", series: [{ name: "CPU", points: [[0, 10], [1, 12]] }] } as never }));
+    const toggle = root.querySelector<HTMLButtonElement>(".sw-title")!;
+    expect(toggle.textContent).toContain("CPU 12% · 1 GB memory");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(root.querySelector(".wv-chart")).toBeNull();
+    await act(async () => { toggle.click(); });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(root.querySelector(".wv-chart svg")).not.toBeNull();
+    expect(button(root, "Open Notes")).toBeDefined();
+    await act(async () => { toggle.click(); });
+    expect(root.querySelector(".wv-chart")).toBeNull();
+  });
+
+  it("does not expose a private chart subtitle while presenting", async () => {
+    presenting.value = true;
+    try {
+      await mountBlock(st({ data: { kind: "chart", private: true, subtitle: "Secret CPU value", series: [] } as never }));
+      expect(root.textContent).not.toContain("Secret CPU value");
+      await act(async () => { root.querySelector<HTMLButtonElement>(".sw-title")!.click(); });
+      expect(root.textContent).not.toContain("Secret CPU value");
+    } finally { presenting.value = false; }
+  });
+
+  it("removes detail controls when the audience becomes redacted or hidden", async () => {
+    const detail = vi.spyOn(api, "widgetDetail");
+    apps.value = [app(NOTES.id, "Notes", [def("recent", "Recent notes", { detailAction: "recent.detail" })])];
+    try {
+      await mountBlock(st({ data: { kind: "chart", private: true, title: "Private title", subtitle: "Private subtitle", series: [] } as never }));
+      await act(async () => { root.querySelector<HTMLButtonElement>(".sw-title")!.click(); });
+      expect(button(root, "Details")).toBeDefined();
+      await act(async () => { presenting.value = true; });
+      expect(button(root, "Details")).toBeUndefined();
+      expect(root.textContent).not.toContain("Private title");
+      expect(root.textContent).not.toContain("Private subtitle");
+      await act(async () => { orgAudience.value = { presenting: "hidden" }; });
+      expect(button(root, "Details")).toBeUndefined();
+      expect(root.textContent).toContain("Hidden for privacy");
+      expect(detail).not.toHaveBeenCalled();
+      await act(async () => { presenting.value = false; orgAudience.value = {}; });
+      expect(button(root, "Details")).toBeDefined();
+    } finally { presenting.value = false; orgAudience.value = {}; }
+  });
+
+  it("removes open controls even for full data when locked", async () => {
+    try {
+      await mountBlock(st({}));
+      await act(async () => { root.querySelector<HTMLButtonElement>(".sw-title")!.click(); });
+      expect(button(root, "Open Notes")).toBeDefined();
+      await act(async () => { widgetsWhenLocked.value = "show"; protection.value = { state: "locked" } as never; });
+      expect(root.textContent).toContain("12");
+      expect(button(root, "Open Notes")).toBeUndefined();
+    } finally { protection.value = null; widgetsWhenLocked.value = "redact"; }
+  });
+
   it("shows bars and a reason, not 'Nothing here', while presenting, and no private title", async () => {
     const list = { kind: "list", title: "Recent notes", items: [{ title: "Secret plan", private: true }, { title: "Public thing", private: false }] };
     presenting.value = true;
     try {
       await mountBlock(st({ data: list as never }));
+      await act(async () => { root.querySelector<HTMLButtonElement>(".sw-title")!.click(); });
       expect(root.textContent).not.toContain("Secret plan");
       expect(root.textContent).not.toContain("Nothing here");
       expect(root.textContent).toContain("Public thing");

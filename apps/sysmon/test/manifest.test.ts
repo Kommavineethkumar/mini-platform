@@ -10,8 +10,8 @@ describe("manifest", () => {
     expect(manifest.id).toBe("dev.mini.sysmon");
     expect(manifest.name).toBe("System Monitor");
   });
-  it("asks for host.metrics with manage, and the sidebar, and nothing else", () => {
-    expect(manifest.capabilities.map((c) => c.id).sort()).toEqual(["host.metrics", "shell.sidebar"]);
+  it("asks for host.metrics with manage, and nothing else", () => {
+    expect(manifest.capabilities.map((c) => c.id).sort()).toEqual(["host.metrics"]);
     expect(manifest.capabilities.find((c) => c.id === "host.metrics")).toMatchObject({ manage: true });
   });
   it("has one app with a full page and a sidebar panel", () => {
@@ -28,6 +28,8 @@ describe("manifest", () => {
       expect(a.handler).toBe("worker");
     }
     expect(manifest.widgets.map((w) => w.id)).toEqual(["summary", "groups"]);
+    expect(manifest.widgets[0]).toMatchObject({ placements: ["sidebar", "topbar", "dashboard"], needs: ["host.metrics"] });
+    expect(manifest.widgets[1]!.needs).toEqual(["host.metrics"]);
   });
   it("side effects match what each action does", () => {
     const fx = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
@@ -36,30 +38,18 @@ describe("manifest", () => {
     expect(fx["sysmon.cache.open.v1"]).toBe("local");
     expect(fx["sysmon.cache.clear.v1"]).toBe("destructive");
   });
-  it("is 1.1.0: the version that moved the status and the Diagnostics page to surfaces", () => {
-    expect(manifest.version).toBe("1.1.0");
+  it("offers an upgrade from the previous status-surface release", () => {
+    expect(manifest.version).toBe("1.1.1");
   });
-  it("has a status surface in the sidebar footer and a Diagnostics page in Settings, each using only what it needs", () => {
-    const s = Object.fromEntries((manifest.surfaces as SurfaceDef[]).map((x) => [x.id, x]));
-    expect(s.status).toMatchObject({ type: "status", action: "sysmon.status.v1", placement: ["sidebar-footer"], defaultOn: true, privacy: "public", needs: ["host.metrics"] });
-    expect(s.diagnostics).toMatchObject({ type: "settings-page", view: "diagnostics", section: "diagnostics", needs: ["host.metrics:manage"] });
+  it("keeps the Diagnostics settings page without the old footer status or sidebar rows", () => {
+    const s = manifest.surfaces as SurfaceDef[];
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ type: "settings-page", view: "diagnostics", section: "diagnostics", needs: ["host.metrics:manage"] });
     expect(manifest.views.find((v) => v.id === "diagnostics")!.slots).toContain("settings-page");
-    const a = manifest.actions.find((x) => x.id === s.status!.action)!;
-    expect([a.sideEffect, a.handler]).toEqual(["none", "worker"]);
-    const ids = manifest.capabilities.map((c) => c.id);
-    expect(validateSurfaces(manifest as never, ids.concat("host.metrics", "shell.sidebar", "system.read"))).toBeNull();
-  });
-  it("narrows each surface: the status line cannot clear caches, the page can, and neither reaches the sidebar or the computer", () => {
-    const [st, pg] = [(manifest.surfaces as SurfaceDef[])[0]!, (manifest.surfaces as SurfaceDef[])[1]!];
-    const caps = ["host.metrics", "shell.sidebar", "system.read"];
-    expect(surfaceAllows(st, "host.metrics", "snapshot", {}, caps)).toBe("ok");
-    expect(surfaceAllows(st, "host.metrics", "clearCache", { category: "caches" }, caps)).toBe("surface_manage_not_declared");
-    expect(surfaceAllows(pg, "host.metrics", "clearCache", { category: "caches" }, caps)).toBe("ok");
-    expect(surfaceAllows(pg, "host.metrics", "snapshot", {}, caps)).toBe("ok");
-    for (const x of [st, pg]) {
-      expect(surfaceAllows(x, "shell.sidebar", "set", {}, caps)).toBe("surface_not_declared");
-      expect(surfaceAllows(x, "system.read", "read", { fields: ["procs"] }, caps)).toBe("surface_not_declared");
-    }
+    expect(manifest.settings.map((setting) => setting.key)).not.toContain("sidebarStatus");
+    expect(validateSurfaces(manifest as never, ["host.metrics"])).toBeNull();
+    expect(surfaceAllows(s[0]!, "host.metrics", "clearCache", { category: "caches" }, ["host.metrics"])).toBe("ok");
+    expect(surfaceAllows(s[0]!, "shell.sidebar", "set", {}, ["host.metrics", "shell.sidebar"])).toBe("surface_not_declared");
   });
   it("the refresh setting never goes below one second", () => {
     expect(refreshMs("2 seconds")).toBe(2000);
