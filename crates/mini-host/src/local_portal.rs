@@ -11,6 +11,9 @@ use tokio::{
     sync::Mutex,
 };
 
+use std::sync::Arc;
+use tokio::io::{AsyncBufReadExt, BufReader};
+
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartOptions {
@@ -26,12 +29,15 @@ pub struct Status {
     data_dir: PathBuf,
     pid: Option<u32>,
     last_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    setup_code: Option<String>,
 }
 struct Inner {
     child: Option<Child>,
     listen_url: Option<String>,
     data_dir: PathBuf,
     last_error: Option<String>,
+    setup_code: Arc<std::sync::Mutex<Option<String>>>,
 }
 pub struct LocalPortal {
     inner: Mutex<Inner>,
@@ -50,6 +56,7 @@ impl LocalPortal {
                 listen_url: None,
                 data_dir: profile.join("portal"),
                 last_error: None,
+                setup_code: Arc::new(std::sync::Mutex::new(None)),
             }),
             home,
             profile: profile.to_path_buf(),
@@ -68,12 +75,19 @@ impl LocalPortal {
                 inner.listen_url = None;
             }
         }
+        let running = inner.child.is_some();
+        let setup_code = if running {
+            inner.setup_code.lock().ok().and_then(|g| g.clone())
+        } else {
+            None
+        };
         Status {
-            running: inner.child.is_some(),
+            running,
             listen_url: inner.listen_url.clone(),
             data_dir: inner.data_dir.clone(),
             pid: inner.child.as_ref().and_then(Child::id),
             last_error: inner.last_error.clone(),
+            setup_code,
         }
     }
     pub async fn status(&self) -> Status {
@@ -100,6 +114,9 @@ impl LocalPortal {
         }
         inner.listen_url = None;
         inner.last_error = None;
+        if let Ok(mut g) = inner.setup_code.lock() {
+            *g = None;
+        }
         Self::snapshot(&mut inner)
     }
     pub async fn start(&self, options: StartOptions) -> Result<Status, String> {
@@ -156,7 +173,7 @@ impl LocalPortal {
             .arg(&path)
             .arg("--listen")
             .arg(addr.to_string())
-            .stdout(Stdio::inherit())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true);
         if options.seed_demo.unwrap_or(false) {
@@ -167,6 +184,24 @@ impl LocalPortal {
             inner.last_error = Some(message.clone());
             message
         })?;
+        let code_slot = Arc::new(std::sync::Mutex::new(None));
+        if let Some(stdout) = child.stdout.take() {
+            let slot = Arc::clone(&code_slot);
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(stdout).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if let Some(rest) = line.trim().strip_prefix("Setup code:") {
+                        let code = rest.trim();
+                        if !code.is_empty() {
+                            if let Ok(mut g) = slot.lock() {
+                                *g = Some(code.to_string());
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        inner.setup_code = code_slot;
         let url = format!("http://{addr}");
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         loop {
@@ -195,6 +230,10 @@ impl LocalPortal {
             .await
             .unwrap_or(false);
             if ready && child.try_wait().ok().flatten().is_none() {
+                // Give stdout line reader a brief moment if setup code was printed right before bind.
+                if inner.setup_code.lock().ok().and_then(|g| g.clone()).is_none() {
+                    tokio::time::sleep(Duration::from_millis(30)).await;
+                }
                 inner.child = Some(child);
                 inner.listen_url = Some(url);
                 inner.data_dir = path;

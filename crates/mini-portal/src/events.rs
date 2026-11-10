@@ -321,6 +321,8 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "agent_request.create" => "agent_request.created",
         "agent_request.decide" => "agent_request.decided",
         "listing.approve" | "listing.reject" | "listing.block" | "listing.withdraw" => "listing.decided",
+        "snapshot.create" => "snapshot.created",
+        "snapshot.revoke" => "snapshot.revoked",
         _ => return Vec::new(),
     };
     let draft = match kind {
@@ -335,7 +337,9 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             };
             one(org, kind, audience, ws, project, detail.clone())
         }
-        "policy.published" | "skill.published" | "skill.retracted" => one(org, kind, Audience::Org, None, None, detail.clone()),
+        "policy.published" | "skill.published" | "skill.retracted" | "snapshot.created" | "snapshot.revoked" => {
+            one(org, kind, Audience::Org, None, None, detail.clone())
+        }
         "device.decided" => one(
             org,
             kind,

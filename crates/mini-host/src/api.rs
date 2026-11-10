@@ -439,6 +439,9 @@ struct InstallBody {
     /// Replace an installed app with the same id from another publisher or source (after a review).
     #[serde(default)]
     replace: bool,
+    /// Opt-in express install for hash-verified bundled first-party local catalog packages (onboarding).
+    #[serde(default, rename = "trustFirstParty")]
+    trust_first_party: bool,
 }
 
 #[derive(Deserialize)]
@@ -507,8 +510,11 @@ async fn install(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<InstallBod
         }
     }
     let s2 = s.clone();
-    let replace = b.replace;
-    let outcome = tokio::task::spawn_blocking(move || apps::begin_install_with(&s2, bytes, scope, &source, false, false, replace))
+    let options = apps::InstallOptions {
+        replace: b.replace,
+        trust_first_party: b.trust_first_party && c.is_user(),
+    };
+    let outcome = tokio::task::spawn_blocking(move || apps::begin_install_with_options(&s2, bytes, scope, &source, false, false, options))
         .await
         .map_err(|e| err(ErrorCode::Internal, e.to_string()))??;
     Ok(match outcome {

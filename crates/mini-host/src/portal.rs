@@ -722,23 +722,25 @@ pub struct OrgEvent {
 }
 
 impl OrgEvent {
-    /// `None` when the entry has no numeric `seq` or no `action`: it cannot be ordered or acted on, so it is skipped.
+    /// `None` when the entry has no numeric `seq` or no `action`/`type`: it cannot be ordered or acted on, so it is skipped.
     pub fn parse(v: &Value) -> Option<OrgEvent> {
         let text = |k: &str| v[k].as_str().filter(|s| !s.is_empty()).map(String::from);
-        let detail = match v.get("detail") {
+        let raw_detail = v.get("detail").or_else(|| v.get("data"));
+        let detail = match raw_detail {
             Some(d) if d.to_string().len() > DETAIL_CAP => json!({ "truncated": true }),
             Some(Value::Null) | None => json!({}),
             Some(d) => d.clone(),
         };
+        let nested = |outer: &str, inner: &str| v[outer][inner].as_str().filter(|s| !s.is_empty()).map(String::from);
         Some(OrgEvent {
             seq: v["seq"].as_u64()?,
-            ts: v.get("ts").cloned().unwrap_or(Value::Null),
-            action: text("action")?,
+            ts: v.get("ts").or_else(|| v.get("at")).cloned().unwrap_or(Value::Null),
+            action: text("action").or_else(|| text("type"))?,
             actor_id: text("actorId").unwrap_or_default(),
-            workspace_id: text("workspaceId"),
-            project_id: text("projectId"),
-            target_type: text("targetType"),
-            target_id: text("targetId"),
+            workspace_id: text("workspaceId").or_else(|| nested("scope", "workspaceId")),
+            project_id: text("projectId").or_else(|| nested("scope", "projectId")),
+            target_type: text("targetType").or_else(|| nested("target", "kind")),
+            target_id: text("targetId").or_else(|| nested("target", "id")),
             detail,
         })
     }
@@ -760,7 +762,7 @@ impl OrgEvent {
     }
 }
 
-/// One answer of the feed: `{events, nextSeq, resync}`.
+/// One answer of the feed: `{events, nextSeq/cursor, resync}`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EventPage {
     pub events: Vec<OrgEvent>,
@@ -770,13 +772,14 @@ pub struct EventPage {
     pub raw_len: usize,
 }
 
-/// Read an answer. `since` stands in for a missing `nextSeq`; events come back in `seq` order.
+/// Read an answer. `since` stands in for a missing `nextSeq`/`cursor`; events come back in `seq` order.
 pub fn parse_page(v: &Value, since: u64) -> EventPage {
     let raw = v["events"].as_array().map(Vec::as_slice).unwrap_or_default();
     let mut events: Vec<OrgEvent> = raw.iter().filter_map(OrgEvent::parse).collect();
     events.sort_by_key(|e| e.seq);
     let last = events.last().map(|e| e.seq).unwrap_or(since);
-    EventPage { next_seq: v["nextSeq"].as_u64().unwrap_or(last), resync: v["resync"].as_bool().unwrap_or(false), raw_len: raw.len(), events }
+    let next_seq = v["nextSeq"].as_u64().or_else(|| v["cursor"].as_u64()).unwrap_or(last);
+    EventPage { next_seq, resync: v["resync"].as_bool().unwrap_or(false), raw_len: raw.len(), events }
 }
 
 /// What a batch of events means for the host's caches and for the screens.
