@@ -192,6 +192,7 @@ export function App() {
   // ---- search (through notes.search.v1)
   useEffect(() => {
     if (!query.trim()) { setHits(null); return; }
+    setHits(null);
     let live = true;
     setHits(null);
     const t = setTimeout(() => { api.search(query).then((h) => live && setHits(h)).catch((e) => { if (live) { setHits([]); setError(explain(e)); } }); }, 160);
@@ -272,6 +273,7 @@ export function App() {
     deletingRef.current = { id, ws }; setDeleting(id);
     navigation.current++;
     setConfirmDelete(false);
+    if (!await flush()) return;
     try {
       if (!await flush()) return;
       const gone = notesRef.current?.find((n) => n.id === id);
