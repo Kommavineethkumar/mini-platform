@@ -84,8 +84,7 @@ async fn capability_dispatch_and_passwords() {
     let listed = call("list", json!({})).await.unwrap();
     assert_eq!(listed["items"][0]["hasTotp"], true);
     assert!(!listed.to_string().contains("JBSWY3DP"));
-    assert_eq!(
-        call_cap(
+    let app_code = call_cap(
             &env,
             &VaultCap,
             Some("app"),
@@ -95,10 +94,8 @@ async fn capability_dispatch_and_passwords() {
             json!({})
         )
         .await
-        .unwrap_err()
-        .code,
-        ErrorCode::Forbidden
-    );
+        .unwrap();
+    assert_eq!(app_code["code"].as_str().unwrap().len(), 6);
     vault.lock();
     assert_eq!(
         call("totpCode", json!({"id":meta.id}))

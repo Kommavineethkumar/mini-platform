@@ -4,12 +4,12 @@
   "name": "Vault",
   "version": "1.0.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Browse vault item metadata and generate passwords and passphrases.",
+  "description": "Manage vault items, generate live 2FA codes, and browse saved metadata.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": { "ui": "ui/index.html" },
   "views": [{ "id": "main", "title": "Vault", "slots": ["full-page", "pane", "window"], "default": "full-page" }],
-  "capabilities": [{ "id": "vault", "reason": "Show the names and types of your saved vault items." }],
+  "capabilities": [{ "id": "vault", "reason": "Manage vault items, generate live 2FA codes, and browse saved metadata." }],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"
 }

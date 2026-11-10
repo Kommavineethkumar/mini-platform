@@ -94,10 +94,26 @@ export const makeModel = (c: CapCaller) => ({
 });
 
 // ------------------------------------------------------------------ vault
-export interface VaultItemMeta { id: string; kind?: string; title: string; site?: string; username?: string; [k: string]: unknown }
+export interface VaultItemMeta {
+  id: string; kind?: string; title?: string; name?: string; site?: string; username?: string;
+  hasTotp?: boolean; createdAt?: number; updatedAt?: number; [k: string]: unknown;
+}
+export type NewVaultItemInput =
+  | { name?: string; kind: "login"; site: string; username?: string; password: string; totpSecret?: string; notes?: string }
+  | { name?: string; kind: "api_key"; provider: string; key: string }
+  | { name?: string; kind: "note"; text: string };
+export interface TotpCodeResult { code: string; digits: number; period: number; secondsRemaining: number }
+export interface GeneratePasswordOptions { passphrase?: boolean; words?: number; length?: number; uppercase?: boolean; lowercase?: boolean; digits?: boolean; symbols?: boolean }
+export interface PasswordStrengthResult { entropyBits: number; score: number; label: string; suggestions: string[] }
 export const makeVault = (c: CapCaller) => ({
   /** Metadata only — secrets never reach apps. */
-  list: (opts: { site?: string } = {}) => c.cap<VaultItemMeta[] | { items: VaultItemMeta[] }>("vault", "list", opts).then((r) => (Array.isArray(r) ? r : r?.items ?? [])),
+  list: (opts: { site?: string; kind?: string } = {}) => c.cap<VaultItemMeta[] | { items: VaultItemMeta[] }>("vault", "list", opts).then((r) => (Array.isArray(r) ? r : r?.items ?? [])),
+  listStatus: (opts?: { site?: string; kind?: string }) => c.cap<{ items: VaultItemMeta[]; locked: boolean }>("vault", "list", opts ?? {}),
+  create: (item: NewVaultItemInput) => c.cap<VaultItemMeta>("vault", "create", item),
+  delete: (id: string) => c.cap<{ ok: boolean; id: string }>("vault", "delete", { id }),
+  totpCode: (id: string) => c.cap<TotpCodeResult>("vault", "totpCode", { id }),
+  generatePassword: (opts?: GeneratePasswordOptions) => c.cap<{ password: string }>("vault", "generatePassword", opts ?? {}),
+  checkPassword: (password: string) => c.cap<PasswordStrengthResult>("vault", "checkPassword", { password }),
   /** Fill a credential into one of this app's native webviews. */
   fill: (args: { webviewId: string; itemId: string }) => c.cap<void>("vault", "fill", args),
 });

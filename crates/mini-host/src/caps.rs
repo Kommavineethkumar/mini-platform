@@ -48,7 +48,7 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
     // Vault use by an app or agent is asked per use (CONTRACT § 3): accepting `vault` at install
     // only lets the app ask. It is silent only under an explicit allow rule or an "always allow"
     // the person gave on an earlier request; a deny rule blocks it.
-    let per_use_vault = cap == "vault" && matches!(op, "fill" | "list" | "totpCode") && !matches!(actor, Actor::User | Actor::System);
+    let per_use_vault = cap == "vault" && matches!(op, "fill" | "list" | "totpCode" | "create" | "delete") && !matches!(actor, Actor::User | Actor::System);
     let constraints = match dispatch::grant_constraints(state, &app, cap) {
         Ok(c) => c,
         // Opening its own views needs no declaration (shell_views checks the target).
@@ -205,12 +205,29 @@ async fn ask_for_capability(
     kind: RequestKind,
 ) -> MiniResult<()> {
     let side = side_effect_of(state, cap, op);
-    let summary = format!("{} wants to use {cap} ({op})", if actor.is_agentic() { actor.label() } else { app.manifest.name.clone() });
+    let who = if actor.is_agentic() { actor.label() } else { app.manifest.name.clone() };
+    let summary = match (cap, op) {
+        ("vault", "create") => {
+            let kind = args.get("kind").and_then(Value::as_str).unwrap_or("vault");
+            let name = args.get("name").and_then(Value::as_str).filter(|s| !s.is_empty());
+            match name {
+                Some(name) => format!("{who} wants to add {kind} “{name}” to your vault"),
+                None => format!("{who} wants to add a {kind} to your vault"),
+            }
+        }
+        ("vault", "delete") => format!("{who} wants to permanently delete a saved item from your vault"),
+        ("vault", "totpCode") => format!("{who} wants to read a current 2FA code from your vault"),
+        _ => format!("{who} wants to use {cap} ({op})"),
+    };
     // Never put secret-looking args into the request detail.
     let shown_args = match args {
         Value::Object(m) => Value::Object(
             m.iter()
-                .filter(|(k, _)| !matches!(k.as_str(), "password" | "secret" | "token" | "apiKey" | "body" | "content"))
+                .filter(|(key, _)| {
+                    let key = key.to_ascii_lowercase();
+                    !["password", "secret", "token", "key"].iter().any(|part| key.ends_with(part))
+                        && !matches!(key.as_str(), "text" | "notes" | "body" | "content")
+                })
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
         ),

@@ -1,4 +1,4 @@
-//! `vault` capability for apps: list metadata, fill a login into a webview, and (host-internal) use a secret.
+//! `vault` capability for apps: manage metadata, fill a login into a webview, and (host-internal) use a secret.
 //! Apps never receive a secret from here.
 use crate::util::*;
 use crate::vault::Vault;
@@ -7,6 +7,19 @@ use rand::{seq::SliceRandom, Rng};
 use serde_json::{json, Value};
 
 pub struct VaultCap;
+
+fn vault_item_id(args: &Value) -> MiniResult<String> {
+    let field = if args.get("id").is_some() { "id" } else { "itemId" };
+    Ok(arg_str(args, field)?.to_string())
+}
+
+fn open_unlocked_vault(dir: &std::path::Path) -> MiniResult<Vault> {
+    let vault = Vault::open(dir)?;
+    if vault.status().locked {
+        return Err(MiniError::forbidden("the vault is locked"));
+    }
+    Ok(vault)
+}
 
 impl Capability for VaultCap {
     fn id(&self) -> &'static str {
@@ -18,6 +31,8 @@ impl Capability for VaultCap {
             "fill",
             "use",
             "totpCode",
+            "create",
+            "delete",
             "generatePassword",
             "checkPassword",
         ]
@@ -25,6 +40,9 @@ impl Capability for VaultCap {
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
             "list" | "generatePassword" | "checkPassword" => SideEffect::None,
+            "create" => SideEffect::Local,
+            "delete" => SideEffect::Destructive,
+            "fill" | "use" | "totpCode" => SideEffect::External,
             _ => SideEffect::External,
         }
     }
@@ -43,20 +61,13 @@ impl Capability for VaultCap {
                     json(json!({ "items": items, "locked": vault.status().locked }))
                 }
                 "totpCode" => {
-                    // The host currently applies per-use credential approval only to fill/list.
-                    // Until it recognizes this operation, refuse untrusted callers rather than bypass approval.
-                    if !matches!(call.actor, Actor::User | Actor::System) {
-                        return Err(MiniError::forbidden(
-                            "TOTP requires credential approval from the host",
-                        ));
+                    if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {
+                        return Err(MiniError::forbidden("agents may not read TOTP codes"));
                     }
-                    let id = arg_str(&call.args, "id")?.to_string();
+                    let id = vault_item_id(&call.args)?;
                     let dir = call.env.profile_dir();
                     let code = blocking(move || {
-                        let vault = Vault::open(&dir)?;
-                        if vault.status().locked {
-                            return Err(MiniError::forbidden("the vault is locked"));
-                        }
+                        let vault = open_unlocked_vault(&dir)?;
                         let item = vault.reveal(&id)?;
                         match &item.data {
                             crate::vault::VaultData::Login {
@@ -82,6 +93,44 @@ impl Capability for VaultCap {
                 }
                 "generatePassword" => json(generate_password(&call.args)?),
                 "checkPassword" => json(check_password(arg_str(&call.args, "password")?)),
+                "create" => {
+                    if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {
+                        return Err(MiniError::forbidden("agents may not create vault items directly"));
+                    }
+                    let item: crate::vault::NewVaultItem = serde_json::from_value(call.args)
+                        .map_err(|_| MiniError::invalid("invalid vault item"))?;
+                    if item.data.kind() == "portal_token" {
+                        return Err(MiniError::forbidden("portal tokens are managed by the portal login flow"));
+                    }
+                    if let crate::vault::VaultData::Login { totp_secret: Some(secret), .. } = &item.data {
+                        if !secret.is_empty() {
+                            crate::totp::generate(secret, 0)?;
+                        }
+                    }
+                    let dir = call.env.profile_dir();
+                    let meta = blocking(move || {
+                        let vault = open_unlocked_vault(&dir)?;
+                        vault.create(item)
+                    }).await?;
+                    json(serde_json::to_value(meta).map_err(|_| MiniError::internal("could not serialize vault item metadata"))?)
+                }
+                "delete" => {
+                    if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {
+                        return Err(MiniError::forbidden("agents may not delete vault items"));
+                    }
+                    let id = vault_item_id(&call.args)?;
+                    let dir = call.env.profile_dir();
+                    blocking(move || {
+                        let vault = open_unlocked_vault(&dir)?;
+                        let item = vault.list(None).into_iter().find(|item| item.id == id)
+                            .ok_or_else(|| MiniError::not_found("no such vault item"))?;
+                        if item.kind == "portal_token" {
+                            return Err(MiniError::forbidden("portal tokens are managed by the portal login flow"));
+                        }
+                        vault.delete(&id)?;
+                        Ok(json!({ "ok": true, "id": id }))
+                    }).await.map(json)?
+                }
                 "fill" => {
                     let webview = arg_str(&call.args, "webviewId")?.to_string();
                     let item_id = arg_str(&call.args, "itemId")?.to_string();
