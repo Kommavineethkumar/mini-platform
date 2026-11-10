@@ -37,6 +37,8 @@ pub mod logfile;
 mod logs_api;
 pub mod mcp_client;
 pub mod metrics;
+pub mod model_discovery;
+pub mod local_portal;
 pub mod orgdata;
 pub mod personscope;
 pub mod policy;
@@ -106,6 +108,7 @@ pub struct HostBuilder {
     pub write_runtime_file: bool,
     /// The keystore for the keyring; default is the OS one (or `MINI_KEYSTORE`).
     pub os_keystore: Option<Box<dyn mini_seal::OsKeyStore>>,
+    pub model_discovery_targets: Vec<model_discovery::Runtime>,
 }
 
 impl HostBuilder {
@@ -131,6 +134,7 @@ impl HostBuilder {
             ui_dir,
             write_runtime_file: true,
             os_keystore: None,
+            model_discovery_targets: model_discovery::targets(),
         }
     }
     pub fn port(mut self, port: u16) -> Self {
@@ -264,6 +268,8 @@ impl HostBuilder {
             store,
             protection,
             profile: self.profile_dir.clone(),
+            local_portal: local_portal::LocalPortal::new(&self.profile_dir),
+            model_discovery_targets: self.model_discovery_targets,
             port: AtomicU16::new(0),
             dev: self.dev,
             role: self.role.clone(),
