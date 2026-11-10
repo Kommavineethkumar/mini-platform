@@ -338,6 +338,14 @@ export function cleanBotRef(raw: unknown, fallbackEvent: string): BotRef | strin
   return ref;
 }
 
+/** Replace matching wildcards with known actions when one action is deselected. */
+export function setAllowedAction(patterns: string[], action: string, on: boolean, known: string[]): string[] {
+  if (on) return [...new Set([...patterns.filter((p) => p !== "-"), action])];
+  const matching = patterns.filter((p) => p.endsWith(".*") && allowed([p], action));
+  return [...new Set([...patterns.filter((p) => p !== action && !matching.includes(p)),
+    ...known.filter((id) => id !== action && allowed(matching, id))])];
+}
+
 /** Throws a plain-words error, or returns a clean copy. */
 export function validateRecipe(raw: unknown): Recipe {
   if (!isRecord(raw)) throw new Error("A recipe must be an object.");
