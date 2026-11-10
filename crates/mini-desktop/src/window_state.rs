@@ -68,7 +68,7 @@ impl WindowState {
         }
     }
 
-    /// Clamp to the allowed range and drop a position that is no longer on any screen.
+    /// Clamp the size and bring saved positions back onto the current displays.
     pub fn sanitized(self, monitors: &[MonitorRect]) -> WindowState {
         self.sanitized_with(monitors, (MIN_WIDTH, MIN_HEIGHT), (DEFAULT_WIDTH, DEFAULT_HEIGHT))
     }
@@ -78,12 +78,16 @@ impl WindowState {
         let fix = |v: f64, min: f64, default: f64| if v.is_finite() { v.clamp(min, MAX_SIZE) } else { default };
         self.width = fix(self.width, min.0, default.0);
         self.height = fix(self.height, min.1, default.1);
-        if let (Some(x), Some(y)) = (self.x, self.y) {
-            // A usable position leaves at least a 100 x 60 corner of the window on some screen.
-            let visible = x.is_finite()
-                && y.is_finite()
-                && monitors.iter().any(|&(mx, my, mw, mh)| x + 100.0 <= mx + mw && x + self.width - 100.0 >= mx && y >= my - 1.0 && y + 60.0 <= my + mh);
-            if !visible {
+        let valid: Vec<_> = monitors.iter().copied().filter(|&(x, y, w, h)| x.is_finite() && y.is_finite() && w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0).collect();
+        if let (Some(x), Some(y)) = (self.x.filter(|v| v.is_finite()), self.y.filter(|v| v.is_finite())) {
+            let center = (x + self.width / 2.0, y + self.height / 2.0);
+            let monitor = valid.iter().find(|&&(mx, my, mw, mh)| center.0 >= mx && center.0 < mx + mw && center.1 >= my && center.1 < my + mh).or_else(|| valid.first());
+            if let Some(&(mx, my, mw, mh)) = monitor {
+                self.width = self.width.min(mw).max(min.0.min(mw));
+                self.height = self.height.min(mh).max(min.1.min(mh));
+                self.x = Some(x.clamp(mx, (mx + mw - self.width).max(mx)));
+                self.y = Some(y.clamp(my, (my + mh - self.height).max(my)));
+            } else {
                 self.x = None;
                 self.y = None;
             }
@@ -213,22 +217,31 @@ mod tests {
     }
 
     #[test]
-    fn positions_off_screen_are_dropped() {
+    fn saved_positions_clamp_to_current_monitors() {
         let on = WindowState { width: 1200.0, height: 800.0, x: Some(100.0), y: Some(50.0), maximized: false };
         assert_eq!(on.sanitized(&[SCREEN]).x, Some(100.0));
         // the monitor it was on is gone
         let off = WindowState { x: Some(4000.0), ..on };
-        assert_eq!(off.sanitized(&[SCREEN]).x, None);
-        // title bar above the screen
+        assert_eq!(off.sanitized(&[SCREEN]).x, Some(720.0));
+        // title bar above the screen is pulled back to the display
         let above = WindowState { y: Some(-500.0), ..on };
-        assert_eq!(above.sanitized(&[SCREEN]).y, None);
+        assert_eq!(above.sanitized(&[SCREEN]).y, Some(0.0));
         // second monitor to the left is fine when it exists
         let left = WindowState { x: Some(-1800.0), ..on };
         assert_eq!(left.sanitized(&[SCREEN, (-1920.0, 0.0, 1920.0, 1080.0)]).x, Some(-1800.0));
-        assert_eq!(left.sanitized(&[SCREEN]).x, None);
+        assert_eq!(left.sanitized(&[SCREEN]).x, Some(0.0));
         // half a position is no position
         let half = WindowState { y: None, ..on };
         assert_eq!(half.sanitized(&[SCREEN]).x, None);
+    }
+
+    #[test]
+    fn degenerate_monitors_and_oversized_windows_are_sanitized() {
+        let saved = WindowState { width: 8_000.0, height: 5_000.0, x: Some(900.0), y: Some(700.0), maximized: false };
+        let s = saved.sanitized(&[(f64::NAN, 0.0, 100.0, 100.0), (0.0, 0.0, 800.0, 600.0)]);
+        assert_eq!((s.width, s.height, s.x, s.y), (800.0, 600.0, Some(0.0), Some(0.0)));
+        let no_screens = saved.sanitized(&[(0.0, 0.0, 0.0, 100.0)]);
+        assert_eq!((no_screens.x, no_screens.y), (None, None));
     }
 
     #[test]
@@ -277,10 +290,10 @@ mod tests {
         let saved = WindowState { width: 640.0, height: 480.0, x: Some(300.0), y: Some(200.0), maximized: false };
         let w = place_pop(Some(saved), Some((0.0, 0.0)), 3, &[SCREEN]);
         assert_eq!((w.width, w.height, w.x, w.y), (640.0, 480.0, Some(300.0), Some(200.0)));
-        // its monitor was unplugged: cascade instead, size kept
+        // its monitor was unplugged: keep the window on the remaining display
         let far = WindowState { x: Some(5000.0), ..saved };
         let w = place_pop(Some(far), Some((100.0, 100.0)), 0, &[SCREEN]);
-        assert_eq!((w.width, w.height, w.x, w.y), (640.0, 480.0, Some(128.0), Some(128.0)));
+        assert_eq!((w.width, w.height, w.x, w.y), (640.0, 480.0, Some(1280.0), Some(200.0)));
         // partly off the screen: pulled in
         let edge = WindowState { x: Some(1700.0), y: Some(900.0), ..saved };
         let w = place_pop(Some(edge), None, 0, &[SCREEN]);

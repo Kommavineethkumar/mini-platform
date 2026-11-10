@@ -1,0 +1,79 @@
+import { pathSafety } from "./policy";
+
+export const MAX_PREVIEW_BYTES = 1_000_000;
+export const MAX_CHECKPOINT_BYTES = 2_000_000;
+export const MAX_CHECKPOINT_TOTAL = 20_000_000;
+export const MAX_CHECKPOINTS = 100;
+export const CHECKPOINT_PREFIX = "files:checkpoint:";
+export const SNAPSHOT_PREFIX = "files:snapshot:";
+export const RECENT_KEY = "files:recent";
+export const BOOKMARK_KEY = "files:bookmarks";
+
+export type FileEntry = { path: string; name: string; kind: string; size: number; mtime: number | null; hidden: boolean; blocked: boolean; blockReason?: string };
+export type Checkpoint = { id: string; path: string; hash: string; contentKey: string; size: number; createdAt: number; label: string };
+export type Preview = { kind: "text" | "markdown" | "code" | "json" | "csv" | "html" | "image" | "binary" | "oversize"; content?: string; outline?: string[]; rows?: string[][]; tree?: unknown; summary?: string; size: number; language?: string };
+
+const imageExt = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"]);
+const codeExt = new Set(["js", "jsx", "ts", "tsx", "rs", "py", "go", "c", "h", "cpp", "java", "css", "sh", "toml", "yaml", "yml"]);
+const ext = (path: string) => path.split("/").at(-1)?.split(".").at(-1)?.toLowerCase() ?? "";
+
+export function previewOf(path: string, text: string, size = new TextEncoder().encode(text).byteLength, max = MAX_PREVIEW_BYTES): Preview {
+  const extension = ext(path);
+  const safety = pathSafety(path);
+  if (safety.blocked) return { kind: "binary", size, summary: safety.reason };
+  if (imageExt.has(extension)) return { kind: "image", size, summary: `${extension.toUpperCase()} image · ${formatBytes(size)}` };
+  if (size > max) return { kind: "oversize", size, summary: `Preview limited to ${formatBytes(max)}.` };
+  if (text.includes("\0") || text.includes("\uFFFD")) return { kind: "binary", size, summary: `Binary file · ${formatBytes(size)}` };
+  if (["csv", "tsv"].includes(extension)) return { kind: "csv", size, rows: parseDelimited(text, extension === "tsv" ? "\t" : ",").slice(0, 250) };
+  if (["md", "markdown"].includes(extension)) return { kind: "markdown", size, content: text, outline: text.split("\n").filter((line) => /^#{1,6}\s/.test(line)).map((line) => line.replace(/^#{1,6}\s*/, "")).slice(0, 80) };
+  if (extension === "json" || extension === "jsonc") {
+    try { const tree = JSON.parse(text); return { kind: "json", size, tree, content: JSON.stringify(tree, null, 2) }; }
+    catch { return { kind: "code", size, content: text, language: "JSON" }; }
+  }
+  if (["html", "htm"].includes(extension)) return { kind: "html", size, content: text.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/\s+/g, " ").trim() };
+  return { kind: codeExt.has(extension) ? "code" : "text", size, content: text, ...(codeExt.has(extension) ? { language: extension.toUpperCase() } : {}) };
+}
+
+export function parseDelimited(text: string, delimiter: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [], cell = "", quoted = false;
+  for (let i = 0; i < text.length && rows.length < 251; i++) {
+    const c = text[i]!;
+    if (quoted && c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+    else if (c === '"') quoted = !quoted;
+    else if (c === delimiter && !quoted) { row.push(cell); cell = ""; }
+    else if ((c === "\n" || c === "\r") && !quoted) {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+export function contentHash(text: string): string {
+  let a = 0x811c9dc5, b = 0x9e3779b9;
+  for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca6b); }
+  return `${(a >>> 0).toString(16).padStart(8, "0")}${(b >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+/** Bounded line diff for checkpoint review. It emits a unified-style, context-light patch. */
+export function unifiedDiff(before: string, after: string, maxLines = 600): string {
+  if (before.length + after.length > 200_000) return "Diff too large to display safely.";
+  const a = before.split("\n").slice(0, maxLines), b = after.split("\n").slice(0, maxLines);
+  if (a.length * b.length >= 360_000) return "Diff too large to display safely.";
+  const table = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) table[i]![j] = a[i] === b[j] ? table[i + 1]![j + 1]! + 1 : Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
+  const out = ["--- checkpoint", "+++ current"];
+  let i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { out.push(` ${a[i]}`); i++; j++; }
+    else if (j < b.length && (i === a.length || table[i]![j + 1]! >= table[i + 1]![j]!)) out.push(`+${b[j++]}`);
+    else out.push(`-${a[i++]}`);
+    if (out.length > 1200) return `${out.slice(0, 1200).join("\n")}\n… diff truncated`;
+  }
+  return out.join("\n");
+}
+
+export const formatBytes = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+export const fileIcon = (entry: Pick<FileEntry, "kind" | "name">) => entry.kind === "dir" ? "folder" : imageExt.has(ext(entry.name)) ? "image" : "file";
