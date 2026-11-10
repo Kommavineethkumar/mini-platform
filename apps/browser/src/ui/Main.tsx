@@ -49,6 +49,8 @@ type Menu = null | { kind: "more" | "site" | "reader" | "downloads" | "engine"; 
 
 export function Main() {
   const omni = useRef<OmniApi | null>(null);
+  const commandRef = useRef<(name: string) => void>(() => {});
+  const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const [menu, setMenu] = useState<Menu>(null);
   const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
   const [prefs, setPrefsState] = useState<ReaderPrefs>(DEFAULT_READER);
@@ -106,10 +108,10 @@ export function Main() {
     const offRect = mini.on("rect", () => { shellSidebar.value = sidebarGuess(); scheduleBounds(); });
     const offSlot = onSlot(() => { void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); }); });
     void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); });
-    const offCmd = mini.on("command", (c: { name: string }) => runCommand(c.name));
+    const offCmd = mini.on("command", (c: { name: string }) => commandRef.current(c.name));
     // Top-bar actions (AK17): "New tab" and "Reader" in the strip run the same commands as the keyboard shortcuts.
-    const offNewTab = mini.handle("browser.tab.new.v1", async () => { runCommand("browser.newTab"); return { opened: true }; });
-    const offReader = mini.handle("browser.reader.toggle.v1", async () => { runCommand("browser.reader"); return { toggled: true }; });
+    const offNewTab = mini.handle("browser.tab.new.v1", async () => { commandRef.current("browser.newTab"); return { opened: true }; });
+    const offReader = mini.handle("browser.reader.toggle.v1", async () => { commandRef.current("browser.reader"); return { toggled: true }; });
     // open.url (CONTRACT § 3.8): the shell opens this view with `{intent, data}`, or hands it to the running one.
     const offIntent = standalone ? () => {} : mini.on("intent", (i) => { const url = openUrlOf(i); if (url) void openTab(url); });
     // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list.
@@ -170,7 +172,7 @@ export function Main() {
         if (t && !isInternal(t.url) && (pages.value[id]?.wvId || iframeSrc.value[id])) void sleepTab(id);
       }
     }, 30_000);
-    const onKey = (e: KeyboardEvent) => shortcut(e);
+    const onKey = (e: KeyboardEvent) => shortcutRef.current(e);
     addEventListener("keydown", onKey);
     return () => {
       stops.forEach((s) => s()); offVis(); offRect(); offSlot(); offCmd(); offNewTab(); offReader(); offIntent(); offStatus(); offEngine(); clearInterval(pt); clearInterval(sleepT);
@@ -222,6 +224,8 @@ export function Main() {
     else if (e.key === "-") { e.preventDefault(); if (tab && web) void setZoom(tab.id, (tab.zoom ?? 1) - 0.1); }
     else if (e.key === "0") { e.preventDefault(); if (tab && web) void setZoom(tab.id, 1); }
   }
+  commandRef.current = runCommand;
+  shortcutRef.current = shortcut;
   const toastErr = (e: unknown) => setNote((e as Error).message);
 
   // --- page actions

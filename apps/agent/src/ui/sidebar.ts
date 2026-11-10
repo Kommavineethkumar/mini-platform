@@ -1,5 +1,5 @@
 // Publishes the Agent's chats and live runs to Mini's sidebar (`shell.sidebar`, CONTRACT § 3.4) and answers what the
-// person does there: `sidebar.activate` opens a chat (or a run's chat), `sidebar.action` deletes a chat or stops a run.
+// person does there: `sidebar.activate` opens a chat (or a run's chat), `sidebar.action` manages chats or stops a run.
 import type { Mini, SidebarEntry } from "@mini/sdk";
 import type { ConversationSummary } from "../core/types";
 import type { Controller } from "./controller";
@@ -26,7 +26,6 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
       actions: [
         { id: "pin", label: c.pinned ? "Unpin" : "Pin to top" },
         { id: "archive", label: "Archive" },
-        { id: "delete", label: "Delete chat", destructive: true },
       ],
     });
     if (going && c.lastRunId) {
@@ -65,13 +64,13 @@ export function publishSidebar(mini: Mini, c: Controller): () => void {
       return { opened: !!conv };
     }),
     mini.sidebar.on("action", async ({ id, action }) => {
-      if (action === "delete" && !id.startsWith("run:")) await c.remove(id);
-      else if (action === "pin" && !id.startsWith("run:")) await c.pin(id, !c.state.convs.find((x) => x.id === id)?.pinned);
+      if (action === "pin" && !id.startsWith("run:")) await c.pin(id, !c.state.convs.find((x) => x.id === id)?.pinned);
       else if (action === "archive" && !id.startsWith("run:")) await c.archive(id, true);
       else if (action === "stop" && id.startsWith("run:")) await c.requestStop(id.slice(4));
       else return { done: false };
       return { done: true };
     }),
   ];
+  push();
   return () => { unsub(); clearTimeout(timer); offs.forEach((f) => f()); };
 }

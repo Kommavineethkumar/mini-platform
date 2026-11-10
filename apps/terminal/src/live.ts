@@ -218,7 +218,7 @@ export class LiveSession {
     this.el.classList.remove("hidden");
     this.renderer.resume();
     this.el.dataset.renderer = this.renderer.kind;
-    requestAnimationFrame(() => { this.safeFit(); this.term.refresh(0, this.term.rows - 1); this.term.focus(); });
+    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); this.term.refresh(0, this.term.rows - 1); this.term.focus(); });
   }
   hide(): void {
     this.visible = false;
@@ -263,6 +263,7 @@ export class LiveSession {
   text(lines = 200): string { return bufferTail(this.term.buffer.active, lines); }
 
   dispose(): void {
+    this.visible = false;
     this.el.removeEventListener("contextmenu", this.ctx);
     this.el.removeEventListener("paste", this.onPaste, true);
     this.el.removeEventListener("mouseup", this.onMouseUp);

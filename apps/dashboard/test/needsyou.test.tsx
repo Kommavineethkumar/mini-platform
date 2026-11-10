@@ -59,6 +59,15 @@ describe("Needs you follows the inline approvals choice", () => {
 });
 
 describe("the toolbar", () => {
+  it("does not offer editing when a fixed layout has no available widgets", async () => {
+    const s = new Store({ host: host({ orgConfig: async () => ({ values: { layout: { items: ["app:dev.mini.missing:widget"] }, layoutMode: "fixed" } }) }), kv });
+    await s.load();
+    render(<App store={s} />, root);
+    expect(root.textContent).toContain("No team widgets are available");
+    expect(buttons()).not.toContain("Add widget");
+    expect(buttons()).not.toContain("Use the default dashboard");
+    s.dispose();
+  });
   it("a fixed dashboard has no Edit button and says who set it; an org start page is mentioned", async () => {
     const s = new Store({ host: host({ policy: async () => ({ org: "o", policy: { dashboard: { startPage: "dashboard" } } }), orgConfig: async () => ({ values: { layout: { items: ["builtin:clock"] }, layoutMode: "fixed" } }) }), kv });
     await s.load();

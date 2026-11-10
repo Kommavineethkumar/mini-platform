@@ -4,7 +4,7 @@
 import { defineWorker } from "@mini/sdk/worker";
 import { DOC_KEY, sanitizeDoc } from "./core/doc";
 import { activityWidget } from "./core/activityWidget";
-import { INBOX_KEY, queueSpec, queueTile, type TileSpec, type WidgetSpec } from "./core/inbox";
+import { INBOX_PREFIX, queueSpec, queueTile, type TileSpec, type WidgetSpec } from "./core/inbox";
 import type { WidgetData } from "./core/types";
 
 export type Actions = {
@@ -16,20 +16,18 @@ export type Actions = {
 
 export default defineWorker<Actions>({
   async "dashboard.widget.add.v1"(input, ctx) {
-    const cur = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: INBOX_KEY });
-    const r = queueSpec(cur?.value, input);
+    const r = queueSpec([], input);
     if (r.error || !r.entry) throw new Error(r.error ?? "That widget spec is not valid.");
-    await ctx.cap("storage.kv", "set", { key: INBOX_KEY, value: r.inbox });
+    await ctx.cap("storage.kv", "set", { key: INBOX_PREFIX + r.entry.id, value: r.entry });
     ctx.log("widget queued", String((r.entry as { id?: string }).id));
     return { queued: true, id: (r.entry as { id?: string }).id, note: "It appears on the Dashboard the next time it is open." };
   },
 
   // The Widget Gallery (shell) puts an app's widget, or a pinned action, on the Dashboard even when the Dashboard is closed.
   async "dashboard.tile.add.v1"(input, ctx) {
-    const cur = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: INBOX_KEY });
-    const r = queueTile(cur?.value, input);
+    const r = queueTile([], input);
     if (r.error || !r.entry) throw new Error(r.error ?? "That tile is not valid.");
-    await ctx.cap("storage.kv", "set", { key: INBOX_KEY, value: r.inbox });
+    await ctx.cap("storage.kv", "set", { key: INBOX_PREFIX + r.entry.id, value: r.entry });
     return { queued: true, id: (r.entry as { id?: string }).id, note: "It appears on the Dashboard the next time it is open." };
   },
 

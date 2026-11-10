@@ -96,12 +96,18 @@ export function App() {
       // The 8 s poll usually finds nothing new: keep the same array so the view does not re-render for nothing.
       setSessions((cur) => (cur && sameSessions(cur, ordered) ? cur : ordered));
       const ids = new Set(ordered.map((s) => s.id));
-      for (const [id, s] of live.current) if (!ids.has(id)) { s.dispose(); live.current.delete(id); if (activeRef.current === id) show(ordered[0]?.id ?? null); }
+      const activeRemoved = activeRef.current !== null && !ids.has(activeRef.current);
+      for (const [id, s] of live.current) if (!ids.has(id)) { s.dispose(); live.current.delete(id); }
+      if (activeRemoved) {
+        const next = ordered.find((s) => !s.ended) ?? ordered[0];
+        if (next) attach(next.id);
+        show(next?.id ?? null);
+      }
       for (const v of ordered) { const s = live.current.get(v.id); if (s && v.ended && !s.ended) { s.ended = true; } }
       setError(null);
       return ordered;
-    } catch (e) { setError(explain(e)); setSessions((c) => c ?? []); return [] as SessionView[]; }
-  }, [show]);
+    } catch (e) { setError(explain(e)); setSessions((c) => c ?? []); return null; }
+  }, [attach, show]);
 
   const newSession = useCallback(async (opts: { cwd?: string } = {}): Promise<string | null> => {
     if (!screen.current) return null;
@@ -127,10 +133,11 @@ export function App() {
   const select = useCallback((id: string) => { if (!live.current.has(id)) attach(id); show(id); }, [attach, show]);
 
   const close = useCallback(async (id: string) => {
-    try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return; }
+    try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
     live.current.get(id)?.dispose(); live.current.delete(id);
     const rest = await refresh();
-    if (activeRef.current === id) { const next = rest.find((s) => s.id !== id)?.id ?? null; if (next) select(next); else show(null); }
+    if (activeRef.current === id) { const next = rest?.find((s) => s.id !== id)?.id ?? null; if (next) select(next); else show(null); }
+    return true;
   }, [refresh, select, show]);
 
   const askAgent = useCallback(() => {
@@ -200,16 +207,27 @@ export function App() {
 
   // ---- boot
   useEffect(() => {
-    let dead = false;
+    let dead = false, ready = false, initialized = false, initializing = false;
+    const update = async () => {
+      if (!ready || dead) return;
+      if (initialized) { await refresh(); return; }
+      if (initializing) return;
+      initializing = true;
+      try {
+        const list = await refresh();
+        if (dead || !list) return;
+        initialized = true;
+        if (activeRef.current) return;
+        const want = (mini.view.params as { sessionId?: string } | undefined)?.sessionId;
+        const first = list.find((s) => s.id === want) ?? list.find((s) => !s.ended) ?? list[0];
+        if (first) select(first.id); else await newSession();
+      } finally { initializing = false; }
+    };
     void (async () => {
       // Fonts first: xterm measures its cells when it opens, and a late font changes the grid under a running shell.
       await fontsReady(fontStack(settingsRef.current.fontFamily, OS), settingsRef.current.fontSize);
-      if (dead) return;
-      const list = await refresh();
-      if (dead) return;
-      const want = (mini.view.params as { sessionId?: string } | undefined)?.sessionId;
-      const first = list.find((s) => s.id === want) ?? list.find((s) => !s.ended) ?? list[0];
-      if (first) select(first.id); else if (!error) await newSession();
+      ready = true;
+      await update();
     })();
     mini.actions.list().then((l) => setAgent(l.some((a: any) => a.appId === AGENT_APP))).catch(() => setAgent(null));
     const offTheme = mini.on("theme", (t) => live.current.forEach((s) => s.setTheme(t === "dark")));
@@ -222,10 +240,10 @@ export function App() {
     });
     const offDpr = watchDpr(window, () => live.current.forEach((s) => s.dprChanged()));
     // A view that is not on screen stops painting (and gives its GL context back); output keeps being parsed.
-    const offVis = mini.on("visibility", (v) => { lookingRef.current = !!v; const s = live.current.get(activeRef.current ?? ""); if (v) { void refresh(); s?.show(); } else s?.hide(); });
-    const poll = setInterval(() => { void refresh(); }, 8000);
+    const offVis = mini.on("visibility", (v) => { lookingRef.current = !!v; const s = live.current.get(activeRef.current ?? ""); if (v) { void update(); s?.show(); } else s?.hide(); });
+    const poll = setInterval(() => { void update(); }, 8000);
     // Refit after the size settles (a drag fires this every frame); xterm keeps its canvas until then, so nothing stretches.
-    const ro = new ResizeObserver(([e]) => { setWidth(e!.contentRect.width); live.current.get(activeRef.current ?? "")?.scheduleFit(); });
+    const ro = new ResizeObserver((entries) => { for (const e of entries) if (e.target === rootRef.current) setWidth(e.contentRect.width); live.current.get(activeRef.current ?? "")?.scheduleFit(); });
     if (rootRef.current) ro.observe(rootRef.current);
     if (screen.current) ro.observe(screen.current);
     const offStart = mini.handle("terminal.start.v1", async (input: { cwd?: string } | undefined) => {
@@ -270,7 +288,7 @@ export function App() {
     if (!mini.sidebar) return;
     const offs = [
       mini.sidebar.on("activate", ({ id }) => { if (sessionsRef.current.some((s) => s.id === id)) { select(id); return { shown: true }; } return { shown: false }; }),
-      mini.sidebar.on("close", async ({ id }) => { await close(id); return { closed: true }; }),
+      mini.sidebar.on("close", async ({ id }) => ({ closed: await close(id) })),
     ];
     return () => offs.forEach((f) => f());
   }, [select, close]);
@@ -367,7 +385,7 @@ export function App() {
       )}
 
       {menu && (
-        <Popover x={Math.min(menu.x, window.innerWidth - 250)} y={Math.min(menu.y, window.innerHeight - 200)} width={284} onClose={() => setMenu(null)} label="Terminal menu">
+        <Popover x={menu.x} y={menu.y} width={Math.min(284, Math.max(0, window.innerWidth - 16))} onClose={() => setMenu(null)} label="Terminal menu">
           <MenuItem icon="copy" onClick={doCopy} shortcut={OS === "mac" ? "⌘C" : "Ctrl+Shift+C"}>{selection ? "Copy" : "Copy (nothing selected)"}</MenuItem>
           <MenuItem icon="doc" onClick={doPaste} shortcut={OS === "mac" ? "⌘V" : "Ctrl+Shift+V"}>Paste</MenuItem>
           <MenuItem icon="search" onClick={() => { setMenu(null); openFind(); }} shortcut={`${MOD}F`}>Find…</MenuItem>

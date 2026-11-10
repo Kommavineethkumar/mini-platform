@@ -192,6 +192,8 @@ export class Controller {
   private listeners = new Set<() => void>();
   private timers: ReturnType<typeof setInterval>[] = [];
   private draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private pendingDrafts = new Map<string, string>();
+  private newChatDraft = "";
   /** Tells entries in the shared "waiting" list apart from other views'. */
   private readonly owner = `v${Math.random().toString(36).slice(2, 8)}`;
   state: UiState;
@@ -535,6 +537,7 @@ export class Controller {
     }
     clearTimeout(this.draftTimers.get(id));
     this.draftTimers.delete(id);
+    this.pendingDrafts.delete(id);
     const out: DeleteOutcome = { forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 };
     const chat = (await this.store.getConversation(id).catch(() => undefined)) ?? undefined;
     const mctx = this.memoryContext(chat);
@@ -601,7 +604,7 @@ export class Controller {
 
   /** Put a chat under a real project: its runs, its memory and the calls it makes use that project's context. Null: none. */
   async setProject(id: string, choice: { workspace: string; project: string; name: string } | null) {
-    await this.patchConv(id, choice ? { project: choice.name.slice(0, 40), projectId: choice.project, projectWorkspace: choice.workspace } : { project: "" });
+    await this.patchConv(id, choice ? { project: choice.name.slice(0, 40), projectId: choice.project, projectWorkspace: choice.workspace } : { project: "", projectId: undefined, projectWorkspace: undefined });
   }
 
   /** The workspaces and projects the picker offers, from the host. Left null when this host cannot list them (the picker then shows nothing to pick). */
@@ -656,16 +659,24 @@ export class Controller {
 
   // ---- drafts (DC3: deleted with the chat)
 
-  draftOf(convId: string): Promise<string> {
-    return this.store.getDraft(convId).catch(() => "");
+  draftOf(convId: string | undefined): Promise<string> {
+    if (!convId) return Promise.resolve(this.newChatDraft);
+    return this.pendingDrafts.has(convId) ? Promise.resolve(this.pendingDrafts.get(convId)!) : this.store.getDraft(convId).catch(() => "");
   }
 
   /** Keep the composer's text for a chat so it is there when you come back (saved a moment after you stop typing). */
-  saveDraft(convId: string, text: string) {
+  saveDraft(convId: string | undefined, text: string) {
+    if (!convId) {
+      this.newChatDraft = text;
+      return;
+    }
     clearTimeout(this.draftTimers.get(convId));
+    this.pendingDrafts.set(convId, text);
     this.draftTimers.set(convId, setTimeout(() => {
       this.draftTimers.delete(convId);
-      void this.store.setDraft(convId, text).catch(() => {});
+      void this.store.setDraft(convId, text).then(() => {
+        if (this.pendingDrafts.get(convId) === text) this.pendingDrafts.delete(convId);
+      }).catch(() => {});
     }, 600));
   }
 

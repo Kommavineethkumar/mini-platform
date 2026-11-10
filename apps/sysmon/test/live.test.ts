@@ -81,6 +81,22 @@ describe("the live feed", () => {
   });
 });
 
+it("keeps a disk measurement failure visible instead of clearing it with a snapshot", async () => {
+  const f = fakeDeps(snaps());
+  const cap = f.deps.cap;
+  f.deps.cap = async <T>(op: string, args?: unknown): Promise<T> => {
+    if (op === "disk") throw new Error("Disk scan failed");
+    return cap<T>(op, args);
+  };
+  const live = new Live(f.deps);
+  await live.start();
+  await live.refreshDisk();
+  expect(live.error).toBe("Disk scan failed");
+  expect(live.busy).toBe(false);
+  expect(f.calls.map((c) => c.op)).toEqual(["history", "snapshot"]);
+  live.stop();
+});
+
 describe("explainError", () => {
   it("has plain words for each way the grant can fail", () => {
     expect(explainError({ code: "capability_not_declared" })).toMatch(/latest version/);

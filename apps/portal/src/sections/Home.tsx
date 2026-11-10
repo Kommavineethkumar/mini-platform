@@ -66,7 +66,7 @@ export function Home() {
         </div>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.3fr) minmax(0,1fr)", gap: 28 }}>
+      <div class="portal-home-columns">
         <Section title="Your workspaces and projects" sub={`${wsList.length}`}>
           {wsList.length === 0 ? <EmptyState icon="layers" title="No workspaces yet" sub="You have not been added to a workspace. An admin can add you from Members or Workspaces." /> : (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

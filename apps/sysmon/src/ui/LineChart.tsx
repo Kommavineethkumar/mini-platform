@@ -2,7 +2,7 @@
 // ring, a crosshair that snaps to the nearest sample, ONE tooltip listing every series, and a keyboard path (arrow keys). Colours
 // come from the --s1..--s5 slots (validated palette) in a fixed order; "Everything else" is grey. The values are always also
 // available as a table (the card's "Show as table" switch).
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { areaPath, linePath, nearestIndex, niceMax, ticks, innerH, xAt, yAt, type Box } from "../core/chart";
 import { ago, clock } from "../core/format";
 import type { Series } from "../core/model";
@@ -26,15 +26,15 @@ export function LineChart({ times, series, format, floor, label, height = 180 }:
   const wrap = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [w, setW] = useState(560);
-  const measured = useRef(false);
-  const ref = (el: HTMLDivElement | null) => {
-    (wrap as { current: HTMLDivElement | null }).current = el;
-    if (el && !measured.current) {
-      measured.current = true;
-      setW(Math.max(260, el.clientWidth || 560));
-      if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => setW(Math.max(260, el.clientWidth || 560))).observe(el);
-    }
-  };
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const measure = () => setW(Math.max(260, el.clientWidth || 560));
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(el);
+    return () => observer?.disconnect();
+  }, []);
   const n = times.length;
   const b = BOX(w, height);
   const top = niceMax(Math.max(0, ...series.flatMap((s) => s.values.map((v) => v ?? 0))), floor);
@@ -61,7 +61,7 @@ export function LineChart({ times, series, format, floor, label, height = 180 }:
   const tipX = at !== null && n > 0 ? xAt(b, at, n) : 0;
 
   return (
-    <div class="lc" ref={ref} onPointerLeave={() => setHover(null)}>
+    <div class="lc" ref={wrap} onPointerLeave={() => setHover(null)}>
       <svg viewBox={`0 0 ${w} ${height}`} width={w} height={height} role="img" tabIndex={0} aria-label={`${label}. Use the arrow keys to read each sample.`}
         onPointerMove={(e) => move(e.clientX)} onKeyDown={key as never} onBlur={() => setHover(null)}>
         {grid.map((g, i) => (

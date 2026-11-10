@@ -271,6 +271,12 @@ export function allowed(patterns: string[], action: string): boolean {
   return patterns.some((p) => (p.endsWith(".*") ? action.startsWith(p.slice(0, -1)) : p === action));
 }
 
+/** Remove one action from a grant, expanding any matching wildcard to the other visible actions. */
+export function revokeAction(patterns: string[], action: string, choices: string[]): string[] {
+  const kept = patterns.filter((p) => !allowed([p], action));
+  return [...new Set([...kept, ...choices.filter((id) => id !== action && allowed(patterns, id))])];
+}
+
 /** Throws a plain-words error, or returns a clean copy. */
 export function validateRecipe(raw: unknown): Recipe {
   if (!isRecord(raw)) throw new Error("A recipe must be an object.");

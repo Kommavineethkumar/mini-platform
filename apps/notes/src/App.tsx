@@ -37,6 +37,7 @@ export function App() {
   const [save, setSave] = useState<SaveState>("idle");
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [width, setWidth] = useState(9999);
   const rootRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -46,39 +47,61 @@ export function App() {
   const selRef = useRef(sel); selRef.current = sel;
   const pending = useRef<string | null>(null);
   const timer = useRef<number>();
-  const chain = useRef<Promise<void>>(Promise.resolve());
+  const chain = useRef<Promise<boolean>>(Promise.resolve(true));
+  const workspace = useRef(mini.context?.workspace);
+  const saving = useRef(false);
+  const navigation = useRef(0);
+  const listVersion = useRef(0);
+  const listRequest = useRef(0);
+  const deletingRef = useRef<{ id: string; ws: string | undefined } | null>(null);
 
-  const upsert = useCallback((n: NoteView) => setNotes((cur) => sortNotes([...(cur ?? []).filter((x) => x.id !== n.id), n], sortSetting())), []);
+  const upsert = useCallback((n: NoteView) => { listVersion.current++; setNotes((cur) => sortNotes([...(cur ?? []).filter((x) => x.id !== n.id), n], sortSetting())); }, []);
 
-  const load = useCallback(async () => {
-    try { setNotes(sortNotes(await api.list(), sortSetting())); setError(null); } catch (e) { setError(explain(e)); setNotes((c) => c ?? []); }
+  const load = useCallback(async function reload() {
+    const ws = mini.context?.workspace;
+    const request = ++listRequest.current, version = listVersion.current;
+    try {
+      const result = await api.list();
+      if (request !== listRequest.current || ws !== mini.context?.workspace || ws !== workspace.current) return;
+      if (version !== listVersion.current) { void reload(); return; }
+      listVersion.current++; setNotes(sortNotes(result, sortSetting())); setError(null);
+    } catch (e) { if (request === listRequest.current && ws === mini.context?.workspace && ws === workspace.current) { setError(explain(e)); setNotes((c) => c ?? []); } }
   }, []);
 
   // ---- saving: one serialized queue; the first keystroke of a new note creates it
   const runSave = useCallback(() => {
     chain.current = chain.current.then(async () => {
+      if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr("Workspace changed; return to the original workspace to save."); return false; }
       const text = pending.current;
-      if (text === null) return;
+      if (text === null) { setSave("saved"); setSaveErr(null); return true; }
       pending.current = null;
+      saving.current = true;
       setSave("saving");
       try {
         const s = selRef.current;
-        if (s.kind === "note") upsert(await api.update(s.id, { text }));
+        if (s.kind === "note") upsert(await api.update(s.id, { text }, workspace.current));
         else if (s.kind === "new") {
-          if (!text.trim()) { setSave("idle"); return; }
-          const r = await api.create(text);
+          if (!text.trim()) { setSave("idle"); return true; }
+          const r = await api.create(text, false, workspace.current);
           upsert(r.note);
           const next: Sel = { kind: "note", id: r.id };
           selRef.current = next; setSel(next);
         }
-        setSave("saved"); setSaveErr(null);
-      } catch (e) { pending.current ??= text; setSave("error"); setSaveErr(explain(e)); }
+        if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr("Workspace changed; return to the original workspace to save."); return false; }
+        setSave("saved"); setSaveErr(null); return true;
+      } catch (e) { pending.current ??= text; setSave("error"); setSaveErr(explain(e)); return false; }
+      finally { saving.current = false; }
     });
     return chain.current;
   }, [upsert]);
 
-  const flush = useCallback(() => { window.clearTimeout(timer.current); return runSave(); }, [runSave]);
+  const flush = useCallback(async () => {
+    window.clearTimeout(timer.current);
+    do { if (!await runSave()) return false; } while (pending.current !== null);
+    return true;
+  }, [runSave]);
   const onInput = (text: string) => {
+    navigation.current++;
     setDraft(text); pending.current = text; setSave("idle");
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(runSave, 700);
@@ -86,11 +109,18 @@ export function App() {
 
   // ---- boot + external changes
   useEffect(() => {
-    void load().then(() => {
-      const id = (mini.view.params as { noteId?: string } | undefined)?.noteId;
-      if (id) openNote(id);
+    void load();
+    const id = (mini.view.params as { noteId?: string } | undefined)?.noteId;
+    if (id) void openNote(id);
+    const offCtx = mini.on("context", () => {
+      if (workspace.current === mini.context?.workspace) return;
+      navigation.current++;
+      window.clearTimeout(timer.current);
+      if (pending.current !== null || saving.current) { setSave("error"); setSaveErr("Workspace changed; return to the original workspace to save."); return; }
+      workspace.current = mini.context?.workspace;
+      setNotes(null); setError(null);
+      selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(false); void load();
     });
-    const offCtx = mini.on("context", () => { void flush().then(() => { setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); return load(); }); });
     const offVis = mini.on("visibility", (v) => { if (v) void load(); else void flush(); });
     const onFocus = () => { void load(); };
     const onHide = () => { void flush(); };
@@ -99,13 +129,13 @@ export function App() {
     // A later hand-off (a Dashboard widget, the sidebar) to the open view: `command view.params {noteId}`.
     const offParams = mini.on("command", ({ name, args }) => {
       const id = name === "view.params" ? (args as { noteId?: unknown } | undefined)?.noteId : undefined;
-      if (typeof id === "string") void load().then(() => openNote(id));
+      if (typeof id === "string") void openNote(id);
     });
     // Pinned notes in Mini's sidebar: clicking one opens it here; "Unpin" from its menu unpins it.
-    const offSbOpen = mini.sidebar?.on("activate", async ({ id }) => { await openNote(id); return { opened: true }; }) ?? (() => {});
+    const offSbOpen = mini.sidebar?.on("activate", async ({ id }) => ({ opened: await openNote(id) })) ?? (() => {});
     const offSbAct = mini.sidebar?.on("action", async ({ id, action }) => {
       if (action !== "unpin") return { done: false };
-      try { upsert(await api.update(id, { pinned: false })); } catch (e) { setError(explain(e)); }
+      try { upsert(await api.update(id, { pinned: false }, mini.context?.workspace)); } catch (e) { setError(explain(e)); return { done: false }; }
       return { done: true };
     }) ?? (() => {});
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
@@ -119,40 +149,61 @@ export function App() {
   useEffect(() => {
     if (!query.trim()) { setHits(null); return; }
     let live = true;
-    const t = setTimeout(() => { api.search(query).then((h) => live && setHits(h)).catch((e) => live && setError(explain(e))); }, 160);
+    setHits(null);
+    const t = setTimeout(() => { api.search(query).then((h) => live && setHits(h)).catch((e) => { if (live) { setHits([]); setError(explain(e)); } }); }, 160);
     return () => { live = false; clearTimeout(t); };
-  }, [query]);
+  }, [query, notes]);
 
   // ---- navigation
   const openNote = useCallback(async (id: string) => {
-    await flush();
-    const n = (await api.list().catch(() => null))?.find((x) => x.id === id);
-    if (!n) { setError("That note no longer exists."); return; }
+    const ws = workspace.current;
+    if (deletingRef.current?.id === id && deletingRef.current.ws === ws) return false;
+    const nav = ++navigation.current;
+    if (!await flush()) return false;
+    if (nav !== navigation.current) return false;
+    let n: NoteView | undefined;
+    let version: number;
+    do {
+      version = listVersion.current;
+      try { n = (await api.list()).find((x) => x.id === id); }
+      catch (e) {
+        if (nav === navigation.current && ws === workspace.current && ws === mini.context?.workspace) setError(explain(e));
+        return false;
+      }
+      if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false;
+    } while (version !== listVersion.current);
+    if (!n) { setError("That note no longer exists."); return false; }
+    upsert(n);
     pending.current = null; setSave("idle"); setSaveErr(null);
-    setDraft(n.text); const s: Sel = { kind: "note", id }; selRef.current = s; setSel(s);
-  }, [flush]);
+    setDraft(n.text); const s: Sel = { kind: "note", id }; selRef.current = s; setSel(s); return true;
+  }, [flush, upsert]);
 
+  const renderedWorkspace = workspace.current;
   const select = async (n: NoteView) => {
+    if (renderedWorkspace !== workspace.current || renderedWorkspace !== mini.context?.workspace) return;
+    if (deletingRef.current?.id === n.id && deletingRef.current.ws === renderedWorkspace) return;
     if (sel.kind === "note" && sel.id === n.id) return;
-    await flush();
-    pending.current = null; setSave("idle"); setSaveErr(null);
-    setDraft(n.text); const s: Sel = { kind: "note", id: n.id }; selRef.current = s; setSel(s);
+    await openNote(n.id);
   };
   const startNew = async () => {
-    await flush();
+    const ws = workspace.current;
+    const nav = ++navigation.current;
+    if (!await flush()) return false;
+    if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false;
     pending.current = null; setSave("idle"); setSaveErr(null); setQuery(""); setHits(null);
     setDraft(""); const s: Sel = { kind: "new" }; selRef.current = s; setSel(s);
     setTimeout(() => taRef.current?.focus(), 0);
+    return true;
   };
-  const back = async () => { await flush(); setSel({ kind: "none" }); selRef.current = { kind: "none" }; };
+  const back = async () => { const ws = workspace.current; const nav = ++navigation.current; if (!await flush() || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false; setSel({ kind: "none" }); selRef.current = { kind: "none" }; return true; };
 
   // Top-bar actions (AK17): "New note" and "Search" in the strip run these through the UI-handled actions below.
   const acts = useRef({ startNew, back });
   acts.current = { startNew, back };
   useEffect(() => {
-    const offNew = mini.handle("notes.new.v1", async () => { await acts.current.startNew(); return { started: true }; });
+    const offNew = mini.handle("notes.new.v1", async () => ({ started: await acts.current.startNew() }));
     const offFind = mini.handle("notes.search.open.v1", async () => {
-      if (selRef.current.kind !== "none") await acts.current.back();
+      if (selRef.current.kind !== "none" && !await acts.current.back()) return { focused: false };
       setTimeout(() => { const f = rootRef.current?.querySelector<HTMLInputElement>(".list-head input"); f?.focus(); f?.select(); }, 0);
       return { focused: true };
     });
@@ -162,18 +213,32 @@ export function App() {
   const current = sel.kind === "note" ? notes?.find((n) => n.id === sel.id) : undefined;
   const togglePin = async () => {
     if (!current) return;
-    try { upsert(await api.update(current.id, { pinned: !current.pinned })); } catch (e) { setError(explain(e)); }
+    const ws = workspace.current;
+    if (!await flush()) return;
+    if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+    try { const note = await api.update(current.id, { pinned: !current.pinned }, ws); if (ws === workspace.current && ws === mini.context?.workspace) upsert(note); } catch (e) { setError(explain(e)); }
   };
   const remove = async () => {
-    if (sel.kind !== "note") return;
+    if (sel.kind !== "note" || deletingRef.current) return;
+    if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr("Workspace changed; return to the original workspace to save."); return; }
+    const ws = workspace.current;
+    const id = sel.id;
+    deletingRef.current = { id, ws }; setDeleting(id);
+    navigation.current++;
     setConfirmDelete(false);
     try {
-      pending.current = null; window.clearTimeout(timer.current);
-      await api.remove(sel.id);
-      setNotes((c) => (c ?? []).filter((n) => n.id !== sel.id));
-      setSel({ kind: "none" }); selRef.current = { kind: "none" }; setDraft("");
+      if (!await flush()) return;
+      await api.remove(id, ws);
+      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      listVersion.current++;
+      setNotes((c) => (c ?? []).filter((n) => n.id !== id));
+      if (selRef.current.kind === "note" && selRef.current.id === id) {
+        pending.current = null;
+        setSel({ kind: "none" }); selRef.current = { kind: "none" }; setDraft("");
+      }
       mini.ui.toast("Note deleted");
-    } catch (e) { setError(explain(e)); }
+    } catch (e) { setError(explain(e)); if (selRef.current.kind === "note" && selRef.current.id === id && pending.current !== null) { setSave("error"); setSaveErr(explain(e)); } }
+    finally { deletingRef.current = null; setDeleting(null); }
   };
   const copy = async () => {
     try { await copyText(draft, taRef.current); mini.ui.toast("Copied"); } catch { mini.ui.toast("Could not copy"); }
@@ -217,7 +282,7 @@ export function App() {
               <div class="skel" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
             ) : notes.length === 0 && !error ? (
               <Empty icon="note" title="No notes yet" sub="Capture a thought, a link or a to-do. Notes stay on this device, and your agent can read them." action={<Button kind="primary" icon="plus" onClick={startNew}>New note</Button>} />
-            ) : shown.length === 0 && query.trim() ? (
+            ) : shown.length === 0 && query.trim() && !error ? (
               <Empty icon="search" title="No matches" sub={`Nothing in your notes has “${query.trim()}”.`} />
             ) : (
               sections.map((s) => (
@@ -246,14 +311,15 @@ export function App() {
             <div class="center">{notes && notes.length > 0 ? <Empty icon="note" title="Select a note" sub="Pick a note on the left, or start a new one." action={<Button icon="plus" onClick={startNew}>New note <Kbd>⌘N</Kbd></Button>} /> : <span class="muted">Press <Kbd>⌘N</Kbd> to start a note</span>}</div>
           ) : (
             <>
+              {compact && error && <div class="pad"><ErrorNote error={error} /><Button size="sm" onClick={() => setError(null)}>Dismiss</Button></div>}
               <div class="bar">
                 {compact && <IconButton icon="left" label="Back to notes" onClick={back} />}
                 <span class="grow">{titleOf(draft)}</span>
-                <IconButton icon="pin" label={current?.pinned ? "Unpin note" : "Pin note"} active={!!current?.pinned} color={current?.pinned ? "var(--agent)" : undefined} onClick={togglePin} disabled={!current} />
+                <IconButton icon="pin" label={current?.pinned ? "Unpin note" : "Pin note"} active={!!current?.pinned} color={current?.pinned ? "var(--agent)" : undefined} onClick={togglePin} disabled={!current || (deleting === current.id && deletingRef.current?.ws === workspace.current)} />
                 <IconButton icon="copy" label="Copy note text" onClick={copy} disabled={!draft} />
-                <IconButton icon="trash" label="Delete note" onClick={() => setConfirmDelete(true)} disabled={!current} />
+                <IconButton icon="trash" label="Delete note" onClick={() => setConfirmDelete(true)} disabled={!current || deleting !== null} />
               </div>
-              <textarea ref={taRef} class="body" aria-label="Note text" value={draft} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => onInput((e.target as HTMLTextAreaElement).value)} onBlur={() => void flush()} />
+              <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={sel.kind === "note" && sel.id === deleting && deletingRef.current?.ws === workspace.current} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => onInput((e.target as HTMLTextAreaElement).value)} onBlur={() => void flush()} />
               <div class="foot" role="status">
                 {save === "saving" && <><Spinner /> Saving…</>}
                 {save === "saved" && <><Icon name="check" size={11} /> Saved</>}

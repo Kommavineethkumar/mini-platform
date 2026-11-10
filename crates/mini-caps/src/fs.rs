@@ -21,12 +21,12 @@ impl Capability for FsCap {
     }
     fn ops(&self) -> &'static [&'static str] {
         &[
-            "read", "write", "list", "stat", "mkdir", "remove", "rename", "watch", "unwatch",
+            "read", "write", "create", "list", "stat", "mkdir", "remove", "rename", "watch", "unwatch",
         ]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
-            "write" | "mkdir" | "rename" => SideEffect::Local,
+            "write" | "create" | "mkdir" | "rename" => SideEffect::Local,
             "remove" => SideEffect::Destructive,
             _ => SideEffect::None,
         }
@@ -185,16 +185,21 @@ fn run(call: CapCall) -> MiniResult<Value> {
                 )),
             }
         }
-        "write" => {
+        "write" | "create" => {
             roots.require_write()?;
             let data = decode_content(args)?;
             if data.len() > MAX_WRITE {
                 return Err(MiniError::invalid("content is larger than 10 MB"));
             }
-            let (path, exists) = roots.resolve(&user)?;
+            let create = call.op == "create";
+            let (path, exists) = if create {
+                roots.resolve_nofollow(&user)?
+            } else {
+                roots.resolve(&user)?
+            };
             let append = opt_bool(args, "append").unwrap_or(false);
             let mut opts = std::fs::OpenOptions::new();
-            if exists {
+            if exists && !create {
                 if !path.is_file() {
                     return Err(MiniError::invalid("that path is not a file"));
                 }

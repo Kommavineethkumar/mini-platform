@@ -89,7 +89,7 @@ function Connected({ account, orgHint, workspaceHint, initialSection }: { accoun
       </div>
     );
   }
-  return <SessionProvider session={boot.session}><Shell session={boot.session} pendingSection={pending} clearPending={() => setPending(null)} /></SessionProvider>;
+  return <SessionProvider key={boot.session.org.id} session={boot.session}><Shell session={boot.session} pendingSection={pending} clearPending={() => setPending(null)} /></SessionProvider>;
 }
 
 const NAV_TITLES: Partial<Record<SectionId, string>> = {};
@@ -115,9 +115,9 @@ function Shell({ session: s, pendingSection, clearPending }: { session: Session;
 
   return (
     <div style={{ height: "100%", display: "flex", minWidth: 0 }}>
-      <SubNav<SectionId> title="" items={items as any} value={section} onChange={(v) => s.go(v)} header={<OrgHeader s={s} />}
+      <SubNav<SectionId> items={items as any} value={section} onChange={(v) => s.go(v)} header={<OrgHeader s={s} />}
         footer={<div class="muted" style={{ padding: "8px 14px 4px", fontSize: 11.5, display: "flex", alignItems: "center", gap: 6 }}><Icon name="server" size={12} />{s.portalHost || "Portal"}</div>} />
-      <main style={{ flex: 1, minWidth: 0, position: "relative", overflow: "auto" }} aria-label={def?.label}>
+      <main style={{ flex: 1, minWidth: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={def?.label}>
         <SectionView id={section} />
       </main>
     </div>

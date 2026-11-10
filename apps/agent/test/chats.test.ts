@@ -174,6 +174,17 @@ async function make() {
 }
 
 describe("Controller: chat list", () => {
+  it("keeps the new-chat draft separately from saved conversations", async () => {
+    const { c } = await make();
+    c.saveDraft(undefined, "unfinished");
+    c.saveDraft("existing", "another draft");
+    c.newChat();
+    expect(await c.draftOf(undefined)).toBe("unfinished");
+    expect(await c.draftOf("existing")).toBe("another draft");
+    c.saveDraft(undefined, "");
+    expect(await c.draftOf(undefined)).toBe("");
+    c.dispose();
+  });
   it("starts several chats and keeps their sessions apart while they run; deletes one chat completely", async () => {
     const { c, kv } = await make();
     await c.send("first chat");
@@ -193,6 +204,10 @@ describe("Controller: chat list", () => {
     expect(c.state.convs.find((x) => x.id === first)!.pinned).toBe(true);
     expect(c.state.convs.find((x) => x.id === second)).toMatchObject({ title: "Renamed second", project: "Work", projectId: "p_work" });
     expect(c.projects()).toEqual(["Work"]);
+    await c.setProject(second, null);
+    expect(c.state.conv?.projectId).toBeUndefined();
+    expect(c.state.conv?.projectWorkspace).toBeUndefined();
+    expect((await c.store.getConversation(second))?.projectId).toBeUndefined();
     // an empty name goes back to the automatic one
     await c.rename(second, "  ");
     expect(c.state.convs.find((x) => x.id === second)!.title).toBe("second chat");
@@ -207,6 +222,7 @@ describe("Controller: chat list", () => {
     expect(c.state.search.hits).toBeNull();
 
     c.saveDraft(second, "unsent");
+    expect(await c.draftOf(second)).toBe("unsent"); // switching back before the debounce must not lose the draft
     await new Promise((r) => setTimeout(r, 700));
     expect(await c.draftOf(second)).toBe("unsent");
 

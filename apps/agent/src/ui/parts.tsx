@@ -578,6 +578,7 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
     // Another view (Browser, Terminal, the palette) handed us a prompt: put it in the composer for the person to read and send.
     if (!pre) return;
     setText(pre.text);
+    c.saveDraft(s.conv?.id, pre.text);
     const el = ta.current;
     if (el) {
       el.focus();
@@ -593,12 +594,11 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
     const how = running ? (flip ? (followUp === "steer" ? "queue" : "steer") : followUp) : undefined;
     void c.send(text, how ? { how } : {});
     setText("");
-    if (convId) c.saveDraft(convId, "");
+    c.saveDraft(convId, "");
   };
   // The unsent text of a chat is kept (and thrown away with the chat).
   useEffect(() => {
     let live = true;
-    if (!convId) return;
     void c.draftOf(convId).then((d) => {
       if (live && d && !ta.current?.value) setText(d);
     });
@@ -614,7 +614,9 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
     wasSlash.current = text.startsWith("/");
   }, [text]);
   const pick = (name: string) => {
-    setText(`/${name} `);
+    const value = `/${name} `;
+    setText(value);
+    c.saveDraft(convId, value);
     ta.current?.focus();
   };
   const sources = c.attachSources();
@@ -648,7 +650,7 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
             onInput={(e) => {
               const v = (e.target as HTMLTextAreaElement).value;
               setText(v);
-              if (convId) c.saveDraft(convId, v);
+              c.saveDraft(convId, v);
             }}
             onKeyDown={(e) => {
               if (e.key === "Tab" && slash.length && !e.shiftKey) {

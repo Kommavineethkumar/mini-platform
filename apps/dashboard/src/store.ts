@@ -5,20 +5,20 @@ import { asDashError, type HostApi } from "./client";
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData } from "./core/data";
 import { DOC_KEY, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, uid, upsertCustom } from "./core/doc";
-import { INBOX_KEY, applyInbox } from "./core/inbox";
+import { INBOX_KEY, INBOX_PREFIX, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
 import { Scheduler, type Clock } from "./core/scheduler";
 import type { ActionDef, ActionRef, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
 
-export interface Kv { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; delete?(key: string): Promise<void> }
+export interface Kv { get(key: string, expectedWorkspace?: string): Promise<unknown>; set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>; delete?(key: string, expectedWorkspace?: string): Promise<void>; list?(prefix?: string, expectedWorkspace?: string): Promise<string[]> }
 export interface WState<T = unknown> {
   status: "loading" | "ok" | "error"; data?: T; error?: string; code?: string; at?: number; busy?: boolean;
   /** What the host's widget runtime says about the data (AK19): `stale` (older than two refresh periods) or `paused` (it overran its budget, with the reason). */
   host?: { status: "stale" | "paused"; reason?: string; updatedAt?: number | null };
 }
 
-export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayMs?: number; now?: () => number; /** This app's own settings (`mini.settings`): the person's choices. */ settings?: Record<string, unknown> }
+export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayMs?: number; now?: () => number; workspace?: () => string; /** This app's own settings (`mini.settings`): the person's choices. */ settings?: Record<string, unknown> }
 
 export class Store {
   readonly doc = signal<Doc | null>(null);
@@ -58,9 +58,13 @@ export class Store {
   private saveDelay: number;
   private now: () => number;
   private epoch = 0;
+  private workspace: () => string;
+  private loadedWorkspace = "";
+  private pending = new Map<string, Doc>();
 
   constructor(o: StoreOptions) {
     this.host = o.host; this.kv = o.kv; this.mine.value = o.settings ?? {}; this.saveDelay = o.saveDelayMs ?? 400; this.now = o.now ?? Date.now;
+    this.workspace = o.workspace ?? (() => "");
     this.scheduler = new Scheduler({ clock: o.clock });
   }
 
@@ -68,14 +72,24 @@ export class Store {
   /** Read the dashboard of the current workspace (kv is per workspace), the apps' widgets, and the agent's inbox. */
   async load(): Promise<void> {
     const epoch = ++this.epoch;
+    const workspace = this.workspace();
+    if (workspace !== this.loadedWorkspace && this.pending.has(this.loadedWorkspace)) {
+      this.say("Your previous dashboard has unsaved changes. Return to that workspace to retry saving them.");
+    }
+    this.loadedWorkspace = workspace;
     this.scheduler.pause();
+    if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
+    this.doc.value = null;
     for (const id of [...this.registered.keys()]) this.scheduler.remove(id);
     this.registered.clear(); this.states.clear();
     this.loadError.value = undefined;
     let stored: Doc | null = null;
-    try { stored = sanitizeDoc(await this.kv.get(DOC_KEY)); }
-    catch (e) { this.loadError.value = asDashError(e).message; }
+    try { stored = sanitizeDoc(await this.kv.get(DOC_KEY, workspace)); }
+    catch (e) { if (epoch === this.epoch) this.loadError.value = asDashError(e).message; return; }
+    if (epoch !== this.epoch) return;
+    stored = this.pending.get(workspace) ?? stored;
     await this.refreshDecls(false);
+    if (epoch !== this.epoch) return;
     await this.readOrg();
     if (epoch !== this.epoch) return;
     this.stored = stored;
@@ -89,10 +103,12 @@ export class Store {
       doc = stored ? reconcilePristine(stored, this.decls.value) : defaultDoc(this.decls.value);
       if (!stored || doc !== stored) { this.doc.value = doc; this.saveSoon(); }
     }
+    this.doc.value = doc;
     const inbox = await this.pullInbox(doc);
     if (epoch !== this.epoch) return;
-    doc = inbox ?? doc;
+    doc = this.doc.value ?? doc;
     batch(() => { this.doc.value = doc; });
+    if (inbox || this.pending.has(workspace)) this.saveSoon();
     this.sync();
     this.scheduler.resume();
   }
@@ -132,26 +148,49 @@ export class Store {
   /** The person changed their settings. */
   setMine(settings: Record<string, unknown>): void { this.mine.value = settings ?? {}; }
 
-  /** Specs the Agent queued with `dashboard.widget.add.v1` become widgets. */
-  async pullInbox(base?: Doc): Promise<Doc | null> {
-    if (this.fixed.value) return null; // the specs wait in the inbox: this dashboard is the organization's
+  private pulling = new Set<number>();
+  /** Persist the applied document before deleting individual queue entries. */
+  async pullInbox(_base?: Doc): Promise<Doc | null> {
+    const workspace = this.loadedWorkspace, epoch = this.epoch;
+    if (this.pulling.has(epoch) || this.workspace() !== workspace || this.fixed.value) return null;
+    this.pulling.add(epoch);
     try {
-      const inbox = await this.kv.get(INBOX_KEY);
-      if (!Array.isArray(inbox) || !inbox.length) return null;
-      const cur = base ?? this.doc.value;
-      if (!cur) return null;
-      const { doc, added } = applyInbox(cur, inbox);
-      await this.kv.set(INBOX_KEY, []);
-      if (!added.length) return null;
-      if (!base) { this.doc.value = doc; this.sync(); }
-      this.saveSoon();
-      this.say(added.length === 1 ? `Added “${added[0]}” to your Dashboard` : `Added ${added.length} tiles to your Dashboard`);
-      return doc;
-    } catch { return null; }
+      const keys = this.kv.list ? await this.kv.list(INBOX_PREFIX, workspace) : [];
+      const legacy = await this.kv.get(INBOX_KEY, workspace);
+      const entries = await Promise.all(keys.map((key) => this.kv.get(key, workspace)));
+      if (epoch !== this.epoch || this.workspace() !== workspace || !this.doc.value) return null;
+      // Rebase after the reads: the user may have edited while they were in flight.
+      const seen = new Set(this.doc.value.inboxSeen ?? []);
+      const validId = (entry: any): entry is { id: string } => entry && typeof entry.id === "string" && /^[\w-]{1,100}$/.test(entry.id);
+      const old = (Array.isArray(legacy) ? legacy : []).filter((entry) => validId(entry) && !seen.has(entry.id));
+      const queued = entries.map((entry, index) => ({ entry, key: keys[index] })).filter(({ entry, key }) => validId(entry) && key === INBOX_PREFIX + entry.id);
+      const fresh = queued.filter(({ entry }) => !seen.has((entry as { id: string }).id));
+      const result = applyInbox(this.doc.value, [...old, ...fresh.map(({ entry }) => entry)]);
+      const { added, consumed } = result;
+      for (const index of consumed) {
+        const entry = index < old.length ? old[index] : fresh[index - old.length].entry;
+        if (validId(entry)) seen.add(entry.id);
+      }
+      const consumedKeys = queued.filter(({ entry }) => seen.has((entry as { id: string }).id)).map(({ key }) => key);
+      const doc = seen.size !== (this.doc.value.inboxSeen?.length ?? 0) ? { ...result.doc, inboxSeen: [...seen], edited: true } : result.doc;
+      const changed = doc !== this.doc.value;
+      if (changed) { this.doc.value = doc; this.sync(); this.saveSoon(); }
+      if (changed || consumedKeys.length) {
+        await this.flush();
+        if (epoch !== this.epoch || this.workspace() !== workspace || this.pending.has(workspace)) return doc;
+        if (this.kv.delete) for (const key of consumedKeys) await this.kv.delete(key, workspace);
+      }
+      // ponytail: legacy arrays stay intact because old writers lack compare-and-swap.
+      if (added.length) this.say(added.length === 1 ? `Added “${added[0]}” to your Dashboard` : `Added ${added.length} tiles to your Dashboard`);
+      return added.length ? doc : null;
+    } catch (e) { this.say(`Couldn't process dashboard inbox: ${asDashError(e).message}`); return null; }
+    finally { this.pulling.delete(epoch); }
   }
 
   // ---------------------------------------------------------------- saving
   saveSoon(): void {
+    const doc = this.doc.value;
+    if (doc && !this.fixed.value && !(this.fromTeam && !doc.edited)) this.pending.set(this.loadedWorkspace, doc);
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.flush(); }, this.saveDelay);
   }
@@ -161,7 +200,15 @@ export class Store {
     const doc = this.doc.value;
     // The team's dashboard is not the person's own until they change something; a fixed one never is.
     if (!doc || this.fixed.value || (this.fromTeam && !doc.edited)) return this.saving;
-    this.saving = this.saving.then(() => this.kv.set(DOC_KEY, doc)).catch((e) => this.say(`Couldn't save your dashboard: ${asDashError(e).message}`));
+    const workspace = this.loadedWorkspace;
+    this.pending.set(workspace, doc);
+    this.saving = this.saving.then(async () => {
+      if (this.workspace() !== workspace || this.pending.get(workspace) !== doc) return;
+      try {
+        await this.kv.set(DOC_KEY, doc, workspace);
+        if (this.pending.get(workspace) === doc) this.pending.delete(workspace);
+      } catch (e) { this.say(`Couldn't save your dashboard: ${asDashError(e).message}`); }
+    });
     return this.saving;
   }
 
@@ -187,18 +234,30 @@ export class Store {
   resize(id: string, size: Size): void { this.edit((d) => setSize(d, id, size)); }
   setSettings(id: string, input: Record<string, unknown> | undefined): void { this.edit((d) => setInput(d, id, input)); }
   rename(id: string, title: string): void { this.edit((d) => ({ ...d, edited: true, items: d.items.map((i) => (i.id === id ? { ...i, title: title || undefined } : i)) })); }
-  replaceDoc(next: Doc): void { if (this.fixed.value) return; this.fromTeam = false; this.doc.value = { ...next, edited: true }; this.sync(); this.saveSoon(); }
+  replaceDoc(next: Doc): void { if (this.fixed.value) return; this.fromTeam = false; this.doc.value = { ...next, inboxSeen: this.doc.value?.inboxSeen, edited: true }; this.sync(); this.saveSoon(); }
   resetToDefault(): void {
     if (this.fixed.value) return;
     // With a team layout, "default" is the team's; the person's own saved dashboard goes away so it stays that way after a reload.
     const t = chooseDoc(null, this.team, this.decls.value);
     if (t.fromTeam && t.doc) {
-      this.doc.value = t.doc; this.fromTeam = true; this.stored = null; this.sync();
-      void (this.kv.delete ? this.kv.delete(DOC_KEY) : this.kv.set(DOC_KEY, t.doc)).catch(() => {});
+      const workspace = this.loadedWorkspace;
+      const before = this.doc.value;
+      if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
+      this.saving = this.saving.then(async () => {
+        if (this.workspace() !== workspace) { this.say("Return to the previous workspace to reset its dashboard."); return; }
+        // A newer edit supersedes this reset; never delete it.
+        if (this.doc.value !== before) return;
+        try {
+          await (this.kv.delete ? this.kv.delete(DOC_KEY, workspace) : this.kv.set(DOC_KEY, t.doc!, workspace));
+          if (this.workspace() !== workspace || this.doc.value !== before) return;
+          this.pending.delete(workspace);
+          this.doc.value = t.doc; this.fromTeam = true; this.stored = null; this.sync();
+        } catch (e) { this.say(`Couldn't reset your dashboard: ${asDashError(e).message}`); }
+      });
       return;
     }
     this.fromTeam = false;
-    this.doc.value = defaultDoc(this.decls.value); this.sync(); this.saveSoon();
+    this.doc.value = { ...defaultDoc(this.decls.value), inboxSeen: this.doc.value?.inboxSeen }; this.sync(); this.saveSoon();
   }
   saveCustom(w: CustomWidget): void {
     const d = this.doc.value; if (!d || this.fixed.value) return;

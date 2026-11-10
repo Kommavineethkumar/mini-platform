@@ -28,7 +28,7 @@ export function App() {
   const [newFile, setNewFile] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
   const [pos, setPos] = useState({ line: 1, col: 1 });
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<Set<string>>(new Set());
   const [width, setWidth] = useState(9999);
   const [showTree, setShowTree] = useState(true);
   const compact = width < 640;
@@ -41,6 +41,7 @@ export function App() {
   const tabsRef = useRef<Tab[]>([]); tabsRef.current = tabs;
   const activeRef = useRef<string | null>(null);
   const indexed = useRef(false);
+  const saves = useRef(new Map<string, Promise<boolean>>());
 
   const patchTab = useCallback((path: string, patch: Partial<Tab>) => setTabs((ts) => ts.map((t) => (t.path === path ? { ...t, ...patch } : t))), []);
 
@@ -98,7 +99,7 @@ export function App() {
     try {
       const entries = await fsx.list(rel);
       setDirs((d) => ({ ...d, [rel]: { entries } }));
-      if (rel === "") setNoWorkspace(false);
+      if (rel === "") { setNoWorkspace(false); setFatal(null); }
     } catch (e) {
       if (rel === "") { if (isNoWorkspace(e)) setNoWorkspace(true); else setFatal(explain(e)); }
       setDirs((d) => ({ ...d, [rel]: { error: explain(e) } }));
@@ -148,17 +149,31 @@ export function App() {
   const save = useCallback(async () => {
     const p = activeRef.current, v = view.current;
     const t = tabsRef.current.find((x) => x.path === p);
-    if (!p || !v || !t || t.kind !== "text") return;
+    if (!p || !v || !t || t.kind !== "text") return false;
     const doc = v.state.doc;
-    setSaving(true);
-    try {
-      await fsx.write(p, doc.toString());
-      saved.current.set(p, doc);
-      const st = await fsx.stat(p).catch(() => null);
-      patchTab(p, { dirty: !(view.current?.state.doc.eq(doc) ?? true), mtime: st?.mtime ?? t.mtime, external: false });
-      setError(null);
-      mini.ui.toast(`Saved ${t.name}`);
-    } catch (e) { setError(`Could not save ${t.name}: ${explain(e)}`); } finally { setSaving(false); }
+    const previous = saves.current.get(p);
+    setError(null);
+    let pending!: Promise<boolean>;
+    pending = (async () => {
+      if (previous) await previous;
+      try {
+        await fsx.write(p, doc.toString());
+        if (!tabsRef.current.some((tab) => tab.path === p)) return false;
+        saved.current.set(p, doc);
+        const st = await fsx.stat(p).catch(() => null);
+        const current = activeRef.current === p ? view.current?.state : states.current.get(p);
+        const clean = (current?.doc.eq(doc) ?? false) && saves.current.get(p) === pending;
+        patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false });
+        mini.ui.toast(`Saved ${t.name}`);
+        return clean;
+      } catch (e) { setError(`Could not save ${t.name}: ${explain(e)}`); return false; }
+    })();
+    saves.current.set(p, pending);
+    setSaving(new Set(saves.current.keys()));
+    try { return await pending; } finally {
+      if (saves.current.get(p) === pending) saves.current.delete(p);
+      setSaving(new Set(saves.current.keys()));
+    }
   }, [patchTab]);
 
   const doClose = useCallback((path: string) => {
@@ -213,7 +228,7 @@ export function App() {
     try {
       const rel = relPath(join(selectedDir, name.trim()));
       if (!rel) throw new Error("Give the file a name.");
-      await fsx.write(rel, "", true);
+      await fsx.create(rel);
       refreshTree();
       await openFile(rel);
     } catch (e) { setError(`Could not create the file: ${explain(e)}`); }
@@ -276,16 +291,12 @@ export function App() {
   const showEditor = !!tab && tab.kind === "text";
   const crumbs = tab ? tab.path.split("/") : [];
 
-  if (noWorkspace) return (
-    <div class="ed mini-root"><div class="center">
-      <Empty icon="folder" title="No workspace folder yet" sub="Editor works on the folder of your current workspace. Set one in Settings › Workspaces, then come back."
-        action={<Button kind="primary" onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "workspaces" } })}>Open Workspace settings</Button>} />
-    </div></div>
-  );
-  if (fatal) return <div class="ed mini-root"><div class="center"><Empty icon="warn" title="Editor can't open your files" sub={fatal} action={<Button icon="refresh" onClick={() => { setFatal(null); void loadDir(""); }}>Try again</Button>} /></div></div>;
-
   return (
     <div ref={rootRef} class={`ed mini-root${compact ? " compact" : ""}`}>
+      {(noWorkspace || fatal) && <div class="center ed-blocker">{noWorkspace ?
+        <Empty icon="folder" title="No workspace folder yet" sub="Editor works on the folder of your current workspace. Set one in Settings › Workspaces, then come back."
+          action={<Button kind="primary" onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "workspaces" } })}>Open Workspace settings</Button>} /> :
+        <Empty icon="warn" title="Editor can't open your files" sub={fatal!} action={<Button icon="refresh" onClick={() => { setFatal(null); void loadDir(""); }}>Try again</Button>} />}</div>}
       {showTree && (
         <aside class="tree-col" aria-label="File explorer">
           <div class="tree-head"><span class="grow">Files</span>
@@ -303,7 +314,7 @@ export function App() {
           <span class="crumb">Editor</span>
           {tab && <><span class="crumb">/</span><span class="path" title={tab.path}><bdi>{crumbs.join(" › ")}</bdi></span></>}
           {!tab && <span style={{ flex: 1 }} />}
-          {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save"}</Button>}
+          {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab!.path)}>{saving.has(tab!.path) ? "Saving…" : "Save"}</Button>}
           <IconButton icon="search" label="Quick open (⌘P)" onClick={() => void openQuick()} />
         </div>
 
@@ -349,7 +360,7 @@ export function App() {
       {confirmClose && (
         <Dialog title={`Save changes to ${basename(confirmClose)}?`} sub="Your edits will be lost if you don't save them." width={420} onClose={() => setConfirmClose(null)}
           footer={<><Button kind="danger" onClick={() => { const p = confirmClose; setConfirmClose(null); doClose(p); }}>Don't save</Button><Button onClick={() => setConfirmClose(null)}>Cancel</Button>
-            <Button kind="primary" onClick={() => { const p = confirmClose; setConfirmClose(null); void (async () => { if (activeRef.current !== p) activate(p); await save(); doClose(p); })(); }}>Save</Button></>}>
+            <Button kind="primary" onClick={() => { const p = confirmClose; setConfirmClose(null); void (async () => { if (activeRef.current !== p) activate(p); if (await save()) doClose(p); })(); }}>Save</Button></>}>
           <span class="muted">{confirmClose}</span>
         </Dialog>
       )}

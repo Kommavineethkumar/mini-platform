@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Store, type Kv } from "../src/store";
 import { DOC_KEY } from "../src/core/doc";
-import { INBOX_KEY, queueSpec } from "../src/core/inbox";
+import { INBOX_KEY, INBOX_PREFIX, queueSpec } from "../src/core/inbox";
 import type { HostApi } from "../src/client";
 import type { WidgetDecl } from "../src/core/types";
 
@@ -36,6 +36,101 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const manual = () => { const timers: { fn: () => void; at: number }[] = []; let t = 1_000_000; return { now: () => t, setTimer: (fn: () => void, ms: number) => { const h = { fn, at: t + ms }; timers.push(h); return h; }, clearTimer: (h: unknown) => { const i = timers.indexOf(h as never); if (i >= 0) timers.splice(i, 1); }, timers }; };
 
 describe("Store", () => {
+  it("does not write an in-flight save into a newly active workspace", async () => {
+    let workspace = "a", delay = false, release!: () => void;
+    const data = new Map<string, Map<string, unknown>>();
+    const kv: Kv = {
+      async get(k, expected) { if (expected !== workspace) throw Error("workspace changed"); return structuredClone(data.get(workspace)?.get(k) ?? null); },
+      async set(k, v, expected) {
+        if (delay) { delay = false; await new Promise<void>(r => { release = r; }); }
+        if (expected !== workspace) throw Error("workspace changed");
+        if (!data.has(workspace)) data.set(workspace, new Map());
+        data.get(workspace)!.set(k, structuredClone(v));
+      },
+    };
+    const s = new Store({ host: fakeHost(), kv, saveDelayMs: 60_000, clock: manual(), workspace: () => workspace });
+    await s.load(); await s.flush();
+    s.rename(s.doc.value!.items[0].id, "A only");
+    delay = true; const saving = s.flush(); await Promise.resolve();
+    workspace = "b"; const loading = s.load(); release(); await saving; await loading; await s.flush();
+    expect(JSON.stringify(data.get("b")?.get(DOC_KEY))).not.toContain("A only");
+    workspace = "a"; await s.load(); await s.flush();
+    expect(JSON.stringify(data.get("a")?.get(DOC_KEY))).toContain("A only");
+    s.dispose();
+  });
+  it("retains an edit across a workspace switch without writing it into the other workspace", async () => {
+    let workspace = "a";
+    const data = new Map<string, Map<string, unknown>>();
+    const kv: Kv = {
+      async get(k) { return structuredClone(data.get(workspace)?.get(k) ?? null); },
+      async set(k, v) { if (!data.has(workspace)) data.set(workspace, new Map()); data.get(workspace)!.set(k, structuredClone(v)); },
+    };
+    const s = new Store({ host: fakeHost(), kv, saveDelayMs: 60_000, clock: manual(), workspace: () => workspace });
+    await s.load(); await s.flush();
+    const id = s.doc.value!.items[0].id;
+    s.rename(id, "unsaved A");
+    workspace = "b"; await s.load(); await s.flush();
+    expect(JSON.stringify(data.get("b")?.get(DOC_KEY))).not.toContain("unsaved A");
+    workspace = "a"; await s.load(); await s.flush();
+    expect(s.doc.value!.items.find((item) => item.id === id)?.title).toBe("unsaved A");
+    expect(JSON.stringify(data.get("a")?.get(DOC_KEY))).toContain("unsaved A");
+    s.dispose();
+  });
+  it("does not send a queued old-workspace write after switching", async () => {
+    let workspace = "a";
+    const writes: string[] = [];
+    let release!: () => void;
+    let block = false;
+    const kv: Kv = {
+      async get() { return null; },
+      async set(_k, v) {
+        writes.push(`${workspace}:${JSON.stringify(v)}`);
+        if (block) { block = false; await new Promise<void>((resolve) => { release = resolve; }); }
+      },
+    };
+    const s = new Store({ host: fakeHost(), kv, saveDelayMs: 60_000, clock: manual(), workspace: () => workspace });
+    await s.load(); await s.flush();
+    const id = s.doc.value!.items[0].id;
+    s.rename(id, "first"); block = true; const first = s.flush(); await Promise.resolve();
+    s.rename(id, "queued A"); const queued = s.flush();
+    workspace = "b"; const loading = s.load();
+    release(); await first; await queued; await loading; await s.flush();
+    expect(writes.some((w) => w.startsWith("b:") && w.includes("queued A"))).toBe(false);
+    workspace = "a"; await s.load(); await s.flush();
+    expect(writes.some((w) => w.startsWith("a:") && w.includes("queued A"))).toBe(true);
+    s.dispose();
+  });
+  it("retains a failed write through a context change and retries on return", async () => {
+    let workspace = "a", fail = false;
+    const data = new Map<string, Map<string, unknown>>();
+    const kv: Kv = {
+      async get(k) { return structuredClone(data.get(workspace)?.get(k) ?? null); },
+      async set(k, v) { if (fail) throw new Error("offline"); if (!data.has(workspace)) data.set(workspace, new Map()); data.get(workspace)!.set(k, structuredClone(v)); },
+    };
+    const s = new Store({ host: fakeHost(), kv, saveDelayMs: 60_000, clock: manual(), workspace: () => workspace });
+    await s.load(); await s.flush();
+    const id = s.doc.value!.items[0].id;
+    s.rename(id, "retry me"); fail = true; await s.flush();
+    expect(s.toastText.value).toMatch(/Couldn't save/);
+    workspace = "b"; fail = false; await s.load(); await s.flush();
+    expect(JSON.stringify(data.get("b")?.get(DOC_KEY))).not.toContain("retry me");
+    workspace = "a"; await s.load(); await s.flush();
+    expect(s.doc.value!.items.find((item) => item.id === id)?.title).toBe("retry me");
+    expect(JSON.stringify(data.get("a")?.get(DOC_KEY))).toContain("retry me");
+    s.dispose();
+  });
+  it("does not replace a saved dashboard or consume its inbox when loading storage fails", async () => {
+    const kv = memoryKv({ [DOC_KEY]: { v: 1, edited: true, customs: {}, items: [] }, [INBOX_KEY]: [{ title: "pending" }] });
+    const get = kv.get.bind(kv);
+    kv.get = async (key) => { if (key === DOC_KEY) throw new Error("offline"); return get(key); };
+    const s = new Store({ host: fakeHost(), kv, saveDelayMs: 0, clock: manual() });
+    await s.load(); await s.flush();
+    expect(s.doc.value).toBeNull();
+    expect(s.loadError.value).toBeTruthy();
+    expect(kv.sets).toBe(0);
+    expect(kv.data.get(INBOX_KEY)).toEqual([{ title: "pending" }]);
+    s.dispose();
+  });
   it("builds the default dashboard on first run and saves it", async () => {
     const kv = memoryKv();
     const s = new Store({ host: fakeHost({}, [decl("dev.mini.notes", "pinned", "Pinned notes")]), kv, saveDelayMs: 0, clock: manual() });
@@ -123,10 +218,82 @@ describe("Store", () => {
     const s = new Store({ host: fakeHost(), kv, saveDelayMs: 0, clock: manual() });
     await s.load();
     expect(Object.values(s.doc.value!.customs).map((c) => c.title)).toContain("Open notes");
-    expect(kv.data.get(INBOX_KEY)).toEqual([]);
+    expect(kv.data.get(INBOX_KEY)).toHaveLength(1); // legacy queue is retained without atomic compare-and-swap
     await s.pullInbox();
     expect(Object.keys(s.doc.value!.customs)).toHaveLength(1);
     s.dispose();
+  });
+
+  it("keeps queued entries on failed document saves and retries without losing an intervening edit", async () => {
+    const entry = queueSpec([], { title: "Queued", action: "notes.list.v1", template: "list" }).entry!;
+    const key = INBOX_PREFIX + entry.id;
+    const kv = memoryKv();
+    let fail = true, release!: () => void, started!: () => void;
+    let block = false;
+    const startedRead = new Promise<void>(r => { started = r; });
+    const get = kv.get.bind(kv), set = kv.set.bind(kv);
+    kv.get = async (k) => { if (k === key && block) { started(); await new Promise<void>(r => { release = r; }); } return get(k); };
+    kv.set = async (k, v) => { if (k === DOC_KEY && fail) throw Error("disk full"); await set(k, v); };
+    const extended = Object.assign(kv, { list: async (prefix = "") => [...kv.data.keys()].filter(k => k.startsWith(prefix)), delete: async (k: string) => { kv.data.delete(k); } });
+    const s = new Store({ host: fakeHost(), kv: extended, saveDelayMs: 60_000, clock: manual() });
+    await s.load();
+    kv.data.set(key, entry);
+    block = true; const pulling = s.pullInbox(); await startedRead;
+    const id = s.doc.value!.items[0].id; s.rename(id, "new edit"); release(); await pulling;
+    expect(kv.data.has(key)).toBe(true);
+    expect(s.doc.value!.items[0].title).toBe("new edit");
+    fail = false; block = false; await s.pullInbox();
+    expect(kv.data.has(key)).toBe(false);
+    expect(JSON.stringify(kv.data.get(DOC_KEY))).toContain("new edit");
+    expect(JSON.stringify(kv.data.get(DOC_KEY))).toContain("Queued");
+    s.dispose();
+  });
+
+  it("retains overflow queue entries until space is available", async () => {
+    const items = Array.from({ length: 59 }, (_, i) => ({ id: `i${i}`, size: "m", ref: { t: "app", app: "app", widget: `w${i}` } }));
+    const a = queueSpec([], { title: "A", action: "a.b.v1", template: "metric" }).entry!;
+    const b = queueSpec([], { title: "B", action: "a.b.v1", template: "metric" }).entry!;
+    const kv = memoryKv({ [DOC_KEY]: { items, customs: {}, edited: true }, [INBOX_PREFIX + a.id]: a, [INBOX_PREFIX + b.id]: b });
+    const extended = Object.assign(kv, { list: async (prefix = "") => [...kv.data.keys()].filter(k => k.startsWith(prefix)), delete: async (k: string) => { kv.data.delete(k); } });
+    const s = new Store({ host: fakeHost(), kv: extended, saveDelayMs: 60_000, clock: manual() });
+    await s.load();
+    expect(s.doc.value!.items).toHaveLength(60);
+    expect([...kv.data.keys()].filter(k => k.startsWith(INBOX_PREFIX))).toHaveLength(1);
+    s.remove(s.doc.value!.items[0].id); await s.pullInbox();
+    expect([...kv.data.keys()].filter(k => k.startsWith(INBOX_PREFIX))).toHaveLength(0);
+    expect(Object.values(s.doc.value!.customs).map(c => c.title).sort()).toEqual(["A", "B"]);
+    s.dispose();
+  });
+
+  it("does not replay a removed legacy tile after reload", async () => {
+    const entry = queueSpec([], { title: "Legacy", action: "a.b.v1", template: "metric" }).entry!;
+    const kv = memoryKv({ [INBOX_KEY]: [entry] });
+    const s = new Store({ host: fakeHost(), kv, saveDelayMs: 60_000, clock: manual() });
+    await s.load();
+    s.remove(s.doc.value!.items.find(i => i.ref.t === "custom")!.id); await s.flush();
+    await s.load();
+    expect(Object.values(s.doc.value!.customs).map(c => c.title)).not.toContain("Legacy");
+    s.dispose();
+  });
+
+  it("processes the new workspace while the old workspace inbox read is blocked", async () => {
+    let workspace = "a", release!: () => void, started!: () => void;
+    const startedRead = new Promise<void>(r => { started = r; });
+    const entry = queueSpec([], { title: "B inbox", action: "a.b.v1", template: "metric" }).entry!;
+    const data = new Map<string, Map<string, unknown>>([["a", new Map()], ["b", new Map([[INBOX_PREFIX + entry.id, entry]])]]);
+    let block = false;
+    const kv: Kv = {
+      async get(k, expected) { return structuredClone(data.get(expected!)?.get(k) ?? null); },
+      async list(prefix, expected) { if (expected === "a" && block) { started(); await new Promise<void>(r => { release = r; }); } return [...data.get(expected!)!.keys()].filter(k => k.startsWith(prefix!)); },
+      async set(k, v, expected) { data.get(expected!)!.set(k, structuredClone(v)); },
+      async delete(k, expected) { data.get(expected!)!.delete(k); },
+    };
+    const s = new Store({ host: fakeHost(), kv, workspace: () => workspace, saveDelayMs: 60_000, clock: manual() });
+    await s.load(); await s.flush();
+    block = true; const a = s.pullInbox(); await startedRead;
+    workspace = "b"; await s.load();
+    expect(Object.values(s.doc.value!.customs).map(c => c.title)).toContain("B inbox");
+    release(); await a; s.dispose();
   });
 
   it("a person's button runs the action with approvals and then refreshes", async () => {

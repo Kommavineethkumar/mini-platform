@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.4.0",
-    "sha256": "0b847e5c1345e2c582515db60979a2dacc65fc521f76da0ca31bb246d49648df",
-    "size": 165689,
+    "sha256": "d98a88a09294a78bcdfcb8927e0adf7d95f1c2937aab028ee246e145a720ba40",
+    "size": 170393,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -1009,8 +1009,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.5.0",
-    "sha256": "a5786154094864433ed10e9c44cccc6a20b8d331af556ac11a0d0f47def57e20",
-    "size": 125032,
+    "sha256": "84141ab0c5ce8e844ff4388fc0d36c210a453ec0304187c73425b3b9a785b7f2",
+    "size": 131235,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -2702,10 +2702,62 @@
     }
   },
   {
+    "packageId": "dev.mini.builder",
+    "version": "1.0.0",
+    "sha256": "ded5155a4e3bfdc156780c6a7f9b2da089d54cff28951a61959e8751caae1c1b",
+    "size": 88302,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.builder",
+      "name": "Builder",
+      "version": "1.0.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "A studio for making a Mini app. Start from a working blueprint, tick what it may use and read exactly what a person will be asked, edit the code beside a live preview, and export a folder that builds.",
+      "icon": "icon.svg",
+      "category": "developer",
+      "entry": {
+        "ui": "ui/index.html"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Builder",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Keep your drafts and the blueprint you were working on."
+        },
+        {
+          "id": "host.fs",
+          "roots": [
+            "${workspace}"
+          ],
+          "mode": "rw",
+          "reason": "Write the app folder you export into your workspace folder. Without it, Builder offers a download instead."
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.dashboard",
     "version": "1.2.0",
-    "sha256": "6857df93bb86fffd8ff9cad8bc4aea87bcb3298f22807fda196fba19dbfc7233",
-    "size": 92636,
+    "sha256": "e72942f871f85111bb9d1f7a2c535a3568bf36d0798299716e6d67231d3c767d",
+    "size": 95478,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -3028,8 +3080,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "d54fe41fa97b06e60700e1fa3cc8dab57d43d50554bfd3ac3931dc6211ae9c31",
-    "size": 297651,
+    "sha256": "d0af9390f8415500c353c39605db307aa40374cdf4f7ba562425d078f0fa5d10",
+    "size": 299605,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -3214,8 +3266,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "0fd79e2d0c56acb0370794a10ebd026e66e7dd3efee1c1be15dd9b4318a7dfb9",
-    "size": 39701,
+    "sha256": "93c27227f4a12917851e7745a92a896dc34e32da110da13db446441f11a678e1",
+    "size": 41455,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -3300,10 +3352,480 @@
     }
   },
   {
+    "packageId": "dev.mini.files",
+    "version": "1.0.0",
+    "sha256": "128292800dcc8a1c518f0ef84cb422fe9f11969d00ec74496259edf32710ec02",
+    "size": 54248,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.files",
+      "name": "Files",
+      "version": "1.0.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Browse, search and preview workspace files. Create checkpoints before edits and rewind when you need to.",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Files",
+          "slots": [
+            "pane",
+            "full-page",
+            "sidebar-panel"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "actions": [
+        {
+          "id": "files.list.v1",
+          "title": "List workspace files",
+          "description": "Lists one folder and marks blocked credential paths.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "includeHidden": {
+                "type": "boolean"
+              },
+              "includeGit": {
+                "type": "boolean"
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "files.search.v1",
+          "title": "Search workspace files",
+          "description": "Finds workspace paths by name or text within bounded depth and byte budgets.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "maxDepth": {
+                "type": "integer"
+              },
+              "byteBudget": {
+                "type": "integer"
+              },
+              "includeHidden": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "query"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "files.read.v1",
+          "title": "Preview a workspace file",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "maxBytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "files.write.v1",
+          "title": "Write a workspace file",
+          "description": "Writes text and creates a checkpoint of the previous file first by default.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "content": {
+                "type": "string"
+              },
+              "checkpoint": {
+                "type": "boolean"
+              },
+              "createDirs": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "path",
+              "content"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "files.checkpoint.create.v1",
+          "title": "Create file checkpoint",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "files.checkpoint.list.v1",
+          "title": "List file checkpoints",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer"
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "files.checkpoint.diff.v1",
+          "title": "Compare checkpoint with current file",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "files.checkpoint.restore.v1",
+          "title": "Restore file checkpoint",
+          "description": "Restores the checkpoint contents to the file path; the current file is checkpointed first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "files.widget.recent.v1",
+          "title": "Recent files widget",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer"
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "files.widget.checkpoints.v1",
+          "title": "Recent checkpoints widget",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer"
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "files.bookmark.add.v1",
+          "title": "Bookmark a workspace folder",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "files.bookmark.remove.v1",
+          "title": "Remove a workspace folder bookmark",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "files.bookmark.list.v1",
+          "title": "List workspace folder bookmarks",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "files.find.open.v1",
+          "title": "Find a workspace file",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "files.checkpoint.create.open.v1",
+          "title": "Create a checkpoint",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "files.checkpoint.open.v1",
+          "title": "Open checkpoints",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "recent-files",
+          "title": "Recent files",
+          "description": "Files opened in this workspace",
+          "action": "files.widget.recent.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 60,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Recent files",
+            "updatedAt": 1794400000000,
+            "items": [
+              {
+                "id": "readme",
+                "title": "README.md",
+                "subtitle": "Workspace file",
+                "icon": "file",
+                "time": 1794400000000,
+                "open": {
+                  "app": "dev.mini.files",
+                  "view": "main",
+                  "params": {
+                    "path": "README.md"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "checkpoints",
+          "title": "Checkpoints",
+          "description": "Recent file snapshots you can inspect and restore",
+          "action": "files.widget.checkpoints.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 60,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Checkpoints",
+            "updatedAt": 1794400000000,
+            "items": [
+              {
+                "id": "sample",
+                "title": "README.md",
+                "subtitle": "Before agent edit",
+                "icon": "history",
+                "time": 1794400000000,
+                "open": {
+                  "app": "dev.mini.files",
+                  "view": "main",
+                  "params": {
+                    "checkpoints": true
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "topbar": {
+        "actions": [
+          {
+            "id": "find",
+            "title": "Find file",
+            "icon": "search",
+            "action": "files.find.open.v1"
+          },
+          {
+            "id": "new-checkpoint",
+            "title": "New checkpoint",
+            "icon": "plus",
+            "action": "files.checkpoint.create.open.v1"
+          },
+          {
+            "id": "checkpoints",
+            "title": "Checkpoints",
+            "icon": "history",
+            "action": "files.checkpoint.open.v1"
+          }
+        ]
+      },
+      "capabilities": [
+        {
+          "id": "host.fs",
+          "roots": [
+            "${workspace}"
+          ],
+          "mode": "rw",
+          "reason": "Browse, read and edit files inside the active workspace"
+        },
+        {
+          "id": "storage.kv",
+          "reason": "Keep your recent files and bounded file checkpoints on this device"
+        }
+      ]
+    }
+  },
+  {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "e4c0a622ac7e014ba710083288def4e5e5512ec557acf2cfa8105bd8424a9906",
-    "size": 54459,
+    "sha256": "392a2de9ae4ca31ee34e62831e0a51044d3b5f63acd646de32b2318363d7071d",
+    "size": 56365,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -3387,8 +3909,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.2.0",
-    "sha256": "99fb0f7de349fa3d05b7254f5d4f8f85afa64882c752c44ceae243049558ddf2",
-    "size": 74030,
+    "sha256": "9ba2888315dac1bda25a62c79a06f43ece1b9a2950fc5596642e4b6fb842639c",
+    "size": 76787,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -3431,6 +3953,10 @@
               },
               "pinned": {
                 "type": "boolean"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
               }
             },
             "required": [
@@ -3541,6 +4067,10 @@
               },
               "pinned": {
                 "type": "boolean"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
               }
             },
             "required": [
@@ -3570,6 +4100,10 @@
             "properties": {
               "id": {
                 "type": "string"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
               }
             },
             "required": [
@@ -3872,8 +4406,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "24a6d70d95bb17595fbfd5c0c83ee7e9f02636673848eca4ae09118b068a3f87",
-    "size": 89846,
+    "sha256": "eb0c733e1bd737b1ea497397e91fd33c578c934faa20e7841e9b35de2e4fa35b",
+    "size": 91808,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -3953,8 +4487,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.0",
-    "sha256": "75b2d8c2e73a36ac6ddca6d1c518b99a6a78251cd2c100af7ca8b308c7a8469b",
-    "size": 72086,
+    "sha256": "827c4af0ee8bfdcceebd0250b7c5faf333725152e672245f83cbda7d52c2a64e",
+    "size": 73981,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -4628,8 +5162,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "d77684fc2d768ebdefe7bc77a85b86cc6e2e58d0697712a1d97ad1b81afde9c1",
-    "size": 92774,
+    "sha256": "18da4e5ed4d192cd6a87cea321c78cbfa40cc47bef7abebb0e0f3d93200ca1be",
+    "size": 94658,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -4991,8 +5525,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.0.0",
-    "sha256": "644791d99a80439f37a04feeb5a38065fc62ffb9a7962080506bc7e04441d381",
-    "size": 72714,
+    "sha256": "b575865c59fc7eb80d9139d564a50132fc163604e960d7d16aa98cd5c1ad23ac",
+    "size": 74536,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -5568,8 +6102,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.3.0",
-    "sha256": "925f8899a7cf3d3e9e9a8a6607abf9952fe6747267005534660be3d6db757969",
-    "size": 205111,
+    "sha256": "a6ea5fe64da84e6f91b087e469cca8ed3101b84e37c4038adee19bfa50930740",
+    "size": 207222,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -6015,10 +6549,55 @@
     }
   },
   {
+    "packageId": "dev.mini.vault",
+    "version": "1.0.0",
+    "sha256": "4e9038b510b67455a4e0c689ad847ecfab5d74381398982e925eb39f03e9348f",
+    "size": 40893,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.vault",
+      "name": "Vault",
+      "version": "1.0.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Browse vault item metadata and generate passwords and passphrases.",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "entry": {
+        "ui": "ui/index.html"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Vault",
+          "slots": [
+            "full-page",
+            "pane",
+            "window"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "vault",
+          "reason": "Show the names and types of your saved vault items."
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.voice",
     "version": "2.0.0",
-    "sha256": "1c1d50a921cba0d1e09d0a5514414da550b1ba6dbea0f9a93d9937a1cf6db56b",
-    "size": 58457,
+    "sha256": "a62ca6abf2d8634bfffae9f83aaa69ebdadbbc2e07b1fc3c465b5e216dfbf6b5",
+    "size": 60358,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

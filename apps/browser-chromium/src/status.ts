@@ -26,6 +26,7 @@ export function statusLine(e: Status): string {
   }
   const p = problemOf(e);
   if (p) return `Cannot start. ${p}`;
+  if (!e.available) return e.reason ?? "Not available";
   if (e.downloaded) return e.local ? "Using an engine already on this computer" : "Downloaded";
-  return e.available ? `Not downloaded (${formatBytes(e.downloadBytes)})` : e.reason ?? "Not available";
+  return `Not downloaded (${formatBytes(e.downloadBytes)})`;
 }

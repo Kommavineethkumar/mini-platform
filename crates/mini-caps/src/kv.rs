@@ -36,25 +36,33 @@ impl Capability for KvCap {
         "storage.kv"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["get", "set", "delete", "list"]
+        &["get", "set", "delete", "list", "getGuarded", "setGuarded", "deleteGuarded", "listGuarded"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
-            "set" => SideEffect::Local,
-            "delete" => SideEffect::Destructive,
+            "set" | "setGuarded" => SideEffect::Local,
+            "delete" | "deleteGuarded" => SideEffect::Destructive,
             _ => SideEffect::None,
         }
     }
     fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
         Box::pin(async move {
+            if call.op.ends_with("Guarded") && call.args.get("expectedWorkspace").is_none() {
+                return Err(MiniError::invalid("storage.kv requires expectedWorkspace"));
+            }
+            if let Some(expected) = call.args.get("expectedWorkspace") {
+                if expected.as_str() != Some(call.context.workspace.as_str()) {
+                    return Err(MiniError::invalid("storage.kv workspace changed; retry in the original workspace"));
+                }
+            }
             let ns = namespace(&call)?;
             let env = &call.env;
             match call.op.as_str() {
-                "get" => {
+                "get" | "getGuarded" => {
                     let v = env.kv_get(&ns, key_of(&call.args)?)?;
                     json(json!({ "value": v.unwrap_or(Value::Null) }))
                 }
-                "set" => {
+                "set" | "setGuarded" => {
                     let key = key_of(&call.args)?;
                     let value = call.args.get("value").cloned().unwrap_or(Value::Null);
                     let size = serde_json::to_vec(&value)
@@ -67,11 +75,11 @@ impl Capability for KvCap {
                     env.kv_set(&ns, key, &value)?;
                     json(json!({ "ok": true }))
                 }
-                "delete" => {
+                "delete" | "deleteGuarded" => {
                     env.kv_delete(&ns, key_of(&call.args)?)?;
                     json(json!({ "ok": true }))
                 }
-                "list" => {
+                "list" | "listGuarded" => {
                     let prefix = opt_str(&call.args, "prefix").unwrap_or("");
                     let mut keys = env.kv_list(&ns, prefix)?;
                     keys.sort();

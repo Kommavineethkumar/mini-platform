@@ -1,10 +1,10 @@
 //! Browser engines (CONTRACT § 3.6): the engine registry, artifact downloads, and `host.webview`
-//! pages on a real headless Chrome (`/usr/bin/google-chrome` stands in for a downloaded pack via
+//! pages on a real headless Chrome (a local Chrome stands in for a downloaded pack via
 //! `MINI_ENGINE_LOCAL_<ID>`). Real host on port 0, real processes, a local test web server.
 
-// The engine tests drive a real Chrome at a fixed Linux path through a /bin/sh shim, so they only build on Linux
-// (macOS and Windows runners have neither). They skip themselves when that Chrome is not installed.
-#![cfg(target_os = "linux")]
+// Linux runs the full suite; macOS runs the Retina frame test. Both skip without local Chrome.
+#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code))]
 
 use futures_util::StreamExt;
 use mini_host::{HostBuilder, RunningHost};
@@ -12,12 +12,15 @@ use serde_json::{json, Value};
 use sha2::Digest;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Once;
+use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
+#[cfg(target_os = "linux")]
 const CHROME: &str = "/usr/bin/google-chrome";
+#[cfg(target_os = "macos")]
+const CHROME: &str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 fn have_chrome() -> bool {
     let ok = Path::new(CHROME).exists();
@@ -35,9 +38,36 @@ const OTHER: &str = "dev.test.other";
 const VERSION: &str = "153.0.1";
 
 static INIT: Once = Once::new();
+static WORK_DIR: OnceLock<Mutex<Option<tempfile::TempDir>>> = OnceLock::new();
+
+extern "C" fn clean_work_dir() {
+    if let Some(dir) = WORK_DIR.get() {
+        drop(dir.lock().unwrap_or_else(|e| e.into_inner()).take());
+    }
+}
 
 fn work_dir() -> PathBuf {
-    std::env::temp_dir().join(format!("mini-engines-test-{}", std::process::id()))
+    let dir = WORK_DIR.get_or_init(|| {
+        let dir = tempfile::Builder::new().prefix("mini-engines-test-").tempdir().unwrap();
+        // Static values are not dropped by Rust; keep the shared fixture until all tests have exited.
+        assert_eq!(unsafe { libc::atexit(clean_work_dir) }, 0);
+        Mutex::new(Some(dir))
+    });
+    dir.lock().unwrap().as_ref().unwrap().path().to_path_buf()
+}
+
+#[test]
+fn shared_fixture_survives_concurrent_use() {
+    init();
+    let dir = work_dir();
+    let threads: Vec<_> = (0..8).map(|_| std::thread::spawn(|| {
+        init();
+        assert!(work_dir().join("engine.zip").is_file());
+    })).collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    assert!(dir.join("engine.zip").is_file());
 }
 
 /// A zip with `engine/chrome`, a script that runs the machine's Chrome (stands in for CfT).
@@ -56,7 +86,7 @@ fn init() {
         let opts = zip::write::SimpleFileOptions::default().unix_permissions(0o755);
         zip.add_directory("engine/", opts).unwrap();
         zip.start_file("engine/chrome", opts).unwrap();
-        zip.write_all(format!("#!/bin/sh\nexec {CHROME} \"$@\"\n").as_bytes()).unwrap();
+        zip.write_all(format!("#!/bin/sh\nexec \"{CHROME}\" \"$@\"\n").as_bytes()).unwrap();
         zip.start_file("engine/README", zip::write::SimpleFileOptions::default()).unwrap();
         zip.write_all(&vec![b'x'; 300_000]).unwrap();
         zip.finish().unwrap();
@@ -64,7 +94,7 @@ fn init() {
         std::fs::write(dir.join("exits.sh"), "#!/bin/sh\necho 'FATAL: no display' >&2\nexit 3\n").unwrap();
         std::fs::write(
             dir.join("flaky.sh"),
-            format!("#!/bin/sh\nif [ -e \"$(dirname \"$0\")/ok\" ]; then exec {CHROME} \"$@\"; fi\necho 'FATAL: not yet' >&2\nexit 3\n"),
+            format!("#!/bin/sh\nif [ -e \"$(dirname \"$0\")/ok\" ]; then exec \"{CHROME}\" \"$@\"; fi\necho 'FATAL: not yet' >&2\nexit 3\n"),
         )
         .unwrap();
         for f in ["exits.sh", "flaky.sh"] {
@@ -229,7 +259,11 @@ fn pkg(dir: &Path, manifest: &Value) -> PathBuf {
 }
 
 fn platform() -> &'static str {
-    if cfg!(target_arch = "aarch64") {
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        "mac-arm64"
+    } else if cfg!(target_os = "macos") {
+        "mac-x64"
+    } else if cfg!(target_arch = "aarch64") {
         "linux-arm64"
     } else {
         "linux64"
@@ -324,6 +358,7 @@ async fn wait_loaded(rx: &mut mpsc::UnboundedReceiver<Value>, id: &str, url_part
     .await;
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pages_stream_frames_take_input_and_stay_owned() {
     if !have_chrome() {
@@ -523,6 +558,7 @@ async fn pages_stream_frames_take_input_and_stay_owned() {
     assert!(t.profile.join("engines").join(PACK_A).join("profiles/personal").is_dir());
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn switch_carries_cookies_across_engines() {
     if !have_chrome() {
@@ -586,6 +622,7 @@ async fn switch_carries_cookies_across_engines() {
     assert_eq!(t.post("/api/v1/engines/switch", &t.shell, json!({ "to": "dev.nope" })).await.status, 400);
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn downloads_verify_resume_unpack_and_free_disk() {
     if !have_chrome() {
@@ -676,6 +713,7 @@ async fn downloads_verify_resume_unpack_and_free_disk() {
 
 /// ER1: an engine far behind Chrome's security updates is flagged in the registry and refused at launch; a recent one only
 /// carries its date. A manifest with a malformed pin or date is not accepted as an engine at all.
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn stale_engines_are_flagged_and_not_started() {
     let t = start().await;
@@ -719,6 +757,7 @@ fn today() -> String {
 /// An engine that cannot start is never a page that silently does not open: the check, a page and a switch all say why (with the
 /// exit status and the end of its log in `detail`), Settings' registry row keeps the reason, a switch to it is refused before the
 /// Browser is pointed at it, and once it works "Try again" clears the reason.
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_engine_that_cannot_start_says_why_and_a_switch_to_it_is_refused() {
     if !have_chrome() {
@@ -777,6 +816,7 @@ async fn an_engine_that_cannot_start_says_why_and_a_switch_to_it_is_refused() {
 
 /// A browser from an earlier run of Mini that was never stopped (no parent-death signal on macOS) holds the profile; the next
 /// start stops it, tied to the profile by its lock and its command line, and starts normally.
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_browser_left_running_by_an_earlier_run_is_stopped_before_the_next_start() {
     if !have_chrome() {
@@ -850,6 +890,13 @@ async fn frames_report_the_real_size_of_the_picture_at_a_display_scale_of_two() 
         t.wv(&tok, "show", json!({ "id": id })).await;
     };
     let s = f["scale"].as_f64().unwrap();
-    assert!(s == 1.0 || s == 2.0, "scale is what the picture is: {s} ({f:?})");
-    t.wv(&tok, "close", json!({ "id": id })).await;
+    let pixels = mini_host::engines::chromium::jpeg_size(f["data"].as_str().unwrap()).unwrap();
+    assert_eq!(t.wv(&tok, "close", json!({ "id": id })).await.status, 200);
+    t.host.shutdown.shutdown();
+    assert_eq!((f["width"].as_u64().unwrap(), f["height"].as_u64().unwrap()), (pixels.0 as u64, pixels.1 as u64));
+    if cfg!(target_os = "macos") {
+        assert_eq!((pixels, s), ((800, 600), 2.0), "Retina JPEG must be 2x, not just report the correct CSS size");
+    } else {
+        assert!(s == 1.0 || s == 2.0, "scale is what the picture is: {s}");
+    }
 }

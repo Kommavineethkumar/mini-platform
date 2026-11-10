@@ -25,13 +25,20 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const [section, setSection] = useState<"live" | "settings">("live");
   const [agentOk, setAgentOk] = useState<boolean | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
+  const saved = useRef(cfg);
+  const pending = useRef<Partial<VoiceSettings>[]>([]);
+  const saves = useRef<Promise<void>>(Promise.resolve());
+  const showSettings = () => {
+    const next = Object.assign({}, saved.current, ...pending.current);
+    settings.current = next; setCfg(next);
+  };
   const held = useRef(false);
   const platform = detectPlatform();
   const s = v.state;
 
   useEffect(() => {
     void host.refreshAgent().then(() => setAgentOk(host.agentInstalled() !== false));
-    const offSettings = mini.on("settings", (raw) => { const n = readSettings(raw as Record<string, unknown>); settings.current = n; setCfg(n); });
+    const offSettings = mini.on("settings", (raw) => { saved.current = readSettings(raw as Record<string, unknown>); showSettings(); });
     // The entry in the island asks to open Voice: this view is already open.
     const offOpen = mini.activities.onOpen(() => ({ ok: true }));
     return () => { offSettings(); offOpen(); };
@@ -52,10 +59,17 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
 
   useEffect(() => { mini.ui.setTitle("Voice", section === "settings" ? "Settings" : s.phase === "off" ? undefined : s.status); }, [s.phase, s.status, section]);
 
-  const save = async (patch: Partial<VoiceSettings>) => {
-    const next = { ...cfg, ...patch };
-    settings.current = next; setCfg(next); // optimistic: the host validates and echoes
-    try { setSaveErr(null); await mini.updateSettings(patch); } catch (e) { setSaveErr((e as Error)?.message ?? "Could not save that."); }
+  const save = (patch: Partial<VoiceSettings>) => {
+    pending.current.push(patch); showSettings(); setSaveErr(null);
+    // Serialize local edits so each save completes before the next begins.
+    saves.current = saves.current.then(async () => {
+      try {
+        const result = await mini.updateSettings(patch);
+        saved.current = readSettings(result);
+      }
+      catch (e) { setSaveErr((e as Error)?.message ?? "Could not save that."); }
+      finally { pending.current = pending.current.filter((p) => p !== patch); showSettings(); }
+    });
   };
 
   return (
@@ -122,7 +136,7 @@ function Live({ v, cfg, platform, agentOk, onSettings }: { v: VoiceView; cfg: Vo
 
   if (down) {
     const why: Record<string, string> = { no_provider: "Voice is starting.", timeout: "Voice is not answering. Trying again.", crashed: "Voice stopped. Trying again.", stopped: "Voice stopped. Trying again.", disabled: "Voice is turned off.", incompatible: "This view needs a newer version of Voice.", refused: "Voice did not accept this view." };
-    return <div class="vbody"><div class="note" role="status"><Spinner size={14} /><span>{why[v.status.reason ?? "no_provider"] ?? "Voice is not available."}</span></div></div>;
+    return <div class="vbody"><div class="caprow"><div class="cap">Voice</div><IconButton icon="gear" label="Voice settings" onClick={onSettings} /></div><div class="note" role="status"><Spinner size={14} /><span>{why[v.status.reason ?? "no_provider"] ?? "Voice is not available."}</span></div></div>;
   }
 
   return (
@@ -244,19 +258,19 @@ function SettingsView({ v, host, cfg, save, err, onDone }: { v: VoiceView; host:
         <SettingRow first title="Talk shortcut" sub="Hold to talk, let go to send. A quick press keeps listening. Works wherever Mini has the keyboard; on the desktop it works from other apps too."
           control={<ShortcutRecorder value={cfg.shortcut} onChange={(shortcut) => save({ shortcut })} />} />
         {!sc.supported && <div class="note warn" role="status"><Icon name="warn" size={14} /><span>{sc.reason || "System-wide shortcuts do not work in this session."} The shortcut works while Mini is the active window.</span></div>}
-        <SettingRow title="When a session starts" sub="Listen at once, or wait until you tap the orb." control={<Select width={150} value={cfg.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(x) => save({ wake: x as VoiceSettings["wake"] })} />} />
-        <SettingRow title="After Mini answers" sub="Close, or keep listening for a follow-up." control={<Select width={150} value={cfg.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(x) => save({ afterReply: x as VoiceSettings["afterReply"] })} />} />
+        <SettingRow title="When a session starts" sub="Listen at once, or wait until you tap the orb." control={<Select label="When a session starts" width={150} value={cfg.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(x) => save({ wake: x as VoiceSettings["wake"] })} />} />
+        <SettingRow title="After Mini answers" sub="Close, or keep listening for a follow-up." control={<Select label="After Mini answers" width={150} value={cfg.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(x) => save({ afterReply: x as VoiceSettings["afterReply"] })} />} />
         <SettingRow title="Send after I stop talking" sub="Send what you said after two seconds of silence." control={<Toggle on={cfg.autoSend} label="Send after I stop talking" onChange={(x) => save({ autoSend: x })} />} />
-        <SettingRow title="Input device" sub="Microphone to record from." control={<Select width={190} value={cfg.inputDevice} options={deviceOptions} onChange={(x) => save({ inputDevice: x })} />} />
+        <SettingRow title="Input device" sub="Microphone to record from." control={<Select label="Input device" width={190} value={cfg.inputDevice} options={deviceOptions} onChange={(x) => save({ inputDevice: x })} />} />
         <SettingRow title="Recognition"
           sub={providers.length === 0 ? <>No voice model yet. <button type="button" class="lnk" onClick={openModels}>Set one up in Settings › Models</button></> : <>Currently using {v.state.engineLabel || "automatic"}. Audio goes only to the provider you pick.</>}
-          control={<Select width={210} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
-        <SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select width={210} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} />
+          control={<Select label="Recognition" width={210} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
+        <SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={210} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} />
         <SettingRow title="Spoken replies" sub={canSpeak ? "Read confirmations aloud." : "This browser has no speech synthesis."} control={<Toggle on={cfg.speakReplies} label="Spoken replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
-        <SettingRow title="Voice" sub="Used for spoken replies." control={<Select width={190} value={cfg.voice} options={voiceOptions} disabled={!canSpeak} onChange={(x) => save({ voice: x })} />} />
+        <SettingRow title="Voice" sub="Used for spoken replies." control={<Select label="Voice" width={190} value={cfg.voice} options={voiceOptions} disabled={!canSpeak} onChange={(x) => save({ voice: x })} />} />
         <SettingRow title="Speaking rate" sub="1× is normal speed." control={
           <div class="rate">
-            <Select width={110} value={String(RATES.includes(cfg.rate) ? cfg.rate : 1)} options={RATES.map((r) => ({ value: String(r), label: `${r}×` }))} disabled={!canSpeak} onChange={(x) => save({ rate: Number(x) })} />
+            <Select label="Speaking rate" width={110} value={String(RATES.includes(cfg.rate) ? cfg.rate : 1)} options={RATES.map((r) => ({ value: String(r), label: `${r}×` }))} disabled={!canSpeak} onChange={(x) => save({ rate: Number(x) })} />
             <Button size="sm" icon="play" disabled={!canSpeak} onClick={() => void v.call("say", { text: "This is how Mini will sound." })}>Hear it</Button>
           </div>} />
       </div>

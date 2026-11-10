@@ -1,5 +1,6 @@
 import { render } from "preact";
 import "@mini/kit";
+import "./portal.css";
 import { boot } from "./host";
 import { App } from "./app";
 import { Empty } from "@mini/kit";

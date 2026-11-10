@@ -399,3 +399,25 @@ async fn notify_toast_undo_refuses_actions_of_other_apps() {
     call(own, "notes.restore.v1").await.unwrap();
     assert_eq!(env.events_of("toast").len(), 1);
 }
+
+#[tokio::test]
+async fn kv_rejects_workspace_mismatch_without_touching_storage() {
+    let env = FakeEnv::temp();
+    for op in ["get", "set", "delete", "list", "getGuarded", "setGuarded", "deleteGuarded", "listGuarded"] {
+        let result = call_cap(&env, &KvCap, Some("x"), "b", op,
+            json!({"key": "k", "value": "wrong", "expectedWorkspace": "a"}), json!({})).await;
+        assert!(result.is_err(), "{op} must reject a stale workspace");
+    }
+    let result = call_cap(&env, &KvCap, Some("x"), "b", "get", json!({"key": "k"}), json!({})).await.unwrap();
+    assert_eq!(result["value"], serde_json::Value::Null);
+    assert!(call_cap(&env, &KvCap, Some("x"), "a", "set", json!({"key": "k", "value": "right", "expectedWorkspace": "a"}), json!({})).await.is_ok());
+}
+
+#[tokio::test]
+async fn guarded_kv_requires_workspace_and_accepts_matching_workspace() {
+    let env = FakeEnv::temp();
+    for op in ["getGuarded", "setGuarded", "deleteGuarded", "listGuarded"] {
+        assert!(call_cap(&env, &KvCap, Some("x"), "a", op, json!({"key":"k", "value":1}), json!({})).await.is_err());
+    }
+    assert!(call_cap(&env, &KvCap, Some("x"), "a", "setGuarded", json!({"key":"k", "value":1, "expectedWorkspace":"a"}), json!({})).await.is_ok());
+}

@@ -91,6 +91,8 @@ export interface Doc {
   edited: boolean;
   /** Keys ("app:widget") already offered by default, so removing one does not bring it back. */
   seeded: string[];
+  /** Inbox IDs already applied, including tiles subsequently removed. */
+  inboxSeen?: string[];
 }
 
 export const MIN_REFRESH = 30;

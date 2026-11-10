@@ -305,7 +305,7 @@ function ColumnView(p: {
   return (
     <section class={`col${p.dropIndex !== null ? " over" : ""}`} role="listitem" aria-label={`${p.column.name}, ${p.total} ${p.total === 1 ? "task" : "tasks"}`} onDragOver={p.onDragOver} onDrop={p.onDrop}>
       <div class="col-head">
-        <span class="name">{p.column.name}</span>
+        <span class="name" title={p.column.name}>{p.column.name}</span>
         <Badge>{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length}/${p.total}` : p.total}</Badge>
         <span class="grow" />
         {p.canWrite && <IconButton icon="plus" label={`Add a task to ${p.column.name}`} onClick={p.onAdd} />}

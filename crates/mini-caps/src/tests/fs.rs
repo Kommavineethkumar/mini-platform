@@ -53,6 +53,34 @@ fn s(p: &Path) -> String {
 }
 
 #[tokio::test]
+async fn create_is_exclusive_and_preserves_existing_content() {
+    let f = fx();
+    let args = json!({"path": "nested/a.txt", "content": "first", "createDirs": true});
+    f.call("create", args.clone()).await.unwrap();
+    let e = f.call("create", args).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(std::fs::read_to_string(f.ws.join("nested/a.txt")).unwrap(), "first");
+
+    let (a, b) = tokio::join!(
+        f.call("create", json!({"path": "race.txt", "content": "a"})),
+        f.call("create", json!({"path": "race.txt", "content": "b"}))
+    );
+    assert_ne!(a.is_ok(), b.is_ok());
+    assert_eq!(a.err().or_else(|| b.err()).unwrap().code, ErrorCode::Conflict);
+    let content = std::fs::read_to_string(f.ws.join("race.txt")).unwrap();
+    assert!(content == "a" || content == "b");
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(f.ws.join("missing"), f.ws.join("link")).unwrap();
+        assert_eq!(f.call("create", json!({"path": "link", "content": "x"})).await.unwrap_err().code, ErrorCode::Conflict);
+        assert!(!f.ws.join("missing").exists());
+    }
+    f.call("write", json!({"path": "nested/a.txt", "content": "updated"})).await.unwrap();
+    assert_eq!(std::fs::read_to_string(f.ws.join("nested/a.txt")).unwrap(), "updated");
+}
+
+#[tokio::test]
 async fn write_read_list_stat_mkdir_remove() {
     let f = fx();
     f.call("mkdir", json!({"path": "docs/deep"})).await.unwrap();

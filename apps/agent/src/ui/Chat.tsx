@@ -1,6 +1,7 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { Button, Empty, Icon, IconButton, Skeleton, Tile, ago } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { createPortal } from "preact/compat";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ConversationSummary } from "../core/types";
 import { readSettings } from "../core/settings";
 import type { Controller, DeletePreview, UiState } from "./controller";
@@ -40,11 +41,19 @@ const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "
 
 type RowMenuState = { id: string; kind: "menu" | "project" | "delete" } | undefined;
 
-function RowMenu({ c, s, cv, kind, onKind, onClose, running }: { c: Controller; s: UiState; cv: ConversationSummary; kind: "menu" | "project" | "delete"; onKind: (k: "menu" | "project" | "delete") => void; onClose: () => void; running: boolean }) {
+function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Controller; s: UiState; cv: ConversationSummary; kind: "menu" | "project" | "delete"; onKind: (k: "menu" | "project" | "delete") => void; onClose: () => void; running: boolean; anchor: HTMLDivElement | null }) {
   const ref = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<DeletePreview | undefined>();
   const [forgetMemory, setForgetMemory] = useState(readSettings(c.mini.settings).memoryConfig.forgetWithChat);
   const [deleteFiles, setDeleteFiles] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !anchor) return;
+    const a = anchor.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    el.style.left = `${Math.max(4, Math.min(window.innerWidth - box.width - 4, a.right - box.width))}px`;
+    el.style.top = `${Math.max(4, Math.min(window.innerHeight - box.height - 4, a.bottom))}px`;
+  }, [anchor, kind, preview, s.contexts]);
   useEffect(() => {
     (ref.current?.querySelector("button, input") as HTMLElement | null)?.focus();
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -72,7 +81,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running }: { c: Controller; 
     }
   };
   const choices = s.contexts ?? [];
-  return (
+  return createPortal(
     <>
       <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 34 }} />
       <div ref={ref} role="menu" aria-label={`Actions for ${cv.title}`} class="rowmenu">
@@ -131,12 +140,13 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running }: { c: Controller; 
           </div>
         )}
       </div>
-    </>
+    </>, document.body
   );
 }
 
 function ConvRow({ c, s, cv }: { c: Controller; s: UiState; cv: ConversationSummary }) {
   const [menu, setMenu] = useState<RowMenuState>();
+  const row = useRef<HTMLDivElement>(null);
   const sess = s.sessions[cv.id];
   const live = sess?.running ? (sess.waiting ? "waiting-slot" : (s.runs[sess.runId ?? ""]?.status ?? "running")) : cv.lastStatus;
   const [label, cls] = live === "waiting-slot" ? ["Queued", "working"] : LIST_STATUS[live ?? ""] ?? ["", ""];
@@ -153,7 +163,7 @@ function ConvRow({ c, s, cv }: { c: Controller; s: UiState; cv: ConversationSumm
     if (save) void c.rename(cv.id, name);
   };
   return (
-    <div class={`row${unread ? " unread" : ""}`} aria-current={current ? "page" : undefined} style={{ padding: 0, position: "relative" }}>
+    <div ref={row} class={`row${unread ? " unread" : ""}`} aria-current={current ? "page" : undefined} style={{ padding: 0, position: "relative" }} onContextMenu={(e) => { e.preventDefault(); setMenu({ id: cv.id, kind: "menu" }); }}>
       {renaming ? (
         <form style={{ flex: 1, display: "flex", padding: "0 6px" }} onSubmit={(e) => { e.preventDefault(); finish(true); }}>
           <input class="inp" aria-label="Chat name" value={name} autoFocus onInput={(e) => setName((e.target as HTMLInputElement).value)} onBlur={() => finish(true)} onKeyDown={(e) => { if (e.key === "Escape") finish(false); }} style={{ height: 24, width: "100%" }} />
@@ -167,7 +177,7 @@ function ConvRow({ c, s, cv }: { c: Controller; s: UiState; cv: ConversationSumm
         </button>
       )}
       {!renaming && <span class="del"><IconButton icon="more" size={13} label={`Actions for chat ${cv.title}`} onClick={() => setMenu({ id: cv.id, kind: "menu" })} /></span>}
-      {menu && <RowMenu c={c} s={s} cv={cv} kind={menu.kind} onKind={(kind) => setMenu({ id: cv.id, kind })} onClose={() => setMenu(undefined)} running={!!sess?.running} />}
+      {menu && <RowMenu c={c} s={s} cv={cv} kind={menu.kind} onKind={(kind) => setMenu({ id: cv.id, kind })} onClose={() => setMenu(undefined)} running={!!sess?.running} anchor={row.current} />}
     </div>
   );
 }
@@ -333,7 +343,7 @@ export function Chat({ c }: { c: Controller }) {
             </div>
           )}
         </div>
-        <Composer c={c} s={s} />
+        <Composer key={convId ?? "new"} c={c} s={s} />
         </>}
         <MemorySheet c={c} s={s} />
       </main>

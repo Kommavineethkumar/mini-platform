@@ -6,6 +6,7 @@ export const fsx = {
   list: (rel: string) => mini.fs.list(toHostPath(rel)),
   read: (rel: string) => mini.fs.read(toHostPath(rel)),
   write: (rel: string, text: string, createDirs = false) => mini.fs.write(toHostPath(rel), text, createDirs ? { createDirs: true } : undefined),
+  create: (rel: string) => mini.cap("host.fs", "create", { path: toHostPath(rel), content: "", createDirs: true }),
   stat: (rel: string) => mini.fs.stat(toHostPath(rel)),
 };
 

@@ -14,6 +14,7 @@ describe("the pack's status line", () => {
     expect(statusLine({ ...base, local: true })).toBe("Using an engine already on this computer");
     expect(statusLine({ ...base, downloaded: false })).toBe("Not downloaded (187 MB)");
     expect(statusLine({ ...base, downloaded: false, available: false, reason: "No build for this computer." })).toBe("No build for this computer.");
+    expect(statusLine({ ...base, available: false, reason: "This engine is turned off." })).toBe("This engine is turned off.");
     expect(statusLine({ ...base, download: { phase: "downloading", received: 50 << 20, total: 200 << 20 } })).toBe("Downloading 50 MB of 200 MB");
   });
   it("shows no problem once the engine starts again, or when there is nothing downloaded to blame", () => {

@@ -100,9 +100,14 @@ export class Live {
   /** Ask the host to walk its folders again (it limits how often), then look. */
   async refreshDisk() {
     this.busy = true; this.notify();
-    try { await this.d.cap("disk", { refresh: true }); } catch (e) { this.error = explainError(e); }
-    this.busy = false;
-    await this.tick();
+    try {
+      await this.d.cap("disk", { refresh: true });
+      await this.tick();
+    } catch (e) {
+      this.error = explainError(e);
+    } finally {
+      this.busy = false; this.notify();
+    }
   }
 
 }

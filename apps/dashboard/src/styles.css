@@ -19,7 +19,7 @@ body { overflow: hidden; }
 
 /* ---- page */
 .dash { height: 100%; display: flex; flex-direction: column; min-width: 0; background: var(--ground); position: relative; }
-.bar { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 20px; }
+.bar { min-height: 48px; flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 20px; }
 .bar h1 { margin: 0; font-size: 17px; line-height: 24px; font-weight: 650; letter-spacing: -.01em; }
 .bar .grow { flex: 1; }
 .bar-btns { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
@@ -202,7 +202,7 @@ button.li-main:hover { background: var(--hover); }
 .m-head { display: flex; align-items: flex-start; gap: 10px; padding: 16px 18px 12px; border-bottom: 1px solid var(--hair); }
 .m-ht { flex: 1; min-width: 0; } .m-title { font-size: 16px; font-weight: 650; } .m-sub { font-size: 12.5px; margin-top: 2px; }
 .m-body { flex: 1; min-height: 0; overflow: auto; padding: 0; display: flex; }
-.m-foot { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--hair); }
+.m-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--hair); }
 .gal { flex: 1; display: grid; grid-template-columns: 190px minmax(240px, 1fr) 360px; min-height: min(520px, 64vh); min-width: 0; }
 .gal > * { min-width: 0; min-height: 0; overflow: auto; }
 .gal-apps { padding: 12px; border-right: 1px solid var(--hair); display: flex; flex-direction: column; gap: 10px; }
@@ -260,7 +260,7 @@ button.li-main:hover { background: var(--hover); }
 .io-file:focus-within { outline: 3px solid var(--focus-ring); }
 
 @media (max-width: 860px) {
-  .gal { grid-template-columns: 1fr; } .gal-apps { display: none; } .gal-pv, .bd-pv { border-left: 0; border-top: 1px solid var(--hair); }
+  .m-body { overflow: auto; } .gal { grid-template-columns: 1fr; } .gal-apps { border-right: 0; border-bottom: 1px solid var(--hair); max-height: 180px; } .gal-list { max-height: 260px; } .gal-pv, .bd-pv { border-left: 0; border-top: 1px solid var(--hair); }
   .bd { grid-template-columns: 1fr; }
 }
 
@@ -285,7 +285,7 @@ button.li-main:hover { background: var(--hover); }
 /* The Suggested shelf (AK10). Tokens only. */
 .sg-shelf { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 18px; }
 .sg-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
-.sg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.sg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 12px; }
 .sg-card { background: var(--raised); box-shadow: var(--canvas-shadow); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .sg-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .sg-t { font-weight: 600; font-size: 13.5px; }

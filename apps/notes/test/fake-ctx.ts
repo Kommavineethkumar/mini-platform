@@ -14,7 +14,8 @@ export function fakeCtx(settings: Record<string, unknown> = {}) {
     async cap(capability, op, args: any) {
       calls.push({ capability, op, args });
       if (capability !== "storage.kv") throw new Error(`capability ${capability} was not declared`);
-      switch (op) {
+      if (op.endsWith("Guarded") && args.expectedWorkspace !== ctx.context.workspace) throw new Error("workspace changed");
+      switch (op.replace(/Guarded$/, "")) {
         case "get": return { value: store.has(args.key) ? structuredClone(store.get(args.key)) : null } as any;
         case "set": store.set(args.key, structuredClone(args.value)); return {} as any;
         case "delete": store.delete(args.key); return {} as any;

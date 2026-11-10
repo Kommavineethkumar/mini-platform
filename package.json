@@ -9,7 +9,8 @@
     "build:apps": "pnpm -r --filter \"./apps/**\" build && node tools/pack-apps.mjs",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "check:case": "node tools/check-case.mjs"
+    "check:case": "node tools/check-case.mjs",
+    "test:browser": "pnpm -r --workspace-concurrency=1 --if-present test:browser"
   },
   "devDependencies": {
     "typescript": "5.9.3",

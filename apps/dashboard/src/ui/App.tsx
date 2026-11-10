@@ -51,17 +51,17 @@ export function App({ store }: { store: Store }) {
   return (
     <StoreCtx.Provider value={store}>
       <div class={`dash${store.editing.value ? " is-editing" : ""}`}>
-        <Toolbar store={store} />
+        {doc && <Toolbar store={store} />}
         <div class="scroll">
-          {store.loadError.value && <p class="bad-t pad" role="alert">{store.loadError.value}</p>}
-          <Suggested store={store} />
-          {!doc ? <div class="boot" role="status">Loading your dashboard…</div>
+          {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
+          {doc && <Suggested store={store} />}
+          {!doc ? !store.loadError.value && <div class="boot" role="status">Loading your dashboard…</div>
             : doc.items.length === 0 ? (
               <div class="blank">
                 <span class="e-ic"><Icon name="grid" size={18} /></span>
-                <h2>Your dashboard is empty</h2>
-                <p class="muted">Add widgets from your apps, or build your own.</p>
-                <div class="row-c"><Button kind="primary" icon="plus" onClick={() => { store.editing.value = true; modal.value = { t: "gallery" }; }}>Add widget</Button><Button onClick={() => store.resetToDefault()}>Use the default dashboard</Button></div>
+                <h2>{store.fixed.value ? "No team widgets are available" : "Your dashboard is empty"}</h2>
+                <p class="muted">{store.fixed.value ? "The widgets set by your organization aren't available in this workspace." : "Add widgets from your apps, or build your own."}</p>
+                {!store.fixed.value && <div class="row-c"><Button kind="primary" icon="plus" onClick={() => { store.editing.value = true; modal.value = { t: "gallery" }; }}>Add widget</Button><Button onClick={() => store.resetToDefault()}>Use the default dashboard</Button></div>}
               </div>
             ) : <Grid />}
         </div>

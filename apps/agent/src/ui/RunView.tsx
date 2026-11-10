@@ -70,7 +70,8 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
     const load = async () => {
-      const r = s.runs[runId] ?? (await c.store.getRun(runId).catch(() => undefined));
+      const own = Object.values(c.state.sessions).some((session) => session.running && session.runId === runId);
+      const r = (own ? c.state.runs[runId] : undefined) ?? (await c.store.getRun(runId).catch(() => undefined));
       if (!alive) return;
       setRun(r ?? null);
       if (r) {
@@ -129,7 +130,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
               ? <Button icon="play" kind="primary" onClick={() => void c.requestResume(run.id)}>{pausing ? "Cancel pause" : "Resume"}</Button>
               : <Button icon="pause" onClick={() => void c.requestPause(run.id)}>Pause</Button>)}
           {live && <Button icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>}
-          <Button onClick={() => openView(c, { view: "main", slot: "full-page" })}>Open chat</Button>
+          <Button onClick={() => openView(c, { view: "main", slot: "full-page", params: { conversationId: run.conversationId } })}>Open chat</Button>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>

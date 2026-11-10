@@ -25,6 +25,64 @@ function Host({ open, onClose, label = "Menu" }: { open: boolean; onClose: () =>
 }
 
 describe("Popover in a DOM", () => {
+  it("aligns using untransformed dimensions and stays in bounds when resized", () => {
+    const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+    const oldWidth = window.innerWidth, oldHeight = window.innerHeight;
+    try {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 500 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 400 });
+      act(() => { render(<Popover x={450} y={380}><MenuItem>One</MenuItem></Popover>, root); });
+      const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+      expect([menu.style.left, menu.style.top]).toEqual(["292px", "292px"]);
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 300 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 250 });
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect([menu.style.left, menu.style.top]).toEqual(["92px", "142px"]);
+    } finally {
+      width.mockRestore(); height.mockRestore();
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: oldWidth });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: oldHeight });
+    }
+  });
+  it("positions upward menus using their measured height", () => {
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+    try {
+      act(() => { render(<Popover x={20} y={150} up><MenuItem>One</MenuItem></Popover>, root); });
+      expect(document.querySelector<HTMLElement>('[role="menu"]')!.style.top).toBe("50px");
+      act(() => { render(<Popover x={20} y={30} up><MenuItem>One</MenuItem></Popover>, root); });
+      expect(document.querySelector<HTMLElement>('[role="menu"]')!.style.top).toBe("8px");
+    } finally { height.mockRestore(); }
+  });
+
+  it("realigns after its content changes size and disconnects on close", () => {
+    let notify!: () => void;
+    const disconnect = vi.fn();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(cb: () => void) { notify = cb; }
+      observe() {}
+      disconnect() { disconnect(); }
+    });
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+    try {
+      act(() => { render(<Popover x={20} y={150} up><MenuItem>One</MenuItem></Popover>, root); });
+      const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+      expect(menu.style.top).toBe("50px");
+      height.mockReturnValue(120);
+      act(() => { notify(); });
+      expect(menu.style.top).toBe("30px");
+      act(() => { render(null, root); });
+      expect(disconnect).toHaveBeenCalled();
+    } finally { height.mockRestore(); vi.unstubAllGlobals(); }
+  });
+
+  it("dismisses a managed menu on resize", () => {
+    const onClose = vi.fn();
+    act(() => { render(<Host open onClose={onClose} />, root); });
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("is drawn in the overlay root, not inside the place that opened it", () => {
     act(() => { render(<Host open onClose={() => {}} />, root); });
     const menu = document.querySelector('[role="menu"]')!;

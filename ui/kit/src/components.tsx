@@ -577,11 +577,19 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const r = el.getBoundingClientRect();
-    const left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8));
-    const y0 = up ? y - r.height : y;
-    const top = y0 + r.height > window.innerHeight - 8 ? Math.max(8, window.innerHeight - r.height - 8) : Math.max(8, y0);
-    setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
+    const align = () => {
+      // Layout dimensions are unaffected by the menu's entrance animation.
+      const w = el.offsetWidth, h = el.offsetHeight;
+      const left = Math.max(8, Math.min(x, window.innerWidth - w - 8));
+      const y0 = up ? y - h : y;
+      const top = Math.max(8, Math.min(y0, window.innerHeight - h - 8));
+      setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
+    };
+    align();
+    window.addEventListener("resize", align);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(align);
+    observer?.observe(el);
+    return () => { window.removeEventListener("resize", align); observer?.disconnect(); };
   }, [x, y, width, up]);
   return (
     <>

@@ -1286,6 +1286,11 @@ pub fn launch_args(user_data: &std::path::Path, store: Store, no_sandbox: bool, 
         format!("--remote-debugging-port={}", dev_port.unwrap_or(0)),
         "--remote-debugging-address=127.0.0.1".into(),
     ];
+    // ponytail: one shared 2x backing surface supports both displays; streams are capped per page.
+    // Headless macOS otherwise produces 1x frames even when page emulation requests 2x.
+    if cfg!(target_os = "macos") {
+        args.push("--force-device-scale-factor=2".into());
+    }
     if let Some(port) = dev_port {
         args.push(format!("--remote-allow-origins={}", super::devmode::allowed_origin(port)));
     }
@@ -1581,6 +1586,14 @@ mod tests {
         assert_eq!(m, "Input.insertText");
         assert!(input_command(&json!({ "type": "mouse", "action": "fly" })).is_err());
         assert!(input_command(&json!({ "type": "raw", "method": "Browser.close" })).is_err());
+    }
+
+    #[test]
+    fn mac_headless_uses_a_retina_backing_surface_for_every_store() {
+        for store in [Store::Personal, Store::Private, Store::Agent] {
+            let args = launch_args(std::path::Path::new("/p"), store, false, None);
+            assert_eq!(args.iter().filter(|a| a.as_str() == "--force-device-scale-factor=2").count(), usize::from(cfg!(target_os = "macos")));
+        }
     }
 
     #[test]

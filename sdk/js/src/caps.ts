@@ -11,17 +11,17 @@ export interface CapCaller {
 // ------------------------------------------------------------------ storage.kv
 export interface Kv {
   /** Value stored under `key`, or `undefined` when missing. */
-  get<T = unknown>(key: string): Promise<T | undefined>;
-  set(key: string, value: unknown): Promise<void>;
-  delete(key: string): Promise<void>;
+  get<T = unknown>(key: string, expectedWorkspace?: string): Promise<T | undefined>;
+  set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>;
+  delete(key: string, expectedWorkspace?: string): Promise<void>;
   /** Keys starting with `prefix` (all keys when omitted). */
-  list(prefix?: string): Promise<string[]>;
+  list(prefix?: string, expectedWorkspace?: string): Promise<string[]>;
 }
 export const makeKv = (c: CapCaller): Kv => ({
-  async get(key) { const r = await c.cap<{ value?: unknown }>("storage.kv", "get", { key }); return (r?.value ?? undefined) as any; },
-  async set(key, value) { await c.cap("storage.kv", "set", { key, value }); },
-  async delete(key) { await c.cap("storage.kv", "delete", { key }); },
-  async list(prefix = "") { const r = await c.cap<{ keys?: string[] }>("storage.kv", "list", { prefix }); return r?.keys ?? []; },
+  async get(key, expectedWorkspace) { const r = await c.cap<{ value?: unknown }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key, expectedWorkspace }); return (r?.value ?? undefined) as any; },
+  async set(key, value, expectedWorkspace) { await c.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key, value, expectedWorkspace }); },
+  async delete(key, expectedWorkspace) { await c.cap("storage.kv", expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key, expectedWorkspace }); },
+  async list(prefix = "", expectedWorkspace) { const r = await c.cap<{ keys?: string[] }>("storage.kv", expectedWorkspace === undefined ? "list" : "listGuarded", { prefix, expectedWorkspace }); return r?.keys ?? []; },
 });
 
 // ------------------------------------------------------------------ host.fs

@@ -80,7 +80,10 @@ html.dark .sm { --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5
 .report { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: 11.5px; padding: 8px; border-radius: var(--r-md); border: 1px solid var(--hair2); background: var(--wash); color: var(--ink); }
 
 /* compact (sidebar panel) */
-.sm.compact { padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 6px; }
-.c-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
+body.compact-view { background: var(--side); }
+.sm.compact { margin: 8px 10px; padding: 8px 9px; display: flex; flex-direction: column; gap: 6px; border-radius: 12px; background: rgba(255,255,255,.6); box-shadow: 0 0 0 .5px rgba(0,0,0,.06); }
+html.dark .sm.compact { background: rgba(255,255,255,.065); box-shadow: 0 0 0 .5px rgba(255,255,255,.07); }
+.c-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; min-width: 0; }
+.c-row .spark { max-width: 45%; height: auto; flex-shrink: 1; }
 .c-v { font-size: 15px; font-weight: 600; line-height: 1.2; }
 .boot-error { padding: 16px; color: var(--ink); }

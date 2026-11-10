@@ -11,7 +11,7 @@ export const MAX_CUSTOMS = 60;
 
 let counter = 0;
 export function uid(prefix = "w"): string {
-  const rnd = typeof crypto !== "undefined" && crypto.getRandomValues ? Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("") : Math.random().toString(16).slice(2, 10);
+  const rnd = typeof crypto !== "undefined" && crypto.getRandomValues ? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("") : Array.from({ length: 4 }, () => Math.random().toString(16).slice(2, 10).padEnd(8, "0")).join("");
   return `${prefix}_${rnd}${(counter++).toString(36)}`;
 }
 
@@ -144,7 +144,7 @@ export function sanitizeDoc(raw: unknown): Doc | null {
     const title = s(it.title, 80); if (title) inst.title = title;
     items.push(inst);
   }
-  return { v: 1, items, customs, edited: raw.edited !== false, seeded: Array.isArray(raw.seeded) ? raw.seeded.filter((x): x is string => typeof x === "string").slice(0, 60) : [] };
+  return { v: 1, items, customs, edited: raw.edited !== false, ...(Array.isArray(raw.inboxSeen) ? { inboxSeen: raw.inboxSeen.filter((x): x is string => typeof x === "string" && /^[\w-]{1,100}$/.test(x)) } : {}), seeded: Array.isArray(raw.seeded) ? raw.seeded.filter((x): x is string => typeof x === "string").slice(0, 60) : [] };
 }
 
 export function exportDoc(d: Doc, now = Date.now()): string {

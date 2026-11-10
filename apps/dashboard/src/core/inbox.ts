@@ -1,11 +1,12 @@
 // "Ask the agent to build this widget": the Agent finishes by calling `dashboard.widget.add.v1` with a widget spec. That
 // headless action writes the spec to an inbox in this app's kv; the open Dashboard (or the next one to open) turns the inbox
 // into widgets. One writer per key, so the worker and the view never overwrite each other's dashboard.
-import { refKey, sanitizeDoc, uid } from "./doc";
+import { MAX_CUSTOMS, MAX_ITEMS, refKey, sanitizeDoc, uid } from "./doc";
 import { KIND_DEFAULT_SIZE } from "./builtins";
 import type { CustomWidget, Doc, Instance, WidgetRef } from "./types";
 
 export const INBOX_KEY = "dashboard.inbox.v1";
+export const INBOX_PREFIX = "dashboard.inbox.v2.";
 export const MAX_INBOX = 20;
 
 /** A tile for the Dashboard from the shell's Widget Gallery or the Agent: an app's widget, or a pinned action (AK8). */
@@ -42,12 +43,13 @@ export function queueTile(inbox: unknown, spec: unknown): { inbox: unknown[]; en
 }
 
 /** Turn queued specs into custom widgets and instances (view side). Returns the same doc when the inbox is empty or unusable. */
-export function applyInbox(doc: Doc, inbox: unknown): { doc: Doc; added: string[] } {
-  if (!Array.isArray(inbox) || !inbox.length) return { doc, added: [] };
+export function applyInbox(doc: Doc, inbox: unknown): { doc: Doc; added: string[]; consumed: number[] } {
+  if (!Array.isArray(inbox) || !inbox.length) return { doc, added: [], consumed: [] };
   const customs = { ...doc.customs };
   const items: Instance[] = doc.items.slice();
   const added: string[] = [];
-  for (const raw of inbox) {
+  const consumed: number[] = [];
+  for (const [index, raw] of inbox.entries()) {
     const e = raw as { id?: string; custom?: Record<string, unknown>; size?: string; tile?: Record<string, unknown> };
     if (e && typeof e === "object" && e.tile && typeof e.id === "string") {
       const t = e.tile;
@@ -56,7 +58,9 @@ export function applyInbox(doc: Doc, inbox: unknown): { doc: Doc; added: string[
         : t.kind === "action" && typeof t.app === "string" && typeof t.action === "string" ? { t: "action", app: t.app, action: t.action, label: typeof t.label === "string" ? t.label : t.action, ...(t.input && typeof t.input === "object" ? { input: t.input as Record<string, unknown> } : {}) } : null;
       if (!ref) continue;
       const key = refKey(ref);
-      if (items.some((i) => refKey(i.ref) === key && JSON.stringify(i.ref) === JSON.stringify(ref))) continue;
+      if (items.some((i) => refKey(i.ref) === key && JSON.stringify(i.ref) === JSON.stringify(ref))) { consumed.push(index); continue; }
+      if (items.length >= MAX_ITEMS) continue;
+      consumed.push(index);
       items.push({ id: uid(), ref, size: ref.t === "action" ? (sz === "s" || sz === "m" ? sz : "s") : sz });
       added.push(ref.t === "action" ? ref.label : `${(ref as { widget: string }).widget}`);
       continue;
@@ -64,11 +68,14 @@ export function applyInbox(doc: Doc, inbox: unknown): { doc: Doc; added: string[
     if (!e || typeof e !== "object" || !e.custom || typeof e.id !== "string" || !/^[\w-]{1,100}$/.test(e.id)) continue;
     const probe = sanitizeDoc({ items: [{ id: "x", ref: { t: "custom", id: e.id }, size: "m" }], customs: { [e.id]: { ...e.custom, id: e.id } } });
     const c: CustomWidget | undefined = probe?.customs[e.id];
-    if (!c || customs[c.id]) continue;
+    if (!c) continue;
+    if (customs[c.id]) { consumed.push(index); continue; }
+    if (items.length >= MAX_ITEMS || Object.keys(customs).length >= MAX_CUSTOMS) continue;
+    consumed.push(index);
     customs[c.id] = c;
     const size = (["s", "m", "l", "xl"] as const).find((z) => z === e.size) ?? KIND_DEFAULT_SIZE[c.template] ?? "m";
     items.push({ id: uid(), ref: { t: "custom", id: c.id }, size });
     added.push(c.title);
   }
-  return added.length ? { doc: { ...doc, customs, items, edited: true }, added } : { doc, added };
+  return added.length ? { doc: { ...doc, customs, items, edited: true }, added, consumed } : { doc, added, consumed };
 }

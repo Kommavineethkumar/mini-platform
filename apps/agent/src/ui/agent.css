@@ -150,7 +150,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .ag-list .row.unread .t { font-weight: 650; }
 .ubadge { width: 7px; height: 7px; border-radius: 50%; background: var(--agent); flex: none; }
 .ag-list .row .del { position: relative; }
-.rowmenu { position: absolute; right: 4px; top: calc(100% - 2px); width: 220px; border-radius: 12px; background: var(--pop); box-shadow: var(--pop-shadow); padding: 6px; z-index: 35; display: flex; flex-direction: column; gap: 2px; }
+.rowmenu { position: fixed; width: min(220px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow: auto; border-radius: 12px; background: var(--pop); box-shadow: var(--pop-shadow); padding: 6px; z-index: 35; display: flex; flex-direction: column; gap: 2px; }
 .mrow.danger .l { color: var(--danger-ink); }
 .ag-list .hit { display: flex; flex-direction: column; gap: 1px; border: 0; background: transparent; text-align: left; margin: 0 6px; padding: 5px 8px; border-radius: 8px; color: var(--ink); }
 .ag-list .hit:hover { background: var(--hover); }

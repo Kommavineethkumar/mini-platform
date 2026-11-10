@@ -16,7 +16,7 @@ const root = document.getElementById("app")!;
 
 mini.ready().then(async () => {
   const host = createHost(bridge);
-  const store = new Store({ host, kv: mini.kv, settings: mini.settings });
+  const store = new Store({ host, kv: mini.kv, settings: mini.settings, workspace: () => mini.context.workspace });
   render(<App store={store} />, root);
   wireAudience();
   wireSuggestions(bridge); // AK10: the Suggested shelf

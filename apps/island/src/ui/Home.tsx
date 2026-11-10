@@ -1,9 +1,9 @@
 // The main view: what the Island is, whether Voice is connected, and the two settings. The island itself is the `bar` view, which
 // the shell keeps in the top band.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Icon, Select, SettingRow, Toggle } from "@mini/kit";
-import type { LinkStatus } from "@mini/sdk/link";
+import type { LinkConsumer, LinkStatus } from "@mini/sdk/link";
 import { VOICE_SESSION_LINK } from "@mini/sdk/voice-session";
 import { clampVisible, MAX_VISIBLE_LIMIT } from "../model/present";
 
@@ -17,12 +17,14 @@ export function Home({ settings }: { settings: { current: Record<string, unknown
   const [status, setStatus] = useState<LinkStatus>({ link: VOICE_SESSION_LINK, state: "down", reason: "no_provider" });
   const [max, setMax] = useState(clampVisible(settings.current.maxVisible));
   const [vb, setVb] = useState(settings.current.voiceButton !== false);
+  const voice = useRef<LinkConsumer | null>(null);
   useEffect(() => {
     const c = mini.link.consume(VOICE_SESSION_LINK, { range: "^1.0.0" });
+    voice.current = c;
     setStatus(c.status);
     const off = c.on("status", setStatus);
     const offS = mini.on("settings", (s: Record<string, unknown>) => { settings.current = s; setMax(clampVisible(s.maxVisible)); setVb(s.voiceButton !== false); });
-    return () => { off(); offS(); c.close(); };
+    return () => { off(); offS(); c.close(); voice.current = null; };
   }, []);
   return (
     <div class="ih mini-root">
@@ -31,7 +33,7 @@ export function Home({ settings }: { settings: { current: Record<string, unknown
       <div class={`note ${status.state === "up" ? "" : "warn"}`} role="status">
         <Icon name={status.state === "up" ? "check" : "warn"} size={14} />
         <span>{status.state === "up" ? "Voice is connected. A voice session takes over the bar." : WHY[status.reason ?? "no_provider"] ?? "Voice is not available."}</span>
-        {status.state === "up" && <Button size="sm" icon="mic" onClick={() => void mini.link.consume(VOICE_SESSION_LINK, { range: "^1.0.0" }).call("start", { source: "home" }).catch(() => {})}>Start voice</Button>}
+        {status.state === "up" && <Button size="sm" icon="mic" onClick={() => void voice.current?.call("start", { source: "home" }).catch(() => {})}>Start voice</Button>}
       </div>
       <div>
         <SettingRow first title="Entries shown" sub="How many activities the island shows at once. The rest sit behind +n." control={

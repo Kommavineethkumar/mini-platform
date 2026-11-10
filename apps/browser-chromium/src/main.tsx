@@ -5,13 +5,7 @@ import { mini } from "@mini/sdk";
 import { Button, ErrorNote, Spinner } from "@mini/kit";
 import { formatBytes, problemOf, statusLine, type StartError } from "./status";
 
-// The engine itself is run by Mini (CONTRACT § 3.6); this view only shows its status. The SDK keeps
-// the app token to itself, so read it from the bridge messages until CR EN2 lands.
-let appToken = "";
-window.addEventListener("message", (e) => {
-  const m = e.data;
-  if (e.source === window.parent && m && m.mini === 1 && (m.type === "init" || m.type === "token") && typeof m.token === "string") appToken = m.token;
-});
+// The engine itself is run by Mini (CONTRACT § 3.6); this view only shows its status.
 
 interface Running { store: string; pid: number | null; pages: number; product: string; stats?: { processes: number; memoryBytes: number } | null }
 interface Engine {
@@ -22,7 +16,7 @@ interface Engine {
 }
 
 async function load(): Promise<Engine | null> {
-  const res = await fetch(`${mini.hostUrl.replace(/\/+$/, "")}/api/v1/engines`, { headers: { Authorization: `Bearer ${appToken}` } });
+  const res = await mini.hostFetch("/api/v1/engines");
   if (!res.ok) throw new Error(`Mini answered ${res.status}.`);
   const body = (await res.json()) as { engines: Engine[] };
   return body.engines.find((e) => e.id === mini.app.id) ?? null;
@@ -58,12 +52,12 @@ function App() {
         </dd>
         {d?.error ? (<><dt>Last download</dt><dd>{d.error}</dd></>) : null}
         <dt>Disk</dt><dd>{formatBytes(engine.diskBytes)}</dd>
-        <dt>Running</dt><dd>{pages ? `${pages} page${pages === 1 ? "" : "s"}, ${formatBytes(mem)} memory` : "Not running"}</dd>
+        <dt>Running</dt><dd>{engine.running?.length ? `${pages} page${pages === 1 ? "" : "s"}, ${formatBytes(mem)} memory` : "Not running"}</dd>
         <dt>In use</dt><dd>{engine.selected ? "Yes, this is your browser engine" : "No"}</dd>
       </dl>
       {problemOf(engine) && <ErrorNote error={`This engine could not start. ${problemOf(engine)} Settings › Browser engine has "Try again" and "Use Built-in".`} />}
       <p style={{ margin: 0 }}>Download, switch or free the disk space in Settings › Browser engine.</p>
-      <div><Button onClick={() => mini.ui.openView({ app: "core", view: "settings" })}>Open settings</Button></div>
+      <div><Button onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "engine" } })}>Open settings</Button></div>
     </main>
   );
 }

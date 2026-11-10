@@ -16,11 +16,11 @@ export const KEY_PREFIX = "note:";
 export const MAX_TEXT = 200_000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean }; output: { id: string; note: NoteView } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; expectedWorkspace?: string }; output: { id: string; note: NoteView } };
   "notes.list.v1": { input: { pinned?: boolean; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.search.v1": { input: { query: string; limit?: number }; output: { notes: SearchHit[] } };
-  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean }; output: { note: NoteView } };
-  "notes.delete.v1": { input: { id: string }; output: { deleted: boolean } };
+  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; expectedWorkspace?: string }; output: { note: NoteView } };
+  "notes.delete.v1": { input: { id: string; expectedWorkspace?: string }; output: { deleted: boolean } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
 };

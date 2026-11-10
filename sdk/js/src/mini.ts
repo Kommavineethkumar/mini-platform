@@ -89,6 +89,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let state: InitInfo | null = null;
   let readyPromise: Promise<InitInfo> | null = null;
   let events: EventsSocket | null = null;
+  let settingsRevision = 0;
   const local = new Map<string, Set<(v: any) => void>>();
   const handlers = new Map<string, (input: unknown, ctx: UiHandlerCtx) => unknown | Promise<unknown>>();
   /** The init params' intent goes to the first `intent` listener only once. */
@@ -128,7 +129,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       emit("audience", audience);
     });
     b.on("rect", (m) => emit("rect", { x: Number(m.x), y: Number(m.y), w: Number(m.w), h: Number(m.h) }));
-    b.on("settings", (m) => { if (isRecord(m.settings)) { need().settings = m.settings; emit("settings", m.settings); } });
+    b.on("settings", (m) => { if (isRecord(m.settings)) { settingsRevision++; need().settings = m.settings; emit("settings", m.settings); } });
     b.on("command", (m) => void onCommand(b, m));
     b.on("slot", (m) => {
       if (typeof m.slot !== "string" || !SLOTS.has(m.slot)) return;
@@ -358,9 +359,20 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
     /** Save app settings (validated by the host against manifest `settings`). */
     async updateSettings(patch: Record<string, unknown>): Promise<Record<string, unknown>> {
-      const next = { ...need().settings, ...patch };
-      const r = await http().request<Record<string, unknown> | null>("PUT", `/api/v1/apps/${encodeURIComponent(need().app.id)}/settings`, next);
-      need().settings = isRecord(r) ? r : next;
+      const path = `/api/v1/apps/${encodeURIComponent(need().app.id)}/settings`;
+      let revision = settingsRevision;
+      let result = await http().request<Record<string, unknown> | null>("PUT", path, patch);
+      let reconciled = false;
+      // Events and HTTP responses have no shared ordering. Read again after a collision.
+      while (revision !== settingsRevision) {
+        revision = settingsRevision;
+        reconciled = true;
+        // ponytail: a failed refresh cannot undo an acknowledged PUT; the snapshot may be stale.
+        try { result = await http().request<Record<string, unknown>>("GET", path); }
+        catch { break; }
+      }
+      need().settings = isRecord(result) ? result : { ...need().settings, ...patch };
+      if (reconciled) emit("settings", need().settings);
       return need().settings;
     },
 

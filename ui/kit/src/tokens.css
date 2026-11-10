@@ -215,7 +215,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
    page's own: frames 1 to 7, sheet frames 46, lifted panes 51, dialogs 40/41, palette 60/61, toasts 80, lock screen 1000.
    A menu is above everything except toasts and the lock screen. */
 .mini-menu-backdrop { position: fixed; inset: 0; z-index: 69; -webkit-app-region: no-drag; }
-.mini-menu { position: fixed; z-index: 70; -webkit-app-region: no-drag; max-height: calc(100vh - 16px); overflow-y: auto; box-sizing: border-box; padding: 5px; border-radius: var(--r-md);
+.mini-menu { position: fixed; z-index: 70; -webkit-app-region: no-drag; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; box-sizing: border-box; padding: 5px; border-radius: var(--r-md);
   background: var(--menu-bg); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--menu-shadow);
   display: flex; flex-direction: column; gap: 0; font-size: var(--fs-body); transform-origin: top left; animation: mini-menu-in var(--dur-fast) var(--ease); }
 .mini-menu.up { transform-origin: bottom left; }

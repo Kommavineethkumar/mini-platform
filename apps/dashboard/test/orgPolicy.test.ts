@@ -120,10 +120,24 @@ describe("Store with an organization", () => {
     await again.load();
     expect(again.doc.value!.items[0]!.size).toBe("xl");
     // "reset" goes back to the team's and forgets the saved one
-    again.resetToDefault();
+    again.resetToDefault(); await again.flush();
     expect(ids(again)).toEqual(["needs-you", "pinned"]);
     expect(kv.data.has(DOC_KEY)).toBe(false);
     again.dispose();
+  });
+
+  it("retains pending edits when a reset cannot be persisted", async () => {
+    const kv = memoryKv();
+    const s = make(orgHost({ layout: { items: ["builtin:clock"] } }), kv);
+    await s.load();
+    s.rename(s.doc.value!.items[0].id, "unsaved");
+    kv.delete = async () => { throw Error("disk full"); };
+    s.resetToDefault(); await s.flush();
+    expect(s.doc.value!.items[0].title).toBe("unsaved");
+    expect(s.toastText.value).toMatch(/reset/);
+    await s.flush();
+    expect(JSON.stringify(kv.data.get(DOC_KEY))).toContain("unsaved");
+    s.dispose();
   });
 
   it("a fixed team layout cannot be changed, saved over or added to by the Agent", async () => {

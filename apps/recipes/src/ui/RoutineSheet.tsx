@@ -2,7 +2,7 @@
 import { Button, Checkbox, Field, IconButton, Segmented, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useState } from "preact/hooks";
-import { type Recipe, type Routine, type ScheduleForm, allowed, deviceTzOffset, formatWhen, newId, nextRuns, resolveInputs, validateSchedule } from "../core";
+import { type Recipe, type Routine, type ScheduleForm, allowed, deviceTzOffset, formatWhen, newId, nextRuns, resolveInputs, revokeAction, validateSchedule } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { InputsForm, initialValues } from "./Detail";
 import { AppTiles, RunResult } from "./parts";
@@ -47,7 +47,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
     const own = recipe.actions.filter((a) => a.startsWith("recipes."));
     const list = actions.filter((a) => allowed(recipe.actions, a.id)).map((a) => ({ id: a.id, title: a.title, side: a.sideEffect }));
     for (const o of own) if (!list.some((l) => l.id === o)) list.push({ id: o, title: "Summarise activity", side: "none" });
-    for (const p of recipe.actions) if (!list.some((l) => l.id === p) && !p.endsWith(".*")) list.push({ id: p, title: p, side: "external" as const });
+    for (const p of [...recipe.actions, ...recipe.steps.map((s) => s.action)]) if (!list.some((l) => l.id === p) && !p.endsWith(".*")) list.push({ id: p, title: p, side: "external" as const });
     return list;
   }, [actions, recipe]);
 
@@ -125,11 +125,12 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
 
       {choices.length > 0 && (
         <div class="rc-group">
-          <div class="cap">It may, without asking</div>
+          <div class="cap">Allowed recipe steps</div>
+          <div class="rc-sub">These choices restrict recipe steps, not actions the agent may take from a prompt. Changing a wildcard limits it to the selected actions shown here.</div>
           {choices.map((c) => (
-            <Checkbox key={c.id} checked={allow.includes(c.id) || allow.some((a) => a.endsWith(".*") && allowed([a], c.id))} label={c.title}
+            <Checkbox key={c.id} checked={allowed(allow, c.id)} label={c.title}
               sub={c.side === "external" || c.side === "destructive" ? `${c.id} · asks each time` : c.id}
-              onChange={(v) => setAllow((cur) => (v ? [...new Set([...cur, c.id])] : cur.filter((x) => x !== c.id)))} />
+              onChange={(v) => setAllow((cur) => (v ? [...new Set([...cur, c.id])] : revokeAction(cur, c.id, choices.map((choice) => choice.id))))} />
           ))}
         </div>
       )}

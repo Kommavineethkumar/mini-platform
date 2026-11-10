@@ -26,15 +26,20 @@ mini.ready().then(() => {
     cap: (op, args) => mini.cap("host.metrics", op, args),
     settings: () => ({ refreshMs: refreshMs(mini.settings.refresh) }),
   });
-  const mode = modeFor(mini.view.id, mini.view.slot);
   const actions: Actions = {
     copy: copyText,
     openCacheFolder: async () => { await mini.call("sysmon.cache.open.v1", {}); },
     clearCaches: () => mini.call("sysmon.cache.clear.v1", {}),
   };
   const openDiagnostics = () => mini.ui.openView({ view: "diagnostics" });
-  render(<App mode={mode} live={live} actions={actions} appVersion={mini.app.version} openDiagnostics={openDiagnostics} />, root);
-  mini.ui.setTitle(mode === "compact" ? "System status" : "Diagnostics");
+  const renderView = () => {
+    const mode = modeFor(mini.view.id, mini.view.slot);
+    document.body.classList.toggle("compact-view", mode === "compact");
+    render(<App mode={mode} live={live} actions={actions} appVersion={mini.app.version} openDiagnostics={openDiagnostics} />, root);
+    mini.ui.setTitle(mode === "compact" ? "System status" : "Diagnostics");
+  };
+  renderView();
+  mini.on("slot", renderView);
 
   // Hidden views stay quiet: nothing is asked of the host while no one is looking (CONTRACT § 5, lifecycle).
   mini.on("visibility", (v) => live.setHidden(!v));

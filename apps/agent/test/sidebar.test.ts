@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { chatEntries } from "../src/ui/sidebar";
+import { chatEntries, publishSidebar } from "../src/ui/sidebar";
 
 describe("sidebar entries", () => {
+  it("publishes the already loaded chats immediately", () => {
+    const sets: unknown[] = [];
+    const mini = { sidebar: { set: async (entries: unknown) => { sets.push(entries); }, on: () => () => {} } };
+    const c = { state: { convs: [{ id: "c", title: "Chat", updatedAt: 1 }] }, runningConversations: () => new Set(), subscribe: () => () => {} };
+    const stop = publishSidebar(mini as never, c as never);
+    expect(sets).toHaveLength(1);
+    expect((sets[0] as { id: string }[])[0].id).toBe("c");
+    stop();
+  });
   it("publishes chats newest first and nests a live run under its chat", () => {
     const e = chatEntries([
       { id: "c1", title: "Find flights", updatedAt: 10, lastRunId: "r1", lastStatus: "done" },
@@ -19,7 +28,17 @@ describe("sidebar entries", () => {
     expect(e[2]!.state?.active).toBe(true);
     expect(e[1]!.state).toEqual({ agent: true, loading: true });
     expect(e[4]!.state).toEqual({ agent: true, loading: false });
-    expect(e[0]!.actions?.at(-1)).toEqual({ id: "delete", label: "Delete chat", destructive: true });
+    expect(e[0]!.actions?.map((action) => action.id)).not.toContain("delete");
+  });
+  it("rejects stale shell delete actions without deleting the chat", async () => {
+    let action: ((event: { id: string; action: string }) => Promise<unknown>) | undefined;
+    let removed = false;
+    const mini = { sidebar: { set: async () => {}, on: (name: string, handler: typeof action) => { if (name === "action") action = handler; return () => {}; } } };
+    const c = { state: { convs: [] }, runningConversations: () => new Set(), subscribe: () => () => {}, remove: async () => { removed = true; } };
+    const stop = publishSidebar(mini as never, c as never);
+    expect(await action!({ id: "c", action: "delete" })).toEqual({ done: false });
+    expect(removed).toBe(false);
+    stop();
   });
   it("puts pinned chats first, leaves archived ones out and badges unread ones", () => {
     const e = chatEntries([

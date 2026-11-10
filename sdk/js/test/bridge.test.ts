@@ -127,6 +127,85 @@ describe("mini.ready and the shell messages", () => {
     expect(mini.settings).toEqual({ sort: "title" });
   });
 
+  it.each(["event before commit", "event after commit"])("reconciles a settings %s with a successful PUT", async (order) => {
+    const s = shellOf();
+    let finish!: (value: Response) => void;
+    let stored = { sort: "recent", other: "initial" };
+    const f = makeFetch((c) => {
+      if (c.method === "GET") return { json: stored };
+      expect(c.body).toEqual({ sort: "name" });
+      return new Promise<Response>((resolve) => { finish = resolve; });
+    });
+    const mini = createMini({ bridge: s.bridge, fetch: f.fetch, root: fakeRoot() });
+    await mini.ready();
+    const seen: Record<string, unknown>[] = [];
+    mini.on("settings", (value) => seen.push(value));
+    const save = mini.updateSettings({ sort: "name" });
+    if (order === "event before commit") {
+      stored = { sort: "external", other: "changed" };
+      s.send({ type: "settings", settings: stored }); await tick();
+      stored = { ...stored, sort: "name" };
+    } else {
+      stored = { ...stored, sort: "name" };
+      const response = { ...stored };
+      stored = { sort: "external", other: "changed" };
+      s.send({ type: "settings", settings: stored }); await tick();
+      finish(new Response(JSON.stringify(response)));
+    }
+    if (order === "event before commit") finish(new Response(JSON.stringify(stored)));
+    expect(await save).toEqual(stored);
+    expect(mini.settings).toEqual(stored);
+    expect(seen.at(-1)).toEqual(stored);
+    expect(f.calls.map((c) => c.method)).toEqual(["PUT", "GET"]);
+  });
+
+  it("retries reconciliation when an event arrives during its GET", async () => {
+    const s = shellOf();
+    let finishPut!: (value: Response) => void;
+    let finishGet!: (value: Response) => void;
+    let gets = 0;
+    const f = makeFetch((c) => c.method === "PUT"
+      ? new Promise<Response>((resolve) => { finishPut = resolve; })
+      : ++gets === 1 ? new Promise<Response>((resolve) => { finishGet = resolve; }) : { json: { sort: "latest" } });
+    const mini = createMini({ bridge: s.bridge, fetch: f.fetch, root: fakeRoot() });
+    await mini.ready();
+    const save = mini.updateSettings({ sort: "name" });
+    s.send({ type: "settings", settings: { sort: "earlier" } }); await tick();
+    finishPut(new Response(JSON.stringify({ sort: "name" })));
+    await tick();
+    s.send({ type: "settings", settings: { sort: "latest" } }); await tick();
+    finishGet(new Response(JSON.stringify({ sort: "name" })));
+    expect(await save).toEqual({ sort: "latest" });
+    expect(gets).toBe(2);
+  });
+
+  it("reports a successful PUT even when reconciliation fails", async () => {
+    const s = shellOf();
+    let finish!: (value: Response) => void;
+    const f = makeFetch((c) => c.method === "PUT"
+      ? new Promise<Response>((resolve) => { finish = resolve; })
+      : Promise.reject(new Error("read failed")));
+    const mini = createMini({ bridge: s.bridge, fetch: f.fetch, root: fakeRoot() });
+    await mini.ready();
+    const seen: Record<string, unknown>[] = [];
+    mini.on("settings", (value) => seen.push(value));
+    const save = mini.updateSettings({ sort: "name" });
+    s.send({ type: "settings", settings: { sort: "old" } }); await tick();
+    finish(new Response(JSON.stringify({ sort: "name", other: "saved" })));
+    expect(await save).toEqual({ sort: "name", other: "saved" });
+    expect(mini.settings).toEqual({ sort: "name", other: "saved" });
+    expect(seen.at(-1)).toEqual(mini.settings);
+  });
+
+  it("still reports a PUT failure", async () => {
+    const s = shellOf();
+    const f = makeFetch(() => Promise.reject(new Error("write failed")));
+    const mini = createMini({ bridge: s.bridge, fetch: f.fetch, root: fakeRoot() });
+    await mini.ready();
+    await expect(mini.updateSettings({ sort: "name" })).rejects.toThrow("write failed");
+    expect(mini.settings).toEqual({ sort: "recent" });
+  });
+
   it("ui helpers post the documented messages", async () => {
     const { mini, s } = await ready();
     await mini.ready();

@@ -124,7 +124,7 @@ describe("tiles queued by the shell", () => {
     kv.data.set(INBOX_KEY, queueTile([], { kind: "widget", app: "dev.mini.notes", widget: "recent" }).inbox);
     await s.pullInbox();
     expect(s.doc.value!.items).toHaveLength(1);
-    expect(kv.data.get(INBOX_KEY)).toEqual([]);
+    expect(kv.data.get(INBOX_KEY)).toHaveLength(1); // legacy queue is retained
     s.dispose();
   });
 });

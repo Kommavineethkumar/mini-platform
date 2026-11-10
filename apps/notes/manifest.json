@@ -40,6 +40,10 @@
           },
           "pinned": {
             "type": "boolean"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
           }
         },
         "required": [
@@ -150,6 +154,10 @@
           },
           "pinned": {
             "type": "boolean"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
           }
         },
         "required": [
@@ -179,6 +187,10 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
           }
         },
         "required": [
