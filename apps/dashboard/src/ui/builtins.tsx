@@ -38,6 +38,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
     try {
       const how = await store.host.askAgent(p);
       if (how === "cancelled") setText(p);
+      else store.noteSetup("asked");
       setStatus(how === "intent" ? "Sent to the Agent." : how === "cancelled" ? null : how === "pending" ? "Waiting for your approval in Requests." : "Opened the Agent with your question.");
     }
     catch (e) { setStatus("Couldn't reach the Agent. Try again."); setText(p); }

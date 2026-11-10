@@ -1,11 +1,13 @@
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources) and the composer.
-import { Button, Empty, ErrorNote, Icon, IconButton, Pill, Spinner } from "@mini/kit";
+import { Button, Empty, ErrorNote, Icon, IconButton, IconSwapButton, ModelEffortSelector, Pill, Spinner, type EffortLevel, type ModelOption } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { slashMatches } from "../core/skills";
-import type { Mode, ModelInfo, Run, Source, Step, Thinking, TodoItem } from "../core/types";
+import type { Mode, ModelInfo, Run, Source, Step, TodoItem } from "../core/types";
 import { modelKey } from "../platform/common";
 import type { AttachSource, Controller, UiState } from "./controller";
+import { copyText, replyText } from "./copy";
+import { EFFORT_INFO, effortFor } from "./effort";
 import { Markdown } from "./markdown";
 
 export function useCtl(c: Controller): UiState {
@@ -302,6 +304,7 @@ export function RunBody({ run, c, compact }: { run: Run; c: Controller; compact?
   const live = run.status === "running" || run.status === "waiting";
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
   const waiting = run.steps.find((s) => s.status === "waiting");
+  const reply = live ? "" : replyText(run);
   return (
     <>
       {groups.map((g, i) =>
@@ -323,6 +326,11 @@ export function RunBody({ run, c, compact }: { run: Run; c: Controller; compact?
       )}
       {run.status === "error" && <ErrorNote error={`The run failed: ${run.error ?? "unknown error"}`} />}
       {run.status === "stopped" && run.reason !== "max_steps" && run.reason !== "budget" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped.</div>}
+      {reply && (
+        <div class="msg-actions">
+          <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)} />
+        </div>
+      )}
       {!compact && <Sources sources={run.sources} />}
     </>
   );
@@ -390,58 +398,60 @@ function modelLabel(m: ModelInfo): string {
   return m.name ?? m.id;
 }
 
-function ModelPicker({ c, s }: { c: Controller; s: UiState }) {
-  const [open, setOpen] = useState(false);
-  const cur = s.models.find((m) => modelKey(m) === s.model);
+/** A popover that is not a menu (it holds a radio group and a slider): Escape or a click outside closes it and focus goes back. */
+function Pop({ children, onClose, label, width = 300 }: { children: ComponentChildren; onClose: () => void; label: string; width?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    const back = document.activeElement as HTMLElement | null;
+    (el?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"], [role="slider"], button') ?? el)?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      onClose();
+      back?.focus?.();
+    };
+    // Outside the popover and its trigger (the wrapping element): the trigger toggles on its own.
+    const away = (e: Event) => { if (!el?.parentElement?.contains(e.target as Node)) onClose(); };
+    document.addEventListener("keydown", key);
+    document.addEventListener("pointerdown", away, true);
+    return () => { document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", away, true); };
+  }, []);
   return (
-    <span style={{ position: "relative" }}>
-      <button type="button" class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Model: ${cur ? modelLabel(cur) : "none"}`} onClick={() => setOpen(!open)}>
-        {cur ? modelLabel(cur) : s.models.length ? "Model" : "No model"}<Icon name="down" size={11} />
-      </button>
-      {open && (
-        <Menu label="Model" onClose={() => setOpen(false)} width={300}>
-          <div class="menu-head">Model</div>
-          {s.models.map((m) => (
-            <button type="button" role="menuitemradio" aria-checked={modelKey(m) === s.model} class="mrow" onClick={() => { c.setModel(modelKey(m)); setOpen(false); }}>
-              <span class="l">{modelLabel(m)}<span style={{ flex: 1 }} />{modelKey(m) === s.model && <Icon name="check" size={13} />}</span>
-              <span class="s">{[m.provider, m.providerKind && m.providerKind !== m.provider ? m.providerKind : "", m.contextWindow ? `${kTokens(m.contextWindow)} context` : "", m.default ? "default" : ""].filter(Boolean).join(" · ")}</span>
-            </button>
-          ))}
-          {!s.models.length && <div class="muted" style={{ fontSize: 12.5, padding: "6px 8px" }}>No models yet.</div>}
-          <div style={{ height: 1, background: "var(--hair)", margin: "4px 6px" }} />
-          <button type="button" class="mrow" onClick={() => { setOpen(false); openModelSettings(c); }}>
-            <span class="l"><Icon name="gear" size={13} />Model settings…</span>
-          </button>
-        </Menu>
-      )}
-    </span>
+    <div ref={ref} role="dialog" aria-label={label} tabIndex={-1} class="effort-pop" style={{ width }}>
+      {children}
+    </div>
   );
 }
 
-const THINKING_INFO: Record<Thinking, { label: string; sub: string }> = {
-  off: { label: "Off", sub: "Answers directly. Fastest and cheapest" },
-  on: { label: "On", sub: "Reasons before answering when it helps" },
-  hard: { label: "Hard", sub: "Reasons at length. Slower, uses more tokens" },
-};
+const modelSub = (m: ModelInfo) =>
+  [m.provider, m.providerKind && m.providerKind !== m.provider ? m.providerKind : "", m.contextWindow ? `${kTokens(m.contextWindow)} context` : "", m.default ? "default" : ""].filter(Boolean).join(" · ");
 
-function ThinkingPicker({ c, s }: { c: Controller; s: UiState }) {
+/** Model and reasoning effort in one place: the kit's selector (model chips, effort detents) plus a way to Settings › Models. */
+function ModelPicker({ c, s }: { c: Controller; s: UiState }) {
   const [open, setOpen] = useState(false);
+  const cur = s.models.find((m) => modelKey(m) === s.model);
+  // Older states (and tests) may carry only `thinking`; the effort shown follows it.
+  const effort: EffortLevel = s.effort ?? effortFor(s.thinking);
+  const info = EFFORT_INFO[effort];
+  const options: ModelOption[] = s.models.map((m) => ({ id: modelKey(m), label: modelLabel(m), sub: modelSub(m) || undefined }));
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" class="pick" aria-haspopup="menu" aria-expanded={open} aria-pressed={s.thinking !== "off"} aria-label={`Thinking: ${THINKING_INFO[s.thinking].label}`} onClick={() => setOpen(!open)}>
-        <Icon name="zap" size={12} />{s.thinking === "off" ? "Thinking" : `Thinking: ${THINKING_INFO[s.thinking].label}`}<Icon name="down" size={11} />
+      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur ? modelLabel(cur) : "none"}, effort ${info.label}`} onClick={() => setOpen(!open)}>
+        {cur ? modelLabel(cur) : s.models.length ? "Model" : "No model"}
+        <span class="pick-sep" aria-hidden="true" />
+        <Icon name="zap" size={12} />{info.label}<Icon name="down" size={11} />
       </button>
       {open && (
-        <Menu label="Thinking" onClose={() => setOpen(false)} width={280}>
-          <div class="menu-head">Thinking</div>
-          {(["off", "on", "hard"] as Thinking[]).map((t) => (
-            <button type="button" role="menuitemradio" aria-checked={s.thinking === t} class="mrow" onClick={() => { c.setThinking(t); setOpen(false); }}>
-              <span class="l">{THINKING_INFO[t].label}<span style={{ flex: 1 }} />{s.thinking === t && <Icon name="check" size={13} />}</span>
-              <span class="s">{THINKING_INFO[t].sub}</span>
-            </button>
-          ))}
-          <div class="s muted" style={{ fontSize: 11.5, padding: "6px 8px" }}>Models without reasoning ignore this. Reasoning shows collapsed in the thread.</div>
-        </Menu>
+        <Pop label="Model and effort" onClose={() => setOpen(false)} width={300}>
+          <ModelEffortSelector models={options} model={s.model} onModelChange={(id) => c.setModel(id)} effort={effort} onEffortChange={(e) => c.setEffort(e)} label="Model and effort" />
+          {!s.models.length && <div class="muted" style={{ fontSize: 12.5, padding: "2px 4px" }}>No models yet. Effort applies once you add one.</div>}
+          <div class="s muted" style={{ fontSize: 11.5, padding: "2px 4px", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
+          <div style={{ height: 1, background: "var(--hair)", margin: "2px 0" }} />
+          <button type="button" class="mrow" onClick={() => { setOpen(false); openModelSettings(c); }}>
+            <span class="l"><Icon name="gear" size={13} />Model settings…</span>
+          </button>
+        </Pop>
       )}
     </span>
   );
@@ -668,7 +678,6 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
             {!compact && <AttachPicker c={c} s={s} sources={sources} />}
             <ModePicker c={c} s={s} />
             <ModelPicker c={c} s={s} />
-            <ThinkingPicker c={c} s={s} />
             <button type="button" class="pick" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
               <Icon name="book" size={12} />Research
             </button>

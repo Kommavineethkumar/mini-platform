@@ -101,6 +101,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
     const { prompt, actionsText } = buildWidgetRequest(desc, actions ?? []);
     try {
       const how = await store.host.askAgent(prompt, [{ kind: "text", title: "Actions a widget can read", label: "Actions a widget can read", text: actionsText }]);
+      if (how !== "cancelled") store.noteSetup("asked");
       setAsked(how === "cancelled" ? null : how === "pending" ? "Waiting for your approval in Requests." : how === "intent" ? "Sent to the Agent. When it finishes, the widget appears on your dashboard." : "Opened the Agent with your request. When it finishes, the widget appears on your dashboard.");
     } catch (e) { setAsked(asDashError(e).message); }
   };

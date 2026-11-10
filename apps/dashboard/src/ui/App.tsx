@@ -7,6 +7,7 @@ import { Builder } from "./Builder";
 import { Suggested } from "./Suggested";
 import { ConfirmTile } from "./ActionTile";
 import { IODialog, ResetDialog, SettingsDialog } from "./Dialogs";
+import { PulseStrip, SetupChecklist, useSetupAndPulse } from "./Setup";
 import type { Store } from "../store";
 
 function Toolbar({ store }: { store: Store }) {
@@ -29,7 +30,7 @@ function Toolbar({ store }: { store: Store }) {
         </div>
       ) : (
         <div class="bar-btns">
-          <Button kind="ghost" icon="refresh" label="Refresh all widgets" onClick={() => store.refreshAll()}>Refresh</Button>
+          <Button kind="ghost" icon="refresh" label="Refresh all widgets" onClick={() => { store.refreshAll(); void store.loadPulse(); }}>Refresh</Button>
           {!fixed && <Button icon="edit" onClick={() => { store.editing.value = true; }}>Edit</Button>}
         </div>
       )}
@@ -46,6 +47,7 @@ export function App({ store }: { store: Store }) {
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [store]);
+  useSetupAndPulse(store);
   useEffect(() => { const t = store.toastText.value; if (!t) return; const h = setTimeout(() => { if (store.toastText.value === t) store.toastText.value = undefined; }, 4200); return () => clearTimeout(h); }, [store.toastText.value]);
 
   return (
@@ -54,6 +56,8 @@ export function App({ store }: { store: Store }) {
         {doc && <Toolbar store={store} />}
         <div class="scroll">
           {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
+          {doc && <PulseStrip store={store} />}
+          {doc && <SetupChecklist store={store} />}
           {doc && <Suggested store={store} />}
           {!doc ? !store.loadError.value && <div class="boot" role="status">Loading your dashboard…</div>
             : doc.items.length === 0 ? (

@@ -9,6 +9,7 @@ import { INBOX_KEY, INBOX_PREFIX, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
 import { Scheduler, type Clock } from "./core/scheduler";
+import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, readSetup, type PulseData, type SetupFlags, type SetupProgress } from "./core/setup";
 import type { ActionDef, ActionRef, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
 
 export interface Kv { get(key: string, expectedWorkspace?: string): Promise<unknown>; set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>; delete?(key: string, expectedWorkspace?: string): Promise<void>; list?(prefix?: string, expectedWorkspace?: string): Promise<string[]> }
@@ -467,6 +468,44 @@ export class Store {
   }
   get hidden(): boolean { return this.hiddenBy.size > 0; }
   focused(): void { if (!this.hidden) { this.minute.value = this.now(); this.scheduler.onFocus(); void this.pullInbox(); void this.refreshDecls(true, false); } }
+
+  // ---------------------------------------------------------------- first-run checklist and pulse strip
+  /** The setup checklist's saved state; null until read, so it never flashes in and out. */
+  readonly setup = signal<SetupFlags | null>(null);
+  /** What the pulse strip summarizes: pending requests and recent activity, read with the access Dashboard already has. */
+  readonly pulse = signal<PulseData | null>(null);
+
+  private kvSafe(op: () => Promise<unknown>): Promise<unknown> { return Promise.resolve().then(op).catch(() => undefined); }
+
+  async loadSetup(): Promise<void> {
+    const ws = this.workspace();
+    const [dismissed, progress] = await Promise.all([this.kvSafe(() => this.kv.get(SETUP_DISMISSED_KEY, ws)), this.kvSafe(() => this.kv.get(SETUP_PROGRESS_KEY, ws))]);
+    // A step done while the read was in flight stays done.
+    const read = readSetup(dismissed, progress), cur = this.setup.value;
+    this.setup.value = cur ? { dismissed: read.dismissed || cur.dismissed, asked: read.asked || cur.asked, explored: read.explored || cur.explored } : read;
+  }
+
+  /** A step the layout cannot show by itself happened (asked the agent, opened the widget gallery). */
+  noteSetup(step: SetupProgress): void {
+    const cur = this.setup.value ?? readSetup(false, null);
+    if (cur[step]) return;
+    const next = { ...cur, [step]: true };
+    this.setup.value = next;
+    const ws = this.workspace();
+    void this.kvSafe(() => this.kv.set(SETUP_PROGRESS_KEY, { asked: next.asked, explored: next.explored }, ws));
+  }
+
+  /** Hide the checklist for good in this workspace. */
+  dismissSetup(): void {
+    this.setup.value = { ...(this.setup.value ?? readSetup(false, null)), dismissed: true };
+    const ws = this.workspace();
+    void this.kvSafe(() => this.kv.set(SETUP_DISMISSED_KEY, true, ws));
+  }
+
+  async loadPulse(): Promise<void> {
+    const [requests, activity] = await Promise.all([this.host.requests().catch(() => null), this.host.activity(200).catch(() => null)]);
+    this.pulse.value = { requests, activity, at: this.now() };
+  }
 
   dispose(): void { this.scheduler.dispose(); if (this.saveTimer) clearTimeout(this.saveTimer); }
 }

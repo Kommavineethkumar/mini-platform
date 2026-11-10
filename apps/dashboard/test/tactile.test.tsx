@@ -1,0 +1,204 @@
+// @vitest-environment happy-dom
+// The first-run checklist (kit SetupChecklistCard) and the pulse strip (kit MetricExplainer) on the Dashboard.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { Store } from "../src/store";
+import { App } from "../src/ui/App";
+import { modal } from "../src/ui/ctx";
+import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, pulseMetrics, readSetup, setupSteps } from "../src/core/setup";
+import type { ActivityRow, HostApi, PendingRequest } from "../src/client";
+import type { Doc } from "../src/core/types";
+import { DOC_KEY } from "../src/core/doc";
+
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(() => { render(null, root); modal.value = null; });
+
+const NOW = new Date(2026, 10, 11, 15, 0).getTime();
+const req = (id: string, kind = "action", risk: PendingRequest["risk"] = "low"): PendingRequest => ({ id, kind, summary: `Request ${id}`, risk, createdAt: NOW });
+const ev = (id: string, actorKind: string, at = NOW - 60_000, result = "ok"): ActivityRow => ({ id, at, kind: "action", summary: id, result, actorKind });
+
+function host(over: Partial<HostApi> = {}): HostApi {
+  return {
+    async widgets() { return { decls: [], source: "widgets" }; }, async actions() { return []; },
+    async invokeRead() { return {}; }, async invokePerson() { return {}; },
+    async activity() { return [ev("a1", "user"), ev("a2", "agent"), ev("a3", "app", NOW - 60_000, "denied"), ev("old", "user", NOW - 2 * 86_400_000)]; },
+    async requests() { return { ok: true, requests: [req("r1"), req("r2", "question", "high")] }; },
+    async summary() { return { count: 0, apps: [], sessions: null, source: "actions" }; },
+    appIconUrl: () => "", openView: vi.fn(), async askAgent() { return "intent"; }, toast: vi.fn(), ...over,
+  };
+}
+function memKv(init: [string, unknown][] = []) {
+  const m = new Map<string, unknown>(init);
+  return { m, kv: { async get(k: string) { return m.get(k) ?? null; }, async set(k: string, v: unknown) { m.set(k, v); }, async delete(k: string) { m.delete(k); } } };
+}
+const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const btn = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const card = () => root.querySelector<HTMLElement>("section.mk-setup");
+
+async function mount(h: HostApi, kv: ReturnType<typeof memKv>["kv"], doc?: Doc) {
+  if (doc) await kv.set(DOC_KEY, doc);
+  const s = new Store({ host: h, kv, now: () => NOW });
+  s.minute.value = NOW;
+  await s.load();
+  await act(async () => { render(<App store={s} />, root); });
+  await settle();
+  return s;
+}
+
+const doc = (over: Partial<Doc> = {}): Doc => ({ v: 1, items: [{ id: "g", ref: { t: "builtin", id: "greeting" }, size: "xl" }, { id: "n", ref: { t: "builtin", id: "needs-you" }, size: "l" }], customs: {}, edited: false, seeded: [], ...over });
+
+describe("setup steps and pulse (pure)", () => {
+  it("reads saved flags leniently", () => {
+    expect(readSetup(true, { asked: true })).toEqual({ dismissed: true, asked: true, explored: false });
+    expect(readSetup("yes", "nope")).toEqual({ dismissed: false, asked: false, explored: false });
+  });
+
+  it("derives steps from the layout and requests, and drops layout steps on a fixed dashboard", () => {
+    const flags = readSetup(false, null);
+    const open = setupSteps({ flags, doc: doc(), fixed: false, requests: { ok: true, requests: [req("r1")] } });
+    expect(open.map((s) => [s.id, s.done])).toEqual([["ask", false], ["widgets", false], ["customize", false], ["requests", false]]);
+    const app = doc({ edited: true, items: [{ id: "x", ref: { t: "app", app: "dev.mini.notes", widget: "recent" }, size: "m" }] });
+    expect(setupSteps({ flags: { ...flags, asked: true }, doc: app, fixed: false, requests: { ok: true, requests: [] } }).every((s) => s.done)).toBe(true);
+    const fixed = setupSteps({ flags, doc: doc(), fixed: true, requests: { ok: false, reason: "forbidden", message: "no" } });
+    expect(fixed.map((s) => s.id)).toEqual(["ask"]);
+  });
+
+  it("breaks the pulse down by kind, by tile type, and by who acted today", () => {
+    const d = doc({ items: [...doc().items, { id: "c", ref: { t: "custom", id: "c1" }, size: "m" }] });
+    const [needs, widgets, activity] = pulseMetrics(d, { requests: { ok: true, requests: [req("r1"), req("r2", "question", "high")] }, activity: [ev("a1", "user"), ev("a2", "agent"), ev("x", "user", NOW - 2 * 86_400_000)], at: NOW }, NOW);
+    expect(needs).toMatchObject({ value: 2, status: "danger" });
+    expect(needs.parts.map((p) => [p.label, p.value])).toEqual([["Approvals", 1], ["Questions", 1], ["High risk", 1]]);
+    expect(widgets.value).toBe(3);
+    expect(widgets.parts.map((p) => [p.label, p.value])).toEqual([["Built in", 2], ["Custom", 1]]);
+    expect(activity).toMatchObject({ value: 2, status: "agent" });
+    expect(activity.parts.map((p) => [p.label, p.value, p.share])).toEqual([["You", 1, 0.5], ["Agents", 1, 0.5], ["Apps", 0, 0]]);
+    const none = pulseMetrics(d, null, NOW);
+    expect(none.map((m) => m.value)).toEqual([null, 3, null]);
+  });
+});
+
+describe("SetupChecklistCard on the Dashboard", () => {
+  it("shows the steps with progress near the top", async () => {
+    const { kv } = memKv();
+    const s = await mount(host(), kv, doc());
+    expect(card()).toBeTruthy();
+    expect(card()!.textContent).toContain("Get your dashboard ready");
+    expect(card()!.textContent).toContain("0 of 4 ready");
+    expect([...card()!.querySelectorAll("li")].map((li) => li.dataset.id)).toEqual(["ask", "widgets", "customize", "requests"]);
+    // it comes before the grid
+    const grid = root.querySelector(".scroll")!.children;
+    expect([...grid].findIndex((e) => e.classList.contains("setup-wrap"))).toBeLessThan([...grid].length - 1);
+    s.dispose();
+  });
+
+  it("Ask focuses the Greeting's ask box; without one it opens the Agent and counts as done", async () => {
+    const { kv, m } = memKv();
+    const h = host();
+    const s = await mount(h, kv, doc());
+    await act(() => { btn("Ask")!.click(); });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Ask the agent anything");
+    expect(h.openView).not.toHaveBeenCalled();
+    s.dispose();
+    render(null, root);
+    const s2 = await mount(h, kv, doc({ items: [{ id: "n", ref: { t: "builtin", id: "needs-you" }, size: "l" }] }));
+    await act(() => { btn("Ask")!.click(); });
+    await settle();
+    expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", view: "panel" }));
+    expect(m.get(SETUP_PROGRESS_KEY)).toEqual({ asked: true, explored: false });
+    expect(card()!.querySelector('li[data-id="ask"]')!.classList.contains("done")).toBe(true);
+    s2.dispose();
+  });
+
+  it("Browse widgets opens the gallery in edit mode and is remembered; Customize enters edit mode; Review opens Requests", async () => {
+    const { kv, m } = memKv();
+    const h = host();
+    const s = await mount(h, kv, doc());
+    await act(() => { btn("Browse widgets")!.click(); });
+    await settle();
+    expect(modal.value).toEqual({ t: "gallery" });
+    expect(s.editing.value).toBe(true);
+    expect(m.get(SETUP_PROGRESS_KEY)).toEqual({ asked: false, explored: true });
+    await act(() => { modal.value = null; s.editing.value = false; });
+    await act(() => { btn("Customize")!.click(); });
+    expect(s.editing.value).toBe(true);
+    await act(() => { btn("Review")!.click(); });
+    expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "requests" }));
+    s.dispose();
+  });
+
+  it("Dismiss hides it and it stays hidden next time", async () => {
+    const { kv, m } = memKv();
+    const s = await mount(host(), kv, doc());
+    await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Dismiss setup"]')!.click(); });
+    await settle();
+    expect(card()).toBeNull();
+    expect(m.get(SETUP_DISMISSED_KEY)).toBe(true);
+    s.dispose();
+    render(null, root);
+    const s2 = await mount(host(), kv, doc());
+    expect(card()).toBeNull();
+    s2.dispose();
+  });
+
+  it("shows nothing until the saved state is read, and only the ask step on a fixed team dashboard", async () => {
+    const { kv } = memKv();
+    const s = await mount(host({ requests: async () => ({ ok: false, reason: "forbidden", message: "no" }), orgConfig: async () => ({ values: { layout: { items: ["builtin:clock"] }, layoutMode: "fixed" } }) }), kv);
+    expect([...card()!.querySelectorAll("li")].map((li) => li.dataset.id)).toEqual(["ask"]);
+    expect(btn("Browse widgets")).toBeUndefined();
+    s.dispose();
+  });
+});
+
+describe("MetricExplainer pulse strip", () => {
+  it("shows live counts and opens a breakdown, which Escape closes", async () => {
+    const { kv } = memKv([[SETUP_DISMISSED_KEY, true]]);
+    const s = await mount(host(), kv, doc());
+    const strip = root.querySelector('[role="group"][aria-label="Workspace pulse"]')!;
+    expect(strip).toBeTruthy();
+    const pills = [...strip.querySelectorAll<HTMLButtonElement>("button.mk-metric-pill")];
+    expect(pills.map((p) => p.textContent)).toEqual([expect.stringContaining("Needs you2"), expect.stringContaining("Widgets2"), expect.stringContaining("Activity3")]);
+    const needs = pills[0];
+    expect(needs.getAttribute("aria-expanded")).toBe("false");
+    await act(() => { needs.click(); });
+    expect(needs.getAttribute("aria-expanded")).toBe("true");
+    const region = strip.querySelector<HTMLElement>('[role="region"][aria-label="Needs you breakdown"]')!;
+    expect(region.hidden).toBe(false);
+    expect(region.textContent).toContain("Approvals");
+    expect(region.textContent).toContain("Questions");
+    expect(region.textContent).toContain("High risk");
+    await act(() => { region.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(needs.getAttribute("aria-expanded")).toBe("false");
+    expect(region.hidden).toBe(true);
+    expect(document.activeElement).toBe(needs);
+    // Activity's breakdown names who acted today and what was refused
+    await act(() => { pills[2].click(); });
+    const actRegion = strip.querySelector<HTMLElement>('[role="region"][aria-label="Activity breakdown"]')!;
+    expect(actRegion.textContent).toContain("Agents");
+    expect(actRegion.textContent).toContain("Denied or failed");
+    s.dispose();
+  });
+
+  it("refreshing re-reads the pulse", async () => {
+    const { kv } = memKv([[SETUP_DISMISSED_KEY, true]]);
+    let n = 1;
+    const s = await mount(host({ requests: async () => ({ ok: true, requests: Array.from({ length: n }, (_, i) => req(`r${i}`)) }) }), kv, doc());
+    const needs = () => root.querySelector<HTMLButtonElement>("button.mk-metric-pill")!;
+    expect(needs().textContent).toContain("Needs you1");
+    n = 3;
+    await act(() => { btn("Refresh")!.click(); });
+    await settle();
+    expect(needs().textContent).toContain("Needs you3");
+    s.dispose();
+  });
+
+  it("a metric it cannot read is a static pill, not a button", async () => {
+    const { kv } = memKv([[SETUP_DISMISSED_KEY, true]]);
+    const s = await mount(host({ requests: async () => ({ ok: false, reason: "forbidden", message: "Dashboard may not list requests yet." }) }), kv, doc());
+    const first = root.querySelector('[aria-label="Workspace pulse"] .mk-metric-pill')!;
+    expect(first.tagName).toBe("DIV");
+    expect(first.textContent).toContain("—");
+    s.dispose();
+  });
+});

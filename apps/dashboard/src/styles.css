@@ -24,6 +24,8 @@ body { overflow: hidden; }
 .bar .grow { flex: 1; }
 .bar-btns { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .scroll { flex: 1; min-height: 0; overflow: auto; padding: 2px 20px 32px; }
+.pulse { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 12px; }
+.setup-wrap { max-width: 560px; margin: 0 0 14px; }
 .blank { max-width: 380px; margin: 12vh auto 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .blank h2 { margin: 8px 0 0; font-size: 16px; }
 .toast-pos { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 50; animation: mini-rise var(--t-move) var(--dash-ease); }

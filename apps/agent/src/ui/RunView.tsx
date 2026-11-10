@@ -1,10 +1,11 @@
 // A4 · Run inspector: big step count, step list, trace on a shared time axis, what it can touch, receipt.
 import type { ActivityEvent } from "@mini/types";
-import { Button, Empty, ErrorNote, Icon, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
+import { Button, Empty, ErrorNote, Icon, IconSwapButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
 import type { ActionInfo, Run, Step } from "../core/types";
 import type { Controller } from "./controller";
+import { copyText, replyText } from "./copy";
 import { StatusPill, StepIcon, TodoList, dur, kTokens, openRequests, openView, useCtl } from "./parts";
 
 function fmtTime(ms: number) {
@@ -112,6 +113,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   const used = [...new Set(tools.map((x) => x.action).filter(Boolean) as string[])];
   const infos: Pick<ActionInfo, "id" | "sideEffect" | "appName" | "title">[] = used.map((id) => s.actions.find((a) => a.id === id) ?? { id, sideEffect: "local", appName: "", title: id });
   const apps = [...new Set(infos.map((a) => a.appName).filter(Boolean))];
+  const reply = live ? "" : replyText(run);
 
   return (
     <div class="run">
@@ -130,6 +132,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
               ? <Button icon="play" kind="primary" onClick={() => void c.requestResume(run.id)}>{pausing ? "Cancel pause" : "Resume"}</Button>
               : <Button icon="pause" onClick={() => void c.requestPause(run.id)}>Pause</Button>)}
           {live && <Button icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>}
+          {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)}>Copy reply</IconSwapButton>}
           <Button onClick={() => openView(c, { view: "main", slot: "full-page", params: { conversationId: run.conversationId } })}>Open chat</Button>
         </div>
 

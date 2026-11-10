@@ -12,6 +12,8 @@ import { AgentStore, K, convSummary, titleFrom } from "../core/store";
 import type { ActionInfo, AgentEvent, AgentPlatform, BudgetQuestion, ContextAttachment, Conversation, ConversationSummary, Mode, ModelInfo, Recipe, Run, RunSummary, SkillInfo, Thinking, TodoItem, Usage } from "../core/types";
 import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
+import type { EffortLevel } from "@mini/kit";
+import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "./effort";
 
 export interface AttachSource {
   kind: ContextAttachment["kind"];
@@ -130,6 +132,8 @@ export interface UiState {
   info?: string;
   workspaceName?: string;
   thinking: Thinking;
+  /** The composer's effort step; `thinking` follows it (Low is off, Medium on, High and Max hard). */
+  effort: EffortLevel;
   skills: SkillInfo[];
   compacting: boolean;
   /** A run reached its token budget and waits for the person. */
@@ -196,6 +200,8 @@ export class Controller {
   private newChatDraft = "";
   /** Tells entries in the shared "waiting" list apart from other views'. */
   private readonly owner = `v${Math.random().toString(36).slice(2, 8)}`;
+  /** The person picked an effort in this view, so the saved one must not overwrite it when it arrives. */
+  private effortPicked = false;
   state: UiState;
 
   constructor(readonly mini: Mini, readonly init: InitInfo) {
@@ -223,6 +229,7 @@ export class Controller {
       research: cfg.research,
       attachments: [],
       thinking: cfg.thinking,
+      effort: effortFor(cfg.thinking),
       skills: [],
       compacting: false,
       memory: { open: false, loading: false, items: [], personWide: false, ctx: {} },
@@ -349,7 +356,7 @@ export class Controller {
   // ---------------------------------------------------------------- loading
 
   async load(opts: { conversationId?: string; openLast?: boolean } = {}) {
-    const [convs] = await Promise.all([this.store.listConversations().catch(() => []), this.loadModels(), this.loadActions(), this.loadSkills()]);
+    const [convs] = await Promise.all([this.store.listConversations().catch(() => []), this.loadModels(), this.loadActions(), this.loadSkills(), this.loadEffort()]);
     this.set({ convs, ready: true });
     let id = opts.conversationId;
     if (!id && opts.openLast) {
@@ -765,7 +772,26 @@ export class Controller {
   }
 
   setThinking(thinking: Thinking) {
-    this.set({ thinking });
+    this.set({ thinking, effort: effortFor(thinking, this.state.effort) });
+  }
+
+  /** Step reasoning effort; it sets the thinking level of the next run and is saved for the next chat. */
+  setEffort(effort: EffortLevel) {
+    if (!isEffort(effort)) return;
+    this.effortPicked = true;
+    this.set({ effort, thinking: thinkingFor(effort) });
+    Promise.resolve()
+      .then(() => this.mini.kv.set(EFFORT_KEY, effort))
+      .catch(() => {});
+  }
+
+  /** The effort last chosen (kept in `storage.kv`), over the settings' thinking default. */
+  private async loadEffort() {
+    const saved = await Promise.resolve()
+      .then(() => this.mini.kv.get<string>(EFFORT_KEY))
+      .catch(() => undefined);
+    if (this.effortPicked || !isEffort(saved)) return;
+    this.set({ effort: saved, thinking: thinkingFor(saved) });
   }
 
   // ---------------------------------------------------------------- token budget

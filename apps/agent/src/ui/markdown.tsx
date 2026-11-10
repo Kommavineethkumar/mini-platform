@@ -1,6 +1,8 @@
 // Small, safe Markdown subset for model text: paragraphs, headings, lists, code blocks, inline code, bold, italics, links.
 // Builds vnodes directly (never innerHTML), so model output cannot inject markup.
+import { IconSwapButton } from "@mini/kit";
 import type { ComponentChildren } from "preact";
+import { copyText } from "./copy";
 
 const SAFE_URL = /^(https?:|mailto:)/i;
 
@@ -41,7 +43,13 @@ export function Markdown({ text, caret }: { text: string; caret?: boolean }) {
       i++;
       while (i < lines.length && !/^```/.test(lines[i])) body.push(lines[i++]);
       i++;
-      blocks.push(<pre key={k++} class="md-pre" data-lang={lang || undefined}><code>{body.join("\n")}</code></pre>);
+      const code = body.join("\n");
+      blocks.push(
+        <div key={k++} class="md-pre-wrap">
+          <pre class="md-pre" data-lang={lang || undefined}><code>{code}</code></pre>
+          <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={13} onClick={() => copyText(code)} />
+        </div>,
+      );
       continue;
     }
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
