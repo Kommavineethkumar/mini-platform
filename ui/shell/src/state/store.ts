@@ -140,6 +140,40 @@ async function refreshSidebarTint() {
 function syncSidebarTint(settings: Record<string, unknown> | null | undefined, generation: number, read: number) {
   if (settings && !tintPending && generation === tintGeneration && read === tintRead) sidebarTint.value = sidebarTintFromSettings(settings);
 }
+export const sidebarTransparency = signal<number | null>(null);
+let transparencyPending = false, transparencyGeneration = 0, transparencyRead = 0;
+let transparencyNext: number | null = null;
+export function setSidebarTransparency(value: number) {
+  if (!Number.isFinite(value)) return;
+  const next = Math.max(0, Math.min(100, Math.round(value)));
+  sidebarTransparency.value = next;
+  transparencyGeneration++;
+  transparencyNext = next;
+  if (transparencyPending) return;
+  transparencyPending = true;
+  void (async () => {
+    // ponytail: keep only the latest unsent value while a write is in flight.
+    while (transparencyNext !== null) {
+      const value = transparencyNext;
+      transparencyNext = null;
+      try { await api.saveCoreSettings({ "appearance.sidebarTransparency": value }); }
+      catch (e) { toast(explain(e), { icon: "warn" }); }
+    }
+    transparencyPending = false;
+    void refreshSidebarTransparency();
+  })();
+}
+function transparencySnapshot() { return [transparencyGeneration, ++transparencyRead] as const; }
+async function refreshSidebarTransparency() {
+  const snapshot = transparencySnapshot();
+  const settings = await api.coreSettings().catch(() => null);
+  syncSidebarTransparency(settings, snapshot);
+}
+function syncSidebarTransparency(settings: Record<string, unknown> | null | undefined, [generation, read]: readonly [number, number]) {
+  if (!settings || transparencyPending || generation !== transparencyGeneration || read !== transparencyRead) return;
+  const value = settings["appearance.sidebarTransparency"];
+  sidebarTransparency.value = typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+}
 /** Dotted core-setting lookup that accepts flat ("general.startPage") or nested ({general:{startPage}}) objects. */
 export function readSetting<T>(s: Record<string, unknown> | null | undefined, key: string, fallback: T): T {
   if (!s) return fallback;
@@ -618,11 +652,12 @@ export function handleEvent(ev: MiniEvent) {
     }
     case "app.settings": hooks.pushSettings(s(ev.appId), ev.settings); break;
     case "settings.changed": later("settings", async () => {
-      const generation = tintGeneration, read = ++tintRead;
+      const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot();
       const cs = await api.coreSettings();
       const t = themeFromSettings(cs);
       if (t && t !== themePref.value) { themePref.value = t; ls.set("mini.theme", t); }
       syncSidebarTint(cs, generation, read);
+      syncSidebarTransparency(cs, transparency);
       motionSync.sync(cs);
     }); break;
     case "models.changed": modelsTick.value++; break;
@@ -650,12 +685,13 @@ export async function init() {
   started = true;
   try {
     await bootstrap();
-    const generation = tintGeneration, read = ++tintRead;
+    const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot();
     const [st, settings] = await Promise.all([api.status(), api.coreSettings().catch(() => null)]);
     status.value = st;
     const t = themeFromSettings(settings);
     if (t) { themePref.value = t; ls.set("mini.theme", t); }
     syncSidebarTint(settings, generation, read);
+    syncSidebarTransparency(settings, transparency);
     motionSync.sync(settings);
     trackOwnInstalls(api as never);
     await loadContext();

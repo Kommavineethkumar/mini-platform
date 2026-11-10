@@ -5,7 +5,7 @@ import { Button } from "@mini/kit";
 import { columns } from "../state/layout";
 import {
   closeView, confirmDlg, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, moveDialogFor, navigate, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId, incomingReviewId,
-  setMode, shortcutsOpen, sidebarMode, sidebarSheet, sidebarWidth, titles, activeLabel, islandOpen, resolvedTheme,
+  setMode, shortcutsOpen, sidebarMode, sidebarSheet, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme,
 } from "../state/store";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
 import { installMenus } from "../state/menus";
@@ -35,6 +35,13 @@ installMenus(); // menus end on navigation and on the desktop's native-click rep
 effect(() => (islandOpen.value ? occlude("island") : undefined));
 // The sidebar as a floating sheet (rail / hidden modes) sits over the panes too.
 effect(() => (sidebarSheet.value && sidebarMode.value !== "full" ? occlude("sidebar-sheet") : undefined));
+effect(() => {
+  const value = sidebarTransparency.value;
+  const root = document.documentElement;
+  root.toggleAttribute("data-sidebar-transparency", value !== null);
+  if (value === null) root.style.removeProperty("--sidebar-transparency");
+  else root.style.setProperty("--sidebar-transparency", `${value}%`);
+});
 // The window's glass and traffic lights follow the shell's theme (macOS appearance).
 effect(() => postDesktop({ type: "window", op: "appearance", value: resolvedTheme.value }));
 

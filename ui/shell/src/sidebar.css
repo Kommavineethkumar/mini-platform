@@ -267,3 +267,9 @@
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
 }
+
+/* Only native glass changes: other platforms keep their legible fallback. Tint is independent of the base. */
+html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.glass,
+html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
+  background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) calc(100% - var(--sidebar-transparency)), transparent);
+}

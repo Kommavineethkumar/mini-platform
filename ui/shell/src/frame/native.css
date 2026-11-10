@@ -21,6 +21,9 @@ html.mini-vibrant .shell .pane { box-shadow: var(--canvas-shadow); }
 html.mini-vibrant .shell .slot-empty { background: color-mix(in srgb, var(--ground) 35%, transparent); }
 @media (prefers-reduced-transparency: reduce) {
   html.mini-vibrant body, html.mini-vibrant .shell { background: var(--side); }
+  /* An explicit sidebar choice must reach native material without clearing the other chrome. */
+  html.mini-vibrant.mini-macos[data-sidebar-transparency] body { background: transparent; }
+  html.mini-vibrant.mini-macos[data-sidebar-transparency] .shell { background: linear-gradient(to right, transparent var(--sbw), var(--side) var(--sbw)); }
 }
 
 /* ---------------------------------------------------------------- Spotlight-like palette

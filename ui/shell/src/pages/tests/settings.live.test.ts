@@ -16,7 +16,7 @@ import type { PageProps } from "../common/shell";
 const props = { navigate: () => {}, openApp: () => {}, toast: () => {} };
 let root: HTMLDivElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
-afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });
+afterEach(() => { render(null, root); root.remove(); document.documentElement.classList.remove("mini-vibrant", "mini-macos"); vi.restoreAllMocks(); });
 const text = () => root.textContent ?? "";
 const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
 const mount = async (c: (p: PageProps) => unknown) => { await act(() => { render(h(c as never, props as never), root); }); await settle(); };
@@ -107,5 +107,28 @@ describe("General: sidebar color", () => {
     await act(async () => { select.value = "green"; select.dispatchEvent(new Event("change", { bubbles: true })); });
     await settle();
     expect(save).toHaveBeenCalledWith({ "appearance.sidebarTint": "green" });
+  });
+});
+
+
+describe("General: sidebar transparency", () => {
+  it("hides the slider without native Mac glass", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    await mount(General);
+    expect(root.querySelector('input[aria-label="Sidebar transparency"]')).toBeNull();
+  });
+  it("exposes a 0–100 slider and saves only its setting", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({ "appearance.sidebarTransparency": 60 });
+    const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
+    document.documentElement.classList.add("mini-vibrant", "mini-macos");
+    await mount(General);
+    expect(text()).toContain("100% removes the overlay");
+    expect(text()).toContain("native material may remain opaque");
+    const slider = root.querySelector('input[aria-label="Sidebar transparency"]') as HTMLInputElement;
+    expect([slider.min, slider.max, slider.step]).toEqual(["0", "100", "1"]);
+    await act(async () => { slider.value = "60"; slider.dispatchEvent(new Event("input", { bubbles: true })); });
+    await settle();
+    expect(save).toHaveBeenCalledWith({ "appearance.sidebarTransparency": 60 });
+    expect(text()).toContain("60%");
   });
 });

@@ -1,10 +1,10 @@
 // General: theme, motion, start page, sidebar.
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Button, ErrorNote, getMotion, Locked, reducedMotion, Segmented, Select, SettingRow, setMotion } from "@mini/kit";
 import { apps as installedApps, launchable, setTheme, themePref, type ThemePref } from "../../state";
 import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
-import { sidebarCollapsed, sidebarTint, setSidebarTint } from "../../state/store";
+import { sidebarCollapsed, sidebarTint, setSidebarTint, sidebarTransparency, setSidebarTransparency } from "../../state/store";
 import { startOptions } from "../../state/startPage";
 import { setSidebarLayout, sidebarLayout } from "../../state/sidebar";
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
@@ -28,6 +28,14 @@ export function General(props: PageProps) {
   const startLabel = rawStart === "home" ? "New tab" : startChoices.find((o) => o.value === rawStart)?.label ?? "Where I left off";
   const collapsed = sidebarCollapsed.value;
   const [motion, setMotionState] = useState<"full" | "reduced">(() => (getMotion() === "system" ? (reducedMotion() ? "reduced" : "full") : (getMotion() as "full" | "reduced")));
+  const [reduceTransparency, setReduceTransparency] = useState(() => !!window.matchMedia?.("(prefers-reduced-transparency: reduce)").matches);
+  useEffect(() => {
+    const media = window.matchMedia?.("(prefers-reduced-transparency: reduce)");
+    const change = (e: MediaQueryListEvent) => setReduceTransparency(e.matches);
+    media?.addEventListener?.("change", change);
+    return () => media?.removeEventListener?.("change", change);
+  }, []);
+  const transparency = sidebarTransparency.value ?? (reduceTransparency ? 0 : 100);
   const pickMotion = (v: "full" | "reduced") => {
     setMotionState(v);
     setMotion(v);
@@ -51,6 +59,8 @@ export function General(props: PageProps) {
             control={<Segmented<"full" | "rail"> label="Sidebar" value={collapsed ? "rail" : "full"} onChange={(v) => { sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />
           <SettingRow title="Sidebar color" sub="Tint the sidebar while keeping its glass translucent."
             control={<Select label="Sidebar color" width={180} value={sidebarTint.value} onChange={setSidebarTint} options={[{ value: "clear", label: "Clear" }, { value: "orange", label: "Orange" }, { value: "green", label: "Green" }, { value: "blue", label: "Blue" }]} />} />
+          {document.documentElement.classList.contains("mini-vibrant") && document.documentElement.classList.contains("mini-macos") && <SettingRow title="Sidebar transparency" sub="Adjusts the sidebar overlay: 0% is opaque and 100% removes the overlay. The native material may remain opaque, especially with Reduce Transparency enabled."
+            control={<div style={{ display: "flex", alignItems: "center", gap: 8 }}><input type="range" min="0" max="100" step="1" aria-label="Sidebar transparency" value={transparency} onInput={(e) => setSidebarTransparency(Number(e.currentTarget.value))} /><span>{transparency}%</span></div>} />}
           <SettingRow title="Sidebar layout" sub="Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."
             control={<Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />
           <SettingRow title="Top-bar island" sub={chooseIsland(installedApps.value, presenter.value === "app").text}

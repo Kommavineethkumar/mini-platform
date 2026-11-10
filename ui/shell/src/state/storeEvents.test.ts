@@ -108,6 +108,72 @@ describe("host events in the shell store", () => {
     core.mockRestore(); save.mockRestore();
   });
 
+  it("serializes transparency writes and ignores stale event reads", async () => {
+    const s = await import("./store");
+    const { api } = await import("../api/client");
+    let finish!: () => void;
+    let stored = 20;
+    const save = vi.spyOn(api, "saveCoreSettings").mockImplementationOnce((patch) => new Promise((resolve) => { finish = () => { stored = patch["appearance.sidebarTransparency"] as number; resolve({} as never); }; })).mockImplementation(async (patch) => { stored = patch["appearance.sidebarTransparency"] as number; return {} as never; });
+    const core = vi.spyOn(api, "coreSettings").mockImplementation(async () => ({ "appearance.sidebarTransparency": stored, appearance: "dark", "appearance.sidebarTint": "blue" }));
+    s.setSidebarTransparency(25);
+    await Promise.resolve();
+    s.setSidebarTransparency(35);
+    s.setSidebarTransparency(55);
+    s.setSidebarTransparency(75);
+    expect(save).toHaveBeenCalledTimes(1);
+    s.handleEvent(ev("settings.changed"));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(s.sidebarTransparency.value).toBe(75);
+    finish();
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(stored).toBe(75));
+    expect(save.mock.calls.map(([patch]) => patch)).toEqual([{ "appearance.sidebarTransparency": 25 }, { "appearance.sidebarTransparency": 75 }]);
+    expect(s.sidebarTransparency.value).toBe(75);
+    core.mockRestore(); save.mockRestore();
+  });
+
+  it("saves the latest value after an in-flight write fails", async () => {
+    const s = await import("./store");
+    const { api } = await import("../api/client");
+    let fail!: () => void;
+    const save = vi.spyOn(api, "saveCoreSettings").mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new Error("failed")); })).mockResolvedValue({} as never);
+    const core = vi.spyOn(api, "coreSettings").mockResolvedValue({ "appearance.sidebarTransparency": 80 });
+    s.setSidebarTransparency(10);
+    s.setSidebarTransparency(40);
+    s.setSidebarTransparency(80);
+    fail();
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls.map(([patch]) => patch["appearance.sidebarTransparency"])).toEqual([10, 80]);
+    await vi.waitFor(() => expect(core).toHaveBeenCalled());
+    expect(s.sidebarTransparency.value).toBe(80);
+    core.mockRestore(); save.mockRestore();
+  });
+
+  it("does not let failed-save recovery overwrite a newer transparency selection", async () => {
+    const s = await import("./store");
+    const { api } = await import("../api/client");
+    let recover!: (v: Record<string, unknown>) => void;
+    const core = vi.spyOn(api, "coreSettings").mockImplementationOnce(() => new Promise((resolve) => { recover = resolve; })).mockResolvedValue({ "appearance.sidebarTransparency": 90 });
+    const save = vi.spyOn(api, "saveCoreSettings").mockRejectedValueOnce(new Error("failed")).mockResolvedValue({} as never);
+    s.setSidebarTransparency(10);
+    await vi.waitFor(() => expect(core).toHaveBeenCalledTimes(1));
+    s.setSidebarTransparency(90);
+    recover({ "appearance.sidebarTransparency": 30 });
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(s.sidebarTransparency.value).toBe(90));
+    core.mockRestore(); save.mockRestore();
+  });
+
+  it("accepts external changes and resets invalid or missing transparency", async () => {
+    const s = await import("./store");
+    for (const [value, expected] of [[42, 42], [101, null], [undefined, null]] as const) {
+      responses["/api/v1/settings"] = { "appearance.sidebarTransparency": value };
+      s.handleEvent(ev("settings.changed"));
+      await vi.advanceTimersByTimeAsync(200);
+      expect(s.sidebarTransparency.value).toBe(expected);
+    }
+  });
+
   it("sessions.changed refreshes the running sessions", async () => {
     const s = await import("./store");
     responses["/api/v1/sessions"] = [{ appId: "dev.mini.terminal", id: "pty_1", title: "zsh · mini", status: "running", startedAt: 1 }];
