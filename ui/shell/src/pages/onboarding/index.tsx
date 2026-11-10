@@ -48,9 +48,10 @@ export async function applyWorkspaceName(name: string) {
   const t = name.trim();
   const tree = await api.contexts();
   const plan = workspacePlan(t, tree.local, tree.active.workspace);
-  if (plan.kind === "keep") return;
+  const current = tree.local.find((w) => w.id === tree.active.workspace) ?? tree.local[0];
   if (plan.kind === "rename") await api.updateLocalWorkspace(plan.id, { name: t });
-  else await api.createLocalWorkspace(t);
+  const ws = plan.kind === "create" ? await api.createLocalWorkspace(t) : current;
+  if (ws && !ws.folder) await api.seedWorkspace?.(ws.id).catch(() => undefined);
   await refreshContexts().catch(() => {});
 }
 
@@ -90,7 +91,7 @@ export function OnboardingPage(props: PageProps) {
 
   /** Quick start: name the workspace, connect a model if one is found, then the full starter pack on the last screen. */
   const quickStart = async () => {
-    try { await within(applyWorkspaceName(name), 4000, undefined); } catch { /* keeps the default name; Settings can rename it */ }
+    try { await applyWorkspaceName(name); } catch { /* keeps the default name; Settings can rename it */ }
     const connected = await autoConnectModel();
     if (connected) props.toast(`Connected ${connected}. The agent is ready.`);
     setExpress(true); setPicked(undefined); go("done", 1);

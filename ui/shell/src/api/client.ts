@@ -270,7 +270,8 @@ export const api = {
   // context
   contexts: () => req<ContextsTree>("GET", "/api/v1/contexts"),
   setActive: (c: Context) => req<Context>("PUT", "/api/v1/contexts/active", c),
-  createLocalWorkspace: (name: string, folder?: string) => req<{ id: string; name: string; folder?: string }>("POST", "/api/v1/local/workspaces", { name, folder }),
+  createLocalWorkspace: (name: string, folder?: string, seedStarter?: boolean) => req<{ id: string; name: string; folder?: string }>("POST", "/api/v1/local/workspaces", { name, folder, seedStarter }),
+  seedWorkspace: (id: string) => req<{ id: string; name: string; folder?: string }>("POST", `/api/v1/local/workspaces/${encodeURIComponent(id)}/seed`, {}),
   updateLocalWorkspace: (id: string, patch: { name?: string; folder?: string }) => req("PATCH", `/api/v1/local/workspaces/${encodeURIComponent(id)}`, patch),
   deleteLocalWorkspace: (id: string) => req("DELETE", `/api/v1/local/workspaces/${encodeURIComponent(id)}`),
 

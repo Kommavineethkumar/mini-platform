@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { CatalogEntry } from "@mini/types";
 import { api, normalizeDiscovery, type DataProtectionStatus, type ProviderDiscovery } from "../../api/client";
-import { Done, ModelStep, OnboardingPage, PortalHelp } from "../onboarding";
+import { applyWorkspaceName, Done, ModelStep, OnboardingPage, PortalHelp } from "../onboarding";
 import { DEFAULT_APPS, PROGRESS_KEY } from "../onboarding/logic";
 
 const entry = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0]!.toUpperCase() + id.slice(1), publisher: "Mini", description: `${id} app`, category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
@@ -45,6 +45,7 @@ function mockHost(o: { providers?: unknown[]; discovery?: ProviderDiscovery; rev
   vi.spyOn(api, "apps").mockResolvedValue([]);
   vi.spyOn(api, "status").mockResolvedValue({ version: "1", role: "x", profile: "p", uptimeMs: 1, portals: [] });
   const rename = vi.spyOn(api, "updateLocalWorkspace").mockResolvedValue(undefined as never);
+  const seed = vi.spyOn(api, "seedWorkspace").mockResolvedValue({ id: "local:ws_1", name: "Personal", folder: "/profile/workspaces/personal" });
   vi.spyOn(api, "createLocalWorkspace").mockResolvedValue({ id: "local:ws_2", name: "x" });
   vi.spyOn(api, "providers").mockResolvedValue((o.providers ?? []) as never);
   const discover = vi.spyOn(api, "discoverProviders").mockResolvedValue(o.discovery ?? found);
@@ -56,7 +57,7 @@ function mockHost(o: { providers?: unknown[]; discovery?: ProviderDiscovery; rev
   vi.spyOn(api, "dpStatus").mockResolvedValue(o.dp ?? dp());
   vi.spyOn(api, "dpRecoveryKey").mockResolvedValue({ pending: false });
   vi.spyOn(api, "coreSettings").mockResolvedValue({});
-  return { rename, discover, auto, install };
+  return { rename, seed, discover, auto, install };
 }
 
 describe("Welcome: For me, Quick start", () => {
@@ -92,6 +93,7 @@ describe("Welcome: For me, Quick start", () => {
     await settle(60);
     await settle(60);
     expect(m.rename).toHaveBeenCalledWith("local:ws_1", { name: "Personal" });
+    expect(m.seed).toHaveBeenCalledWith("local:ws_1");
     expect(m.discover).toHaveBeenCalled();
     expect(m.auto).toHaveBeenCalledWith({ kind: "ollama" });
     expect(toast).toHaveBeenCalledWith(expect.stringContaining("Connected Ollama"));
@@ -118,6 +120,23 @@ describe("Welcome: For me, Quick start", () => {
     expect(m.install).toHaveBeenCalled();
     expect(m.discover).not.toHaveBeenCalled();
     expect(m.auto).not.toHaveBeenCalled();
+  });
+
+  it("seeds the customized personal workspace when continuing", async () => {
+    const m = mockHost();
+    await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+    await click(button("Customize setup…"));
+    await click(button("Continue"));
+    await settle();
+    expect(m.seed).toHaveBeenCalledWith("local:ws_1");
+  });
+
+  it("keeps an existing custom workspace folder", async () => {
+    const m = mockHost();
+    vi.mocked(api.contexts).mockResolvedValue({ local: [{ id: "local:ws_1", name: "Personal", folder: "/custom" }], accounts: [], active: { workspace: "local:ws_1" } } as never);
+    await applyWorkspaceName("Personal");
+    expect(m.seed).not.toHaveBeenCalled();
+    expect(m.rename).not.toHaveBeenCalled();
   });
 
   it("Customize setup walks the streamlined steps, starting with the workspace name", async () => {

@@ -206,6 +206,42 @@ impl HostState {
         Ok(ws)
     }
 
+    pub fn seed_starter_workspace(&self, ws_id: &str) -> MiniResult<LocalWorkspace> {
+        let missing = || MiniError::new(mini_contract::ErrorCode::NotFound, "That workspace does not exist.");
+        let ws = self.store.workspace_get(ws_id)?.ok_or_else(missing)?;
+        if ws.folder.as_deref().is_some_and(|folder| std::path::Path::new(folder).is_dir()) {
+            return Ok(ws);
+        }
+        let workspaces = self.profile.join("workspaces");
+        let dir = workspaces.join("personal");
+        let io_error = |e: std::io::Error| MiniError::new(mini_contract::ErrorCode::Internal, format!("Could not seed workspace: {e}"));
+        for path in [&workspaces, &dir] {
+            if !path.exists() {
+                std::fs::create_dir_all(path).map_err(io_error)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).map_err(io_error)?;
+                }
+            }
+        }
+        let dir = dir.canonicalize().unwrap_or(dir);
+        for (name, content) in [
+            ("Welcome to Mini.md", "# Welcome to Mini\n\nYour workspace is ready. Make it your own!\n\n## Find anything\n\nOpen the Command Palette with ⌘K or Ctrl+K to launch apps, calculate, convert units, and open quicklinks.\n\n## Work with files\n\nEdit your files in Files and Editor, and restore earlier Checkpoints when you need them. Capture ideas and revisit revisions in Notes.\n\n## Get things done\n\nHand tasks to Agent and organize work on Team Board. Use Vault to generate credentials and 2FA codes, and Builder to prototype mini-apps.\n"),
+            ("Scratchpad.md", "# Scratchpad\n\nA place for notes and ideas.\n\n- [ ] Try ⌘K Command Palette\n- [ ] Edit this file and create a Checkpoint in Files\n- [ ] Ask Agent to summarize Welcome to Mini.md\n"),
+        ] {
+            use std::io::Write;
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(name)) {
+                Ok(mut file) => file.write_all(content.as_bytes()).map_err(io_error)?,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {},
+                Err(e) => return Err(io_error(e)),
+            }
+        }
+        let folder = dir.to_string_lossy().into_owned();
+        self.store.workspace_update(ws_id, None, Some(Some(folder.as_str())))?;
+        self.store.workspace_get(ws_id)?.ok_or_else(missing)
+    }
+
     pub fn agent_mode(&self) -> String {
         match self.store.setting_get("agent.mode") {
             Ok(Some(Value::String(s))) if matches!(s.as_str(), "ask" | "full" | "read") => s,
