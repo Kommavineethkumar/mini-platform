@@ -48,7 +48,7 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
     // Vault use by an app or agent is asked per use (CONTRACT § 3): accepting `vault` at install
     // only lets the app ask. It is silent only under an explicit allow rule or an "always allow"
     // the person gave on an earlier request; a deny rule blocks it.
-    let per_use_vault = cap == "vault" && matches!(op, "fill" | "list") && !matches!(actor, Actor::User | Actor::System);
+    let per_use_vault = cap == "vault" && matches!(op, "fill" | "list" | "totpCode") && !matches!(actor, Actor::User | Actor::System);
     let constraints = match dispatch::grant_constraints(state, &app, cap) {
         Ok(c) => c,
         // Opening its own views needs no declaration (shell_views checks the target).

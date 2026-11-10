@@ -61,10 +61,10 @@ tempfile = "3"
 glob = "0.3"
 
 [profile.release]
-opt-level = "s"
-lto = "thin"
-codegen-units = 4
-strip = true
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = "symbols"
 panic = "abort"
 
 [profile.dev]

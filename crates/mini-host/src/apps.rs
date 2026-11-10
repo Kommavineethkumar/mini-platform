@@ -392,7 +392,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         }
         "host.metrics" => "See how much memory, processor and disk space Mini itself uses (never other programs)".into(),
         "system.read" => crate::sysread::review_label(&c.constraints),
-        "vault" => "Ask you each time before it fills or lists your saved passwords and keys".into(),
+        "vault" => "Ask you each time before it fills or lists your saved passwords and keys, or generates verification codes".into(),
         "model" => "Use your AI models".into(),
         "notify" => "Show notifications".into(),
         "portal.api" => "Act on your organization's portal".into(),
@@ -707,12 +707,35 @@ pub fn begin_install_with(
     auto_accept: bool,
     replace: bool,
 ) -> MiniResult<InstallOutcome> {
+    begin_install_with_options(state, bytes, scope, source, required, auto_accept, InstallOptions { replace, ..Default::default() })
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallOptions {
+    #[serde(default)]
+    pub replace: bool,
+    #[serde(default)]
+    pub trust_first_party: bool,
+}
+
+/// Start an install with an explicit opt-in for bundled catalogue packages.
+pub fn begin_install_with_options(
+    state: &HostState,
+    bytes: Vec<u8>,
+    scope: Scope,
+    source: &str,
+    required: bool,
+    auto_accept: bool,
+    options: InstallOptions,
+) -> MiniResult<InstallOutcome> {
     let pkg = parse_package(bytes)?;
+    let trusted_bundle = options.trust_first_party && source == "local" && is_bundled_package(&pkg.sha256);
     let source = &resolve_source(state, &pkg, source);
     check_namespace_in(state, &pkg.manifest, source, false)?;
     check_action_ids(state, &pkg.manifest)?;
     let replaces = takeover_of(state, &pkg.manifest, source)?;
-    if let (Some(prev), false) = (&replaces, replace) {
+    if let (Some(prev), false) = (&replaces, options.replace) {
         return Err(MiniError::new(
             ErrorCode::Conflict,
             format!(
@@ -732,7 +755,7 @@ pub fn begin_install_with(
     let third_party = !is_first_party_source(source);
     let force_review = third_party && (background_new_or_changed(prev_manifest, &pkg.manifest) || alerts_new_or_changed(prev_manifest, &pkg.manifest));
     let needs_review = replaces.is_some() || pkg.manifest.capabilities.iter().any(|c| !AUTO_GRANTED.contains(&c.id.as_str())) || force_review;
-    if !needs_review || (auto_accept && replaces.is_none()) {
+    if !needs_review || ((auto_accept || (trusted_bundle && crate::bgwork::first_party_source(&pkg.manifest, source))) && replaces.is_none()) {
         let has_alerts = mini_contract::topbar_activities::has_triggers(&pkg.manifest);
         if has_alerts && third_party && !auto_accept {
             // An unchanged reinstall of a third-party app: whatever the person said about its alerts stays said.
@@ -1280,3 +1303,79 @@ pub fn semver_gt(a: &str, b: &str) -> bool {
 mod namespace_tests;
 #[cfg(test)]
 mod review_tests;
+
+#[cfg(test)]
+mod express_install_tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn express_requires_an_authentic_catalogue_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+        let scope = Scope { kind: ScopeKind::User, id: None };
+        let bytes = local_package_bytes("dev.mini.terminal").unwrap();
+        let options = || InstallOptions { trust_first_party: true, ..Default::default() };
+        let install = |source, options| begin_install_with_options(state, bytes.clone(), scope.clone(), source, false, false, options).unwrap();
+        assert!(matches!(install("local", InstallOptions::default()), InstallOutcome::Review(_)));
+        assert!(matches!(install("file", options()), InstallOutcome::Review(_)));
+        assert!(begin_install_with_options(state, bytes.clone(), scope.clone(), "portal:other", false, false, options()).is_err());
+        let mut custom = Vec::new();
+        {
+            let mut zip = zip::ZipWriter::new(Cursor::new(&mut custom));
+            let opts = zip::write::SimpleFileOptions::default();
+            for (name, body) in [
+                ("manifest.json", json!({"schema":"mini.app/v1", "id":"com.example.app", "name":"Example", "version":"1.0.0", "publisher":{"id":"example", "name":"Example"}, "description":"Example", "entry":{"ui":"ui/index.html"}, "views":[{"id":"main", "title":"Main", "slots":["pane"]}], "capabilities":[{"id":"vault", "reason":"Sign in"}]}).to_string()),
+                ("ui/index.html", "<!doctype html>".into()),
+            ] {
+                zip.start_file(name, opts).unwrap();
+                zip.write_all(body.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        for source in ["file", "portal:other", "local"] {
+            assert!(matches!(begin_install_with_options(state, custom.clone(), scope.clone(), source, false, false, options()).unwrap(), InstallOutcome::Review(_)));
+        }
+        state.reviews.lock().unwrap().clear();
+        let InstallOutcome::Installed(app) = install("local", options()) else { panic!("bundled app should install") };
+        assert!(state.reviews.lock().unwrap().is_empty());
+        let grants = state.store.grant_list(Some(&app.id)).unwrap();
+        for cap in &app.manifest.capabilities {
+            if !AUTO_GRANTED.contains(&cap.id.as_str()) {
+                assert!(grants.iter().any(|g| g.capability == cap.id && g.decision == RuleDecision::Allow), "{}", cap.id);
+            }
+        }
+        let mut previous = *app;
+        previous.source = "portal:other".into();
+        state.store.app_upsert(&previous).unwrap();
+        let replace = InstallOptions { replace: true, trust_first_party: true };
+        assert!(matches!(install("local", replace), InstallOutcome::Review(_)));
+    }
+
+    #[tokio::test]
+    async fn totp_use_by_an_app_creates_a_credential_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+        let scope = Scope { kind: ScopeKind::User, id: None };
+        let InstallOutcome::Installed(mut app) = begin_install(state, local_package_bytes("dev.mini.notes").unwrap(), scope, "local", false, true).unwrap() else { panic!("install") };
+        app.manifest.capabilities.push(serde_json::from_value(json!({"id": "vault", "reason": "Verification codes"})).unwrap());
+        state.store.app_upsert(&app).unwrap();
+        let mut events = state.events.subscribe();
+        let state = state.clone();
+        let app_id = app.id.clone();
+        let task = tokio::spawn(async move {
+            crate::caps::call(&state, Actor::App { app_id: app_id.clone() }, app_id, None, "vault", "totpCode", json!({})).await
+        });
+        let event = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let event = events.recv().await.unwrap();
+                if event.kind == "request.created" { break event; }
+            }
+        }).await.unwrap();
+        assert_eq!(event.payload["request"]["kind"], "credential");
+        assert_eq!(event.payload["request"]["action"], "cap:vault.totpCode");
+        task.abort();
+    }
+}
