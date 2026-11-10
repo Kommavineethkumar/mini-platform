@@ -10,13 +10,15 @@
 //
 // Times are local (Date), like the clock the person sees.
 
-export type SidebarLayout = "browser" | "day" | "stacks";
+export type SidebarLayout = "browser" | "day" | "stacks" | "zero" | "sites";
 export const LAYOUTS: { id: SidebarLayout; label: string; hint: string }[] = [
   { id: "browser", label: "Browser", hint: "Favourites, tabs and folders, then your apps' sections" },
   { id: "day", label: "Day", hint: "Today on a timeline, with snoozed items under Later" },
   { id: "stacks", label: "Stacks", hint: "One pile on screen, the rest waiting with thumbnails" },
+  { id: "zero", label: "Tab Zero", hint: "Open and snoozed items in an inbox" },
+  { id: "sites", label: "Sites", hint: "Browse tabs by site" },
 ];
-export const isLayout = (v: unknown): v is SidebarLayout => v === "browser" || v === "day" || v === "stacks";
+export const isLayout = (v: unknown): v is SidebarLayout => LAYOUTS.some((layout) => layout.id === v);
 
 export type EntryKind = "tab" | "task" | "session" | "chat" | "run" | "item";
 export interface SbEntry {
@@ -374,3 +376,23 @@ export function tidyPrompt(loose: readonly SbEntry[], piles: readonly Pile[]): s
     "Use the Browser's actions to group the tabs. Do not close any tab.",
   ].join("\n");
 }
+
+// Group only by the exact published host: no guessed registrable domain or private URL.
+export function buildSites(entries: readonly SbEntry[], now: number) {
+  const sites = new Map<string, SbEntry[]>();
+  const other: SbEntry[] = [];
+  for (const e of present(entries, now)) {
+    let host = "";
+    if (e.kind === "tab" && !e.redacted && e.url) {
+      try { host = new URL(e.url).host; } catch { /* Invalid URLs stay in Everything else. */ }
+    }
+    if (!host) other.push(e);
+    else sites.set(host, [...(sites.get(host) ?? []), e]);
+  }
+  return { sites: [...sites].map(([host, entries]) => ({ host, entries })), other };
+}
+
+export function buildInbox(entries: readonly SbEntry[], now: number) {
+  return { open: present(entries, now), later: entries.filter((e) => isSnoozed(e, now)).sort((a, b) => eTime(a) - eTime(b)) };
+}
+const eTime = (e: SbEntry) => e.snoozedUntil ?? 0;

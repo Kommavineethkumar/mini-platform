@@ -5,7 +5,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .shell { position: fixed; inset: 0; background: var(--side); overflow: hidden; --sbw: 252px; }
-.shell.rail { --sbw: 56px; }
+.shell.rail { --sbw: 68px; }
 .shell.nosb { --sbw: 0px; }
 .skip { position: absolute; left: 8px; top: -40px; z-index: 100; background: var(--accent); color: var(--on-accent); padding: 6px 10px; border-radius: 8px; }
 .skip:focus { top: 8px; }

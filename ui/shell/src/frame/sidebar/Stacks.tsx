@@ -1,6 +1,7 @@
 // Stacks layout (direction 07): the active pile's entries on top, the other piles with tiny thumbnails and counts,
 // and "N loose tabs" with a Tidy button that hands them to the Agent app.
 import { Icon } from "@mini/kit";
+import { useState } from "preact/hooks";
 import { buildStacks, keyOf, pileSubtitle, tidyPrompt, type Pile } from "../../state/sidebarModel";
 import { appName, choosePile, chosenPile, entries, now } from "../../state/sidebar";
 import { appById, openView, toast } from "../../state/store";
@@ -23,8 +24,10 @@ function PileThumbs({ p }: { p: Pile }) {
 }
 
 export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
+  const [showLoose, setShowLoose] = useState(false);
   const s = buildStacks(entries.value, now.value, chosenPile.value, appName);
   const swapIn = (p: Pile) => {
+    setShowLoose(false);
     choosePile(p.id);
     const first = [...p.entries].sort((a, b) => (b.lastActiveAt ?? b.openedAt ?? 0) - (a.lastActiveAt ?? a.openedAt ?? 0))[0];
     if (first && p.id.startsWith("g:")) void sidebarCommand(first, "activate");
@@ -33,7 +36,8 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     if (!appById.value.get(AGENT)?.enabled) { toast("Install the Agent app to tidy tabs into piles.", { icon: "agent" }); return; }
     openView({ appId: AGENT, viewId: "panel", params: { prompt: tidyPrompt(s.loose, [...(s.active ? [s.active] : []), ...s.piles]), send: true, source: "sidebar" } });
   };
-  const top = s.active;
+  const top = showLoose && s.loose.length ? null : s.active;
+  const piles = top ? s.piles : [...(s.active ? [s.active] : []), ...s.piles];
   const topEntries = top ? top.entries : s.loose;
   return (
     <>
@@ -47,11 +51,11 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
           {topEntries.map((e) => <EntryRow key={keyOf(e)} node={{ entry: e, children: [] }} onMenu={onMenu} />)}
         </div>
       )}
-      {s.piles.length > 0 && (
+      {piles.length > 0 && (
         <>
-          <div class="sb-secrow"><div class="sb-sechead static"><span class="grow">Stacks</span><span class="sb-meta num">{s.piles.length}</span></div></div>
-          {s.piles.map((p) => (
-            <button type="button" key={p.id} class="sb-pilerow" onClick={() => swapIn(p)} aria-label={`${p.title}, ${pileSubtitle(p)}. Swap in`}>
+          <div class="sb-secrow"><div class="sb-sechead static"><span class="grow">Stacks</span><span class="sb-meta num">{piles.length}</span></div></div>
+          {piles.map((p) => (
+            <button type="button" key={p.id} class="sb-pilerow" onClick={() => swapIn(p)} aria-label={`${p.title}, ${pileSubtitle(p)}. Show stack`}>
               <PileThumbs p={p} />
               <span class="tx"><span class="nm">{p.title}</span><span class="sub">{pileSubtitle(p)}</span></span>
             </button>
@@ -61,7 +65,7 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       {top && s.loose.length > 0 && (
         <div class="sb-loose">
           <span class="sb-fstack">{s.loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
-          <button type="button" class="t" onClick={() => choosePile(null)} title="Show the loose tabs">{s.loose.length} loose {s.loose.length === 1 ? "tab" : "tabs"}</button>
+          <button type="button" class="t" onClick={() => setShowLoose(true)} title="Show the loose tabs">{s.loose.length} loose {s.loose.length === 1 ? "tab" : "tabs"}</button>
           <button type="button" class="sb-tidy" onClick={tidy} aria-label="Tidy: ask the agent to sort loose tabs into piles"><Icon name="wand" size={13} />Tidy</button>
         </div>
       )}

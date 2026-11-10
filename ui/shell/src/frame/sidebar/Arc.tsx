@@ -15,7 +15,7 @@ function FolderRow({ f, onMenu }: { f: Folder; onMenu: (m: MenuAt) => void }) {
   return (
     <>
       <div class="sb-item">
-        <button type="button" class="sb-r" aria-expanded={open} onClick={() => toggleFold(key)} aria-label={`${f.title}, folder, ${f.count} tabs`}>
+        <button type="button" class="sb-r" aria-expanded={open} onClick={() => toggleFold(key)} aria-label={`${f.title}, folder, ${f.count} ${f.count === 1 ? "tab" : "tabs"}`}>
           <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
           <span style={{ display: "flex", color: TAG[f.color?.toLowerCase() ?? ""] ?? f.color ?? "var(--sb-label2)" }}><Icon name="folder" size={15} /></span>
           <span class="t">{f.title}</span>
@@ -34,7 +34,7 @@ function EarlierRow({ nodes, label, onMenu }: { nodes: Node[]; label: string; on
   return (
     <>
       <div class="sb-item">
-        <button type="button" class="sb-r dim" aria-expanded={open} onClick={() => toggleFold("earlier")} aria-label={`${label}, ${all.length} tabs`}>
+        <button type="button" class="sb-r dim" aria-expanded={open} onClick={() => toggleFold("earlier")} aria-label={`${label}, ${all.length} ${all.length === 1 ? "tab" : "tabs"}`}>
           <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
           <span style={{ display: "flex", color: "var(--sb-label3)" }}><Icon name="history" size={15} /></span>
           <span class="t">{label}</span>

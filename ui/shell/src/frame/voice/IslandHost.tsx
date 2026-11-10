@@ -38,7 +38,7 @@ const frames = (n: number) => new Promise<void>((resolve) => {
 
 export function currentGeometry(): Geometry {
   const m = sidebarMode.value;
-  return geometry({ winW: winW.value, winH: winH.value, sbw: m === "full" ? sidebarWidth.value : m === "rail" ? 56 : 0, desktop, sidebarFull: m === "full" });
+  return geometry({ winW: winW.value, winH: winH.value, sbw: m === "full" ? sidebarWidth.value : m === "rail" ? 68 : 0, desktop, sidebarFull: m === "full" });
 }
 
 /** The DOM half of the mode change: place the wrapper, run the animation, report where it got to. */

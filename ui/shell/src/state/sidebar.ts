@@ -117,6 +117,10 @@ export function toggleFold(key: string) {
   store.set(local, FOLD_KEY, [...s]);
 }
 
+const siteKey = () => `mini.sidebar.site.${activeWorkspaceId.value}`;
+export const chosenSite = signal<string | null>(null);
+export function chooseSite(host: string) { chosenSite.value = host; store.set(session, siteKey(), host); }
+
 const pileKey = () => `mini.sidebar.pile.${activeWorkspaceId.value}`;
 export const chosenPile = signal<string | null>(null);
 export function choosePile(id: string | null) { chosenPile.value = id; store.set(local, pileKey(), id); }
@@ -152,6 +156,7 @@ export function wireSidebar() {
     void activeWorkspaceId.value;
     void apps.value;
     chosenPile.value = store.get<string | null>(local, pileKey(), null);
+    chosenSite.value = store.get<string | null>(session, siteKey(), null);
     soon(0);
   });
   void readDefault();

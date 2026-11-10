@@ -1,6 +1,6 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
 import { effect } from "@preact/signals";
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { columns } from "../state/layout";
 import {
@@ -87,6 +87,28 @@ export function Overlays() {
 export function Frame() {
   useGlobalKeys();
   const mode = sidebarMode.value;
+  const [peek, setPeek] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const peekHovered = useRef(false);
+  const cancelPeek = () => clearTimeout(timer.current);
+  const startPeek = () => {
+    if (sidebarSheet.value) return;
+    cancelPeek();
+    timer.current = setTimeout(() => { peekHovered.current = true; setPeek(true); sidebarSheet.value = true; }, 400);
+  };
+  const leavePeek = (event: MouseEvent, menuFocused = false) => {
+    cancelPeek();
+    if (event.currentTarget instanceof HTMLElement && event.currentTarget.classList.contains("rail") && event.relatedTarget instanceof Node && document.querySelector(".sidebar.sheet")?.contains(event.relatedTarget)) return;
+    peekHovered.current = false;
+    if (peek && !menuFocused && !document.querySelector(".sidebar.sheet")?.contains(document.activeElement)) sidebarSheet.value = false;
+  };
+  const blurPeek = (event: FocusEvent) => {
+    const next = event.relatedTarget;
+    if (!peekHovered.current && !(next instanceof Node && document.querySelector(".sidebar.sheet")?.contains(next))) sidebarSheet.value = false;
+  };
+  useEffect(() => { if (!sidebarSheet.value) setPeek(false); }, [sidebarSheet.value]);
+  useEffect(() => { cancelPeek(); }, [mode]);
+  useEffect(() => cancelPeek, []);
   const f = focused.value;
   useEffect(() => {
     const live = f ? titles.value[f.id]?.title : "";
@@ -96,17 +118,17 @@ export function Frame() {
 
   return (
     <div class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${dragging.value ? " is-dragging" : ""}${isInteracting() && !dragging.value ? " is-resizing" : ""}`}
-      style={{ "--sbw": mode === "full" ? `${sidebarWidth.value}px` : mode === "rail" ? "56px" : "0px" }}>
+      style={{ "--sbw": mode === "full" ? `${sidebarWidth.value}px` : mode === "rail" ? "68px" : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; (document.querySelector<HTMLElement>(id ? `iframe[data-item="${CSS.escape(id)}"]` : ".pane") ?? document.querySelector<HTMLElement>(".pane"))?.focus(); }}>Skip to content</a>
-      {mode !== "hidden" && <Sidebar />}
+      {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
       <TopBand />
       <main id="main" class="main"><Panes /></main>
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
       <FrameLayer />
       {sidebarSheet.value && (mode !== "full") && (
         <>
-          <div class="sb-scrim" onClick={() => { sidebarSheet.value = false; }} />
-          <Sidebar sheet />
+          {!peek && <div class="sb-scrim" onClick={() => { sidebarSheet.value = false; }} />}
+          <Sidebar sheet peek={peek} onPeekEnter={() => { peekHovered.current = true; }} onPeekLeave={leavePeek} onPeekBlur={blurPeek} />
         </>
       )}
       <Overlays />

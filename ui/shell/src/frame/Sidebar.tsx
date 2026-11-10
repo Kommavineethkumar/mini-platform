@@ -23,6 +23,12 @@ import { setSidebarLayout, sidebarLayout, wireSidebar } from "../state/sidebar";
 import { ArcList, PinButton, usePins } from "./sidebar/Arc";
 import { DayHeader, DayList } from "./sidebar/Day";
 import { StacksList } from "./sidebar/Stacks";
+import { InboxList } from "./sidebar/Inbox";
+import { SitesList } from "./sidebar/Sites";
+import { entries, now } from "../state/sidebar";
+import { keyOf, present } from "../state/sidebarModel";
+import { EntryIcon } from "./sidebar/rows";
+import { sidebarCommand } from "./sidebar/commands";
 import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 import { SidebarWidgets } from "./sidebar/Widgets";
 import { wireWidgets } from "../state/widgets";
@@ -98,7 +104,7 @@ function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: () => v
 function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
   const cur = sidebarLayout.value;
   const pick = (l: SidebarLayout) => () => { onClose(); setSidebarLayout(l, "window"); };
-  const ICON: Record<SidebarLayout, string> = { browser: "list", day: "clock", stacks: "layers" };
+  const ICON: Record<SidebarLayout, string> = { browser: "list", day: "clock", stacks: "layers", zero: "check", sites: "globe" };
   return (
     <Popover x={x} y={y} width={268} onClose={onClose} label="Sidebar">
       <div class="sb-mh">Sidebar layout</div>
@@ -164,7 +170,7 @@ function AppButton({ a, big }: { a: InstalledApp; big?: boolean }) {
 // ---------------------------------------------------------------- the sidebar
 type Menu = { kind: "ctx" | "acct" | "layout"; x: number; y: number } | null;
 
-export function Sidebar({ sheet }: { sheet?: boolean }) {
+export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur }: { sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void }) {
   useEffect(() => { wireSidebar(); wireLauncher(); wireUpdates(); wireWidgets(); }, []);
   const mode = sheet ? "full" : sidebarMode.value;
   const rail = mode === "rail";
@@ -175,8 +181,17 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
   const label = activeLabel.value;
   const pins = usePins();
   const root = useRef<HTMLElement>(null);
+  const previousFocus = useRef(document.activeElement as HTMLElement | null);
+  useEffect(() => {
+    if (!peek || (!menu && !entryMenu)) return;
+    const onMenuBlur = (event: FocusEvent) => {
+      if (event.target instanceof Element && event.target.closest('[role=menu]') && !(event.relatedTarget instanceof Element && event.relatedTarget.closest('[role=menu]'))) onPeekBlur?.(event);
+    };
+    document.addEventListener("focusout", onMenuBlur);
+    return () => document.removeEventListener("focusout", onMenuBlur);
+  }, [peek, menu, entryMenu, onPeekBlur]);
   // The floating sheet is a pop-up: Escape closes it, and focus goes back to the button that opened it.
-  useFocusScope(root, { onEscape: sheet ? () => { sidebarSheet.value = false; } : undefined, autofocus: !!sheet, restore: !!sheet });
+  useFocusScope(root, { onEscape: sheet ? () => { if (peek && root.current?.contains(document.activeElement) && previousFocus.current?.isConnected) previousFocus.current.focus(); sidebarSheet.value = false; } : undefined, autofocus: !!sheet && !peek, restore: !!sheet && !peek });
   const at = (e: MouseEvent, dx = 0) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: r.left + dx, y: r.bottom + 4 }; };
   const upAt = (e: MouseEvent, w: number) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)), y: r.top - 6 }; };
   const acctLabel = t?.accounts.find((a) => a.id === t.active?.account)?.orgs.find((o) => o.id === t.active?.org)?.name ?? "Personal";
@@ -210,7 +225,7 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
   };
 
   return (
-    <aside ref={root} tabIndex={sheet ? -1 : undefined} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar">
+    <aside ref={root} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest('[role=menu]'))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest('[role=menu]'))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar">
       <div class={`drag${TRAFFIC ? " traffic" : ""}`}>
         {!rail && (
           <>
@@ -230,6 +245,7 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
             {rail_.shown.map((a) => <AppButton key={a.id} a={a} />)}
             <button type="button" class="app-btn" aria-label={hiddenLabel(rail_.hidden.length)} title="All apps (⇧⌘A)" aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={openLauncher}>{allBtn(rail_.hidden.length)}</button>
           </div>
+          <IconButton icon="sidebar" label="Show sidebar" onClick={() => { sidebarSheet.value = true; }} />
           <IconButton icon="layers" label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any, 40) })} />
         </div>
       ) : (
@@ -255,7 +271,11 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
       )}
 
       <nav class="sb-scroll" aria-label={lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
-        {!rail && (lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />)}
+        {rail ? present(entries.value, now.value).filter((e) => e.kind === "tab").map((e) => (
+          <button key={keyOf(e)} type="button" class={`app-btn${e.state?.active ? " sel" : ""}`} title={e.title} aria-label={e.title} aria-current={e.state?.active ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
+            <EntryIcon e={e} />{e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}
+          </button>
+        )) : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
       </nav>
 
       {!rail && <SidebarWidgets />}
@@ -288,7 +308,7 @@ export function Sidebar({ sheet }: { sheet?: boolean }) {
       {menu?.kind === "ctx" && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "acct" && <AccountMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "layout" && <LayoutMenu x={Math.max(8, menu.x)} y={menu.y} onClose={() => setMenu(null)} />}
-      {entryMenu && !entryMenu.snooze && <EntryMenu m={entryMenu} snooze={lay === "day"} onClose={() => setEntryMenu(null)} onSnooze={(m) => setEntryMenu(m)} />}
+      {entryMenu && !entryMenu.snooze && <EntryMenu m={entryMenu} snooze={lay === "day" || lay === "zero"} onClose={() => setEntryMenu(null)} onSnooze={(m) => setEntryMenu(m)} />}
       {entryMenu?.snooze && <SnoozeMenu e={entryMenu.e} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} />}
     </aside>
   );

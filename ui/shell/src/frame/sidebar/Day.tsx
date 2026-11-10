@@ -1,5 +1,5 @@
 // Day layout (direction 06): today on a time spine with a red Now line; earlier hours folded into one row; snoozed
-// entries under "Later" (Tonight / Tomorrow / Mon 9:00); a footnote about nightly filing.
+// entries under "Later" (Tonight / Tomorrow / Mon 9:00).
 import { buildDay, keyOf, type SbEntry } from "../../state/sidebarModel";
 import { entries, folded, now, toggleFold } from "../../state/sidebar";
 import { EntryIcon, EntryRow, Moon, type MenuAt } from "./rows";
@@ -57,10 +57,10 @@ export function DayList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       {d.later.length > 0 && (
         <>
           <div class="sb-secrow"><div class="sb-sechead static"><Moon size={13} /><span class="grow" style={{ marginLeft: 3 }}>Later</span><span class="sb-meta num">{d.later.length}</span></div></div>
-          {d.later.map((l) => <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} dim meta={<span class="sb-meta hx">{l.label}</span>} />)}
+          {d.later.map((l) => <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} dim metaLabel={`Snoozed until ${l.label}`} meta={<span class="sb-meta hx">{l.label}</span>} />)}
         </>
       )}
-      <div class="sb-dusk"><Moon size={13} /><span>At 2 AM, today is filed into History. Tomorrow starts with just your pins and what you snoozed.</span></div>
+
     </>
   );
 }

@@ -1,0 +1,38 @@
+import { useState } from "preact/hooks";
+import { Icon } from "@mini/kit";
+import { entries, isSynthetic, now } from "../../state/sidebar";
+import { buildInbox, domainOf, keyOf, snoozeLabel, type SbEntry } from "../../state/sidebarModel";
+import { EntryIcon, Moon, type MenuAt } from "./rows";
+import { sidebarCommand } from "./commands";
+import "./inbox-sites.css";
+
+export function InboxList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
+  const [tab, setTab] = useState<"open" | "later">("open");
+  const model = buildInbox(entries.value, now.value);
+  const list = model[tab];
+  return <>
+    <div class="sb-inbox-title">Inbox <span>{model.open.length}</span></div>
+    <div class="sb-inbox-tabs" role="group" aria-label="Inbox filter">
+      <button type="button" aria-pressed={tab === "open"} onClick={() => setTab("open")}>Open</button>
+      <button type="button" aria-pressed={tab === "later"} onClick={() => setTab("later")}>Later {model.later.length || ""}</button>
+    </div>
+    {list.map((e) => <InboxRow key={keyOf(e)} e={e} later={tab === "later"} onMenu={onMenu} />)}
+    {!list.length && <div class="sb-empty">{tab === "open" ? "No open items." : "No snoozed items."}</div>}
+  </>;
+}
+
+function InboxRow({ e, later, onMenu }: { e: SbEntry; later: boolean; onMenu: (m: MenuAt) => void }) {
+  const detail = later && e.snoozedUntil ? snoozeLabel(e.snoozedUntil, now.value) : e.subtitle || domainOf(e.url);
+  return <div class={`sb-inbox-row${e.state?.active ? " sel" : ""}`} data-entry={keyOf(e)} data-redacted={e.redacted ? "true" : undefined}
+    onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }}>
+    <span class={`sb-inbox-dot${e.state?.unread ? " unread" : ""}`} aria-label={e.state?.unread ? "Unread" : undefined} />
+    <button type="button" class="sb-inbox-open" aria-current={e.state?.active ? "true" : undefined} aria-label={[e.title, detail, e.state?.unread ? "unread" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : ""].filter(Boolean).join(", ")} onClick={() => void sidebarCommand(e, "activate")} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
+      <EntryIcon e={e} /><span class="sb-inbox-text"><span>{e.title}</span>{detail && <small>{detail}</small>}</span>
+      {e.state?.loading && <Icon name="clock" size={12} />}
+      {e.state?.audible && <Icon name="speaker" size={12} />}
+      {e.state?.badge !== undefined && e.state.badge !== 0 && <span class="sb-meta">{e.state.badge}</span>}
+    </button>
+    {!later && (e.kind === "tab" || e.kind === "session") && !isSynthetic(e) && <button type="button" class="sb-inbox-done" aria-label={`Done ${e.title} (close)`} title="Done (close)" onClick={() => void sidebarCommand(e, "close")}><Icon name="check" size={13} /></button>}
+    {!later && <button type="button" class="sb-inbox-later" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(event) => { const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon /></button>}
+  </div>;
+}

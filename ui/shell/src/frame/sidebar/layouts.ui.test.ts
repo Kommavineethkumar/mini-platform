@@ -1,0 +1,64 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { apps } from "../../state/store";
+import { chosenPile, folded, now, sidebarEntries } from "../../state/sidebar";
+import type { SbEntry } from "../../state/sidebarModel";
+import { DayList } from "./Day";
+import { ArcList } from "./Arc";
+import { StacksList } from "./Stacks";
+import { EntryRow } from "./rows";
+import { sidebarCommand } from "./commands";
+
+vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
+const entry = (id: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId: "browser", id, kind: "tab", title: id, ...extra });
+let root: HTMLElement;
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  apps.value = [{ id: "browser", enabled: true, manifest: { name: "Browser", capabilities: [] } } as never];
+  sidebarEntries.value = []; chosenPile.value = null; folded.value = new Set();
+  now.value = new Date(2026, 10, 10, 15, 0).getTime();
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.clearAllMocks(); });
+
+it("folds earlier Source tabs and activates them after reopening", () => {
+  sidebarEntries.value = [entry("Earlier tab", { lastActiveAt: new Date(2026, 10, 10, 9).getTime() })];
+  act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+  const fold = root.querySelector<HTMLButtonElement>('[aria-label="Earlier today, 1 tab"]')!;
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
+  act(() => fold.click());
+  expect(root.querySelector('[aria-label="Earlier tab"]')).toBeNull();
+  act(() => fold.click());
+  act(() => root.querySelector<HTMLButtonElement>('[aria-label="Earlier tab"]')!.click());
+  expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Earlier tab" }), "activate");
+});
+
+it("shows snoozed state accessibly without claiming automatic history filing", () => {
+  sidebarEntries.value = [entry("Later tab", { snoozedUntil: now.value + 3600000 })];
+  act(() => render(h(DayList, { onMenu: vi.fn() }), root));
+  expect(root.textContent).not.toContain("2 AM");
+  expect(root.querySelector('[aria-label*="Snoozed until"]')).not.toBeNull();
+});
+
+it("shows loose tabs and returns to the selected stack", () => {
+  sidebarEntries.value = [entry("Grouped", { group: { id: "g", title: "Project" }, state: { active: true } }), entry("Loose")];
+  act(() => render(h(StacksList, { onMenu: vi.fn() }), root));
+  expect(root.querySelector(".sb-stackh .nm")?.textContent).toBe("Project");
+  act(() => root.querySelector<HTMLButtonElement>('[title="Show the loose tabs"]')!.click());
+  expect(root.querySelector(".sb-stackh .nm")?.textContent).toBe("Tabs");
+  expect(root.querySelector(".sb-onscreen")?.textContent).toContain("Loose");
+  act(() => root.querySelector<HTMLButtonElement>(".sb-pilerow")!.click());
+  expect(root.querySelector(".sb-stackh .nm")?.textContent).toBe("Project");
+  expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Grouped" }), "activate");
+});
+
+it("exposes row state and opens its menu from the keyboard", () => {
+  const onMenu = vi.fn();
+  const e = entry("Audio", { state: { audible: true, unread: true, loading: true } });
+  act(() => render(h(EntryRow, { node: { entry: e, children: [] }, onMenu }), root));
+  const button = root.querySelector<HTMLButtonElement>(".sb-r")!;
+  expect(button.getAttribute("aria-label")).toContain("playing audio, loading, unread");
+  act(() => { button.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true })); });
+  expect(onMenu).toHaveBeenCalledWith(expect.objectContaining({ e }));
+});

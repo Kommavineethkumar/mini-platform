@@ -50,13 +50,13 @@ function Meta({ e }: { e: SbEntry }) {
 export interface MenuAt { e: SbEntry; x: number; y: number; snooze?: boolean }
 
 /** An entry row: a button (activate), hover buttons (snooze, close) and its children (lineage). */
-export function EntryRow({ node, level = 0, onMenu, snooze, meta, dim }: { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; dim?: boolean }) {
+export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim }: { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; metaLabel?: string; dim?: boolean }) {
   const e = node.entry;
   const [open, setOpen] = useState(true);
   const kids = node.children;
   const closable = e.kind === "tab" || e.kind === "session";
   const sub = e.kind === "tab" ? domainOf(e.url) : e.subtitle;
-  const label = [e.title, sub, e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : ""].filter(Boolean).join(", ");
+  const label = [e.title, sub, e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : "", e.state?.unread ? "unread" : "", e.state?.badge ? `badge ${e.state.badge}` : "", metaLabel].filter(Boolean).join(", ");
   return (
     <>
       <div class={`sb-item${e.state?.active ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}`} style={{ "--l": level }} data-entry={keyOf(e)} data-redacted={e.redacted ? "true" : undefined}
@@ -67,6 +67,7 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, dim }: { node:
           </button>
         )}
         <button type="button" class="sb-r" aria-current={e.state?.active ? "true" : undefined} aria-label={label} title={sub ? `${e.title}\n${sub}` : e.title}
+          onKeyDown={(ev) => { if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}
           onClick={() => void sidebarCommand(e, "activate")}>
           <EntryIcon e={e} />
           <span class="t">{e.title}</span>
