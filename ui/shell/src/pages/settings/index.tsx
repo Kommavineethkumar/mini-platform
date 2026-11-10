@@ -1,6 +1,6 @@
 // Settings (A7, V1, V2, V3, PM4): General, Agent and access, Models, Vault, Connected agents,
 // Accounts and organisations, Workspaces, Developer.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { SubNav } from "@mini/kit";
 import { api } from "../../api/client";
 import { useLoad } from "../common/hooks";
@@ -24,6 +24,44 @@ import { Running } from "./Running";
 import { Models } from "./Models";
 import { Vault } from "./Vault";
 import { Workspaces } from "./Workspaces";
+import { searchSettings, stepIndex, type SettingsHit } from "./search";
+
+type NavItem = { group: string } | { value: string; label: string; icon: string };
+
+/** The filter above the section list: type to narrow, ↑↓ to pick, Return to open, Escape to clear. */
+function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: (v: string) => void; hits: SettingsHit[]; onPick: (value: string) => void; inputRef: { current: HTMLInputElement | null } }) {
+  const [sel, setSel] = useState(0);
+  useEffect(() => setSel(0), [q]);
+  const cur = hits[Math.min(sel, hits.length - 1)];
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setSel((i) => stepIndex(Math.min(i, hits.length - 1), hits.length, e.key === "ArrowDown" ? 1 : -1)); }
+    else if (e.key === "Enter" && cur) { e.preventDefault(); onPick(cur.value); }
+    else if (e.key === "Escape" && q) { e.preventDefault(); e.stopPropagation(); setQ(""); }
+  };
+  const optId = (v: string) => `set-hit-${v.replace(/[^\w-]/g, "_")}`;
+  return (
+    <div class="set-search">
+      <div class="set-search-f">
+        <Icon name="search" size={13} />
+        <input ref={inputRef} type="search" class="inp" value={q} placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck={false}
+          role="combobox" aria-expanded={!!q.trim() && hits.length > 0} aria-controls="set-hits" aria-autocomplete="list" aria-activedescendant={q.trim() && cur ? optId(cur.value) : undefined}
+          onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} />
+      </div>
+      {q.trim() && (
+        <div id="set-hits" class="set-hits" role="listbox" aria-label="Matching settings">
+          {hits.map((h) => (
+            <button type="button" key={h.value} id={optId(h.value)} role="option" aria-selected={h === cur} tabIndex={-1} class="set-hit" onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(h.value)}>
+              <Icon name={h.icon} size={13} />
+              <span class="tl"><span class="a">{h.label}</span>{h.match && <span class="b">{h.match}</span>}</span>
+            </button>
+          ))}
+          {!hits.length && <div class="set-none">No settings match "{q.trim()}".</div>}
+        </div>
+      )}
+      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{q.trim() ? `${hits.length} ${hits.length === 1 ? "section matches" : "sections match"}` : ""}</span>
+    </div>
+  );
+}
 
 export type Section = "general" | "notifications" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about";
 const SECTIONS: Section[] = ["general", "notifications", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about"];
@@ -65,19 +103,33 @@ export function SettingsPage(props: PageProps) {
   const [section, setSection] = useState<string>(fromRoute);
   useEffect(() => setSection(fromRoute), [fromRoute]);
   const go = (s: string) => { setSection(s); props.navigate("settings", { section: s }); };
+  const [q, setQ] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  // ⌘F / Ctrl+F finds a setting (G4).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "f" || e.key === "F")) { e.preventDefault(); search.current?.focus(); search.current?.select(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // The organisation's policy can warn (this Mini is older than `devices.minVersion`); a failed load shows nothing.
   const policy = useLoad(() => api.policy().catch(() => undefined), []);
   const warnings = policy.data?.warnings ?? [];
   const pages = settingsPages(surfaces.value);
-  const nav = pages.length ? [...NAV, { group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : NAV;
+  const fullNav: NavItem[] = pages.length ? [...NAV, { group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : NAV;
+  const hits = searchSettings(fullNav.filter((n): n is { value: string; label: string; icon: string } => !("group" in n)), q);
+  // While searching, the results list (with the setting that matched) takes the place of the section list.
+  const nav = q.trim() ? [] : fullNav;
   const picked = parsePageValue(section);
   const page = picked ? pages.find((p) => p.appId === picked.appId && p.surface.id === picked.surface) : undefined;
   const View = { general: General, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About }[(picked ? "general" : section) as Section];
   return (
     <Page>
       <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
-        <SubNav<string> title="Settings" items={nav} value={section} onChange={go} />
+        <SubNav<string> items={nav} value={section} onChange={go}
+          header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(v) => { go(v); setQ(""); }} /></>} />
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
           <Body max={920} gap={20}>
             {warnings.map((w) => (

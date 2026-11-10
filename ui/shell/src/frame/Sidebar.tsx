@@ -33,6 +33,7 @@ import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 import { SidebarWidgets } from "./sidebar/Widgets";
 import { wireWidgets } from "../state/widgets";
 import { windowDrag } from "./windowDrag";
+import { sbAnnounce } from "./sidebar/dnd";
 
 const MINI = (window as unknown as { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
 /** The desktop window provides vibrancy on macOS: the sidebar is then transparent. */
@@ -306,6 +307,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         onKeyDown={(e) => { if (e.key === "ArrowLeft") sidebarWidth.value = Math.max(200, sidebarWidth.value - 16); if (e.key === "ArrowRight") sidebarWidth.value = Math.min(320, sidebarWidth.value + 16); }}
         onDblClick={() => { sidebarWidth.value = SIDEBAR_WIDTH_DEFAULT; }} />}
 
+      <span class="sr-only" role="status" aria-live="polite">{sbAnnounce.value}</span>
       {menu?.kind === "ctx" && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "acct" && <AccountMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "layout" && <LayoutMenu x={Math.max(8, menu.x)} y={menu.y} onClose={() => setMenu(null)} />}

@@ -15,6 +15,7 @@ import { dnd, dndEnds, setDnd, wireProactive } from "../state/proactive";
 import { DND_DURATIONS } from "../state/proactiveModel";
 import "./intents.css";
 import { windowDrag } from "./windowDrag";
+import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
 
 // ---------------------------------------------------------------- status items (CONTRACT § 5)
 
@@ -124,6 +125,9 @@ export function TopBand() {
   void paletteOpen.value;
   // While Voice Island owns the band it covers it: nothing underneath may take focus (it is also hidden from screen readers).
   const covered = takeover.value !== "rest";
+  // A single-surface layout mode (X8) keeps the band to the essentials and offers the way back.
+  const lm = layoutMode.value;
+  const focusMode = lm !== "shell";
   return (
     <>
     <header class="topband" onMouseDown={windowDrag} aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
@@ -136,11 +140,16 @@ export function TopBand() {
       <span class="window-drag-space" style={{ flex: 1 }} />
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
       <TopbarActions />
-      <TopbarWidgets />
+      {focusMode && (
+        <button type="button" class="tb-mode nodrag" onClick={() => setLayoutMode("shell")} aria-label={`${modeInfo(lm).label} mode. Show the workspace`} title="Show the workspace (⌘K for anything else)">
+          <Icon name={modeInfo(lm).icon} size={13} /><span>{modeInfo(lm).label} mode</span><span class="sep" aria-hidden="true" />Show workspace
+        </button>
+      )}
+      {!focusMode && <TopbarWidgets />}
       <StatusItems />
       <PresentingSwitch />
       <DndSwitch />
-      <div class="tb-layouts" role="group" aria-label="Layout">
+      {!focusMode && <div class="tb-layouts" role="group" aria-label="Layout">
         {([1, 2, 3] as const).map((m) => (
           <button key={m} type="button" class="ib" aria-label={`${m} pane${m > 1 ? "s" : ""}`} aria-pressed={layout.value.mode === m} title={`${m} pane${m > 1 ? "s" : ""} (⌘${m})`}
             disabled={m > maxPanes.value} onClick={() => setMode(m)}
@@ -150,7 +159,7 @@ export function TopBand() {
             </svg>
           </button>
         ))}
-      </div>
+      </div>}
       <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent)" active={agentOpen} onClick={toggleAgentPanel} />
       <IslandCard />
     </header>

@@ -14,6 +14,9 @@ import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
 import { SectionHead } from "./SettingsUi";
 import { Background } from "./Background";
+import { QuicklinksEditor } from "./Quicklinks";
+import { layoutMode, LAYOUT_MODES, setLayoutMode, type LayoutMode } from "../../state/layoutMode";
+import { surfaceAppFor } from "../../state/layoutModeModel";
 
 export function General(props: PageProps) {
   const cs = useCoreSettings();
@@ -63,9 +66,21 @@ export function General(props: PageProps) {
             control={<div style={{ display: "flex", alignItems: "center", gap: 8 }}><input type="range" min="0" max="100" step="1" aria-label="Sidebar transparency" value={transparency} onInput={(e) => setSidebarTransparency(Number(e.currentTarget.value))} /><span>{transparency}%</span></div>} />}
           <SettingRow title="Sidebar layout" sub="Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."
             control={<Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />
+          <SettingRow title="Layout mode" sub={layoutMode.value === "shell" ? "Workspace shows the sidebar, panes and every app. The others give one app the whole window; ⌘K and ⌘\\ still reach everything." : `${LAYOUT_MODES.find((m) => m.id === layoutMode.value)?.hint}. ⌘K and ⌘\\ still reach everything.`}
+            control={<Select<LayoutMode> label="Layout mode" width={180} value={layoutMode.value} onChange={setLayoutMode}
+              options={LAYOUT_MODES.filter((m) => m.id === "shell" || m.id === layoutMode.value || surfaceAppFor(m.id, installedApps.value)).map((m) => ({ value: m.id, label: m.label }))} />} />
           <SettingRow title="Top-bar island" sub={chooseIsland(installedApps.value, presenter.value === "app").text}
             control={<Button onClick={() => props.navigate("library", { tab: chooseIsland(installedApps.value, presenter.value === "app").kind === "island" ? "installed" : "apps", sub: "" })}>{chooseIsland(installedApps.value, presenter.value === "app").kind === "island" ? "Manage" : "Get Island"}</Button>} />
           <SettingRow title="Welcome tour" sub="Run first-time setup again to add apps, a model or an organisation." control={<Button onClick={() => props.navigate("onboarding")}>Open</Button>} />
+        </div>
+      )}
+      {!(cs.loading && !cs.data) && (
+        <div class="card" style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 500 }}>Quicklinks</div>
+            <div class="muted" style={{ fontSize: 12, marginTop: 2 }}>Open a site from ⌘K by name. Put {"{query}"} in the address to search it: "docs sdk" opens your docs search for "sdk".</div>
+          </div>
+          <QuicklinksEditor value={cs.get<unknown>("palette.quicklinks", [])} save={cs.save} />
         </div>
       )}
       <Background toast={props.toast} />

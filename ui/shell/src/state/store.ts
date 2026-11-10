@@ -18,6 +18,7 @@ import { createMotionSync } from "./motion";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
 import { startTarget } from "./startPage";
 import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
+import { layoutMode } from "./layoutModeModel";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -89,7 +90,8 @@ export const winH = signal(window.innerHeight);
 export const confirmDlg = signal<{ title: string; body: string; confirm: string; danger?: boolean; run: () => void | Promise<void>; /** Called when the person cancels or closes the dialog. */ cancel?: () => void } | null>(null);
 
 export type SidebarMode = "full" | "rail" | "hidden";
-export const sidebarMode = computed<SidebarMode>(() => (winW.value < 800 ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
+/** A single-surface `layout.mode` (X8) tucks the sidebar away like a narrow window does: ⌘\ still opens it as a sheet. */
+export const sidebarMode = computed<SidebarMode>(() => (layoutMode.value !== "shell" || winW.value < 800 ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
 /** Is the sidebar's list on screen: full width, or opened as a sheet in a narrow window (not the icon rail). Apps hear it as `sidebar {visible}` (CONTRACT § 5). */
 export const sidebarShown = computed(() => sidebarMode.value === "full" || sidebarSheet.value);
 export const maxPanes = computed(() => maxPanesFor(winW.value));

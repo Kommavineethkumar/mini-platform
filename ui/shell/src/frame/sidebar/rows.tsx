@@ -7,6 +7,7 @@ import { folded, now, toggleFold } from "../../state/sidebar";
 import { domainOf, keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
 import { sidebarCommand } from "./commands";
 import { Spark } from "./Spark";
+import { dropOnRow, endDrag, keyMove, leave, overRow, sbDrag, sbDrop, startDrag } from "./dnd";
 
 /** SF Symbols' moon, for snoozing (the kit has no moon). */
 export function Moon({ size = 13 }: { size?: number }) {
@@ -50,8 +51,9 @@ function Meta({ e }: { e: SbEntry }) {
 export interface MenuAt { e: SbEntry; x: number; y: number; snooze?: boolean }
 
 /** An entry row: a button (activate), hover buttons (snooze, close) and its children (lineage). */
-export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim }: { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; metaLabel?: string; dim?: boolean }) {
+export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, sibs = "root" }: { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; metaLabel?: string; dim?: boolean; /** The list this row reorders within (Alt+↑ / Alt+↓). */ sibs?: string }) {
   const e = node.entry;
+  const key = keyOf(e);
   const [open, setOpen] = useState(true);
   const kids = node.children;
   const closable = e.kind === "tab" || e.kind === "session";
@@ -59,7 +61,10 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
   const label = [e.title, sub, e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : "", e.state?.unread ? "unread" : "", e.state?.badge ? `badge ${e.state.badge}` : "", metaLabel].filter(Boolean).join(", ");
   return (
     <>
-      <div class={`sb-item${e.state?.active ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}`} style={{ "--l": level }} data-entry={keyOf(e)} data-redacted={e.redacted ? "true" : undefined}
+      <div class={`sb-item${e.state?.active ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDrag.value && keyOf(sbDrag.value) === key ? " lifting" : ""}`} style={{ "--l": level }} data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined}
+        data-drop={sbDrop.value?.key === key ? sbDrop.value.pos : undefined} draggable={!e.redacted}
+        onDragStart={(ev) => { ev.stopPropagation(); startDrag(e, ev); }} onDragEnd={endDrag}
+        onDragOver={(ev) => overRow(e, ev, ev.currentTarget as HTMLElement)} onDragLeave={(ev) => leave(key, ev)} onDrop={(ev) => dropOnRow(e, ev, ev.currentTarget as HTMLElement)}
         onContextMenu={(ev) => { ev.preventDefault(); onMenu({ e, x: ev.clientX, y: ev.clientY }); }}>
         {kids.length > 0 && (
           <button type="button" class="sb-disc" aria-label={open ? `Fold ${e.title}` : `Unfold ${e.title}`} aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -67,7 +72,8 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
           </button>
         )}
         <button type="button" class="sb-r" aria-current={e.state?.active ? "true" : undefined} aria-label={label} title={sub ? `${e.title}\n${sub}` : e.title}
-          onKeyDown={(ev) => { if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}
+          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+          onKeyDown={(ev) => { if (keyMove(e, ev)) return; if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}
           onClick={() => void sidebarCommand(e, "activate")}>
           <EntryIcon e={e} />
           <span class="t">{e.title}</span>
@@ -79,7 +85,7 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
           {!closable && !snooze && (e.actions?.length ?? 0) > 0 && <button type="button" class="sb-x" aria-label={`More for ${e.title}`} title="More" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4 }); }}><Icon name="more" size={12} /></button>}
         </span>
       </div>
-      {open && kids.map((k) => <EntryRow key={keyOf(k.entry)} node={k} level={level + 1} onMenu={onMenu} snooze={snooze} dim={dim} />)}
+      {open && kids.map((k) => <EntryRow key={keyOf(k.entry)} node={k} level={level + 1} onMenu={onMenu} snooze={snooze} dim={dim} sibs={`kids:${key}`} />)}
     </>
   );
 }

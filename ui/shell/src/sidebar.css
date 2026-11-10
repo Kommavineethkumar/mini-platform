@@ -273,3 +273,23 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.glass,
 html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
   background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) calc(100% - var(--sidebar-transparency)), transparent);
 }
+
+/* ---- direct manipulation (B2): lifted row, insertion hairline, folder and pile drop targets ---- */
+.sb-item[draggable="true"] { -webkit-user-drag: element; }
+.sb-item.lifting { opacity: .45; transition: opacity var(--dur-fast) var(--ease); }
+.sb-item[data-drop="before"]::before, .sb-item[data-drop="after"]::after {
+  content: ""; position: absolute; left: calc(6px + var(--l) * 16px); right: 6px; height: 2px; border-radius: 1px;
+  background: var(--sys-accent); pointer-events: none; transform-origin: left center; animation: sb-hairline var(--dur-fast) var(--ease);
+}
+.sb-item[data-drop="before"]::before { top: -2px; }
+.sb-item[data-drop="after"]::after { bottom: -2px; }
+.sb-item[data-drop="into"], .sb-pilerow[data-drop="into"] { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
+@keyframes sb-hairline { from { opacity: 0; transform: scaleX(.85); } to { opacity: 1; transform: scaleX(1); } }
+:root[data-motion="reduced"] .sb-item[data-drop]::before, :root[data-motion="reduced"] .sb-item[data-drop]::after { animation: none; }
+:root[data-motion="reduced"] .sb-item.lifting { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .sb-item[data-drop]::before, :root:not([data-motion="full"]) .sb-item[data-drop]::after { animation: none; }
+  :root:not([data-motion="full"]) .sb-item.lifting { transition: none; }
+}
+/* A sidebar drag is not a pane drag: keep the panes undimmed (their iframes still stop taking the pointer). */
+.shell.sb-dragging .pane, .shell.sb-dragging .fl-host { opacity: 1; }

@@ -1,5 +1,6 @@
 // Command palette ranking. Pure.
-export type PaletteKind = "action" | "app" | "view" | "setting" | "agent";
+/** `calc` and `quicklink` lead the list; `tab` … `chat` come from other apps (P3, P5, P6) and are never ranked here. */
+export type PaletteKind = "calc" | "quicklink" | "action" | "app" | "view" | "setting" | "tab" | "bookmark" | "history" | "chat" | "agent";
 export type Scope = "all" | "actions" | "apps" | "views" | "settings";
 
 export interface PaletteItem {
@@ -21,9 +22,9 @@ export const SCOPE_KINDS: Record<Scope, PaletteKind[] | null> = {
   views: ["view"],
   settings: ["setting"],
 };
-export const KIND_ORDER: PaletteKind[] = ["action", "app", "view", "setting", "agent"];
-export const KIND_TITLE: Record<PaletteKind, string> = { action: "Actions", app: "Apps", view: "Views", setting: "Settings", agent: "Agent" };
-const KIND_BONUS: Record<PaletteKind, number> = { action: 3, app: 2, view: 1, setting: 0, agent: -1 };
+export const KIND_ORDER: PaletteKind[] = ["calc", "quicklink", "action", "app", "view", "setting", "tab", "bookmark", "history", "chat", "agent"];
+export const KIND_TITLE: Record<PaletteKind, string> = { calc: "Calculator", quicklink: "Quicklinks", action: "Actions", app: "Apps", view: "Views", setting: "Settings", tab: "Open tabs", bookmark: "Bookmarks", history: "History", chat: "Agent chats", agent: "Agent" };
+const KIND_BONUS: Record<PaletteKind, number> = { calc: 0, quicklink: 0, action: 3, app: 2, view: 1, setting: 0, tab: 0, bookmark: 0, history: 0, chat: 0, agent: -1 };
 
 const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
 

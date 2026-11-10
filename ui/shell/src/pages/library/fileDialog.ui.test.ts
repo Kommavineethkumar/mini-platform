@@ -1,0 +1,47 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { FileDialog } from "./FileDialog";
+
+let root: HTMLElement;
+const onInstall = vi.fn();
+const zone = () => root.ownerDocument.querySelector<HTMLElement>('[data-testid="pkg-drop"]')!;
+const PASCAL: Record<string, string> = { dragover: "DragOver", drop: "Drop", dragenter: "DragEnter" };
+async function drop(type: string, data: Record<string, string>, files: unknown[] = []) {
+  const el = zone();
+  const ev = new Event(`on${type}` in el ? type : PASCAL[type]!, { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, "dataTransfer", { value: { getData: (t: string) => data[t] ?? "", files, dropEffect: "" } });
+  await act(async () => { el.dispatchEvent(ev); await new Promise((r) => setTimeout(r, 0)); });
+}
+const pathField = () => root.ownerDocument.querySelector<HTMLInputElement>("input.inp")!;
+
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  act(() => render(h(FileDialog, { onClose: vi.fn(), onInstall }), root));
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.clearAllMocks(); });
+
+it("highlights while a file is over it and fills the path from a Finder drop", async () => {
+  await drop("dragover", {});
+  expect(zone().classList.contains("over")).toBe(true);
+  await drop("drop", { "text/uri-list": "file:///Users/me/Builds/notes-1.0.0.minipkg" });
+  expect(zone().classList.contains("over")).toBe(false);
+  expect(pathField().value).toBe("/Users/me/Builds/notes-1.0.0.minipkg");
+  expect(root.ownerDocument.body.textContent).toContain("Ready to install notes-1.0.0.minipkg.");
+  const go = [...root.ownerDocument.querySelectorAll("button")].find((b) => b.textContent === "Continue")!;
+  act(() => go.click());
+  expect(onInstall).toHaveBeenCalledWith("/Users/me/Builds/notes-1.0.0.minipkg");
+});
+
+it("explains a dropped file that is not a package", async () => {
+  await drop("drop", { "text/uri-list": "file:///Users/me/notes.zip" });
+  expect(root.ownerDocument.body.textContent).toContain("The file should end in .minipkg.");
+});
+
+it("asks for the location of a file the engine gave without a path", async () => {
+  const file = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], "notes.minipkg");
+  await drop("drop", {}, [file]);
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  expect(root.ownerDocument.body.textContent).toContain("Mini got notes.minipkg but not where it is on disk.");
+});

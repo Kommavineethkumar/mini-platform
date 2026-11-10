@@ -7,6 +7,7 @@ import { appName, choosePile, chosenPile, entries, now } from "../../state/sideb
 import { appById, openView, toast } from "../../state/store";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
+import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 
 const AGENT = "dev.mini.agent";
 
@@ -21,6 +22,20 @@ function PileThumbs({ p }: { p: Pile }) {
       ))}
     </span>
   );
+}
+
+/** A pile backed by an app group (`g:<appId>:<groupId>`) takes dropped tabs of that app. */
+function pileDrop(p: Pile) {
+  const appId = p.entries[0]?.appId;
+  if (!appId || !p.id.startsWith(`g:${appId}:`)) return {};
+  const groupId = p.id.slice(`g:${appId}:`.length);
+  const key = `folder:${appId}:${groupId}`;
+  return {
+    "data-drop": sbDrop.value?.key === key ? "into" : undefined,
+    onDragOver: (ev: DragEvent) => overFolder(appId, groupId, ev),
+    onDragLeave: (ev: DragEvent) => leave(key, ev),
+    onDrop: (ev: DragEvent) => dropOnFolder(appId, groupId, p.title, ev),
+  };
 }
 
 export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
@@ -48,14 +63,15 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
             <span class="nm">{top ? top.title : "Tabs"}</span>
             <span class="sb-meta num">{topEntries.length}</span>
           </div>
-          {topEntries.map((e) => <EntryRow key={keyOf(e)} node={{ entry: e, children: [] }} onMenu={onMenu} />)}
+          {topEntries.map((e) => <EntryRow key={keyOf(e)} node={{ entry: e, children: [] }} onMenu={onMenu} sibs={`pile:${top?.id ?? "loose"}`} />)}
         </div>
       )}
       {piles.length > 0 && (
         <>
           <div class="sb-secrow"><div class="sb-sechead static"><span class="grow">Stacks</span><span class="sb-meta num">{piles.length}</span></div></div>
           {piles.map((p) => (
-            <button type="button" key={p.id} class="sb-pilerow" onClick={() => swapIn(p)} aria-label={`${p.title}, ${pileSubtitle(p)}. Show stack`}>
+            <button type="button" key={p.id} class="sb-pilerow" onClick={() => swapIn(p)} aria-label={`${p.title}, ${pileSubtitle(p)}. Show stack`}
+              {...pileDrop(p)}>
               <PileThumbs p={p} />
               <span class="tx"><span class="nm">{p.title}</span><span class="sub">{pileSubtitle(p)}</span></span>
             </button>

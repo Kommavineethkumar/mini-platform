@@ -1,21 +1,64 @@
-// Install from file: the host reads the path, so the field takes a path on this Mac.
+// Install from file: the host reads the path, so the field takes a path on this computer. A .minipkg can also be
+// dropped on the dialog (PL-14); see drop.ts for where the path comes from.
 import { useState } from "preact/hooks";
-import { Button, Dialog, Field } from "@mini/kit";
+import { Button, Dialog, Field, Icon } from "@mini/kit";
 import { validatePackagePath } from "./paths";
+import { readDrop, sniffPackage } from "./drop";
 
 export function FileDialog(props: { onClose: () => void; onInstall: (path: string) => void }) {
   const [path, setPath] = useState("");
   const [err, setErr] = useState<string | undefined>();
-  const go = () => {
-    const e = validatePackagePath(path);
+  const [over, setOver] = useState(false);
+  const [note, setNote] = useState("");
+  const go = (p = path) => {
+    const e = validatePackagePath(p);
     if (e) return setErr(e);
-    props.onInstall(path.trim());
+    props.onInstall(p.trim());
+  };
+  const onDragOver = (e: DragEvent) => {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    if (!over) setOver(true);
+  };
+  const onDragLeave = (e: DragEvent) => {
+    const to = e.relatedTarget as Node | null;
+    if (!to || !(e.currentTarget as HTMLElement).contains(to)) setOver(false);
+  };
+  const onDrop = async (e: DragEvent) => {
+    e.preventDefault();
+    setOver(false);
+    setErr(undefined);
+    const got = readDrop(e.dataTransfer);
+    if (got.kind === "path") {
+      setPath(got.path);
+      const bad = validatePackagePath(got.path);
+      if (bad) { setErr(bad); setNote(""); return; }
+      setNote(`Ready to install ${got.path.split(/[\\/]/).pop()}.`);
+      return;
+    }
+    if (got.kind === "file") {
+      const pkg = /\.minipkg$/i.test(got.file.name) && (await sniffPackage(got.file));
+      setNote("");
+      setErr(pkg
+        ? `Mini got ${got.file.name} but not where it is on disk. Drag it from Finder or Explorer, or paste its full path.`
+        : `${got.file.name} is not a Mini package (.minipkg).`);
+      return;
+    }
+    setErr("Drop a .minipkg file.");
   };
   return (
     <Dialog title="Install from file" sub="Install a .minipkg you built or received. Mini shows its permissions first." width={500} onClose={props.onClose}
-      footer={<><Button onClick={props.onClose}>Cancel</Button><Button kind="primary" onClick={go}>Continue</Button></>}>
-      <Field label="Package path" value={path} onInput={(v) => { setPath(v); setErr(undefined); }} placeholder="/Users/you/builds/notes-1.0.0.minipkg" mono autoFocus onEnter={go}
-        error={err} hint="The host reads this file from disk. Drag-and-drop is not supported yet." />
+      footer={<><Button onClick={props.onClose}>Cancel</Button><Button kind="primary" onClick={() => go()}>Continue</Button></>}>
+      <div class={`pkg-drop${over ? " over" : ""}`} onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={(e) => void onDrop(e)} data-testid="pkg-drop">
+        <div class="pkg-zone" aria-hidden="true">
+          <Icon name="download" size={18} />
+          <span>{over ? "Drop to use this package" : "Drop a .minipkg here"}</span>
+        </div>
+        <Field label="Package path" value={path} onInput={(v) => { setPath(v); setErr(undefined); setNote(""); }} placeholder="/Users/you/builds/notes-1.0.0.minipkg" mono autoFocus onEnter={() => go()}
+          error={err} hint="The host reads this file from disk. Type its path or drop the file above." />
+        <span class="sr-only" role="status" aria-live="polite">{note}</span>
+        {note && !err && <div class="hint" aria-hidden="true">{note}</div>}
+      </div>
     </Dialog>
   );
 }

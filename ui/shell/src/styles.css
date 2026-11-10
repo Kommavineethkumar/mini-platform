@@ -186,3 +186,45 @@ button { -webkit-tap-highlight-color: transparent; }
 .lb-prev { left: 16px; } .lb-next { right: 16px; }
 .lb-x:hover, .lb-n:hover { background: rgba(255,255,255,.28); }
 .lb-x:focus-visible, .lb-n:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* ---- single-surface layout modes (X8) ---- */
+.tb-mode { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border: 0; border-radius: 12px; background: var(--hover); color: var(--ink2); font: inherit; font-size: var(--fs-sm); white-space: nowrap; transition: background-color var(--dur-fast) var(--ease); }
+.tb-mode:hover { background: var(--press); }
+.tb-mode:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus-ring); }
+.tb-mode .sep { width: 1px; height: 12px; background: var(--hair2); }
+
+/* ---- palette calculator (P3) ---- */
+.pal-item.calc .tl .a { font-size: var(--fs-lead); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pal-calc .num { font-size: var(--fs-head); font-weight: 600; letter-spacing: -.01em; color: var(--ink); user-select: text; overflow-wrap: anywhere; }
+
+/* ---- settings search (G4) ---- */
+.set-title { margin: 0; padding: 25px 14px 8px; font-weight: 650; font-size: var(--fs-title); letter-spacing: var(--track-title); }
+.set-search { padding: 0 8px 6px; }
+.set-search-f { position: relative; display: flex; align-items: center; }
+.set-search-f > svg { position: absolute; left: 8px; color: var(--faint); pointer-events: none; }
+.set-search-f .inp { height: 28px; padding-left: 26px; font-size: var(--fs-body); width: 100%; box-sizing: border-box; }
+.set-search-f .inp::-webkit-search-cancel-button { opacity: .6; }
+.set-hits { display: flex; flex-direction: column; gap: 1px; margin-top: 6px; }
+.set-hit { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 4px 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); }
+.set-hit > svg { color: var(--muted); flex: none; }
+.set-hit:hover:not([aria-selected="true"]) { background: var(--hover); }
+.set-hit[aria-selected="true"] { background: var(--sel); }
+.set-hit .tl { display: flex; flex-direction: column; min-width: 0; }
+.set-hit .tl .a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-hit .tl .b { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-none { padding: 8px; font-size: var(--fs-sm); color: var(--muted); }
+
+/* ---- quicklinks editor (P5) ---- */
+.ql-ed { display: flex; flex-direction: column; gap: 8px; }
+.ql-row { display: grid; grid-template-columns: minmax(80px, 160px) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.ql-row .inp { height: 28px; font-size: var(--fs-body); min-width: 0; }
+.ql-row .ql-u { font-size: var(--fs-sm); }
+.ql-row .hint { grid-column: 1 / -1; margin-top: -4px; }
+.ql-row .ql-err { color: var(--danger-ink); }
+
+/* ---- install from file: drop target (PL-14) ---- */
+.pkg-drop { display: flex; flex-direction: column; gap: 12px; }
+.pkg-zone { display: flex; align-items: center; justify-content: center; gap: 8px; height: 72px; border: 1.5px dashed var(--hair3); border-radius: var(--r-lg); color: var(--muted); font-size: var(--fs-body); transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.pkg-drop.over .pkg-zone { border-color: var(--sys-accent); background: var(--sel); color: var(--ink); }
+:root[data-motion="reduced"] .pkg-zone { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pkg-zone { transition: none; } }

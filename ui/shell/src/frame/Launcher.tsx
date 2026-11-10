@@ -10,13 +10,16 @@ import { UpdateButton } from "./UpdateButton";
 import { wireUpdates } from "../state/updates";
 import "./launcher.css";
 
+/** The DOM id of an app's tile (the combobox points at the one Return opens). */
+export const launcherOptionId = (appId: string) => `lc-opt-${appId.replace(/[^\w.-]/g, "_")}`;
+
 function Row({ row, onOpen }: { row: LauncherApp; onOpen: (r: LauncherApp) => void }) {
   const { app, pinned } = row;
   const name = app.manifest.name;
   const what = app.manifest.description ?? app.manifest.category ?? "";
   return (
     <div class="lc-row" data-app={app.id}>
-      <button type="button" class="lc-open" onClick={() => onOpen(row)} title={`${name}\n${row.badges.map((b) => b.label).join(" · ")}${row.required ? "\nRequired by your organisation" : ""}`}>
+      <button type="button" class="lc-open" id={launcherOptionId(app.id)} onClick={() => onOpen(row)} title={`${name}\n${row.badges.map((b) => b.label).join(" · ")}${row.required ? "\nRequired by your organisation" : ""}`}>
         <span class="lc-ico" aria-hidden="true"><AppIcon src={api.iconUrl(app.id)} size={20} fallback={categoryIcon(app)} /></span>
         <span class="lc-t">
           <span class="lc-n">{name}</span>
@@ -76,6 +79,9 @@ export function Launcher() {
   const g = launcherGroups(q);
   const installed = launcherApps.value.length;
   const open = (r: LauncherApp) => { close(); openApp(r.app); };
+  // Return in the field opens the first result: point the combobox at it (Z1).
+  const first = (g.results ?? g.pinned.concat(g.recent, g.all))[0];
+  const shown = g.results ? g.results.length : installed;
 
   const tiles = () => [...(root.current?.querySelectorAll<HTMLElement>(".lc-open") ?? [])];
   const onKey = (e: KeyboardEvent) => {
@@ -105,10 +111,11 @@ export function Launcher() {
       <div ref={root} class="lc-panel" role="dialog" aria-modal="true" aria-label="All apps" onKeyDown={onKey as any}>
         <div class="lc-head">
           <Icon name="search" size={17} color="var(--muted)" />
-          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} placeholder="Search apps" aria-label="Search apps" autocomplete="off" spellcheck={false} />
+          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} placeholder="Search apps" aria-label="Search apps" autocomplete="off" spellcheck={false}
+            role="combobox" aria-expanded={shown > 0} aria-controls="lc-body" aria-autocomplete="list" aria-activedescendant={q.trim() && first ? launcherOptionId(first.app.id) : undefined} />
           <span class="lc-count num" aria-hidden="true">{q.trim() ? `${g.results?.length ?? 0} of ${installed}` : `${installed} installed`}</span>
         </div>
-        <div class="lc-body">
+        <div class="lc-body" id="lc-body" role="region" aria-label={g.results ? "Matching apps" : "Apps"}>
           {g.results ? (
             g.results.length ? <Group id="results" title="Results" rows={g.results} onOpen={open} />
               : <div class="lc-empty" role="status">Nothing matches "{q.trim()}".<Button size="sm" onClick={() => { close(); openCore("library"); }}>Find it in the Library</Button></div>
@@ -129,7 +136,7 @@ export function Launcher() {
           <span><Kbd>esc</Kbd> close</span>
         </div>
       </div>
-      <span class="sr-only" role="status" aria-live="polite">{g.results ? `${g.results.length} apps match` : ""}</span>
+      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{g.results ? `${g.results.length} ${g.results.length === 1 ? "app matches" : "apps match"}` : ""}</span>
     </>
   );
 }

@@ -1,4 +1,6 @@
 // Command palette (S4). One field, scopes, results from actions / apps / views / core pages, schema-driven forms.
+// On top: the calculator and unit converter (P3) and quicklinks (P5, `palette.quicklinks`); below: open tabs,
+// bookmarks, history and agent chats from installed apps (P6). WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Kbd, Pill, Segmented, Tile, useFocusScope } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
@@ -12,6 +14,13 @@ import { agentApp, appById, catalogVersion, launchable, navigate, openView, pale
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
 import { PALETTE_COMMANDS, runCommand } from "./commands";
+import { calculate, type CalcResult } from "../state/calc";
+import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
+import { CROSS_MIN_CHARS, crossSearch, matches, type CrossHit, type CrossKind } from "../state/crossSearch";
+import { openUrl } from "../state/openUrl";
+import { readSetting } from "../state/store";
+import { entries as sidebarEntries } from "../state/sidebar";
+import { sidebarCommand } from "./sidebar/commands";
 
 const SCOPES: { value: Scope; label: string }[] = [{ value: "all", label: "All" }, { value: "actions", label: "Actions" }, { value: "apps", label: "Apps" }, { value: "views", label: "Views" }, { value: "settings", label: "Settings" }];
 const SETTINGS_SECTIONS: [string, string, string[]][] = [
@@ -24,6 +33,30 @@ const SETTINGS_SECTIONS: [string, string, string[]][] = [
   ["accounts", "Accounts and organisations", ["portal", "join", "organisation", "sign in", "org"]],
   ["developer", "Developer", ["dev", "link", "publish", "logs"]],
 ];
+const CROSS_ICON: Record<CrossKind, string> = { tab: "globe", bookmark: "bookmark", history: "history", chat: "agent" };
+/** A DOM id for a result (ids may hold URLs). */
+export const optionId = (id: string) => `pal-${id.replace(/[^\w:.-]/g, "_")}`;
+
+/** Rows that lead the list: the calculation, then matching quicklinks. */
+export function topItems(calc: CalcResult | null, links: readonly QuicklinkMatch[]): PaletteItem[] {
+  const out: PaletteItem[] = [];
+  if (calc) out.push({ id: "calc", kind: "calc", title: calc.display, sub: calc.kind === "unit" ? calc.detail : `${calc.detail} =`, icon: calc.kind === "unit" ? "move" : "plus", data: calc });
+  links.forEach((m, i) => out.push({
+    id: `quicklink:${i}`, kind: "quicklink",
+    title: m.needsQuery && m.query ? `${m.link.title}: ${m.query}` : m.link.title,
+    sub: m.needsQuery && !m.query ? `Type what to search for after "${m.link.title}"` : m.url,
+    icon: m.link.icon ?? "link", data: m,
+  }));
+  return out;
+}
+
+export const crossItems = (hits: readonly CrossHit[]): PaletteItem[] => hits.map((h) => ({ id: h.id, kind: h.kind, title: h.title, sub: h.sub, icon: CROSS_ICON[h.kind], data: h }));
+
+async function copyText(text: string) {
+  try { await navigator.clipboard.writeText(text); toast(`Copied ${text}`, { icon: "copy" }); }
+  catch { toast("Mini could not copy that. Select the result and copy it.", { icon: "warn" }); }
+}
+
 const SIDE_LABEL: Record<string, string> = { none: "Read only", local: "Local change", external: "Sends data out", destructive: "Destructive" };
 const SIDE_KIND: Record<string, "ok" | "neutral" | "warn" | "danger"> = { none: "ok", local: "neutral", external: "warn", destructive: "danger" };
 
@@ -122,17 +155,34 @@ export function Palette() {
   // Native pages are drawn above the shell: swap them for pictures while the palette is open.
   useEffect(() => occlude("palette"), []);
 
+  // Quicklinks (P5) come from core settings each time the palette opens.
+  const [links, setLinks] = useState<Quicklink[]>([]);
+  useEffect(() => { api.coreSettings().then((cs) => setLinks(parseQuicklinks(readSetting<unknown>(cs as Record<string, unknown>, QUICKLINKS_KEY, [])))).catch(() => {}); }, []);
+  // Other apps' things (P6), a moment after typing stops. Older answers stay until the new one lands, filtered to the query.
+  const [cross, setCross] = useState<CrossHit[]>([]);
+  useEffect(() => {
+    const query = q.trim();
+    if (scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length) { setCross([]); return; }
+    let live = true;
+    const t = setTimeout(() => { void crossSearch(query, actions, api.invoke).then((hits) => { if (live) setCross(hits); }); }, 180);
+    return () => { live = false; clearTimeout(t); };
+  }, [q, scope, actions]);
+
   // Focus before the first paint so keys typed right after ⌘K are not lost.
   useLayoutEffect(() => { input.current?.focus(); }, []);
   useEffect(() => { api.actions().then(setActions).catch(() => {}); }, [catalogVersion.value, apps.value.length]);
 
   const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value]);
   const agent = agentApp.value;
+  const calc = useMemo(() => (scope === "all" ? calculate(q) : null), [q, scope]);
+  const linkHits = useMemo(() => (scope === "all" ? matchQuicklinks(links, q) : []), [links, q, scope]);
   const ranked = useMemo(() => {
-    const r = rankItems(all, q, scope);
+    const query = q.trim();
+    const shownCross = scope === "all" && query.length >= CROSS_MIN_CHARS ? cross.filter((h) => matches(query, h.title, h.url, h.sub)) : [];
+    const r = [...topItems(calc, linkHits), ...rankItems(all, q, scope), ...crossItems(shownCross)];
     if (q.trim() && agent && scope === "all") r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? q.slice(0, 40) + "…" : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
     return r;
-  }, [all, q, scope, agent]);
+  }, [all, q, scope, agent, calc, linkHits, cross]);
   const groups = useMemo(() => groupByKind(ranked), [ranked]);
   const flat = groups.flatMap((g) => g.items);
   const cur = flat[Math.min(sel, flat.length - 1)];
@@ -140,7 +190,7 @@ export function Palette() {
   const fields = useMemo(() => (cur?.kind === "action" ? schemaToFields((cur.data as ActionInfo).input) : []), [cur?.id]);
   useEffect(() => { setValues(initialValues(fields)); setErrors({}); }, [cur?.id]);
   useEffect(() => { setSel(0); }, [q, scope]);
-  useEffect(() => { document.getElementById(`pal-${cur?.id}`)?.scrollIntoView({ block: "nearest" }); }, [cur?.id]);
+  useEffect(() => { if (cur) document.getElementById(optionId(cur.id))?.scrollIntoView?.({ block: "nearest" }); }, [cur?.id]);
 
   const run = (item: PaletteItem | undefined, opts: { fromList?: boolean } = {}) => {
     if (!item) return;
@@ -159,6 +209,22 @@ export function Palette() {
         close(); if (d.command) runCommand(d.command); else if (d.route) navigate(d.route); else openView({ appId: d.appId!, viewId: d.viewId }); return; }
       case "setting": close(); navigate((item.data as { route: string }).route); return;
       case "agent": close(); askAgent((item.data as { text: string }).text); return;
+      case "calc": close(); void copyText((item.data as CalcResult).copy); return;
+      case "quicklink": {
+        const m = item.data as QuicklinkMatch;
+        // A search quicklink with nothing to search for yet: put its name in the field and let the person type.
+        if (m.needsQuery && !m.query) { setQ(`${m.link.title} `); input.current?.focus(); return; }
+        close(); openUrl(m.url); return;
+      }
+      case "tab": {
+        const h = item.data as CrossHit;
+        const row = sidebarEntries.value.find((e) => e.appId === h.appId && e.id === h.ref && e.kind === "tab");
+        close();
+        if (row) void sidebarCommand(row, "activate"); else if (h.url) openUrl(h.url, h.appId);
+        return;
+      }
+      case "bookmark": case "history": { const h = item.data as CrossHit; close(); if (h.url) openUrl(h.url, h.appId); return; }
+      case "chat": { const h = item.data as CrossHit; close(); openView({ appId: h.appId, params: { conversationId: h.ref } }); return; }
     }
   };
 
@@ -210,6 +276,10 @@ export function Palette() {
         );
       })()}
       {cur.kind === "agent" && <div class="muted" style={{ fontSize: 12.5 }}>Opens the agent beside your current view and hands it this text.</div>}
+      {cur.kind === "calc" && <div class="pal-calc"><div class="num" aria-hidden="true">{(cur.data as CalcResult).display}</div><div class="muted" style={{ fontSize: 12.5 }}>Press Return to copy {(cur.data as CalcResult).copy}.</div></div>}
+      {cur.kind === "quicklink" && <div class="muted" style={{ fontSize: 12.5 }}>{(cur.data as QuicklinkMatch).needsQuery && !(cur.data as QuicklinkMatch).query ? "Type a search after the name, then press Return." : "Opens this link in the Browser. Edit quicklinks in Settings › General."}</div>}
+      {(cur.kind === "tab" || cur.kind === "bookmark" || cur.kind === "history") && <div class="muted mono" style={{ fontSize: 11.5, wordBreak: "break-all" }}>{(cur.data as CrossHit).url}</div>}
+      {cur.kind === "chat" && <div class="muted" style={{ fontSize: 12.5 }}>Opens this conversation in the agent.</div>}
     </div>
   );
 
@@ -220,7 +290,7 @@ export function Palette() {
         <div class="pal-head">
           <Icon name="search" size={17} color="var(--muted)" />
           <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder="Search, open or ask" aria-label="Search, open or ask"
-            role="combobox" aria-expanded="true" aria-controls="pal-list" aria-activedescendant={cur ? `pal-${cur.id}` : undefined} aria-autocomplete="list" autocomplete="off" spellcheck={false} />
+            role="combobox" aria-haspopup="listbox" aria-expanded={flat.length > 0} aria-controls="pal-list" aria-activedescendant={cur ? optionId(cur.id) : undefined} aria-autocomplete="list" aria-describedby="pal-hints" autocomplete="off" spellcheck={false} />
           <div class="scopes"><Segmented items={SCOPES} value={scope} onChange={setScope} label="Scope" /></div>
         </div>
         <div class="pal-body">
@@ -231,7 +301,7 @@ export function Palette() {
                 {g.items.map((it) => {
                   const selected = it.id === cur?.id;
                   return (
-                    <button type="button" key={it.id} id={`pal-${it.id}`} class="pal-item" role="option" aria-selected={selected} tabIndex={-1}
+                    <button type="button" key={it.id} id={optionId(it.id)} class={`pal-item${it.kind === "calc" ? " calc" : ""}`} role="option" aria-selected={selected} aria-setsize={flat.length} aria-posinset={flat.indexOf(it) + 1} tabIndex={-1}
                       onMouseMove={() => { const i = flat.indexOf(it); if (i !== sel) setSel(i); }}
                       onClick={() => { const i = flat.indexOf(it); setSel(i); if (it.kind === "action") { const fs = schemaToFields((it.data as ActionInfo).input); if (fs.length) { setTimeout(() => firstField.current?.focus(), 0); return; } } run(it); }}>
                       <Tile icon={it.icon ?? (it.kind === "app" ? "box" : "doc")} size={28} />
@@ -246,13 +316,13 @@ export function Palette() {
           </div>
           {detail}
         </div>
-        <div class="pal-foot">
-          <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> run</span><span><Kbd>⇥</Kbd> edit fields</span>
+        <div class="pal-foot" id="pal-hints">
+          <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {cur?.kind === "calc" ? "copy" : cur?.kind === "quicklink" || cur?.kind === "tab" || cur?.kind === "bookmark" || cur?.kind === "history" || cur?.kind === "chat" ? "open" : "run"}</span><span><Kbd>⇥</Kbd> edit fields</span>
           {agent && <span><Kbd>⌘↵</Kbd> ask the agent instead</span>}
           <span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> close</span>
         </div>
       </div>
-      <span class="sr-only" role="status" aria-live="polite">{flat.length} result{flat.length === 1 ? "" : "s"}</span>
+      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{calc ? `${calc.display}. ` : ""}{flat.length} result{flat.length === 1 ? "" : "s"}</span>
     </>
   );
 }

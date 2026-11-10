@@ -14,7 +14,7 @@ export function DayHeader() {
   );
 }
 
-const row = (e: SbEntry, onMenu: (m: MenuAt) => void, dim?: boolean) => <EntryRow key={keyOf(e)} node={{ entry: e, children: [] }} onMenu={onMenu} snooze dim={dim} />;
+const row = (e: SbEntry, onMenu: (m: MenuAt) => void, dim?: boolean, sibs = "day") => <EntryRow key={keyOf(e)} node={{ entry: e, children: [] }} onMenu={onMenu} snooze dim={dim} sibs={sibs} />;
 
 export function DayList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const d = buildDay(entries.value, now.value);
@@ -33,14 +33,14 @@ export function DayList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
                 <span class="sb-right"><span class="sb-meta num">{d.folded.entries.length} {d.folded.entries.every((e) => e.kind === "tab") ? (d.folded.entries.length === 1 ? "tab" : "tabs") : (d.folded.entries.length === 1 ? "item" : "items")}</span></span>
               </button>
             </div>
-            {foldOpen && d.folded.entries.map((e) => row(e, onMenu, true))}
+            {foldOpen && d.folded.entries.map((e) => row(e, onMenu, true, "day:folded"))}
           </div>
         </div>
       )}
       {d.slots.map((s) => (
         <div class="sb-slot" key={s.hour}>
           <div class="tm">{s.label}</div>
-          <div class="bd">{s.entries.map((e) => row(e, onMenu))}</div>
+          <div class="bd">{s.entries.map((e) => row(e, onMenu, false, `day:${s.hour}`))}</div>
         </div>
       ))}
       <div class="sb-now" role="img" aria-label={`Now, ${d.now.label}`}>
@@ -50,14 +50,14 @@ export function DayList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       {d.current.length > 0 && (
         <div class="sb-slot">
           <div class="tm" />
-          <div class="bd">{d.current.map((e) => row(e, onMenu))}</div>
+          <div class="bd">{d.current.map((e) => row(e, onMenu, false, "day:now"))}</div>
         </div>
       )}
       {empty && <div class="sb-empty">Nothing yet today. What you open shows up here, by the hour.</div>}
       {d.later.length > 0 && (
         <>
           <div class="sb-secrow"><div class="sb-sechead static"><Moon size={13} /><span class="grow" style={{ marginLeft: 3 }}>Later</span><span class="sb-meta num">{d.later.length}</span></div></div>
-          {d.later.map((l) => <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} dim metaLabel={`Snoozed until ${l.label}`} meta={<span class="sb-meta hx">{l.label}</span>} />)}
+          {d.later.map((l) => <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} dim sibs="later" metaLabel={`Snoozed until ${l.label}`} meta={<span class="sb-meta hx">{l.label}</span>} />)}
         </>
       )}
 

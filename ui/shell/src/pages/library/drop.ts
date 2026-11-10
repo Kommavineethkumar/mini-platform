@@ -1,0 +1,74 @@
+// Dropping a .minipkg on the install dialog (PL-14). The host installs from a path, so the drop has to yield one:
+// a `file://` URL in `text/uri-list` (WebKit, WebView2 and Finder drags), a native `path` on the File (CEF and desktop
+// hosts that expose it), or a typed path dropped as text. A bare File without a path is read (FileReader) only to check
+// that it is a package, and the person is asked for its location.
+
+/** `file:///Users/me/a%20b.minipkg` → `/Users/me/a b.minipkg`; `file:///C:/x.minipkg` → `C:/x.minipkg`. */
+export function fileUrlToPath(url: string): string | null {
+  const s = url.trim();
+  if (!/^file:\/\//i.test(s)) return null;
+  try {
+    const u = new URL(s);
+    let p = decodeURIComponent(u.pathname);
+    if (/^\/[A-Za-z]:[\\/]/.test(p)) p = p.slice(1); // Windows drive
+    if (u.host && u.host !== "localhost") p = `//${u.host}${p}`; // UNC share
+    return p || null;
+  } catch { return null; }
+}
+
+/** The first usable path in a `text/uri-list` (comments start with #). */
+export function pathFromUriList(list: string): string | null {
+  for (const line of list.split(/\r?\n/)) {
+    const l = line.trim();
+    if (!l || l.startsWith("#")) continue;
+    const p = fileUrlToPath(l);
+    if (p) return p;
+  }
+  return null;
+}
+
+/** A dropped string that already is a path. */
+export function pathFromText(text: string): string | null {
+  const s = text.trim().split(/\r?\n/)[0]?.trim() ?? "";
+  if (/^file:\/\//i.test(s)) return fileUrlToPath(s);
+  return /^(\/|~\/|[A-Za-z]:[\\/])/.test(s) ? s : null;
+}
+
+export type DropResult =
+  | { kind: "path"; path: string }
+  | { kind: "file"; file: File }
+  | { kind: "none" };
+
+interface DataLike { getData(type: string): string; files?: ArrayLike<File> | null; types?: readonly string[] }
+
+/** What a drop carries, best source first. */
+export function readDrop(dt: DataLike | null | undefined): DropResult {
+  if (!dt) return { kind: "none" };
+  const file = dt.files && dt.files.length ? dt.files[0] : undefined;
+  const native = file && typeof (file as File & { path?: unknown }).path === "string" ? (file as File & { path: string }).path : "";
+  if (native) return { kind: "path", path: native };
+  const fromUri = pathFromUriList(safeGet(dt, "text/uri-list"));
+  if (fromUri) return { kind: "path", path: fromUri };
+  const fromText = pathFromText(safeGet(dt, "text/plain"));
+  if (fromText) return { kind: "path", path: fromText };
+  return file ? { kind: "file", file } : { kind: "none" };
+}
+
+function safeGet(dt: DataLike, type: string): string {
+  try { return dt.getData(type) ?? ""; } catch { return ""; }
+}
+
+/** A .minipkg is a zip: it starts with "PK\x03\x04". */
+export const isZipHeader = (b: Uint8Array) => b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
+
+/** Read the first bytes of a dropped File with FileReader and say whether it looks like a package. */
+export function sniffPackage(file: Blob): Promise<boolean> {
+  return new Promise((resolve) => {
+    try {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result instanceof ArrayBuffer && isZipHeader(new Uint8Array(r.result)));
+      r.onerror = () => resolve(false);
+      r.readAsArrayBuffer(file.slice(0, 4));
+    } catch { resolve(false); }
+  });
+}

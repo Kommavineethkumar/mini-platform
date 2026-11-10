@@ -24,7 +24,9 @@ import { launcherOpen, toggleLauncher } from "../state/launcher";
 import { Panes, isInteracting } from "./Panes";
 import { FrameLayer } from "./layer/FrameLayer";
 import { Sidebar } from "./Sidebar";
+import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
+import { layoutMode, wireLayoutMode } from "../state/layoutMode";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const desktop = !!(window as any).__MINI__?.token;
@@ -93,6 +95,8 @@ export function Overlays() {
 
 export function Frame() {
   useGlobalKeys();
+  useEffect(() => { wireLayoutMode(); }, []);
+  const lm = layoutMode.value;
   const mode = sidebarMode.value;
   const [peek, setPeek] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -124,7 +128,7 @@ export function Frame() {
   }, [f?.id, f && titles.value[f.id]?.title, activeLabel.value.workspace]);
 
   return (
-    <div class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${dragging.value ? " is-dragging" : ""}${isInteracting() && !dragging.value ? " is-resizing" : ""}`}
+    <div class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${isInteracting() && !dragging.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}`} data-layout-mode={lm}
       style={{ "--sbw": mode === "full" ? `${sidebarWidth.value}px` : mode === "rail" ? "68px" : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; (document.querySelector<HTMLElement>(id ? `iframe[data-item="${CSS.escape(id)}"]` : ".pane") ?? document.querySelector<HTMLElement>(".pane"))?.focus(); }}>Skip to content</a>
       {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
