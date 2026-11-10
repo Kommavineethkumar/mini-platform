@@ -3,12 +3,14 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
-import { findField, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
+import { findField, inOrganisation, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
 import type { Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
 import { NoBoardError, boardApi } from "./portal";
 import { dueSoonWidget, myOpenWidget, notInOrganisation } from "./widgets";
 import type { TaskWidget } from "./widgets";
-import type { PortalClient } from "./portal";
+import type { BoardApi, PortalClient } from "./portal";
+import { PERSONAL_ME, personalApi } from "./personal";
+import type { KvStore } from "./personal";
 
 export type Actions = {
   "teamboard.tasks.list.v1": {
@@ -28,6 +30,7 @@ export type Actions = {
     output: { task: SlimTask };
   };
   "teamboard.task.comment.v1": { input: { id: string; body: string }; output: { comment: Comment } };
+  "teamboard.task.delete.v1": { input: { id: string }; output: { deleted: boolean } };
   "teamboard.widget.due.v1": { input: { days?: number; limit?: number } | undefined; output: TaskWidget };
   "teamboard.widget.mine.v1": { input: { limit?: number } | undefined; output: TaskWidget };
 };
@@ -88,11 +91,23 @@ export function viaOf(actor: Actor): string | undefined {
   return undefined;
 }
 
-const need = (ctx: WorkerCtx) => boardApi(capClient(ctx), ctx.context as Ctx);
+/** `storage.kv` as the personal board's store. */
+export function workerStore(ctx: Pick<WorkerCtx, "cap">): KvStore {
+  return {
+    get: async (key) => (await ctx.cap<{ value?: any }>("storage.kv", "get", { key }))?.value ?? null,
+    set: async (key, value) => { await ctx.cap("storage.kv", "set", { key, value }); },
+  };
+}
+
+/** Outside an organisation (a local workspace) there is no portal: the board is the personal one on this device. */
+export const isPersonal = (ctx: Pick<WorkerCtx, "context">): boolean => !inOrganisation(ctx.context as Ctx);
+
+const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(workerStore(ctx), ctx.context as Ctx) : boardApi(capClient(ctx), ctx.context as Ctx));
 
 /** The caller's own portal user id, fetched only when the assignee says "me". */
 async function meFor(ctx: WorkerCtx, assignee: unknown): Promise<string> {
   if (typeof assignee !== "string" || !/^(me|myself)$/i.test(assignee.trim())) return "";
+  if (isPersonal(ctx)) return PERSONAL_ME.id;
   const r = await capClient(ctx).request<{ user: { id: string } }>("GET", "/me");
   return r.user.id;
 }
@@ -125,7 +140,12 @@ async function widget(ctx: WorkerCtx, title: string, assignee: string | undefine
   let api;
   try { api = need(ctx); } catch (e) { if (e instanceof NoBoardError) return notInOrganisation(title); throw e; }
   try { return draw(await api.board(assignee ? { assignee } : {})); }
-  catch (e) { if (e instanceof NoBoardError) return notInOrganisation(title); throw e; }
+  catch (e) {
+    if (e instanceof NoBoardError) return notInOrganisation(title);
+    // a personal board that cannot be read (storage not granted) is not worth a broken widget
+    if (isPersonal(ctx)) { ctx.log("personal board not readable", String((e as Error)?.message ?? e)); return notInOrganisation(title); }
+    throw e;
+  }
 }
 
 export default defineWorker<Actions>({
@@ -138,7 +158,7 @@ export default defineWorker<Actions>({
   },
 
   async "teamboard.tasks.list.v1"(input, ctx) {
-    const api = boardApi(capClient(ctx), ctx.context as Ctx);
+    const api = need(ctx);
     const raw = typeof input?.assignee === "string" ? input.assignee.trim() : "";
     const direct = serverAssignee(raw);
     const filter = { label: input?.label, q: input?.query };
@@ -218,5 +238,14 @@ export default defineWorker<Actions>({
     const comment = await api.addComment(id, body, viaOf(ctx.actor));
     ctx.log("commented on task", id);
     return { comment };
+  },
+
+  async "teamboard.task.delete.v1"(input, ctx) {
+    const id = requireId(input?.id);
+    // shared boards keep their deletes in the Team board view, where the portal records them in the audit log
+    if (!isPersonal(ctx)) throw Object.assign(new Error("Only tasks on your personal board can be deleted this way. Delete team board tasks from the Team board view."), { code: "forbidden" });
+    await need(ctx).deleteTask(id);
+    ctx.log("deleted personal task", id);
+    return { deleted: true };
   },
 });

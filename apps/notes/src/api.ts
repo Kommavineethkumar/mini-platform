@@ -10,6 +10,8 @@ export const api = {
   create: (text: string, pinned = false, expectedWorkspace?: string) => notes.call("notes.create.v1", { text, pinned, expectedWorkspace }),
   update: (id: string, patch: { text?: string; pinned?: boolean }, expectedWorkspace?: string) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace }).then((r) => r.note),
   remove: (id: string, expectedWorkspace?: string) => notes.call("notes.delete.v1", { id, expectedWorkspace }).then((r) => r.deleted),
+  revisions: (id: string) => notes.call("notes.revisions.list.v1", { id }).then((r) => r.revisions),
+  restoreRevision: (id: string, revisionId: string, expectedWorkspace?: string) => notes.call("notes.revisions.restore.v1", { id, revisionId, expectedWorkspace }).then((r) => r.note),
 };
 
 /** Say what went wrong in plain words. */

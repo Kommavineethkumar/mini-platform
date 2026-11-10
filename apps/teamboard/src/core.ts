@@ -71,6 +71,8 @@ export interface Board {
   onboarded?: boolean;
   /** Where each setting comes from: default, org, workspace or project. */
   sources?: Record<string, string>;
+  /** A personal board: kept on this device in a local workspace, not on a portal. */
+  personal?: boolean;
 }
 export interface BoardCan { write: boolean; delete: boolean; columns: boolean; levels?: Record<SettingsLevel, boolean> }
 export interface BoardData { board: Board; tasks: Task[]; people: Person[]; can: BoardCan }

@@ -625,6 +625,56 @@ fn vault_ops_have_sane_side_effects() {
     let c = VaultCap;
     assert_eq!(c.op_side_effect("list"), SideEffect::None);
     assert_eq!(c.op_side_effect("fill"), SideEffect::External);
+    assert_eq!(c.op_side_effect("create"), SideEffect::Local);
+    assert_eq!(c.op_side_effect("delete"), SideEffect::Destructive);
+    assert_eq!(c.op_side_effect("totpCode"), SideEffect::External);
+    for op in ["list", "fill", "use", "totpCode", "create", "delete", "generatePassword", "checkPassword"] {
+        assert!(c.ops().contains(&op));
+    }
+}
+
+#[tokio::test]
+async fn vault_capability_creates_deletes_and_keeps_secrets_private() {
+    let env = FakeEnv::temp();
+    let call = |app, op, args| call_cap(&env, &VaultCap, app, "w", op, args, json!({}));
+    let created = call(Some("dev.vault"), "create", json!({
+        "kind": "login", "name": "Work", "site": "https://example.com", "username": "ava",
+        "password": "private-password", "totpSecret": "JBSWY3DP", "notes": "private-note"
+    })).await.unwrap();
+    assert_eq!(created["name"], "Work");
+    assert_eq!(created["hasTotp"], true);
+    assert!(!created.to_string().contains("private-password"));
+    assert!(!created.to_string().contains("JBSWY3DP"));
+    assert!(!created.to_string().contains("private-note"));
+
+    let code = call(Some("dev.vault"), "totpCode", json!({ "itemId": created["id"] })).await.unwrap();
+    assert_eq!(code["code"].as_str().unwrap().len(), 6);
+    assert!(code["secondsRemaining"].as_u64().unwrap() > 0);
+    assert!(!code.to_string().contains("JBSWY3DP"));
+
+    assert_eq!(call(None, "create", json!({ "kind": "login", "site": "example.com", "password": "pw", "totpSecret": "not-base32!" })).await.unwrap_err().code, ErrorCode::InvalidInput);
+    assert_eq!(call(None, "create", json!({ "kind": "portal_token", "portalUrl": "https://portal.example", "token": "portal-secret" })).await.unwrap_err().code, ErrorCode::Forbidden);
+
+    let portal = Vault::open(&env.profile).unwrap().create(serde_json::from_value(json!({
+        "kind": "portal_token", "portalUrl": "https://portal.example", "token": "portal-secret"
+    })).unwrap()).unwrap();
+    assert_eq!(call(None, "delete", json!({ "id": portal.id })).await.unwrap_err().code, ErrorCode::Forbidden);
+    let removed = call(None, "delete", json!({ "itemId": created["id"] })).await.unwrap();
+    assert_eq!(removed, json!({ "ok": true, "id": created["id"] }));
+
+    let agent_env: std::sync::Arc<dyn HostEnv> = env.clone();
+    for op in ["create", "delete", "totpCode"] {
+        let args = if op == "create" { json!({ "kind": "note", "text": "secret" }) } else { json!({ "id": portal.id }) };
+        let result = VaultCap.call(CapCall {
+            actor: Actor::Agent { run_id: "run-1".into(), app_id: "dev.vault".into() },
+            app_id: Some("dev.vault".into()), context: ctx("w"), op: op.into(), args,
+            constraints: json!({}), env: agent_env.clone(),
+        }).await;
+        match result {
+            Err(error) => assert_eq!(error.code, ErrorCode::Forbidden, "{op}"),
+            Ok(_) => panic!("{op} unexpectedly allowed an agent"),
+        }
+    }
 }
 
 // ------------------------------------------------------------------ keyring mode and the version 1 migration

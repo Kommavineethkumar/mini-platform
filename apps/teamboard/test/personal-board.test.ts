@@ -1,0 +1,342 @@
+// @vitest-environment happy-dom
+// The personal board: Team board in a local workspace, kept in storage.kv instead of on a portal.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import { checkWidgetData } from "@mini/sdk";
+import worker from "../src/worker";
+import { PERSONAL_COLUMNS, loadPersonal, personalApi, personalKey, seedState } from "../src/personal";
+import type { KvStore, PersonalState } from "../src/personal";
+import { AGENT_APP, agentHandoff, buildTaskPrompt } from "../src/handoff";
+import type { Task } from "../src/core";
+import { fakePortal } from "./fake-portal";
+
+// ---------------------------------------------------------------- fakes
+
+function memStore(): KvStore & { map: Map<string, unknown>; writes: number } {
+  const map = new Map<string, unknown>();
+  const s = {
+    map, writes: 0,
+    get: async (key: string) => (map.has(key) ? JSON.parse(JSON.stringify(map.get(key))) : null),
+    set: async (key: string, value: unknown) => { s.writes++; await Promise.resolve(); map.set(key, JSON.parse(JSON.stringify(value))); },
+  };
+  return s;
+}
+
+/** A worker ctx in a local workspace: storage.kv in memory, and a record of every capability call. */
+function localCtx(workspace = "local:ws_1") {
+  const store = new Map<string, unknown>();
+  const calls: { capability: string; op: string; args: any }[] = [];
+  const ctx: WorkerCtx = {
+    actor: { kind: "agent" } as any, context: { workspace } as any, settings: {},
+    log: () => {}, invoke: async () => { throw new Error("not used"); },
+    async cap(capability: string, op: string, args: any) {
+      calls.push({ capability, op, args });
+      if (capability !== "storage.kv") throw new Error(`capability ${capability} was not declared`);
+      if (op === "get") return { value: store.has(args.key) ? structuredClone(store.get(args.key)) : null } as any;
+      if (op === "set") { store.set(args.key, structuredClone(args.value)); return {} as any; }
+      throw new Error(`unknown op ${op}`);
+    },
+  };
+  return { ctx, store, calls };
+}
+
+const sdk = vi.hoisted(() => {
+  const kv = new Map<string, unknown>();
+  return {
+    kv,
+    mini: {
+      context: { workspace: "local:ws_ui" },
+      view: { id: "main", params: undefined as unknown, slot: "full-page" },
+      kv: {
+        get: vi.fn(async (key: string, _ws?: string) => (kv.has(key) ? JSON.parse(JSON.stringify(kv.get(key))) : undefined)),
+        set: vi.fn(async (key: string, value: unknown, _ws?: string) => { kv.set(key, JSON.parse(JSON.stringify(value))); }),
+      },
+      ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
+      on: () => () => {},
+      sidebar: { on: () => () => {}, set: vi.fn(async () => {}) },
+      portal: { request: vi.fn(async () => { throw new Error("the portal must not be called on a personal board"); }) },
+    },
+  };
+});
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.mini }));
+
+// ---------------------------------------------------------------- seeding
+
+describe("auto-seeded personal Kanban", () => {
+  it("seeds To Do, Doing, Done with three useful cards the first time, and saves it under the workspace's key", async () => {
+    const store = memStore();
+    const s = await loadPersonal(store, "local:ws_1", 1_000);
+    expect(PERSONAL_COLUMNS.map((c) => c.name)).toEqual(["To Do", "Doing", "Done"]);
+    expect(s.tasks).toHaveLength(3);
+    for (const t of s.tasks) {
+      expect(t.id).toMatch(/^tsk_[a-z0-9]+$/);
+      expect(t.notes.length).toBeGreaterThan(60);
+      expect(PERSONAL_COLUMNS.some((c) => c.id === t.column)).toBe(true);
+    }
+    const titles = s.tasks.map((t) => t.title).join(" | ");
+    expect(titles).toMatch(/files/i);
+    expect(titles).toMatch(/note|blueprint/i);
+    expect(titles).toMatch(/Agent/);
+    expect([...store.map.keys()]).toEqual([personalKey("local:ws_1")]);
+    expect(personalKey("local:ws_1")).toBe("personal:board:local:ws_1");
+  });
+
+  it("never seeds twice: an emptied board stays empty", async () => {
+    const store = memStore();
+    const api = personalApi(store, { workspace: "local:ws_1" });
+    const first = await api.board();
+    for (const t of first.tasks) await api.deleteTask(t.id);
+    expect((await api.board()).tasks).toEqual([]);
+    expect((await personalApi(store, { workspace: "local:ws_1" }).board()).tasks).toEqual([]);
+  });
+
+  it("re-seeds a corrupt value instead of failing", async () => {
+    const store = memStore();
+    store.map.set(personalKey("local:ws_1"), { nonsense: true });
+    expect((await loadPersonal(store, "local:ws_1")).tasks).toHaveLength(3);
+  });
+
+  it("keeps each local workspace's board apart", async () => {
+    const store = memStore();
+    const a = personalApi(store, { workspace: "local:ws_a" });
+    const b = personalApi(store, { workspace: "local:ws_b" });
+    await a.createTask({ title: "Only in A" });
+    expect((await a.board()).tasks.map((t) => t.title)).toContain("Only in A");
+    expect((await b.board()).tasks.map((t) => t.title)).not.toContain("Only in A");
+    expect([...store.map.keys()].sort()).toEqual([personalKey("local:ws_a"), personalKey("local:ws_b")]);
+  });
+});
+
+// ---------------------------------------------------------------- CRUD and moves
+
+describe("personal board CRUD and moves persist in storage.kv", () => {
+  it("creates, edits title/notes/priority, moves across columns, comments and deletes", async () => {
+    const store = memStore();
+    let now = 10_000;
+    const api = personalApi(store, { workspace: "local:ws_1" }, () => now);
+    const board = await api.board();
+    expect(board.can).toEqual({ write: true, delete: true, columns: false });
+    expect(board.board).toMatchObject({ personal: true, onboarded: true, cardFields: ["priority"] });
+    expect(board.people.map((p) => p.name)).toEqual(["You"]);
+
+    now += 1;
+    const t = await api.createTask({ title: "  Write the changelog  ", fields: { Priority: "High" }, labels: ["Docs"] });
+    expect(t).toMatchObject({ title: "Write the changelog", column: "todo", fields: { priority: "high" }, labels: ["Docs"], createdBy: { name: "You" } });
+
+    now += 1;
+    const edited = await api.updateTask(t.id, { title: "Write the 1.2 changelog", notes: "List every fix", fields: { priority: "urgent" } });
+    expect(edited).toMatchObject({ title: "Write the 1.2 changelog", notes: "List every fix", fields: { priority: "urgent" }, updatedAt: now });
+
+    now += 1;
+    const moved = await api.moveTask(t.id, "doing", 0);
+    expect(moved).toMatchObject({ column: "doing", order: 0 });
+    const viaUpdate = await api.updateTask(t.id, { column: "done" });
+    expect(viaUpdate.column).toBe("done");
+
+    const c = await api.addComment(t.id, "Drafted the fixes section");
+    expect(c).toMatchObject({ taskId: t.id, body: "Drafted the fixes section", author: { name: "You" } });
+    expect((await api.comments(t.id)).map((x) => x.body)).toEqual(["Drafted the fixes section"]);
+
+    // a fresh api (another view, or the worker) reads the same board back
+    const again = personalApi(store, { workspace: "local:ws_1" });
+    const reread = (await again.board()).tasks.find((x) => x.id === t.id)!;
+    expect(reread).toMatchObject({ title: "Write the 1.2 changelog", column: "done", commentCount: 1 });
+
+    await again.deleteTask(t.id);
+    const state = store.map.get(personalKey("local:ws_1")) as PersonalState;
+    expect(state.tasks.some((x) => x.id === t.id)).toBe(false);
+    expect(state.comments).toEqual([]);
+    await expect(again.updateTask(t.id, { title: "x" })).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("orders cards within a column and renumbers both columns on a move", async () => {
+    const api = personalApi(memStore(), { workspace: "local:ws_1" });
+    const a = await api.createTask({ title: "A", column: "done" });
+    const b = await api.createTask({ title: "B", column: "done" });
+    expect([a.order, b.order]).toEqual([0, 1]);
+    await api.moveTask(b.id, "done", 0);
+    const done = (await api.board()).tasks.filter((t) => t.column === "done").sort((x, y) => x.order - y.order).map((t) => t.title);
+    expect(done).toEqual(["B", "A"]);
+  });
+
+  it("filters by words, label and assignee like the portal does", async () => {
+    const api = personalApi(memStore(), { workspace: "local:ws_1" });
+    await api.createTask({ title: "Ship the release", labels: ["Release"], assignee: { kind: "user", id: "me" } });
+    await api.createTask({ title: "Triage bugs", assignee: { kind: "agent", name: "Triage bot" } });
+    expect((await api.board({ q: "ship release" })).tasks.map((t) => t.title)).toEqual(["Ship the release"]);
+    expect((await api.board({ label: "release" })).tasks.map((t) => t.title)).toEqual(["Ship the release"]);
+    expect((await api.board({ assignee: "me" })).tasks.map((t) => t.title)).toEqual(["Ship the release"]);
+    expect((await api.board({ assignee: "agents" })).tasks.map((t) => t.title)).toEqual(["Triage bugs"]);
+    expect((await api.board({ assignee: "unassigned" })).tasks).toHaveLength(3); // the seeded cards
+  });
+
+  it("explains bad input, and never loses a write when changes arrive together", async () => {
+    const store = memStore();
+    const api = personalApi(store, { workspace: "local:ws_1" });
+    await expect(api.createTask({ title: "x", column: "backlog" })).rejects.toThrow(/no column "backlog".*To Do, Doing, Done/);
+    await expect(api.createTask({ title: "x", fields: { Priority: "Sky high" } })).rejects.toThrow(/Low, Medium, High, Urgent/);
+    await expect(api.createTask({ title: "x", assignee: { kind: "user", id: "usr_9" } })).rejects.toThrow(/you or to an agent/);
+    await expect(api.putConfig({ level: "org" }, {})).rejects.toThrow(/To Do, Doing, Done/);
+    await Promise.all(["one", "two", "three", "four"].map((title) => api.createTask({ title })));
+    expect((await api.board()).tasks.map((t) => t.title)).toEqual(expect.arrayContaining(["one", "two", "three", "four"]));
+    expect((await api.board()).tasks).toHaveLength(7);
+  });
+});
+
+// ---------------------------------------------------------------- worker actions on the personal board
+
+describe("worker actions in a local workspace", () => {
+  const list = worker["teamboard.tasks.list.v1"];
+  const create = worker["teamboard.task.create.v1"];
+  const update = worker["teamboard.task.update.v1"];
+
+  it("list, create, update, comment and delete work against storage.kv and never the portal", async () => {
+    const { ctx, calls } = localCtx();
+    const seeded = await list({}, ctx);
+    expect(seeded.board.columns.map((c) => c.name)).toEqual(["To Do", "Doing", "Done"]);
+    expect(seeded.tasks).toHaveLength(3);
+    expect(seeded.tasks.every((t) => t.createdBy === "You")).toBe(true);
+
+    const { task } = await create({ title: "Review the onboarding copy", column: "Doing", assignee: "me", fields: { Priority: "Urgent" }, notes: "Check tone" }, ctx);
+    expect(task).toMatchObject({ title: "Review the onboarding copy", column: "Doing", assignee: "You", fields: { Priority: "Urgent" } });
+    const fields = await worker["teamboard.fields.list.v1"]({}, ctx);
+    expect(fields.fields.map((f) => f.name)).toEqual(["Priority"]);
+
+    const moved = await update({ id: task.id, column: "done", title: "Reviewed the onboarding copy" }, ctx);
+    expect(moved.task).toMatchObject({ column: "Done", title: "Reviewed the onboarding copy" });
+    const { comment } = await worker["teamboard.task.comment.v1"]({ id: task.id, body: "Done, two fixes" }, ctx);
+    expect(comment.via).toBe("Mini agent");
+    expect((await list({ column: "Done" }, ctx)).tasks.map((t) => t.id)).toEqual([task.id]);
+    expect((await list({ query: "onboarding" }, ctx)).tasks).toHaveLength(1);
+    expect((await list({ fields: { Priority: "Urgent" } }, ctx)).tasks).toHaveLength(1);
+
+    expect(await worker["teamboard.task.delete.v1"]({ id: task.id }, ctx)).toEqual({ deleted: true });
+    expect((await list({}, ctx)).tasks).toHaveLength(3);
+    expect(calls.every((c) => c.capability === "storage.kv")).toBe(true);
+    expect(new Set(calls.map((c) => c.args.key))).toEqual(new Set([personalKey("local:ws_1")]));
+  });
+
+  it("widgets read the personal board too", async () => {
+    const { ctx } = localCtx();
+    const today = new Date();
+    const due = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    await worker["teamboard.task.create.v1"]({ title: "Pay the invoice", assignee: "me", due }, ctx);
+    for (const id of ["teamboard.widget.due.v1", "teamboard.widget.mine.v1"] as const) {
+      const w = await worker[id](undefined, ctx);
+      expect(checkWidgetData(w)).toBeNull();
+      expect(w.kind).toBe("list");
+      expect(w.items!.map((i) => i.title)).toEqual(["Pay the invoice"]);
+    }
+  });
+
+  it("org boards are untouched: the portal is used, storage.kv never is, and deletes stay in the view", async () => {
+    const p = fakePortal();
+    const ctx = p.ctxFor(); // its cap() throws for anything but portal.api
+    const { task } = await create({ title: "Org task" }, ctx);
+    expect(task.title).toBe("Org task");
+    expect(p.calls.map((c) => c.path)).toEqual(["projects/prj_1/tasks", "projects/prj_1/board"]);
+    await expect(worker["teamboard.task.delete.v1"]({ id: p.tasks[0]!.id }, ctx)).rejects.toMatchObject({ code: "forbidden" });
+    expect(p.tasks).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------- Run with Agent
+
+const sample = (over: Partial<Task> = {}): Task => ({
+  ...seedState("local:ws_1", 1_000).tasks[0]!,
+  title: "Fix the flaky login test", column: "doing", notes: "Fails one run in five on CI.\nSee test/login.spec.ts.", fields: { priority: "high" }, due: "2026-12-01", labels: ["Bug"],
+  ...over,
+});
+
+describe("Run with Agent handoff", () => {
+  it("builds a clear, actionable prompt from the card", () => {
+    const t = sample();
+    const prompt = buildTaskPrompt(t, { columns: PERSONAL_COLUMNS, personal: true });
+    expect(prompt).toContain("from my personal board");
+    expect(prompt).toContain("Task: Fix the flaky login test");
+    expect(prompt).toContain("Status: Doing");
+    expect(prompt).toContain("Priority: High");
+    expect(prompt).toContain("Due: 2026-12-01");
+    expect(prompt).toContain("Labels: Bug");
+    expect(prompt).toContain("Fails one run in five on CI.\nSee test/login.spec.ts.");
+    expect(prompt).toContain(`move the card to Done with teamboard.task.update.v1 (id ${t.id})`);
+    expect(buildTaskPrompt(sample({ notes: "", fields: {}, due: null, labels: [] }))).toMatch(/Priority: Not set[\s\S]*Notes:\n\(none yet\)/);
+  });
+
+  it("opens the Agent's sidebar panel with the prompt, unsent, from teamboard", () => {
+    const t = sample();
+    expect(agentHandoff(t, { columns: PERSONAL_COLUMNS, personal: true })).toEqual({
+      app: AGENT_APP, view: "panel", slot: "sidebar-panel",
+      params: { prompt: buildTaskPrompt(t, { columns: PERSONAL_COLUMNS, personal: true }), send: false, source: "teamboard" },
+    });
+    expect(AGENT_APP).toBe("dev.mini.agent");
+  });
+});
+
+// ---------------------------------------------------------------- the view
+
+describe("Board view in a local workspace", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  afterEach(() => { render(null, host); sdk.kv.clear(); vi.clearAllMocks(); });
+  const flush = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+
+  it("shows the seeded personal board with its pill, and hands a card to the Agent", async () => {
+    const { Board } = await import("../src/Board");
+    await act(async () => { render(h(Board, { ctx: { workspace: "local:ws_ui" } }), host); });
+    await flush();
+    expect(host.textContent).toContain("Personal board · On this device");
+    const cols = [...host.querySelectorAll(".col")];
+    expect(cols.map((c) => c.querySelector(".col-head .name")?.textContent)).toEqual(["To Do", "Doing", "Done"]);
+    expect(host.querySelectorAll("[data-task]")).toHaveLength(3);
+    expect(sdk.kv.has(personalKey("local:ws_ui"))).toBe(true);
+    expect(sdk.mini.kv.set.mock.calls[0]![2]).toBe("local:ws_ui"); // writes are guarded by the workspace
+    expect(sdk.mini.portal.request).not.toHaveBeenCalled();
+
+    const run = host.querySelector('.t-run[aria-label="Run with Agent"]') as HTMLButtonElement;
+    const titleId = run.getAttribute("aria-describedby")!;
+    const title = host.querySelector(`#${titleId}`)!.textContent!;
+    await act(async () => { run.click(); });
+    expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(1);
+    const opts = sdk.mini.ui.openView.mock.calls[0]![0] as ReturnType<typeof agentHandoff>;
+    expect(opts).toMatchObject({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { send: false, source: "teamboard" } });
+    expect(opts.params.prompt).toContain(`Task: ${title}`);
+    expect(opts.params.prompt).toContain("Status: To Do");
+  });
+
+  it("adds a task through the personal board and filters by words", async () => {
+    const { Board } = await import("../src/Board");
+    await act(async () => { render(h(Board, { ctx: { workspace: "local:ws_ui" } }), host); });
+    await flush();
+    const add = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("New task")) as HTMLButtonElement;
+    await act(async () => { add.click(); });
+    const input = host.querySelector('input[aria-label="New task in To Do"]') as HTMLInputElement;
+    input.value = "Book the venue";
+    await act(async () => { input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await flush();
+    const saved = sdk.kv.get(personalKey("local:ws_ui")) as PersonalState;
+    expect(saved.tasks.map((t) => t.title)).toContain("Book the venue");
+    expect(host.querySelectorAll("[data-task]")).toHaveLength(4);
+
+    const filter = host.querySelector('input[aria-label="Filter tasks"]') as HTMLInputElement;
+    filter.value = "venue";
+    await act(async () => { filter.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect([...host.querySelectorAll("[data-task] .t-title")].map((n) => n.textContent)).toEqual(["Book the venue"]);
+  });
+
+  it("the task sheet offers Run with Agent too", async () => {
+    const { Board } = await import("../src/Board");
+    await act(async () => { render(h(Board, { ctx: { workspace: "local:ws_ui" } }), host); });
+    await flush();
+    const card = host.querySelector("[data-task]") as HTMLButtonElement;
+    await act(async () => { card.click(); });
+    await flush(2);
+    const run = [...document.querySelectorAll("button")].find((b) => b.textContent === "Run with Agent") as HTMLButtonElement;
+    expect(run).toBeTruthy();
+    await act(async () => { run.click(); });
+    expect(sdk.mini.ui.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" }));
+  });
+});

@@ -10,20 +10,22 @@ export function App() {
   const [ctx, setCtx] = useState<Ctx>(mini.context as Ctx);
   useEffect(() => mini.on("context", (c) => setCtx(c as Ctx)), []);
   const key = `${ctx.account ?? ""}|${ctx.workspace}|${ctx.project ?? ""}`;
-  if (!inOrganisation(ctx)) return <NotInOrganisation compact={mini.view.id === "mine"} />;
+  // a local workspace gets the personal board (kept on this device); "My tasks" lists organisation tasks, so it points there
+  if (!inOrganisation(ctx)) return mini.view.id === "mine" ? <PersonalPointer /> : <Board key={key} ctx={ctx} />;
   return mini.view.id === "mine" ? <MyTasks key={key} ctx={ctx} /> : <Board key={key} ctx={ctx} />;
 }
 
-/** Personal (local) workspaces have no shared board: say so and point to the way in. */
-function NotInOrganisation({ compact }: { compact: boolean }) {
-  const open = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "accounts" } });
+/** "My tasks" in a local workspace: the tasks here are on the personal board, so offer it (and the way to an organisation). */
+function PersonalPointer() {
+  const board = () => mini.ui.openView({ view: "main" });
+  const org = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "accounts" } });
   return (
-    <div class={`tb mini-root center${compact ? " compact" : ""}`}>
+    <div class="tb mini-root center compact">
       <Empty
         icon="kanban"
-        title="The team board lives in an organisation"
-        sub="Switch to an organisation workspace in the sidebar to see your team's tasks. Personal workspaces stay on this computer and are never shared."
-        action={<Button icon="org" onClick={open}>Connect an organisation</Button>}
+        title="Your personal board"
+        sub="In this workspace your tasks live on a personal board, kept on this device. Connect an organisation to share a board with your team."
+        action={<div class="tb-pointer"><Button kind="primary" icon="kanban" onClick={board}>Open personal board</Button><Button kind="ghost" icon="org" onClick={org}>Connect an organisation</Button></div>}
       />
     </div>
   );

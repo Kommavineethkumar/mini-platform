@@ -2,13 +2,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { App } from "../src/App";
+import { App, CURRENT_ID, rewindItems } from "../src/App";
 
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
   recent: vi.fn(async () => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
   read: vi.fn(async () => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 } })),
-  checkpoints: vi.fn(async () => ({ checkpoints: [] })), search: vi.fn(async () => ({ results: [] })),
+  checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as any[] })), search: vi.fn(async () => ({ results: [] })),
+  diff: vi.fn(async (id: string) => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true })),
+  restore: vi.fn(async (id: string) => ({ restored: true, path: "README.md", checkpointId: id })),
+  createCheckpoint: vi.fn(async () => ({})),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
 vi.mock("@mini/sdk", () => ({ mini: { view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {}, ui: { setTitle: vi.fn(), toast: vi.fn() } } }));
@@ -52,5 +55,67 @@ describe("Files view", () => {
     expect(host.querySelector('[aria-label="JSON preview"]')).toBeTruthy();
     expect(host.textContent).toContain("ok");
     expect(host.textContent).toContain("true");
+  });
+});
+
+const CPS = [
+  { id: "cp_a", path: "README.md", hash: "h1", contentKey: "k1", size: 5, createdAt: 1_000, label: "Before write" },
+  { id: "cp_b", path: "README.md", hash: "h2", contentKey: "k2", size: 7, createdAt: 2_000, label: "Manual checkpoint" },
+];
+
+describe("Checkpoints rewind", () => {
+  it("maps checkpoints to a timeline that ends at the current file", () => {
+    const items = rewindItems([CPS[1]!, CPS[0]!], "README.md", 5_000);
+    expect(items.map((i) => i.id)).toEqual(["cp_a", "cp_b", CURRENT_ID]);
+    expect(items[0]).toMatchObject({ label: "Before write", ts: 1_000, summary: "5 B" });
+    expect(items.at(-1)).toMatchObject({ label: "Current file", ts: 5_000 });
+    expect(rewindItems([], "README.md")).toEqual([]);
+    expect(rewindItems(CPS, null, 5_000)[0]!.summary).toBe("README.md · 5 B");
+  });
+
+  it("steps through checkpoints with the scrubber, shows each diff, and restores the inspected one", async () => {
+    apiMocks.checkpoints.mockResolvedValue({ checkpoints: CPS });
+    await mount();
+    const openBtn = host.querySelector('[aria-label="Open checkpoints"]') as HTMLButtonElement;
+    await act(async () => { openBtn.click(); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    const slider = host.querySelector('.mk-rewind [role="slider"]') as HTMLElement;
+    expect(slider).toBeTruthy();
+    expect(slider.getAttribute("aria-valuemax")).toBe("2");
+    expect(slider.getAttribute("aria-valuenow")).toBe("2");
+    const restoreBtn = () => [...host.querySelectorAll(".mk-rewind button")].find((b) => /Restore|Current/.test(b.textContent ?? "")) as HTMLButtonElement;
+    expect(restoreBtn().disabled).toBe(true);
+
+    await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(apiMocks.diff).toHaveBeenLastCalledWith("cp_b");
+    expect(host.querySelector('[aria-label="Checkpoint difference"]')?.textContent).toContain("old line from cp_b");
+    expect(slider.getAttribute("aria-valuenow")).toBe("1");
+
+    await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(apiMocks.diff).toHaveBeenLastCalledWith("cp_a");
+    expect(host.querySelector(".checkpoint-card.inspected")?.textContent).toContain("Before write");
+
+    expect(restoreBtn().disabled).toBe(false);
+    await act(async () => { restoreBtn().click(); await Promise.resolve(); });
+    const confirm = [...host.querySelectorAll("button")].find((b) => b.textContent === "Restore file") as HTMLButtonElement;
+    expect(confirm).toBeTruthy();
+    await act(async () => { confirm.click(); await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(apiMocks.restore).toHaveBeenCalledWith("cp_a");
+    expect(slider.isConnected ? slider.getAttribute("aria-valuenow") : host.querySelector('.mk-rewind [role="slider"]')?.getAttribute("aria-valuenow")).toBe("2");
+    apiMocks.checkpoints.mockResolvedValue({ checkpoints: [] });
+  });
+
+  it("copies the file path with an icon-swap button", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await mount();
+    const copy = host.querySelector('[aria-label="Copy path"]') as HTMLButtonElement;
+    expect(copy).toBeTruthy();
+    await act(async () => { copy.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(writeText).toHaveBeenCalledWith("README.md");
+    expect(host.querySelector('[aria-label="Copied path"]')).toBeTruthy();
   });
 });

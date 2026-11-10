@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Avatar, Badge, Button, Empty, ErrorNote, Icon, IconButton, PageHead, Pill, Segmented, Skeleton } from "@mini/kit";
-import { FILTERABLE, GROUPABLE, agentNames, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
+import { FILTERABLE, GROUPABLE, agentNames, inOrganisation, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
 import type { BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Person, Task, TaskGroup } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { TaskSheet } from "./TaskSheet";
@@ -10,13 +10,30 @@ import { CardField, FieldControl } from "./fields";
 import { BoardSettings } from "./BoardSettings";
 import { ChooseTemplateCard } from "./Templates";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
+import { PERSONAL_ME, filterPersonal, personalApi } from "./personal";
+import type { KvStore } from "./personal";
+import { agentHandoff } from "./handoff";
 
 const POLL_MS = 10_000;
 
+/** The view's `storage.kv`, guarded by the workspace the board was opened in: a write never lands in another one. */
+export function viewStore(workspace: string): KvStore {
+  return { get: (key) => mini.kv.get(key, workspace) as Promise<any>, set: (key, value) => mini.kv.set(key, value, workspace) };
+}
+
+/** Hand a card to the Agent: its sidebar panel opens with the prompt filled in, waiting for you to send it. */
+export function runWithAgent(task: Task, board: BoardData["board"] | undefined): void {
+  mini.ui.openView(agentHandoff(task, board));
+  mini.ui.toast("Sent to the Agent. Review the prompt, then send it.");
+}
+
 export function Board({ ctx }: { ctx: Ctx }) {
-  const api = useMemo(() => apiFor(ctx), [ctx.account, ctx.workspace, ctx.project]);
+  // in a local workspace there is no portal: the board is the personal one, kept in storage.kv on this device
+  const personal = !inOrganisation(ctx);
+  const api = useMemo(() => (personal ? personalApi(viewStore(ctx.workspace), ctx) : apiFor(ctx)), [personal, ctx.account, ctx.workspace, ctx.project]);
   const [data, setData] = useState<BoardData | null>(null);
-  const [me, setMe] = useState<{ id: string; name: string } | null>(null);
+  const [me, setMe] = useState<{ id: string; name: string } | null>(personal ? PERSONAL_ME : null);
+  const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("everyone");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -28,6 +45,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [wantTick, setWantTick] = useState(0);
   const busy = useRef(0); // writes in flight: the poll waits for them
+  // the shell's "My tasks" sidebar lists organisation tasks; a personal board leaves it alone
+  const sync = (force = false) => (personal ? Promise.resolve() : syncSidebar(api, ctx, force));
   const dragRef = useRef<string | null>(null);
 
   const load = useCallback(async (silent = false) => {
@@ -43,8 +62,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }, [api]);
 
   useEffect(() => {
-    void load().then(() => syncSidebar(api, ctx));
-    whoAmI(ctx.account ?? "").then(setMe).catch(() => {});
+    void load().then(() => sync());
+    if (!personal) whoAmI(ctx.account ?? "").then(setMe).catch(() => {});
     const poll = window.setInterval(() => { if (document.visibilityState === "visible") void load(true); }, POLL_MS);
     const onFocus = () => void load(true);
     window.addEventListener("focus", onFocus);
@@ -73,7 +92,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   useEffect(() => {
     if (!data) return;
-    const where = [data.board.workspace?.name, data.board.project?.name].filter(Boolean).join(" · ");
+    const where = personal ? "Personal board" : [data.board.workspace?.name, data.board.project?.name].filter(Boolean).join(" · ");
     mini.ui.setTitle("Team board", where || undefined);
   }, [data?.board.workspace?.name, data?.board.project?.name]);
 
@@ -89,7 +108,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const groupDef = groupDefs.find((f) => f.id === groupId);
   const cardDefs = data ? cardFieldDefs(data.board) : [];
   const requiredDefs = shownDefs.filter((f) => f.required && f.type !== "checkbox");
-  const shown = useMemo(() => applyFieldFilter(applyFilter(tasks, filter, meId), ffDef, fieldFilter?.value ?? "", people), [tasks, filter, meId, ffDef, fieldFilter?.value, people]);
+  const shown = useMemo(() => {
+    const base = applyFieldFilter(applyFilter(tasks, filter, meId), ffDef, fieldFilter?.value ?? "", people);
+    return personal && query.trim() ? filterPersonal(base, { q: query }) : base;
+  }, [tasks, filter, meId, ffDef, fieldFilter?.value, people, personal, query]);
   const columns = data?.board.columns ?? [];
   const { groups, heads } = useMemo(() => {
     const g = groupByColumn(columns, shown);
@@ -103,12 +125,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
     return { groups: g, heads: h };
   }, [columns, shown, groupDef, people]);
-  const filtering = filter !== "everyone" || (!!ffDef && !!fieldFilter?.value);
+  const filtering = filter !== "everyone" || (!!ffDef && !!fieldFilter?.value) || (personal && !!query.trim());
   const canConfigure = !!data && (can.columns || !!can.levels?.org || !!can.levels?.workspace || !!can.levels?.project);
   const today = dayString(new Date());
   const open = openId ? tasks.find((t) => t.id === openId) ?? null : null;
 
-  const afterSave = (t: Task) => { replaceTask(t); void syncSidebar(api, ctx, true); };
+  const afterSave = (t: Task) => { replaceTask(t); void sync(true); };
+  const onRun = (t: Task) => runWithAgent(t, data?.board);
   const replaceTask = (t: Task) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === t.id ? { ...x, ...t } : x)) } : d));
   const write = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
     busy.current++;
@@ -127,7 +150,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const made = await write(() => api.createTask({ title: t, column, assignee: filter === "me" && meId ? { kind: "user", id: meId } : undefined, fields: Object.keys(fields).length ? fields : undefined }));
     if (!made) return false;
     setData((d) => (d ? { ...d, tasks: [...d.tasks, made] } : d));
-    void syncSidebar(api, ctx, true);
+    void sync(true);
     return true;
   };
 
@@ -146,7 +169,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (cur.column === column && at === undefined) return;
     setData((d) => (d ? { ...d, tasks: moveLocal(d.tasks, id, column, at) } : d));
     const done = await write(() => api.moveTask(id, column, at));
-    if (done) { replaceTask(done); if (cur.column !== column) void syncSidebar(api, ctx, true); const name = columns.find((c) => c.id === column)?.name; if (cur.column !== column && name) mini.ui.toast(`Moved to ${name}`); }
+    if (done) { replaceTask(done); if (cur.column !== column) void sync(true); const name = columns.find((c) => c.id === column)?.name; if (cur.column !== column && name) mini.ui.toast(`Moved to ${name}`); }
   };
 
   const onKeyMove = (e: KeyboardEvent, t: Task) => {
@@ -203,7 +226,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           icon="kanban"
           title="Team board"
           count={data ? tasks.length : undefined}
-          sub={subtitle || (error ? undefined : <Skeleton width={150} height={11} />)}
+          sub={personal ? <span class="tb-personal"><Pill icon="laptop">Personal board · On this device</Pill></span> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />)}
           right={can.write ? <Button kind="primary" icon="plus" onClick={() => setAdding(columns[0]?.id ?? "todo")}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined}
         />
         <div class="tb-bar">
@@ -222,6 +245,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
                   {fieldChoices(ffDef, tasks, people).map((c) => <option value={c.value}>{c.label}</option>)}
                 </select>
               )}
+            </span>
+          )}
+          {personal && (
+            <span class="tb-ctl tb-find">
+              <Icon name="search" size={13} />
+              <input class="inp sm" type="search" aria-label="Filter tasks" placeholder="Filter tasks" value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
             </span>
           )}
           {groupDefs.length > 0 && (
@@ -258,7 +287,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
       {data && empty && (
         <div class="tb-empty">
-          <Empty icon="kanban" title="No tasks yet" sub={can.write ? "Add the first task for your team. Anyone in this workspace can pick it up, and so can an agent." : "Nothing has been added to this board yet."}
+          <Empty icon="kanban" title="No tasks yet" sub={personal ? "Your personal board is empty. Add a task: it stays on this device, and the Agent can pick it up." : can.write ? "Add the first task for your team. Anyone in this workspace can pick it up, and so can an agent." : "Nothing has been added to this board yet."}
             action={can.write ? <Button kind="primary" icon="plus" onClick={() => setAdding(columns[0]?.id ?? "todo")}>New task</Button> : undefined} />
         </div>
       )}
@@ -270,15 +299,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
               heads={heads} cardDefs={cardDefs} people={people} requiredDefs={requiredDefs} agents={agentNames(tasks, defs)} meId={meId}
               filtered={filtering} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
               canWrite={can.write} adding={adding === c.id} onAdd={() => setAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v) => quickAdd(c.id, t, v)}
-              onOpen={(t) => setOpenId(t.id)} onDragStart={startDrag} onDragEnd={endDrag} onDragOver={(e) => overColumn(e, c.id)} onDrop={(e) => dropOn(e, c.id)} onKey={onKeyMove} />
+              onOpen={(t) => setOpenId(t.id)} onRun={onRun} onDragStart={startDrag} onDragEnd={endDrag} onDragOver={(e) => overColumn(e, c.id)} onDrop={(e) => dropOn(e, c.id)} onKey={onKeyMove} />
           ))}
         </div>
       )}
 
       {data && open && (
         <TaskSheet key={open.id} task={open} data={data} meId={meId} api={api} today={today} agents={agentNames(tasks, defs)}
-          onClose={() => setOpenId(null)} onSaved={afterSave} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
-          onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast("Task deleted"); void syncSidebar(api, ctx, true); }} />
+          onClose={() => setOpenId(null)} onSaved={afterSave} onRunWithAgent={onRun} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
+          onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast("Task deleted"); void sync(true); }} />
       )}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
     </div>
@@ -289,7 +318,7 @@ function ColumnView(p: {
   column: Column; tasks: Task[]; total: number; filtered: boolean; today: string; selected: string | null; drag: { id: string } | null; dropIndex: number | null;
   heads: Map<string, TaskGroup>; cardDefs: FieldDef[]; people: Person[]; requiredDefs: FieldDef[]; agents: string[]; meId: string;
   canWrite: boolean; adding: boolean; onAdd: () => void; onCloseAdd: () => void; onQuickAdd: (title: string, values: FieldValues) => Promise<boolean>;
-  onOpen: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; onKey: (e: KeyboardEvent, t: Task) => void;
+  onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const items: preact.ComponentChildren[] = [];
   let k = 0;
@@ -299,7 +328,7 @@ function ColumnView(p: {
     const head = p.heads.get(t.id);
     if (head) items.push(<div key={`g-${head.key}`} class="grp-h"><span>{head.label}</span><span class="num">{head.tasks.length}</span></div>);
     if (!dragged) { if (p.dropIndex === k) items.push(line); k++; }
-    items.push(<Card key={t.id} task={t} cardDefs={p.cardDefs} people={p.people} today={p.today} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
+    items.push(<Card key={t.id} task={t} cardDefs={p.cardDefs} people={p.people} today={p.today} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
   }
   if (p.dropIndex !== null && p.dropIndex >= k) items.push(line);
   return (
@@ -358,17 +387,19 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
   );
 }
 
-function Card({ task, cardDefs, people, today, selected, dragging, canWrite, onOpen, onDragStart, onDragEnd, onKey }: {
+function Card({ task, cardDefs, people, today, selected, dragging, canWrite, onOpen, onRun, onDragStart, onDragEnd, onKey }: {
   task: Task; cardDefs: FieldDef[]; people: Person[]; today: string; selected: boolean; dragging: boolean; canWrite: boolean;
-  onOpen: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onKey: (e: KeyboardEvent, t: Task) => void;
+  onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const due = dueInfo(task.due, today);
   const who = !task.assignee ? "Unassigned" : task.assignee.kind === "agent" ? `${task.assignee.name}` : task.assignee.name;
+  const titleId = `t-title-${task.id}`;
   return (
+    <div class={`task-wrap${dragging ? " dragging" : ""}`}>
     <button type="button" class={`task${selected ? " sel" : ""}${dragging ? " dragging" : ""}`} data-task={task.id} draggable={canWrite}
       aria-keyshortcuts={canWrite ? "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown" : undefined}
       onClick={() => onOpen(task)} onDragStart={(e) => onDragStart(e, task)} onDragEnd={onDragEnd} onKeyDown={(e) => onKey(e, task)}>
-      <span class="t-title">{task.title}</span>
+      <span class="t-title" id={titleId}>{task.title}</span>
       {task.labels.length > 0 && <span class="t-labels">{task.labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}</span>}
       {cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id])) && <span class="t-cf">{cardDefs.map((d) => <CardField key={d.id} def={d} value={task.fields?.[d.id]} people={people} today={today} />)}</span>}
       <span class="t-meta">
@@ -378,5 +409,9 @@ function Card({ task, cardDefs, people, today, selected, dragging, canWrite, onO
         {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} comments`}><Icon name="note" size={12} /> {task.commentCount}</span>}
       </span>
     </button>
+    <button type="button" class="t-run" aria-label="Run with Agent" aria-describedby={titleId} title="Run with Agent" onClick={() => onRun(task)}>
+      <Icon name="agent" size={13} />
+    </button>
+    </div>
   );
 }

@@ -58,6 +58,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/contexts/active", put(set_active))
         .route("/local/workspaces", post(create_workspace))
         .route("/local/workspaces/{id}", patch(update_workspace).delete(delete_workspace))
+        .route("/local/workspaces/{id}/seed", post(seed_workspace))
         .route("/accounts", get(list_accounts).post(connect_account))
         .route("/accounts/{id}", delete(delete_account))
         .route("/accounts/{id}/refresh", post(refresh_account))
@@ -241,11 +242,21 @@ async fn set_active(State(s): State<S>, c: Caller, JsonBody(ctx): JsonBody<Conte
 struct NewWorkspace {
     name: String,
     folder: Option<String>,
+    #[serde(rename = "seedStarter", default)]
+    seed_starter: bool,
 }
 
 async fn create_workspace(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<NewWorkspace>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let ws = s.create_local_workspace(&b.name, b.folder.filter(|f| !f.is_empty()))?;
+    let ws = if b.seed_starter { s.seed_starter_workspace(&ws.id)? } else { ws };
+    s.emit(Event::new("contexts.changed", json!({ "workspace": ws.id })));
+    ok(to_value(&ws))
+}
+
+async fn seed_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let ws = s.seed_starter_workspace(&id)?;
     s.emit(Event::new("contexts.changed", json!({ "workspace": ws.id })));
     ok(to_value(&ws))
 }
