@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Skeleton, Spinner, Kbd, ago } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago } from "@mini/kit";
 import { api, explain } from "./api";
-import { NoteView, SearchHit, previewOf, sortNotes, titleOf, words } from "./core";
+import { CURRENT_REVISION, NoteView, RevisionView, SearchHit, previewOf, revisionTimeline, sortNotes, titleOf, words } from "./core";
 
 type Sel = { kind: "none" } | { kind: "new" } | { kind: "note"; id: string };
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -39,6 +39,10 @@ export function App() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [width, setWidth] = useState(9999);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [revisions, setRevisions] = useState<RevisionView[] | null>(null);
+  const [revSel, setRevSel] = useState(CURRENT_REVISION);
+  const [restoring, setRestoring] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const compact = width < 560 || mini.view.slot === "sidebar-panel";
@@ -241,8 +245,53 @@ export function App() {
     finally { deletingRef.current = null; setDeleting(null); }
   };
   const copy = async () => {
-    try { await copyText(draft, taRef.current); mini.ui.toast("Copied"); } catch { mini.ui.toast("Could not copy"); }
+    try { await copyText(draft, taRef.current); return true; } catch { mini.ui.toast("Could not copy"); return false; }
   };
+
+  // ---- history: earlier versions of the open note (kept by the worker on save), stepped through with the RewindScrubber
+  const selId = sel.kind === "note" ? sel.id : null;
+  const loadRevisions = useCallback(async (id: string) => {
+    const ws = workspace.current;
+    try {
+      const list = await api.revisions(id);
+      if (ws !== workspace.current || selRef.current.kind !== "note" || selRef.current.id !== id) return;
+      setRevisions(list);
+    } catch (e) { if (ws === workspace.current) { setRevisions((c) => c ?? []); setError(explain(e)); } }
+  }, []);
+  useEffect(() => { setHistoryOpen(false); setRevisions(null); setRevSel(CURRENT_REVISION); }, [selId, sel.kind]);
+  // a save while the panel is open may have set a version aside: show it
+  useEffect(() => { if (historyOpen && save === "saved" && selId) void loadRevisions(selId); }, [save, historyOpen, selId]);
+  const toggleHistory = async () => {
+    if (historyOpen) { setHistoryOpen(false); setRevSel(CURRENT_REVISION); return; }
+    if (!selId) return;
+    const ws = workspace.current;
+    setHistoryOpen(true); setRevSel(CURRENT_REVISION);
+    if (!await flush() || ws !== workspace.current) return;
+    await loadRevisions(selId);
+  };
+  const restoreRevision = async (revisionId: string) => {
+    if (!current || revisionId === CURRENT_REVISION || restoring) return;
+    const ws = workspace.current;
+    const id = current.id;
+    setRestoring(true);
+    try {
+      // unsaved typing is saved first, so it becomes a version that can be brought back too
+      if (!await flush()) return;
+      if (ws !== workspace.current || ws !== mini.context?.workspace || selRef.current.kind !== "note" || selRef.current.id !== id) return;
+      const note = await api.restoreRevision(id, revisionId, ws);
+      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      upsert(note);
+      if (selRef.current.kind === "note" && selRef.current.id === id && pending.current === null) {
+        setDraft(note.text); setSave("saved"); setSaveErr(null);
+      }
+      setRevSel(CURRENT_REVISION);
+      await loadRevisions(id);
+      mini.ui.toast("Earlier version restored");
+    } catch (e) { setError(explain(e)); }
+    finally { setRestoring(false); }
+  };
+  const timeline = useMemo(() => revisionTimeline(revisions ?? [], { text: draft, updatedAt: current?.updatedAt ?? Date.now() }), [revisions, draft, current?.updatedAt]);
+  const previewing = historyOpen ? revisions?.find((r) => r.id === revSel) : undefined;
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -316,15 +365,30 @@ export function App() {
                 {compact && <IconButton icon="left" label="Back to notes" onClick={back} />}
                 <span class="grow">{titleOf(draft)}</span>
                 <IconButton icon="pin" label={current?.pinned ? "Unpin note" : "Pin note"} active={!!current?.pinned} color={current?.pinned ? "var(--agent)" : undefined} onClick={togglePin} disabled={!current || (deleting === current.id && deletingRef.current?.ws === workspace.current)} />
-                <IconButton icon="copy" label="Copy note text" onClick={copy} disabled={!draft} />
+                <button type="button" class={`btn sm ghost hist-toggle${historyOpen ? " on" : ""}`} aria-pressed={historyOpen} aria-controls="note-history" onClick={() => void toggleHistory()} disabled={!current}>
+                  <Icon name="history" size={13} />History
+                </button>
+                <IconSwapButton icon="copy" activeIcon="check" label="Copy note Markdown" activeLabel="Copied note Markdown" onClick={copy} disabled={!draft} />
                 <IconButton icon="trash" label="Delete note" onClick={() => setConfirmDelete(true)} disabled={!current || deleting !== null} />
               </div>
+              {historyOpen && (
+                <div class="history" id="note-history" aria-label="Note history">
+                  {revisions === null ? <div class="history-load"><Spinner /> Loading earlier versions…</div>
+                    : revisions.length === 0 ? <div class="history-empty"><Icon name="history" size={13} /> No earlier versions yet. Notes keeps one each time you come back and change this note, up to 10.</div>
+                    : <RewindScrubber items={timeline} value={revSel} onChange={setRevSel} onRestore={(id) => void restoreRevision(id)} label="Note versions" restoreLabel={restoring ? "Restoring…" : "Restore"} />}
+                </div>
+              )}
+              {previewing ? (
+                <div class="body rev-preview" role="document" aria-label={`Earlier version: ${previewing.title}`} tabIndex={0}>{previewing.text}</div>
+              ) : (
               <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={sel.kind === "note" && sel.id === deleting && deletingRef.current?.ws === workspace.current} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => onInput((e.target as HTMLTextAreaElement).value)} onBlur={() => void flush()} />
+              )}
               <div class="foot" role="status">
                 {save === "saving" && <><Spinner /> Saving…</>}
                 {save === "saved" && <><Icon name="check" size={11} /> Saved</>}
                 {save === "error" && <span class="err">Not saved: {saveErr} <button type="button" class="btn sm" onClick={() => void flush()}>Retry</button></span>}
-                {save === "idle" && current && <>Last edited · {ago(current.updatedAt)}</>}
+                {previewing && <><Icon name="history" size={11} /> Previewing a version from {ago(previewing.at)} · read only</>}
+                {!previewing && save === "idle" && current && <>Last edited · {ago(current.updatedAt)}</>}
                 <span style={{ flex: 1 }} />
                 <span class="num">{wordCount(draft)} words</span>
               </div>

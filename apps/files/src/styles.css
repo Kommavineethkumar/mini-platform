@@ -85,3 +85,7 @@ body { overflow: hidden; background: var(--ground); }
 @media (min-width: 900px) { .file-column { flex-basis: 350px; } }
 @media (max-width: 420px) { .root-switch select { max-width: 150px; } .file-column { flex-basis: 100%; } .preview-title strong { max-width: 120px; } .preview-path { display: none; } .outline { width: 110px; } }
 @media (prefers-reduced-motion: reduce) { .files * { scroll-behavior: auto !important; transition-duration: 1ms !important; } }
+.rewind-wrap { margin-bottom: 12px; }
+.checkpoint-card.inspected { border-color: var(--ink); }
+.preview-title .mk-swap { flex: none; color: var(--muted); }
+.copy-buffer { position: fixed; opacity: 0; pointer-events: none; }

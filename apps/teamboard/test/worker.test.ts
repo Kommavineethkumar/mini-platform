@@ -17,7 +17,8 @@ describe("manifest", () => {
     expect(declared["teamboard.fields.list.v1"]!.sideEffect).toBe("none");
     for (const id of ["teamboard.tasks.list.v1", "teamboard.task.create.v1", "teamboard.task.update.v1"]) expect(Object.keys((declared[id]!.input as any).properties)).toContain("fields");
     for (const a of manifest.actions) expect(a.handler).toBe("worker");
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["portal.api", "shell.sidebar"]);
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["portal.api", "shell.sidebar", "storage.kv", "shell.views"]);
+    expect(declared["teamboard.task.delete.v1"]!.sideEffect).toBe("destructive");
     expect(manifest.views.find((v) => v.id === "mine")!.slots).toEqual(["sidebar-panel"]);
   });
 });
@@ -77,9 +78,10 @@ describe("teamboard.task.create.v1", () => {
     await expect(create({ title: "x" }, p.ctxFor())).rejects.toMatchObject({ code: "forbidden", message: "You don't have permission to do that here." });
   });
 
-  it("refuses to run outside an organisation workspace", async () => {
+  it("never reaches the portal outside an organisation workspace (the personal board is used instead)", async () => {
     const p = fakePortal();
-    await expect(create({ title: "x" }, p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as any))).rejects.toThrow(/organisation workspace/);
+    // this fake has no storage.kv, so the personal board cannot be read; personal-board.test.ts covers it with storage
+    await expect(create({ title: "x" }, p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as any))).rejects.toThrow(/storage\.kv/);
     expect(p.calls).toHaveLength(0);
   });
 });

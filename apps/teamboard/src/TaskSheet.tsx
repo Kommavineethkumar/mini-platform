@@ -9,9 +9,11 @@ import { FieldControl, FieldReadout } from "./fields";
 
 const NEW_AGENT = "agent:+new";
 
-export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSaved, onCommented, onDeleted }: {
+export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSaved, onCommented, onDeleted, onRunWithAgent }: {
   task: Task; data: BoardData; meId: string; api: BoardApi; today: string; agents: string[];
   onClose: () => void; onSaved: (t: Task) => void; onCommented: (id: string) => void; onDeleted: (id: string) => void;
+  /** "Run with Agent": hands the task as it is saved to the Agent. */
+  onRunWithAgent?: (t: Task) => void;
 }) {
   const canEdit = data.can.write;
   const canDelete = canEdit && (task.createdBy.id === meId || data.can.delete);
@@ -103,6 +105,7 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
     ...(canEdit ? [{ value: NEW_AGENT, label: "Another agent…" }] : []),
   ];
   const colName = data.board.columns.find((c) => c.id === task.column)?.name ?? task.column;
+  const run = onRunWithAgent ? <Button icon="agent" onClick={() => onRunWithAgent(task)} title={dirty ? "Uses the task as last saved" : undefined}>Run with Agent</Button> : null;
 
   return (
     <>
@@ -116,11 +119,12 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
             <>
               {canDelete && <Button kind="danger" icon="trash" onClick={() => setConfirmDelete(true)}>Delete</Button>}
               <span class="grow" />
+              {run}
               <Button onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
               <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving}>{saving ? "Saving…" : "Save"}</Button>
             </>
           ) : (
-            <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span><Button onClick={onClose}>Close</Button></>
+            <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span>{run}<Button onClick={onClose}>Close</Button></>
           )
         }>
         <div class="sheet-body">
@@ -197,7 +201,7 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
       {confirmDelete && (
         <Dialog title="Delete this task?" sub={task.title} width={380} onClose={() => setConfirmDelete(false)}
           footer={<><Button onClick={() => setConfirmDelete(false)}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove()}>Delete</Button></>}>
-          <span class="muted">It disappears from the board for everyone in the workspace, with its comments. This is recorded in your organisation's audit log.</span>
+          <span class="muted">{data.board.personal ? "It is removed from your personal board on this device, with its comments." : "It disappears from the board for everyone in the workspace, with its comments. This is recorded in your organisation's audit log."}</span>
         </Dialog>
       )}
     </>

@@ -212,6 +212,80 @@
       "handler": "worker"
     },
     {
+      "id": "notes.revisions.list.v1",
+      "title": "List a note's earlier versions",
+      "description": "Lists the earlier versions Notes kept of a note (up to 10, newest first). A version is kept when a save changes more than whitespace, once per editing burst.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Note id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "revisions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "revisions"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.revisions.restore.v1",
+      "title": "Restore an earlier version of a note",
+      "description": "Brings back an earlier version of a note's text. The text it replaces is kept as a version too, so this can be undone.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revisionId": {
+            "type": "string",
+            "description": "Revision id from notes.revisions.list.v1"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id",
+          "revisionId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "object"
+          },
+          "restored": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "notes.widget.pinned.v1",
       "title": "Pinned notes widget",
       "description": "Your pinned notes, as a Dashboard widget.",

@@ -1,0 +1,96 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+
+const NOTE = { id: "n_1", text: "Plan\nnow text", title: "Plan", pinned: false, createdAt: 1, updatedAt: 3_000 };
+const REVS = [
+  { id: "r_b", text: "Plan\nsecond draft", at: 2_000, savedAt: 2_500, title: "Plan", words: 3 },
+  { id: "r_a", text: "Plan\nfirst", at: 1_000, savedAt: 1_500, title: "Plan", words: 2 },
+];
+const apiMocks = vi.hoisted(() => ({
+  list: vi.fn(async () => [] as any[]),
+  search: vi.fn(async () => []),
+  create: vi.fn(),
+  update: vi.fn(async (id: string, patch: { text?: string }) => ({ id, text: patch.text ?? "", title: "Plan", pinned: false, createdAt: 1, updatedAt: 4_000 })),
+  remove: vi.fn(),
+  revisions: vi.fn(async (_id: string) => [] as any[]),
+  restoreRevision: vi.fn(async (id: string, revisionId: string, _ws?: string) => ({ id, text: revisionId === "r_a" ? "Plan\nfirst" : "Plan\nsecond draft", title: "Plan", pinned: false, createdAt: 1, updatedAt: 5_000 })),
+}));
+vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
+vi.mock("@mini/sdk", () => ({
+  mini: {
+    context: { workspace: "local:ws_1" }, settings: {}, view: { params: { noteId: "n_1" }, slot: "pane" },
+    on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {} },
+    ui: { setTitle: vi.fn(), toast: vi.fn() },
+  },
+}));
+import { App } from "../src/App";
+
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+const host = document.createElement("div");
+document.body.append(host);
+afterEach(() => render(null, host));
+const tick = async (n = 4) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };
+const button = (re: RegExp) => [...host.querySelectorAll("button")].find((b) => re.test(b.textContent ?? "") || re.test(b.getAttribute("aria-label") ?? "")) as HTMLButtonElement | undefined;
+
+describe("Notes history", () => {
+  it("toggles a RewindScrubber, previews an earlier version read-only, and restores it", async () => {
+    apiMocks.list.mockResolvedValue([NOTE]);
+    apiMocks.revisions.mockResolvedValue(REVS);
+    await act(async () => { render(<App />, host); });
+    await tick();
+    expect((host.querySelector('textarea[aria-label="Note text"]') as HTMLTextAreaElement).value).toBe(NOTE.text);
+    expect(host.querySelector('[aria-label="Copy note Markdown"]')).toBeTruthy();
+
+    const toggle = button(/^History$/)!;
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => { toggle.click(); });
+    await tick();
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(apiMocks.revisions).toHaveBeenCalledWith("n_1");
+    const slider = host.querySelector('.mk-rewind [role="slider"]') as HTMLElement;
+    expect(slider.getAttribute("aria-valuemax")).toBe("2");
+    expect(slider.getAttribute("aria-valuenow")).toBe("2");
+
+    await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); });
+    expect(slider.getAttribute("aria-valuenow")).toBe("0");
+    expect(host.querySelector(".rev-preview")?.textContent).toBe("Plan\nfirst");
+    expect(host.querySelector('textarea[aria-label="Note text"]')).toBeNull();
+    expect(host.textContent).toContain("read only");
+
+    const restore = [...host.querySelectorAll(".mk-rewind button")].find((b) => /Restore/.test(b.textContent ?? "")) as HTMLButtonElement;
+    await act(async () => { restore.click(); });
+    await tick();
+    expect(apiMocks.restoreRevision).toHaveBeenCalledWith("n_1", "r_a", "local:ws_1");
+    expect((host.querySelector('textarea[aria-label="Note text"]') as HTMLTextAreaElement).value).toBe("Plan\nfirst");
+
+    await act(async () => { toggle.click(); });
+    expect(host.querySelector(".mk-rewind")).toBeNull();
+  });
+
+  it("saves unsaved typing before restoring, so it is never lost", async () => {
+    apiMocks.list.mockResolvedValue([NOTE]);
+    apiMocks.revisions.mockResolvedValue(REVS);
+    apiMocks.update.mockClear();
+    await act(async () => { render(<App />, host); });
+    await tick();
+    const ta = host.querySelector('textarea[aria-label="Note text"]') as HTMLTextAreaElement;
+    ta.value = "Plan\nunsaved words";
+    await act(async () => { ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { button(/^History$/)!.click(); });
+    await tick();
+    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: "Plan\nunsaved words" }, "local:ws_1");
+  });
+
+  it("says so when a note has no earlier versions", async () => {
+    apiMocks.list.mockResolvedValue([NOTE]);
+    apiMocks.revisions.mockResolvedValue([]);
+    await act(async () => { render(<App />, host); });
+    await tick();
+    await act(async () => { button(/^History$/)!.click(); });
+    await tick();
+    expect(host.textContent).toContain("No earlier versions yet");
+    expect(host.querySelector(".mk-rewind")).toBeNull();
+  });
+});

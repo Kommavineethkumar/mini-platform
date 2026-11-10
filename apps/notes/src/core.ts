@@ -23,6 +23,8 @@ export type NotesActions = {
   "notes.delete.v1": { input: { id: string; expectedWorkspace?: string }; output: { deleted: boolean } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
+  "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
+  "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string }; output: { note: NoteView; restored: boolean } };
 };
 
 /** `WidgetData` (CONTRACT § 3.7) of the "Pinned notes" widget. Structural: no imports in this file. */
@@ -152,4 +154,69 @@ export function sidebarEntries(notes: Note[]): NoteEntry[] {
       const sub = previewOf(n.text, 80);
       return { id: n.id, kind: "item" as const, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: [{ id: "unpin", label: "Unpin" }] };
     });
+}
+
+// ---------------------------------------------------------------- revision history (bounded, per note)
+
+/** An earlier version of a note's text. `at` is when that text was written; `savedAt` when it was set aside. */
+export interface Revision { id: string; text: string; at: number; savedAt: number }
+export interface RevisionView extends Revision { title: string; words: number }
+
+/** Revisions live beside the notes under their own prefix, so `note:` listings never see them. */
+export const REV_PREFIX = "rev:";
+export const MAX_REVISIONS = 10;
+/** Saves closer together than this are one editing burst: only the text before the burst is kept. */
+export const REVISION_GAP_MS = 60_000;
+
+export const wordCount = (t: string): number => (t.trim() ? t.trim().split(/\s+/).length : 0);
+const squash = (t: string) => t.replace(/\s+/g, " ").trim();
+
+/** A change worth a snapshot: more than whitespace, and there was something to keep. */
+export function meaningfulChange(before: string, after: string): boolean {
+  const a = squash(before);
+  return a !== "" && a !== squash(after);
+}
+
+export function revisionId(now = Date.now(), rnd = Math.random): string {
+  return `r_${now.toString(36)}${Math.floor(rnd() * 36 ** 4).toString(36).padStart(4, "0")}`;
+}
+
+/**
+ * The history after a save replaced `prev` with `nextText`, or null when nothing needs storing. The previous text is set
+ * aside unless the change is only whitespace, it is already the newest revision, or the newest revision is from the
+ * same editing burst (`force` skips that last check, for restores). At most MAX_REVISIONS, oldest dropped first.
+ */
+export function recordRevision(list: Revision[] | null | undefined, prev: Pick<Note, "text" | "updatedAt">, nextText: string, now = Date.now(), opts: { force?: boolean; rnd?: () => number } = {}): Revision[] | null {
+  if (!meaningfulChange(prev.text, nextText)) return null;
+  const revs = Array.isArray(list) ? list : [];
+  const newest = revs[revs.length - 1];
+  if (newest && newest.text === prev.text) return null;
+  if (!opts.force && newest && now - newest.savedAt < REVISION_GAP_MS) return null;
+  const next = [...revs, { id: revisionId(now, opts.rnd), text: prev.text, at: prev.updatedAt, savedAt: now }];
+  return next.slice(-MAX_REVISIONS);
+}
+
+export const revisionView = (r: Revision): RevisionView => ({ ...r, title: titleOf(r.text), words: wordCount(r.text) });
+
+/** How a revision compares with the text now, in words a person reads at a glance. */
+export function revisionSummary(text: string, current: string): string {
+  const w = wordCount(text);
+  const d = w - wordCount(current);
+  const delta = text === current ? "same as now" : d === 0 ? "same length as now" : `${Math.abs(d)} ${Math.abs(d) === 1 ? "word" : "words"} ${d > 0 ? "more" : "fewer"} than now`;
+  return `${w} ${w === 1 ? "word" : "words"} · ${delta}`;
+}
+
+export const CURRENT_REVISION = "current";
+
+/** Revisions oldest first, ending with the note as it is now: the items of a RewindScrubber. Structural: no kit import here. */
+export function revisionTimeline(revs: Revision[], current: { text: string; updatedAt: number }): { id: string; label: string; ts: number; summary?: string }[] {
+  const items = [...revs].sort((a, b) => a.at - b.at || a.savedAt - b.savedAt).map((r) => ({ id: r.id, label: titleOf(r.text), ts: r.at, summary: revisionSummary(r.text, current.text) }));
+  const last = items[items.length - 1]?.ts ?? 0;
+  items.push({ id: CURRENT_REVISION, label: "Current version", ts: Math.max(current.updatedAt, last + 1), summary: `${wordCount(current.text)} words · what you see now` });
+  return items;
+}
+
+export function requireRevisionId(v: unknown): string {
+  if (typeof v !== "string" || !/^r_[a-z0-9]+$/.test(v)) throw new Error('"revisionId" must be a revision id like "r_abc123" from notes.revisions.list.v1');
+  return v;
 }

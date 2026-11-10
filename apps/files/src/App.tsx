@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { mini } from "@mini/sdk";
-import { Badge, Button, Dialog, Icon, IconButton, Pill, Sheet, Spinner } from "@mini/kit";
+import { Badge, Button, Dialog, Icon, IconButton, IconSwapButton, Pill, RewindScrubber, Sheet, Spinner } from "@mini/kit";
+import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { fileIcon, formatBytes, type Checkpoint, type FileEntry, type Preview } from "./core";
 import { normalizePath } from "./policy";
@@ -11,6 +12,33 @@ const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1) || "Workspace";
 
 type Filter = "all" | "files" | "folders" | "recent" | "blocked";
+
+/** The rewind timeline ends at the file as it is now; that end is never a checkpoint. */
+export const CURRENT_ID = "current";
+
+/** Checkpoints, oldest first, plus a final "now" detent: what the RewindScrubber steps through. */
+export function rewindItems(rows: Checkpoint[], file: string | null, now = Date.now()): RewindItem[] {
+  const items: RewindItem[] = [...rows].sort((a, b) => a.createdAt - b.createdAt).map((cp) => ({
+    id: cp.id, label: cp.label, ts: cp.createdAt, summary: `${file ? "" : `${basename(cp.path)} · `}${formatBytes(cp.size)}`,
+  }));
+  if (!items.length) return items;
+  const ts = Math.max(now, items[items.length - 1]!.ts + 1);
+  items.push({ id: CURRENT_ID, label: file ? "Current file" : "Now", ts, summary: file ? `${basename(file)} as it is now` : "Your workspace as it is now" });
+  return items;
+}
+
+/** Copy text; the sandbox may refuse the async clipboard, so fall back to the old way and report whether it worked. */
+async function copyText(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* try the old way */ }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.className = "copy-buffer";
+    document.body.append(ta); ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch { return false; }
+}
 
 type JsonBudget = { nodes: number; truncated: boolean };
 function jsonNode(value: unknown, label: string, depth: number, budget: JsonBudget): JSX.Element | null {
@@ -47,6 +75,7 @@ export function App() {
   const [checkpointOpen, setCheckpointOpen] = useState(initial?.checkpoints === true);
   const [checkpointRows, setCheckpointRows] = useState<Checkpoint[]>([]);
   const [diffText, setDiffText] = useState("");
+  const [inspectId, setInspectId] = useState<string>(CURRENT_ID);
   const [restoreTarget, setRestoreTarget] = useState<Checkpoint | null>(null);
   const [width, setWidth] = useState(1000);
   const [showPreview, setShowPreview] = useState(false);
@@ -67,7 +96,7 @@ export function App() {
     catch (e) { setPreview(null); setError(explain(e)); }
   }, []);
   const loadCheckpointList = useCallback(async (filePath?: string) => {
-    try { const result = await api.checkpoints(filePath); setCheckpointRows(result.checkpoints); setDiffText(""); }
+    try { const result = await api.checkpoints(filePath); setCheckpointRows(result.checkpoints); setDiffText(""); setInspectId(CURRENT_ID); }
     catch (e) { setError(explain(e)); }
   }, []);
 
@@ -136,6 +165,14 @@ export function App() {
     catch (e) { setError(explain(e)); }
     finally { setBusy(false); }
   };
+  const inspectCheckpoint = async (id: string) => {
+    setInspectId(id);
+    if (id === CURRENT_ID) { setDiffText(""); return; }
+    try { const d = await api.diff(id); setDiffText(d.diff); } catch (e) { setError(explain(e)); }
+  };
+  const askRestore = (id: string) => { const cp = checkpointRows.find((row) => row.id === id); if (cp) setRestoreTarget(cp); };
+  const timeline = useMemo(() => rewindItems(checkpointRows, selection), [checkpointRows, selection]);
+  const copyPath = () => (selection ? copyText(selection) : false);
   const openCheckpoints = () => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); };
   const toggleBookmark = async () => {
     try { const result = bookmarks.includes(path) ? await api.removeBookmark(path) : await api.addBookmark(path); setBookmarks(result.bookmarks); }
@@ -197,14 +234,15 @@ export function App() {
         </div>}
       </section>
       <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview">
-        <div class="preview-head">{narrow && <IconButton icon="chevron-left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><Icon name={selection ? "file" : "reader"}/><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}</div><span class="toolbar-grow" />{selection && preview?.content !== undefined && <>{edit ? <><Button size="sm" onClick={() => { setEdit(false); setDraft(preview.content ?? ""); }}>Cancel</Button><Button size="sm" kind="primary" onClick={() => void saveEdit()}>Save file</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
+        <div class="preview-head">{narrow && <IconButton icon="chevron-left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><Icon name={selection ? "file" : "reader"}/><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && preview?.content !== undefined && <>{edit ? <><Button size="sm" onClick={() => { setEdit(false); setDraft(preview.content ?? ""); }}>Cancel</Button><Button size="sm" kind="primary" onClick={() => void saveEdit()}>Save file</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
         {preview?.size !== undefined && <div class="preview-meta"><Pill icon={preview.kind === "markdown" ? "note" : preview.kind === "csv" ? "grid" : "code"}>{preview.kind}</Pill><span>{formatBytes(preview.size)}</span>{preview.language && <span>{preview.language}</span>}</div>}
         <div class="preview-content">{renderPreview()}</div>
         {selection && <footer class="preview-footer"><span>Protected workspace preview</span><Button size="sm" icon="history" onClick={openCheckpoints}>Checkpoints</Button></footer>}
       </section>
     </div>
     {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={() => setCheckpointOpen(false)} footer={selection ? <Button kind="primary" icon="plus" onClick={() => void createCheckpoint()}>Create checkpoint</Button> : undefined}>
-      <div class="checkpoint-list">{checkpointRows.map((cp) => <article class="checkpoint-card"><button class="checkpoint-main" onClick={async () => { try { const d = await api.diff(cp.id); setDiffText(d.diff); } catch (e) { setError(explain(e)); } }}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => setRestoreTarget(cp)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><Icon name="history"/><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
+      {timeline.length > 0 && <div class="rewind-wrap"><RewindScrubber items={timeline} value={inspectId} onChange={(id) => void inspectCheckpoint(id)} onRestore={askRestore} label={selection ? `Checkpoints of ${basename(selection)}` : "Workspace checkpoints"} restoreLabel="Restore" /></div>}
+      <div class="checkpoint-list">{checkpointRows.map((cp) => <article class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => setRestoreTarget(cp)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><Icon name="history"/><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
       {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}
     </Sheet>}
     {restoreTarget && <Dialog title="Restore this checkpoint?" sub={`${restoreTarget.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => setRestoreTarget(null)} footer={<><Button onClick={() => setRestoreTarget(null)}>Cancel</Button><Button kind="danger" onClick={async () => { try { await api.restore(restoreTarget.id); setRestoreTarget(null); await openFile(restoreTarget.path); await loadCheckpointList(restoreTarget.path); mini.ui.toast("Checkpoint restored"); } catch (e) { setError(explain(e)); } }}>Restore file</Button></>}><p class="restore-copy">You can compare or restore this file snapshot from the Checkpoints panel.</p></Dialog>}
