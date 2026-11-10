@@ -1,0 +1,254 @@
+// @vitest-environment happy-dom
+// First run, rendered: Quick start (<15 s to a working Mini), zero-config models, the 1-click team portal, the non-blocking
+// recovery key pill, and the client calls behind them (including graceful fallbacks for older hosts).
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { CatalogEntry } from "@mini/types";
+import { api, normalizeDiscovery, type DataProtectionStatus, type ProviderDiscovery } from "../../api/client";
+import { Done, ModelStep, OnboardingPage, PortalHelp } from "../onboarding";
+import { DEFAULT_APPS, PROGRESS_KEY } from "../onboarding/logic";
+
+const entry = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0]!.toUpperCase() + id.slice(1), publisher: "Mini", description: `${id} app`, category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
+const catalog = () => [...DEFAULT_APPS.map((id) => entry(id)), entry("engine.chromium")];
+const dp = (o: Partial<DataProtectionStatus> = {}): DataProtectionStatus => ({ state: "ready", keystore: { backend: "x", level: "Standard", available: true }, recoveryPending: false, recovery: { acknowledged: false }, migration: { needed: false, unsealed: 0, running: false }, ...o });
+const found: ProviderDiscovery = {
+  runtimes: [{ kind: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", reachable: true, models: ["llama3.3", "qwen3", "gemma3"] }, { kind: "lmstudio", label: "LM Studio", baseUrl: "http://localhost:1234", reachable: false, models: [] }],
+  envKeys: [{ envVar: "ANTHROPIC_API_KEY", provider: "anthropic", present: true }, { envVar: "OPENAI_API_KEY", provider: "openai", present: false }],
+};
+
+let root: HTMLDivElement;
+beforeEach(() => {
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  try { localStorage.removeItem(PROGRESS_KEY); } catch { /* none */ }
+  vi.stubGlobal("WebSocket", class { onmessage?: any; onopen?: any; onclose?: any; onerror?: any; close() {} });
+});
+afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+const text = () => document.body.textContent ?? "";
+const button = (label: string | RegExp) => [...document.querySelectorAll("button")].find((b) => (typeof label === "string" ? b.textContent?.trim() === label : label.test(b.textContent ?? "")));
+const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(() => { (el as HTMLElement).click(); }); };
+/** Let loads, effects and the batched installs run (a few rounds: an effect can schedule more work). */
+const settle = async (ms = 20) => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const ctx = (o: Record<string, unknown> = {}) => ({ start: "me" as const, next: vi.fn(), back: vi.fn(), toast: vi.fn(), navigate: vi.fn(), info: { index: 2, total: 5 }, ...o });
+
+/** Every button has a name, every radio says whether it is checked: a small ARIA audit of what is on screen. */
+function auditAria() {
+  const unnamed = [...document.querySelectorAll("button")].filter((b) => !(b.getAttribute("aria-label") || b.textContent?.trim()));
+  expect(unnamed.map((b) => b.outerHTML.slice(0, 80))).toEqual([]);
+  for (const r of document.querySelectorAll('[role="radio"],[role="checkbox"]')) expect(r.getAttribute("aria-checked")).toMatch(/^(true|false)$/);
+}
+
+function mockHost(o: { providers?: unknown[]; discovery?: ProviderDiscovery; review?: boolean; dp?: DataProtectionStatus } = {}) {
+  vi.spyOn(api, "contexts").mockResolvedValue({ local: [{ id: "local:ws_1", name: "My Workspace" }], accounts: [], active: { workspace: "local:ws_1" } } as never);
+  vi.spyOn(api, "apps").mockResolvedValue([]);
+  vi.spyOn(api, "status").mockResolvedValue({ version: "1", role: "x", profile: "p", uptimeMs: 1, portals: [] });
+  const rename = vi.spyOn(api, "updateLocalWorkspace").mockResolvedValue(undefined as never);
+  vi.spyOn(api, "createLocalWorkspace").mockResolvedValue({ id: "local:ws_2", name: "x" });
+  vi.spyOn(api, "providers").mockResolvedValue((o.providers ?? []) as never);
+  const discover = vi.spyOn(api, "discoverProviders").mockResolvedValue(o.discovery ?? found);
+  const auto = vi.spyOn(api, "autoConnectProvider").mockResolvedValue({ id: "p1", kind: "ollama", models: ["llama3.3"] });
+  vi.spyOn(api, "catalog").mockResolvedValue(catalog());
+  const install = vi.spyOn(api, "install").mockImplementation(async (source: any) => (o.review && source.packageId === "dev.mini.terminal"
+    ? { status: "review", review: { reviewId: "r1", app: { id: "dev.mini.terminal", name: "Terminal", version: "1", publisher: "Mini" }, scope: { kind: "user" }, capabilities: [{ id: "host.pty", autoGranted: false }] } }
+    : { status: "installed", app: { id: source.packageId } as never }));
+  vi.spyOn(api, "dpStatus").mockResolvedValue(o.dp ?? dp());
+  vi.spyOn(api, "dpRecoveryKey").mockResolvedValue({ pending: false });
+  vi.spyOn(api, "coreSettings").mockResolvedValue({});
+  return { rename, discover, auto, install };
+}
+
+describe("Welcome: For me, Quick start", () => {
+  it("shows three cards as a radio group with the name field and both actions inside the personal card", async () => {
+    mockHost();
+    await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+    const radios = [...document.querySelectorAll('[role="radiogroup"] [role="radio"]')];
+    expect(radios.map((r) => r.textContent)).toEqual([expect.stringContaining("For me"), expect.stringContaining("Join my organisation"), expect.stringContaining("Set up a team portal")]);
+    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(radios.map((r) => r.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
+    const card = document.querySelector('[data-mode="me"]')!;
+    expect((card.querySelector('input[name="workspace-name"]') as HTMLInputElement).value).toBe("Personal");
+    expect(card.textContent).toContain("Quick start");
+    expect(card.textContent).toContain("Customize setup…");
+    auditAria();
+  });
+
+  it("moves the choice with the arrow keys and offers Continue for the team paths", async () => {
+    mockHost();
+    await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+    const first = document.querySelector('[data-mode="me"] [role="radio"]') as HTMLElement;
+    await act(() => { first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    expect(document.querySelector('[data-mode="org"] [role="radio"]')!.getAttribute("aria-checked")).toBe("true");
+    expect(document.querySelector('input[name="workspace-name"]')).toBeNull();
+    expect(button(/^Continue/)).toBeTruthy();
+  });
+
+  it("names the workspace, connects the local model it found, and installs the full starter pack as trusted first-party apps", async () => {
+    const toast = vi.fn();
+    const m = mockHost();
+    await act(() => { render(h(OnboardingPage, { toast, navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+    await click(button(/^Quick start/));
+    await settle(60);
+    await settle(60);
+    expect(m.rename).toHaveBeenCalledWith("local:ws_1", { name: "Personal" });
+    expect(m.discover).toHaveBeenCalled();
+    expect(m.auto).toHaveBeenCalledWith({ kind: "ollama" });
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining("Connected Ollama"));
+    // Every bundled app, none of the engines, each with trustFirstParty.
+    const ids = m.install.mock.calls.map((c) => (c[0] as { packageId: string }).packageId);
+    expect(ids.sort()).toEqual(DEFAULT_APPS.map((x) => `dev.mini.${x}`).sort());
+    for (const c of m.install.mock.calls) expect(c[1]).toEqual({ kind: "user", trustFirstParty: true });
+    expect(document.querySelectorAll('.onb-row[data-state="installed"]')).toHaveLength(DEFAULT_APPS.length);
+    expect(text()).toContain("You are set");
+    expect(text()).toContain("Quick start done");
+    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!)).toMatchObject({ start: "me", step: "done", express: true });
+    // The recovery key is offered, not required.
+    expect(document.querySelector('[data-recovery="pending"]')?.textContent).toContain("Save recovery key");
+    expect(button(/Start using Mini|Open Dashboard/)?.disabled).toBe(false);
+    auditAria();
+  });
+
+  it("leaves an existing model alone", async () => {
+    const m = mockHost({ providers: [{ id: "p", kind: "anthropic", models: ["x"] }] });
+    await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+    await click(button(/^Quick start/));
+    await settle(60);
+    await settle(60);
+    expect(m.install).toHaveBeenCalled();
+    expect(m.discover).not.toHaveBeenCalled();
+    expect(m.auto).not.toHaveBeenCalled();
+  });
+
+  it("Customize setup walks the streamlined steps, starting with the workspace name", async () => {
+    mockHost();
+    await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+    await click(button("Customize setup…"));
+    expect(text()).toContain("Name your workspace");
+    expect(text()).toContain("Step 1 of 4");
+    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!)).toMatchObject({ start: "me", step: "workspace" });
+  });
+});
+
+describe("Done: install progress and review fallback", () => {
+  it("falls back to the combined review when the host still asks for one", async () => {
+    mockHost({ review: true });
+    await act(() => { render(h(Done, { ...ctx({ info: { index: 5, total: 5 } }), picked: ["dev.mini.notes", "dev.mini.terminal"] }), root); });
+    await settle(60);
+    expect(document.querySelector('[data-app="dev.mini.notes"]')!.getAttribute("data-state")).toBe("installed");
+    expect(document.querySelector('[data-app="dev.mini.terminal"]')!.getAttribute("data-state")).toBe("review");
+    expect(text()).toContain("Review permissions");
+    expect(document.querySelector('[aria-live="polite"]')).toBeTruthy();
+  });
+
+  it("hides the recovery pill once the key is saved", async () => {
+    mockHost({ dp: dp({ recovery: { acknowledged: true } }) });
+    await act(() => { render(h(Done, { ...ctx(), picked: [] }), root); });
+    await settle();
+    expect(document.querySelector("[data-recovery]")).toBeNull();
+  });
+});
+
+describe("Model step: zero-config", () => {
+  it("lists what it found with 1-click Connect, and connects it", async () => {
+    const m = mockHost();
+    const c = ctx();
+    await act(() => { render(h(ModelStep, c), root); });
+    await settle();
+    expect(text()).toContain("Ollama · 3 models on this computer");
+    expect(text()).toContain("ANTHROPIC_API_KEY detected in environment");
+    expect(document.querySelector('[data-detect="rt:lmstudio"]')).toBeNull(); // not running
+    expect(document.querySelector('[data-detect="env:OPENAI_API_KEY"]')).toBeNull(); // not present
+    expect(document.querySelector('[role="status"][aria-live="polite"]')!.textContent).toContain("Found 2 ways");
+    await click(button("Connect Anthropic") ?? document.querySelector('[data-detect="env:ANTHROPIC_API_KEY"] button'));
+    await settle();
+    expect(m.auto).toHaveBeenCalledWith({ envVar: "ANTHROPIC_API_KEY" });
+    expect(document.querySelector('[data-detect="env:ANTHROPIC_API_KEY"]')!.textContent).toContain("Connected");
+    expect(text()).toMatch(/Browser, Notes, Files, Editor, Terminal, Recipes, Vault and Team Board work right away/);
+    auditAria();
+  });
+
+  it("says nothing was found when the host is too old to look", async () => {
+    mockHost({ discovery: { runtimes: [], envKeys: [] } });
+    await act(() => { render(h(ModelStep, ctx()), root); });
+    await settle();
+    expect(text()).toContain("Nothing found on this computer");
+    expect(button("Skip for now")).toBeTruthy();
+  });
+});
+
+describe("Team portal: 1-click launcher", () => {
+  it("starts a seeded portal on this computer and connects to it with the setup code", async () => {
+    vi.spyOn(api, "localPortal").mockResolvedValue({ running: false, dataDir: "~/Mini/portal" });
+    const start = vi.spyOn(api, "localPortalStart").mockResolvedValue({ running: true, listenUrl: "http://127.0.0.1:7420", dataDir: "~/Mini/portal", pid: 42, setupCode: "ABCD-1234" });
+    const onConnect = vi.fn();
+    await act(() => { render(h(PortalHelp, { ...ctx({ start: "portal" }), onConnect }), root); });
+    await settle();
+    const seed = document.querySelector('.onb-check input[type="checkbox"]') as HTMLInputElement;
+    expect(seed.checked).toBe(true);
+    expect((document.querySelector('input[name="portal-listen"]') as HTMLInputElement).value).toBe("127.0.0.1:7420");
+    expect(document.querySelector("details.onb-more summary")!.textContent).toBe("Hosting on a remote server?");
+    expect(document.querySelector("details.onb-more")!.textContent).toContain("mini portal --data ~/mini-portal --listen 127.0.0.1:7420 --seed-demo");
+    await click(button("Start & Connect Portal"));
+    await settle();
+    expect(start).toHaveBeenCalledWith({ listen: "127.0.0.1:7420", seedDemo: true });
+    expect(onConnect).toHaveBeenCalledWith("http://127.0.0.1:7420", "ABCD-1234", true);
+    auditAria();
+  });
+
+  it("shows why a start failed", async () => {
+    vi.spyOn(api, "localPortal").mockRejectedValue(new Error("404"));
+    vi.spyOn(api, "localPortalStart").mockResolvedValue({ running: false, dataDir: "", lastError: "address in use" });
+    const onConnect = vi.fn();
+    await act(() => { render(h(PortalHelp, { ...ctx({ start: "portal" }), onConnect }), root); });
+    await settle();
+    await click(button("Start & Connect Portal"));
+    await settle();
+    expect(onConnect).not.toHaveBeenCalled();
+    expect(text()).toContain("address in use");
+  });
+});
+
+describe("client: onboarding host calls", () => {
+  const bodies: unknown[] = [];
+  const stubFetch = (status: number, json: unknown) => vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+    bodies.push(init?.body ? JSON.parse(init.body as string) : undefined);
+    return new Response(JSON.stringify(json), { status, headers: { "content-type": "application/json" } });
+  }));
+  beforeEach(() => { bodies.length = 0; });
+
+  it("sends trustFirstParty next to the scope, not inside it", async () => {
+    stubFetch(200, { status: "installed", app: { id: "dev.mini.notes" } });
+    await api.install({ kind: "catalog", packageId: "dev.mini.notes" }, { kind: "user", trustFirstParty: true });
+    expect(bodies[0]).toEqual({ source: { kind: "catalog", packageId: "dev.mini.notes" }, scope: { kind: "user" }, trustFirstParty: true });
+    await api.install({ kind: "catalog" }, { kind: "user" });
+    expect(bodies[1]).toEqual({ source: { kind: "catalog" }, scope: { kind: "user" } });
+  });
+
+  it("finds nothing (and does not throw) on an older host or no host", async () => {
+    stubFetch(404, { error: { code: "not_found", message: "no route" } });
+    await expect(api.discoverProviders()).resolves.toEqual({ runtimes: [], envKeys: [] });
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("network down"); }));
+    await expect(api.discoverProviders()).resolves.toEqual({ runtimes: [], envKeys: [] });
+  });
+
+  it("keeps only well-formed discovery rows", () => {
+    expect(normalizeDiscovery({ runtimes: [{ kind: "ollama", reachable: true, models: ["a", 3] }, { label: "x" }], envKeys: [{ envVar: "A", present: true }, null] })).toEqual({
+      runtimes: [{ kind: "ollama", label: "ollama", baseUrl: "", reachable: true, models: ["a"] }],
+      envKeys: [{ envVar: "A", provider: "", present: true }],
+    });
+    expect(normalizeDiscovery(null)).toEqual({ runtimes: [], envKeys: [] });
+  });
+
+  it("posts auto-connect and the local portal calls to their routes", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => { urls.push(`${init?.method} ${u.replace(/^.*\/api\/v1/, "")}`); bodies.push(init?.body ? JSON.parse(init.body as string) : undefined); return new Response("{}", { status: 200 }); }));
+    await api.autoConnectProvider({ envVar: "ANTHROPIC_API_KEY" });
+    await api.localPortal();
+    await api.localPortalStart({ listen: "127.0.0.1:7420", seedDemo: true });
+    await api.localPortalStop();
+    expect(urls).toEqual(["POST /models/providers/auto-connect", "GET /portal/local", "POST /portal/local/start", "POST /portal/local/stop"]);
+    expect(bodies[0]).toEqual({ envVar: "ANTHROPIC_API_KEY" });
+    expect(bodies[2]).toEqual({ listen: "127.0.0.1:7420", seedDemo: true });
+  });
+});

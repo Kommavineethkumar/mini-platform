@@ -12,6 +12,12 @@ export function recoveryView(st: DataProtectionStatus | undefined, pendingKey: b
   return "saved";
 }
 
+/**
+ * First run no longer stops at the key: the last screen shows a "Save recovery key" pill while the host has a key the
+ * person has not confirmed, or protection is not set up yet. A locked or unknown status shows nothing.
+ */
+export const needsRecovery = (st?: DataProtectionStatus) => !!st && st.state !== "locked" && (st.recoveryPending || st.recovery?.acknowledged === false || st.state === "needs_setup");
+
 /** Continue is allowed once the key is saved (confirmed by the person), or nothing is left to save. */
 export const canContinue = (view: RecoveryView, confirmed: boolean) => (view === "show" ? confirmed : view === "saved");
 

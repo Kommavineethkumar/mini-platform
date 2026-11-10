@@ -1,11 +1,16 @@
-// First run (N1): Welcome -> where Mini lives (Just me / Join my organisation / Set up a portal) -> the browser engine
-// -> starter apps -> the agent's model (skippable) -> Setting up, done -> the Dashboard when it is installed.
-// Progress (path, step, picked apps) is kept in localStorage, so quitting half-way resumes at the same step.
-// Picked apps are installed on the last step, so a quit before it leaves the profile untouched (first run shows again).
+// First run (N1). Welcome picks the path with three cards:
+//   Just me    -> Quick start (name, a model if one is found, the full starter pack, done in seconds)
+//              -> or Customize setup: workspace name, browser engine, starter apps, the agent's model, done
+//   My org     -> account, what the organisation manages, engine, apps, model, done
+//   A portal   -> start one on this computer in 1 click (or the command for a server), account, managed, engine, apps, model, done
+// The recovery key is a non-blocking pill on the last screen (and in Settings, Privacy and data), never a wall.
+// Progress (path, step, quick start, picked apps, name) is kept in localStorage, so quitting half-way resumes at the same
+// step. Picked apps are installed on the last step, so a quit before it leaves the profile untouched (first run shows again).
+import "./onboarding.css";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, Tile } from "@mini/kit";
 import type { CatalogEntry } from "@mini/types";
-import { api, type InstallReview } from "../../api/client";
+import { api, type DataProtectionStatus, type InstallReview, type LocalPortalStatus, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, contexts as contextsSignal, refreshApps, refreshContexts, switchContext } from "../../state";
 import { onboarded } from "../../state/store";
 import { humanError } from "../common/errors";
@@ -18,68 +23,115 @@ import { asMode, AGENT_MODES, type AgentMode, saveSetting } from "../settings/co
 import { currentEngineId, onboardingCards, pickLabel, pickPlan, platformOf } from "../settings/engineLogic";
 import { switchWatcher } from "../settings/engineLive";
 import { PROVIDER_KINDS, providerBody, validateProvider, kindLabel, type ProviderForm } from "../settings/modelsLogic";
-import { Choice } from "../settings/SettingsUi";
 import { PermissionLines } from "../library/InstallFlow";
 import { acceptedIds, installSource, reviewLines, type ReviewLine } from "../library/logic";
 import { EngineChoice } from "./EngineStep";
 import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
-import { FLOWS, PROGRESS_KEY, askCount, dashboardId, defaultSelection, localEntries, newAccountId, nextStep, parseProgress, prevStep, sortFirstParty, stepInfo, type Start, type Step } from "./logic";
+import { needsRecovery } from "./recoveryModel";
+import {
+  DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeyLabel, flowOf,
+  isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel,
+  settledCount, sortFirstParty, stepInfo, workspacePlan, type AutoConnect, type RowState, type Start, type Step,
+} from "./logic";
 
 const readProgress = () => { try { return parseProgress(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "null")); } catch { return undefined; } };
 const writeProgress = (v: unknown) => { try { if (v === null) localStorage.removeItem(PROGRESS_KEY); else localStorage.setItem(PROGRESS_KEY, JSON.stringify(v)); } catch { /* private mode */ } };
 /** Forget first-run progress (finished, or started over). */
 export const clearOnboardingProgress = () => writeProgress(null);
 
+/** Resolve with `fallback` if `p` takes longer than `ms`, so Quick start never waits on a slow probe. */
+const within = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+  Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), ms))]);
+
+/** Name the local workspace: rename the active one, or create one when there is none. Failures are left to the caller. */
+export async function applyWorkspaceName(name: string) {
+  const t = name.trim();
+  const tree = await api.contexts();
+  const plan = workspacePlan(t, tree.local, tree.active.workspace);
+  if (plan.kind === "keep") return;
+  if (plan.kind === "rename") await api.updateLocalWorkspace(plan.id, { name: t });
+  else await api.createLocalWorkspace(t);
+  await refreshContexts().catch(() => {});
+}
+
+/**
+ * Quick start's silent model setup: when no provider is configured, connect the best thing Mini found on its own.
+ * Returns what was connected (for a toast), or `undefined`. Never throws.
+ */
+export async function autoConnectModel(): Promise<string | undefined> {
+  try {
+    const have = await within(api.providers(), 3000, []);
+    if (have.length) return undefined;
+    const d = await within(api.discoverProviders(), 4000, { runtimes: [], envKeys: [] } as ProviderDiscovery);
+    const pick = pickAutoConnect(d, have);
+    if (!pick) return undefined;
+    await api.autoConnectProvider(pick);
+    return autoConnectName(d, pick);
+  } catch { return undefined; }
+}
+
 export function OnboardingPage(props: PageProps) {
   // Resume where the person left off, unless onboarding was finished before (then this is the tour, from the start).
   const saved = useMemo(() => (onboarded.value ? undefined : readProgress()), []);
   const [start, setStart] = useState<Start>(saved?.start ?? "me");
   const [step, setStep] = useState<Step>(saved?.step ?? "welcome");
+  const [express, setExpress] = useState<boolean>(saved?.express ?? false);
   const [picked, setPicked] = useState<string[] | undefined>(saved?.apps);
-  const [portalUrl, setPortalUrl] = useState("");
+  const [name, setName] = useState<string>(saved?.name ?? DEFAULT_WORKSPACE);
+  const [portal, setPortal] = useState<{ url: string; setupCode?: string; fresh?: boolean }>({ url: "" });
   const dir = useRef<1 | -1>(1);
-  useEffect(() => { writeProgress({ v: 1, start, step, apps: picked }); }, [start, step, picked]);
+  useEffect(() => { writeProgress({ v: 1, start, step, apps: picked, ...(express ? { express: true } : {}), name }); }, [start, step, picked, express, name]);
   const go = (s: Step, d: 1 | -1) => { dir.current = d; setStep(s); };
-  const next = () => go(nextStep(start, step), 1);
-  const back = () => { const p = prevStep(start, step); if (p) go(p, -1); };
-  const info = stepInfo(start, step);
+  const next = () => go(nextStep(start, step, express), 1);
+  const back = () => { const p = prevStep(start, step, express); if (p) go(p, -1); };
+  const info = stepInfo(start, step, express);
   const ctx: Ctx = { start, next, back, toast: props.toast, navigate: props.navigate, info };
   const stepRef = useRef<HTMLDivElement>(null);
+
+  /** Quick start: name the workspace, connect a model if one is found, then the full starter pack on the last screen. */
+  const quickStart = async () => {
+    try { await within(applyWorkspaceName(name), 4000, undefined); } catch { /* keeps the default name; Settings can rename it */ }
+    const connected = await autoConnectModel();
+    if (connected) props.toast(`Connected ${connected}. The agent is ready.`);
+    setExpress(true); setPicked(undefined); go("done", 1);
+  };
+  const customize = () => { setExpress(false); dir.current = 1; setStep(nextStep(start, "welcome", false)); };
+
   // Each step takes focus (screen readers announce it; Enter continues), except the first paint of a fresh run.
   const firstPaint = useRef(true);
   useEffect(() => {
     if (firstPaint.current) { firstPaint.current = false; if (step === "welcome") return; }
     if (!stepRef.current?.contains(document.activeElement)) stepRef.current?.focus({ preventScroll: true });
   }, [step]);
-  /** Enter anywhere outside a field or control (and with no dialog open) runs the step's primary button. */
+  /** Enter anywhere outside a field or control (and with no dialog open) runs the step's primary action. */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Enter" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       const t = e.target as HTMLElement | null;
-      if (t?.closest?.("input, textarea, select, button, a, [role=dialog], [role=menu]") || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      const b = stepRef.current?.querySelector<HTMLButtonElement>(".onb-foot .btn.primary:not(:disabled)");
+      if (t?.closest?.("input, textarea, select, button, a, summary, [role=dialog], [role=menu]") || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      const b = stepRef.current?.querySelector<HTMLButtonElement>("[data-onb-primary]:not(:disabled), .onb-foot .btn.primary:not(:disabled)");
       if (b) { e.preventDefault(); b.click(); }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  const label = step === "welcome" ? "Setup, welcome" : step === "done" ? "Setup, finishing" : `Setup, step ${info.index - 1} of ${info.total - 1}`;
   return (
     <Page>
       <div class="onb-wrap">
         <div class="card onb-card">
-          <StepDots start={start} step={step} />
-          <div key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={`Setup, ${step === "welcome" ? "welcome" : `step ${info.index - 1} of ${info.total - 1}`}`}>
-            {step === "welcome" && <Welcome {...ctx} />}
-            {step === "workspace" && <Workspace {...ctx} value={start} onChange={setStart} />}
-            {step === "recovery" && <RecoveryStep {...ctx} />}
+          <StepDots start={start} step={step} express={express} />
+          <div key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
+            {step === "welcome" && <Welcome {...ctx} value={start} onChange={setStart} name={name} onName={setName} onQuick={quickStart} onCustomize={customize} />}
+            {step === "workspace" && <Workspace {...ctx} name={name} onName={setName} />}
             {step === "engine" && <BrowserEngine {...ctx} />}
             {step === "apps" && <Apps {...ctx} picked={picked} onPick={setPicked} />}
-            {step === "model" && <Model {...ctx} />}
-            {step === "account" && <Account {...ctx} initialPortal={portalUrl} />}
+            {step === "model" && <ModelStep {...ctx} />}
+            {step === "account" && <Account {...ctx} initialPortal={portal.url} setupCode={portal.setupCode} fresh={portal.fresh} />}
             {step === "managed" && <Managed {...ctx} />}
-            {step === "portal" && <PortalHelp {...ctx} onConnect={(u) => { setPortalUrl(u); next(); }} />}
-            {step === "done" && <Done {...ctx} picked={picked ?? []} />}
+            {step === "portal" && <PortalHelp {...ctx} onConnect={(url, setupCode, fresh) => { setPortal({ url, setupCode, fresh }); next(); }} />}
+            {step === "done" && <Done {...ctx} picked={picked} express={express} />}
           </div>
         </div>
       </div>
@@ -89,10 +141,10 @@ export function OnboardingPage(props: PageProps) {
 
 export interface Ctx { start: Start; next: () => void; back: () => void; toast: PageProps["toast"]; navigate: PageProps["navigate"]; info: { index: number; total: number } }
 
-/** Thin segments across the top of the card: one per step of the chosen path. */
-function StepDots({ start, step }: { start: Start; step: Step }) {
-  if (step === "welcome") return <div class="onb-dots" aria-hidden="true" />;
-  const flow = FLOWS[start].slice(1);
+/** Thin segments across the top of the card: one per step of the chosen path (none for Quick start). */
+function StepDots({ start, step, express }: { start: Start; step: Step; express: boolean }) {
+  const flow = flowOf(start, express).slice(1);
+  if (step === "welcome" || !flow.length) return <div class="onb-dots" aria-hidden="true" />;
   const at = step === "done" ? flow.length : flow.indexOf(step);
   return (
     <div class="onb-dots" role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={flow.length} aria-valuenow={at}>
@@ -107,7 +159,7 @@ function Frame({ title, sub, children, left, right, lead }: { title: string; sub
       <div class="onb-head">
         {lead}
         <h1 class="t-head" style={{ margin: lead ? "14px 0 0" : 0 }}>{title}</h1>
-        {sub && <div class="muted" style={{ fontSize: 13, marginTop: 4, lineHeight: 1.45 }}>{sub}</div>}
+        {sub && <div class="muted onb-desc" style={{ fontSize: 13, marginTop: 4, lineHeight: 1.45 }}>{sub}</div>}
       </div>
       <div class="onb-body">{children}</div>
       <div class="onb-foot">
@@ -118,40 +170,89 @@ function Frame({ title, sub, children, left, right, lead }: { title: string; sub
 }
 const stepText = (c: Ctx) => `Step ${c.info.index - 1} of ${c.info.total - 1}`;
 
-// ------------------------------------------------------------------ welcome
-function Welcome(c: Ctx) {
-  const rows: [string, string, string][] = [
-    ["globe", "A browser that tidies itself", "Tabs, apps and your files side by side in one calm window."],
-    ["agent", "An agent that asks first", "It works with your apps and never sees your passwords."],
-    ["grid", "Apps that work together", "Notes, Terminal, Editor and more, all sharing one workspace."],
-  ];
+/** An icon that settles in (scale and blur, no bounce) every time `k` changes: Copy -> Check, Installing -> Ready. */
+export const SwapIcon = ({ k, name, size = 13 }: { k: string; name: string; size?: number }) => <span key={k} class="onb-swap" aria-hidden="true"><Icon name={name} size={size} /></span>;
+
+/** A copy button whose icon swaps to a check for a moment. */
+export function CopyChip({ text, label = "Copy" }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => { try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1600); } catch { /* clipboard blocked; the text is selectable */ } };
   return (
-    <Frame title="Welcome to Mini" sub="Set up takes about a minute. You can change everything later in Settings."
+    <button type="button" class="onb-chip onb-press" onClick={() => void copy()} aria-label={done ? "Copied" : `${label} ${text}`}>
+      <SwapIcon k={done ? "ok" : "copy"} name={done ? "check" : "copy"} />
+      <span aria-live="polite">{done ? "Copied" : label}</span>
+    </button>
+  );
+}
+
+// ------------------------------------------------------------------ welcome: three cards, Quick start for "Just me"
+const MODES: { v: Start; icon: string; title: string; sub: string }[] = [
+  { v: "me", icon: "user", title: "For me", sub: "A personal workspace on this computer. Nothing leaves it." },
+  { v: "org", icon: "org", title: "Join my organisation", sub: "Use an invite, a link or your work email." },
+  { v: "portal", icon: "server", title: "Set up a team portal", sub: "Start one on this computer in one click, or on your own server." },
+];
+
+function Welcome(c: Ctx & { value: Start; onChange: (s: Start) => void; name: string; onName: (v: string) => void; onQuick: () => Promise<void>; onCustomize: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const problem = c.value === "me" ? nameProblem(c.name) : undefined;
+  const quick = async () => { if (busy || problem) return; setBusy(true); try { await c.onQuick(); } finally { setBusy(false); } };
+  /** Arrow keys move the choice, like any radio group. */
+  const onKey = (e: KeyboardEvent, i: number) => {
+    const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const n = (i + d + MODES.length) % MODES.length;
+    c.onChange(MODES[n]!.v);
+    refs.current[n]?.focus();
+  };
+  return (
+    <Frame title="Welcome to Mini" sub="A calm browser, an agent that asks first, and apps that work together. Pick how you will use it."
       lead={<span class="onb-mark" aria-hidden="true">mi</span>}
-      left="Takes about a minute"
-      right={<Button kind="primary" onClick={c.next}>Get started<Icon name="right" size={13} /></Button>}>
-      <ul class="onb-feats">
-        {rows.map(([i, t, s], n) => (
-          <li style={{ animationDelay: `${60 + n * 50}ms` }}><Tile icon={i} size={30} radius={9} /><span><b>{t}</b><span class="muted">{s}</span></span></li>
-        ))}
-      </ul>
+      left={c.value === "me" ? "Quick start takes about 10 seconds" : "Takes about a minute"}
+      right={c.value === "me" ? null : <Button kind="primary" onClick={c.next}>Continue<Icon name="right" size={13} /></Button>}>
+      <div class="onb-bento" role="radiogroup" aria-label="How will you use Mini">
+        {MODES.map((m, i) => {
+          const on = c.value === m.v;
+          return (
+            <div class={`onb-mode-card${on ? " on" : ""}${m.v === "me" ? " lead" : ""}`} data-mode={m.v}>
+              <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} class="onb-mode-hit onb-press" ref={(el) => { refs.current[i] = el; }}
+                onClick={() => c.onChange(m.v)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i)}>
+                <span class="onb-tile" aria-hidden="true"><Icon name={m.icon} size={16} /></span>
+                <span class="onb-mode-tx"><b>{m.title}</b><span class="muted onb-desc">{m.sub}</span></span>
+                <span class="onb-radio" aria-hidden="true" />
+              </button>
+              {on && m.v === "me" && (
+                <div class="onb-quick">
+                  <Field label="Workspace name" name="workspace-name" value={c.name} onInput={c.onName} onEnter={() => void quick()} error={problem} disabled={busy} />
+                  <div class="onb-quick-acts">
+                    <button type="button" class="btn primary onb-act onb-press" data-onb-primary onClick={() => void quick()} disabled={busy || !!problem} aria-describedby="onb-quick-what">
+                      {busy ? <><Spinner size={12} color="var(--on-accent)" />Setting up…</> : <>Quick start<Icon name="right" size={13} /></>}
+                    </button>
+                    <button type="button" class="btn ghost onb-act" onClick={c.onCustomize} disabled={busy}>Customize setup…</button>
+                  </div>
+                  <div id="onb-quick-what" class="muted onb-desc onb-fine">Installs every built-in app, connects a model if Mini finds one on this computer, and opens your Dashboard. Change anything later in Settings.</div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </Frame>
   );
 }
 
-// ------------------------------------------------------------------ where Mini lives
-function Workspace(c: Ctx & { value: Start; onChange: (s: Start) => void }) {
-  const opts: { v: Start; icon: string; title: string; sub: string }[] = [
-    { v: "me", icon: "user", title: "Just me", sub: "A personal workspace on this computer. Nothing leaves it." },
-    { v: "org", icon: "org", title: "Join my organisation", sub: "Use an invite, a link or your work email." },
-    { v: "portal", icon: "server", title: "Set up a portal", sub: "Run Mini for a team, on your own server or hosted." },
-  ];
+// ------------------------------------------------------------------ workspace name (Customize)
+function Workspace(c: Ctx & { name: string; onName: (v: string) => void }) {
+  const act = useAction();
+  const problem = nameProblem(c.name);
+  const go = async () => { if (problem) return; const ok = await act.run(() => applyWorkspaceName(c.name)); if (ok !== undefined) c.next(); };
   return (
-    <Frame title="Where should Mini live?" sub="Pick how you will use it. You can add an organisation any time." left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={c.next}>Continue</Button></>}>
-      <div role="radiogroup" aria-label="How will you use Mini" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {opts.map((o) => <Choice name={o.v} selected={c.value === o.v} onClick={() => c.onChange(o.v)} title={o.title} sub={o.sub} lead={<Tile icon={o.icon} size={32} radius={9} />} />)}
-      </div>
+    <Frame title="Name your workspace" sub="A workspace keeps its own tabs, apps and layout. You can add more any time in Settings, Workspaces." left={stepText(c)}
+      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={() => void go()} disabled={act.busy || !!problem}>{act.busy ? "Saving..." : "Continue"}</Button></>}>
+      <Field label="Workspace name" name="workspace-name" value={c.name} onInput={c.onName} onEnter={() => void go()} error={c.name ? problem : undefined} autoFocus />
+      <div class="onb-note"><Icon name="lock" size={13} />Everything in a personal workspace stays on this computer.</div>
+      <ErrorNote error={act.error} />
     </Frame>
   );
 }
@@ -164,7 +265,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: (ids: string[]) => void }) {
   const chosen = (c.picked ?? []).filter((id) => entries.some((e) => e.packageId === id && !e.installed));
   const toggle = (id: string) => c.onPick(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
   return (
-    <Frame title="Pick your starter apps" sub="The first-party apps are picked for you. You review what they can do once, at the end." left={stepText(c)}
+    <Frame title="Pick your starter apps" sub="Every built-in app is picked for you, so Mini is complete from the start. Untick any you do not want." left={stepText(c)}
       right={<>
         <Button kind="ghost" onClick={c.back}>Back</Button>
         <Button onClick={() => { c.onPick([]); c.next(); }}>Skip</Button>
@@ -179,14 +280,14 @@ function Apps(c: Ctx & { picked?: string[]; onPick: (ids: string[]) => void }) {
               const on = e.installed || chosen.includes(e.packageId);
               const dash = dashboardId([e.packageId]) !== undefined;
               return (
-                <button type="button" class={`onb-app${on ? " on" : ""}`} role="checkbox" aria-checked={on} aria-disabled={e.installed} data-app={e.packageId}
+                <button type="button" class={`onb-app onb-press${on ? " on" : ""}`} role="checkbox" aria-checked={on} aria-disabled={e.installed} data-app={e.packageId}
                   onClick={() => { if (!e.installed) toggle(e.packageId); }}>
                   <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={32} />
                   <span class="tx">
                     <span class="nm">{e.name}{dash && <Pill kind="progress">Start here</Pill>}</span>
-                    <span class="ds">{e.description}</span>
+                    <span class="ds onb-desc">{e.description}</span>
                   </span>
-                  <span class="ck" aria-hidden="true">{e.installed ? <span class="muted" style={{ fontSize: 11 }}>Installed</span> : on && <Icon name="check" size={11} />}</span>
+                  <span class="ck" aria-hidden="true">{e.installed ? <span class="muted" style={{ fontSize: 11 }}>Installed</span> : on && <SwapIcon k="on" name="check" size={11} />}</span>
                 </button>
               );
             })}
@@ -222,20 +323,6 @@ function CombinedReview({ reviews, onClose, onDone }: { reviews: InstallReview[]
       ))}
       <ErrorNote error={act.error} />
     </Dialog>
-  );
-}
-
-// ------------------------------------------------------------------ recovery key (D13)
-function RecoveryStep(c: Ctx) {
-  const [ready, setReady] = useState(false);
-  const act = useAction();
-  const go = async () => { const ok = await act.run(() => acknowledgeRecovery()); if (ok !== undefined) c.next(); };
-  return (
-    <Frame title="Save your recovery key" sub="Your chats, terminal text and browsing history are encrypted on this computer. This key opens them if the keychain ever fails." left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={() => void go()} disabled={!ready || act.busy}>{act.busy ? "Saving..." : "Continue"}</Button></>}>
-      <RecoveryBody toast={(m) => c.toast(m)} onReady={setReady} />
-      <ErrorNote error={act.error} />
-    </Frame>
   );
 }
 
@@ -304,15 +391,33 @@ export function BrowserEngine(c: Ctx) {
   );
 }
 
-// ------------------------------------------------------------------ the agent's model and room (skippable)
-function Model(c: Ctx) {
+// ------------------------------------------------------------------ the agent's model: found for you first, manual below (skippable)
+const detectKey = (a: AutoConnect) => ("kind" in a ? `rt:${a.kind}` : `env:${a.envVar}`);
+
+export function ModelStep(c: Ctx) {
   const prov = useLoad(() => api.providers(), []);
+  const found = useLoad(() => api.discoverProviders(), []);
   const [open, setOpen] = useState<ProviderForm | undefined>();
   const [errs, setErrs] = useState<ReturnType<typeof validateProvider>>({});
   const [mode, setMode] = useState<AgentMode>("ask");
+  const [linking, setLinking] = useState<string | undefined>();
+  const [linked, setLinked] = useState<string[]>([]);
   const act = useAction();
-  const have = new Set((prov.data ?? []).map((p) => p.kind));
+  const have = prov.data ?? [];
+  const kinds = new Set(have.map((p) => p.kind));
   useEffect(() => { void api.coreSettings().then((s) => { const v = (s as any)?.["agent.mode"] ?? (s as any)?.agent?.mode; if (v) setMode(asMode(v)); }).catch(() => {}); }, []);
+  const d = found.data;
+  const runtimes = (d?.runtimes ?? []).filter((r) => r.reachable);
+  const keys = (d?.envKeys ?? []).filter((k) => k.present);
+  const count = runtimes.length + keys.length;
+
+  const connect = async (a: AutoConnect) => {
+    const k = detectKey(a);
+    setLinking(k);
+    const ok = await act.run(() => api.autoConnectProvider(a));
+    setLinking(undefined);
+    if (ok !== undefined) { setLinked((x) => [...x, k]); c.toast(`Connected ${d ? autoConnectName(d, a) : "the model"}.${"envVar" in a ? " The key is in the vault." : ""}`); void prov.reload(); }
+  };
   const save = async () => {
     if (!open) return;
     const e = validateProvider(open);
@@ -324,16 +429,36 @@ function Model(c: Ctx) {
   };
   const finish = async () => { const ok = await act.run(() => saveSetting("agent.mode", mode)); if (ok !== undefined) c.next(); };
   const modeInfo = AGENT_MODES.find((m) => m.value === mode);
+  const status = found.loading && !d ? "Looking for models on this computer…"
+    : count ? `Found ${count} ${count === 1 ? "way" : "ways"} to connect without typing anything.`
+    : "Nothing found on this computer. Add a key below, or skip for now.";
+  const row = (k: string, icon: string, title: string, sub: string, a: AutoConnect, done: boolean) => (
+    <div class="onb-detect" data-detect={k}>
+      <span class="onb-tile" aria-hidden="true"><Icon name={icon} size={15} /></span>
+      <span class="onb-detect-tx"><b>{title}</b><span class="muted onb-desc">{sub}</span></span>
+      {done ? <span class="onb-ready"><SwapIcon k="ok" name="check" /><span>Connected</span></span>
+        : <button type="button" class="btn primary sm onb-act onb-press" onClick={() => void connect(a)} disabled={!!linking} aria-label={`Connect ${title}`}>{linking === k ? <><Spinner size={11} color="var(--on-accent)" />Connecting…</> : "Connect"}</button>}
+    </div>
+  );
   return (
-    <Frame title="Give the agent a model" sub="Connect one now or skip; the agent waits until it has one. Routing is in Settings, Models." left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button onClick={c.next} disabled={act.busy}>Skip</Button><Button kind="primary" onClick={() => void finish()} disabled={act.busy}>{act.busy && !open ? "Saving..." : "Continue"}</Button></>}>
+    <Frame title="Give the agent a model" sub="Mini looked for models you already have. Connect one in a click, add a key, or skip; the agent waits until it has one." left={stepText(c)}
+      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button onClick={c.next} disabled={act.busy}>Skip for now</Button><Button kind="primary" onClick={() => void finish()} disabled={act.busy}>{act.busy && !open && !linking ? "Saving..." : "Continue"}</Button></>}>
+      <section class="onb-found" aria-labelledby="onb-found-h">
+        <div class="onb-found-head">
+          <span id="onb-found-h" class="onb-eyebrow">Found on this computer</span>
+          <span class="muted onb-fine" role="status" aria-live="polite">{found.loading && !d && <Spinner size={10} />} {status}</span>
+        </div>
+        {runtimes.map((r) => row(`rt:${r.kind}`, "cpu", r.label, runtimeLabel(r), { kind: r.kind }, linked.includes(`rt:${r.kind}`) || isConnected(r.kind, have)))}
+        {keys.map((k) => row(`env:${k.envVar}`, "key", k.provider ? kindLabelSafe(k.provider) : k.envVar, envKeyLabel(k), { envVar: k.envVar }, linked.includes(`env:${k.envVar}`) || (!!k.provider && isConnected(k.provider, have))))}
+      </section>
+      <div class="onb-eyebrow">Or set one up yourself</div>
       <div class="onb-list">
         {PROVIDER_KINDS.filter((p) => p.value !== "openai_compatible").map((p) => (
           <div>
             <div class="onb-prov">
-              <Tile icon={p.value === "ollama" ? "cpu" : p.value === "anthropic" ? "key" : "globe"} size={30} radius={9} />
+              <Tile icon={p.value === "ollama" ? "cpu" : p.value === "anthropic" ? "key" : "globe"} size={30} radius={8} />
               <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontWeight: 600, fontSize: 13 }}>{p.label}</span><span class="muted" style={{ display: "block", fontSize: 12 }}>{p.value === "ollama" ? "Models on this computer" : "Paste an API key"}</span></span>
-              {have.has(p.value) ? <Pill kind="ok" dot>Connected</Pill>
+              {kinds.has(p.value) ? <Pill kind="ok" dot>Connected</Pill>
                 : open?.kind === p.value ? null
                 : <Button size="sm" onClick={() => { setErrs({}); act.setError(undefined); setOpen({ kind: p.value, baseUrl: p.defaultUrl ?? "", apiKey: "", models: p.sample }); }}>{p.value === "ollama" ? "Add local" : "Add key"}</Button>}
             </div>
@@ -352,23 +477,25 @@ function Model(c: Ctx) {
       <div class="onb-mode">
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 13, fontWeight: 600 }}>How much room it gets</div>
-          <div class="muted" style={{ fontSize: 12, marginTop: 1 }}>{modeInfo?.sub}</div>
+          <div class="muted onb-desc" style={{ fontSize: 12, marginTop: 1 }}>{modeInfo?.sub}</div>
         </div>
         <Segmented<AgentMode> label="Agent mode" value={mode} onChange={setMode} items={AGENT_MODES.map((m) => ({ value: m.value, label: m.value === "ask" ? "Ask first" : m.title }))} />
       </div>
+      <div class="onb-note onb-desc"><Icon name="info" size={13} />No model yet? {NO_MODEL_APPS.slice(0, -1).join(", ")} and {NO_MODEL_APPS[NO_MODEL_APPS.length - 1]} work right away without one.</div>
       <div class="onb-note"><Icon name="lock" size={13} />Keys go to the vault. The agent never sees them, and everything it does is in Activity.</div>
       {prov.error && <ErrorNote error={prov.error} />}
       {!open && <ErrorNote error={act.error} />}
     </Frame>
   );
 }
+const kindLabelSafe = (k: string) => (PROVIDER_KINDS.some((p) => p.value === k) ? kindLabel(k as never) : k.charAt(0).toUpperCase() + k.slice(1));
 
 // ------------------------------------------------------------------ account (Join / portal)
-function Account(c: Ctx & { initialPortal?: string }) {
+function Account(c: Ctx & { initialPortal?: string; setupCode?: string; fresh?: boolean }) {
   const [busyAfter, setBusyAfter] = useState(false);
   const [problem, setProblem] = useState<string | undefined>();
   const before = (contextsSignal.value?.accounts ?? []).map((a) => a.id);
-  const conn = useConnect({ portal: c.initialPortal ?? "", mode: c.start === "portal" ? "signin" : "invite" }, async (_msg, res) => {
+  const conn = useConnect({ portal: c.initialPortal ?? "", mode: c.fresh ? "create" : c.start === "portal" ? "signin" : "invite" }, async (_msg, res) => {
     setBusyAfter(true);
     try {
       const tree = await api.contexts();
@@ -384,8 +511,16 @@ function Account(c: Ctx & { initialPortal?: string }) {
     } catch (e) { setProblem(humanError(e)); } finally { setBusyAfter(false); }
   });
   return (
-    <Frame title={conn.f.mode === "invite" ? "Join your organisation" : conn.f.mode === "create" ? "Create your account" : "Sign in to your portal"} sub="Use the invite you were sent, sign in with your work account, or create an account if the portal allows it." left={stepText(c)}
+    <Frame title={conn.f.mode === "invite" ? "Join your organisation" : conn.f.mode === "create" ? "Create your account" : "Sign in to your portal"}
+      sub={c.fresh ? "Your portal is running. The first account you create becomes its operator." : "Use the invite you were sent, sign in with your work account, or create an account if the portal allows it."} left={stepText(c)}
       right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={conn.go} disabled={conn.busy || busyAfter}>{connectLabel(conn.f.mode, conn.busy || busyAfter)}</Button></>}>
+      {c.setupCode && (
+        <div class="onb-code" role="note">
+          <span class="onb-eyebrow">Setup code</span>
+          <span class="mono onb-code-v">{c.setupCode}</span>
+          <CopyChip text={c.setupCode} />
+        </div>
+      )}
       <ConnectFields c={conn} />
       <ErrorNote error={problem} />
     </Frame>
@@ -434,23 +569,91 @@ function Managed(c: Ctx) {
   );
 }
 
-// ------------------------------------------------------------------ portal help
-function PortalHelp(c: Ctx & { onConnect: (portalUrl: string) => void }) {
+// ------------------------------------------------------------------ team portal: 1 click on this computer, or the command for a server
+export function PortalHelp(c: Ctx & { onConnect: (portalUrl: string, setupCode?: string, fresh?: boolean) => void }) {
+  const [listen, setListen] = useState(DEFAULT_LISTEN);
+  const [seedDemo, setSeedDemo] = useState(true);
+  const [st, setSt] = useState<LocalPortalStatus | undefined>();
+  const act = useAction();
+  useEffect(() => { void api.localPortal().then(setSt).catch(() => {}); }, []);
+  const problem = listenProblem(listen);
+  const running = !!st?.running;
+  const start = async () => {
+    if (problem) return;
+    const r = await act.run(() => api.localPortalStart({ listen: listen.trim(), seedDemo }));
+    if (!r || typeof r !== "object") return;
+    setSt(r);
+    if (r.running) c.onConnect(portalUrlOf(r, listen), r.setupCode ?? undefined, true);
+    else act.setError(r.lastError || "The portal did not start. Check the address is free and try again.");
+  };
+  const status = act.busy ? "Starting the portal and waiting until it answers…"
+    : running ? `Running at ${portalUrlOf(st, listen).replace(/^https?:\/\//, "")}${st?.pid ? ` · process ${st.pid}` : ""}`
+    : st?.lastError ? `Last start failed: ${st.lastError}` : "";
   return (
-    <Frame title="Set up a portal" sub="A portal runs Mini for a team: accounts, workspaces, the app catalog and approvals." left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={() => c.onConnect("http://127.0.0.1:7420")}>My portal is running</Button></>}>
-      <div style={{ fontSize: 13 }}>For now the portal is a command you run on a server or this computer:</div>
-      <Code copy>{"mini portal --data ~/mini-portal --listen 127.0.0.1:7420"}</Code>
-      <div class="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>The first person to register becomes the operator. Add <span class="mono">--public-url https://mini.example.com</span> when it is reachable by others, and <span class="mono">--seed-demo</span> to try it with sample data.</div>
-      <div style={{ fontSize: 13 }}>When it is running, connect to it from here. Mini fills in the local address; change it if yours differs.</div>
+    <Frame title="Set up a team portal" sub="A portal runs Mini for a team: accounts, shared workspaces, the app catalog and approvals." left={stepText(c)}
+      right={<><Button kind="ghost" onClick={c.back}>Back</Button>
+        {running
+          ? <Button kind="primary" onClick={() => c.onConnect(portalUrlOf(st, listen), st?.setupCode ?? undefined, !!st?.setupCode)}>Connect to it<Icon name="right" size={13} /></Button>
+          : <Button kind="primary" onClick={() => void start()} disabled={act.busy || !!problem}>{act.busy ? "Starting..." : "Start & Connect Portal"}</Button>}
+      </>}>
+      <div class="onb-portal" data-running={running ? "1" : undefined}>
+        <div class="onb-portal-head">
+          <span class="onb-tile" aria-hidden="true"><Icon name="laptop" size={16} /></span>
+          <span class="onb-mode-tx"><b>Start a portal on this computer</b><span class="muted onb-desc">Mini runs it in the background and keeps its data in {st?.dataDir || "your Mini folder"}. People on your network can join at this address.</span></span>
+          {running && <Pill kind="ok" dot>Running</Pill>}
+        </div>
+        <Field label="Listen address" name="portal-listen" value={listen} onInput={setListen} mono error={problem} disabled={act.busy || running} onEnter={() => void start()} hint="Use 0.0.0.0:7420 to let others on your network reach it." />
+        <label class="onb-check onb-press">
+          <input type="checkbox" checked={seedDemo} disabled={act.busy || running} onChange={(e) => setSeedDemo((e.target as HTMLInputElement).checked)} />
+          <span class="onb-check-box" aria-hidden="true"><SwapIcon k={seedDemo ? "on" : "off"} name={seedDemo ? "check" : "minus"} size={11} /></span>
+          <span class="onb-mode-tx"><b>Seed sample team workspace & board</b><span class="muted onb-desc">A sample team, workspace and Team Board, so the portal feels alive right away. Remove them any time.</span></span>
+        </label>
+        <div class="muted onb-fine" role="status" aria-live="polite">{act.busy && <Spinner size={10} />} {status}</div>
+        {st?.setupCode && <div class="onb-code"><span class="onb-eyebrow">Setup code</span><span class="mono onb-code-v">{st.setupCode}</span><CopyChip text={st.setupCode} /></div>}
+      </div>
+      <ErrorNote error={act.error} />
+      <details class="onb-more">
+        <summary>Hosting on a remote server?</summary>
+        <div class="onb-more-body">
+          <div style={{ fontSize: 13 }}>Run this on the server, then connect to its address from here:</div>
+          <Code copy>{portalCommand(listen, seedDemo)}</Code>
+          <div class="muted onb-desc" style={{ fontSize: 12.5, lineHeight: 1.5 }}>The first person to register becomes the operator. Add <span class="mono">--public-url https://mini.example.com</span> when others reach it by name.</div>
+          <div><Button size="sm" onClick={() => c.onConnect(portalUrlOf(undefined, listen))}>My portal is running elsewhere</Button></div>
+        </div>
+      </details>
     </Frame>
   );
 }
 
 // ------------------------------------------------------------------ setting up, then done
-type RowState = "waiting" | "installing" | "installed" | "review" | "skipped" | "failed";
+function RecoveryPill({ toast }: { toast: Ctx["toast"] }) {
+  const [st, setSt] = useState<DataProtectionStatus | undefined>();
+  const [open, setOpen] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const act = useAction();
+  useEffect(() => { void api.dpStatus().then(setSt).catch(() => {}); }, []);
+  if (!saved && !needsRecovery(st)) return null;
+  const confirm = async () => { const ok = await act.run(() => acknowledgeRecovery()); if (ok !== undefined) { setOpen(false); setSaved(true); toast("Recovery key saved."); } };
+  return (
+    <>
+      <button type="button" class={`onb-pill onb-press${saved ? " ok" : ""}`} onClick={() => { if (!saved) setOpen(true); }} aria-disabled={saved} data-recovery={saved ? "saved" : "pending"}>
+        <SwapIcon k={saved ? "ok" : "key"} name={saved ? "check" : "key"} />
+        <span>{saved ? "Recovery key saved" : "Save recovery key"}</span>
+        {!saved && <span class="muted">· recommended</span>}
+      </button>
+      {open && (
+        <Dialog title="Save your recovery key" sub="Your chats, terminal text and browsing history are encrypted on this computer. This key opens them if the keychain ever fails." width={560} onClose={() => setOpen(false)}
+          footer={<><Button onClick={() => setOpen(false)} disabled={act.busy}>Later</Button><Button kind="primary" onClick={() => void confirm()} disabled={!ready || act.busy}>{act.busy ? "Saving..." : "Done"}</Button></>}>
+          <RecoveryBody toast={(m) => toast(m)} onReady={setReady} />
+          <ErrorNote error={act.error} />
+        </Dialog>
+      )}
+    </>
+  );
+}
 
-function Done(c: Ctx & { picked: string[] }) {
+export function Done(c: Ctx & { picked?: string[]; express?: boolean }) {
   const cat = useLoad(() => api.catalog(), []);
   const prov = useLoad(() => api.providers(), []);
   const [rows, setRows] = useState<Record<string, RowState>>({});
@@ -459,7 +662,9 @@ function Done(c: Ctx & { picked: string[] }) {
   const [phase, setPhase] = useState<"idle" | "running" | "review" | "done">("idle");
   const started = useRef(false);
   const installedIds = appsSignal.value.map((a) => a.id);
-  const todo: CatalogEntry[] = (cat.data ?? []).filter((e) => e.source === "local" && c.picked.includes(e.packageId) && !e.installed && !installedIds.includes(e.packageId));
+  // Quick start picks nothing by hand: the full starter pack.
+  const wanted = c.picked ?? defaultSelection(localEntries(cat.data ?? []));
+  const todo: CatalogEntry[] = sortFirstParty((cat.data ?? []).filter((e) => e.source === "local" && wanted.includes(e.packageId) && !e.installed && !installedIds.includes(e.packageId)));
 
   useEffect(() => {
     if (!cat.data || started.current) return;
@@ -467,16 +672,20 @@ function Done(c: Ctx & { picked: string[] }) {
     if (!todo.length) { setPhase("done"); return; }
     setPhase("running");
     setRows(Object.fromEntries(todo.map((e) => [e.packageId, "waiting" as RowState])));
+    const set = (id: string, s: RowState) => setRows((x) => ({ ...x, [id]: s }));
     void (async () => {
       const revs: InstallReview[] = [];
       const errs: string[] = [];
-      for (const e of todo) {
-        setRows((r) => ({ ...r, [e.packageId]: "installing" }));
-        try {
-          const r = await api.install(installSource(e), { kind: "user" });
-          if (r.status === "installed") setRows((x) => ({ ...x, [e.packageId]: "installed" }));
-          else { revs.push(r.review); setRows((x) => ({ ...x, [e.packageId]: "review" })); }
-        } catch (err) { errs.push(`${e.name}: ${humanError(err)}`); setRows((x) => ({ ...x, [e.packageId]: "failed" })); }
+      // Small concurrent batches: fast, without flooding the host. Bundled apps are trusted first-party installs.
+      for (const group of batches(todo, 3)) {
+        await Promise.all(group.map(async (e) => {
+          set(e.packageId, "installing");
+          try {
+            const r = await api.install(installSource(e), { kind: "user", ...(e.source === "local" ? { trustFirstParty: true } : {}) });
+            if (r.status === "installed") set(e.packageId, "installed");
+            else { revs.push(r.review); set(e.packageId, "review"); }
+          } catch (err) { errs.push(`${e.name}: ${humanError(err)}`); set(e.packageId, "failed"); }
+        }));
       }
       await refreshApps().catch(() => {});
       setErrors(errs);
@@ -497,46 +706,49 @@ function Done(c: Ctx & { picked: string[] }) {
   const dash = dashboardId(apps.filter((a) => a.enabled).map((a) => a.id));
   const tree = contextsSignal.value;
   const total = Object.keys(rows).length;
-  const settled = Object.values(rows).filter((v) => v !== "waiting" && v !== "installing").length;
+  const settled = settledCount(rows);
   const busy = phase === "running" || phase === "review" || !cat.data;
   const finish = () => { clearOnboardingProgress(); leaveOnboarding(); };
+  const steps = c.info.total - 1;
   return (
-    <Frame title={busy ? "Setting up Mini" : "You are set"} sub={busy ? "Installing the apps you picked. This takes a few seconds." : "Mini is ready. Everything here can be changed in Settings."}
-      left={busy ? `${settled} of ${total} apps` : `${c.info.total - 1} of ${c.info.total - 1} done`}
+    <Frame title={busy ? "Setting up Mini" : "You are set"} sub={busy ? "Installing your starter apps. This takes a few seconds." : "Mini is ready. Everything here can be changed in Settings."}
+      left={busy ? <span class="onb-count">{settled} of {total} apps</span> : <span class="onb-count">{c.express || steps <= 0 ? "Quick start done" : `${steps} of ${steps} done`}</span>}
       lead={busy ? <span class="onb-mark busy" aria-hidden="true"><Spinner size={18} color="var(--on-accent)" /></span> : <Tile icon="check" size={44} radius={13} color="var(--ok-ink)" bg="var(--ok-wash)" />}
       right={busy ? <Button kind="ghost" onClick={c.back} disabled>Back</Button>
         : <><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={finish}>{dash ? "Open Dashboard" : "Start using Mini"}<Icon name="right" size={13} /></Button></>}>
       {total > 0 && (
-        <div class="onb-list">
-          {total > 0 && busy && <ProgressLine value={total ? settled / total : undefined} label="Installing apps" color="var(--sys-accent)" style={{ marginBottom: 6 }} />}
-          {(cat.data ?? []).filter((e) => rows[e.packageId]).map((e) => {
-            const st = rows[e.packageId]!;
-            return (
-              <div class="onb-prov" data-state={st}>
-                <AppIcon icon={e.icon} name={e.name} category={e.category} size={28} />
-                <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 550 }}>{e.name}</span>
-                <span class="onb-st">
-                  {st === "installing" ? <><Breath size={6} /><span>Installing</span></>
-                    : st === "waiting" ? <span class="faint">Waiting</span>
-                    : st === "installed" ? <><span style={{ color: "var(--ok)", display: "flex" }}><Icon name="check" size={13} /></span><span>Installed</span></>
-                    : st === "review" ? <span style={{ color: "var(--agent-ink)" }}>Needs your review</span>
-                    : st === "skipped" ? <span class="faint">Skipped</span>
-                    : <span style={{ color: "var(--danger-ink)" }}>Failed</span>}
-                </span>
-              </div>
-            );
-          })}
+        <div class="onb-list" aria-label="Starter apps">
+          {busy && <ProgressLine value={total ? settled / total : undefined} label="Installing apps" color="var(--sys-accent)" style={{ marginBottom: 6 }} />}
+          <div class="sr-only" role="status" aria-live="polite">{busy ? `${settled} of ${total} apps ready` : `${total} apps set up`}</div>
+          <div class="onb-rows">
+            {sortFirstParty((cat.data ?? []).filter((e) => rows[e.packageId])).map((e) => {
+              const st = rows[e.packageId]!;
+              return (
+                <div class="onb-row" data-state={st} data-app={e.packageId}>
+                  <AppIcon icon={e.icon} name={e.name} category={e.category} size={24} />
+                  <span class="onb-row-nm">{e.name}</span>
+                  <span class="onb-st">
+                    {st === "installing" ? <Breath size={6} />
+                      : st === "installed" ? <span style={{ color: "var(--ok)", display: "flex" }}><SwapIcon k="ok" name="check" size={12} /></span>
+                      : null}
+                    <span class={st === "waiting" || st === "skipped" ? "faint" : st === "review" ? "onb-st-review" : st === "failed" ? "onb-st-fail" : undefined}>{ROW_TEXT[st]}</span>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
       {!busy && (
         <div class="onb-sum">
           {[
             { icon: "grid", text: apps.length ? `${apps.length} ${apps.length === 1 ? "app" : "apps"} ready: ${apps.slice(0, 5).map((a) => a.manifest.name).join(", ")}${apps.length > 5 ? "…" : ""}` : "No apps yet. Add some from the Library." },
-            { icon: "cpu", text: (prov.data ?? []).length ? `Models: ${(prov.data ?? []).map((p) => kindLabel(p.kind)).join(", ")}` : "No model connected yet. Add one in Settings, Models." },
+            { icon: "cpu", text: (prov.data ?? []).length ? `Models: ${(prov.data ?? []).map((p) => kindLabel(p.kind)).join(", ")}` : `No model connected yet. ${NO_MODEL_APPS.slice(0, 3).join(", ")} and more work without one; add a model in Settings, Models.` },
             ...(tree?.accounts.length ? [{ icon: "org", text: `Connected to ${tree.accounts[0]!.portalUrl.replace(/^https?:\/\//, "")}` }] : []),
-          ].map((r) => <div><span class="muted" style={{ display: "flex", paddingTop: 2 }}><Icon name={r.icon} size={14} /></span><span>{r.text}</span></div>)}
+          ].map((r) => <div><span class="muted" style={{ display: "flex", paddingTop: 2 }}><Icon name={r.icon} size={14} /></span><span class="onb-desc">{r.text}</span></div>)}
         </div>
       )}
+      <div class="onb-pills"><RecoveryPill toast={c.toast} /></div>
       {errors.map((n) => <ErrorNote error={n} />)}
       {reviews && <CombinedReview reviews={reviews} onClose={() => finishReview([], true)} onDone={(failed) => finishReview(failed, false)} />}
     </Frame>
