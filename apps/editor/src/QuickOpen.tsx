@@ -27,7 +27,7 @@ export function QuickOpen({ files, open, truncated, loading, onPick, onClose }: 
 
   const key = (e: KeyboardEvent) => {
     if (e.key === "Escape") { e.preventDefault(); onClose(); }
-    else if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(results.length - 1, x + 1)); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.max(0, Math.min(results.length - 1, x + 1))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(0, x - 1)); }
     else if (e.key === "Enter") { e.preventDefault(); const r = results[i]; if (r) onPick(r.path); }
   };
