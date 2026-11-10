@@ -1,0 +1,15 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.vault",
+  "name": "Vault",
+  "version": "1.0.0",
+  "publisher": { "id": "mini", "name": "Mini" },
+  "description": "Browse vault item metadata and generate passwords and passphrases.",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "entry": { "ui": "ui/index.html" },
+  "views": [{ "id": "main", "title": "Vault", "slots": ["full-page", "pane", "window"], "default": "full-page" }],
+  "capabilities": [{ "id": "vault", "reason": "Show the names and types of your saved vault items." }],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}
