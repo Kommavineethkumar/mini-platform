@@ -457,11 +457,18 @@ fn fixture() -> String {
     p.canonicalize().unwrap().to_string_lossy().to_string()
 }
 
+#[cfg(target_os = "linux")]
 fn alive(pid: i64) -> bool {
     match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
         Ok(s) => s.rsplit(')').next().map(|r| !r.trim_start().starts_with(['Z', 'X'])).unwrap_or(false),
         Err(_) => false,
     }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn alive(pid: i64) -> bool {
+    let Ok(output) = std::process::Command::new("ps").args(["-o", "state=", "-p", &pid.to_string()]).output() else { return false };
+    output.status.success() && String::from_utf8_lossy(&output.stdout).trim().chars().next().is_some_and(|state| state != 'Z' && state != 'X')
 }
 
 async fn wait_dead(pid: i64) -> bool {
@@ -552,7 +559,13 @@ async fn mcp_tools_round_trip_with_consent_wrapping_secrets_rules_and_cleanup() 
     let names: Vec<String> = serde_json::from_str(&text_of(&r)).unwrap();
     assert!(names.contains(&"FAKE_TOKEN".to_string()) && names.contains(&"FAKE_PLAIN".to_string()), "{names:?}");
     let allowed = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "XDG_RUNTIME_DIR", "FAKE_TOKEN", "FAKE_PLAIN"];
-    let extra: Vec<_> = names.iter().filter(|n| !allowed.contains(&n.as_str()) && !n.starts_with("PYTHON") && !n.starts_with("LC_")).collect();
+    // Apple's python3 launcher can add its own developer-tool and Core Foundation variables
+    // even when the host starts it with a cleared environment.
+    #[cfg(target_os = "macos")]
+    let launcher_env = ["CPATH", "LIBRARY_PATH", "MANPATH", "SDKROOT", "__CF_USER_TEXT_ENCODING"];
+    #[cfg(not(target_os = "macos"))]
+    let launcher_env: [&str; 0] = [];
+    let extra: Vec<_> = names.iter().filter(|n| !allowed.contains(&n.as_str()) && !launcher_env.contains(&n.as_str()) && !n.starts_with("PYTHON") && !n.starts_with("LC_")).collect();
     assert!(extra.is_empty(), "host environment leaked into the server: {extra:?}");
     let (_, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "mcp.fake.env", "input": {"name": "FAKE_TOKEN"}}))).await;
     assert!(!r.to_string().contains(secret), "the secret never comes back in a result: {r}");
