@@ -32,6 +32,7 @@ import { sidebarCommand } from "./sidebar/commands";
 import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 import { SidebarWidgets } from "./sidebar/Widgets";
 import { wireWidgets } from "../state/widgets";
+import { windowDrag } from "./windowDrag";
 
 const MINI = (window as unknown as { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
 /** The desktop window provides vibrancy on macOS: the sidebar is then transparent. */
@@ -226,13 +227,13 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
   return (
     <aside ref={root} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest('[role=menu]'))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest('[role=menu]'))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar">
-      <div class={`drag${TRAFFIC ? " traffic" : ""}`}>
+      <div class={`drag${TRAFFIC ? " traffic" : ""}`} onMouseDown={windowDrag}>
         {!rail && (
           <>
             <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
               <span class="t">{label.workspace}</span><Icon name="down" size={11} color="var(--sb-label3)" />
             </button>
-            <span class="grow" />
+            <span class="grow window-drag-space" />
             <button type="button" class="sb-ib" aria-haspopup="menu" aria-expanded={menu?.kind === "layout"} aria-label="Sidebar menu: layout" title="Sidebar layout" onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })}><Icon name="more" size={15} /></button>
           </>
         )}

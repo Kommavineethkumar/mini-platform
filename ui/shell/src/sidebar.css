@@ -1,5 +1,5 @@
 /* The core sidebar (frame/Sidebar.tsx, frame/sidebar/*). Shared language from docs/design/sidebar-directions:
-   SF Pro 13 px, 28 px rows, the window as glass with the page as an inset card, the system accent for selection
+   SF Pro 13 px, 32 px rows, the window as glass with the page as an inset card, the system accent for selection
    cues, orange (--agent) for anything the agent does, no letter avatars, no decorative cards.
    Colours come from @mini/kit tokens; the --sb-* variables below are local and can be overridden by the
    native styling (e.g. --system-accent from the desktop). */
@@ -88,7 +88,7 @@
 
 /* the list */
 .sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 0 8px; scrollbar-width: thin; }
-.sb-item { --l: 0; position: relative; display: flex; align-items: center; height: 36px; margin: 0 8px 2px; border-radius: 7px; color: var(--sb-label); white-space: nowrap; flex: none; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.sb-item { --l: 0; position: relative; display: flex; align-items: center; height: 32px; margin: 0 8px 2px; border-radius: 7px; color: var(--sb-label); white-space: nowrap; flex: none; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .sb-item:hover { background: var(--sb-fill); }
 .sb-item.sel { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
 .sb-r { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; padding: 0 4px 0 calc(8px + var(--l) * 16px); display: flex; align-items: center; gap: 8px; text-align: left; border-radius: 7px; color: inherit; }
@@ -130,7 +130,7 @@
 .sb-dayh .d1 { font-size: 21px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
 .sb-dayh .d2 { font-size: 12px; color: var(--sb-label2); margin-top: 1px; }
 .sb-slot { display: grid; grid-template-columns: 44px minmax(0, 1fr); flex: none; }
-.sb-slot .tm { font-size: 10.5px; color: var(--sb-label3); text-align: right; padding: 12px 6px 0 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sb-slot .tm { font-size: 10.5px; color: var(--sb-label3); text-align: right; padding: 10px 6px 0 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sb-slot .bd { position: relative; padding: 2px 0 4px; min-width: 0; }
 .sb-slot .bd::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--sb-sep); }
 .sb-slot .sb-item { margin-left: 6px; margin-right: 8px; }

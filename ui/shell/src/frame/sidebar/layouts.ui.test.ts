@@ -20,7 +20,7 @@ beforeEach(() => {
   sidebarEntries.value = []; chosenPile.value = null; folded.value = new Set();
   now.value = new Date(2026, 10, 10, 15, 0).getTime();
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); vi.clearAllMocks(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.resetAllMocks(); });
 
 it("folds earlier Source tabs and activates them after reopening", () => {
   sidebarEntries.value = [entry("Earlier tab", { lastActiveAt: new Date(2026, 10, 10, 9).getTime() })];
@@ -32,6 +32,27 @@ it("folds earlier Source tabs and activates them after reopening", () => {
   act(() => fold.click());
   act(() => root.querySelector<HTMLButtonElement>('[aria-label="Earlier tab"]')!.click());
   expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Earlier tab" }), "activate");
+});
+
+it("keeps chats ordered on activation, but reorders when activity changes", () => {
+  sidebarEntries.value = [
+    entry("Newer", { kind: "chat", lastActiveAt: 30, state: { active: true } }),
+    entry("Older", { kind: "chat", lastActiveAt: 10 }),
+    entry("Run", { kind: "run", parentId: "Older", lastActiveAt: 10 }),
+    entry("Middle", { kind: "chat", lastActiveAt: 20 }),
+  ];
+  vi.mocked(sidebarCommand).mockImplementation(async (e, cmd) => {
+    if (cmd === "activate") sidebarEntries.value = sidebarEntries.value.map((item) => ({ ...item, state: { ...item.state, active: item.id === (e.parentId ?? e.id) } }));
+  });
+  act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+  const order = () => [...root.querySelectorAll(".sb-item[data-entry] .sb-r .t")].map((el) => el.textContent);
+  expect(order()).toEqual(["Newer", "Middle", "Older", "Run"]);
+  act(() => root.querySelector<HTMLButtonElement>('[aria-label="Run"]')!.click());
+  expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Run" }), "activate");
+  expect(order()).toEqual(["Newer", "Middle", "Older", "Run"]);
+  expect(root.querySelector('[aria-label="Older"]')?.getAttribute("aria-current")).toBe("true");
+  act(() => { sidebarEntries.value = sidebarEntries.value.map((e) => e.id === "Older" ? { ...e, lastActiveAt: 40 } : e); });
+  expect(order()).toEqual(["Older", "Run", "Newer", "Middle"]);
 });
 
 it("shows snoozed state accessibly without claiming automatic history filing", () => {

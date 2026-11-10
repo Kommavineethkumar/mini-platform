@@ -14,6 +14,7 @@ import { presenting, setPresenting } from "../state/audience";
 import { dnd, dndEnds, setDnd, wireProactive } from "../state/proactive";
 import { DND_DURATIONS } from "../state/proactiveModel";
 import "./intents.css";
+import { windowDrag } from "./windowDrag";
 
 // ---------------------------------------------------------------- status items (CONTRACT § 5)
 
@@ -125,14 +126,14 @@ export function TopBand() {
   const covered = takeover.value !== "rest";
   return (
     <>
-    <header class="topband" aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
+    <header class="topband" onMouseDown={windowDrag} aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
       <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar} />
       <div class="tb-title" aria-live="off">
         <div class="a">{title}</div>
         {sub && <div class="b">{sub}</div>}
       </div>
       <div class="tb-center nodrag"><IslandView /></div>
-      <span style={{ flex: 1 }} />
+      <span class="window-drag-space" style={{ flex: 1 }} />
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
       <TopbarActions />
       <TopbarWidgets />

@@ -233,7 +233,7 @@ export function buildArc(entries: readonly SbEntry[], now: number, appName: (app
   const push = (id: string, title: string, nodes: Node[]) => { if (nodes.length) sections.push({ id, title, nodes, count: flatten(nodes).length }); };
   push("task", SECTION_TITLES.task!, tree(rest.filter((e) => e.kind === "task")));
   push("session", SECTION_TITLES.session!, tree(rest.filter((e) => e.kind === "session")));
-  const chats = [...chatsAndRuns].sort((a, b) => (b.state?.active ? 1 : 0) - (a.state?.active ? 1 : 0) || (timeOf(b) ?? 0) - (timeOf(a) ?? 0));
+  const chats = [...chatsAndRuns].sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0));
   push("chat", SECTION_TITLES.chat!, tree([...chats, ...chatKids], [...chats, ...chatKids]));
   const items = rest.filter((e) => e.kind === "item");
   for (const appId of [...new Set(items.map((e) => e.appId))]) push(`item:${appId}`, appName(appId), tree(items.filter((e) => e.appId === appId)));
