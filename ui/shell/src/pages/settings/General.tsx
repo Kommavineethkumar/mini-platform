@@ -4,7 +4,7 @@ import { Button, ErrorNote, getMotion, Locked, reducedMotion, Segmented, Select,
 import { apps as installedApps, launchable, setTheme, themePref, type ThemePref } from "../../state";
 import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
-import { sidebarCollapsed } from "../../state/store";
+import { sidebarCollapsed, sidebarTint, setSidebarTint } from "../../state/store";
 import { startOptions } from "../../state/startPage";
 import { setSidebarLayout, sidebarLayout } from "../../state/sidebar";
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
@@ -49,6 +49,8 @@ export function General(props: PageProps) {
                 options={startChoices} />} />
           <SettingRow title="Sidebar" sub="Collapse it to a narrow rail to give panes more room."
             control={<Segmented<"full" | "rail"> label="Sidebar" value={collapsed ? "rail" : "full"} onChange={(v) => { sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />
+          <SettingRow title="Sidebar color" sub="Tint the sidebar while keeping its glass translucent."
+            control={<Select label="Sidebar color" width={180} value={sidebarTint.value} onChange={setSidebarTint} options={[{ value: "clear", label: "Clear" }, { value: "orange", label: "Orange" }, { value: "green", label: "Green" }, { value: "blue", label: "Blue" }]} />} />
           <SettingRow title="Sidebar layout" sub="Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."
             control={<Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />
           <SettingRow title="Top-bar island" sub={chooseIsland(installedApps.value, presenter.value === "app").text}

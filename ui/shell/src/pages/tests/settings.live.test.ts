@@ -95,3 +95,17 @@ describe("General: the start page", () => {
     expect(text()).toContain("Your organization decides what Mini shows when it opens");
   });
 });
+
+describe("General: sidebar color", () => {
+  it("persists a selected tint without replacing the existing theme", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({ appearance: "dark" });
+    const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
+    await mount(General);
+    const label = [...root.querySelectorAll("label")].find((l) => l.textContent === "Sidebar color")!;
+    const select = root.querySelector(`#${label.htmlFor}`) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(["clear", "orange", "green", "blue"]);
+    await act(async () => { select.value = "green"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle();
+    expect(save).toHaveBeenCalledWith({ "appearance.sidebarTint": "green" });
+  });
+});

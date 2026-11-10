@@ -17,6 +17,7 @@ import { viewParamsCommand } from "./viewParams";
 import { createMotionSync } from "./motion";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
 import { startTarget } from "./startPage";
+import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -108,9 +109,36 @@ export function setTheme(pref: ThemePref) {
     try {
       const cur = (await api.coreSettings().catch(() => ({}))) ?? {};
       const a = (cur as any).appearance;
-      await api.saveCoreSettings(a && typeof a === "object" ? { ...cur, appearance: { ...a, theme: pref } } : { ...cur, appearance: pref });
+      await api.saveCoreSettings(a && typeof a === "object" ? { appearance: { ...a, theme: pref } } : { appearance: pref });
     } catch (e) { toast(explain(e), { icon: "warn" }); }
   })();
+}
+export const sidebarTint = signal<SidebarTint>("clear");
+let tintSaves = Promise.resolve();
+let tintPending = 0;
+let tintGeneration = 0;
+let tintRead = 0;
+export function setSidebarTint(tint: SidebarTint) {
+  sidebarTint.value = tint;
+  tintGeneration++;
+  tintPending++;
+  tintSaves = tintSaves.then(async () => {
+    try { await api.saveCoreSettings({ "appearance.sidebarTint": tint }); }
+    catch (e) { toast(explain(e), { icon: "warn" }); }
+    finally {
+      tintPending--;
+      if (!tintPending) void refreshSidebarTint();
+    }
+  });
+}
+async function refreshSidebarTint() {
+  const generation = tintGeneration;
+  const read = ++tintRead;
+  const settings = await api.coreSettings().catch(() => null);
+  syncSidebarTint(settings, generation, read);
+}
+function syncSidebarTint(settings: Record<string, unknown> | null | undefined, generation: number, read: number) {
+  if (settings && !tintPending && generation === tintGeneration && read === tintRead) sidebarTint.value = sidebarTintFromSettings(settings);
 }
 /** Dotted core-setting lookup that accepts flat ("general.startPage") or nested ({general:{startPage}}) objects. */
 export function readSetting<T>(s: Record<string, unknown> | null | undefined, key: string, fallback: T): T {
@@ -590,9 +618,11 @@ export function handleEvent(ev: MiniEvent) {
     }
     case "app.settings": hooks.pushSettings(s(ev.appId), ev.settings); break;
     case "settings.changed": later("settings", async () => {
+      const generation = tintGeneration, read = ++tintRead;
       const cs = await api.coreSettings();
       const t = themeFromSettings(cs);
       if (t && t !== themePref.value) { themePref.value = t; ls.set("mini.theme", t); }
+      syncSidebarTint(cs, generation, read);
       motionSync.sync(cs);
     }); break;
     case "models.changed": modelsTick.value++; break;
@@ -620,10 +650,12 @@ export async function init() {
   started = true;
   try {
     await bootstrap();
+    const generation = tintGeneration, read = ++tintRead;
     const [st, settings] = await Promise.all([api.status(), api.coreSettings().catch(() => null)]);
     status.value = st;
     const t = themeFromSettings(settings);
     if (t) { themePref.value = t; ls.set("mini.theme", t); }
+    syncSidebarTint(settings, generation, read);
     motionSync.sync(settings);
     trackOwnInstalls(api as never);
     await loadContext();

@@ -50,6 +50,64 @@ describe("host events in the shell store", () => {
     expect(s.pendingRequests.value).toEqual([]);
   });
 
+  it("settings.changed syncs sidebar tint and resets missing values", async () => {
+    const s = await import("./store");
+    responses["/api/v1/settings"] = { appearance: { theme: "dark", sidebarTint: "blue" } };
+    s.handleEvent(ev("settings.changed"));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(s.sidebarTint.value).toBe("blue");
+    responses["/api/v1/settings"] = { appearance: "light" };
+    s.handleEvent(ev("settings.changed"));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(s.sidebarTint.value).toBe("clear");
+  });
+
+  it("theme and tint writes never echo each other's settings", async () => {
+    const s = await import("./store");
+    const { api } = await import("../api/client");
+    const writes: Record<string, unknown>[] = [];
+    const core = vi.spyOn(api, "coreSettings").mockResolvedValue({ appearance: "dark", "appearance.sidebarTint": "blue" });
+    const save = vi.spyOn(api, "saveCoreSettings").mockImplementation(async (patch) => { writes.push(patch); return {} as never; });
+    s.setTheme("light");
+    s.setSidebarTint("green");
+    await vi.waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes).toContainEqual({ appearance: "light" });
+    expect(writes).toContainEqual({ "appearance.sidebarTint": "green" });
+    core.mockRestore(); save.mockRestore();
+  });
+
+  it("reconciles an event received during a pending save", async () => {
+    const s = await import("./store");
+    const { api } = await import("../api/client");
+    let finish!: () => void;
+    const save = vi.spyOn(api, "saveCoreSettings").mockImplementation(() => new Promise((resolve) => { finish = () => resolve({} as never); }));
+    const core = vi.spyOn(api, "coreSettings").mockResolvedValue({ "appearance.sidebarTint": "blue" });
+    s.setSidebarTint("orange");
+    await Promise.resolve();
+    s.handleEvent(ev("settings.changed"));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(s.sidebarTint.value).toBe("orange");
+    finish();
+    await vi.waitFor(() => expect(s.sidebarTint.value).toBe("blue"));
+    core.mockRestore(); save.mockRestore();
+  });
+
+  it("a late failure recovery cannot overwrite a newer choice", async () => {
+    const s = await import("./store");
+    const { api } = await import("../api/client");
+    let recover!: (v: Record<string, unknown>) => void;
+    const core = vi.spyOn(api, "coreSettings").mockImplementationOnce(() => new Promise((resolve) => { recover = resolve; })).mockResolvedValue({ "appearance.sidebarTint": "green" });
+    const save = vi.spyOn(api, "saveCoreSettings").mockRejectedValueOnce(new Error("failed")).mockResolvedValue({} as never);
+    s.setSidebarTint("orange");
+    await vi.waitFor(() => expect(core).toHaveBeenCalledTimes(1));
+    s.setSidebarTint("green");
+    recover({ "appearance.sidebarTint": "blue" });
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+    expect(s.sidebarTint.value).toBe("green");
+    core.mockRestore(); save.mockRestore();
+  });
+
   it("sessions.changed refreshes the running sessions", async () => {
     const s = await import("./store");
     responses["/api/v1/sessions"] = [{ appId: "dev.mini.terminal", id: "pty_1", title: "zsh · mini", status: "running", startedAt: 1 }];

@@ -37,7 +37,8 @@ export function useCoreSettings() {
     // Read-modify-write on the latest copy from the host so concurrent edits elsewhere are not lost.
     const cur = await api.coreSettings().catch(() => l.data ?? {});
     const next = withSetting(cur, key, value);
-    await api.saveCoreSettings(next);
+    const top = key in cur ? key : key.split(".")[0]! in cur && isObj(cur[key.split(".")[0]!]) ? key.split(".")[0]! : key;
+    await api.saveCoreSettings({ [top]: next[top] });
     l.set(next);
   }, [l.data]);
   return { ...l, get, save };
@@ -54,5 +55,7 @@ export const asMode = (v: unknown): AgentMode => (v === "full" || v === "read" ?
 /** Save one core setting without a hook (read-modify-write on the host's latest copy). */
 export async function saveSetting(key: string, value: unknown): Promise<void> {
   const cur = await api.coreSettings().catch(() => ({} as Obj));
-  await api.saveCoreSettings(withSetting(cur, key, value));
+  const next = withSetting(cur, key, value);
+  const top = key in cur ? key : key.split(".")[0]! in cur && isObj(cur[key.split(".")[0]!]) ? key.split(".")[0]! : key;
+  await api.saveCoreSettings({ [top]: next[top] });
 }
