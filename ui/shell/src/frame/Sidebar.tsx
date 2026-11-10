@@ -252,11 +252,10 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </div>
       ) : (
         <div class="sb-top">
-          {lay === "day" ? <DayHeader /> : (
-            <button type="button" class="search-pill" onClick={() => { sidebarSheet.value = false; paletteOpen.value = true; }} aria-label="Search, open or ask (⌘K)">
-              <Icon name="search" size={13} /><span class="t">Search, open or ask</span><span class="kbd">⌘K</span>
-            </button>
-          )}
+          <button type="button" class="search-pill" onClick={() => { sidebarSheet.value = false; paletteOpen.value = true; }} aria-label="Search, open or ask (⌘K)">
+            <Icon name="search" size={13} /><span class="t">Search, open or ask</span><span class="kbd">⌘K</span>
+          </button>
+          {lay === "day" && <DayHeader />}
           {lay === "browser" && (favApps.length + pins.length > 0) && (
             <div class="sb-pins" role="toolbar" aria-label="Favourites and apps">
               {pins.map((e) => <PinButton key={`${e.appId}/${e.id}`} e={e} />)}

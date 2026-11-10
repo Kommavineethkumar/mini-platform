@@ -2,8 +2,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps } from "../../state/store";
-import { chosenPile, folded, now, sidebarEntries } from "../../state/sidebar";
+import { apps, paletteOpen, sidebarSheet } from "../../state/store";
+import { chosenPile, folded, now, sidebarEntries, sidebarLayout } from "../../state/sidebar";
+import { Sidebar } from "../Sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { DayList } from "./Day";
 import { ArcList } from "./Arc";
@@ -16,15 +17,35 @@ const entry = (id: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId: "
 let root: HTMLElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
-  apps.value = [{ id: "browser", enabled: true, manifest: { name: "Browser", capabilities: [] } } as never];
+  apps.value = [{ id: "browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", capabilities: [] } } as never];
   sidebarEntries.value = []; chosenPile.value = null; folded.value = new Set();
   now.value = new Date(2026, 10, 10, 15, 0).getTime();
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.resetAllMocks(); });
 
+it("keeps search above each layout and opens the palette from the sheet", () => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  try {
+    act(() => render(h(Sidebar, { sheet: true }), root));
+    for (const layout of ["browser", "day", "stacks", "zero", "sites"] as const) {
+      act(() => { sidebarLayout.value = layout; paletteOpen.value = false; sidebarSheet.value = true; });
+      const search = root.querySelector<HTMLButtonElement>(".sb-top .search-pill")!;
+      expect(search).not.toBeNull();
+      expect(search.parentElement?.firstElementChild).toBe(search);
+      if (layout === "day") expect(root.querySelector(".sb-dayh")).not.toBeNull();
+      act(() => search.click());
+      expect(paletteOpen.value).toBe(true);
+      expect(sidebarSheet.value).toBe(false);
+    }
+  } finally {
+    sidebarLayout.value = "browser"; paletteOpen.value = false; sidebarSheet.value = false; vi.unstubAllGlobals();
+  }
+});
+
 it("folds earlier Source tabs and activates them after reopening", () => {
   sidebarEntries.value = [entry("Earlier tab", { lastActiveAt: new Date(2026, 10, 10, 9).getTime() })];
   act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+  expect(root.querySelector(".sb-sechead")?.textContent).toContain("Tabs");
   const fold = root.querySelector<HTMLButtonElement>('[aria-label="Earlier today, 1 tab"]')!;
   expect(fold.getAttribute("aria-expanded")).toBe("true");
   act(() => fold.click());

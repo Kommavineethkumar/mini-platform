@@ -12,8 +12,8 @@
   --sb-fill2: rgba(0, 0, 0, .075);
   --sb-fill3: rgba(0, 0, 0, .11);
   --sb-sep: rgba(0, 0, 0, .085);
-  --sb-sel: rgba(255, 255, 255, .92);
-  --sb-selshadow: 0 0 0 .5px rgba(0, 0, 0, .07), 0 1px 2px rgba(0, 0, 0, .07), 0 2px 6px rgba(0, 0, 0, .03);
+  --sb-sel: rgba(0, 0, 0, .085);
+  --sb-selshadow: none;
   --sb-accent: var(--sys-accent, #007aff);
   --sb-red: #ff3b30;
   --sb-ring: #e9ebf0;
@@ -36,8 +36,7 @@
   --sb-sep: rgba(255, 255, 255, .09);
   --sb-ring: #2a2a2f;
   --sb-bg: rgba(32, 32, 37, .72);
-  --sb-sel: rgba(255, 255, 255, .13);
-  --sb-selshadow: 0 0 0 .5px rgba(255, 255, 255, .05), 0 1px 2px rgba(0, 0, 0, .35);
+  --sb-sel: rgba(255, 255, 255, .12);
   --sb-accent: var(--sys-accent, #0a84ff);
   --sb-red: #ff453a;
 }
@@ -48,7 +47,7 @@
 .sidebar[data-tint="blue"] { --sb-tint: rgba(10, 132, 255, .11); }
 .sidebar.glass { background: var(--sb-tint, transparent); }
 .sidebar .grow { flex: 1; min-width: 0; }
-:where(.sidebar) button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
+:where(.sidebar) button { font: inherit; color: inherit; cursor: default; -webkit-tap-highlight-color: transparent; }
 .sidebar button:focus-visible { outline: 2px solid color-mix(in srgb, var(--sb-accent) 70%, transparent); outline-offset: -2px; }
 .sidebar .num { font-variant-numeric: tabular-nums; letter-spacing: 0; }
 
@@ -65,7 +64,7 @@
 .sb-top { padding: 0 10px; display: flex; flex-direction: column; gap: 8px; flex: none; }
 .search-pill { height: 32px; border-radius: 9px; background: var(--sb-fill); border: 0; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 10px; color: var(--sb-label3); width: 100%; text-align: left; transition: background-color var(--dur-fast) var(--ease); }
 .search-pill:hover { background: var(--sb-fill2); }
-.search-pill .t { flex: 1; color: var(--sb-label2); font-size: 13px; }
+.search-pill .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--sb-label2); font-size: 13px; }
 .search-pill .kbd { font-size: 11px; color: var(--sb-label3); box-shadow: inset 0 0 0 1px var(--sb-sep); border-radius: 4px; padding: 0 4px; line-height: 16px; }
 
 /* favourites (Arc): pinned entries, then apps */
@@ -88,9 +87,10 @@
 
 /* the list */
 .sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 0 8px; scrollbar-width: thin; }
-.sb-item { --l: 0; position: relative; display: flex; align-items: center; height: 32px; margin: 0 8px 2px; border-radius: 7px; color: var(--sb-label); white-space: nowrap; flex: none; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.sb-item { --l: 0; position: relative; display: flex; align-items: center; height: 32px; margin: 0 8px 1px; border-radius: 7px; color: var(--sb-label); white-space: nowrap; flex: none; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .sb-item:hover { background: var(--sb-fill); }
 .sb-item.sel { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
+.sb-item:has(.sb-r:active):not([data-drop]) { background: var(--sb-fill3); }
 .sb-r { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; padding: 0 4px 0 calc(8px + var(--l) * 16px); display: flex; align-items: center; gap: 8px; text-align: left; border-radius: 7px; color: inherit; }
 .sb-r .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sb-item.dim .t, .sb-r.dim .t { color: var(--sb-label2); }
@@ -220,7 +220,7 @@
 .app-wrap { position: relative; display: flex; flex: none; }
 .sb-pins .app-wrap { min-width: 0; }
 .sb-pins .app-wrap > .app-btn { flex: 1; min-width: 0; }
-.upd-btn { width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--progress, #2f6fed); color: #fff; cursor: pointer; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.upd-btn { width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--progress, #2f6fed); color: #fff; cursor: default; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .upd-btn:hover { transform: scale(1.12); }
 .upd-btn:focus-visible { outline: 2px solid var(--sys-accent, #2f6fed); outline-offset: 2px; }
 .upd-btn[data-state="error"] { background: var(--danger, #c8372d); }

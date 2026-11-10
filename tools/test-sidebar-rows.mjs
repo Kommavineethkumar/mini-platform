@@ -17,12 +17,12 @@ try {
     await page.locator(".sidebar").evaluate((e, layout) => { e.className = `sidebar ${layout}`; }, layout);
     const geometry = await page.evaluate(() => {
       const rect = (s) => document.querySelector(s).getBoundingClientRect().toJSON();
-      return Object.fromEntries(["#parent", "#parent .sb-r", "#parent .sb-disc", "#parent .sb-fw", "#parent .sb-meta", "#child", "#folder .sb-disc", ".sb-slot .tm"].map((s) => [s, rect(s)]));
+      return Object.fromEntries(["#parent", "#parent .sb-r", "#parent .sb-disc", "#parent .sb-fw", "#parent .sb-meta", "#child", "#folder", "#folder .sb-disc", ".sb-slot .tm"].map((s) => [s, rect(s)]));
     });
     assert.equal(geometry["#parent"].height, 32, layout);
     assert.equal(geometry["#parent .sb-r"].height, 32, layout);
     for (const s of ["#parent .sb-disc", "#parent .sb-fw", "#parent .sb-meta"]) assert.ok(Math.abs(geometry[s].y + geometry[s].height / 2 - (geometry["#parent"].y + 16)) < 1, `${layout} ${s}`);
-    assert.ok(Math.abs(geometry["#folder .sb-disc"].y + geometry["#folder .sb-disc"].height / 2 - (geometry["#child"].bottom + 2 + 16)) < 1, layout);
+    assert.ok(Math.abs(geometry["#folder .sb-disc"].y + geometry["#folder .sb-disc"].height / 2 - (geometry["#folder"].y + geometry["#folder"].height / 2)) < 1, layout);
     const timeCenter = await page.locator(".tm").evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return b.y + b.height / 2; });
     assert.ok(Math.abs(timeCenter - (geometry["#parent"].y + 16)) < 2, `${layout} time`);
   }

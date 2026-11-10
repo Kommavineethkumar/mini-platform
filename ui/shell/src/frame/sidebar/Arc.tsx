@@ -61,7 +61,7 @@ export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     <>
       {hasTabs && (
         <>
-          <SectionHead id="tabs" title="Today" />
+          <SectionHead id="tabs" title="Tabs" />
           {tabsOpen && (
             <>
               {m.tabs.map((r) => (r.type === "tab" ? <EntryRow key={keyOf(r.node.entry)} node={r.node} onMenu={onMenu} sibs="tabs" /> : <FolderRow key={`f${r.folder.id}`} f={r.folder} onMenu={onMenu} />))}
