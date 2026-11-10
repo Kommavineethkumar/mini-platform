@@ -5,7 +5,7 @@ import { Button } from "@mini/kit";
 import { columns } from "../state/layout";
 import {
   closeView, confirmDlg, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, moveDialogFor, navigate, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId, incomingReviewId,
-  setMode, shortcutsOpen, sidebarMode, sidebarSheet, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme,
+  setMode, shortcutsOpen, sidebarHidden, sidebarHoverReveal, sidebarMode, sidebarSheet, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme,
 } from "../state/store";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
 import { installMenus } from "../state/menus";
@@ -27,6 +27,7 @@ import { Sidebar } from "./Sidebar";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
+import { editableSaveTarget, topbarShortcut } from "../state/topbarActions";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const desktop = !!(window as any).__MINI__?.token;
@@ -50,6 +51,11 @@ effect(() => postDesktop({ type: "window", op: "appearance", value: resolvedThem
 function useGlobalKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // ponytail: Cmd+S belongs to editors and web pages; only the focused native shell may use it.
+      const mini = (window as Window & { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
+      if (mini?.desktop && mini.platform === "macos" && e.key === "s" && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat && !e.isComposing && !e.defaultPrevented && document.hasFocus()) {
+        if (!editableSaveTarget(e) && !topbarShortcut(e, isMac)) { e.preventDefault(); e.stopPropagation(); toggleSidebar(); return; }
+      }
       const mod = isMac ? e.metaKey : e.ctrlKey;
       if (!mod || e.altKey) return;
       const k = e.key;
@@ -103,13 +109,13 @@ export function Frame() {
   const peekHovered = useRef(false);
   const cancelPeek = () => clearTimeout(timer.current);
   const startPeek = () => {
-    if (sidebarSheet.value) return;
+    if (sidebarSheet.value || !sidebarHoverReveal.value) return;
     cancelPeek();
-    timer.current = setTimeout(() => { peekHovered.current = true; setPeek(true); sidebarSheet.value = true; }, 400);
+    timer.current = setTimeout(() => { if (!sidebarHoverReveal.value) return; peekHovered.current = true; setPeek(true); sidebarSheet.value = true; }, 400);
   };
   const leavePeek = (event: MouseEvent, menuFocused = false) => {
     cancelPeek();
-    if (event.currentTarget instanceof HTMLElement && event.currentTarget.classList.contains("rail") && event.relatedTarget instanceof Node && document.querySelector(".sidebar.sheet")?.contains(event.relatedTarget)) return;
+    if (event.relatedTarget instanceof Node && document.querySelector(".sidebar.sheet")?.contains(event.relatedTarget)) return;
     peekHovered.current = false;
     if (peek && !menuFocused && !document.querySelector(".sidebar.sheet")?.contains(document.activeElement)) sidebarSheet.value = false;
   };
@@ -118,6 +124,7 @@ export function Frame() {
     if (!peekHovered.current && !(next instanceof Node && document.querySelector(".sidebar.sheet")?.contains(next))) sidebarSheet.value = false;
   };
   useEffect(() => { if (!sidebarSheet.value) setPeek(false); }, [sidebarSheet.value]);
+  useEffect(() => { if (!sidebarHoverReveal.value && peek) sidebarSheet.value = false; }, [sidebarHoverReveal.value, peek]);
   useEffect(() => { cancelPeek(); }, [mode]);
   useEffect(() => cancelPeek, []);
   const f = focused.value;
@@ -132,6 +139,7 @@ export function Frame() {
       style={{ "--sbw": mode === "full" ? `${sidebarWidth.value}px` : mode === "rail" ? "68px" : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; (document.querySelector<HTMLElement>(id ? `iframe[data-item="${CSS.escape(id)}"]` : ".pane") ?? document.querySelector<HTMLElement>(".pane"))?.focus(); }}>Skip to content</a>
       {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
+      {mode === "hidden" && lm === "shell" && sidebarHidden.value && sidebarHoverReveal.value && <div class="sb-edge" onMouseEnter={startPeek} onMouseLeave={leavePeek} />}
       <TopBand />
       <main id="main" class="main"><Panes /></main>
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}

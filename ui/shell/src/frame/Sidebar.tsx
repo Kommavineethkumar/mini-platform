@@ -2,18 +2,19 @@
 // Three layouts the person switches between from the sidebar's menu or Settings › General (`sidebar.layout`, per
 // window): Arc-style ("Browser"), Day and Stacks. Around them: the workspace switcher, search, apps, the sidebar
 // panel slot, the run card and the footer. Styles: sidebar.css.
+import { batch } from "@preact/signals";
 import { UpdateButton } from "./UpdateButton";
 import { SidebarStatus } from "./SidebarStatus";
 import { AppSurfaceMenu } from "./AppSurfaceMenu";
 import { wireUpdates } from "../state/updates";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, useFocusScope } from "@mini/kit";
 import type { InstalledApp } from "@mini/types";
 import { api } from "../api/client";
 import { sidePanelOf } from "../state/layout";
 import {
   activeLabel, askConfirm, badges, contexts, contextFor, dragging, focusView, focused, island, islands, launchable, layout, newWorkspaceOpen, openCore,
-  paletteOpen, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarMode, sidebarSheet, sidebarTint, sidebarWidth, signOut, slotsOf, switchContext, toggleAgentPanel as toAgent, toast, winH,
+  paletteOpen, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarHidden, sidebarMode, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, signOut, slotsOf, switchContext, toggleAgentPanel as toAgent, toast, winH,
 } from "../state/store";
 import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openApp, openLauncher, wireLauncher } from "../state/launcher";
 import { sidebarApps } from "../state/launcherModel";
@@ -183,6 +184,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const label = activeLabel.value;
   const pins = usePins();
   const root = useRef<HTMLElement>(null);
+  const cancelResize = useRef<() => void>();
+  useLayoutEffect(() => () => cancelResize.current?.(), [rail, sheet]);
   const previousFocus = useRef(document.activeElement as HTMLElement | null);
   useEffect(() => {
     if (!peek || (!menu && !entryMenu)) return;
@@ -218,12 +221,18 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
   const dragResize = (e: PointerEvent) => {
     e.preventDefault();
+    cancelResize.current?.();
     const el = e.currentTarget as HTMLElement;
     const sx = e.clientX, w0 = sidebarWidth.value;
     try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-    const move = (ev: PointerEvent) => { sidebarWidth.value = Math.max(200, Math.min(320, w0 + ev.clientX - sx)); };
-    const up = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); };
-    el.addEventListener("pointermove", move); el.addEventListener("pointerup", up);
+    sidebarResizing.value = true;
+    let candidate = w0;
+    const move = (ev: PointerEvent) => { candidate = w0 + ev.clientX - sx; sidebarWidth.value = Math.max(200, Math.min(320, candidate)); };
+    const cleanup = () => { cancelResize.current = undefined; el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", cancel); el.removeEventListener("lostpointercapture", cancel); };
+    const up = (ev: PointerEvent) => { move(ev); cleanup(); batch(() => { if (candidate < 160) { sidebarWidth.value = w0; sidebarHidden.value = true; } sidebarResizing.value = false; }); };
+    const cancel = () => { cleanup(); batch(() => { sidebarWidth.value = w0; sidebarResizing.value = false; }); };
+    cancelResize.current = cancel;
+    el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", cancel); el.addEventListener("lostpointercapture", cancel);
   };
 
   return (
@@ -273,7 +282,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
       <nav class="sb-scroll" aria-label={lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
         {rail ? present(entries.value, now.value).filter((e) => e.kind === "tab").map((e) => (
-          <button key={keyOf(e)} type="button" class={`app-btn${e.state?.active ? " sel" : ""}`} title={e.title} aria-label={e.title} aria-current={e.state?.active ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
+          <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={e.title} aria-label={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
             <EntryIcon e={e} />{e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}
           </button>
         )) : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}

@@ -61,7 +61,7 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
   const label = [e.title, sub, e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : "", e.state?.unread ? "unread" : "", e.state?.badge ? `badge ${e.state.badge}` : "", metaLabel].filter(Boolean).join(", ");
   return (
     <>
-      <div class={`sb-item${e.state?.active ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDrag.value && keyOf(sbDrag.value) === key ? " lifting" : ""}`} style={{ "--l": level }} data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined}
+      <div class={`sb-item${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDrag.value && keyOf(sbDrag.value) === key ? " lifting" : ""}`} style={{ "--l": level }} data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined}
         data-drop={sbDrop.value?.key === key ? sbDrop.value.pos : undefined} draggable={!e.redacted}
         onDragStart={(ev) => { ev.stopPropagation(); startDrag(e, ev); }} onDragEnd={endDrag}
         onDragOver={(ev) => overRow(e, ev, ev.currentTarget as HTMLElement)} onDragLeave={(ev) => leave(key, ev)} onDrop={(ev) => dropOnRow(e, ev, ev.currentTarget as HTMLElement)}
@@ -71,7 +71,7 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
             <Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
           </button>
         )}
-        <button type="button" class="sb-r" aria-current={e.state?.active ? "true" : undefined} aria-label={label} title={sub ? `${e.title}\n${sub}` : e.title}
+        <button type="button" class="sb-r" aria-current={e.selected ? "true" : undefined} aria-label={label} title={sub ? `${e.title}\n${sub}` : e.title}
           aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
           onKeyDown={(ev) => { if (keyMove(e, ev)) return; if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}
           onClick={() => void sidebarCommand(e, "activate")}>

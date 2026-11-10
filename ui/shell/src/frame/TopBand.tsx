@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
-import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, layout, focused, titles, itemTitle, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, paletteOpen } from "../state/store";
+import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, titles, itemTitle, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, paletteOpen } from "../state/store";
 import { columns } from "../state/layout";
 import { IslandCard, IslandView } from "./Island";
 import { IslandHost } from "./voice/IslandHost";
@@ -109,7 +109,8 @@ function DndSwitch() {
 }
 
 export function toggleSidebar() {
-  if (sidebarMode.value === "full") sidebarCollapsed.value = true;
+  if (sidebarHidden.value) { sidebarHidden.value = false; sidebarSheet.value = sidebarMode.value === "hidden"; }
+  else if (sidebarMode.value === "full") sidebarCollapsed.value = true;
   else if (sidebarMode.value === "rail" && window.innerWidth >= 1100) sidebarCollapsed.value = false;
   else sidebarSheet.value = !sidebarSheet.value;
 }
@@ -119,7 +120,7 @@ export function TopBand() {
   const t = f ? itemTitle(f) : null;
   const live = f ? titles.value[f.id] : undefined;
   const title = live?.title || (t ? (t.title || t.app) : "Mini");
-  const sub = live?.subtitle ?? (t && f ? [t.title ? t.app : "", activeLabel.value.workspace].filter(Boolean).join(" · ") : activeLabel.value.workspace);
+  const sub = live?.subtitle ?? (t && f ? [t.title && t.title !== t.app ? t.app : "", activeLabel.value.workspace].filter(Boolean).join(" · ") : activeLabel.value.workspace);
   const mode = Math.min(layout.value.mode, maxPanes.value);
   const agentOpen = agentApp.value ? columns(layout.value).some((c) => c.appId === agentApp.value!.id) : false;
   void paletteOpen.value;

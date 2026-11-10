@@ -81,17 +81,20 @@ export const newWorkspaceOpen = signal(false);
 export const dragging = signal<string | null>(null);
 export const sidebarSheet = signal(false);
 export const sidebarCollapsed = signal<boolean>(ls.get("mini.sidebarCollapsed", false));
+export const sidebarHidden = signal<boolean>(ls.get("mini.sidebarHidden", false));
+export const sidebarHoverReveal = signal<boolean>(ls.get("mini.sidebarHoverReveal", true));
 /** The sidebar's width when the person has not dragged it (the design's 252 px; releases before 0.2 stored 238). */
 export const SIDEBAR_WIDTH_DEFAULT = 252;
 const storedSidebarWidth = ls.get<number>("mini.sidebarWidth", SIDEBAR_WIDTH_DEFAULT);
-export const sidebarWidth = signal<number>(Math.max(200, Math.min(320, storedSidebarWidth === 238 ? SIDEBAR_WIDTH_DEFAULT : storedSidebarWidth)));
+export const sidebarWidth = signal<number>(Math.max(200, Math.min(320, storedSidebarWidth === 238 && !ls.get("mini.sidebarWidthExplicit", false) ? SIDEBAR_WIDTH_DEFAULT : storedSidebarWidth)));
+export const sidebarResizing = signal(false);
 export const winW = signal(window.innerWidth);
 export const winH = signal(window.innerHeight);
 export const confirmDlg = signal<{ title: string; body: string; confirm: string; danger?: boolean; run: () => void | Promise<void>; /** Called when the person cancels or closes the dialog. */ cancel?: () => void } | null>(null);
 
 export type SidebarMode = "full" | "rail" | "hidden";
 /** A single-surface `layout.mode` (X8) tucks the sidebar away like a narrow window does: ⌘\ still opens it as a sheet. */
-export const sidebarMode = computed<SidebarMode>(() => (layoutMode.value !== "shell" || winW.value < 800 ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
+export const sidebarMode = computed<SidebarMode>(() => (layoutMode.value !== "shell" || winW.value < 800 || sidebarHidden.value ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
 /** Is the sidebar's list on screen: full width, or opened as a sheet in a narrow window (not the icon rail). Apps hear it as `sidebar {visible}` (CONTRACT § 5). */
 export const sidebarShown = computed(() => sidebarMode.value === "full" || sidebarSheet.value);
 export const maxPanes = computed(() => maxPanesFor(winW.value));
@@ -736,7 +739,17 @@ effect(() => {
 // Apps hear when the sidebar is shown or hidden (the Browser draws its own tab strip only while it is hidden).
 effect(() => { broadcast({ type: "sidebar", visible: sidebarShown.value }); });
 effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });
-effect(() => { ls.set("mini.sidebarWidth", sidebarWidth.value); });
+effect(() => { ls.set("mini.sidebarHidden", sidebarHidden.value); });
+effect(() => { ls.set("mini.sidebarHoverReveal", sidebarHoverReveal.value); });
+let persistedSidebarWidth = sidebarWidth.value;
+ls.set("mini.sidebarWidth", persistedSidebarWidth);
+effect(() => {
+  const width = sidebarWidth.value;
+  if (sidebarResizing.value || width === persistedSidebarWidth) return;
+  ls.set("mini.sidebarWidthExplicit", true);
+  ls.set("mini.sidebarWidth", width);
+  persistedSidebarWidth = width;
+});
 
 /** First run: no apps in the active context and no connected account (and the person has not skipped it). */
 const firstRunNow = computed(() => boot.value.state === "ready" && !onboarded.value && apps.value.length === 0 && (contexts.value?.accounts.length ?? 0) === 0);

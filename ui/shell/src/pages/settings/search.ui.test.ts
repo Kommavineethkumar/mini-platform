@@ -21,6 +21,15 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
+it("keeps navigation selected and navigable", () => {
+  const rows = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")];
+  expect(rows).toHaveLength(15);
+  expect(rows.find((row) => row.textContent === "General")?.getAttribute("aria-current")).toBe("page");
+  act(() => rows.find((row) => row.textContent === "Notifications")!.click());
+  expect(navigate).toHaveBeenCalledWith("settings", { section: "notifications" });
+  expect(rows.find((row) => row.textContent === "Notifications")?.getAttribute("aria-current")).toBe("page");
+});
+
 it("filters sections as you type and opens one with the keyboard", async () => {
   expect(root.textContent).toContain("Notifications");
   await type("recovery");

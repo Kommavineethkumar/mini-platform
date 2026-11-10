@@ -47,6 +47,8 @@ export interface SbEntry {
   private?: boolean;
   /** Set by the shell when the row was replaced by a neutral placeholder (Presenting, locked). */
   redacted?: boolean;
+  /** App-local active state qualified by the shell's focused view. */
+  selected?: boolean;
 }
 
 /** A stable key across apps. */

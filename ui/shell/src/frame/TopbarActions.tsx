@@ -3,10 +3,9 @@
 // "Customize actions…" (show, hide, reorder) and "Reset to default". Not drawn while Mini is locked. State: state/topbarActions.ts.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Checkbox, Dialog, Button, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
-import { shortcutMatches, type TopbarAction } from "@mini/types/topbar";
+import { type TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
-import { paletteOpen } from "../state/store";
-import { hasChoices, hideAction, moveActionTo, pressTopbarAction, resetActions, running, showAction, strip, wireTopbarActions } from "../state/topbarActions";
+import { hasChoices, hideAction, moveActionTo, pressTopbarAction, resetActions, running, showAction, strip, topbarShortcut, wireTopbarActions } from "../state/topbarActions";
 import "./topbarActions.css";
 
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
@@ -26,10 +25,8 @@ export function TopbarActions() {
   // Shortcuts declared by the focused app work while the shell has the keyboard (keys pressed inside an app frame never reach it).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const s = strip.peek();
-      if (!s || s.preview || e.defaultPrevented || lockedNow.peek() || paletteOpen.peek()) return;
-      const hit = s.model.visible.concat(s.model.more).find((a) => a.shortcut && shortcutMatches(a.shortcut, e, MAC));
-      if (hit) { e.preventDefault(); void pressTopbarAction(s.appId, hit); }
+      const hit = topbarShortcut(e, MAC);
+      if (hit) { e.preventDefault(); void pressTopbarAction(hit.appId, hit.action); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

@@ -5,7 +5,7 @@ import { computed, effect, signal } from "@preact/signals";
 import { redactSidebarEntry, sidebarRowsPrivate, type MiniEvent } from "@mini/types";
 import { api, hostUrl, shellToken } from "../api/client";
 import { audienceContext } from "./audience";
-import { activeWorkspaceId, appById, apps, boot, eventTaps, readSetting, sessions } from "./store";
+import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
 
 const store = {
@@ -90,13 +90,18 @@ export const entries = computed<SbEntry[]>(() => {
   const on = appById.value;
   const h = hidden.value, z = snoozed.value;
   const ctx = audienceContext.value;
+  // App-published active means active within that app, not the focused shell view.
+  const focusedAppId = focused.value?.appId;
   const out: SbEntry[] = [];
   for (const e0 of [...sidebarEntries.value, ...ptySessions.value]) {
     const app = on.get(e0.appId);
     if (!app?.enabled || h.has(keyOf(e0))) continue;
     const e = z[keyOf(e0)] ? { ...e0, snoozedUntil: z[keyOf(e0)] } : e0;
     const r = redactSidebarEntry(e, sidebarRowsPrivate(app.manifest), ctx);
-    if (r.level !== "hidden" && r.entry) out.push(r.entry);
+    if (r.level !== "hidden" && r.entry) {
+      const { selected: _selected, ...row } = r.entry;
+      out.push(row.state?.active && row.appId === focusedAppId ? { ...row, selected: true } : row);
+    }
   }
   return out;
 });

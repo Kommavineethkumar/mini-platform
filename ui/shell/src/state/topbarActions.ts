@@ -6,11 +6,12 @@
 // reinstall (the setting is not part of the app). The strip is not drawn while Mini is locked.
 import { computed, signal } from "@preact/signals";
 import type { TopbarAction } from "@mini/types";
-import { moveAction, normalizeStored, setActionShown, topbarSettingKey, topbarStripModel, type StoredTopbar, type StripModel } from "@mini/types/topbar";
+import { moveAction, normalizeStored, setActionShown, shortcutMatches, topbarSettingKey, topbarStripModel, type StoredTopbar, type StripModel } from "@mini/types/topbar";
 import { api, explain } from "../api/client";
 import { CORE } from "./layout";
 import { recordAction } from "./usage";
-import { appById, confirmDlg, eventTaps, focused, openView, toast, winW } from "./store";
+import { appById, confirmDlg, eventTaps, focused, openView, paletteOpen, toast, winW } from "./store";
+import { lockedNow } from "./audience";
 import { planPress, stripCapacity } from "./topbarActionsModel";
 
 const PREFIX = "topbar.actions.";
@@ -39,6 +40,20 @@ export const strip = computed<Strip | null>(() => {
   const model = topbarStripModel(app.manifest, storedSettings.value[topbarSettingKey(app.id)], capacity);
   return model.all.length ? { appId: app.id, appName: app.manifest.name, model, capacity, preview: false } : null;
 });
+
+export function editableSaveTarget(e: KeyboardEvent): boolean {
+  const editable = (node: EventTarget | null) => node instanceof Element && (node.matches("input, textarea, select, iframe, form, [contenteditable]:not([contenteditable='false']), [role='textbox'], [role='searchbox']") || (node instanceof HTMLElement && node.isContentEditable));
+  return editable(document.activeElement) || e.composedPath().some(editable);
+}
+
+/** The same eligible app shortcut for both the shell reservation and the action listener. */
+export function topbarShortcut(e: KeyboardEvent, mac: boolean): { appId: string; action: TopbarAction } | undefined {
+  const s = strip.peek();
+  if (!s || s.preview || e.defaultPrevented || lockedNow.peek() || paletteOpen.peek()) return;
+  if (mac && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s" && editableSaveTarget(e)) return;
+  const action = s.model.visible.concat(s.model.more).find((a) => a.shortcut && shortcutMatches(a.shortcut, e, mac));
+  if (action) return { appId: s.appId, action };
+}
 
 const pick = (s: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith(PREFIX)));
 

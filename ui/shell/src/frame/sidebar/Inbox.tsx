@@ -23,10 +23,10 @@ export function InboxList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
 
 function InboxRow({ e, later, onMenu }: { e: SbEntry; later: boolean; onMenu: (m: MenuAt) => void }) {
   const detail = later && e.snoozedUntil ? snoozeLabel(e.snoozedUntil, now.value) : e.subtitle || domainOf(e.url);
-  return <div class={`sb-inbox-row${e.state?.active ? " sel" : ""}`} data-entry={keyOf(e)} data-redacted={e.redacted ? "true" : undefined}
+  return <div class={`sb-inbox-row${e.selected ? " sel" : ""}`} data-entry={keyOf(e)} data-redacted={e.redacted ? "true" : undefined}
     onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }}>
     <span class={`sb-inbox-dot${e.state?.unread ? " unread" : ""}`} aria-label={e.state?.unread ? "Unread" : undefined} />
-    <button type="button" class="sb-inbox-open" aria-current={e.state?.active ? "true" : undefined} aria-label={[e.title, detail, e.state?.unread ? "unread" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : ""].filter(Boolean).join(", ")} onClick={() => void sidebarCommand(e, "activate")} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
+    <button type="button" class="sb-inbox-open" aria-current={e.selected ? "true" : undefined} aria-label={[e.title, detail, e.state?.unread ? "unread" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : ""].filter(Boolean).join(", ")} onClick={() => void sidebarCommand(e, "activate")} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
       <EntryIcon e={e} /><span class="sb-inbox-text"><span>{e.title}</span>{detail && <small>{detail}</small>}</span>
       {e.state?.loading && <Icon name="clock" size={12} />}
       {e.state?.audible && <Icon name="speaker" size={12} />}

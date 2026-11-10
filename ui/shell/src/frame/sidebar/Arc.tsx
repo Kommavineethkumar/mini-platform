@@ -93,7 +93,7 @@ export function usePins() {
 export function PinButton({ e }: { e: ReturnType<typeof usePins>[number] }) {
   const badge = e.state?.badge;
   return (
-    <button type="button" class={`sb-pin${e.state?.active ? " sel" : ""}`} aria-label={e.title} title={e.title} aria-current={e.state?.active ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}>
+    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} aria-label={e.title} title={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}>
       <EntryIcon e={e} size={18} />
       {badge !== undefined && badge !== 0 && badge !== "" && <span class="sb-badge num">{badge}</span>}
     </button>

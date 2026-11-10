@@ -127,7 +127,7 @@ export function SettingsPage(props: PageProps) {
   const View = { general: General, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About }[(picked ? "general" : section) as Section];
   return (
     <Page>
-      <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
+      <div class="set-layout" style={{ flex: 1, minHeight: 0, display: "flex" }}>
         <SubNav<string> items={nav} value={section} onChange={go}
           header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(v) => { go(v); setQ(""); }} /></>} />
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>

@@ -4,7 +4,7 @@ import { Button, ErrorNote, getMotion, Locked, reducedMotion, Segmented, Select,
 import { apps as installedApps, launchable, setTheme, themePref, type ThemePref } from "../../state";
 import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
-import { sidebarCollapsed, sidebarTint, setSidebarTint, sidebarTransparency, setSidebarTransparency } from "../../state/store";
+import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, setSidebarTint, sidebarTransparency, setSidebarTransparency } from "../../state/store";
 import { startOptions } from "../../state/startPage";
 import { setSidebarLayout, sidebarLayout } from "../../state/sidebar";
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
@@ -59,7 +59,9 @@ export function General(props: PageProps) {
               : <Select width={240} value={start} onChange={(v) => void act.run(() => cs.save("general.startPage", v))}
                 options={startChoices} />} />
           <SettingRow title="Sidebar" sub="Collapse it to a narrow rail to give panes more room."
-            control={<Segmented<"full" | "rail"> label="Sidebar" value={collapsed ? "rail" : "full"} onChange={(v) => { sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />
+            control={<Segmented<"full" | "rail"> label="Sidebar" value={collapsed || sidebarHidden.value ? "rail" : "full"} onChange={(v) => { sidebarHidden.value = false; sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />
+          <SettingRow title="Sidebar hover reveal" sub="Show the sidebar when the pointer pauses at the edge or over the collapsed rail."
+            control={<Segmented<"on" | "off"> label="Sidebar hover reveal" value={sidebarHoverReveal.value ? "on" : "off"} onChange={(v) => { sidebarHoverReveal.value = v === "on"; }} items={[{ value: "on", label: "On" }, { value: "off", label: "Off" }]} />} />
           <SettingRow title="Sidebar color" sub="Tint the sidebar while keeping its glass translucent."
             control={<Select label="Sidebar color" width={180} value={sidebarTint.value} onChange={setSidebarTint} options={[{ value: "clear", label: "Clear" }, { value: "orange", label: "Orange" }, { value: "green", label: "Green" }, { value: "blue", label: "Blue" }]} />} />
           {document.documentElement.classList.contains("mini-vibrant") && document.documentElement.classList.contains("mini-macos") && <SettingRow title="Sidebar transparency" sub="Adjusts the sidebar overlay: 0% is opaque and 100% removes the overlay. The native material may remain opaque, especially with Reduce Transparency enabled."

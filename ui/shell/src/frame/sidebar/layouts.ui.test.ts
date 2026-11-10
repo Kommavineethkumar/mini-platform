@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, paletteOpen, sidebarSheet } from "../../state/store";
+import { apps, focusedId, layout, paletteOpen, sidebarSheet } from "../../state/store";
 import { chosenPile, folded, now, sidebarEntries, sidebarLayout } from "../../state/sidebar";
 import { Sidebar } from "../Sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
@@ -18,6 +18,7 @@ let root: HTMLElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   apps.value = [{ id: "browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", capabilities: [] } } as never];
+  layout.value = { mode: 1, items: [{ id: "browser-view", appId: "browser", viewId: "main", slot: "pane" }] }; focusedId.value = "browser-view";
   sidebarEntries.value = []; chosenPile.value = null; folded.value = new Set();
   now.value = new Date(2026, 10, 10, 15, 0).getTime();
 });
@@ -40,6 +41,21 @@ it("keeps search above each layout and opens the palette from the sheet", () => 
   } finally {
     sidebarLayout.value = "browser"; paletteOpen.value = false; sidebarSheet.value = false; vi.unstubAllGlobals();
   }
+});
+
+it("only marks the focused view's row current across all five layouts", () => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  apps.value = ["browser", "terminal"].map((id) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name: id, capabilities: [] } })) as never;
+  sidebarEntries.value = [entry("Google", { state: { active: true } }), entry("Shell", { appId: "terminal", state: { active: true } })];
+  layout.value = { mode: 2, items: [{ id: "browser-view", appId: "browser", viewId: "main", slot: "pane" }, { id: "terminal-view", appId: "terminal", viewId: "main", slot: "pane" }] };
+  act(() => render(h(Sidebar, { sheet: true }), root));
+  for (const variant of ["browser", "day", "stacks", "zero", "sites"] as const) {
+    act(() => { sidebarLayout.value = variant; focusedId.value = "terminal-view"; });
+    expect([...root.querySelectorAll('[aria-current="true"]')].map((e) => e.getAttribute("aria-label"))).toEqual(["Shell"]);
+    act(() => { focusedId.value = "browser-view"; });
+    expect([...root.querySelectorAll('[aria-current="true"]')].map((e) => e.getAttribute("aria-label"))).toEqual(["Google"]);
+  }
+  sidebarLayout.value = "browser"; vi.unstubAllGlobals();
 });
 
 it("folds earlier Source tabs and activates them after reopening", () => {
