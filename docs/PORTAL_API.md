@@ -69,6 +69,8 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /orgs/{o}/apps` | `{apps}` (§ App configuration) |
 | `GET/PUT /orgs/{o}/apps/{appId}/config` · `GET/PUT /workspaces/{ws}/apps/{appId}/config` · `GET/PUT /projects/{p}/apps/{appId}/config` | config object (§ App configuration) |
 | `GET/POST /orgs/{o}/board-templates` · `DELETE …/{id}` · `POST …/{id}/apply` | `{templates}` · `{template}` · `{ok}` · apply result (§ Board templates) |
+| `GET /orgs/{o}/events?since=&limit=` | `{events:[{seq, ts, action, actorId, workspaceId?, projectId?, targetType?, targetId?, detail}], nextSeq, resync}` or a `text/event-stream` (§ Org events) |
+| `GET/POST /orgs/{o}/snapshots` · `GET /snapshots/{id}` · `DELETE /snapshots/{id}` | `{snapshots}` · `{snapshot}` · `{snapshot}` · `{ok: true}` (§ Shared snapshots) |
 | `GET /admin/orgs` · `GET /admin/stats` | `{orgs}` · counts object |
 
 The invite `token` and `url` are returned **once**, by `POST /orgs/{o}/invites`; later reads (`GET …/invites`) never include them.
@@ -140,6 +142,7 @@ Templates, policies, audit, devices, agent requests
 * `GET/POST /orgs/{org}/templates`, `PUT/DELETE /templates/{id}`; `GET /orgs/{org}/templates/effective?workspace=` → apps to install for a member on join/switch
 * `GET /orgs/{org}/policies`, `PUT /orgs/{org}/policies/{area}` (draft), `POST /orgs/{org}/policies/{area}/publish`
 * `GET /orgs/{org}/audit?actor=&action=&since=&limit=`
+* `GET /orgs/{org}/events?since=&limit=` — the live change feed for members (§ Org events); `POST/GET /orgs/{org}/snapshots`, `GET/DELETE /snapshots/{id}` — shared snapshots (§ Shared snapshots)
 * `GET /orgs/{org}/devices`, `POST /orgs/{org}/devices/{id}/approve|revoke`. Device status is enforced on every request (see "Device approval" below).
 * `POST /orgs/{org}/agent-requests` (from a member's host when policy routes to admins), `GET /orgs/{org}/agent-requests?status=`, `POST /agent-requests/{id}/decide`
 * `GET /orgs/{org}/overview` → counts for PA1 (members, invited, devices, pending approvals, listings by status, activity per day)
@@ -269,6 +272,108 @@ A token created by `POST /auth/login` with a `device` is bound to that device. W
 | `revoked` | `401 unauthenticated` (revoking also deletes the device's tokens) |
 
 An administrator approving the device (`POST /orgs/{org}/devices/{id}/approve`) unlocks tokens it already holds, with no new sign-in. A pending device cannot approve devices, its own included. Tokens without a device (plain `session` tokens, as the Portal web app uses) are not device-bound and are not affected.
+
+## Org events (live sync)
+
+`GET /orgs/{org}/events?since=<seq>&limit=<n>` is the org's change feed. Hosts read it to keep the Team Board, the Portal app, the Dashboard and the shell's caches live without re-reading everything. It is **not** the audit log: `GET /orgs/{o}/audit` is the admin record (owner/admin/approver, free-form filters); this feed is for every member and carries only what that member may see.
+
+Every entry has a `seq`: a number that grows by one for each change in the org, never reused. A host keeps the highest `seq` it has handled per `(account, org)` and asks for what came after it.
+
+### JSON poll (default)
+
+```
+GET /portal/v1/orgs/org_1/events?since=41&limit=100
+Authorization: Bearer <token>
+
+200 {
+  "events": [
+    { "seq": 42, "ts": 1767225600000, "action": "task.move", "actorId": "usr_ada",
+      "workspaceId": "ws_e", "projectId": "prj_1", "targetType": "task", "targetId": "tsk_9",
+      "detail": { "title": "Ship 1.4", "from": "Doing", "to": "Done" } }
+  ],
+  "nextSeq": 42,
+  "resync": false
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `seq` | Position in the org's feed. Events come in ascending `seq`. A host ignores any `seq` at or below its cursor (a repeat is harmless). |
+| `ts` | When it happened, unix ms. |
+| `action` | The same names as the audit log: `task.create\|update\|move\|delete\|comment`, `board.columns`, `snapshot.create\|delete`, `member.role\|remove\|offboard`, `invite.create\|revoke\|accept`, `workspace.*`, `project.*`, `org.update`, `package.upload\|block\|unblock`, `listing.*`, `template.*`, `appconfig.update`, `skill.publish\|retract`, `policy.publish`. A host treats an unknown action as "something happened" and still shows it. |
+| `actorId` | The user who did it (an agent that acted for a person is still the person; `detail.via` names the agent). |
+| `workspaceId`, `projectId` | Where it happened, when it happened somewhere. |
+| `targetType`, `targetId` | What it happened to (`task`, `snapshot`, `user`, `package`, ...). |
+| `detail` | Small object, at most 8 KB serialised (a host replaces a bigger one with `{"truncated": true}`). Never a secret, a password, a token or the body of a snapshot. |
+| `nextSeq` | Where to continue: the `seq` of the last event returned, or the head of the feed when none were. A host stores it as its cursor. |
+| `resync` | `true`: the portal **cannot** give the events between `since` and its head (the log was pruned, the portal was restored from a backup, or `since` is ahead of the head). `events` is empty and `nextSeq` is the head. See below. |
+
+* **`since` omitted** — "start from now": `events` is empty and `nextSeq` is the head. A host that has never polled an org asks this way, so history is never replayed as if it were new.
+* **`limit`** — 1–200, default 100. A full page means there may be more: ask again with `since=nextSeq`.
+* **Order and gaps** — `seq` has no gaps *for a member who can see everything*. A member who may not see an event (below) sees a gap in `seq`; that is not an error and `nextSeq` still moves past it.
+
+### Server-sent events
+
+With `Accept: text/event-stream` the same feed is a stream: one `event: org` frame per entry, `id:` = its `seq`, `data:` = the JSON entry above. `since` may also come from the `Last-Event-ID` header on a reconnect. When the portal cannot replay from there it sends one `event: resync` frame (`data: {"nextSeq": <head>}`) and then continues from the head. A comment frame (`: keep-alive`) is sent about every 25 seconds. The stream ends when the token is revoked or the member loses the org.
+
+### Who sees which event (RBAC, per event)
+
+The portal filters **each event** for the asking member, at read time, with the same rules as the matching read endpoint:
+
+| Events about | Visible to |
+| --- | --- |
+| `task.*`, `board.*` | members who can read that board: the workspace's or the project's members (and org owners/admins) |
+| `snapshot.*` | members the snapshot is shared with (§ Shared snapshots) and its author; org owners/admins see the metadata of all |
+| `member.*`, `invite.*` | org owners/admins; the person it is about (`targetId`) sees their own `member.role` / `member.remove` |
+| `workspace.*`, `project.*` | members of that workspace/project, org owners/admins |
+| `package.*`, `listing.*`, `template.*`, `appconfig.*` | every member for what is visible in their catalog; approvers for pending ones |
+| `skill.*`, `policy.*` | every member (the same as `GET /orgs/{o}/skills` and `…/policy`) |
+| `device.*`, `agent_request.*`, `auth.*` | never in this feed (admin audit only) |
+
+A member removed from the org gets `403` on the next request. A host that loses access to a workspace sees a `workspace.members` or `member.role` event and re-reads `GET /me`.
+
+### What the host does with it
+
+The host (`mini-host`, `portal::poll_org_events`) polls every connected org about every 5 seconds (and the Portal app may open the SSE stream instead), per `(account, org)`:
+
+1. Sends `since=<cursor>` (none on the very first poll: the cursor is set to the head and no old event is replayed).
+2. For each new event, emits the host event `portal.event` `{account, orgId, seq, ts, action, actorId, workspaceId?, projectId?, targetType?, targetId?, detail, mine}` (`mine`: the actor is the signed-in person).
+3. Emits `portal.invalidate` `{account, orgId, scopes, workspaceIds, projectIds, seq}` once per batch. `scopes` is a subset of `tasks`, `snapshots`, `members`, `catalog`, `tree`, `policy`; screens re-fetch what they show for those scopes. `catalog` also emits `catalog.changed`; `tree` (membership, workspaces, projects, org) re-reads `GET /me` first and emits `contexts.changed`.
+4. Stores `nextSeq` (the cursor only moves up).
+5. On `resync: true` the host re-reads `GET /me` and the org's policy and skills **before** moving the cursor to `nextSeq`; it then emits `portal.resync {account, orgId, seq}` and a `portal.invalidate` with every scope. If that refresh fails the cursor stays, and the next poll asks again.
+6. On `429` (below) it emits `portal.rate_limited` `{account, orgId, retryAfterMs}` and waits. An unreachable portal marks the account `offline` (the cached tree keeps working) and is retried after 5 s, 10 s, ... up to a minute. A portal that answers `404` (no feed) is asked again after ten minutes.
+
+`portal.event`, `portal.invalidate`, `portal.resync` and `portal.rate_limited` go to the shell over the host's event stream, and to the installed first-party apps that follow the org (Team Board `dev.mini.teamboard`, Portal `dev.mini.portal`, Dashboard `dev.mini.dashboard`) as a copy tagged with that app's id, because an app token only receives events tagged with its own id. The shell, which sees every event, should use the copy that has no `app_id`. They are **not** on the third-party event allowlist (`mini_contract::events_allowlist`), because they say who did what in a team.
+
+## Shared snapshots
+
+A snapshot is a read-only picture of something a member chose to share with the org (a board view, an agent run's result, a dashboard) so a teammate can open exactly what they saw, without access to the source.
+
+* `POST /orgs/{org}/snapshots {kind, title, body, share?: {workspaceId?, projectId?, members?: [userId]}, expiresAt?}` → `{snapshot}` (`201`).
+  * `kind`: `board` \| `run` \| `note` \| `dashboard`. `title`: 1–120 characters. `body`: JSON, at most **256 KB** serialised; anything bigger is `400 invalid_input`.
+  * `share` narrows who can open it. Omitted: every member of the org. Otherwise the union of the listed workspace's/project's members and the listed users, plus the author.
+  * **Secrets are refused, not stripped silently.** The portal scans `title` and every string in `body` for credentials (private keys, `Bearer` tokens, API keys with a known prefix, `password=` pairs, vault item values). A hit is `400 invalid_input` with `detail: {reason: "secret_detected", paths: ["body.env.API_KEY"]}`; nothing is stored. Hosts redact before sending (`mini_contract::redaction`), so this is the second line of defence; a host that gets the `400` shows which fields to remove.
+* `GET /orgs/{org}/snapshots?kind=&workspace=&project=&mine=1&limit=&before=` → `{snapshots}`: metadata only (`id, kind, title, authorId, authorName, workspaceId?, projectId?, size, createdAt, expiresAt?`), newest first, only those the caller may open. `limit` 1–100, default 50.
+* `GET /snapshots/{id}` → `{snapshot}` with `body`. `404` when it does not exist **or** the caller may not open it (the portal never says which). An expired snapshot is `404`.
+* `DELETE /snapshots/{id}` → `{ok: true}`. The author, a workspace/project admin of where it is shared, or an org owner/admin. Everyone else who can see it gets `403`.
+* Audit and feed: `snapshot.create` and `snapshot.delete` (target kind `snapshot`; `detail`: `{kind, title, size}`, never the body).
+
+## Rate limiting (`429 rate_limited`)
+
+Every endpoint can answer `429` when a device or user asks too often (the events feed and snapshot writes are the ones most likely to):
+
+```
+HTTP/1.1 429 Too Many Requests
+Retry-After: 3
+Content-Type: application/json
+
+{"error": {"code": "rate_limited", "message": "Too many requests. Try again in 3 seconds."}}
+```
+
+* `error.code` is `rate_limited` (`mini_contract::ErrorCode::RateLimited`, HTTP `429`). `Retry-After` is a whole number of seconds (decimals are accepted by hosts; an HTTP date is ignored).
+* Nothing was done: the request had no effect, so retrying it after the wait is safe. A `429` is **not** an outage: the account stays `online`.
+* The host keeps the wait as `detail.retryAfterMs` on the `MiniError` it returns to its caller (bounded to 1 s – 15 min, 30 s when the header is missing), and asks nothing of that org's feed until it has passed. An app that calls the portal through `portal.api` gets `{status: 429, body}`; the header is not forwarded, so it should wait at least 30 s before it tries again.
+* Clients should add jitter and must not retry in a tight loop.
 
 ## Extensions implemented beyond v1 spec
 

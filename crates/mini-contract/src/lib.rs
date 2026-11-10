@@ -67,6 +67,9 @@ pub enum ErrorCode {
     WorkerError,
     Timeout,
     UpstreamError,
+    /// Too many requests (HTTP 429, wire code `rate_limited`). A server that sends it also sends `Retry-After`; hosts
+    /// carry the wait in `detail.retryAfterMs` and back off instead of retrying at once.
+    RateLimited,
     Internal,
 }
 
@@ -84,6 +87,7 @@ impl ErrorCode {
             ErrorCode::Conflict => 409,
             ErrorCode::RequestExpired | ErrorCode::Timeout => 408,
             ErrorCode::UnsupportedRole => 422,
+            ErrorCode::RateLimited => 429,
             ErrorCode::UpstreamError => 502,
             ErrorCode::WorkerError | ErrorCode::Internal => 500,
         }
@@ -118,6 +122,10 @@ impl MiniError {
     }
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::Internal, message)
+    }
+    /// `429 rate_limited`; `retry_after_ms` (from `Retry-After`) is kept in `detail.retryAfterMs`.
+    pub fn rate_limited(message: impl Into<String>, retry_after_ms: u64) -> Self {
+        Self::new(ErrorCode::RateLimited, message).with_detail(serde_json::json!({ "retryAfterMs": retry_after_ms }))
     }
     /// JSON body: `{ "error": { code, message, detail } }`
     pub fn to_body(&self) -> Value {
@@ -1224,6 +1232,25 @@ mod tests {
             "capabilities": [{"id": "storage.kv", "reason": "Keep notes"}, {"id": "net.fetch", "hosts": ["a.example.com"]}]
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn rate_limited_is_a_429_with_a_snake_case_wire_code() {
+        assert_eq!(ErrorCode::RateLimited.http_status(), 429);
+        assert_eq!(serde_json::to_value(ErrorCode::RateLimited).unwrap(), "rate_limited");
+        assert_eq!(serde_json::from_value::<ErrorCode>(serde_json::json!("rate_limited")).unwrap(), ErrorCode::RateLimited);
+        let e = MiniError::rate_limited("Slow down.", 1500);
+        assert_eq!(e.detail.as_ref().unwrap()["retryAfterMs"], 1500);
+        assert_eq!(e.to_body()["error"]["code"], "rate_limited");
+        // every other code keeps its status
+        let all = [
+            (ErrorCode::Unauthenticated, 401), (ErrorCode::Forbidden, 403), (ErrorCode::NotFound, 404), (ErrorCode::InvalidInput, 400),
+            (ErrorCode::Conflict, 409), (ErrorCode::Timeout, 408), (ErrorCode::UnsupportedRole, 422), (ErrorCode::UpstreamError, 502),
+            (ErrorCode::Internal, 500),
+        ];
+        for (c, st) in all {
+            assert_eq!(c.http_status(), st, "{c:?}");
+        }
     }
 
     #[test]

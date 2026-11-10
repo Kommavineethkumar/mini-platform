@@ -1,0 +1,51 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Tabs } from "@mini/kit";
+import { byteLength } from "../core/generate";
+import { isFileChanged, resetFile, setFile } from "../core/edit";
+import type { Draft, FileKey, Issue } from "../core/types";
+
+const FILES: { key: FileKey; tab: string; path: string; lang: string }[] = [
+  { key: "view", tab: "View", path: "src/main.tsx", lang: "TSX" },
+  { key: "styles", tab: "Styles", path: "src/styles.css", lang: "CSS" },
+  { key: "worker", tab: "Worker", path: "src/worker.ts", lang: "TypeScript" },
+  { key: "skill", tab: "Skill", path: "static/skills/…/SKILL.md", lang: "Markdown" },
+];
+
+/** The code of the app. Plain text areas on purpose: they work with the keyboard, the screen reader and the system's own text tools. */
+export function CodeEditor({ draft, set, issues, file, onFile }: { draft: Draft; set: (d: Draft) => void; issues: Issue[]; file: FileKey; onFile: (k: FileKey) => void }) {
+  const [armed, setArmed] = useState(false);
+  const timer = useRef<number>(0);
+  useEffect(() => { setArmed(false); }, [file, draft.blueprint]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const visible = FILES.filter((f) => f.key !== "skill" || draft.surfaces.includes("skill")).filter((f) => f.key === "styles" || f.key === "view" ? draft.surfaces.includes("main") : true);
+  const cur = visible.find((f) => f.key === file) ?? visible[0]!;
+  const text = draft.files[cur.key];
+  const mine = issues.filter((i) => i.path === `files.${cur.key}`);
+  const changed = isFileChanged(draft, cur.key);
+
+  // A destructive action asks once, in the button itself: the second press does it.
+  const reset = () => {
+    if (!armed) { setArmed(true); clearTimeout(timer.current); timer.current = window.setTimeout(() => setArmed(false), 3000); return; }
+    clearTimeout(timer.current); setArmed(false); set(resetFile(draft, cur.key));
+  };
+  return (
+    <div class="editor">
+      <Tabs label="Files" items={visible.map((f) => ({ value: f.key, label: f.tab }))} value={cur.key} onChange={onFile} />
+      <div class="ed-bar">
+        <span class="mono ell">{cur.path}</span>
+        <span class="muted num">{text.split("\n").length} lines · {(byteLength(text) / 1024).toFixed(1)} KB</span>
+        <button type="button" class="btn sm ghost" disabled={!changed} onClick={reset} aria-label={armed ? `Confirm: reset ${cur.path} to the blueprint` : `Reset ${cur.path} to the blueprint`}>
+          {armed ? "Press again to reset" : "Reset file"}
+        </button>
+      </div>
+      <textarea class="code mono" spellcheck={false} autocapitalize="off" autocomplete="off" wrap="off" value={text} aria-label={`Edit ${cur.path} (${cur.lang})`}
+        aria-describedby="ed-help" onInput={(e) => set(setFile(draft, cur.key, (e.target as HTMLTextAreaElement).value))} />
+      <p id="ed-help" class="muted small">Tab moves to the next control. The preview updates as you type.</p>
+      {mine.length > 0 && (
+        <ul class="ed-issues" aria-label="Problems in this file">
+          {mine.map((i, k) => <li key={k}><b>{i.severity === "error" ? "Error" : "Check"}</b> {i.message}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
