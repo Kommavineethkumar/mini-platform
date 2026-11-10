@@ -1,0 +1,672 @@
+//! Real-time team events (`GET /portal/v1/orgs/{org}/events`, docs/design/portal-realtime-and-gateway.md).
+//!
+//! Every mutating service call already writes an audit row. The [`crate::store::Store`] hands the rows a
+//! transaction wrote to the [`EventHub`] *after* the commit, so an event is never announced for a change
+//! that was rolled back. The hub turns a row into an [`Event`] (or drops it when no push event is defined
+//! for that action), stamps it with a per-org monotonic `seq`, keeps the last [`REPLAY_CAPACITY`] events of
+//! each org for resumption and fans it out over a `tokio::sync::broadcast` channel.
+//!
+//! The hub never decides who may see an event. Each event carries an [`Audience`]; delivery (live, replay
+//! and poll) re-resolves the caller's roles through [`crate::perm`] for every event, so a member removed
+//! from a private project stops receiving its task events immediately and nobody can read activity of a
+//! workspace or project they cannot see.
+
+use crate::model::*;
+use crate::perm::{self, Perm, Target};
+use crate::service;
+use crate::store::{Store, Tx};
+use axum::response::sse::Event as SseEvent;
+use mini_contract::{now_ms, MiniResult};
+use serde_json::{json, Map, Value};
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::{broadcast, watch};
+
+/// Events kept per org for `Last-Event-ID` / `?since=` resumption.
+pub const REPLAY_CAPACITY: usize = 1024;
+/// Slots of each org's broadcast channel; a slower reader is re-synchronised from the replay buffer.
+const CHANNEL_CAPACITY: usize = 256;
+/// Default pause between SSE keepalive comments (also the interval of the token / membership re-check).
+pub const DEFAULT_KEEPALIVE: Duration = Duration::from_secs(15);
+/// Most events one poll returns.
+pub const MAX_POLL_LIMIT: usize = 500;
+pub const DEFAULT_POLL_LIMIT: usize = 100;
+
+/// Who may receive an event. Evaluated per recipient and per event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Audience {
+    /// Any active member of the org.
+    Org,
+    /// Anyone who can see the workspace.
+    Workspace(String),
+    /// Anyone who can see the project.
+    Project(String),
+    /// Org owners and admins (device approval queue).
+    OrgAdmin,
+    /// The people who may decide the request (by the role it was routed to) and its requester.
+    AgentRequest { routed_to: String, requester: String },
+}
+
+/// One real-time event.
+#[derive(Debug, Clone)]
+pub struct Event {
+    /// Monotonic within an org, starting at 1 for each server run (see `epoch`).
+    pub seq: u64,
+    pub org_id: String,
+    pub kind: String,
+    pub at: i64,
+    pub actor_id: Option<String>,
+    pub target_kind: String,
+    pub target_id: String,
+    pub workspace_id: Option<String>,
+    pub project_id: Option<String>,
+    pub data: Value,
+    pub audience: Audience,
+}
+
+impl Event {
+    pub fn to_json(&self) -> Value {
+        let scope = match (&self.project_id, &self.workspace_id) {
+            (Some(p), w) => json!({"kind": "project", "projectId": p, "workspaceId": w}),
+            (None, Some(w)) => json!({"kind": "workspace", "workspaceId": w}),
+            _ => json!({"kind": "org"}),
+        };
+        json!({
+            "seq": self.seq,
+            "type": self.kind,
+            "orgId": self.org_id,
+            "at": self.at,
+            "actorId": self.actor_id,
+            "scope": scope,
+            "target": {"kind": self.target_kind, "id": self.target_id},
+            "data": self.data,
+        })
+    }
+
+    fn to_sse(&self) -> SseEvent {
+        SseEvent::default().id(self.seq.to_string()).event(self.kind.clone()).data(self.to_json().to_string())
+    }
+}
+
+/// An event before it has a sequence number.
+struct Draft {
+    org_id: String,
+    kind: &'static str,
+    audience: Audience,
+    at: i64,
+    actor_id: Option<String>,
+    target_kind: String,
+    target_id: String,
+    workspace_id: Option<String>,
+    project_id: Option<String>,
+    data: Value,
+}
+
+struct OrgLog {
+    next: u64,
+    buf: VecDeque<Arc<Event>>,
+    tx: broadcast::Sender<Arc<Event>>,
+}
+
+impl OrgLog {
+    fn new() -> Self {
+        Self { next: 1, buf: VecDeque::new(), tx: broadcast::channel(CHANNEL_CAPACITY).0 }
+    }
+    fn head(&self) -> u64 {
+        self.next - 1
+    }
+}
+
+/// What a new subscriber starts with.
+pub struct Subscription {
+    /// Buffered events after the cursor, oldest first. Not yet filtered by visibility.
+    pub replay: Vec<Arc<Event>>,
+    pub rx: broadcast::Receiver<Arc<Event>>,
+    pub head: u64,
+    /// The cursor cannot be honoured (events were dropped, or it is from before a restart): the client
+    /// must refetch the state it keeps (board, policies, …).
+    pub resync: bool,
+}
+
+/// The per-org event bus. Cheap to share: one lives in each [`Store`].
+pub struct EventHub {
+    logs: Mutex<HashMap<String, OrgLog>>,
+    epoch: i64,
+    capacity: usize,
+    keepalive_ms: AtomicU64,
+    closed: watch::Sender<bool>,
+}
+
+impl Default for EventHub {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl EventHub {
+    pub fn new() -> Self {
+        Self::with_capacity(REPLAY_CAPACITY)
+    }
+
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self {
+            logs: Mutex::new(HashMap::new()),
+            epoch: now_ms(),
+            capacity: capacity.max(1),
+            keepalive_ms: AtomicU64::new(DEFAULT_KEEPALIVE.as_millis() as u64),
+            closed: watch::channel(false).0,
+        }
+    }
+
+    /// Identifies this server run: `seq` restarts from 1 with every new epoch.
+    pub fn epoch(&self) -> i64 {
+        self.epoch
+    }
+
+    pub fn keepalive(&self) -> Duration {
+        Duration::from_millis(self.keepalive_ms.load(Ordering::Relaxed))
+    }
+
+    /// Changes the SSE keepalive / re-check interval (streams opened afterwards use it).
+    pub fn set_keepalive(&self, every: Duration) {
+        self.keepalive_ms.store((every.as_millis() as u64).max(10), Ordering::Relaxed);
+    }
+
+    /// Ends every open stream and refuses new ones. Called on server shutdown.
+    pub fn shutdown(&self) {
+        self.closed.send_replace(true);
+    }
+
+    pub fn is_closed(&self) -> bool {
+        *self.closed.borrow()
+    }
+
+    pub fn closed_signal(&self) -> watch::Receiver<bool> {
+        self.closed.subscribe()
+    }
+
+    /// Latest `seq` of the org (0 when nothing happened yet in this run).
+    pub fn head(&self, org_id: &str) -> u64 {
+        self.logs.lock().map(|l| l.get(org_id).map(|o| o.head()).unwrap_or(0)).unwrap_or(0)
+    }
+
+    /// Turns committed audit rows into events and publishes them.
+    pub fn publish_audit(&self, rows: &[AuditRow]) {
+        for row in rows {
+            for draft in translate(row) {
+                self.publish(draft);
+            }
+        }
+    }
+
+    fn publish(&self, d: Draft) {
+        let Ok(mut logs) = self.logs.lock() else { return };
+        let log = logs.entry(d.org_id.clone()).or_insert_with(OrgLog::new);
+        let ev = Arc::new(Event {
+            seq: log.next,
+            org_id: d.org_id,
+            kind: d.kind.to_string(),
+            at: d.at,
+            actor_id: d.actor_id,
+            target_kind: d.target_kind,
+            target_id: d.target_id,
+            workspace_id: d.workspace_id,
+            project_id: d.project_id,
+            data: d.data,
+            audience: d.audience,
+        });
+        log.next += 1;
+        log.buf.push_back(ev.clone());
+        while log.buf.len() > self.capacity {
+            log.buf.pop_front();
+        }
+        // No receiver is fine: the replay buffer still has the event.
+        let _ = log.tx.send(ev);
+    }
+
+    /// Subscribes to the org. With `since`, also returns the buffered events after that cursor; replay and
+    /// receiver are taken under one lock, so nothing is missed or delivered twice.
+    pub fn subscribe(&self, org_id: &str, since: Option<u64>) -> Subscription {
+        let mut logs = self.logs.lock().unwrap_or_else(|e| e.into_inner());
+        let log = logs.entry(org_id.to_string()).or_insert_with(OrgLog::new);
+        let head = log.head();
+        let rx = log.tx.subscribe();
+        let Some(since) = since else {
+            return Subscription { replay: Vec::new(), rx, head, resync: false };
+        };
+        let oldest = log.buf.front().map(|e| e.seq).unwrap_or(head + 1);
+        // A cursor ahead of the head comes from before a restart; one behind the oldest kept event lost some.
+        let resync = since > head || since + 1 < oldest;
+        let replay = if resync { Vec::new() } else { log.buf.iter().filter(|e| e.seq > since).cloned().collect() };
+        Subscription { replay, rx, head, resync }
+    }
+
+    /// Buffered events after `since` for the poll fallback: `(page, head, resync, more)` with at most
+    /// `limit` events (visible or not). With `resync` the page is empty.
+    pub fn after(&self, org_id: &str, since: u64, limit: usize) -> (Vec<Arc<Event>>, u64, bool, bool) {
+        let logs = self.logs.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(log) = logs.get(org_id) else {
+            return (Vec::new(), 0, since > 0, false);
+        };
+        let head = log.head();
+        let oldest = log.buf.front().map(|e| e.seq).unwrap_or(head + 1);
+        let resync = since > head || since + 1 < oldest;
+        if resync {
+            return (Vec::new(), head, true, false);
+        }
+        let mut it = log.buf.iter().filter(|e| e.seq > since);
+        let page: Vec<Arc<Event>> = it.by_ref().take(limit).cloned().collect();
+        let more = it.next().is_some();
+        (page, head, resync, more)
+    }
+}
+
+// ---------------------------------------------------------------- audit row → event
+
+fn str_of<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+
+fn translate(a: &AuditRow) -> Vec<Draft> {
+    let detail = &a.detail;
+    let ws = str_of(detail, "workspaceId").map(String::from);
+    let project = str_of(detail, "projectId").map(String::from);
+    let scoped_audience = |ws: &Option<String>, project: &Option<String>| match (project, ws) {
+        (Some(p), _) => Some(Audience::Project(p.clone())),
+        (None, Some(w)) => Some(Audience::Workspace(w.clone())),
+        _ => None,
+    };
+    let one = |org: &str, kind: &'static str, audience: Audience, ws: Option<String>, project: Option<String>, data: Value| Draft {
+        org_id: org.to_string(),
+        kind,
+        audience,
+        at: a.at,
+        actor_id: a.actor_user_id.clone(),
+        target_kind: a.target_kind.clone(),
+        target_id: a.target_id.clone(),
+        workspace_id: ws,
+        project_id: project,
+        data,
+    };
+    let Some(org) = a.org_id.as_deref() else {
+        // The only org-less row that matters: a device that now waits for approval in some orgs.
+        if a.action == "device.register" && str_of(detail, "status") == Some("pending") {
+            let orgs: Vec<&str> = detail.get("orgIds").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            return orgs
+                .into_iter()
+                .map(|org| {
+                    one(org, "device.pending", Audience::OrgAdmin, None, None, json!({
+                        "deviceId": a.target_id, "userId": a.actor_user_id, "name": detail["name"], "os": detail["os"],
+                    }))
+                })
+                .collect();
+        }
+        return Vec::new();
+    };
+    let kind: &'static str = match a.action.as_str() {
+        "task.create" => "task.created",
+        "task.update" => "task.updated",
+        "task.move" => "task.moved",
+        "task.delete" => "task.deleted",
+        "task.comment" => "task.commented",
+        "board.columns" => "board.updated",
+        "board.template.apply" => "board.template.applied",
+        "appconfig.update" => "appconfig.updated",
+        "policy.publish" => "policy.published",
+        "skill.publish" => "skill.published",
+        "skill.retract" => "skill.retracted",
+        "device.approve" | "device.revoke" => "device.decided",
+        "agent_request.create" => "agent_request.created",
+        "agent_request.decide" => "agent_request.decided",
+        "listing.approve" | "listing.reject" | "listing.block" | "listing.withdraw" => "listing.decided",
+        _ => return Vec::new(),
+    };
+    let draft = match kind {
+        "task.created" | "task.updated" | "task.moved" | "task.deleted" | "task.commented" | "board.updated"
+        | "board.template.applied" | "appconfig.updated" => {
+            let Some(audience) = scoped_audience(&ws, &project) else {
+                // A task event without a scope cannot be routed safely; org-level app settings are org-wide.
+                if kind == "appconfig.updated" {
+                    return vec![one(org, kind, Audience::Org, None, None, detail.clone())];
+                }
+                return Vec::new();
+            };
+            one(org, kind, audience, ws, project, detail.clone())
+        }
+        "policy.published" | "skill.published" | "skill.retracted" => one(org, kind, Audience::Org, None, None, detail.clone()),
+        "device.decided" => one(
+            org,
+            kind,
+            Audience::OrgAdmin,
+            None,
+            None,
+            json!({"deviceId": a.target_id, "userId": detail["userId"], "decision": if a.action == "device.approve" { "approved" } else { "revoked" }}),
+        ),
+        "agent_request.created" | "agent_request.decided" => {
+            let (Some(routed), Some(requester)) = (str_of(detail, "routedTo"), str_of(detail, "requesterId")) else { return Vec::new() };
+            let mut data = Map::new();
+            data.insert("requestId".into(), json!(a.target_id));
+            for k in ["risk", "decision", "status", "summary"] {
+                if let Some(v) = detail.get(k) {
+                    data.insert(k.into(), v.clone());
+                }
+            }
+            one(org, kind, Audience::AgentRequest { routed_to: routed.into(), requester: requester.into() }, None, None, Value::Object(data))
+        }
+        "listing.decided" => {
+            let audience = match (str_of(detail, "scopeKind"), str_of(detail, "scopeId")) {
+                (Some("org"), _) => Audience::Org,
+                (Some("workspace"), Some(id)) => Audience::Workspace(id.into()),
+                (Some("project"), Some(id)) => Audience::Project(id.into()),
+                // user / public listings are not part of an org's collaboration stream
+                _ => return Vec::new(),
+            };
+            let (w, p) = match &audience {
+                Audience::Workspace(id) => (Some(id.clone()), None),
+                Audience::Project(id) => (None, Some(id.clone())),
+                _ => (None, None),
+            };
+            let decision = a.action.strip_prefix("listing.").unwrap_or("");
+            one(
+                org,
+                kind,
+                audience,
+                w,
+                p,
+                json!({"listingId": a.target_id, "decision": decision, "packageId": detail["packageId"], "version": detail["version"]}),
+            )
+        }
+        _ => return Vec::new(),
+    };
+    vec![draft]
+}
+
+// ---------------------------------------------------------------- visibility
+
+/// May `user` see `ev` right now?
+pub fn visible_to(tx: &mut dyn Tx, user: &User, ev: &Event) -> bool {
+    let org = Target::Org(ev.org_id.clone());
+    let r: MiniResult<bool> = match &ev.audience {
+        Audience::Org => perm::can(tx, user, Perm::ReadOrg, &org),
+        Audience::Workspace(w) => perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.clone())),
+        Audience::Project(p) => perm::can(tx, user, Perm::ViewProject, &Target::Project(p.clone())),
+        Audience::OrgAdmin => perm::can(tx, user, Perm::ManageDevices, &org),
+        Audience::AgentRequest { routed_to, requester } => {
+            if requester == &user.id {
+                perm::can(tx, user, Perm::ReadOrg, &org)
+            } else {
+                let p = if routed_to == "approver" { Perm::DecideAgentApprover } else { Perm::DecideAgentAdmin };
+                perm::can(tx, user, p, &org)
+            }
+        }
+    };
+    r.unwrap_or(false)
+}
+
+/// Keeps the events `user` may see.
+pub fn filter_visible(tx: &mut dyn Tx, user: &User, events: &[Arc<Event>]) -> Vec<Arc<Event>> {
+    events.iter().filter(|e| visible_to(tx, user, e)).cloned().collect()
+}
+
+// ---------------------------------------------------------------- poll
+
+/// The JSON poll fallback: events after `since` that `user` may see.
+///
+/// `cursor` is where to continue: past every event examined, including the ones this caller may not see, so
+/// a quiet stream is not refetched forever. `resync` means the cursor could not be honoured (events were
+/// dropped from the buffer, or it predates a restart): no events are returned, refetch your state and
+/// continue from `cursor` (the current head).
+pub async fn poll(store: &Store, user: User, org_id: String, since: u64, limit: usize) -> MiniResult<Value> {
+    let hub = store.events().clone();
+    let limit = limit.clamp(1, MAX_POLL_LIMIT);
+    let (page, head, resync, more) = hub.after(&org_id, since, limit);
+    let cursor = if resync { head } else { page.last().map(|e| e.seq).unwrap_or(since.min(head)) };
+    let events = store.read(move |tx| Ok(filter_visible(tx, &user, &page))).await?;
+    Ok(json!({
+        "events": events.iter().map(|e| e.to_json()).collect::<Vec<_>>(),
+        "cursor": cursor,
+        "head": head,
+        "epoch": hub.epoch(),
+        "resync": resync,
+        "hasMore": more,
+    }))
+}
+
+// ---------------------------------------------------------------- server-sent events
+
+struct StreamState {
+    store: Store,
+    hub: Arc<EventHub>,
+    user: User,
+    org_id: String,
+    token: String,
+    rx: broadcast::Receiver<Arc<Event>>,
+    out: VecDeque<SseEvent>,
+    last: u64,
+    tick: tokio::time::Interval,
+    closed: watch::Receiver<bool>,
+}
+
+impl StreamState {
+    /// Is the token still good and the user still in the org?
+    async fn still_authorized(&self) -> bool {
+        let (token, org, user_id) = (self.token.clone(), self.org_id.clone(), self.user.id.clone());
+        self.store
+            .read(move |tx| {
+                let (caller, _) = service::authenticate(tx, &token)?;
+                Ok(!caller.device_pending() && caller.user.id == user_id && perm::can(tx, &caller.user, Perm::ReadOrg, &Target::Org(org))?)
+            })
+            .await
+            .unwrap_or(false)
+    }
+
+    /// One live event: authorised and visible?
+    async fn deliverable(&self, ev: &Arc<Event>) -> Option<bool> {
+        let (token, ev) = (self.token.clone(), ev.clone());
+        let user_id = self.user.id.clone();
+        self.store
+            .read(move |tx| {
+                let (caller, _) = service::authenticate(tx, &token)?;
+                if caller.device_pending() || caller.user.id != user_id {
+                    return Ok(None);
+                }
+                Ok(Some(visible_to(tx, &caller.user, &ev)))
+            })
+            .await
+            .ok()
+            .flatten()
+    }
+
+    /// Re-attaches after the receiver fell behind: whatever is still buffered after `last` is replayed.
+    async fn catch_up(&mut self) {
+        let sub = self.hub.subscribe(&self.org_id, Some(self.last));
+        self.rx = sub.rx;
+        if sub.resync {
+            self.out.push_back(resync_event(sub.head, "lagged"));
+            self.last = sub.head;
+            return;
+        }
+        let user = self.user.clone();
+        let replay = sub.replay;
+        let visible = self.store.read(move |tx| Ok(filter_visible(tx, &user, &replay))).await.unwrap_or_default();
+        for ev in visible {
+            self.last = self.last.max(ev.seq);
+            self.out.push_back(ev.to_sse());
+        }
+    }
+}
+
+fn resync_event(head: u64, reason: &str) -> SseEvent {
+    SseEvent::default().event("resync").id(head.to_string()).data(json!({"head": head, "reason": reason}).to_string())
+}
+
+/// The SSE body for `GET /orgs/{org}/events`. Ends when the portal shuts down, the token stops working or the
+/// user leaves the org; sends a `: keepalive` comment every [`EventHub::keepalive`].
+///
+/// `since` is the resume cursor (`Last-Event-ID` or `?since=`): the events after it that the caller may see
+/// are replayed first; `None` starts at "now".
+pub async fn stream(
+    store: Store,
+    user: User,
+    org_id: String,
+    token: String,
+    since: Option<u64>,
+) -> impl futures_util::Stream<Item = Result<SseEvent, std::convert::Infallible>> {
+    let hub = store.events().clone();
+    let sub = hub.subscribe(&org_id, since);
+    let mut out = VecDeque::new();
+    let mut last = sub.head;
+    out.push_back(
+        SseEvent::default()
+            .event("ready")
+            .retry(Duration::from_secs(3))
+            .data(json!({"orgId": org_id, "epoch": hub.epoch(), "head": sub.head, "resync": sub.resync}).to_string()),
+    );
+    if sub.resync {
+        out.push_back(resync_event(sub.head, "cursor"));
+    } else if since.is_some() {
+        let (u, replay) = (user.clone(), sub.replay);
+        let visible = store.read(move |tx| Ok(filter_visible(tx, &u, &replay))).await.unwrap_or_default();
+        // Everything up to the head at subscribe time is covered by the replay (the receiver only gets newer ones).
+        for ev in visible {
+            out.push_back(ev.to_sse());
+        }
+    } else {
+        last = sub.head;
+    }
+    let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + hub.keepalive(), hub.keepalive());
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let st = StreamState { closed: hub.closed_signal(), store, hub, user, org_id, token, rx: sub.rx, out, last, tick };
+    futures_util::stream::unfold(st, |mut st| async move {
+        loop {
+            if let Some(e) = st.out.pop_front() {
+                return Some((Ok(e), st));
+            }
+            if *st.closed.borrow() {
+                return None;
+            }
+            tokio::select! {
+                _ = st.closed.changed() => return None,
+                _ = st.tick.tick() => {
+                    if !st.still_authorized().await {
+                        return None;
+                    }
+                    st.out.push_back(SseEvent::default().comment("keepalive"));
+                }
+                got = st.rx.recv() => match got {
+                    Ok(ev) => {
+                        if ev.seq <= st.last {
+                            continue;
+                        }
+                        match st.deliverable(&ev).await {
+                            None => return None,
+                            Some(visible) => {
+                                st.last = ev.seq;
+                                if visible {
+                                    st.out.push_back(ev.to_sse());
+                                }
+                            }
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => st.catch_up().await,
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                }
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(org: Option<&str>, action: &str, detail: Value) -> AuditRow {
+        AuditRow {
+            id: "aud_1".into(),
+            org_id: org.map(String::from),
+            actor_user_id: Some("usr_1".into()),
+            actor_kind: "user".into(),
+            action: action.into(),
+            target_kind: "task".into(),
+            target_id: "tsk_1".into(),
+            detail,
+            at: 1,
+        }
+    }
+
+    fn task_row(org: &str, n: u32) -> AuditRow {
+        row(Some(org), "task.create", json!({"title": format!("t{n}"), "workspaceId": "ws_1", "projectId": null}))
+    }
+
+    #[test]
+    fn sequences_are_per_org_and_start_at_one() {
+        let hub = EventHub::new();
+        hub.publish_audit(&[task_row("a", 1), task_row("a", 2), task_row("b", 1)]);
+        assert_eq!((hub.head("a"), hub.head("b"), hub.head("c")), (2, 1, 0));
+        let sub = hub.subscribe("a", Some(0));
+        assert_eq!(sub.replay.iter().map(|e| e.seq).collect::<Vec<_>>(), [1, 2]);
+        assert!(!sub.resync);
+    }
+
+    #[test]
+    fn the_replay_buffer_is_bounded_and_old_cursors_resync() {
+        let hub = EventHub::with_capacity(3);
+        for n in 1..=5 {
+            hub.publish_audit(&[task_row("a", n)]);
+        }
+        // seq 1 and 2 fell off; a cursor at 2 is still contiguous (3, 4, 5), a cursor at 1 lost event 2
+        let ok = hub.subscribe("a", Some(2));
+        assert_eq!((ok.replay.iter().map(|e| e.seq).collect::<Vec<_>>(), ok.resync), (vec![3, 4, 5], false));
+        let lost = hub.subscribe("a", Some(1));
+        assert!(lost.resync && lost.replay.is_empty());
+        let (page, head, resync, more) = hub.after("a", 0, 10);
+        assert!(resync && page.is_empty() && head == 5 && !more);
+        // a cursor from another run (ahead of the head) is a resync as well
+        assert!(hub.subscribe("a", Some(77)).resync);
+        // an org nobody has touched: any positive cursor is stale, zero is fine
+        assert!(hub.after("zzz", 3, 10).2);
+        assert!(!hub.after("zzz", 0, 10).2);
+    }
+
+    #[test]
+    fn live_subscribers_get_events_after_the_head_exactly_once() {
+        let hub = EventHub::new();
+        hub.publish_audit(&[task_row("a", 1)]);
+        let mut sub = hub.subscribe("a", Some(0));
+        hub.publish_audit(&[task_row("a", 2)]);
+        assert_eq!(sub.replay.len(), 1);
+        assert_eq!(sub.rx.try_recv().unwrap().seq, 2);
+        assert!(sub.rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn only_defined_actions_become_events_and_unscoped_task_events_are_dropped() {
+        let hub = EventHub::new();
+        hub.publish_audit(&[
+            row(Some("a"), "invite.create", json!({})),
+            row(Some("a"), "auth.login", json!({})),
+            row(None, "task.create", json!({"workspaceId": "ws_1"})),
+            row(Some("a"), "task.update", json!({"title": "no scope"})),
+            row(Some("a"), "listing.approve", json!({"scopeKind": "public"})),
+            row(Some("a"), "agent_request.create", json!({"summary": "no routing"})),
+            row(Some("a"), "task.update", json!({"workspaceId": "ws_1"})),
+        ]);
+        assert_eq!(hub.head("a"), 1, "only the scoped task.update is announced");
+    }
+
+    #[test]
+    fn audiences_follow_the_scope_in_the_row() {
+        let a = |row: AuditRow| translate(&row).pop().unwrap().audience;
+        assert_eq!(a(row(Some("o"), "task.move", json!({"workspaceId": "ws_1", "projectId": "prj_1"}))), Audience::Project("prj_1".into()));
+        assert_eq!(a(row(Some("o"), "task.move", json!({"workspaceId": "ws_1", "projectId": null}))), Audience::Workspace("ws_1".into()));
+        assert_eq!(a(row(Some("o"), "appconfig.update", json!({"level": "org"}))), Audience::Org);
+        assert_eq!(a(row(Some("o"), "policy.publish", json!({}))), Audience::Org);
+        assert_eq!(a(row(Some("o"), "device.revoke", json!({"userId": "u"}))), Audience::OrgAdmin);
+        assert_eq!(a(row(Some("o"), "listing.block", json!({"scopeKind": "project", "scopeId": "prj_9"}))), Audience::Project("prj_9".into()));
+        let pending = translate(&row(None, "device.register", json!({"status": "pending", "orgIds": ["o1", "o2"], "name": "n", "os": "x"})));
+        assert_eq!(pending.iter().map(|d| d.org_id.as_str()).collect::<Vec<_>>(), ["o1", "o2"]);
+        assert!(translate(&row(None, "device.register", json!({"status": "approved", "orgIds": []}))).is_empty());
+    }
+}

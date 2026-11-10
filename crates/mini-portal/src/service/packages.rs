@@ -578,7 +578,8 @@ pub fn decide(tx: &mut dyn Tx, user: &User, id: &str, input: DecideIn) -> MiniRe
         &format!("listing.{}", input.decision),
         "listing",
         &l.id,
-        json!({"packageId": l.package_id, "version": l.version, "availability": l.availability, "note": l.note}),
+        json!({"packageId": l.package_id, "version": l.version, "availability": l.availability, "note": l.note,
+               "scopeKind": l.scope_kind, "scopeId": l.scope_id}),
     )?;
     Ok(json!({"listing": listing_json(tx, &l)?}))
 }
@@ -594,7 +595,7 @@ pub fn withdraw(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     l.status = ListingStatus::Withdrawn;
     l.decided_at = Some(now_ms());
     tx.update_listing(&l)?;
-    audit(tx, l.org_id.as_deref(), Some(user), "listing.withdraw", "listing", &l.id, json!({"packageId": l.package_id}))?;
+    audit(tx, l.org_id.as_deref(), Some(user), "listing.withdraw", "listing", &l.id, json!({"packageId": l.package_id, "version": l.version, "scopeKind": l.scope_kind, "scopeId": l.scope_id}))?;
     Ok(json!({"listing": listing_json(tx, &l)?}))
 }
 

@@ -205,3 +205,165 @@ pub fn settings_package(id: &str, settings: Value) -> Vec<u8> {
     });
     mini_portal::scan::build_package(&[("manifest.json", &serde_json::to_vec(&manifest).unwrap()), ("ui/index.html", b"<html></html>")]).unwrap()
 }
+
+// ---------------------------------------------------------------- server-sent events
+
+use std::io::BufRead;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone)]
+pub struct SseFrame {
+    pub id: Option<String>,
+    pub event: String,
+    pub data: String,
+    /// A `: comment` line (the keepalive).
+    pub comment: Option<String>,
+}
+
+impl SseFrame {
+    pub fn json(&self) -> Value {
+        serde_json::from_str(&self.data).unwrap_or(Value::Null)
+    }
+}
+
+/// An open `text/event-stream` read on a background thread.
+pub struct SseClient {
+    pub status: u16,
+    pub content_type: String,
+    rx: mpsc::Receiver<SseFrame>,
+}
+
+impl SseClient {
+    /// Next frame (comments included), or `None` after `within` or when the stream ended.
+    pub fn next(&self, within: Duration) -> Option<SseFrame> {
+        self.rx.recv_timeout(within).ok()
+    }
+
+    /// Next real event (comments skipped).
+    pub fn next_event(&self, within: Duration) -> Option<SseFrame> {
+        let end = Instant::now() + within;
+        loop {
+            let left = end.checked_duration_since(Instant::now())?;
+            let f = self.next(left)?;
+            if f.comment.is_none() {
+                return Some(f);
+            }
+        }
+    }
+
+    /// Events until one named `event` arrives (inclusive); `None` when it does not show up in time.
+    pub fn collect_until(&self, event: &str, within: Duration) -> Option<Vec<SseFrame>> {
+        let end = Instant::now() + within;
+        let mut out = Vec::new();
+        loop {
+            let f = self.next_event(end.checked_duration_since(Instant::now())?)?;
+            let done = f.event == event;
+            out.push(f);
+            if done {
+                return Some(out);
+            }
+        }
+    }
+
+    /// Everything that arrives within `within`.
+    pub fn collect_for(&self, within: Duration) -> Vec<SseFrame> {
+        let end = Instant::now() + within;
+        let mut out = Vec::new();
+        while let Some(left) = end.checked_duration_since(Instant::now()) {
+            match self.rx.recv_timeout(left) {
+                Ok(f) => out.push(f),
+                Err(_) => break,
+            }
+        }
+        out
+    }
+
+    /// Did the server end the stream within `within`?
+    pub fn ended(&self, within: Duration) -> bool {
+        let end = Instant::now() + within;
+        loop {
+            let Some(left) = end.checked_duration_since(Instant::now()) else { return false };
+            match self.rx.recv_timeout(left) {
+                Err(mpsc::RecvTimeoutError::Disconnected) => return true,
+                Err(mpsc::RecvTimeoutError::Timeout) => return false,
+                Ok(_) => {}
+            }
+        }
+    }
+}
+
+pub const WAIT: Duration = Duration::from_secs(5);
+
+impl TestPortal {
+    /// Opens `GET path` as an event stream. Returns once the response head has arrived.
+    pub fn sse(&self, path: &str, token: &str, last_event_id: Option<&str>) -> SseClient {
+        let mut req = self.agent.get(&format!("{}{}", self.base, path)).header("Accept", "text/event-stream").header("Authorization", &format!("Bearer {token}"));
+        if let Some(id) = last_event_id {
+            req = req.header("Last-Event-ID", id);
+        }
+        let res = req.call().expect("sse request");
+        let status = res.status().as_u16();
+        let content_type = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+        let (tx, rx) = mpsc::channel();
+        if status == 200 {
+            std::thread::spawn(move || {
+                let reader = std::io::BufReader::new(res.into_body().into_reader());
+                let (mut id, mut event, mut data) = (None, String::new(), Vec::<String>::new());
+                for line in reader.lines() {
+                    let Ok(line) = line else { break };
+                    if line.is_empty() {
+                        if !event.is_empty() || !data.is_empty() {
+                            let f = SseFrame { id: id.take(), event: std::mem::take(&mut event), data: data.join("\n"), comment: None };
+                            data.clear();
+                            if tx.send(f).is_err() {
+                                return;
+                            }
+                        }
+                    } else if let Some(c) = line.strip_prefix(':') {
+                        let f = SseFrame { id: None, event: String::new(), data: String::new(), comment: Some(c.trim().to_string()) };
+                        if tx.send(f).is_err() {
+                            return;
+                        }
+                    } else if let Some(v) = line.strip_prefix("id:") {
+                        id = Some(v.trim().to_string());
+                    } else if let Some(v) = line.strip_prefix("event:") {
+                        event = v.trim().to_string();
+                    } else if let Some(v) = line.strip_prefix("data:") {
+                        data.push(v.strip_prefix(' ').unwrap_or(v).to_string());
+                    }
+                }
+            });
+        }
+        SseClient { status, content_type, rx }
+    }
+
+    /// GET with the response headers.
+    pub fn get_with_headers(&self, path: &str, token: Option<&str>, headers: &[(&str, &str)]) -> (u16, Vec<(String, String)>, Value) {
+        let mut req = self.agent.get(&format!("{}{}", self.base, path));
+        if let Some(t) = token {
+            req = req.header("Authorization", &format!("Bearer {t}"));
+        }
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        let res = req.call().expect("request");
+        let status = res.status().as_u16();
+        let hs = res.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
+        let bytes = res.into_body().read_to_vec().unwrap();
+        (status, hs, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    /// POST JSON with the response headers.
+    pub fn post_with_headers(&self, path: &str, token: Option<&str>, body: Value) -> (u16, Vec<(String, String)>, Value) {
+        let mut req = self.agent.post(&format!("{}{}", self.base, path));
+        if let Some(t) = token {
+            req = req.header("Authorization", &format!("Bearer {t}"));
+        }
+        let res = req.send_json(body).expect("request");
+        let status = res.status().as_u16();
+        let hs = res.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
+        let bytes = res.into_body().read_to_vec().unwrap();
+        (status, hs, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+}

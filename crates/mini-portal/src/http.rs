@@ -3,14 +3,18 @@
 
 use crate::model::*;
 use crate::appconfig::{self, Level};
+use crate::events;
+use crate::perm::{self, Perm, Target};
+use crate::ratelimit::{Class, RateLimiter, RateLimits};
 use crate::boardtpl;
 use crate::scan;
 use crate::service::{self, admin, orgs, packages, Caller, DeviceIn};
 use crate::tasks::{self, ScopeRef};
 use crate::store::Store;
 use axum::body::Body;
-use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Multipart, Path, Query, Request};
-use axum::http::{header, request::Parts, HeaderValue, Method, StatusCode};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequest, FromRequestParts, Multipart, Path, Query, Request};
+use axum::http::{header, request::Parts, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -37,9 +41,22 @@ pub struct PortalState {
 pub(crate) struct Inner {
     /// PHC hash used to keep login timing uniform for unknown emails.
     pub dummy_hash: std::sync::OnceLock<String>,
+    /// Brute-force brake for login, register and invite preview.
+    pub limiter: RateLimiter,
 }
 
 impl PortalState {
+    /// Replaces the rate limits of the unauthenticated endpoints (and resets their counters). Tests use
+    /// this for small, fast limits; operators use `MINI_PORTAL_RATE_LIMIT=off` / `MINI_PORTAL_TRUST_PROXY=1`.
+    pub fn set_rate_limits(&self, limits: RateLimits) {
+        self.inner.limiter.set_limits(limits);
+    }
+
+    /// The real-time event hub (`GET /orgs/{org}/events`).
+    pub fn events(&self) -> &std::sync::Arc<events::EventHub> {
+        self.store.events()
+    }
+
     pub fn new(store: Store, blobs: PathBuf, public_url: Option<String>, self_serve: bool) -> Self {
         Self { store, blobs, public_url, self_serve, inner: Arc::new(Inner::default()) }
     }
@@ -101,14 +118,35 @@ pub struct Auth(pub Caller);
 /// and `POST /auth/logout`: what a device needs to show "waiting for approval" and to sign out.
 pub struct AuthAllowPending(pub Caller);
 
-async fn authenticate_parts(parts: &Parts, state: &PortalState) -> Result<Caller, ApiError> {
-    let raw = parts
-        .headers
+/// The raw token of an `Authorization: Bearer …` header.
+fn bearer_token(headers: &HeaderMap) -> Option<String> {
+    headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
         .map(|s| s.trim().to_string())
-        .ok_or_else(|| MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue."))?;
+}
+
+/// The caller when a token is sent, `None` when the request is anonymous. A token that is sent but no longer
+/// good is still an error: a stale client should be told to sign in again.
+pub struct MaybeAuth(pub Option<Caller>);
+
+impl FromRequestParts<PortalState> for MaybeAuth {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, state: &PortalState) -> Result<Self, Self::Rejection> {
+        if !parts.headers.contains_key(header::AUTHORIZATION) {
+            return Ok(MaybeAuth(None));
+        }
+        let caller = authenticate_parts(parts, state).await?;
+        if caller.device_pending() {
+            return Err(ApiError(caller.pending_error()));
+        }
+        Ok(MaybeAuth(Some(caller)))
+    }
+}
+
+async fn authenticate_parts(parts: &Parts, state: &PortalState) -> Result<Caller, ApiError> {
+    let raw = bearer_token(&parts.headers).ok_or_else(|| MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue."))?;
     let (caller, stale) = state.store.read(move |tx| service::authenticate(tx, &raw)).await?;
     if stale {
         let c = caller.clone();
@@ -181,8 +219,8 @@ pub fn router(state: PortalState) -> Router {
 
     let api = Router::new()
         .route("/health", get(health))
-        .route("/auth/register", post(register))
-        .route("/auth/login", post(login))
+        .route("/auth/register", post(register).route_layer(middleware::from_fn_with_state((state.clone(), Class::Register), rate_limit)))
+        .route("/auth/login", post(login).route_layer(middleware::from_fn_with_state((state.clone(), Class::Login), rate_limit)))
         .route("/auth/logout", post(logout))
         .route("/me", get(me))
         .route("/me/devices", get(me_devices))
@@ -194,7 +232,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/invites", get(list_invites).post(create_invite))
         .route("/orgs/{org}/invites/{id}", axum::routing::delete(revoke_invite))
         .route("/invites/accept", post(accept_invite))
-        .route("/invites/{token}/preview", get(preview_invite))
+        .route("/invites/{token}/preview", get(preview_invite).route_layer(middleware::from_fn_with_state((state.clone(), Class::InvitePreview), rate_limit)))
         .route("/orgs/{org}/workspaces", get(list_workspaces).post(create_workspace))
         .route("/workspaces/{ws}", get(get_workspace).patch(patch_workspace).delete(delete_workspace))
         .route("/workspaces/{ws}/members", get(ws_members).put(put_ws_members))
@@ -232,6 +270,13 @@ pub fn router(state: PortalState) -> Router {
         .route("/agent-requests/{id}", get(get_agent_request))
         .route("/agent-requests/{id}/decide", post(decide_agent_request))
         .route("/orgs/{org}/overview", get(overview))
+        .route("/orgs/{org}/events", get(org_events))
+        .route(
+            "/orgs/{org}/snapshots",
+            get(list_snapshots).post(create_snapshot).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
+        )
+        .route("/orgs/{org}/snapshots/{id}", axum::routing::delete(revoke_snapshot))
+        .route("/snapshots/{token}", get(open_snapshot))
         .route("/workspaces/{ws}/board", get(ws_board).put(put_ws_board))
         .route("/workspaces/{ws}/tasks", post(create_ws_task))
         .route("/projects/{p}/board", get(project_board).put(put_project_board))
@@ -254,6 +299,35 @@ pub fn router(state: PortalState) -> Router {
         .fallback(not_found);
 
     Router::new().nest("/portal/v1", api).fallback(not_found).layer(cors).with_state(state)
+}
+
+/// Takes a token from the client's bucket for the route's class; answers `429` when it is empty.
+async fn rate_limit(axum::extract::State((s, class)): axum::extract::State<(PortalState, Class)>, req: Request, next: Next) -> Response {
+    let limits = s.inner.limiter.limits();
+    if limits.enabled {
+        let client = client_key(&req, limits.trust_proxy);
+        if let Err(limited) = s.inner.limiter.check(class, &client) {
+            return limited.into_response();
+        }
+    }
+    next.run(req).await
+}
+
+/// The client address: the peer, or the last `X-Forwarded-For` entry when a trusted proxy sets it.
+fn client_key(req: &Request, trust_proxy: bool) -> String {
+    if trust_proxy {
+        if let Some(last) = req
+            .headers()
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.rsplit(',').next())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
+            return last.to_string();
+        }
+    }
+    req.extensions().get::<ConnectInfo<std::net::SocketAddr>>().map(|c| c.0.ip().to_string()).unwrap_or_else(|| "unknown".into())
 }
 
 async fn not_found() -> ApiError {
@@ -315,7 +389,27 @@ struct LoginIn {
     device: Option<DeviceIn>,
 }
 
-async fn login(State(s): State<PortalState>, JsonIn(b): JsonIn<LoginIn>) -> ApiResult {
+/// Login with a per-account failure budget on top of the per-address bucket (see `ratelimit`).
+async fn login(State(s): State<PortalState>, JsonIn(b): JsonIn<LoginIn>) -> Response {
+    let account = b.email.trim().to_ascii_lowercase();
+    if let Err(limited) = s.inner.limiter.login_allowed(&account) {
+        return limited.into_response();
+    }
+    match login_inner(&s, b).await {
+        Ok(v) => {
+            s.inner.limiter.login_succeeded(&account);
+            v.into_response()
+        }
+        Err(e) => {
+            if e.0.code == ErrorCode::Unauthenticated {
+                s.inner.limiter.login_failed(&account);
+            }
+            e.into_response()
+        }
+    }
+}
+
+async fn login_inner(s: &PortalState, b: LoginIn) -> ApiResult {
     let email = b.email.trim().to_ascii_lowercase();
     let found = s.store.read(move |tx| tx.user_by_email(&email)).await?;
     let bad = || ApiError(MiniError::new(ErrorCode::Unauthenticated, "Email or password is incorrect."));
@@ -1061,4 +1155,77 @@ async fn apply_board_template(
     JsonIn(b): JsonIn<boardtpl::ApplyIn>,
 ) -> ApiResult {
     write!(s, c, |tx, u| boardtpl::apply_template(tx, u, &org, &id, b))
+}
+
+// ---------------------------------------------------------------- real-time events
+
+#[derive(Deserialize, Default)]
+struct EventsQ {
+    since: Option<u64>,
+    limit: Option<usize>,
+}
+
+/// `GET /orgs/{org}/events`: `Accept: text/event-stream` opens a server-sent-events stream, anything else
+/// gets the JSON poll (`?since=<seq>&limit=<n>`). Both only carry events the caller may see.
+async fn org_events(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    headers: HeaderMap,
+    Q(q): Q<EventsQ>,
+) -> Result<Response, ApiError> {
+    let user = c.user.clone();
+    let org_id = s
+        .store
+        .read(move |tx| {
+            let o = service::find_org(tx, &org)?;
+            perm::require(tx, &user, Perm::ReadOrg, &Target::Org(o.id.clone()))?;
+            Ok(o.id)
+        })
+        .await?;
+    let hub = s.events().clone();
+    if hub.is_closed() {
+        return Err(ApiError(MiniError::new(ErrorCode::UpstreamError, "The portal is shutting down.")));
+    }
+    let sse = headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()).is_some_and(|a| a.contains("text/event-stream"));
+    if sse {
+        let last_event_id = headers.get("last-event-id").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
+        let token = bearer_token(&headers).unwrap_or_default();
+        let stream = events::stream(s.store.clone(), c.user, org_id, token, q.since.or(last_event_id)).await;
+        let mut res = axum::response::sse::Sse::new(stream).into_response();
+        res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        res.headers_mut().insert("x-accel-buffering", HeaderValue::from_static("no"));
+        return Ok(res);
+    }
+    let Some(since) = q.since else {
+        // No cursor: nothing to replay, just say where "now" is.
+        return Ok(Json(json!({"events": [], "cursor": hub.head(&org_id), "head": hub.head(&org_id), "epoch": hub.epoch(), "resync": false, "hasMore": false})).into_response());
+    };
+    let v = events::poll(&s.store, c.user, org_id, since, q.limit.unwrap_or(events::DEFAULT_POLL_LIMIT)).await?;
+    Ok(Json(v).into_response())
+}
+
+// ---------------------------------------------------------------- shared snapshots
+
+async fn list_snapshots(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::snapshots::list(tx, u, &org))
+}
+
+async fn create_snapshot(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    JsonIn(b): JsonIn<service::snapshots::SnapshotIn>,
+) -> ApiResult {
+    let url = s.public_url.clone();
+    write!(s, c, |tx, u| service::snapshots::create(tx, u, &org, b, url.as_deref()))
+}
+
+async fn revoke_snapshot(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| service::snapshots::revoke(tx, u, &org, &id))
+}
+
+async fn open_snapshot(State(s): State<PortalState>, MaybeAuth(c): MaybeAuth, Path(token): Path<String>) -> ApiResult {
+    let user = c.map(|c| c.user);
+    Ok(Json(s.store.read(move |tx| service::snapshots::open(tx, user.as_ref(), &token)).await?))
 }
