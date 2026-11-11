@@ -162,7 +162,8 @@ function ClockView() {
 }
 
 function Summary({ state }: { state: WState }) {
-  const d = state.data as { summary: AppSummary; widgets: number; today: number | null; capped: boolean } | undefined;
+  const store = useStore();
+  const d = state.data as { summary: AppSummary; widgets: number; today: number | null; capped: boolean; org?: boolean; tasks?: { open: number; due: number } | null } | undefined;
   if (!d) return null;
   return (
     <div class="sum">
@@ -170,6 +171,14 @@ function Summary({ state }: { state: WState }) {
       <div title={d.summary.sessions === null ? "Dashboard is not allowed to list open sessions yet" : undefined}><Stat n={d.summary.sessions ?? "–"} label="open sessions" size={28} /></div>
       <div><Stat n={d.widgets} label="widgets available" size={28} /></div>
       <div><Stat n={d.today === null ? "–" : d.capped ? `${d.today}+` : d.today} label="actions today" size={28} /></div>
+      {d.org && <>
+        <div><Stat n={d.tasks?.open ?? "–"} label="open tasks assigned to me" size={28} /></div>
+        <div><Stat n={d.tasks?.due ?? "–"} label="overdue or due within 7 days" size={28} /></div>
+        <div class="sum-actions">
+          <Button size="sm" onClick={() => store.open({ app: "dev.mini.teamboard" })}>Open Team board</Button>
+          <Button size="sm" onClick={() => store.open({ app: "dev.mini.portal" })}>Open Portal</Button>
+        </div>
+      </>}
     </div>
   );
 }

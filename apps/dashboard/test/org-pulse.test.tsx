@@ -1,0 +1,116 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { watchPortal } from "../src/bridge";
+import type { HostApi } from "../src/client";
+import { Store } from "../src/store";
+import { BuiltinView } from "../src/ui/builtins";
+import { StoreCtx } from "../src/ui/ctx";
+
+const kv = { async get() { return null; }, async set() {} };
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+function host(over: Partial<HostApi> = {}): HostApi {
+  return {
+    async widgets() { return { decls: [], source: "widgets" }; }, async actions() { return []; },
+    async invokeRead() { return {}; }, async invokePerson() { return {}; }, async activity() { return []; },
+    async requests() { return { ok: true, requests: [] }; },
+    async summary() { return { count: 2, apps: [], sessions: null, source: "apps" }; },
+    appIconUrl: () => "", openView: vi.fn(), async askAgent() { return "intent"; }, toast: vi.fn(), ...over,
+  };
+}
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(() => { render(null, root); vi.useRealTimers(); });
+function draw(store: Store, data: unknown) {
+  render(<StoreCtx.Provider value={store}><BuiltinView inst={{ id: "s", ref: { t: "builtin", id: "summary" }, size: "l" }} id="summary" state={{ status: "ok", data }} /></StoreCtx.Provider>, root);
+}
+
+describe("organization summary", () => {
+  it("counts open assigned tasks and upcoming or overdue dates, and opens both destinations", async () => {
+    const invokeRead = vi.fn(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [
+      { columnId: "todo", due: "2026-11-10" }, { columnId: "todo", due: "2026-11-17" },
+      { columnId: "todo", due: "2026-11-18" }, { columnId: "done", due: "2026-11-10" },
+    ] }));
+    const h = host({ invokeRead });
+    const s = new Store({ host: h, kv, inOrg: () => true, now: () => new Date(2026, 10, 11, 12).getTime() });
+    const data = await s.loadBuiltin("summary");
+    expect(data).toMatchObject({ org: true, tasks: { open: 3, due: 2 } });
+    expect(invokeRead).toHaveBeenCalledWith("teamboard.tasks.list.v1", { assignee: "me" });
+    draw(s, data);
+    expect(root.textContent).toContain("open tasks assigned to me");
+    expect(root.textContent).toContain("overdue or due within 7 days");
+    for (const name of ["Open Team board", "Open Portal"]) [...root.querySelectorAll("button")].find((button) => button.textContent?.trim() === name)!.click();
+    expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.teamboard" }));
+    expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.portal" }));
+    s.dispose();
+  });
+
+  it("keeps workspace stats and links when Teamboard is unavailable, and skips the query outside an org", async () => {
+    const invokeRead = vi.fn(async () => { throw new Error("not installed"); });
+    const h = host({ invokeRead });
+    const s = new Store({ host: h, kv, inOrg: () => true });
+    const data = await s.loadBuiltin("summary");
+    expect(data).toMatchObject({ summary: { count: 2 }, tasks: null });
+    draw(s, data);
+    expect(root.textContent).toContain("apps installed");
+    expect(root.textContent).toContain("Open Team board");
+    const local = new Store({ host: h, kv });
+    invokeRead.mockClear();
+    expect(await local.loadBuiltin("summary")).toMatchObject({ org: false, tasks: null });
+    expect(invokeRead).not.toHaveBeenCalled();
+    s.dispose(); local.dispose();
+  });
+});
+
+describe("Portal refresh", () => {
+  it("subscribes only when visible, coalesces events, and cancels pending refreshes when hidden", () => {
+    vi.useFakeTimers();
+    const listeners = new Map<string, () => void>();
+    const refresh = vi.fn();
+    const watch = watchPortal((type, fn) => { listeners.set(type, fn); return () => { listeners.delete(type); }; }, refresh);
+    watch(true);
+    listeners.get("portal.event")!(); listeners.get("portal.invalidate")!();
+    vi.advanceTimersByTime(100);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    listeners.get("portal.invalidate")!(); watch(false);
+    vi.advanceTimersByTime(100);
+    expect(listeners.size).toBe(0);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    watch(true); expect(listeners.size).toBe(2); watch(false);
+  });
+
+  it("refreshes policies, team layout, requests and summary, and stays quiet while hidden", async () => {
+    let items = ["builtin:needs-you", "builtin:summary"];
+    const config = vi.fn(async () => ({ values: { layoutMode: "fixed", layout: { items } } }));
+    const requests = vi.fn(async () => ({ ok: true as const, requests: [] }));
+    const summary = vi.fn(async () => ({ count: 2, apps: [], sessions: null, source: "apps" as const }));
+    const policy = vi.fn(async () => ({ org: "o", policy: { dashboard: { inlineApprovals: "off" } } }));
+    const s = new Store({ host: host({ orgConfig: config, requests, summary, policy }), kv, inOrg: () => true });
+    await s.load(); await tick();
+    const before = [config.mock.calls.length, requests.mock.calls.length, summary.mock.calls.length];
+    items = ["builtin:summary", "builtin:needs-you", "builtin:clock"];
+    await s.portalChanged(); await tick();
+    expect(config.mock.calls.length).toBeGreaterThan(before[0]);
+    expect(requests.mock.calls.length).toBeGreaterThan(before[1]);
+    expect(summary.mock.calls.length).toBeGreaterThan(before[2]);
+    expect(s.inline.value.on).toBe(false);
+    expect(s.doc.value?.items.map((i) => i.ref.t === "builtin" && i.ref.id)).toEqual(["summary", "needs-you", "clock"]);
+    s.setHidden("test", true); await tick();
+    const hidden = [config.mock.calls.length, requests.mock.calls.length, summary.mock.calls.length];
+    await s.portalChanged(); await tick();
+    expect([config.mock.calls.length, requests.mock.calls.length, summary.mock.calls.length]).toEqual(hidden);
+    s.dispose();
+  });
+
+  it("does not lose a refresh requested during an ongoing widget read", async () => {
+    let release!: () => void;
+    let count = 0;
+    const requests = vi.fn(async () => { count++; if (count === 1) await new Promise<void>((r) => { release = r; }); return { ok: true as const, requests: [] }; });
+    const s = new Store({ host: host({ requests, orgConfig: async () => ({ values: { layoutMode: "fixed", layout: { items: ["builtin:needs-you"] } } }) }), kv });
+    await s.load();
+    await s.portalChanged();
+    release(); await tick(); await tick();
+    expect(count).toBeGreaterThanOrEqual(2);
+    s.dispose();
+  });
+});
