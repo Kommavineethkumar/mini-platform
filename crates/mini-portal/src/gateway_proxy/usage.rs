@@ -32,7 +32,7 @@ fn n(v: &Value, k: &str) -> u64 {
 /// The usage object of an Anthropic message or event (`input_tokens` excludes cached tokens there).
 fn anthropic(u: &Value) -> Usage {
     let (read, write) = (n(u, "cache_read_input_tokens"), n(u, "cache_creation_input_tokens"));
-    Usage { input: n(u, "input_tokens") + read + write, output: n(u, "output_tokens"), cache_read: read, cache_write: write }
+    Usage { input: n(u, "input_tokens").saturating_add(read).saturating_add(write), output: n(u, "output_tokens"), cache_read: read, cache_write: write }
 }
 
 /// OpenAI's `usage` (`prompt_tokens` already includes cached tokens).

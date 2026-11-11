@@ -184,6 +184,12 @@ fn route_of(v: &Value) -> Option<(Option<String>, Option<String>)> {
 /// on, the gateway providers the host lists in the org policy (`gatewayProviders`, each marked `gateway: true`).
 pub fn active_providers(own: Option<Value>, org: &Value) -> MiniResult<Vec<Provider>> {
     let mut list = parse_providers(own)?;
+    // The person's own rows can never pose as an org gateway provider (no gateway flag, key-field override or extra headers).
+    for p in &mut list {
+        p.gateway = false;
+        p.api_key_field = None;
+        p.headers.clear();
+    }
     if let Some(g) = org["gatewayProviders"].as_array().filter(|g| !g.is_empty()) {
         let mut gw = parse_providers(Some(Value::Array(g.clone())))?;
         gw.iter_mut().for_each(|p| p.gateway = true);
@@ -345,7 +351,9 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
                     let body = ollama_body(req, model);
                     if body.get("think").is_some() {
                         let mut b = body.clone();
-                        b.as_object_mut().map(|o| o.remove("think"));
+                        if let Some(o) = b.as_object_mut() {
+                            o.remove("think");
+                        }
                         fallbacks.push(b);
                     }
                     body
@@ -734,7 +742,7 @@ impl Capability for ModelCap {
                     let stream = futures_util::stream::unfold((rx, run, runs), |(mut rx, run, runs)| async move {
                         let v = rx.recv().await?;
                         if let (Some(r), Some(u)) = (&run, v.get("usage").filter(|_| v["type"] == "done")) {
-                            runs.add(r, u["inputTokens"].as_u64().unwrap_or(0) + u["outputTokens"].as_u64().unwrap_or(0));
+                            runs.add(r, u["inputTokens"].as_u64().unwrap_or(0).saturating_add(u["outputTokens"].as_u64().unwrap_or(0)));
                         }
                         Some((v, (rx, run, runs)))
                     });

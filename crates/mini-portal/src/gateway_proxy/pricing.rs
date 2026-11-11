@@ -33,23 +33,47 @@ const TABLE: &[(&str, Rate)] = &[
     ("gemini", (1_250_000, 5_000_000)),
 ];
 
+/// The OpenAI reasoning families are short (`o1`, `o3`): they only count at the start of a name segment, so `mistral-nemo12b` or
+/// `qwen-zero1` are not mistaken for them. `m` is lowercased.
+fn is_short_family(needle: &str) -> bool {
+    needle.len() <= 2 || needle.starts_with("o3-") || needle.starts_with("o4-")
+}
+
+fn matches_family(m: &str, needle: &str) -> bool {
+    if !is_short_family(needle) {
+        return m.contains(needle);
+    }
+    let boundary = |c: char| matches!(c, '-' | '_' | ':' | '/' | '.' | ' ');
+    m.match_indices(needle).any(|(i, _)| {
+        let starts = i == 0 || m[..i].chars().next_back().is_some_and(boundary);
+        let rest = &m[i + needle.len()..];
+        starts && (rest.is_empty() || rest.starts_with(boundary))
+    })
+}
+
 pub fn rate_for(model: &str) -> Rate {
     let m = model.to_ascii_lowercase();
-    TABLE.iter().find(|(needle, _)| m.contains(needle)).map(|(_, r)| *r).unwrap_or(FALLBACK)
+    rate_for_lower(&m)
+}
+
+fn rate_for_lower(m: &str) -> Rate {
+    TABLE.iter().find(|(needle, _)| matches_family(m, needle)).map(|(_, r)| *r).unwrap_or(FALLBACK)
 }
 
 /// Prompt-cache reads are billed at a fraction of the input rate: (numerator, denominator).
-fn cache_read_share(model: &str) -> (u64, u64) {
-    if model.to_ascii_lowercase().contains("claude") { (1, 10) } else { (1, 2) }
+fn cache_read_share(claude: bool) -> (u64, u64) {
+    if claude { (1, 10) } else { (1, 2) }
 }
 
 /// Cost of a request in whole micro-USD, rounded up (a request is never free). `usage.input` is the whole prompt, of which
 /// `cache_read` was served from the provider's cache at a discount and `cache_write` is billed at 125% on Anthropic models.
 pub fn cost_micros(model: &str, usage: &Usage) -> i64 {
-    let (rin, rout) = rate_for(model);
-    let (n, d) = cache_read_share(model);
+    let model = model.to_ascii_lowercase();
+    let claude = model.contains("claude");
+    let (rin, rout) = rate_for_lower(&model);
+    let (n, d) = cache_read_share(claude);
     let fresh = usage.input.saturating_sub(usage.cache_read);
-    let write_extra = if model.to_ascii_lowercase().contains("claude") { usage.cache_write.min(fresh) } else { 0 };
+    let write_extra = if claude { usage.cache_write.min(fresh) } else { 0 };
     // input·rate in units of 1/(4·d) tokens so the 125% write premium and the read discount stay integers.
     let weighted = (fresh as u128) * 4 * d as u128 + (write_extra as u128) * d as u128 + (usage.cache_read as u128) * 4 * n as u128;
     let input = weighted * rin as u128;
@@ -74,6 +98,17 @@ mod tests {
         assert_eq!(rate_for("gpt-4o-mini-2024"), (150_000, 600_000), "the mini row wins over gpt-4o");
         assert_eq!(rate_for("gpt-4o"), (2_500_000, 10_000_000));
         assert_eq!(rate_for("acme-internal-7b"), FALLBACK);
+    }
+
+    #[test]
+    fn short_families_match_on_segment_boundaries_only() {
+        assert_eq!(rate_for("mistral-nemo12b"), (400_000, 1_200_000), "not o1");
+        assert_eq!(rate_for("qwen-zero1"), FALLBACK);
+        assert_eq!(rate_for("o1"), (15_000_000, 60_000_000));
+        assert_eq!(rate_for("o1-preview"), (15_000_000, 60_000_000));
+        assert_eq!(rate_for("openai/o3"), (2_000_000, 8_000_000));
+        assert_eq!(rate_for("O3-Mini"), (1_100_000, 4_400_000));
+        assert_eq!(rate_for("azure:o4-mini-2025"), (1_100_000, 4_400_000));
     }
 
     #[test]

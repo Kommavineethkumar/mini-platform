@@ -411,6 +411,21 @@ fn save(state: &HostState, e: &Entry) -> MiniResult<()> {
     state.store.kv_set(NAMESPACE, &e.key(), &serde_json::to_value(e).map_err(|x| MiniError::internal(x.to_string()))?)
 }
 
+/// Read-modify-write one entry atomically (compare-and-swap on the stored value, retried): a concurrent `set` or tick that wrote a
+/// newer entry in between is never overwritten with a stale copy. `None` when the entry is gone. `f` may run more than once.
+fn update<R>(state: &HostState, key: &str, mut f: impl FnMut(&mut Entry) -> R) -> MiniResult<Option<R>> {
+    for _ in 0..16 {
+        let Some(raw) = state.store.kv_get(NAMESPACE, key)? else { return Ok(None) };
+        let Ok(mut e) = serde_json::from_value::<Entry>(raw.clone()) else { return Ok(None) };
+        let out = f(&mut e);
+        let new = serde_json::to_value(&e).map_err(|x| MiniError::internal(x.to_string()))?;
+        if state.store.kv_compare_exchange(NAMESPACE, key, Some(&raw), Some(&new))? {
+            return Ok(Some(out));
+        }
+    }
+    Err(MiniError::internal("the schedule entry kept changing; its run result was not recorded"))
+}
+
 fn all_keys(state: &HostState, prefix: &str) -> MiniResult<Vec<String>> {
     state.store.kv_list(NAMESPACE, prefix)
 }
@@ -543,7 +558,12 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
             let key = entry_key(app_id, &ctx.workspace, id);
             let existing = load(state, &key)?;
             // `catchUp`: absent keeps what the entry had (none = the default for its kind of schedule).
-            let catch_up = args.get("catchUp").and_then(Value::as_bool).or(existing.as_ref().and_then(|x| x.catch_up));
+            let catch_up = match args.get("catchUp") {
+                None => existing.as_ref().and_then(|x| x.catch_up),
+                Some(Value::Null) => None,
+                Some(Value::Bool(b)) => Some(*b),
+                Some(_) => return Err(MiniError::invalid("catchUp must be true, false or null")),
+            };
             // `pauseAfterFailures`: N consecutive failed runs switch the entry off. Absent keeps what it had; null or 0 turns it off.
             let pause_after_failures = match args.get("pauseAfterFailures") {
                 None => existing.as_ref().and_then(|x| x.pause_after_failures),
@@ -736,14 +756,15 @@ impl Scheduler {
             // A window that passed while Mini was closed or the Mac slept: run it once if the entry catches up and it is not
             // stale; otherwise skip it. Either way the entry moves strictly past `now`, so it can never fire twice for it.
             if now - due > MISSED_AFTER_MS && (!e.effective_catch_up() || now - due > MAX_CATCH_UP_AGE_MS) {
-                e.next_at = next_after(&e.spec, e.tz_offset_minutes, now);
+                e.next_at = next_after(&e.spec, e.tz_offset_minutes, (now + 1_000).max(due));
                 save(&self.state, &e)?;
                 let why = if e.effective_catch_up() { "it is more than 18 hours old" } else { "this schedule does not catch up" };
                 self.state.log(&Actor::App { app_id: e.app_id.clone() }, Some(&e.app_id), "schedule.missed", Some(&e.action), format!("Skipped a missed run of {}: {why}", title_of(&e)), "ok", json!({ "schedule": e.id, "scheduledFor": due, "reason": why }), None, Some(&e.context));
                 continue;
             }
             // Move on before running, so a crash or a slow run never fires it twice.
-            e.next_at = next_after(&e.spec, e.tz_offset_minutes, now.max(due));
+            // (past the `+1_000` lookahead too: a catch-up run at :59.900 must not come due again at :00.200.)
+            e.next_at = next_after(&e.spec, e.tz_offset_minutes, (now + 1_000).max(due));
             save(&self.state, &e)?;
             if paused {
                 continue;
@@ -826,15 +847,16 @@ async fn fire(state: &S, e: Entry, due: i64, manual: bool) {
         Some(&e.context),
     );
     state.emit(Event::new("schedule.fired", json!({ "id": e.id, "status": status, "at": due })).for_app(&e.app_id));
-    // Re-read: the app may have changed or removed it while it ran.
-    if let Ok(Some(mut cur)) = load(state, &key) {
+    // Re-read: the app may have changed or removed it while it ran. Only the run's own fields change, atomically, so a newer
+    // `nextAt` or edit written while the run was going is kept.
+    let failed = matches!(status, "error" | "denied");
+    let recorded = update(state, &key, |cur| {
         cur.last_at = Some(started);
         cur.last_status = Some(status.into());
         cur.last_error = error.clone();
-        cur.last_invocation = invocation;
+        cur.last_invocation = invocation.clone();
         cur.runs += 1;
         // Repeated failures switch a routine off instead of failing every time until someone notices.
-        let failed = matches!(status, "error" | "denied");
         if failed {
             cur.consecutive_failures = cur.consecutive_failures.saturating_add(1);
         } else if status == "ok" {
@@ -850,12 +872,12 @@ async fn fire(state: &S, e: Entry, due: i64, manual: bool) {
                 paused = Some((why, n));
             }
         }
-        let _ = save(state, &cur);
-        if let Some((why, n)) = paused {
-            let _ = reindex(state);
-            state.log(&actor, Some(&e.app_id), "schedule.paused", Some(&e.action), format!("Paused {}: {n} failed runs in a row", title_of(&e)), "error", json!({ "schedule": e.id, "label": e.label, "failures": n, "reason": why }), None, Some(&e.context));
-            state.emit(Event::new("schedule.paused", json!({ "id": e.id, "reason": why, "failures": n })).for_app(&e.app_id));
-        }
+        paused
+    });
+    if let Ok(Some(Some((why, n)))) = recorded {
+        let _ = reindex(state);
+        state.log(&actor, Some(&e.app_id), "schedule.paused", Some(&e.action), format!("Paused {}: {n} failed runs in a row", title_of(&e)), "error", json!({ "schedule": e.id, "label": e.label, "failures": n, "reason": why }), None, Some(&e.context));
+        state.emit(Event::new("schedule.paused", json!({ "id": e.id, "reason": why, "failures": n })).for_app(&e.app_id));
     }
 }
 

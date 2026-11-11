@@ -18,6 +18,7 @@ use axum::response::Response;
 use mini_contract::{new_id, ErrorCode, MiniError, MiniResult};
 use serde_json::{json, Value};
 use std::io::Read;
+use std::sync::OnceLock;
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use usage::{StreamScanner, Usage};
@@ -38,14 +39,25 @@ fn is_local(url: &str) -> bool {
     url.parse::<ureq::http::Uri>().ok().and_then(|u| u.host().map(|h| matches!(h, "localhost" | "127.0.0.1" | "[::1]" | "::1"))).unwrap_or(false)
 }
 
-fn agent_for(url: &str) -> ureq::Agent {
+/// One pooled client per route kind (a fresh `ureq::Agent` per call would rebuild its TLS pool every time). Redirects are never
+/// followed: an upstream that answers `3xx` must not be able to bounce the org's key (or the prompt) to another host, such as an
+/// internal metadata address.
+fn build_agent(local: bool) -> ureq::Agent {
     let b = ureq::Agent::config_builder()
         .http_status_as_error(false)
+        .max_redirects(0)
+        .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
         .timeout_connect(Some(Duration::from_secs(30)))
         .timeout_per_read(Some(Duration::from_secs(300)))
         .timeout_global(Some(Duration::from_secs(1800)))
         .user_agent("Mini-Portal-Gateway/0.1");
-    if is_local(url) { b.proxy(None) } else { b }.build().into()
+    if local { b.proxy(None) } else { b }.build().into()
+}
+
+fn agent_for(url: &str) -> ureq::Agent {
+    static REMOTE_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    static LOCAL_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    if is_local(url) { LOCAL_AGENT.get_or_init(|| build_agent(true)).clone() } else { REMOTE_AGENT.get_or_init(|| build_agent(false)).clone() }
 }
 
 /// `{base}/v1/chat/completions`, or `{base}/chat/completions` when the base already ends in a version segment (`…/v1`, `…/v1beta/openai`).
@@ -54,6 +66,13 @@ fn chat_url(base: &str) -> String {
     let last = base.rsplit('/').next().unwrap_or_default();
     let versioned = last == "openai" || (last.starts_with('v') && last[1..].chars().next().is_some_and(|c| c.is_ascii_digit()));
     if versioned { format!("{base}/chat/completions") } else { format!("{base}/v1/chat/completions") }
+}
+
+/// `{base}/v1/messages`; a base that already ends in `/v1` (a proxy's versioned root) is not doubled.
+fn messages_url(base: &str) -> String {
+    let base = base.trim_end_matches('/');
+    let base = base.strip_suffix("/v1").unwrap_or(base).trim_end_matches('/');
+    format!("{base}/v1/messages")
 }
 
 fn upstream_for(route: &ProxyRoute, wire: Wire, client: &HeaderMap, mut body: Value, streaming: bool) -> MiniResult<Upstream> {
@@ -67,7 +86,7 @@ fn upstream_for(route: &ProxyRoute, wire: Wire, client: &HeaderMap, mut body: Va
             if let Some(beta) = client.get("anthropic-beta").and_then(|v| v.to_str().ok()) {
                 headers.push(("anthropic-beta".into(), beta.to_string()));
             }
-            format!("{}/v1/messages", route.base_url.as_deref().unwrap_or("https://api.anthropic.com").trim_end_matches('/'))
+            messages_url(route.base_url.as_deref().unwrap_or("https://api.anthropic.com"))
         }
         Wire::OpenAi => {
             headers.push(("authorization".into(), format!("Bearer {}", route.secret)));
@@ -109,7 +128,8 @@ fn refused_key_error() -> MiniError {
 }
 
 /// An upstream error reply, passed through so clients keep the provider's own error shape (and retry on 429 / 5xx).
-fn error_response(status: u16, content_type: Option<String>, retry_after: Option<String>, body: Vec<u8>, request_id: &str) -> Response {
+fn error_response(status: u16, content_type: Option<String>, retry_after: Option<String>, body: Vec<u8>, request_id: &str, secret: &str) -> Response {
+    let body = scrub_secret(body, secret);
     let mut r = Response::new(Body::from(body));
     *r.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
     let h = r.headers_mut();
@@ -119,6 +139,26 @@ fn error_response(status: u16, content_type: Option<String>, retry_after: Option
     }
     set_id(h, request_id);
     r
+}
+
+/// Third-party proxies sometimes echo the request's key in an error body; the caller may be a plain member, so blank it out.
+fn scrub_secret(body: Vec<u8>, secret: &str) -> Vec<u8> {
+    let needle = secret.as_bytes();
+    if needle.is_empty() || body.len() < needle.len() {
+        return body;
+    }
+    let mut out = Vec::with_capacity(body.len());
+    let mut i = 0;
+    while i < body.len() {
+        if body[i..].starts_with(needle) {
+            out.extend_from_slice(b"[redacted]");
+            i += needle.len();
+        } else {
+            out.push(body[i]);
+            i += 1;
+        }
+    }
+    out
 }
 
 fn set_id(h: &mut HeaderMap, request_id: &str) {
@@ -158,10 +198,9 @@ pub async fn handle(store: Store, user: User, org: String, wire: Wire, headers: 
     if !body.is_object() {
         return Err(MiniError::invalid("Send a JSON object."));
     }
-    let route = {
-        let b = body.clone();
-        store.read(move |tx| proxy_preflight(tx, &user, &org, workspace.as_deref(), wire, &b)).await?
-    };
+    let model = body.get("model").and_then(Value::as_str).map(String::from);
+    let kind_hint = headers.get("x-mini-provider-kind").and_then(|v| v.to_str().ok()).map(String::from);
+    let route = store.read(move |tx| proxy_preflight(tx, &user, &org, workspace.as_deref(), wire, model.as_deref(), kind_hint.as_deref())).await?;
     let streaming = body.get("stream").and_then(Value::as_bool).unwrap_or(false);
     let up = upstream_for(&route, wire, &headers, body, streaming)?;
     let request_id = new_id("gwr");
@@ -183,7 +222,7 @@ async fn once(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request
         return Err(refused_key_error());
     }
     if status >= 400 {
-        return Ok(error_response(status, ctype, retry_after, bytes, &request_id));
+        return Ok(error_response(status, ctype, retry_after, bytes, &request_id, &route.secret));
     }
     let (u, cost) = priced(&route.model, usage::from_body(wire, &bytes), sent, bytes.len());
     settle(&store, &route, u, cost).await;
@@ -204,7 +243,6 @@ enum Head {
 async fn stream(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request_id: String) -> MiniResult<Response> {
     let (head_tx, head_rx) = oneshot::channel::<MiniResult<Head>>();
     let (tx, rx) = mpsc::channel::<Bytes>(32);
-    let rt = tokio::runtime::Handle::current();
     let (w_store, w_route) = (store, route.clone());
     tokio::task::spawn_blocking(move || {
         let sent = up.payload.len();
@@ -243,12 +281,15 @@ async fn stream(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, reque
             return;
         }
         let (u, cost) = priced(&w_route.model, scanner.finish(), sent, received);
-        rt.block_on(settle(&w_store, &w_route, u, cost));
+        let (input, output) = (u.input as i64, u.output as i64);
+        if let Err(e) = w_store.write_blocking(|tx| proxy_settle(tx, &w_route, input, output, cost)) {
+            tracing::error!(error = %e.message, org = %w_route.org_id, "gateway usage could not be booked");
+        }
     });
     let head = head_rx.await.map_err(|_| MiniError::internal("the gateway worker stopped"))??;
     match head {
         Head::Error { status, .. } if key_refused(status) => Err(refused_key_error()),
-        Head::Error { status, content_type, retry_after, body } => Ok(error_response(status, content_type, retry_after, body, &request_id)),
+        Head::Error { status, content_type, retry_after, body } => Ok(error_response(status, content_type, retry_after, body, &request_id, &route.secret)),
         Head::Stream { content_type } => {
             let chunks = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|b| (Ok::<_, std::io::Error>(b), rx)) });
             let mut r = Response::new(Body::from_stream(chunks));
@@ -272,5 +313,20 @@ mod tests {
         assert_eq!(chat_url("https://llm.acme.test/v1/"), "https://llm.acme.test/v1/chat/completions");
         assert_eq!(chat_url("https://gen.example/v1beta/openai"), "https://gen.example/v1beta/openai/chat/completions");
         assert_eq!(chat_url("http://127.0.0.1:9000"), "http://127.0.0.1:9000/v1/chat/completions");
+    }
+
+    #[test]
+    fn messages_urls_follow_the_base() {
+        assert_eq!(messages_url("https://api.anthropic.com"), "https://api.anthropic.com/v1/messages");
+        assert_eq!(messages_url("https://proxy.internal/v1"), "https://proxy.internal/v1/messages");
+        assert_eq!(messages_url("https://proxy.internal/v1/"), "https://proxy.internal/v1/messages");
+        assert_eq!(messages_url("https://proxy.internal/anthropic/"), "https://proxy.internal/anthropic/v1/messages");
+    }
+
+    #[test]
+    fn error_bodies_never_echo_the_key() {
+        let out = scrub_secret(br#"{"error":"bad key sk-live-12345678 for x"}"#.to_vec(), "sk-live-12345678");
+        assert_eq!(String::from_utf8(out).unwrap(), r#"{"error":"bad key [redacted] for x"}"#);
+        assert_eq!(scrub_secret(b"plain".to_vec(), ""), b"plain");
     }
 }

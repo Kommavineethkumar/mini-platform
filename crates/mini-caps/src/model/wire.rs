@@ -199,7 +199,7 @@ impl AnthropicParser {
 
     fn usage(&self) -> Usage {
         Usage {
-            input: self.input_tokens + self.cache_read + self.cache_write,
+            input: self.input_tokens.saturating_add(self.cache_read).saturating_add(self.cache_write),
             output: self.output_tokens,
             cached: self.cache_read,
             cache_write: self.cache_write,

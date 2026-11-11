@@ -196,12 +196,19 @@ fn model_name(s: &str, what: &str) -> MiniResult<String> {
 }
 
 fn base_url(s: &str) -> MiniResult<String> {
+    let bad = || MiniError::invalid("A provider base URL is an https:// URL (http:// only for localhost) without credentials.");
     let t = s.trim();
-    let ok = t.len() <= 300
-        && !t.chars().any(|c| c.is_control() || c.is_whitespace())
-        && (t.starts_with("https://") || t.starts_with("http://localhost") || t.starts_with("http://127.0.0.1"))
-        && !t.contains('@');
-    if ok { Ok(t.trim_end_matches('/').to_string()) } else { Err(MiniError::invalid("A provider base URL is an https:// URL (http:// only for localhost) without credentials.")) }
+    if t.len() > 300 || t.chars().any(|c| c.is_control() || c.is_whitespace()) || t.contains('@') || t.contains('#') || t.contains('?') {
+        return Err(bad());
+    }
+    let uri = t.parse::<ureq::http::Uri>().map_err(|_| bad())?;
+    let host = uri.host().unwrap_or_default();
+    let ok = match uri.scheme_str() {
+        Some("https") => !host.is_empty(),
+        Some("http") => matches!(host, "localhost" | "127.0.0.1" | "[::1]" | "::1"),
+        _ => false,
+    };
+    if ok { Ok(t.trim_end_matches('/').to_string()) } else { Err(bad()) }
 }
 
 fn parse_providers(list: &[Value], old: &[Provider]) -> MiniResult<Vec<Provider>> {
@@ -451,8 +458,8 @@ impl std::fmt::Debug for ProxyRoute {
 }
 
 /// The provider a request is for: an explicit `providerId/model` prefix names it, otherwise the first provider with a key
-/// whose kind speaks this wire format.
-fn pick_provider<'a>(cfg: &'a Config, wire: Wire, model: &str) -> MiniResult<(&'a Provider, String)> {
+/// whose kind speaks this wire format; `kind_hint` (the client's `X-Mini-Provider-Kind`) prefers a provider of that exact kind.
+fn pick_provider<'a>(cfg: &'a Config, wire: Wire, model: &str, kind_hint: Option<&str>) -> MiniResult<(&'a Provider, String)> {
     let speaks = |p: &Provider| match wire {
         Wire::Anthropic => p.kind == "anthropic",
         Wire::OpenAi => p.kind == "openai" || p.kind == "openai_compatible",
@@ -465,9 +472,9 @@ fn pick_provider<'a>(cfg: &'a Config, wire: Wire, model: &str) -> MiniResult<(&'
             return Ok((p, rest.to_string()));
         }
     }
-    cfg.providers
-        .iter()
-        .find(|p| speaks(p) && p.secret.is_some())
+    let hinted = kind_hint.and_then(|k| cfg.providers.iter().find(|p| p.kind == k && speaks(p) && p.secret.is_some()));
+    hinted
+        .or_else(|| cfg.providers.iter().find(|p| speaks(p) && p.secret.is_some()))
         .map(|p| (p, model.to_string()))
         .ok_or_else(|| MiniError::invalid("The organization has no upstream provider with a key for this API."))
 }
@@ -475,10 +482,10 @@ fn pick_provider<'a>(cfg: &'a Config, wire: Wire, model: &str) -> MiniResult<(&'
 /// Checks before a request is forwarded: the caller may use the gateway (and see the `X-Mini-Workspace` workspace), the gateway is
 /// on, the model is allowed and no budget is already used up. Same refusals as [`meter`] (`gateway_disabled`, `model_not_allowed`,
 /// `budget_exceeded`); nothing is recorded. The reply names the provider whose stored key the portal will use.
-pub fn proxy_preflight(tx: &mut dyn Tx, user: &User, org_key: &str, workspace: Option<&str>, wire: Wire, body: &Value) -> MiniResult<ProxyRoute> {
+pub fn proxy_preflight(tx: &mut dyn Tx, user: &User, org_key: &str, workspace: Option<&str>, wire: Wire, model: Option<&str>, kind_hint: Option<&str>) -> MiniResult<ProxyRoute> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::UseGateway, &Target::Org(org.id.clone()))?;
-    let sent = model_name(body.get("model").and_then(Value::as_str).unwrap_or_default(), "model")?;
+    let sent = model_name(model.unwrap_or_default(), "model")?;
     let ws_id = match workspace.map(str::trim).filter(|s| !s.is_empty()) {
         Some(w) => {
             let ws = tx.workspace_by_id(w)?.filter(|ws| ws.org_id == org.id).ok_or_else(|| MiniError::not_found("Workspace not found."))?;
@@ -491,7 +498,7 @@ pub fn proxy_preflight(tx: &mut dyn Tx, user: &User, org_key: &str, workspace: O
     if !cfg.enabled {
         return Err(denied("gateway_disabled", "The organization model gateway is turned off.".into(), json!({})));
     }
-    let (provider, model) = pick_provider(&cfg, wire, &sent)?;
+    let (provider, model) = pick_provider(&cfg, wire, &sent, kind_hint)?;
     if !cfg.allowed_models.is_empty() && !cfg.allowed_models.contains(&sent) && !cfg.allowed_models.contains(&model) {
         return Err(denied("model_not_allowed", format!("The model '{model}' is not allowed by your organization."), json!({"model": model, "allowedModels": cfg.allowed_models})));
     }
@@ -555,6 +562,31 @@ mod tests {
         assert_eq!(month_and_day(1_798_761_599_000).1, "2026-12-31");
         assert_eq!(month_and_day(1_798_761_600_000).0, "2027-01");
         assert_eq!(month_and_day(-1).1, "1969-12-31");
+    }
+
+    #[test]
+    fn base_urls_check_the_real_host() {
+        for ok in ["https://api.openai.com", "http://127.0.0.1:8080/v1", "http://localhost:11434", "http://[::1]:9000/v1/", "https://llm.acme.test/v1/"] {
+            assert!(base_url(ok).is_ok(), "{ok} should pass");
+        }
+        for bad in [
+            "http://localhost.evil.com", "http://127.0.0.1.nip.io", "http://localhostevil.com", "http://example.com", "https://user:pw@host.com",
+            "https://host.com/?k=v", "https://host.com/#frag", "https://", "ftp://host.com", "https://ho st.com", "http://localhost@evil.com", "",
+        ] {
+            assert!(base_url(bad).is_err(), "{bad} should be rejected");
+        }
+        assert_eq!(base_url("https://llm.acme.test/v1/").unwrap(), "https://llm.acme.test/v1");
+    }
+
+    #[test]
+    fn a_kind_hint_prefers_the_matching_provider() {
+        let p = |id: &str, kind: &str| Provider { id: id.into(), kind: kind.into(), base_url: None, secret: Some("sk-secret-value-1234".into()) };
+        let mut cfg = Config::load(None);
+        cfg.providers = vec![p("a", "openai"), p("b", "openai_compatible")];
+        assert_eq!(pick_provider(&cfg, Wire::OpenAi, "m", None).unwrap().0.id, "a");
+        assert_eq!(pick_provider(&cfg, Wire::OpenAi, "m", Some("openai_compatible")).unwrap().0.id, "b");
+        assert_eq!(pick_provider(&cfg, Wire::OpenAi, "m", Some("anthropic")).unwrap().0.id, "a", "an unmatched hint falls back");
+        assert_eq!(pick_provider(&cfg, Wire::OpenAi, "b/m", Some("openai")).unwrap().0.id, "b", "a providerId prefix wins");
     }
 
     #[test]

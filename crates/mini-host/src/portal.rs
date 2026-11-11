@@ -95,16 +95,19 @@ impl PortalResponse {
 /// The account status for a pending device (see [`call`]); `online` and `offline` are the others.
 pub const STATUS_PENDING: &str = "pending_approval";
 
+/// Pooled clients: a fresh `ureq::Agent` per call would rebuild its connection / TLS pool every time.
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(30)))
-        .build()
-        .into()
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT
+        .get_or_init(|| ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(30))).build().into())
+        .clone()
 }
 
 fn sse_agent() -> ureq::Agent {
-    ureq::Agent::config_builder().http_status_as_error(false).timeout_connect(Some(Duration::from_secs(30))).build().into()
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT
+        .get_or_init(|| ureq::Agent::config_builder().http_status_as_error(false).timeout_connect(Some(Duration::from_secs(30))).build().into())
+        .clone()
 }
 
 pub fn normalize_url(u: &str) -> MiniResult<String> {
@@ -1050,6 +1053,12 @@ async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFra
                     }
                 }
                 emit_invalidate(state, &live, &acct.id, org, &fx, event.seq);
+            }
+            // `gateway.updated` has no invalidation scope (so `fx.none()` holds); `ModelCap` offers the org's gateway from the cached
+            // summary, so re-read it now unless the tree / policy refresh above already did.
+            if fx.gateway && !(fx.tree || fx.org_data) {
+                let me = state.store.account_get(&acct.id).ok().flatten().map(|a| a.me).unwrap_or(Value::Null);
+                crate::portal_gateway::sync_org(state, acct, &me, org).await;
             }
             set_event_cursor(state, &acct.id, org, event.seq);
         }

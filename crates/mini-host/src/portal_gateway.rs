@@ -1,6 +1,6 @@
 //! The org model gateway of a connected portal (`GET /portal/v1/orgs/{org}/gateway`), as far as `ModelCap` needs it.
 //!
-//! Each org's **public** gateway summary (no keys: members only see `keySet`) is cached in kv `core:portal_gateway`, key = org id:
+//! Each org's **public** gateway summary (no keys: members only see `keySet`) is cached in kv `core:portal_gateway`, key = `{accountId}/{orgId}` (two accounts can share an org id):
 //! `{accountId, portalUrl, tokenItem, orgId, workspaceIds, enabled, defaultModel, allowedModels, providers: [{id, kind, keySet}]}`.
 //! It is fetched with the account refresh and again when the live event feed says `gateway.updated`, and it is removed when the
 //! account disconnects. `org_policy` (env.rs) then lends the model capability synthesized **gateway providers** that point at
@@ -14,6 +14,11 @@ use mini_store::AccountRow;
 use serde_json::{json, Map, Value};
 
 pub const NS: &str = "core:portal_gateway";
+
+/// The kv key of one org's summary under one account.
+fn key(account: &str, org_id: &str) -> String {
+    format!("{account}/{org_id}")
+}
 
 /// What the host keeps for one org (see the module docs).
 fn summary(acct: &AccountRow, org_id: &str, workspace_ids: Vec<String>, gateway: &Value) -> Value {
@@ -48,12 +53,12 @@ pub async fn sync_org(state: &S, acct: &AccountRow, me: &Value, org_id: &str) {
     match portal::call(state, acct, "GET", &format!("orgs/{}/gateway", portal::enc(org_id)), None).await {
         Ok(r) if r.ok() => {
             let v = summary(acct, org_id, workspace_ids(me, org_id), &r.json()["gateway"]);
-            if let Err(e) = state.store.kv_set(NS, org_id, &v) {
+            if let Err(e) = state.store.kv_set(NS, &key(&acct.id, org_id), &v) {
                 tracing::info!(org = org_id, error = %e.message, "gateway summary not stored");
             }
         }
         Ok(r) if r.status == 403 || r.status == 404 => {
-            let _ = state.store.kv_delete(NS, org_id);
+            let _ = state.store.kv_delete(NS, &key(&acct.id, org_id));
         }
         Ok(r) => tracing::info!(org = org_id, status = r.status, "org gateway not available; using the cached copy"),
         Err(e) => tracing::info!(org = org_id, error = %e.message, "org gateway not refreshed; using the cached copy"),
@@ -66,21 +71,18 @@ pub async fn sync(state: &S, acct: &AccountRow, me: &Value) {
     for org in &orgs {
         sync_org(state, acct, me, org).await;
     }
-    if let Ok(keys) = state.store.kv_list(NS, "") {
-        for k in keys.into_iter().filter(|k| !orgs.contains(k)) {
-            if state.store.kv_get(NS, &k).ok().flatten().is_some_and(|v| v["accountId"].as_str() == Some(acct.id.as_str())) {
-                let _ = state.store.kv_delete(NS, &k);
-            }
+    let keep: Vec<String> = orgs.iter().map(|o| key(&acct.id, o)).collect();
+    if let Ok(keys) = state.store.kv_list(NS, &format!("{}/", acct.id)) {
+        for k in keys.into_iter().filter(|k| !keep.contains(k)) {
+            let _ = state.store.kv_delete(NS, &k);
         }
     }
 }
 
 /// Forget the summaries of an account (sign out).
 pub fn forget_account(state: &HostState, account: &str) {
-    for k in state.store.kv_list(NS, "").unwrap_or_default() {
-        if state.store.kv_get(NS, &k).ok().flatten().is_some_and(|v| v["accountId"].as_str() == Some(account)) {
-            let _ = state.store.kv_delete(NS, &k);
-        }
+    for k in state.store.kv_list(NS, &format!("{account}/")).unwrap_or_default() {
+        let _ = state.store.kv_delete(NS, &k);
     }
 }
 
@@ -113,30 +115,43 @@ pub fn additions(entry: &Value, ctx: &Context) -> Option<Map<String, Value>> {
     // The portal's workspace id (not the host's `acct/ws` form), and only one this account really has.
     let workspace = portal::raw_workspace(ctx).filter(|w| entry["workspaceIds"].as_array().into_iter().flatten().any(|x| x.as_str() == Some(w.as_str())));
     let single = kinds.len() == 1;
+    let mut models: Vec<Vec<String>> = kinds.iter().map(|kind| allowed.iter().filter(|m| single || is_claude(m) == (*kind == "anthropic")).cloned().collect()).collect();
+    // The org's default model is offered (in pickers, and for a call that names no model) even when no allow-list lists it:
+    // it goes to the descriptor that speaks its wire format.
+    let default = entry["defaultModel"].as_str();
+    let home = default.map(|m| {
+        let want_anthropic = is_claude(m);
+        kinds.iter().position(|k| (*k == "anthropic") == want_anthropic).unwrap_or(0)
+    });
+    if let (Some(m), Some(i)) = (default, home) {
+        if !models[i].iter().any(|x| x == m) && !models.iter().any(|l| l.iter().any(|x| x == m)) {
+            models[i].push(m.to_string());
+        }
+    }
     let descriptors: Vec<Value> = kinds
         .iter()
-        .map(|kind| {
+        .zip(models)
+        .map(|(kind, models)| {
             let anthropic = *kind == "anthropic";
-            let models: Vec<&String> = allowed.iter().filter(|m| single || is_claude(m) == anthropic).collect();
-            let mut d = json!({
+            let mut headers = json!({"X-Mini-Provider-Kind": kind});
+            if let Some(w) = &workspace {
+                headers["X-Mini-Workspace"] = json!(w);
+            }
+            json!({
                 "id": format!("gateway-{}", kind.replace('_', "-")), "kind": kind, "gateway": true,
                 // Anthropic clients append `/v1/messages`; OpenAI ones append `/chat/completions` to a base that ends in `/v1`.
                 "baseUrl": if anthropic { base.clone() } else { format!("{base}/v1") },
-                "apiKeyItem": token, "apiKeyField": "token", "models": models,
-            });
-            if let Some(w) = &workspace {
-                d["headers"] = json!({"X-Mini-Workspace": w});
-            }
-            d
+                "apiKeyItem": token, "apiKeyField": "token", "models": models, "headers": headers,
+            })
         })
         .collect();
     let mut out = Map::new();
     if !allowed.is_empty() {
         out.insert("gatewayAllowedModels".into(), json!(allowed));
     }
-    if let Some(m) = entry["defaultModel"].as_str() {
-        let home = descriptors.iter().find(|d| d["models"].as_array().is_some_and(|l| l.iter().any(|x| x.as_str() == Some(m)))).or_else(|| descriptors.first());
-        if let Some(d) = home {
+    if let Some(m) = default {
+        let in_models = |d: &&Value| d["models"].as_array().is_some_and(|l| l.iter().any(|x| x.as_str() == Some(m)));
+        if let Some(d) = descriptors.iter().find(in_models).or_else(|| descriptors.first()) {
             out.insert("gatewayDefaultModel".into(), json!(format!("{}/{m}", d["id"].as_str().unwrap_or_default())));
         }
     }
@@ -146,8 +161,8 @@ pub fn additions(entry: &Value, ctx: &Context) -> Option<Map<String, Value>> {
 
 /// `policy` (the published areas) plus what the org's gateway offers. A `models.defaultModel` the org published itself is kept.
 pub fn augment(state: &HostState, ctx: &Context, mut policy: Value) -> Value {
-    let (Some(_), Some(org)) = (ctx.account.as_deref(), ctx.org.as_deref()) else { return policy };
-    let Some(entry) = state.store.kv_get(NS, org).ok().flatten() else { return policy };
+    let (Some(account), Some(org)) = (ctx.account.as_deref(), ctx.org.as_deref()) else { return policy };
+    let Some(entry) = state.store.kv_get(NS, &key(account, org)).ok().flatten() else { return policy };
     // The account's live row wins over the cached copy: a new sign-in replaces the token item and the portal may have moved.
     let mut entry = entry;
     if let Some(a) = ctx.account.as_deref().and_then(|a| state.store.account_get(a).ok().flatten()) {
@@ -216,7 +231,8 @@ mod tests {
         assert_eq!(ps[0]["id"], "gateway-anthropic");
         assert_eq!(ps[0]["baseUrl"], "https://portal.acme.test/portal/v1/orgs/org_1/gateway");
         assert_eq!((ps[0]["apiKeyItem"].as_str(), ps[0]["apiKeyField"].as_str(), ps[0]["gateway"].as_bool()), (Some("vit_tok"), Some("token"), Some(true)));
-        assert_eq!(ps[0]["headers"], json!({"X-Mini-Workspace": "ws_e"}));
+        assert_eq!(ps[0]["headers"], json!({"X-Mini-Workspace": "ws_e", "X-Mini-Provider-Kind": "anthropic"}));
+        assert_eq!(ps[1]["headers"]["X-Mini-Provider-Kind"], "openai");
         assert_eq!(ps[0]["models"], json!(["claude-sonnet-5-5"]));
         assert_eq!(ps[1]["baseUrl"], "https://portal.acme.test/portal/v1/orgs/org_1/gateway/v1");
         assert_eq!(ps[1]["models"], json!(["gpt-4o"]));
@@ -240,7 +256,8 @@ mod tests {
     fn no_workspace_header_for_a_workspace_the_account_does_not_have() {
         let e = on_anthropic();
         let ps = additions(&e, &ctx("acct_1/ws_zzz")).unwrap();
-        assert!(ps["gatewayProviders"][0].get("headers").is_none());
+        assert!(ps["gatewayProviders"][0]["headers"].get("X-Mini-Workspace").is_none());
+        assert_eq!(ps["gatewayProviders"][0]["headers"]["X-Mini-Provider-Kind"], "openai_compatible");
         // no allow-list, no default: nothing to enforce
         assert!(ps.get("gatewayAllowedModels").is_none() && ps.get("gatewayDefaultModel").is_none());
     }
@@ -255,5 +272,20 @@ mod tests {
         let kinds: Vec<&str> = ps["gatewayProviders"].as_array().unwrap().iter().filter_map(|p| p["kind"].as_str()).collect();
         assert_eq!(kinds, ["openai_compatible", "anthropic"]);
         assert_eq!(ps["gatewayProviders"][0]["id"], "gateway-openai-compatible");
+    }
+
+    #[test]
+    fn the_default_model_is_listed_even_without_an_allow_list() {
+        let e = entry(json!({"enabled": true, "defaultModel": "claude-sonnet-5-5",
+            "providers": [{"id": "o", "kind": "openai", "keySet": true}, {"id": "a", "kind": "anthropic", "keySet": true}]}));
+        let add = additions(&e, &ctx("acct_1/ws_e")).unwrap();
+        let ps = add["gatewayProviders"].as_array().unwrap();
+        assert_eq!(ps[0]["models"], json!([]));
+        assert_eq!(ps[1]["models"], json!(["claude-sonnet-5-5"]));
+        assert_eq!(add["gatewayDefaultModel"], "gateway-anthropic/claude-sonnet-5-5");
+        let e = entry(json!({"enabled": true, "defaultModel": "gpt-4o", "providers": [{"id": "o", "kind": "openai_compatible", "keySet": true}, {"id": "a", "kind": "anthropic", "keySet": true}]}));
+        let add = additions(&e, &ctx("acct_1/ws_e")).unwrap();
+        assert_eq!(add["gatewayProviders"][0]["models"], json!(["gpt-4o"]));
+        assert_eq!(add["gatewayDefaultModel"], "gateway-openai-compatible/gpt-4o");
     }
 }

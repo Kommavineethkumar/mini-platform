@@ -5,6 +5,7 @@
 
 use axum::extract::{Path as AxPath, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -32,6 +33,9 @@ struct Mock {
     /// What reached `POST …/gateway/v1/messages`: (lowercased header block, body).
     messages: Vec<(String, Value)>,
     gateway_gets: usize,
+    /// Serve events over SSE (and nothing on the JSON feed past the baseline), so only a live frame can deliver them.
+    sse: bool,
+    sse_connections: usize,
 }
 type Shared = Arc<Mutex<Mock>>;
 
@@ -57,8 +61,33 @@ async fn messages(State(m): State<Shared>, h: HeaderMap, Json(b): Json<Value>) -
     ([("content-type", "text/event-stream")], SSE).into_response()
 }
 
-async fn events(State(m): State<Shared>, uri: Uri) -> Response {
-    let m = m.lock().unwrap();
+async fn events(State(shared): State<Shared>, headers: HeaderMap, uri: Uri) -> Response {
+    let wants_sse = headers.get("accept").and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains("text/event-stream"));
+    if wants_sse && shared.lock().unwrap().sse {
+        let head = {
+            let mut m = shared.lock().unwrap();
+            m.sse_connections += 1;
+            m.events.last().map(|e| e["seq"].as_u64().unwrap()).unwrap_or(0)
+        };
+        let ready = SseEvent::default().event("ready").data(json!({"orgId": "org_1", "epoch": 1, "head": head, "resync": false}).to_string());
+        let body = futures_util::stream::unfold((shared, head, Some(ready)), |(shared, mut cursor, first)| async move {
+            if let Some(ready) = first { return Some((Ok::<_, std::convert::Infallible>(ready), (shared, cursor, None))); }
+            loop {
+                let next = shared.lock().unwrap().events.iter().find(|e| e["seq"].as_u64().unwrap() > cursor).cloned();
+                if let Some(event) = next {
+                    cursor = event["seq"].as_u64().unwrap();
+                    let frame = SseEvent::default().event("gateway.updated").id(cursor.to_string()).data(event.to_string());
+                    return Some((Ok(frame), (shared, cursor, None)));
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        });
+        return Sse::new(body).keep_alive(KeepAlive::new().interval(Duration::from_millis(100))).into_response();
+    }
+    let m = shared.lock().unwrap();
+    if m.sse && uri.query().unwrap_or_default().contains("since=") {
+        return Json(json!({"events": [], "nextSeq": 0, "resync": false})).into_response();
+    }
     let head = m.events.last().map(|e| e["seq"].as_u64().unwrap()).unwrap_or(0);
     let since: Option<u64> = uri.query().unwrap_or_default().split('&').find_map(|p| p.strip_prefix("since=")).and_then(|v| v.parse().ok());
     let Some(since) = since else { return Json(json!({"events": [], "nextSeq": head, "resync": false})).into_response() };
@@ -175,7 +204,7 @@ impl Rig {
         call("POST", format!("{}/api/v1/cap/model/{op}", self.host.url()), &self.app, Some(body)).await
     }
     fn cached(&self) -> Option<Value> {
-        self.host.env().kv_get("core:portal_gateway", "org_1").unwrap()
+        self.host.env().kv_get("core:portal_gateway", &format!("{}/org_1", self.account)).unwrap()
     }
     fn policy(&self) -> Value {
         self.host.env().org_policy(&self.ctx)
@@ -214,7 +243,7 @@ async fn the_gateway_is_cached_offered_to_the_model_capability_and_used_with_the
     let g = &p["gatewayProviders"][0];
     assert_eq!((g["kind"].as_str(), g["gateway"].as_bool(), g["apiKeyField"].as_str()), (Some("anthropic"), Some(true), Some("token")));
     assert!(g["baseUrl"].as_str().unwrap().ends_with("/portal/v1/orgs/org_1/gateway"), "{g}");
-    assert_eq!(g["headers"], json!({"X-Mini-Workspace": "ws_e"}));
+    assert_eq!(g["headers"], json!({"X-Mini-Workspace": "ws_e", "X-Mini-Provider-Kind": "anthropic"}));
     assert_eq!(p["gatewayAllowedModels"], json!(["claude-sonnet-5-5", "claude-haiku-5-5"]));
     assert_eq!(p["models"]["defaultModel"], "gateway-anthropic/claude-sonnet-5-5");
     // outside the org nothing is offered
@@ -281,4 +310,32 @@ async fn a_gateway_updated_event_refreshes_the_summary_and_signing_out_forgets_i
     assert!(rig.cached().is_none(), "the summary goes with the account");
     let _ = rig.host.stop().await;
     drop(rig.stop_portal);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_live_sse_gateway_updated_frame_refreshes_the_summary_at_once() {
+    let rig = Rig::start(json!({})).await;
+    rig.mock.lock().unwrap().sse = true;
+    // wait for the host's event stream to (re)connect over SSE; from here on only an SSE frame can deliver an event
+    rig.until("the SSE event stream", |r| r.mock.lock().unwrap().sse_connections > 0).await;
+    assert!(rig.cached().is_some_and(|c| c["enabled"] == true));
+    {
+        let mut m = rig.mock.lock().unwrap();
+        m.gateway = gateway(false);
+        m.events.push(json!({"seq": 1, "ts": 1_700_000_000_000u64, "action": "gateway.updated", "actorId": "u2", "targetType": "gateway", "targetId": "org_1", "detail": {}}));
+    }
+    rig.until("the SSE gateway.updated frame to refresh the summary", |r| r.cached().is_some_and(|c| c["enabled"] == false)).await;
+    assert!(rig.policy().get("gatewayProviders").is_none());
+    let _ = rig.host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_accounts_sharing_an_org_id_keep_separate_summaries() {
+    let rig = Rig::start(json!({})).await;
+    let other = format!("{}_other", rig.account);
+    rig.host.env().kv_set("core:portal_gateway", &format!("{other}/org_1"), &json!({"accountId": other, "orgId": "org_1", "enabled": true})).unwrap();
+    rig.refresh().await;
+    assert!(rig.cached().is_some());
+    assert!(rig.host.env().kv_get("core:portal_gateway", &format!("{other}/org_1")).unwrap().is_some(), "another account's row is not touched by this account's sync");
+    let _ = rig.host.stop().await;
 }
