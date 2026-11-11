@@ -18,7 +18,14 @@
   --pop-shadow:0 0 0 .5px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.05),0 22px 56px -16px rgba(0,0,0,.26);
   --win-shadow:0 0 0 .5px rgba(0,0,0,.14),0 4px 12px rgba(0,0,0,.05),0 30px 70px -20px rgba(0,0,0,.28);
   --canvas-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 3px rgba(0,0,0,.05);
-  --float-bg:rgba(250,250,252,.8);
+  /* Materials (NU9): a translucent tint over a blurred, saturated backdrop, with a specular rim. Thin for menus and
+     toasts, regular for the palette, the island card and sheets, chrome for toolbars over content. Each tint keeps text
+     readable over any page (tokens.test.ts), and all of them turn opaque when transparency is reduced (the end of this
+     file). Use: background: var(--mat-regular); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow). */
+  --mat-thin:rgba(250,250,252,.8); --mat-regular:rgba(250,250,252,.88); --mat-chrome:rgba(250,250,252,.92);
+  --mat-thin-filter:blur(26px) saturate(1.7); --mat-regular-filter:blur(30px) saturate(1.8); --mat-chrome-filter:blur(20px) saturate(1.4);
+  --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.4);
+  --float-bg:var(--mat-thin);
   --accent:var(--sys-accent); --on-accent:#ffffff; --link:#1f5fd1; --ink-fill:#131418; --on-ink:#ffffff;
   --agent:#db660f; --agent-ink:#a84d09; --agent-wash:rgba(219,102,15,.10); --agent-line:rgba(219,102,15,.38);
   --progress:#2f6fe4; --progress-ink:#1d55c4; --progress-wash:rgba(47,111,228,.10);
@@ -45,7 +52,9 @@
   --pop-shadow:0 0 0 1px rgba(255,255,255,.09),0 0 0 1.5px rgba(0,0,0,.55),inset 0 1px 0 var(--highlight),0 22px 56px -16px rgba(0,0,0,.8);
   --win-shadow:0 0 0 1px rgba(255,255,255,.09),0 0 0 1.5px rgba(0,0,0,.6),inset 0 1px 0 var(--highlight),0 30px 70px -18px rgba(0,0,0,.85);
   --canvas-shadow:0 0 0 1px rgba(255,255,255,.06),inset 0 1px 0 rgba(255,255,255,.035);
-  --float-bg:rgba(22,23,26,.72);
+  --mat-thin:rgba(22,23,26,.72); --mat-regular:rgba(22,23,26,.88); --mat-chrome:rgba(22,23,26,.92);
+  --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.05);
+  --float-bg:var(--mat-thin);
   --accent:var(--sys-accent); --on-accent:#ffffff; --link:#7aa7ff; --ink-fill:#ededef; --on-ink:#131418;
   --agent:#fc9e3d; --agent-ink:#fcab57; --agent-wash:rgba(252,158,61,.11); --agent-line:rgba(252,158,61,.40);
   --progress:#6c98f8; --progress-ink:#8fb0ff; --progress-wash:rgba(108,152,248,.13);
@@ -184,7 +193,7 @@ button { cursor: default; font: inherit; color: inherit; }
 .tbl tbody tr:hover td { background: var(--hover); }
 .card { transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 select.inp { cursor: default; }
-.inp:focus { outline: none; box-shadow: 0 0 0 3px var(--focus-ring), 0 0 0 1px var(--sys-accent); }
+.inp:focus { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
 ::selection { background: color-mix(in srgb, var(--sys-accent) 26%, transparent); }
 
 /* ---------------------------------------------------------------- the Mac's own language
@@ -195,13 +204,30 @@ select.inp { cursor: default; }
 :root {
   /* System accent: AccentColor (CSS Color 4), WebKit's own keyword on macOS, else the default blue. */
   --sys-accent: #007aff;
-  --focus-ring: color-mix(in srgb, var(--sys-accent) 50%, transparent);
-  --menu-bg: var(--float-bg);
+  /* Keyboard focus (NU1): the accent itself, solid, never a tint, drawn as a 2 px ring. With the default accent it keeps
+     3:1 or more against --ground, --side and --raised in both themes (WCAG 1.4.11; tokens.test.ts measures it). */
+  --focus-ring: var(--sys-accent);
+  --menu-bg: var(--mat-thin);
   --menu-shadow: var(--pop-shadow);
 }
-.dark { --sys-accent: #0a84ff; --focus-ring: color-mix(in srgb, var(--sys-accent) 60%, transparent); }
-@supports (color: AccentColor) { :root, .dark { --sys-accent: AccentColor; --focus-ring: color-mix(in srgb, AccentColor 50%, transparent); } }
-@supports (color: -apple-system-control-accent) { :root, .dark { --sys-accent: -apple-system-control-accent; --focus-ring: color-mix(in srgb, -apple-system-control-accent 50%, transparent); } }
+.dark { --sys-accent: #0a84ff; --focus-ring: var(--sys-accent); }
+@supports (color: AccentColor) { :root, .dark { --sys-accent: AccentColor; --focus-ring: AccentColor; } }
+@supports (color: -apple-system-control-accent) { :root, .dark { --sys-accent: -apple-system-control-accent; --focus-ring: -apple-system-control-accent; } }
+/* Any other accent keeps 3:1 as well: the ring keeps the accent's hue and chroma but caps its OKLab lightness at .59 on
+   the light grounds (pink, orange, yellow, green and graphite otherwise fall to 1.4-2.9:1) and floors it at .6 on the dark
+   ones. Only where the engine can derive a colour from the accent it actually uses, so an unsupported form never drops the
+   ring. The default blues barely move (lightness .603 to .59; .624 stays). */
+@supports (color: oklch(from #000 min(l, .59) c h)) and ((not (color: AccentColor)) or (color: oklch(from AccentColor l c h))) and ((not (color: -apple-system-control-accent)) or (color: oklch(from -apple-system-control-accent l c h))) {
+  :root { --focus-ring: oklch(from var(--sys-accent) min(l, .59) c h); }
+  .dark { --focus-ring: oklch(from var(--sys-accent) max(l, .6) c h); }
+}
+/* Forced colours (Windows contrast themes; NU3): the ring is the system's Highlight, and rings drawn with a box shadow
+   (fields, app chrome), which forced colours remove, become outlines. */
+@media (forced-colors: active) {
+  :root, .dark { --focus-ring: Highlight; }
+  :focus-visible, .inp:focus { outline: 2px solid Highlight !important; }
+  .mi:focus-visible { outline-offset: -2px; }
+}
 html { scrollbar-width: thin; scrollbar-color: var(--hair3) transparent; }
 * { scrollbar-width: thin; }
 input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--sys-accent); }
@@ -226,7 +252,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
    A menu is above everything except toasts and the lock screen. */
 .mini-menu-backdrop { position: fixed; inset: 0; z-index: 69; -webkit-app-region: no-drag; }
 .mini-menu { position: fixed; z-index: 70; -webkit-app-region: no-drag; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; box-sizing: border-box; padding: 5px; border-radius: var(--r-md);
-  background: var(--menu-bg); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--menu-shadow);
+  background: var(--menu-bg); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
   display: flex; flex-direction: column; gap: 0; font-size: var(--fs-body); transform-origin: top left; animation: mini-menu-in var(--dur-fast) var(--ease); }
 .mini-menu.up { transform-origin: bottom left; }
 /* Not yet shown: the native pages are still being swapped for pictures. Focusable, so keys work at once. */
@@ -324,7 +350,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mini-toasts > .mini-toast.behind > * { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .mini-toasts > .mini-toast > * { transition: opacity var(--dur-base) var(--ease); }
 .mini-toast { box-sizing: border-box; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 7px 8px 7px 14px; border-radius: var(--r-xl);
-  background: var(--float-bg); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--pop-shadow); color: var(--ink); font-size: var(--fs-body);
+  background: var(--mat-thin); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); color: var(--ink); font-size: var(--fs-body);
   animation: mini-rise var(--dur-layout) var(--ease) backwards; touch-action: pan-y; }
 .mini-toast .ti { display: flex; flex: none; color: var(--muted); }
 .mini-toast.agent .ti, .mini-toast.needs .ti { color: var(--agent); }
@@ -362,11 +388,20 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .mini-dialog, :root:not([data-motion="full"]) .mini-sheet, :root:not([data-motion="full"]) .mini-menu, :root:not([data-motion="full"]) .mini-toast { animation-name: mini-fade; }
 }
-@media (prefers-reduced-transparency: reduce) {
-  .mini-menu, .mini-toast { background: var(--pop); -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* ---------------------------------------------------------------- materials turn opaque (NU9)
+   When transparency is reduced (Mini's html[data-transparency="reduced"] or the system setting), contrast is raised or
+   colours are forced, and where the engine cannot blur, every material becomes its solid surface with no blur and no rim.
+   These are tokens, so menus, toasts, the palette, the island card and apps' own materials all follow. */
+:root[data-transparency="reduced"], :root[data-transparency="reduced"] :is(.mini, .dark) {
+  --mat-thin: var(--pop); --mat-regular: var(--sheet); --mat-chrome: var(--raised); --mat-rim: 0 0 #0000;
+  --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none; --blur: none;
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root, .mini, .dark, .mini.dark { --mat-thin: var(--pop); --mat-regular: var(--sheet); --mat-chrome: var(--raised); --mat-rim: 0 0 #0000;
+    --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none; --blur: none; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .mini-menu, .mini-toast { background: var(--pop); }
+  :root, .mini, .dark, .mini.dark { --mat-thin: var(--pop); --mat-regular: var(--sheet); --mat-chrome: var(--raised); --mat-rim: 0 0 #0000; }
 }
 
 /* ---------------------------------------------------------------- focus: every kit control shows where the keyboard is

@@ -35,7 +35,9 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
     }
     if (changed || Object.keys(heights).length !== order.length) setHeights(next);
   });
-  if (!order.length) { if (open) setOpen(false); return null; }
+  // The live region stays mounted while empty: screen readers announce what is added to a region that already exists,
+  // and often miss a region that arrives together with its first toast. Unnamed while empty, so it is no landmark.
+  if (!order.length) { if (open) setOpen(false); return <section class="mini-toasts" aria-live="polite" style={{ height: 0, pointerEvents: "none" }} />; }
   let y = 0;
   const ys = order.map((t) => { const v = y; y += (heights[String(t.id)] ?? 44) + GAP; return v; });
   const total = Math.max(0, y - GAP);

@@ -285,7 +285,7 @@ export function Palette() {
 
   return (
     <>
-      <div class="pal-scrim" onClick={close} />
+      <div class="pal-scrim" aria-hidden="true" onClick={close} />
       <div ref={root} class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
         <div class="pal-head">
           <Icon name="search" size={17} color="var(--muted)" />

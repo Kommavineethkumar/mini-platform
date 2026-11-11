@@ -1,0 +1,115 @@
+//! The title bar of every shell window, main and pop-out (NU11; `developer/ui-guidelines.md`, "Windows and title bars").
+//!
+//! macOS: the title bar is transparent and the shell runs under it. The traffic lights sit on the sidebar's first row
+//! (`macos::place_traffic_lights`) and the shell keeps that corner free for them (`.shell.traffic`, `html.mini-macos`).
+//!
+//! Windows and Linux: the operating system draws the title bar and its controls, and Mini never replaces them. The native
+//! frame is what gives Windows 11 its Snap Layouts flyout on the Maximize button, Aero Snap, the system menu and caption
+//! buttons that assistive technology knows, and gives Linux its window manager's title bar and keyboard moves. A custom
+//! bar would have to rebuild each of those, so the shell draws no window controls and reserves no room for them there.
+
+use tao::window::WindowBuilder;
+
+/// How a platform's windows draw their title bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TitleBar {
+    /// macOS: transparent, with the content full size beneath it and no title text; the traffic lights float over the shell.
+    Overlay,
+    /// Windows and Linux: the operating system's own title bar and caption buttons, untouched.
+    Native,
+}
+
+impl TitleBar {
+    /// The title bar for a platform as the shell names it (`window.__MINI__.platform`: `macos`, `windows` or `linux`).
+    pub fn for_platform(platform: &str) -> Self {
+        if platform == "macos" {
+            Self::Overlay
+        } else {
+            Self::Native
+        }
+    }
+
+    /// This build's title bar.
+    pub fn current() -> Self {
+        if cfg!(target_os = "macos") {
+            Self::Overlay
+        } else {
+            Self::Native
+        }
+    }
+
+    /// Whether the shell must leave the window's top-left corner to the traffic lights: only macOS draws window controls
+    /// over the content.
+    pub fn reserves_traffic_lights(self) -> bool {
+        self == Self::Overlay
+    }
+
+    /// Give a window being built this title bar. Decorations stay on everywhere: on macOS they are the traffic lights,
+    /// elsewhere the whole native frame.
+    pub fn apply(self, wb: WindowBuilder) -> WindowBuilder {
+        let wb = wb.with_decorations(true);
+        match self {
+            Self::Native => wb,
+            Self::Overlay => overlay(wb),
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn overlay(wb: WindowBuilder) -> WindowBuilder {
+    use tao::platform::macos::WindowBuilderExtMacOS;
+    wb.with_titlebar_transparent(true).with_fullsize_content_view(true).with_title_hidden(true)
+}
+
+/// Only macOS can draw an overlay title bar; elsewhere the window keeps the native one.
+#[cfg(not(target_os = "macos"))]
+fn overlay(wb: WindowBuilder) -> WindowBuilder {
+    wb
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_macos_draws_over_the_content() {
+        assert_eq!(TitleBar::for_platform("macos"), TitleBar::Overlay);
+        for platform in ["windows", "linux", "ios", "android", ""] {
+            assert_eq!(TitleBar::for_platform(platform), TitleBar::Native, "{platform}");
+        }
+        assert!(TitleBar::Overlay.reserves_traffic_lights());
+        assert!(!TitleBar::Native.reserves_traffic_lights());
+    }
+
+    #[test]
+    fn this_build_gets_its_platform_title_bar() {
+        let expected = if cfg!(target_os = "macos") { TitleBar::Overlay } else { TitleBar::Native };
+        assert_eq!(TitleBar::current(), expected);
+    }
+
+    #[test]
+    fn native_controls_stay_on_whatever_the_builder_asked_before() {
+        for title_bar in [TitleBar::Overlay, TitleBar::Native] {
+            let wb = title_bar.apply(WindowBuilder::new().with_decorations(false));
+            assert!(wb.window.decorations, "{title_bar:?} must keep the native window controls");
+            assert!(!wb.window.transparent, "{title_bar:?}: transparency is the caller's choice (glass), not the title bar's");
+        }
+    }
+
+    /// Window creation needs an event loop, so the call sites are checked as source: every shell window takes its title bar
+    /// from here, and nothing in the crate turns the native frame or its buttons off.
+    #[test]
+    fn no_window_hides_the_native_controls() {
+        let sources = [("app.rs", include_str!("app.rs")), ("native.rs", include_str!("native.rs")), ("win.rs", include_str!("win.rs")), ("macos.rs", include_str!("macos.rs"))];
+        for (name, src) in sources {
+            for banned in ["with_decorations(false)", "set_decorations(false)", "with_titlebar_hidden(true)", "with_titlebar_buttons_hidden(true)", "with_undecorated_shadow("] {
+                assert!(!src.contains(banned), "{name} calls {banned}");
+            }
+        }
+        assert_eq!(include_str!("app.rs").matches("TitleBar::current().apply(").count(), 1, "the main window");
+        assert_eq!(include_str!("native.rs").matches("TitleBar::current().apply(").count(), 1, "pop-out windows");
+        for (name, src) in [("app.rs", include_str!("app.rs")), ("native.rs", include_str!("native.rs"))] {
+            assert!(!src.contains("with_titlebar_transparent("), "{name} sets the title bar itself instead of through titlebar.rs");
+        }
+    }
+}

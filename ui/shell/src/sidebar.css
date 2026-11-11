@@ -48,7 +48,7 @@
 .sidebar.glass { background: var(--sb-tint, transparent); }
 .sidebar .grow { flex: 1; min-width: 0; }
 :where(.sidebar) button { font: inherit; color: inherit; cursor: default; -webkit-tap-highlight-color: transparent; }
-.sidebar button:focus-visible { outline: 2px solid color-mix(in srgb, var(--sb-accent) 70%, transparent); outline-offset: -2px; }
+.sidebar button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .sidebar .num { font-variant-numeric: tabular-nums; letter-spacing: 0; }
 
 /* band: workspace switcher and the sidebar menu (drag region of the window) */

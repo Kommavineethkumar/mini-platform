@@ -148,7 +148,7 @@ export function Frame() {
       <FrameLayer />
       {sidebarSheet.value && (mode !== "full") && (
         <>
-          {!peek && <div class="sb-scrim" onClick={() => { sidebarSheet.value = false; }} />}
+          {!peek && <div class="sb-scrim" aria-hidden="true" onClick={() => { sidebarSheet.value = false; }} />}
           <Sidebar sheet peek={peek} onPeekEnter={() => { peekHovered.current = true; }} onPeekLeave={leavePeek} onPeekBlur={blurPeek} />
         </>
       )}

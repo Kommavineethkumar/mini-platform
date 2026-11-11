@@ -30,6 +30,7 @@ pub mod picker;
 pub mod registry;
 pub mod scripts;
 pub mod shortcuts;
+pub mod titlebar;
 pub mod window_state;
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
