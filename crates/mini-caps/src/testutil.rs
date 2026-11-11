@@ -109,6 +109,13 @@ impl HostEnv for FakeEnv {
             .insert(key.into(), value.clone());
         Ok(())
     }
+    fn kv_compare_exchange(&self, ns: &str, key: &str, expected: Option<&Value>, value: Option<&Value>) -> MiniResult<bool> {
+        let mut all = self.kv.lock().unwrap();
+        let map = all.entry(ns.into()).or_default();
+        if map.get(key) != expected { return Ok(false); }
+        if let Some(value) = value { map.insert(key.into(), value.clone()); } else { map.remove(key); }
+        Ok(true)
+    }
     fn kv_delete(&self, ns: &str, key: &str) -> MiniResult<()> {
         if let Some(m) = self.kv.lock().unwrap().get_mut(ns) {
             m.remove(key);

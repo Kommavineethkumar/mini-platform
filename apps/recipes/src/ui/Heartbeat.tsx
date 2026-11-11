@@ -7,7 +7,7 @@ import { type RoutineRow, api, explain } from "./api";
 
 type Kind = "interval" | "daily" | "weekdays";
 
-export function HeartbeatSheet({ routine, presetChat, onClose, onSaved }: { routine?: RoutineRow; presetChat?: string; onClose: () => void; onSaved: () => void }) {
+export function HeartbeatSheet({ routine, presetChat, bot, onClose, onSaved }: { routine?: RoutineRow; presetChat?: string; bot?: boolean; onClose: () => void; onSaved: () => void }) {
   const sug: ScheduleForm = routine?.schedule ?? { kind: "weekdays", at: "09:00" };
   const [label, setLabel] = useState(routine?.label ?? "");
   const [chat, setChat] = useState(routine?.heartbeat?.conversationId ?? presetChat ?? "");
@@ -16,7 +16,7 @@ export function HeartbeatSheet({ routine, presetChat, onClose, onSaved }: { rout
   const [every, setEvery] = useState(String(sug.every ?? 60));
   const [unit, setUnit] = useState<"minutes" | "hours">(sug.kind === "hours" ? "hours" : "minutes");
   const [at, setAt] = useState(sug.at ?? "09:00");
-  const [mode, setMode] = useState<Mode>(routine?.mode ?? "ask");
+  const [mode, setMode] = useState<Mode>(routine?.mode ?? (bot ? "read" : "ask"));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -75,6 +75,7 @@ export function HeartbeatSheet({ routine, presetChat, onClose, onSaved }: { rout
           <Select<"minutes" | "hours"> label="Unit" value={unit} onChange={setUnit} options={[{ value: "minutes", label: "Minutes" }, { value: "hours", label: "Hours" }]} />
         </div>
       ) : <Field label="At" value={at} onInput={setAt} type="time" />}
+      {bot && <div class="rc-sub">Bot responsibilities run read-only, even if a less restrictive mode is selected here.</div>}
       <Select<Mode> label="The agent may" value={mode} onChange={setMode} options={[{ value: "read", label: "Read only" }, { value: "ask", label: "Ask before acting" }, { value: "full", label: "Act on its own" }]} />
       <div class="rc-sub">Your Agent mode setting still applies: this can only lower it. After 5 failed runs in a row the routine pauses itself. If the chat is deleted it pauses too.</div>
       {error && <div class="rc-err" role="alert">{error}</div>}

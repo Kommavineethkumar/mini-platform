@@ -52,6 +52,10 @@ impl HostEnv for HostEnvImpl {
         self.state.store.kv_set(namespace, key, value)
     }
 
+    fn kv_compare_exchange(&self, namespace: &str, key: &str, expected: Option<&Value>, value: Option<&Value>) -> MiniResult<bool> {
+        self.state.store.kv_compare_exchange(namespace, key, expected, value)
+    }
+
     fn kv_delete(&self, namespace: &str, key: &str) -> MiniResult<()> {
         self.state.store.kv_delete(namespace, key).map(|_| ())
     }

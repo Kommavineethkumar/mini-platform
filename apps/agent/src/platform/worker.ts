@@ -52,6 +52,12 @@ export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
       return { status: "expired", note: "No decision arrived while the agent was running headless." };
     },
     store: {
+      async compareExchange(key, expected, replacement) {
+        const wrap = (v: unknown) => v === undefined ? { present: false } : { present: true, value: v };
+        const r = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchange", { key, expected: wrap(expected), replacement: wrap(replacement), expectedWorkspace: ctx.context?.workspace });
+        if (typeof r?.swapped !== "boolean") throw Object.assign(new Error("Host does not support atomic storage."), { code: "unsupported_atomic_response" });
+        return r.swapped;
+      },
       async get(key) {
         const r = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key });
         return (r?.value ?? undefined) as never;

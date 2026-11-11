@@ -18,6 +18,12 @@ function fakeCtx(script: unknown[][], invoke: (args: any) => unknown = () => ({ 
     },
     async cap(cap: string, op: string, args: any = {}) {
       calls.push({ cap, op, args });
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const old = kv.get(args.key), expected = args.expected.present ? args.expected.value : undefined;
+        if (JSON.stringify(old) !== JSON.stringify(expected)) return { swapped: false };
+        if (args.replacement.present) kv.set(args.key, JSON.parse(JSON.stringify(args.replacement.value))); else kv.delete(args.key);
+        return { swapped: true };
+      }
       if (cap === "storage.kv" && op === "get") return { value: kv.has(args.key) ? JSON.parse(JSON.stringify(kv.get(args.key))) : undefined };
       if (cap === "storage.kv" && op === "set") return void kv.set(args.key, JSON.parse(JSON.stringify(args.value)));
       if (cap === "storage.kv" && op === "delete") return void kv.delete(args.key);
@@ -33,6 +39,13 @@ function fakeCtx(script: unknown[][], invoke: (args: any) => unknown = () => ({ 
 }
 
 describe("worker", () => {
+  it("does not recreate a deleted bot when mustExist is omitted", async () => {
+    const { ctx, calls, kv } = fakeCtx([]);
+    kv.set("send-outbox:deleted-bot", { deleted: true, id: "tombstone", started: true });
+    await expect(worker["agent.ask.v1"]({ prompt: "scheduled", conversationId: "deleted-bot" }, ctx as never)).rejects.toThrow("deletion");
+    expect(kv.has("conv:deleted-bot")).toBe(false);
+    expect(calls.some((call) => call.cap === "model" && call.op === "complete")).toBe(false);
+  });
   it("agent.ask.v1 runs the loop headless and returns the answer and run id", async () => {
     const { ctx, calls } = fakeCtx([
       [{ type: "tool_use", id: "t1", name: "notes__create__v1", input: { text: "milk" } }, { type: "done", stopReason: "tool_use", usage: { inputTokens: 50, outputTokens: 8 } }],
@@ -143,6 +156,17 @@ describe("sub-tasks, modes and questions in the worker", () => {
     expect(stored).toMatchObject({ parentRunId: "run_parent", origin: "worker" });
     // sub-runs are not tasks of their own
     expect((await worker["agent.runs.list.v1"]({}, ctx as never)).runs).toEqual([]);
+  });
+
+  it("runs bot responsibilities read-only even if the caller requests full", async () => {
+    const { ctx, calls, kv } = fakeCtx([say("Checked")]);
+    kv.set("conv:bot", { id: "bot", bot: true, botRole: "Researcher", botInstructions: "Be concise", title: "Scout", createdAt: 1, updatedAt: 1, items: [], history: [] });
+    const out = await worker["agent.ask.v1"]({ prompt: "check", conversationId: "bot", mustExist: true, mode: "full" }, ctx as never);
+    expect(out.status).toBe("done");
+    const req = calls.find((c) => c.cap === "model" && c.op === "complete")!.args;
+    expect(req.system).toContain("Researcher");
+    expect(req.tools.map((t: any) => t.name)).not.toContain("notes__create__v1");
+    expect(kv.has("conv-lock:bot")).toBe(false);
   });
 
   it("agent.delegate.v1 needs a task", async () => {

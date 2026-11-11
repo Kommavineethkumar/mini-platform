@@ -14,7 +14,7 @@ describe("composer drafts", () => {
     const c = {
       followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
       loadSkills: async () => {}, draftOf: async (id: string | undefined) => drafts.get(id) ?? "",
-      saveDraft: (id: string | undefined, text: string) => drafts.set(id, text), send: async () => {},
+      saveDraft: (id: string | undefined, text: string) => drafts.set(id, text), send: async () => true,
     };
     const state = (id?: string) => ({ conv: id ? { id } : undefined, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off" });
     const show = async (id?: string) => { await act(async () => { render(<Composer key={id ?? "new"} c={c as never} s={state(id) as never} />, root); }); };
@@ -26,7 +26,7 @@ describe("composer drafts", () => {
     await show();
     input = root.querySelector("textarea")!;
     expect(input.value).toBe("unfinished");
-    await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); });
     await show("existing");
     await show();
     expect(root.querySelector("textarea")!.value).toBe("");

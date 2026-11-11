@@ -2,7 +2,7 @@
 import type { InitInfo, Mini } from "@mini/sdk";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots } from "../core/control";
-import { AgentSession, compactChat, errMessage, type FollowUp, type SessionState } from "../core/loop";
+import { AgentSession, compactChat, errMessage, type FollowUp, type Queued, type SessionState } from "../core/loop";
 import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { splitFiles } from "../core/files";
 import { MemoryEngine, type ChatForget, type MemoryContext, type MemoryItem, type MemoryType, type SaveResult, type ScopeKind } from "../core/memory";
@@ -126,6 +126,7 @@ export interface UiState {
   attachments: ContextAttachment[];
   /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
   prefill?: { text: string; n: number };
+  failedSend?: Queued;
   attaching?: string;
   error?: string;
   /** A short result line ("Summarized 12 earlier messages."), cleared by the next send. */
@@ -278,6 +279,21 @@ export class Controller {
       (st) => this.onSession(sess, st),
       this.slots,
       () => readSettings(this.mini.settings).followUp,
+      async (q, id) => {
+        if (!id) throw new Error("No conversation for recovery");
+        const outbox = await this.platform.store.get<Queued[]>(K.outbox(id));
+        if (q.id.startsWith("out_")) {
+          if (this.state.conv?.id === id) this.set({ failedSend: outbox?.[0] });
+          return;
+        }
+        if (this.state.conv?.id === id) this.set({ failedSend: q });
+        await this.platform.store.set(K.failedSend(id), q);
+      },
+      async (q, id) => {
+        if (!id || !q.id.startsWith("out_")) return;
+        const remaining = await this.store.updateOutbox<Queued>(id, (items) => items.filter((item) => item.id !== q.id));
+        if (this.state.conv?.id === id && this.state.failedSend?.id === q.id) this.set({ failedSend: remaining[0] });
+      },
     );
     return sess;
   }
@@ -499,7 +515,9 @@ export class Controller {
       const run = await this.store.getRun(r);
       if (run) runs[r] = run;
     }));
-    this.set({ conv, runs });
+    const outbox = await this.platform.store.get<Queued[]>(K.outbox(id));
+    const failedSend = outbox?.[0] ?? await this.platform.store.get<Queued>(K.failedSend(id));
+    this.set({ conv, runs, failedSend });
     this.set({ session: this.currentSessionState() });
     this.mini.kv.set(LAST_CONV, id).catch(() => {});
     void this.markSeen(conv);
@@ -510,11 +528,41 @@ export class Controller {
     }
   }
 
+  /** A bot is a named persistent conversation, using the same permissions and agent runtime as chat. */
+  async createBot(name: string, role = "Assistant", instructions = "") {
+    const title = name.trim();
+    if (!title || title.length > 80) throw new Error("Enter a name of up to 80 characters.");
+    if (role.length > 500 || instructions.length > 20_000) throw new Error("Role or instructions are too long.");
+    const now = Date.now();
+    const conv: Conversation = { id: `conv_${crypto.randomUUID()}`, bot: true, botRole: role.trim(), botInstructions: instructions.trim(), title, titleSet: true, createdAt: now, updatedAt: now, items: [], history: [] };
+    const cas = this.platform.store.compareExchange;
+    if (!cas) throw new Error("This host does not support safe bot runs.");
+    const probe = { id: crypto.randomUUID(), at: now };
+    if (!await cas(K.lock(conv.id), undefined, probe)) throw new Error("Could not verify atomic storage.");
+    if (!await cas(K.lock(conv.id), probe, undefined)) throw new Error("Could not release the bot setup claim.");
+    await this.store.saveConversation(conv);
+    this.set({ convs: await this.store.listConversations() });
+    await this.open(conv.id);
+  }
+
+  async configureBot(id: string, role: string, instructions: string) {
+    if (role.length > 500 || instructions.length > 20_000) throw new Error("Role or instructions are too long.");
+    await this.patchConv(id, { botRole: role.trim(), botInstructions: instructions.trim() });
+  }
+
+  async botLock(id: string) { return this.platform.store.get(K.lock(id)); }
+  async recoverBot(id: string, observed: unknown) { return this.store.recoverBotLock(id, observed); }
+  async botDeletion(id: string) {
+    const value = await this.platform.store.get<{ deleted?: boolean }>(K.outbox(id));
+    return value?.deleted === true ? value : undefined;
+  }
+  async recoverBotDeletion(id: string, observed: unknown) { return this.store.recoverBotDeletion(id, observed); }
+
   /** A new, empty chat. Runs in other chats keep going. */
   newChat() {
     // A draft that already started keeps running (it is in `pending` until its chat exists); an unused one is dropped.
     this.draftSession = undefined;
-    this.set({ conv: undefined, attachments: [], session: idleSession() });
+    this.set({ conv: undefined, attachments: [], failedSend: undefined, session: idleSession() });
     try {
       this.mini.ui.setTitle("New chat", "Agent");
     } catch {
@@ -536,6 +584,30 @@ export class Controller {
    * made for it are removed when the person chose to and the app has a delete action. Files that replaced something stay.
    */
   async remove(id: string, choices: DeleteChoices = {}): Promise<DeleteOutcome> {
+    const chat = await this.store.getConversation(id);
+    if (!chat) {
+      const deletion = await this.botDeletion(id) as { started?: boolean } | undefined;
+      if (!deletion?.started) throw new Error("Conversation no longer exists.");
+      return this.store.withBotDeletion(id, (check) => this.store.withBotLock(id, async () => {
+        if (await this.store.getConversation(id)) throw new Error("Conversation changed; retry deletion.");
+        await check();
+        await this.store.finishBotDeletion(id);
+        this.set({ convs: this.state.convs.filter((c) => c.id !== id) });
+        if (this.state.conv?.id === id) this.newChat();
+        return { forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 };
+      }, true, true));
+    }
+    if (!chat.bot) return this.removeUnlocked(id, choices);
+    // ponytail: external file deletes are not journaled; retrying partial cleanup could repeat them.
+    if (choices.deleteFiles) throw new Error("Delete bot-created files separately before deleting the bot; automatic file deletion cannot be retried safely.");
+    return this.store.withBotDeletion(id, (check) => this.store.withBotLock(id, async () => {
+      if (!(await this.store.getConversation(id))?.bot) throw new Error("Bot no longer exists.");
+      await check();
+      return this.removeUnlocked(id, choices);
+    }, true));
+  }
+
+  private async removeUnlocked(id: string, choices: DeleteChoices): Promise<DeleteOutcome> {
     const sess = this.sessionOf(id);
     if (sess) {
       sess.stop();
@@ -546,7 +618,7 @@ export class Controller {
     this.draftTimers.delete(id);
     this.pendingDrafts.delete(id);
     const out: DeleteOutcome = { forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 };
-    const chat = (await this.store.getConversation(id).catch(() => undefined)) ?? undefined;
+    const chat = (await this.store.getConversation(id)) ?? undefined;
     const mctx = this.memoryContext(chat);
     // Files first: the run records that list them go with the chat.
     const { files } = await this.store.chatFiles(id).catch(() => ({ files: [] as Awaited<ReturnType<AgentStore["chatFiles"]>>["files"] }));
@@ -564,7 +636,8 @@ export class Controller {
         }
       }
     } else out.filesKept += removable.length;
-    const gone = await this.memory.forgetChat(id, mctx, { forget: choices.forgetMemory }).catch((): ChatForget => ({ forgotten: [], revived: 0, detached: 0 }));
+    const forgetting = this.memory.forgetChat(id, mctx, { forget: choices.forgetMemory, strict: !!chat?.bot });
+    const gone = chat?.bot ? await forgetting : await forgetting.catch((): ChatForget => ({ forgotten: [], revived: 0, detached: 0 }));
     out.forgotten = gone.forgotten.length;
     const runIds = Object.values(this.state.runs).filter((r) => r.conversationId === id).map((r) => r.id);
     await this.store.deleteConversation(id);
@@ -583,7 +656,7 @@ export class Controller {
   // ---------------------------------------------------------------- the chat list (H1c)
 
   private async patchConv(id: string, patch: Parameters<AgentStore["updateConversation"]>[1]) {
-    const c = await this.store.updateConversation(id, patch);
+    const c = await this.store.withBotLock(id, () => this.store.updateConversation(id, patch), true);
     if (!c) return;
     this.set({
       convs: this.state.convs.map((x) => (x.id === id ? { ...x, ...convSummary(c) } : x)),
@@ -649,7 +722,7 @@ export class Controller {
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     if (conv.lastStatus === "waiting" || conv.lastStatus === "running") return;
     if (!((conv.doneAt ?? 0) > (conv.seenAt ?? 0))) return;
-    await this.patchConv(conv.id, { seenAt: Date.now() });
+    await this.patchConv(conv.id, { seenAt: Date.now() }).catch(() => {});
   }
 
   /** Search titles and what you wrote. An empty query clears the search. */
@@ -701,9 +774,10 @@ export class Controller {
    * Send a message. A message that starts with `/name` runs a skill (its instructions go with the message) and
    * `/compact [focus]` summarises older messages. `literal` skips that (text handed in by other views is never a command).
    */
-  async send(text: string, opts: { literal?: boolean; how?: FollowUp } = {}): Promise<void> {
+  async send(text: string, opts: { literal?: boolean; how?: FollowUp } = {}): Promise<boolean | void> {
     const t = text.trim();
     if (!t) return;
+    if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
     if (!this.state.models.length) {
       this.set({ error: "Add a model in Settings › Models first." });
       return;
@@ -713,7 +787,7 @@ export class Controller {
       const slash = parseSlash(t, this.state.skills);
       if (slash.kind === "command") {
         await this.compact(slash.arg);
-        return;
+        return true;
       }
       if (slash.kind === "unknown") {
         this.set({ error: `There is no skill or command called /${slash.name}.` });
@@ -732,14 +806,21 @@ export class Controller {
     }
     const sess = this.session;
     const convId = this.state.conv?.id;
-    sess.send(t, attachments, opts.how);
-    if (!convId && !this.pending.includes(sess)) this.pending.push(sess);
-    if (convId) {
-      clearTimeout(this.draftTimers.get(convId));
-      this.draftTimers.delete(convId);
-      void this.store.setDraft(convId, "").catch(() => {});
+    let journalId: string | undefined;
+    if (convId && this.state.conv?.bot) {
+      journalId = `out_${globalThis.crypto.randomUUID()}`;
+      const q: Queued = { id: journalId, text, attachments };
+      try {
+        await this.store.updateOutbox<Queued>(convId, (items) => [...items, q]);
+      } catch {
+        this.set({ error: "Could not safely save this message; it was not sent." });
+        return;
+      }
     }
-    this.set({ attachments: [], error: undefined, info: undefined });
+    sess.send(t, attachments, journalId ? "queue" : opts.how, journalId);
+    if (!convId && !this.pending.includes(sess)) this.pending.push(sess);
+    this.set({ attachments: this.state.attachments.filter((a) => !attachments.includes(a)), error: undefined, info: undefined });
+    return true;
   }
 
   /** `/compact`: replace older messages of the open chat by a summary. */
@@ -760,7 +841,7 @@ export class Controller {
     this.set({ compacting: true, error: undefined, info: undefined });
     try {
       const pm = parseModelKey(this.state.model);
-      const r = await compactChat(this.platform, { conversationId: conv.id, provider: pm.provider, model: pm.model, contextWindow: this.window(), focus: focus || undefined });
+      const r = await this.store.withBotLock(conv.id, () => compactChat(this.platform, { conversationId: conv.id, provider: pm.provider, model: pm.model, contextWindow: this.window(), focus: focus || undefined }));
       this.set({
         info: !r ? "Nothing to summarize yet." : r.replaced ? `Summarized ${r.replaced} earlier message${r.replaced === 1 ? "" : "s"}.` : `Shortened ${r.shrunk} old tool result${r.shrunk === 1 ? "" : "s"}.`,
       });
@@ -935,7 +1016,44 @@ export class Controller {
     this.session.stop();
   }
 
+  async restoreFailedSend(currentText = "") {
+    if (currentText || this.state.attachments.length) {
+      this.set({ error: "Empty the composer and remove its attachments before restoring a saved message." });
+      return;
+    }
+    const id = this.state.conv?.id;
+    const q = this.state.failedSend;
+    if (!id || !q) return;
+    // Restoring is explicit; it never starts a run. Keep the stored copy until the user discards it.
+    this.set({ attachments: mergeAttachments(this.state.attachments, q.attachments ?? []), prefill: { text: q.text, n: (this.state.prefill?.n ?? 0) + 1 } });
+  }
+
+  async discardFailedSend() {
+    const id = this.state.conv?.id;
+    if (!id) return;
+    try {
+      const q = this.state.failedSend;
+      if (!q) return;
+      if (q.id.startsWith("out_")) {
+        const remaining = await this.store.withBotLock(id, async () => {
+          if (!(await this.store.getConversation(id))?.bot) throw new Error("Bot no longer exists.");
+          return this.store.updateOutbox<Queued>(id, (items) => items.filter((item) => item.id !== q.id));
+        }, true);
+        this.set({ failedSend: remaining[0] });
+      } else {
+        await this.platform.store.delete?.(K.failedSend(id));
+        this.set({ failedSend: undefined });
+      }
+      this.session.clearFailure();
+    } catch (e) { this.set({ error: `Could not clear unsent message: ${errMessage(e)}` }); }
+  }
+
   removeQueued(id: string) {
+    // ponytail: bot queues cannot be removed without coordinating dispatch and journal ownership.
+    if (this.state.conv?.bot) {
+      this.set({ error: "Queued bot messages cannot be removed while they may be dispatched." });
+      return;
+    }
     this.session.remove(id);
   }
 

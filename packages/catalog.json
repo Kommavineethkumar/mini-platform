@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.4.0",
-    "sha256": "d98a88a09294a78bcdfcb8927e0adf7d95f1c2937aab028ee246e145a720ba40",
-    "size": 170393,
+    "version": "1.4.2",
+    "sha256": "002bacaaaa626c4c499efba4c901f68f12c09b6d9ba3770dbea3231f6859d51e",
+    "size": 187711,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.4.0",
+      "version": "1.4.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -4486,14 +4486,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.3.0",
-    "sha256": "827c4af0ee8bfdcceebd0250b7c5faf333725152e672245f83cbda7d52c2a64e",
-    "size": 73981,
+    "version": "1.3.1",
+    "sha256": "84cdbb37da97aa2beec58c0e74a660ce524a7706a69998449db2868f1d1393f4",
+    "size": 74278,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.3.0",
+      "version": "1.3.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"

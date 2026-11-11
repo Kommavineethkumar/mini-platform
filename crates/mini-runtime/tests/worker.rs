@@ -150,6 +150,20 @@ async fn run(exec: &QuickJsExecutor, a: &App, action: &str, input: Value, env: A
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn abort_controller_notifies_once_and_honors_removal() {
+    let a = app(r#"export default { async "calc.abort.v1"() {
+        const c = new AbortController(); let fired = 0;
+        const removed = () => { fired += 100; };
+        c.signal.addEventListener("abort", removed);
+        c.signal.removeEventListener("abort", removed);
+        c.signal.addEventListener("abort", () => { fired++; }, { once: true });
+        c.abort(); c.abort(); return { aborted: c.signal.aborted, fired };
+    }};"#, json!([action("calc.abort.v1")]));
+    let out = run(&QuickJsExecutor::new(Limits::default()), &a, "calc.abort.v1", json!({}), Arc::new(FakeEnv::default())).await.unwrap();
+    assert_eq!(out, json!({"aborted": true, "fired": 1}));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn arithmetic_and_ctx_fields() {
     let a = app(
         r#"export default {

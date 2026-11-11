@@ -120,14 +120,15 @@ export class MemoryEngine {
     return l.scope === "person" ? this.person : this.kv;
   }
 
-  private async load(l: Loc): Promise<Shard> {
+  private async load(l: Loc, strict = false): Promise<Shard> {
     const store = this.storeOf(l);
     const empty: Shard = { v: 2, items: [], log: [] };
     if (!store) return empty;
     let raw: unknown;
     try {
       raw = await store.get(locKey(l));
-    } catch {
+    } catch (e) {
+      if (strict) throw e;
       // person-wide storage that the host refuses behaves like an empty store
       return empty;
     }
@@ -153,8 +154,9 @@ export class MemoryEngine {
     if (!list.includes(id)) await this.kv.set(KEY.index, { projects: [...list, id].slice(-100) });
   }
 
-  private async projects(): Promise<string[]> {
-    const idx = await this.kv.get<{ projects?: string[] }>(KEY.index).catch(() => undefined);
+  private async projects(strict = false): Promise<string[]> {
+    const reading = this.kv.get<{ projects?: string[] }>(KEY.index);
+    const idx = strict ? await reading : await reading.catch(() => undefined);
     return Array.isArray(idx?.projects) ? idx!.projects! : [];
   }
 
@@ -793,8 +795,9 @@ export class MemoryEngine {
     return out;
   }
 
-  private async chatLocs(ctx: MemoryContext): Promise<Loc[]> {
-    return [...(this.hasPerson ? [{ scope: "person" } as Loc] : []), { scope: "workspace" }, ...(await this.projects()).map((p): Loc => ({ scope: "project", id: p })), ...(ctx.project && !(await this.projects()).includes(ctx.project) ? [{ scope: "project", id: ctx.project } as Loc] : [])];
+  private async chatLocs(ctx: MemoryContext, strict = false): Promise<Loc[]> {
+    const projects = await this.projects(strict);
+    return [...(this.hasPerson ? [{ scope: "person" } as Loc] : []), { scope: "workspace" }, ...projects.map((p): Loc => ({ scope: "project", id: p })), ...(ctx.project && !projects.includes(ctx.project) ? [{ scope: "project", id: ctx.project } as Loc] : [])];
   }
 
   private onlyFrom(i: MemoryItem, chatId: string): boolean {
@@ -805,18 +808,18 @@ export class MemoryEngine {
    * The chat is being deleted: forget what only it taught (its episodes, proposals and notes the agent took from it), let
    * go of what other chats also taught, and bring back anything its teaching had replaced. `forget: false` only detaches.
    */
-  async forgetChat(chatId: string, ctx: MemoryContext, o: { forget?: boolean } = {}): Promise<ChatForget> {
+  async forgetChat(chatId: string, ctx: MemoryContext, o: { forget?: boolean; strict?: boolean } = {}): Promise<ChatForget> {
     await this.migrate();
     return this.serial(async () => {
       const forget = o.forget ?? this.cfg.forgetWithChat;
       const res: ChatForget = { forgotten: [], revived: 0, detached: 0 };
       // The chat's own working notes die with it.
-      const own = await this.load({ scope: "chat", id: chatId });
+      const own = await this.load({ scope: "chat", id: chatId }, o.strict);
       res.forgotten.push(...own.items);
       await this.kv.delete?.(KEY.chat(chatId));
       await this.kv.delete?.(KEY.chat(chatId) + ".x");
-      for (const loc of await this.chatLocs(ctx)) {
-        const shard = await this.load(loc);
+      for (const loc of await this.chatLocs(ctx, o.strict)) {
+        const shard = await this.load(loc, o.strict);
         const gone = new Set<string>();
         for (const i of shard.items) {
           if (!i.chats.includes(chatId)) continue;
@@ -840,7 +843,8 @@ export class MemoryEngine {
           if (i.conflictWith?.some((x) => gone.has(x))) i.conflictWith = i.conflictWith.filter((x) => !gone.has(x));
         }
         shard.log = shard.log.filter((e) => !gone.has(e.itemId) && !(e.before && gone.has(e.before.id)));
-        await this.store(loc, shard, { aboutMe: true }).catch(() => undefined);
+        if (o.strict) await this.store(loc, shard, { aboutMe: true });
+        else await this.store(loc, shard, { aboutMe: true }).catch(() => undefined);
       }
       return res;
     });

@@ -120,12 +120,14 @@ export default {
     const model = typeof input.model === "string" && input.model ? input.model : cfg.model || undefined;
     const [provider, modelId] = model && model.includes("::") ? model.split("::", 2) : [undefined, model];
     const platform = createWorkerPlatform(ctx);
+    let bot = false;
     if (typeof input.conversationId === "string" && input.conversationId) {
       const store = new AgentStore(platform.store);
       const conv = await store.getConversation(input.conversationId);
+      bot = !!conv?.bot;
       if (!conv && input.mustExist === true) throw Object.assign(new Error("That chat no longer exists."), { code: "not_found", detail: { conversation: input.conversationId } });
       // Two runs in one chat would write over each other: a heartbeat waits for the person's turn to end.
-      if (conv && (conv.lastStatus === "running" || conv.lastStatus === "waiting") && Date.now() - conv.updatedAt < STALE_RUN_MS) {
+      if (conv && !conv.bot && (conv.lastStatus === "running" || conv.lastStatus === "waiting") && Date.now() - conv.updatedAt < STALE_RUN_MS) {
         throw Object.assign(new Error("That chat is busy with another run. Try again when it has finished."), { code: "conflict", detail: { reason: "chat_busy", conversation: conv.id } });
       }
     }
@@ -146,6 +148,7 @@ export default {
     const r = await runTurn(platform, {
       text: prompt,
       conversationId: typeof input.conversationId === "string" ? input.conversationId : undefined,
+      mustExist: input.mustExist === true,
       signal: ac.signal,
       onRun: (run) => {
         watched = run.id;
@@ -154,7 +157,7 @@ export default {
         control,
         memoryConfig: cfg.memoryConfig,
         context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
-        mode: stricter(cfg.mode, input.mode),
+        mode: bot ? "read" : stricter(cfg.mode, input.mode),
         provider,
         model: modelId,
         research: cfg.research,

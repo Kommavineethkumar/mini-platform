@@ -36,12 +36,12 @@ impl Capability for KvCap {
         "storage.kv"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["get", "set", "delete", "list", "getGuarded", "setGuarded", "deleteGuarded", "listGuarded"]
+        &["get", "set", "delete", "list", "getGuarded", "setGuarded", "deleteGuarded", "listGuarded", "compareExchange"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
             "set" | "setGuarded" => SideEffect::Local,
-            "delete" | "deleteGuarded" => SideEffect::Destructive,
+            "delete" | "deleteGuarded" | "compareExchange" => SideEffect::Destructive,
             _ => SideEffect::None,
         }
     }
@@ -74,6 +74,26 @@ impl Capability for KvCap {
                     }
                     env.kv_set(&ns, key, &value)?;
                     json(json!({ "ok": true }))
+                }
+                "compareExchange" => {
+                    // Wrappers distinguish a missing key from a stored JSON null.
+                    let parse = |name: &str| -> MiniResult<Option<Value>> {
+                        let wrapper = call.args.get(name).and_then(Value::as_object).ok_or_else(|| MiniError::invalid(format!("{name} must be an object")))?;
+                        match wrapper.get("present").and_then(Value::as_bool) {
+                            Some(false) if !wrapper.contains_key("value") => Ok(None),
+                            Some(true) if wrapper.contains_key("value") => Ok(wrapper.get("value").cloned()),
+                            _ => Err(MiniError::invalid(format!("invalid {name} wrapper"))),
+                        }
+                    };
+                    let expected = parse("expected")?;
+                    let value = parse("replacement")?;
+                    for v in [expected.as_ref(), value.as_ref()].into_iter().flatten() {
+                        if serde_json::to_vec(v).map(|b| b.len()).unwrap_or(usize::MAX) > MAX_VALUE_BYTES {
+                            return Err(MiniError::invalid("value is larger than 1 MB"));
+                        }
+                    }
+                    let swapped = env.kv_compare_exchange(&ns, key_of(&call.args)?, expected.as_ref(), value.as_ref())?;
+                    json(json!({ "swapped": swapped }))
                 }
                 "delete" | "deleteGuarded" => {
                     env.kv_delete(&ns, key_of(&call.args)?)?;

@@ -66,6 +66,25 @@
     configurable: false,
   });
 
+  // The worker has no DOM; agent cancellation needs this small AbortSignal surface.
+  class AbortSignal {
+    constructor() { this.aborted = false; this.listeners = new Set(); }
+    addEventListener(type, fn) { if (type === "abort" && typeof fn === "function") this.listeners.add(fn); }
+    removeEventListener(type, fn) { if (type === "abort") this.listeners.delete(fn); }
+  }
+  class AbortController {
+    constructor() { this.signal = new AbortSignal(); }
+    abort() {
+      if (this.signal.aborted) return;
+      this.signal.aborted = true;
+      const listeners = [...this.signal.listeners];
+      this.signal.listeners.clear();
+      for (const fn of listeners) fn({ type: "abort", target: this.signal });
+    }
+  }
+  g.AbortSignal = AbortSignal;
+  g.AbortController = AbortController;
+
   // Timers: bounded by the call's deadline on the Rust side; they die with the call.
   let nextTimer = 1;
   const timers = new Map();

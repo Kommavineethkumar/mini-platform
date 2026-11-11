@@ -389,6 +389,9 @@ impl HostEnv for NarrowedEnv {
     fn kv_set(&self, namespace: &str, key: &str, value: &Value) -> MiniResult<()> {
         self.inner.kv_set(namespace, key, value)
     }
+    fn kv_compare_exchange(&self, namespace: &str, key: &str, expected: Option<&Value>, value: Option<&Value>) -> MiniResult<bool> {
+        self.inner.kv_compare_exchange(namespace, key, expected, value)
+    }
     fn kv_delete(&self, namespace: &str, key: &str) -> MiniResult<()> {
         self.inner.kv_delete(namespace, key)
     }

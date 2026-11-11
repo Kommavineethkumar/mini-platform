@@ -1230,6 +1230,25 @@ impl Store {
         Ok(())
     }
 
+    /// Compare decrypted values while holding SQLite's cross-connection write lock.
+    pub fn kv_compare_exchange(&self, namespace: &str, key: &str, expected: Option<&Value>, value: Option<&Value>) -> MiniResult<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_err)?;
+        let stored: Option<String> = tx.query_row("SELECT value FROM kv WHERE namespace = ?1 AND key = ?2", [namespace, key], |r| r.get(0)).optional().map_err(db_err)?;
+        let current: Option<Value> = stored.map(|s| from_json(&self.kv_open(namespace, key, &s)?)).transpose()?;
+        if current.as_ref() != expected {
+            return Ok(false);
+        }
+        if let Some(value) = value {
+            let stored = self.kv_seal(namespace, key, &to_json(value)?)?;
+            tx.execute("INSERT INTO kv (namespace, key, value, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(namespace, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", params![namespace, key, stored, now_ms()]).map_err(db_err)?;
+        } else {
+            tx.execute("DELETE FROM kv WHERE namespace = ?1 AND key = ?2", [namespace, key]).map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(true)
+    }
+
     pub fn kv_delete(&self, namespace: &str, key: &str) -> MiniResult<bool> {
         let n = self
             .conn()
@@ -1460,6 +1479,83 @@ mod tests {
         }
         let s = Store::open(&p).unwrap();
         assert_eq!(s.setting_get("agent.mode").unwrap(), Some(json!("full")));
+    }
+
+    #[test]
+    fn atomic_kv_independent_connections_and_restart() {
+        use std::sync::{Arc, Barrier};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("atomic.db");
+        Store::open(&path).unwrap();
+        let barrier = Arc::new(Barrier::new(8));
+        let workers: Vec<_> = (0..8).map(|i| {
+            let store = Store::open(&path).unwrap();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                (i, store.kv_compare_exchange("app:agent:ws", "claim", None, Some(&json!(i))).unwrap())
+            })
+        }).collect();
+        let wins: Vec<_> = workers.into_iter().map(|w| w.join().unwrap()).filter(|(_, won)| *won).collect();
+        assert_eq!(wins.len(), 1);
+        let reopened = Store::open(&path).unwrap();
+        let winner = json!(wins[0].0);
+        assert_eq!(reopened.kv_get("app:agent:ws", "claim").unwrap(), Some(winner.clone()));
+        assert!(!reopened.kv_compare_exchange("app:agent:ws", "claim", None, Some(&json!(99))).unwrap());
+        assert!(!reopened.kv_compare_exchange("app:agent:ws", "claim", Some(&json!(99)), None).unwrap());
+        assert!(reopened.kv_compare_exchange("app:agent:ws", "claim", Some(&winner), None).unwrap());
+        assert!(reopened.kv_compare_exchange("app:agent:ws", "claim", None, Some(&Value::Null)).unwrap());
+        assert!(!reopened.kv_compare_exchange("app:agent:ws", "claim", None, None).unwrap());
+        assert!(reopened.kv_compare_exchange("app:agent:ws", "claim", Some(&Value::Null), None).unwrap());
+        assert!(reopened.kv_compare_exchange("app:agent:other", "claim", None, Some(&json!(1))).unwrap());
+    }
+
+    #[test]
+    fn atomic_kv_subprocess_worker() {
+        let Ok(path) = std::env::var("MINI_ATOMIC_TEST_DB") else { return };
+        let owner = std::env::var("MINI_ATOMIC_TEST_OWNER").unwrap();
+        let ready = format!("{path}.{owner}.ready");
+        let store = Store::open(std::path::Path::new(&path)).unwrap();
+        std::fs::write(&ready, "ready").unwrap();
+        while !std::path::Path::new(&format!("{path}.start")).exists() { std::thread::sleep(std::time::Duration::from_millis(5)); }
+        if store.kv_compare_exchange("app:agent:ws", "claim", None, Some(&json!(owner))).unwrap() {
+            println!("CLAIM_WON");
+        }
+    }
+
+    #[test]
+    fn atomic_kv_independent_processes() {
+        use std::process::{Command, Stdio};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("atomic.db");
+        Store::open(&path).unwrap();
+        let p = path.to_str().unwrap();
+        let mut children: Vec<_> = (0..4).map(|i| Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::atomic_kv_subprocess_worker", "--nocapture"])
+            .env("MINI_ATOMIC_TEST_DB", p).env("MINI_ATOMIC_TEST_OWNER", i.to_string())
+            .stdout(Stdio::piped()).spawn().unwrap()).collect();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !(0..4).all(|i| std::path::Path::new(&format!("{p}.{i}.ready")).exists()) {
+            if std::time::Instant::now() >= deadline {
+                for c in &mut children { let _ = c.kill(); let _ = c.wait(); }
+                panic!("child processes did not become ready");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        std::fs::write(format!("{p}.start"), "start").unwrap();
+        let outputs: Vec<_> = children.into_iter().map(|c| c.wait_with_output().unwrap()).collect();
+        assert!(outputs.iter().all(|o| o.status.success()));
+        assert_eq!(outputs.iter().filter(|o| String::from_utf8_lossy(&o.stdout).contains("CLAIM_WON")).count(), 1);
+        assert!(Store::open(&path).unwrap().kv_get("app:agent:ws", "claim").unwrap().is_some());
+    }
+
+    #[test]
+    fn atomic_kv_write_failure_rolls_back() {
+        let (_dir, store) = store();
+        store.kv_set("app:agent:ws", "claim", &json!("owner")).unwrap();
+        store.conn().execute_batch("CREATE TRIGGER fail_claim BEFORE UPDATE ON kv BEGIN SELECT RAISE(ABORT, 'injected'); END;").unwrap();
+        assert!(store.kv_compare_exchange("app:agent:ws", "claim", Some(&json!("owner")), Some(&json!("new"))).is_err());
+        assert_eq!(store.kv_get("app:agent:ws", "claim").unwrap(), Some(json!("owner")));
     }
 
     #[test]

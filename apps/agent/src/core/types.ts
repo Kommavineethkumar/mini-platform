@@ -240,6 +240,9 @@ export interface ContextUse {
 }
 
 export interface Conversation {
+  bot?: boolean;
+  botRole?: string;
+  botInstructions?: string;
   id: string;
   title: string;
   createdAt: number;
@@ -272,6 +275,7 @@ export interface Conversation {
 }
 
 export interface ConversationSummary {
+  bot?: boolean;
   id: string;
   title: string;
   updatedAt: number;
@@ -315,6 +319,7 @@ export interface Recipe {
 // ---------------------------------------------------------------- platform
 
 export interface KvStore {
+  compareExchange?(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean>;
   get<T = unknown>(key: string): Promise<T | undefined>;
   /** `aboutMe` only matters for the person-wide store: the host refuses writes from an organisation's context without it (D19). */
   set(key: string, value: unknown, o?: { aboutMe?: boolean }): Promise<void>;

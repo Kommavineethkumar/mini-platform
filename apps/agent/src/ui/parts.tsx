@@ -566,7 +566,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
           <span class="muted">Queued:</span>
           <span class="t">{q.text}</span>
           {!s.session.running && <Button size="sm" kind="ghost" onClick={() => c.session.resume()}>Send now</Button>}
-          <IconButton icon="x" label={`Remove queued message: ${q.text}`} size={13} onClick={() => c.removeQueued(q.id)} />
+          {!s.conv?.bot && <IconButton icon="x" label={`Remove queued message: ${q.text}`} size={13} onClick={() => c.removeQueued(q.id)} />}
         </div>
       ))}
     </div>
@@ -600,11 +600,14 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
   const followUp = c.followUpDefault();
   // What Enter does while a run is going, and what Alt+Enter does instead.
   const submit = (flip = false) => {
-    if (!text.trim()) return;
+    if (!text.trim() || s.failedSend) return;
     const how = running ? (flip ? (followUp === "steer" ? "queue" : "steer") : followUp) : undefined;
-    void c.send(text, how ? { how } : {});
-    setText("");
-    c.saveDraft(convId, "");
+    const submitted = text;
+    void c.send(submitted, how ? { how } : {}).then((sent) => {
+      if (!sent || ta.current?.value !== submitted) return;
+      setText("");
+      c.saveDraft(convId, "");
+    });
   };
   // The unsent text of a chat is kept (and thrown away with the chat).
   useEffect(() => {
@@ -634,7 +637,13 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
   return (
     <div class="composer-wrap">
       <div class="composer-inner">
+        {!compact && <div class="muted">Compare independent answers: start with <code>team:</code> followed by your task. No host tools; answers are unverified. Up to 12 model calls; input costs and cancellation are not guaranteed.</div>}
         <TodoList items={c.todoItems()} />
+        {s.failedSend && <div class="queue" role="alert">
+          <span>Saved message (not retried; outcome may be unknown): {s.failedSend.text} ({s.failedSend.attachments?.length ?? 0} attachments)</span>
+          <Button size="sm" onClick={() => void c.restoreFailedSend(text)}>Restore to composer</Button>
+          <Button size="sm" onClick={() => void c.discardFailedSend()}>Clear saved copy</Button>
+        </div>}
         <Queue c={c} s={s} />
         <BudgetCard c={c} s={s} />
         {s.error && <ErrorNote error={s.error} />}
@@ -688,7 +697,7 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
                 <Icon name="stop" size={13} />
               </button>
             )}
-            <button type="button" class="send" aria-label={running ? (followUp === "steer" ? "Steer the run" : "Queue message") : "Send"} title={running ? (followUp === "steer" ? "Steer the run now (Alt+Enter queues)" : "Queue message (Alt+Enter steers)") : "Send"} disabled={!text.trim() || noModels} onClick={() => submit()}>
+            <button type="button" class="send" aria-label={running ? (followUp === "steer" ? "Steer the run" : "Queue message") : "Send"} title={running ? (followUp === "steer" ? "Steer the run now (Alt+Enter queues)" : "Queue message (Alt+Enter steers)") : "Send"} disabled={!text.trim() || noModels || !!s.failedSend} onClick={() => submit()}>
               <Icon name="up" size={14} />
             </button>
           </div>

@@ -16,15 +16,16 @@ type Panel =
   | { kind: "detail"; id: string }
   | { kind: "edit"; id?: string }
   | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string> }
-  | { kind: "heartbeat"; routineId?: string; chat?: string };
+  | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean };
 
 export function App() {
   const d = useData();
-  const params = (mini.view.params ?? {}) as { recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string };
+  const params = (mini.view.params ?? {}) as { recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string; bot?: boolean };
   const [tab, setTab] = useState<Tab>(params.tab === "routines" ? "routines" : "recipes");
   const [cat, setCat] = useState<string>("all");
   const [q, setQ] = useState("");
-  const [panel, setPanel] = useState<Panel>(params.recipeId ? { kind: "detail", id: params.recipeId } : params.conversationId ? { kind: "heartbeat", chat: params.conversationId } : { kind: "none" });
+  const [panel, setPanel] = useState<Panel>(params.recipeId ? { kind: "detail", id: params.recipeId } : params.conversationId ? { kind: "heartbeat", chat: params.conversationId, bot: params.bot } : { kind: "none" });
+  const [pendingBot, setPendingBot] = useState<{ chat: string; bot?: boolean } | null>(null);
   const [open, setOpen] = useState<string | null>(params.routineId ?? null);
   const [width, setWidth] = useState(9999);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -34,8 +35,15 @@ export function App() {
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
     if (rootRef.current) ro.observe(rootRef.current);
     const off = mini.on("command", (c) => {
-      const a = (c?.args ?? {}) as { recipeId?: string; tab?: Tab; routineId?: string };
-      if (c?.name === "view.params" && (a as { conversationId?: string }).conversationId) setPanel({ kind: "heartbeat", chat: (a as { conversationId?: string }).conversationId });
+      const a = (c?.args ?? {}) as { recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string; bot?: boolean };
+      if (c?.name === "view.params" && a.conversationId) {
+        const next = { chat: a.conversationId, bot: a.bot };
+        setPanel((current) => {
+          if (current.kind === "none") return { kind: "heartbeat", ...next };
+          setPendingBot(next);
+          return current;
+        });
+      }
       if (c?.name === "view.params" && a.recipeId) setPanel({ kind: "detail", id: a.recipeId });
       if (c?.name === "view.params" && a.tab) setTab(a.tab);
       if (c?.name === "view.params" && a.routineId) setOpen(a.routineId);
@@ -64,7 +72,10 @@ export function App() {
 
   const find = (id: string) => d.recipes?.find((r) => r.id === id);
   const tz = deviceTzOffset();
-  const close = () => setPanel({ kind: "none" });
+  const close = () => {
+    setPanel(pendingBot ? { kind: "heartbeat", ...pendingBot } : { kind: "none" });
+    setPendingBot(null);
+  };
 
   return (
     <div ref={rootRef} class={`rc mini-root${compact ? " compact" : ""}`}>
@@ -103,6 +114,7 @@ export function App() {
         </div>
       </div>
 
+      {pendingBot && <div role="status">A bot schedule is waiting. Close the current panel to open it.</div>}
       {panel.kind === "detail" && find(panel.id) && (
         <Detail key={panel.id} recipe={find(panel.id)!} installed={d.installed} onClose={close}
           onEdit={() => setPanel({ kind: "edit", id: panel.id })}
@@ -113,7 +125,7 @@ export function App() {
           onSaved={(r) => { void d.refresh(); setPanel({ kind: "detail", id: r.id }); }} />
       )}
       {panel.kind === "heartbeat" && (
-        <HeartbeatSheet key={panel.routineId ?? "new"} routine={d.routines?.find((x) => x.id === panel.routineId)} presetChat={panel.chat}
+        <HeartbeatSheet key={panel.routineId ?? panel.chat ?? "new"} routine={d.routines?.find((x) => x.id === panel.routineId)} presetChat={panel.chat} bot={panel.bot === true}
           onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "routine" && find(panel.recipeId) && (

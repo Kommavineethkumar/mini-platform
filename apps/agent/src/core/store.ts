@@ -7,6 +7,7 @@ const MEM_CHAT_KEY = MEM_KEY.chat;
 export const K = {
   convIndex: "conversations",
   conv: (id: string) => `conv:${id}`,
+  lock: (id: string) => `conv-lock:${id}`,
   runIndex: "runs",
   run: (id: string) => `run:${id}`,
   recipes: "recipes",
@@ -15,13 +16,15 @@ export const K = {
   /** Pause or resume a run from another view (the Tasks view): `{cmd: "pause" | "resume", at}`; the owner polls it. */
   ctl: (runId: string) => `ctl:${runId}`,
   /** The composer's unsent text for a chat (DC3: deleted with it). */
+  failedSend: (convId: string) => `failed-send:${convId}`,
+  outbox: (convId: string) => `send-outbox:${convId}`,
   draft: (convId: string) => `draft:${convId}`,
   /** Runs waiting for a free slot, so the Tasks view can list them: `[{id, conversationId, title, at, owner}]`. */
   queued: "tasks:queued",
 };
 
 /** Keys of one chat's stored data, for deleting it (DC3). */
-export const convKeys = (convId: string) => [K.conv(convId), K.draft(convId), MEM_CHAT_KEY(convId)];
+export const convKeys = (convId: string) => [K.conv(convId), K.draft(convId), K.failedSend(convId), K.outbox(convId), MEM_CHAT_KEY(convId)];
 
 const MAX_INDEX = 500;
 
@@ -45,6 +48,7 @@ export function runSummary(r: Run): RunSummary {
 export function convSummary(c: Conversation): ConversationSummary {
   return {
     id: c.id,
+    ...(c.bot ? { bot: true } : {}),
     title: c.title,
     updatedAt: c.updatedAt,
     lastRunId: c.lastRunId,
@@ -83,6 +87,90 @@ export class AgentStore {
     return next;
   }
 
+  /** A bot edit/delete must exclude turns in every view and worker. */
+  async withBotLock<T>(id: string, fn: () => Promise<T>, releaseOnError = false, force = false): Promise<T> {
+    if (!force && !(await this.getConversation(id))?.bot) return fn();
+    const cas = this.kv.compareExchange?.bind(this.kv);
+    if (!cas) throw new Error("Atomic storage is unavailable.");
+    const owner = { id: globalThis.crypto.randomUUID(), at: Date.now() };
+    if (!await cas(K.lock(id), undefined, owner)) throw new Error("This bot has an active or interrupted run. Check it before recovery.");
+    let result: T;
+    try { result = await fn(); }
+    catch (e) {
+      // Metadata edits cannot dispatch host actions; do not strand a claim if their write fails.
+      if (releaseOnError) await cas(K.lock(id), owner, undefined);
+      throw e;
+    }
+    if (!await cas(K.lock(id), owner, undefined)) throw new Error("Bot claim changed before release.");
+    return result;
+  }
+
+  private async updateIndex<T>(key: string, update: (items: T[]) => T[]): Promise<void> {
+    await this.serial(key, async () => {
+      for (let tries = 0; tries < 100; tries++) {
+        const current = await this.kv.get<T[]>(key);
+        const next = update(Array.isArray(current) ? current : []);
+        if (!this.kv.compareExchange) { await this.kv.set(key, next); return; }
+        try {
+          if (await this.kv.compareExchange(key, current, next)) return;
+        } catch (e) {
+          // Older hosts cannot atomically maintain indexes. Bot claims themselves never fall back.
+          if (!["not_found", "unsupported_atomic_response"].includes((e as { code?: string })?.code ?? "")) throw e;
+          await this.kv.set(key, next); return;
+        }
+      }
+      throw new Error(`Could not update ${key} after concurrent changes.`);
+    });
+  }
+
+  /** One atomic value contains both the index and payloads; never fall back to non-atomic writes. */
+  async updateOutbox<T extends { id: string }>(id: string, update: (items: T[]) => T[]): Promise<T[]> {
+    const cas = this.kv.compareExchange?.bind(this.kv);
+    if (!cas) throw new Error("Atomic storage is unavailable.");
+    const key = K.outbox(id);
+    for (let n = 0; n < 100; n++) {
+      const old = await this.kv.get<T[]>(key);
+      if (old !== undefined && !Array.isArray(old)) throw new Error("Invalid outbox data.");
+      const next = update(old ?? []);
+      if (await cas(key, old, next)) return next;
+    }
+    throw new Error("Outbox changed too often; message was not sent.");
+  }
+
+  /** A permanent tombstone wins the same CAS as message admission, including stale views. */
+  async withBotDeletion<T>(id: string, fn: (check: () => Promise<void>) => Promise<T>): Promise<T> {
+    const cas = this.kv.compareExchange?.bind(this.kv);
+    if (!cas) throw new Error("Atomic storage is unavailable.");
+    const key = K.outbox(id);
+    for (let n = 0; n < 100; n++) {
+      const old = await this.kv.get<unknown>(key);
+      const previous = old as { deleted?: boolean; id?: string; started?: boolean } | undefined;
+      if (old !== undefined && !Array.isArray(old) && (!previous?.deleted || !previous.id)) throw new Error("Invalid deletion claim.");
+      if (Array.isArray(old) && old.length) throw new Error("Resolve saved messages before deleting this bot.");
+      const tombstone = previous?.deleted ? previous : { deleted: true, id: globalThis.crypto.randomUUID() };
+      if (!await cas(key, old, tombstone)) continue;
+      const check = async () => {
+        if (!await cas(key, tombstone, { ...tombstone, started: true })) throw new Error("Deletion claim changed; bot was not deleted.");
+      };
+      return fn(check);
+    }
+    throw new Error("Outbox changed too often; bot was not deleted.");
+  }
+
+  async recoverBotDeletion(id: string, observed: unknown): Promise<boolean> {
+    if (!observed || typeof observed !== "object" || (observed as { deleted?: unknown }).deleted !== true || (observed as { started?: unknown }).started) return false;
+    if (!(await this.getConversation(id))?.bot || !this.kv.compareExchange) return false;
+    return this.withBotLock(id, async () => {
+      if (!(await this.getConversation(id))?.bot) return false;
+      return this.kv.compareExchange!(K.outbox(id), observed, []);
+    }, true);
+  }
+
+  async recoverBotLock(id: string, observed: unknown): Promise<boolean> {
+    if (!observed || !this.kv.compareExchange) return false;
+    return this.kv.compareExchange(K.lock(id), observed, undefined);
+  }
+
   async listConversations(): Promise<ConversationSummary[]> {
     const v = await this.kv.get<ConversationSummary[]>(K.convIndex);
     return Array.isArray(v) ? v : [];
@@ -119,10 +207,7 @@ export class AgentStore {
       }
     }
     await this.kv.set(K.conv(c.id), c);
-    await this.serial(K.convIndex, async () => {
-      const list = await this.listConversations();
-      await this.kv.set(K.convIndex, upsert(list, convSummary(c), (x) => x.updatedAt));
-    });
+    await this.updateIndex<ConversationSummary>(K.convIndex, (list) => upsert(list, convSummary(c), (x) => x.updatedAt));
   }
   /**
    * Delete a chat and everything kept for it (DC3): the transcript, every run (the traces, with sub-agent runs and their
@@ -146,6 +231,7 @@ export class AgentStore {
 
   async deleteConversation(id: string): Promise<void> {
     const c = await this.getConversation(id);
+    if (c?.bot) return this.deleteBotConversation(id, c);
     const runIds = new Set<string>();
     for (const it of c?.items ?? []) if (it.kind === "run") runIds.add(it.runId);
     // Runs of this chat that the transcript no longer lists (a crashed start, an older version) are in the index.
@@ -154,20 +240,14 @@ export class AgentStore {
       const run = await this.getRun(rid);
       for (const st of run?.steps ?? []) if (st.subRunId) runIds.add(st.subRunId);
     }
-    await this.serial(K.convIndex, async () => {
-      const list = await this.listConversations();
-      await this.kv.set(K.convIndex, list.filter((x) => x.id !== id));
-    });
-    await this.serial(K.runIndex, async () => {
-      const runs = await this.listRuns();
-      await this.kv.set(K.runIndex, runs.filter((r) => r.conversationId !== id && !runIds.has(r.id)));
-    });
+    await this.updateIndex<ConversationSummary>(K.convIndex, (list) => list.filter((x) => x.id !== id));
+    await this.updateIndex<RunSummary>(K.runIndex, (runs) => runs.filter((r) => r.conversationId !== id && !runIds.has(r.id)));
     await this.serial(K.queued, async () => {
       const q = await this.kv.get<{ conversationId?: string }[]>(K.queued);
       if (Array.isArray(q) && q.some((x) => x.conversationId === id)) await this.kv.set(K.queued, q.filter((x) => x.conversationId !== id));
     });
     if (!this.kv.delete) return;
-    for (const k of convKeys(id)) await this.kv.delete(k);
+    for (const k of convKeys(id)) if (!c?.bot || k !== K.outbox(id)) await this.kv.delete(k);
     for (const rid of runIds) {
       await this.kv.delete(K.run(rid));
       await this.kv.delete(K.stop(rid));
@@ -175,8 +255,38 @@ export class AgentStore {
     }
   }
 
+  /** Keep parents until descendants are gone, so interrupted cleanup can be retried. */
+  private async deleteBotConversation(id: string, c: Conversation): Promise<void> {
+    if (!this.kv.delete) throw new Error("Storage cannot delete bot data.");
+    const roots = new Set(c.items.filter((it) => it.kind === "run").map((it) => (it as { runId: string }).runId));
+    for (const r of await this.listRuns()) if (r.conversationId === id) roots.add(r.id);
+    const visited = new Set<string>();
+    const removeRun = async (rid: string): Promise<void> => {
+      if (visited.has(rid)) return;
+      visited.add(rid);
+      const run = await this.getRun(rid);
+      for (const step of run?.steps ?? []) if (step.subRunId) await removeRun(step.subRunId);
+      await this.kv.delete!(K.stop(rid));
+      await this.kv.delete!(K.ctl(rid));
+      await this.kv.delete!(K.run(rid));
+    };
+    for (const rid of roots) await removeRun(rid);
+    await this.serial(K.queued, async () => {
+      const q = await this.kv.get<{ conversationId?: string }[]>(K.queued);
+      if (Array.isArray(q) && q.some((x) => x.conversationId === id)) await this.kv.set(K.queued, q.filter((x) => x.conversationId !== id));
+    });
+    for (const k of convKeys(id)) if (k !== K.outbox(id) && k !== K.conv(id)) await this.kv.delete(k);
+    await this.updateIndex<RunSummary>(K.runIndex, (runs) => runs.filter((r) => r.conversationId !== id && !visited.has(r.id)));
+    await this.kv.delete(K.conv(id));
+    await this.finishBotDeletion(id);
+  }
+
+  async finishBotDeletion(id: string): Promise<void> {
+    await this.updateIndex<ConversationSummary>(K.convIndex, (list) => list.filter((x) => x.id !== id));
+  }
+
   /** Keep a chat's list fields (pin, archive, name, project, seen) in step with its stored object. */
-  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt">>): Promise<Conversation | undefined> {
+  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "botRole" | "botInstructions">>): Promise<Conversation | undefined> {
     return this.serial(K.conv(id), async () => {
       const c = await this.getConversation(id);
       if (!c) return undefined;
@@ -240,10 +350,7 @@ export class AgentStore {
   async saveRun(r: Run, index = true): Promise<void> {
     await this.kv.set(K.run(r.id), r);
     if (!index) return;
-    await this.serial(K.runIndex, async () => {
-      const list = await this.listRuns();
-      await this.kv.set(K.runIndex, upsert(list, runSummary(r), (x) => x.startedAt));
-    });
+    await this.updateIndex<RunSummary>(K.runIndex, (list) => upsert(list, runSummary(r), (x) => x.startedAt));
   }
 
   async listRecipes(): Promise<Recipe[]> {
@@ -261,6 +368,12 @@ export class AgentStore {
 /** In-memory KvStore (tests, previews). */
 export class MemoryKv implements KvStore {
   data = new Map<string, unknown>();
+  async compareExchange(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean> {
+    if (JSON.stringify(this.data.get(key)) !== JSON.stringify(expected)) return false;
+    if (replacement === undefined) this.data.delete(key);
+    else this.data.set(key, structuredClone(replacement));
+    return true;
+  }
   async get<T>(key: string): Promise<T | undefined> {
     const v = this.data.get(key);
     return v === undefined ? undefined : (structuredClone(v) as T);

@@ -130,9 +130,10 @@ describe("settings", () => {
 describe("the composer", () => {
   it("starts from the saved default, the picker changes it, and the request follows", async () => {
     const reqs: any[] = [];
+    const data = new Map<string, unknown>();
     const mini = {
       context: { workspace: "w" }, settings: { defaultThinking: "on", tokenBudget: 5000 }, on: () => () => {},
-      kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
+      kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
       model: { models: async () => [{ id: "m1", provider: "p", default: true, contextWindow: 100_000 }] },
       cap: async (c: string, op: string) => (c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
       capStream: async function* (_c: string, _o: string, req: any) {

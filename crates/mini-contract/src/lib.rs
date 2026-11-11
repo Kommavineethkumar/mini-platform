@@ -1147,6 +1147,10 @@ pub trait HostEnv: Send + Sync {
     /// Namespaced key-value storage: namespace is usually `app:<id>:<scope>`.
     fn kv_get(&self, namespace: &str, key: &str) -> MiniResult<Option<Value>>;
     fn kv_set(&self, namespace: &str, key: &str, value: &Value) -> MiniResult<()>;
+    /// Atomic compare-and-exchange; None denotes an absent key, not JSON null.
+    fn kv_compare_exchange(&self, _namespace: &str, _key: &str, _expected: Option<&Value>, _value: Option<&Value>) -> MiniResult<bool> {
+        Err(MiniError::invalid("atomic storage is unavailable"))
+    }
     fn kv_delete(&self, namespace: &str, key: &str) -> MiniResult<()>;
     fn kv_list(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<String>>;
 

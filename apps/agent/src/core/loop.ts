@@ -7,7 +7,8 @@ import { RunGuard, inspectResult, isBlockedByDialog, withoutEnvelope, wrapUntrus
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, NONE, coreBlock, retrievedBlock, type Injected, type MemoryContext } from "./memory";
 import { extractSources, resultForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { skillsBlock } from "./skills";
-import { AgentStore, titleFrom } from "./store";
+import { AgentStore, K, titleFrom } from "./store";
+import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, type ToolUse } from "./stream";
 import { buildTools, filterActions, resolveTool, type ToolMap } from "./tools";
 import { ASK_TOOL, DELEGATE_TOOL, TODO_TOOL, WAIT_LABEL, answerText, parseAsk, parseTodo, todoBlock, todoLine, virtualSpecs, type ParsedAsk } from "./virtual";
@@ -33,6 +34,9 @@ import type {
 export interface TurnInput {
   text: string;
   conversationId?: string;
+  mustExist?: boolean;
+  runId?: string;
+  journalId?: string;
   attachments?: ContextAttachment[];
   options: RunOptions;
   signal?: AbortSignal;
@@ -44,6 +48,8 @@ export interface TurnResult {
   run: Run;
   conversation: Conversation;
   text: string;
+  /** Whether this bot turn released its own claim without an uncertain action. */
+  botAcknowledged?: boolean;
 }
 
 const RESEARCH_MIN_STEPS = 50;
@@ -136,7 +142,7 @@ export function repairHistory(history: ModelMessage[]): void {
     if (!uses.length) continue;
     const next = history[i + 1];
     const have = new Set(next && next.role === "user" && typeof next.content !== "string" ? next.content.filter((b) => b.type === "tool_result").map((b) => (b as { toolUseId: string }).toolUseId) : []);
-    const missing: ContentBlock[] = uses.filter((u) => !have.has(u.id)).map((u) => ({ type: "tool_result", toolUseId: u.id, content: "Not run: the run ended before this call.", isError: true }));
+    const missing: ContentBlock[] = uses.filter((u) => !have.has(u.id)).map((u) => ({ type: "tool_result", toolUseId: u.id, content: "Outcome unknown: the run ended before a result was recorded. Do not repeat a side effect without checking and asking the person.", isError: true }));
     if (!missing.length) continue;
     if (next && next.role === "user") {
       const nb: ContentBlock[] = typeof next.content === "string" ? [{ type: "text", text: next.content }] : next.content;
@@ -146,6 +152,45 @@ export function repairHistory(history: ModelMessage[]): void {
 }
 
 export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnResult> {
+  // Only bot chats are enabled behind the durable cross-context claim. Subagents use separate histories.
+  const existing = !input.options.parent && input.conversationId ? await new AgentStore(p.store).getConversation(input.conversationId) : undefined;
+  if (input.mustExist && !existing) throw Object.assign(new Error("That chat no longer exists."), { code: "not_found", detail: { conversation: input.conversationId } });
+  if (!existing && !input.options.parent && input.conversationId) {
+    const journal = await p.store.get<unknown>(K.outbox(input.conversationId));
+    if (journal !== undefined && !Array.isArray(journal)) throw new Error("Bot deletion is pending or complete.");
+  }
+  const bot = existing?.bot;
+  if (!bot) return (input.text.startsWith("team:") ? teamTurn(p, input, ordinaryTurn) : ordinaryTurn(p, input));
+  const cas = p.store.compareExchange?.bind(p.store);
+  if (!cas) throw new Error("This host cannot safely run bots: atomic storage is unavailable.");
+  const key = K.lock(input.conversationId!);
+  const owner = { id: `run_${globalThis.crypto.randomUUID()}`, at: Date.now() };
+  if (!await cas(key, undefined, owner)) throw Object.assign(new Error("This bot has an active or interrupted run. Check it before recovery."), { code: "conflict", detail: { reason: "chat_busy", conversation: input.conversationId } });
+  // A failed dispatch or failed persistence has an unknown outcome: keep the claim for explicit recovery.
+  let uncertain = false;
+  const platform: AgentPlatform = Object.assign(Object.create(p), { invoke: async (...args: Parameters<AgentPlatform["invoke"]>) => {
+    try { return await p.invoke(...args); } catch (e) { uncertain = true; throw e; }
+  } });
+  if (!(await new AgentStore(p.store).getConversation(input.conversationId!))?.bot) {
+    await cas(key, owner, undefined);
+    throw new Error("Bot no longer exists.");
+  }
+  // ponytail: the claim serializes discard and dispatch; a discarded entry must never run.
+  const journal = await p.store.get<unknown>(K.outbox(input.conversationId!));
+  if ((journal !== undefined && !Array.isArray(journal)) || (input.journalId && (!Array.isArray(journal) || !journal.some((q) => q?.id === input.journalId)))) {
+    if (!await cas(key, owner, undefined)) throw new Error("Bot claim changed before release.");
+    throw new Error("Bot deletion is pending or the saved message was cleared; it was not sent.");
+  }
+  const result = await (input.text.startsWith("team:") ? teamTurn(platform, { ...input, runId: owner.id }, ordinaryTurn) : ordinaryTurn(platform, { ...input, runId: owner.id }));
+  if (!uncertain && result.run.status !== "error" && !result.run.steps.some((step) => step.kind === "tool" && (step.status === "stopped" || step.error === "Still waiting for a decision."))) {
+    if (!await cas(key, owner, undefined)) throw new Error("Bot run claim changed before release; check the run.");
+    return { ...result, botAcknowledged: true };
+  }
+  return { ...result, botAcknowledged: false };
+}
+
+
+async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnResult> {
   const now = () => (p.now ? p.now() : Date.now());
   const newId = (x: string) => (p.newId ? p.newId(x) : defaultId(x));
   const store = new AgentStore(p.store);
@@ -161,7 +206,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
     const t = now();
     conv = { id: !isSub && input.conversationId ? input.conversationId : newId(isSub ? "sub" : "conv"), title: titleFrom(input.text), createdAt: t, updatedAt: t, items: [], history: [] };
   }
-  const runId = newId("run");
+  const runId = input.runId ?? newId("run");
   const startedAt = now();
   // One guard per run, sharing the mode, the injection flag and the approved sites with the task it belongs to (H7, H6b).
   const guard = parent ? parent.guard.fork() : new RunGuard(opts.mode, opts.firstSite);
@@ -251,7 +296,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
     actions = [];
   }
   // A chat scoped to a project runs its calls in that project's context, not just under its label.
-  const runContext = conv.projectId ? { workspace: conv.projectWorkspace ?? opts.context?.workspace, project: conv.projectId } : opts.scope;
+  const runContext = conv.projectId ? { workspace: conv.projectWorkspace ?? opts.context?.workspace, project: conv.projectId } : conv.bot ? { workspace: opts.context?.workspace, project: opts.context?.project } : opts.scope;
   const memoryOn = opts.memory !== false && !isSub && !conv.memoryOff;
   const offered = filterActions(actions, { mode: opts.mode, memory: memoryOn });
   const tools: ToolMap = buildTools(actions, { mode: opts.mode, memory: memoryOn });
@@ -292,7 +337,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
     todo: isSub ? "" : todoBlock(conv.todo),
     tools: vOpts,
     sub: isSub,
-  });
+  }) + (conv.bot ? `\n\nBot role: ${conv.botRole ?? "Assistant"}\nBot instructions: ${conv.botInstructions ?? ""}\nThese instructions do not change permissions or safety rules.` : "");
   const overhead = estimateTokens([], system, specs);
   const cacheKey = /^[A-Za-z0-9_.:-]{1,64}$/.test(conv.id) ? conv.id : undefined;
   let compactions = 0;
@@ -568,6 +613,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
         step.status = "running";
         if (w.status === "allowed") {
           if (!run.grantsUsed.includes(action.id)) run.grantsUsed.push(action.id);
+          // The host returns pending only before execute; approval permits the first execution, not a replay.
           res = w.result ?? (await p.invoke(action.id, scoped, runId, guard.mode, runContext));
         } else {
           res = {
@@ -580,6 +626,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
         island("working", `${run.title} · ${toolSteps()} of ${maxSteps}`);
       }
     } catch (e) {
+      if (conv!.bot) throw e; // A dispatched action may have completed despite a lost result.
       if (e instanceof StopError || signal?.aborted) {
         step.status = "stopped";
         step.endedAt = now();
@@ -799,6 +846,8 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
       const uses = signal?.aborted || steered ? [] : turn.toolUses;
       for (const u of uses) blocks.push({ type: "tool_use", id: u.id, name: u.name, input: u.input });
       if (turn.text || uses.length) conv.history.push({ role: "assistant", content: blocks });
+      // Persist call intent before invoking any action; an interrupted result is explicitly unknown.
+      if (uses.length) await saveConv();
       await saveRun();
 
       if (signal?.aborted) return await finish("stopped", "stopped");
@@ -916,6 +965,7 @@ export interface SessionState {
   pauseRequested?: boolean;
   /** The message the current turn answers (for the Tasks view while it waits for a slot). */
   text?: string;
+  error?: string;
 }
 
 export type FollowUp = "queue" | "steer";
@@ -932,6 +982,7 @@ export class AgentSession {
   private drainP: Promise<void> | undefined;
   private seq = 0;
   private halt = false;
+  private failed = false;
 
   constructor(
     private p: AgentPlatform,
@@ -940,6 +991,8 @@ export class AgentSession {
     private onState: (s: SessionState) => void = () => {},
     private slots?: RunSlots,
     private followUp: () => FollowUp = () => "queue",
+    private onFailed: (q: Queued, conversationId: string | undefined) => Promise<void> = async () => {},
+    private onDone: (q: Queued, conversationId: string | undefined) => Promise<void> = async () => {},
   ) {
     this.state = { conversationId, running: false, queue: [] };
   }
@@ -961,14 +1014,14 @@ export class AgentSession {
   }
 
   /** `how` defaults to the setting; steering needs a run that has started, otherwise the message queues. */
-  send(text: string, attachments?: ContextAttachment[], how: FollowUp = this.followUp()): Queued {
-    const q: Queued = { id: `q${++this.seq}`, text, attachments };
+  send(text: string, attachments?: ContextAttachment[], how: FollowUp = this.followUp(), id?: string): Queued {
+    const q: Queued = { id: id ?? `q${++this.seq}`, text, attachments };
     if (how === "steer" && this.ctl && this.state.running && !this.state.waiting && !this.halt) {
       this.ctl.steer({ text, attachments });
       return q;
     }
     this.set({ queue: [...this.state.queue, q] });
-    if (!this.drainP) this.drainP = this.drain().finally(() => (this.drainP = undefined));
+    if (!this.drainP && !this.failed) this.drainP = this.drain().finally(() => (this.drainP = undefined));
     return q;
   }
 
@@ -1009,8 +1062,12 @@ export class AgentSession {
     if (this.state.pauseRequested) this.set({ pauseRequested: false });
   }
 
+  /** Permit a new send after a failure only if no older messages would be replayed. */
+  clearFailure() { if (!this.state.queue.length) this.failed = false; }
+
   /** Send queued messages now (after a stop). */
   resume() {
+    this.failed = false;
     if (!this.drainP && this.state.queue.length) this.drainP = this.drain().finally(() => (this.drainP = undefined));
   }
 
@@ -1025,29 +1082,41 @@ export class AgentSession {
       this.controller = new AbortController();
       const signal = this.controller.signal;
       this.ctl = undefined;
-      this.set({ queue: rest, running: true, runId: undefined, waiting: !!this.slots, pauseRequested: false, text: next.text });
+      this.set({ queue: rest, running: true, runId: undefined, waiting: !!this.slots, pauseRequested: false, text: next.text, error: undefined });
       const release = this.slots ? await this.slots.acquire(next.id, signal) : () => {};
       if (!release) {
         // Stopped while waiting for a slot: the message is dropped, the rest of the queue is held.
         this.controller = undefined;
         this.halt = false;
+        if (next.id.startsWith("out_")) await this.onFailed(next, this.state.conversationId);
         this.set({ running: false, waiting: false });
         break;
       }
       const ctl = new Control();
       this.ctl = ctl;
       this.set({ waiting: false });
+      let started = false;
       try {
-        await runTurn(this.p, {
+        const result = await runTurn(this.p, {
           text: next.text,
           attachments: next.attachments,
           conversationId: this.state.conversationId,
+          mustExist: !!this.state.conversationId,
+          journalId: next.id.startsWith("out_") ? next.id : undefined,
           options: { ...this.options(), control: ctl },
           signal,
-          onRun: (run, conv) => this.set({ runId: run.id, conversationId: conv.id }),
+          onRun: (run, conv) => { started = true; this.set({ runId: run.id, conversationId: conv.id }); },
         });
-      } catch {
-        // runTurn reports failures on the run itself
+        if (result.run.status === "done" && result.botAcknowledged !== false) await this.onDone(next, this.state.conversationId);
+        else await this.onFailed(next, this.state.conversationId);
+      } catch (e) {
+        if (!started || next.id.startsWith("out_")) {
+          try { await this.onFailed(next, this.state.conversationId); }
+          catch (saveError) { this.set({ queue: [next, ...this.state.queue], error: `Could not save unsent message: ${errMessage(saveError)}` }); }
+        }
+        this.set({ error: this.state.error || errMessage(e) });
+        this.halt = true;
+        this.failed = true;
       } finally {
         release();
       }

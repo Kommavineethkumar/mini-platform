@@ -420,6 +420,9 @@ impl HostEnv for SurfaceEnv {
     fn kv_set(&self, ns: &str, key: &str, value: &Value) -> MiniResult<()> {
         self.inner.kv_set(ns, key, value)
     }
+    fn kv_compare_exchange(&self, ns: &str, key: &str, expected: Option<&Value>, value: Option<&Value>) -> MiniResult<bool> {
+        self.inner.kv_compare_exchange(ns, key, expected, value)
+    }
     fn kv_delete(&self, ns: &str, key: &str) -> MiniResult<()> {
         self.inner.kv_delete(ns, key)
     }

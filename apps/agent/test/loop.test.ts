@@ -335,3 +335,13 @@ describe("stream assembly", () => {
     expect(() => asm.push({ type: "error", error: { code: "upstream_error", message: "boom" } })).toThrow("boom");
   });
 });
+
+describe("interrupted tool calls", () => {
+  it("does not assert that an unrecorded side effect failed to run", async () => {
+    const { repairHistory } = await import("../src/core/loop");
+    const history: any[] = [{ role: "assistant", content: [{ type: "tool_use", id: "x", name: "write", input: {} }] }];
+    repairHistory(history);
+    expect(history[1].content[0].content).toMatch(/Outcome unknown/);
+    expect(history[1].content[0].content).toMatch(/Do not repeat/);
+  });
+});

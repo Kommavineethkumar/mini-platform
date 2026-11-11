@@ -6,7 +6,7 @@ import type { ConversationSummary } from "../core/types";
 import { readSettings } from "../core/settings";
 import type { Controller, DeletePreview, UiState } from "./controller";
 import { MemorySheet } from "./MemorySheet";
-import { Composer, NoModels, RunBody, StatusPill, attIcon, openRun, useCtl } from "./parts";
+import { Composer, NoModels, RunBody, StatusPill, attIcon, openRun, openView, useCtl } from "./parts";
 import { Tasks } from "./Tasks";
 
 function useWide(min: number) {
@@ -70,7 +70,12 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
   };
   const del = async () => {
     onClose();
-    const r = await c.remove(cv.id, { forgetMemory, deleteFiles });
+    let r: Awaited<ReturnType<Controller["remove"]>>;
+    try { r = await c.remove(cv.id, { forgetMemory, deleteFiles }); }
+    catch (e) {
+      c.mini.ui.toast(`Could not delete chat: ${e instanceof Error ? e.message : String(e)}. Retry deletion if cleanup started.`);
+      return;
+    }
     const bits = [r.forgotten ? `forgot ${r.forgotten} note${r.forgotten === 1 ? "" : "s"}` : "", r.filesDeleted ? `deleted ${r.filesDeleted} file${r.filesDeleted === 1 ? "" : "s"}` : "", r.filesAsked ? `${r.filesAsked} file deletion${r.filesAsked === 1 ? " needs" : "s need"} your OK in Requests` : ""].filter(Boolean);
     if (bits.length) {
       try {
@@ -126,7 +131,8 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
                 <span>Forget the {preview.learned.length} thing{preview.learned.length === 1 ? "" : "s"} only this chat taught the agent</span>
               </label>
             )}
-            {preview && preview.removable.length > 0 && (
+            {preview && preview.removable.length > 0 && cv.bot && <div class="muted" style={{ fontSize: 12 }}>Bot-created files are kept; delete them separately if needed.</div>}
+            {preview && preview.removable.length > 0 && !cv.bot && (
               <label class="muted" style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "flex-start" }}>
                 <input type="checkbox" checked={deleteFiles} onChange={(e) => setDeleteFiles((e.target as HTMLInputElement).checked)} />
                 <span>Also delete the {preview.removable.length} file{preview.removable.length === 1 ? "" : "s"} the agent made ({preview.removable.slice(0, 3).map((f) => f.title).join(", ")}{preview.removable.length > 3 ? ", …" : ""})</span>
@@ -170,7 +176,7 @@ function ConvRow({ c, s, cv }: { c: Controller; s: UiState; cv: ConversationSumm
         </form>
       ) : (
         <button type="button" onClick={() => void c.open(cv.id)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, border: 0, background: "transparent", height: 28, padding: "0 0 0 8px", textAlign: "left" }}>
-          {cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}
+          {cv.bot ? <BotAvatar name={cv.title} working={!!sess?.running && !sess.waiting && s.runs[sess.runId ?? ""]?.status !== "waiting" && !s.runs[sess.runId ?? ""]?.paused} /> : cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}
           <span class="t">{cv.title}</span>
           {unread && <span class="ubadge" role="img" aria-label="Unread: finished or needs you since you last looked" />}
           <span class={`status ${cls}`}>{cls ? label : ago(cv.updatedAt)}</span>
@@ -182,8 +188,60 @@ function ConvRow({ c, s, cv }: { c: Controller; s: UiState; cv: ConversationSumm
   );
 }
 
+function BotAvatar({ name, working = false }: { name: string; working?: boolean }) {
+  const initial = Array.from(name.trim())[0]?.toLocaleUpperCase() ?? "✦";
+  return <span class={`bot-avatar${working ? " bot-avatar-working" : ""}`} aria-hidden="true"><span>{initial}</span></span>;
+}
+
+function NewBot({ c, close }: { c: Controller; close: () => void }) {
+  const [name, setName] = useState("");
+  const [role, setRole] = useState("Assistant");
+  const [instructions, setInstructions] = useState("");
+  const [error, setError] = useState("");
+  return <form class="bot-create" onSubmit={(e) => { e.preventDefault(); void c.createBot(name, role, instructions).then(close).catch((e) => setError(String(e))); }}>
+    <div class="bot-preview"><BotAvatar name={name} /><div><b>{name.trim() || "Your bot"}</b><div class="muted">{role.trim() || "Assistant"}</div></div></div>
+    <div class="muted">Give your bot a name and a role. Add instructions to guide its work.</div>
+    <label>Name<input class="inp" aria-label="Bot name" value={name} maxLength={80} onInput={(e) => setName(e.currentTarget.value)} /></label>
+    <label>Role<input class="inp" aria-label="Bot role" value={role} maxLength={500} onInput={(e) => setRole(e.currentTarget.value)} /></label>
+    <label>Instructions<textarea class="inp" aria-label="Bot instructions" value={instructions} maxLength={20000} onInput={(e) => setInstructions(e.currentTarget.value)} /></label>
+    <div class="muted">Uses Agent permissions and workspace memory. Add a schedule after creation; schedules run only while Mini is open.</div>
+    {error && <div role="alert">{error}</div>}
+    <div><Button type="submit" size="sm">Create bot</Button> <Button size="sm" onClick={close}>Cancel</Button></div>
+  </form>;
+}
+
+function BotSettings({ c, id, role, instructions }: { c: Controller; id: string; role: string; instructions: string }) {
+  const [r, setRole] = useState(role);
+  const [i, setInstructions] = useState(instructions);
+  const [error, setError] = useState("");
+  const [claim, setClaim] = useState<unknown>();
+  const [deletion, setDeletion] = useState<unknown>();
+  const [confirmed, setConfirmed] = useState(false);
+  const [deletionConfirmed, setDeletionConfirmed] = useState(false);
+  return <details style={{ padding: "6px 14px", fontSize: 12 }}>
+    <summary>Bot settings and recovery</summary>
+    <label>Role <input class="inp" aria-label="Edit bot role" value={r} maxLength={500} onInput={(e) => setRole(e.currentTarget.value)} /></label>
+    <label> Instructions <textarea class="inp" aria-label="Edit bot instructions" value={i} maxLength={20000} onInput={(e) => setInstructions(e.currentTarget.value)} /></label>
+    <Button size="sm" onClick={() => void c.configureBot(id, r, i).then(() => setError("Saved.")).catch((e) => setError(String(e)))}>Save bot settings</Button>
+    <p>Bots share Agent permissions and workspace memory. Schedules run only while Mini is open.</p>
+    <Button size="sm" onClick={() => void c.botLock(id).then((x) => { setClaim(x); setConfirmed(false); setError(x ? "" : "No claim found."); }).catch((e) => setError(String(e)))}>Inspect interrupted run</Button>
+    {!!claim && <div role="status"><p>Claim: {String((claim as { id?: unknown }).id ?? "unknown")}. A run may still be active, or an action may have completed without a recorded result. Stop the other run and check its effects before recovery. Recovery does not undo or repeat it.</p>
+      <label><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.currentTarget.checked)} /> I verified the run is no longer active and checked its possible effects.</label>
+      <Button size="sm" disabled={!confirmed} onClick={() => void c.recoverBot(id, claim).then((ok) => { setClaim(undefined); setError(ok ? "Claim cleared. You can choose what to do next." : "Claim changed; inspect it again."); }).catch((e) => setError(String(e)))}>Clear this claim</Button>
+    </div>}
+    <Button size="sm" onClick={() => void c.botDeletion(id).then((x) => { setDeletion(x); setDeletionConfirmed(false); setError(x ? "" : "No deletion claim found."); }).catch((e) => setError(String(e)))}>Inspect interrupted deletion</Button>
+    {!!deletion && (deletion as { started?: boolean }).started && <div role="status">Deletion has started and may have removed data. Retry deleting this bot to finish cleanup; the claim cannot be cleared.</div>}
+    {!!deletion && !(deletion as { started?: boolean }).started && <div role="status"><p>Verify the other deletion is no longer active before clearing its claim; this does not replay messages.</p>
+      <label><input type="checkbox" checked={deletionConfirmed} onChange={(e) => setDeletionConfirmed(e.currentTarget.checked)} /> I verified the deletion is no longer active and checked its effects.</label>
+      <Button size="sm" disabled={!deletionConfirmed} onClick={() => void c.recoverBotDeletion(id, deletion).then((ok) => { setDeletion(undefined); setError(ok ? "Deletion claim cleared." : "Deletion claim changed; inspect it again."); }).catch((e) => setError(String(e)))}>Clear deletion claim</Button>
+    </div>}
+    {error && <div role="status">{error}</div>}
+  </details>;
+}
+
 export function ConvList({ c, s, onTasks, tasksOpen }: { c: Controller; s: UiState; onTasks?: () => void; tasksOpen?: boolean }) {
   const [q, setQ] = useState("");
+  const [newBot, setNewBot] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const [project, setProject] = useState("");
   const onSearch = (v: string) => {
@@ -194,8 +252,9 @@ export function ConvList({ c, s, onTasks, tasksOpen }: { c: Controller; s: UiSta
   const projects = c.projects();
   const inProject = (x: ConversationSummary) => !project || x.project === project;
   const active = s.convs.filter((x) => !x.archived && inProject(x));
-  const pinned = active.filter((x) => x.pinned);
-  const rest = active.filter((x) => !x.pinned);
+  const bots = active.filter((x) => x.bot);
+  const pinned = active.filter((x) => x.pinned && !x.bot);
+  const rest = active.filter((x) => !x.pinned && !x.bot);
   const archived = s.convs.filter((x) => x.archived && inProject(x));
   const running = Object.values(s.sessions).filter((x) => x.running).length;
   const searching = !!s.search.query;
@@ -213,8 +272,10 @@ export function ConvList({ c, s, onTasks, tasksOpen }: { c: Controller; s: UiSta
         <span style={{ fontWeight: 650, fontSize: 13 }}>Chats</span>
         <span style={{ flex: 1 }} />
         {onTasks && <IconButton icon="list" label={running > 1 ? `Tasks (${running} running)` : "Tasks"} active={tasksOpen} onClick={onTasks} />}
+        <Button size="sm" onClick={() => setNewBot(!newBot)}>New bot</Button>
         <IconButton icon="plus" label="New chat" onClick={() => c.newChat()} />
       </div>
+      {newBot && <NewBot c={c} close={() => setNewBot(false)} />}
       <div style={{ padding: "0 8px 6px" }}>
         <input class="inp" type="search" aria-label="Search chats" placeholder="Search chats" value={q} onInput={(e) => onSearch((e.target as HTMLInputElement).value)} style={{ width: "100%", height: 26 }} />
         {projects.length > 0 && (
@@ -241,6 +302,7 @@ export function ConvList({ c, s, onTasks, tasksOpen }: { c: Controller; s: UiSta
         ) : (
           <>
             {s.convs.length === 0 && <div class="muted" style={{ fontSize: 12.5, padding: "6px 14px" }}>No chats yet.</div>}
+            {section("Bots", bots)}
             {section("Pinned", pinned)}
             {section(pinned.length ? "Chats" : "", rest)}
             {archived.length > 0 && (
@@ -309,12 +371,20 @@ export function Chat({ c }: { c: Controller }) {
           {page === "chat" && (liveRun ?? currentRun) && <StatusPill status={(liveRun ?? currentRun)!.status} />}
           <span style={{ flex: 1 }} />
           {!listOpen && <IconButton icon="list" label="Tasks" active={page === "tasks"} onClick={() => setPage(page === "tasks" ? "chat" : "tasks")} />}
+          {page === "chat" && conv?.bot && <><Button size="sm" onClick={() => openView(c, { app: "dev.mini.recipes", view: "main", slot: "full-page", params: { tab: "routines", conversationId: conv.id, bot: true } })}>Add responsibility</Button><Button size="sm" onClick={() => openView(c, { app: "dev.mini.recipes", view: "main", slot: "full-page", params: { tab: "routines" } })}>Routines</Button></>}
           {page === "chat" && s.session.running && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop</Button>}
           {currentRun && <IconButton icon="list" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
           <IconButton icon="note" label="Memory" onClick={() => void c.openMemory()} active={s.memory.open} />
           <IconButton icon="edit" label="New chat" onClick={() => { c.newChat(); setPage("chat"); }} />
         </header>
         {page === "tasks" ? <Tasks c={c} onOpenChat={() => setPage("chat")} /> : <>
+        {conv?.bot && <div class="bot-presence">
+          <BotAvatar name={conv.title} working={!!s.sessions[conv.id]?.running && !s.sessions[conv.id]?.waiting && liveRun?.status !== "waiting" && !liveRun?.paused} />
+          <div class="bot-presence-info"><b>{conv.title}</b><span class="muted">{conv.botRole || "Assistant"} · {s.sessions[conv.id]?.waiting ? "Queued" : s.sessions[conv.id]?.running ? (liveRun?.paused ? "Paused" : liveRun?.status === "waiting" ? "Needs you" : "Working") : conv.lastStatus ? `Last reported: ${LIST_STATUS[conv.lastStatus]?.[0] ?? conv.lastStatus}` : "No runs yet"}</span></div>
+          <Button size="sm" onClick={() => setPage("tasks")}>Task controls</Button>
+        </div>}
+        {conv?.bot && <BotSettings key={conv.id} c={c} id={conv.id} role={conv.botRole ?? "Assistant"} instructions={conv.botInstructions ?? ""} />}
+        {s.session.error && <div role="alert">{s.session.error} Check the run before resending: {s.session.text}</div>}
         <div class="ag-scroll" ref={scroll}>
           {!s.ready ? (
             <div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /><Skeleton width="40%" /></div>

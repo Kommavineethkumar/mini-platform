@@ -5,6 +5,22 @@ use mini_contract::*;
 use serde_json::json;
 
 #[tokio::test]
+async fn kv_compare_exchange_validates_and_scopes() {
+    let env = FakeEnv::temp();
+    let call = |ws: &'static str, args| call_cap(&env, &KvCap, Some("agent"), ws, "compareExchange", args, json!({}));
+    let absent = json!({"present": false});
+    let owner = json!({"present": true, "value": "owner"});
+    assert_eq!(call("one", json!({"key":"claim", "expected": absent, "replacement": owner})).await.unwrap()["swapped"], true);
+    assert_eq!(call("one", json!({"key":"claim", "expected": absent, "replacement": owner})).await.unwrap()["swapped"], false);
+    assert_eq!(call("two", json!({"key":"claim", "expected": absent, "replacement": owner})).await.unwrap()["swapped"], true);
+    assert_eq!(call("one", json!({"key":"claim", "expected": owner, "replacement": absent})).await.unwrap()["swapped"], true);
+    assert!(call("one", json!({"key":"claim", "expected": {"present":true}, "replacement": absent})).await.is_err());
+    assert!(call("one", json!({"key":"claim", "expected": absent, "replacement": owner, "expectedWorkspace":"two"})).await.is_err());
+    assert!(call("one", json!({"key":"claim", "expected": absent, "replacement": {"present":true,"value":"x".repeat(1024*1024)}})).await.is_err());
+    assert_eq!(KvCap.op_side_effect("compareExchange"), SideEffect::Destructive);
+}
+
+#[tokio::test]
 async fn kv_is_namespaced_per_app_and_workspace() {
     let env = FakeEnv::temp();
     let set = |app: &'static str, ws: &'static str, v: i64| {

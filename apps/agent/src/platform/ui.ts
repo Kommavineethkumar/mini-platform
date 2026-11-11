@@ -17,6 +17,7 @@ const WAIT_SLICE_MS = 25_000;
 
 export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
   const { mini } = o;
+  const workspace = mini.context?.workspace;
   const host = o.hostUrl.replace(/\/+$/, "");
   return {
     complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
@@ -42,11 +43,11 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     },
     async invoke(action, input, task, mode?: Mode, context?: RunContext): Promise<InvokeResponse> {
       // A chat scoped to a project runs its calls in that project's context. Only the HTTP route takes a context.
-      if (context?.project) {
+      if (context?.workspace || context?.project) {
         const r = await fetch(`${host}/api/v1/actions/invoke`, {
           method: "POST",
           headers: { Authorization: `Bearer ${o.token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ action, input: input ?? {}, task, waitMs: 0, ...(mode ? { mode } : {}), context: { workspace: context.workspace ?? mini.context?.workspace, project: context.project } }),
+          body: JSON.stringify({ action, input: input ?? {}, task, waitMs: 0, ...(mode ? { mode } : {}), context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } }),
         });
         const data = (await r.json().catch(() => null)) as Record<string, unknown> | null;
         if (data && (data.status === "ok" || data.status === "pending" || data.status === "denied")) return data as unknown as InvokeResponse;
@@ -90,9 +91,15 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       }
     },
     store: {
-      get: (k) => mini.kv.get(k),
-      set: (k, v) => mini.kv.set(k, v),
-      delete: (k) => mini.kv.delete(k),
+      async compareExchange(key, expected, replacement) {
+        const wrap = (v: unknown) => v === undefined ? { present: false } : { present: true, value: v };
+        const r = await mini.cap<{ swapped: boolean }>("storage.kv", "compareExchange", { key, expected: wrap(expected), replacement: wrap(replacement), expectedWorkspace: workspace });
+        if (typeof r?.swapped !== "boolean") throw Object.assign(new Error("Host does not support atomic storage."), { code: "unsupported_atomic_response" });
+        return r.swapped;
+      },
+      get: (k) => mini.kv.get(k, workspace),
+      set: (k, v) => mini.kv.set(k, v, workspace),
+      delete: (k) => mini.kv.delete(k, workspace),
     },
     personStore: {
       async get(k) {
