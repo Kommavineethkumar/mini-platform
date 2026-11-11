@@ -7,6 +7,7 @@ import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut"
 import type { VoiceSessionState } from "@mini/sdk/voice-session";
 import { LANGUAGES, RATES, readSettings } from "../core/settings";
 import { speechProviders, type ModelEntry, type SpeechProvider } from "../core/providers";
+import type { BotTarget } from "../core/handoff";
 import type { VoiceSettings } from "../core/types";
 import type { Host } from "../platform/host";
 import { listInputs } from "../platform/mic";
@@ -16,13 +17,18 @@ import { ShortcutRecorder } from "./Recorder";
 import { useVoice, type VoiceView } from "./useVoice";
 
 const openModels = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } });
-const openAgent = () => mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" });
+const openAgent = async (latest = false) => {
+  const conversationId = latest ? await mini.kv.get<string>("voice.lastConversation").catch(() => "") : "";
+  mini.ui.openView({ app: "dev.mini.agent", view: "main", slot: "full-page", ...(conversationId ? { params: { conversationId } } : {}) });
+};
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 export function Main({ host, settings }: { host: Host; settings: { current: VoiceSettings } }) {
   const v = useVoice();
   const [cfg, setCfg] = useState<VoiceSettings>(settings.current);
   const [section, setSection] = useState<"live" | "settings">("live");
+  const [bots, setBots] = useState<BotTarget[]>([]);
+  const [target, setTarget] = useState("");
   const [agentOk, setAgentOk] = useState<boolean | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const saved = useRef(cfg);
@@ -37,6 +43,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const s = v.state;
 
   useEffect(() => {
+    void Promise.all([host.platform.bots?.().catch(() => []) ?? [], host.platform.target?.().catch(() => "") ?? ""]).then(([rows, id]) => { setBots(rows); setTarget(rows.some((b) => b.id === id) ? id : ""); });
     void host.refreshAgent().then(() => setAgentOk(host.agentInstalled() !== false));
     const offSettings = mini.on("settings", (raw) => { saved.current = readSettings(raw as Record<string, unknown>); showSettings(); });
     // The entry in the island asks to open Voice: this view is already open.
@@ -75,7 +82,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   return (
     <div class="voice mini-root" data-state={s.face} data-section={section}>
       {section === "live"
-        ? <Live v={v} cfg={cfg} platform={platform} agentOk={agentOk} onSettings={() => setSection("settings")} />
+        ? <Live v={v} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toast("Could not save the voice target.")); }} onSettings={() => setSection("settings")} />
         : <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} onDone={() => setSection("live")} />}
     </div>
   );
@@ -127,7 +134,11 @@ function SetupCard() {
   );
 }
 
-function Live({ v, cfg, platform, agentOk, onSettings }: { v: VoiceView; cfg: VoiceSettings; platform: ReturnType<typeof detectPlatform>; agentOk: boolean | null; onSettings: () => void }) {
+export function TargetSelector({ bots, target, onTarget }: { bots: BotTarget[]; target: string; onTarget: (id: string) => void }) {
+  return <label>Target <select aria-label="Voice target" value={target} onChange={(e) => onTarget((e.currentTarget as HTMLSelectElement).value)}><option value="">Default Agent</option>{bots.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}</select></label>;
+}
+
+function Live({ v, cfg, platform, agentOk, bots, target, onTarget, onSettings }: { v: VoiceView; cfg: VoiceSettings; platform: ReturnType<typeof detectPlatform>; agentOk: boolean | null; bots: BotTarget[]; target: string; onTarget: (id: string) => void; onSettings: () => void }) {
   const s = v.state;
   const label = shortcutLabel(cfg.shortcut, platform);
   const down = v.status.state === "down";
@@ -153,6 +164,7 @@ function Live({ v, cfg, platform, agentOk, onSettings }: { v: VoiceView; cfg: Vo
         <IconButton icon="gear" label="Voice settings" onClick={onSettings} />
       </div>
 
+      <TargetSelector bots={bots} target={target} onTarget={onTarget} />
       {setup && <SetupCard />}
 
       {idle && !setup && (
@@ -182,6 +194,7 @@ function Live({ v, cfg, platform, agentOk, onSettings }: { v: VoiceView; cfg: Vo
           </div>
           <p class={s.soft ? "quote faint" : "quote"} aria-live="polite">{s.phase === "listening" && s.interim ? <>“{s.interim}”</> : s.text}</p>
           {s.phase === "thinking" && s.heard && <p class="said">“{s.heard}”</p>}
+          {s.phase === "answering" && <Button size="sm" onClick={() => void openAgent(true)}>Open in Agent</Button>}
           <div class="hints"><span><Kbd>{label}</Kbd> hold to talk</span><span><Kbd>esc</Kbd> ends</span></div>
         </section>
       )}
@@ -210,7 +223,7 @@ function Live({ v, cfg, platform, agentOk, onSettings }: { v: VoiceView; cfg: Vo
             {s.history.map((h) => (
               <li key={h.id}>
                 <div class="q">{h.text}</div>
-                <div class="meta"><AgentPill status={h.agent} /><span class="faint num">{ago(h.at)}</span><span style={{ flex: 1 }} /><button type="button" class="lnk" onClick={openAgent}>Open Agent</button></div>
+                <div class="meta"><AgentPill status={h.agent} /><span class="faint num">{ago(h.at)}</span><span style={{ flex: 1 }} /><button type="button" class="lnk" onClick={() => void openAgent()}>Open Agent</button></div>
               </li>
             ))}
           </ul>

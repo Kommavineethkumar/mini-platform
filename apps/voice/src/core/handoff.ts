@@ -20,7 +20,7 @@ export function agentLaunch(text: string): AgentLaunch {
   return { app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: text, send: true, source: "voice" } };
 }
 
-export interface RunInfo { id: string; status: string; startedAt?: number }
+export interface RunInfo { id: string; status: string; startedAt?: number; conversationId?: string }
 
 /** The run the Agent started for our message: the newest one that was not in the list before we sent. */
 export function findNewRun(before: ReadonlySet<string>, after: RunInfo[]): RunInfo | undefined {
@@ -38,3 +38,18 @@ export const SAY = {
   error: "The agent ran into a problem.",
   unconfirmed: "I sent it, but the agent has not started yet.",
 };
+
+export interface BotTarget { id: string; title: string }
+
+/** Extract an explicit bot address, preferring the longest matching name. */
+export function matchBotTarget(utterance: string, bots: BotTarget[]): { bot: BotTarget; prompt: string } | undefined {
+  const text = utterance.trim();
+  for (const bot of [...bots].sort((a, b) => b.title.length - a.title.length)) {
+    const name = bot.title.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!name) continue;
+    const match = new RegExp(`^(?:ask\\s+${name}(?:\\s+to\\s+|\\s*:\\s*)|hey\\s+${name}\\s*,\\s*|@${name}(?:\\s*[:,]\\s*|\\s+))(.+)$`, "i").exec(text);
+    const prompt = match?.[1]?.trim();
+    if (prompt) return { bot, prompt };
+  }
+  return undefined;
+}

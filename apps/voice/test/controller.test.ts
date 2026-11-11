@@ -11,7 +11,7 @@ import type { RecognitionCtor, WebSession } from "../src/platform/webspeech";
 const flush = async (n = 12) => { for (let i = 0; i < n; i++) await Promise.resolve(); };
 const OPENAI = [{ provider: "oa", kind: "openai", id: "gpt-5" }];
 
-interface Over { settings?: Partial<VoiceSettings>; models?: unknown[]; webSpeech?: boolean; clip?: Partial<Clip>; transcribe?: () => Promise<string>; noRun?: boolean; tts?: boolean; startRecording?: () => Promise<Recording> }
+interface Over { settings?: Partial<VoiceSettings>; models?: unknown[]; webSpeech?: boolean; clip?: Partial<Clip>; transcribe?: () => Promise<string>; noRun?: boolean; tts?: boolean; startRecording?: () => Promise<Recording>; voiceApi?: Partial<Platform> }
 
 /** A controller on fakes: a clock moved by hand, a recorder, a transcriber, a Tts that records what it was asked. */
 function rig(over: Over = {}) {
@@ -43,6 +43,7 @@ function rig(over: Over = {}) {
     handOff: (l) => { log.handOffs.push(l); if (!over.noRun) runList = [{ id: "run_1", status: "running", startedAt: now }, ...runList]; },
     notify: (t) => log.notes.push(t),
     tts: over.tts === false ? null : tts,
+    ...over.voiceApi,
   };
   const ctl = new VoiceController(p);
   return {
@@ -260,4 +261,73 @@ describe("say (voice.say.v1)", () => {
     expect(await r.ctl.say("hi there")).toEqual({ spoken: false, reason: "replies_off" });
     expect(r.ctl.face).toBe("answering");
   });
+});
+
+
+describe("bot replies", () => {
+  const bots = [{ id: "bot_scout", title: "Scout" }];
+  it("routes the pinned bot and speaks its concise answer", async () => {
+    const asks: unknown[] = [];
+    const r = rig({ voiceApi: {
+      bots: async () => bots, target: async () => "bot_scout", getRun: async () => ({ status: "running" }),
+      ask: async (...args) => { asks.push(args); return { status: "done", text: "# Finished\n**All checks passed.**" }; },
+    } });
+    await r.ctl.start("button"); r.ctl.done(); await flush(50);
+    expect(asks).toEqual([["Open the parity inventory.", "bot_scout", true]]);
+    expect(r.log.spoken).toEqual(["Finished. All checks passed."]);
+    expect(r.ctl.s).toMatchObject({ agent: "done", replyKind: "reply" });
+    r.ctl.end();
+    expect(r.log.timers.filter((t) => t.live)).toHaveLength(0);
+  });
+  it("lets a spoken target override the pinned bot", async () => {
+    const asks: unknown[] = [];
+    const r = rig({ transcribe: async () => "Hey Scout, check this", voiceApi: {
+      bots: async () => bots, target: async () => "other", getRun: async () => ({ status: "running" }),
+      ask: async (...args) => { asks.push(args); return { status: "waiting" }; },
+    } });
+    await r.ctl.start("button"); r.ctl.done(); await flush(50);
+    expect(asks).toEqual([["check this", "bot_scout", true]]);
+    expect(r.log.spoken).toEqual(["Needs your approval in Agent."]);
+    r.ctl.end();
+  });
+  it("cancels the waiting timer immediately on barge-in", async () => {
+    const r = rig({ voiceApi: {
+      bots: async () => bots, target: async () => "bot_scout", getRun: async () => ({ status: "running" }),
+      ask: () => new Promise(() => {}),
+    } });
+    await r.ctl.start("button"); r.ctl.done(); await flush(40);
+    expect(r.log.timers.filter((t) => t.live)).toHaveLength(2);
+    r.ctl.orbClick(); await flush(40);
+    expect(r.ctl.s.phase).toBe("listening");
+    expect(r.log.timers.filter((t) => t.live)).toHaveLength(0);
+    expect(r.log.spoken).toEqual([]);
+    r.ctl.end();
+  });
+});
+
+it("speaks a status at the voice deadline and cancels the poll timer", async () => {
+  const r = rig({ voiceApi: {
+    bots: async () => [], target: async () => "", getRun: async () => ({ status: "running" }),
+    ask: () => new Promise(() => {}),
+  } });
+  await r.ctl.start("button"); r.ctl.done(); await flush(40);
+  const deadline = r.log.timers.findIndex((t) => t.ms === 25_000 && t.live);
+  expect(deadline).toBeGreaterThanOrEqual(0);
+  r.fire(deadline); await flush(40);
+  expect(r.log.spoken).toEqual(["Still working on that in Agent."]);
+  expect(r.log.timers.filter((t) => t.live)).toHaveLength(0);
+  r.ctl.end();
+});
+
+it("checks the newly created run for approval", async () => {
+  let calls = 0;
+  const r = rig({ voiceApi: {
+    bots: async () => [{ id: "scout", title: "Scout" }], target: async () => "scout",
+    listRuns: async () => ++calls === 1 ? [] : [{ id: "run", status: "waiting", conversationId: "scout" }],
+    getRun: async () => ({ status: "waiting" }), ask: () => new Promise(() => {}),
+  } });
+  await r.ctl.start("button"); r.ctl.done(); await flush(40);
+  expect(r.log.spoken).toEqual(["Needs your approval in Agent."]);
+  expect(r.log.timers.filter((t) => t.live)).toHaveLength(0);
+  r.ctl.end();
 });

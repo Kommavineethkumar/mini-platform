@@ -13,6 +13,7 @@ import {
   type SideEffect,
   deviceTzOffset,
   scheduleArgs,
+  defaultCatchUp,
 } from "../core";
 
 const recipes = mini.typed<RecipesActions>();
@@ -57,6 +58,7 @@ export const api = {
     const res = await mini.cap<{ schedule: HostSchedule }>("schedule", "set", {
       id: r.id,
       ...scheduleArgs(r.schedule),
+      catchUp: r.catchUp ?? defaultCatchUp(r.schedule),
       tzOffsetMinutes: r.tzOffsetMinutes,
       action: FIRE_ACTION,
       input: { routineId: r.id },

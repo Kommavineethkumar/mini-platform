@@ -1,15 +1,15 @@
 // "Continue a chat" routine: each run sends a prompt into an existing agent chat on a schedule.
-import { Button, Field, Segmented, Select, Sheet, TextArea } from "@mini/kit";
+import { Button, Checkbox, Field, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
-import { type Mode, type Routine, type ScheduleForm, describeSchedule, deviceTzOffset, newId, validateSchedule } from "../core";
+import { type Mode, type Routine, type ScheduleForm, describeSchedule, deviceTzOffset, defaultCatchUp, newId, parseSchedulePreset, validateSchedule } from "../core";
 import { type RoutineRow, api, explain } from "./api";
 
 type Kind = "interval" | "daily" | "weekdays";
 
-export function HeartbeatSheet({ routine, presetChat, bot, onClose, onSaved }: { routine?: RoutineRow; presetChat?: string; bot?: boolean; onClose: () => void; onSaved: () => void }) {
-  const sug: ScheduleForm = routine?.schedule ?? { kind: "weekdays", at: "09:00" };
-  const [label, setLabel] = useState(routine?.label ?? "");
+export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initialPrompt, initialSchedule, onClose, onSaved }: { routine?: RoutineRow; presetChat?: string; bot?: boolean; initialLabel?: string; initialPrompt?: string; initialSchedule?: string; onClose: () => void; onSaved: () => void }) {
+  const sug: ScheduleForm = routine?.schedule ?? parseSchedulePreset(initialSchedule) ?? { kind: "weekdays", at: "09:00" };
+  const [label, setLabel] = useState(routine?.label ?? initialLabel ?? "");
   const [chat, setChat] = useState(routine?.heartbeat?.conversationId ?? presetChat ?? "");
   const [conversations, setConversations] = useState<{ id: string; title: string; bot?: boolean }[] | null>(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -18,6 +18,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, onClose, onSaved }: {
   const [botTitle, setBotTitle] = useState("");
   const [botRole, setBotRole] = useState("");
   const [botInstructions, setBotInstructions] = useState("");
+  const [catchUp, setCatchUp] = useState<boolean | undefined>(routine?.catchUp);
   const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? "");
   const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? 30));
   useEffect(() => {
@@ -29,12 +30,19 @@ export function HeartbeatSheet({ routine, presetChat, bot, onClose, onSaved }: {
   const createBot = async () => {
     try {
       const result = await mini.call("agent.bot.create.v1", { title: botTitle.trim(), botRole, botInstructions, botMode: mode });
-      const conv = (result as { conversation?: { id: string; title: string; bot?: boolean } }).conversation;
-      if (!conv?.id) throw new Error("The Agent did not return a new Bot.");
-      setConversations((rows) => [...(rows ?? []), { ...conv, bot: true }]); setChat(conv.id); setCreating(false);
+      const response = result as { conversationId?: string; title?: string; conversation?: { id: string; title: string; bot?: boolean } };
+      const createdId = response.conversationId ?? response.conversation?.id;
+      if (!createdId) throw new Error("The Agent did not return a new Bot.");
+      setChat(createdId); setCreating(false); setError(null);
+      try {
+        const list = await mini.call("agent.conversations.list.v1", { limit: 100 }) as { conversations?: { id: string; title: string; bot?: boolean }[] };
+        setConversations(list.conversations ?? []);
+      } catch {
+        setConversations((rows) => [...(rows ?? []), { id: createdId, title: response.conversation?.title ?? response.title ?? botTitle.trim(), bot: true }]);
+      }
     } catch (e) { setError(explain(e)); }
   };
-  const [prompt, setPrompt] = useState(routine?.heartbeat?.prompt ?? "");
+  const [prompt, setPrompt] = useState(routine?.heartbeat?.prompt ?? initialPrompt ?? "");
   const [kind, setKind] = useState<Kind>(sug.kind === "minutes" || sug.kind === "hours" ? "interval" : sug.kind === "daily" ? "daily" : "weekdays");
   const [every, setEvery] = useState(String(sug.every ?? 60));
   const [unit, setUnit] = useState<"minutes" | "hours">(sug.kind === "hours" ? "hours" : "minutes");
@@ -63,6 +71,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, onClose, onSaved }: {
       label: (label.trim() || prompt.trim()).slice(0, 80),
       inputs: {},
       schedule: form,
+      catchUp: catchUp ?? defaultCatchUp(form),
       tzOffsetMinutes: routine?.tzOffsetMinutes ?? deviceTzOffset(),
       triggerOnEvent: trigger || undefined,
       cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
@@ -111,6 +120,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, onClose, onSaved }: {
         </div>
       ) : <Field label="At" value={at} onInput={setAt} type="time" />}
       <div class="rc-sub">Time zone: UTC{(routine?.tzOffsetMinutes ?? deviceTzOffset()) >= 0 ? "+" : ""}{(routine?.tzOffsetMinutes ?? deviceTzOffset()) / 60}</div>
+      <Checkbox checked={catchUp ?? defaultCatchUp(form)} onChange={setCatchUp} label="Run missed check-in when Mini wakes" sub="Catches up once if Mini or your Mac was asleep at the scheduled time" />
       <label>Event trigger (optional)
         <input class="inp" list="routine-events" value={trigger} onInput={(e) => setTrigger((e.target as HTMLInputElement).value)} placeholder="Choose or enter an event" />
         <datalist id="routine-events"><option value="teamboard.task.assigned" /><option value="teamboard.task.moved" /><option value="notes.updated" /><option value="portal.bot.published" /></datalist>

@@ -354,6 +354,10 @@
           "weekdays": {
             "type": "boolean"
           },
+          "catchUp": {
+            "type": "boolean",
+            "description": "Run once after waking if a scheduled run was missed."
+          },
           "cron": {
             "type": "string"
           },
