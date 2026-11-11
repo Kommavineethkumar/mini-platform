@@ -126,9 +126,12 @@ impl T {
     fn profile(&self) -> PathBuf {
         self.dir.path().join("profile")
     }
-    async fn start() -> T {
+    fn new_with_keys(keys: MemoryKeyStore) -> T {
         capture_logs();
-        let mut t = T { dir: tempfile::tempdir().unwrap(), host: None, keys: MemoryKeyStore::new(), shell: String::new() };
+        T { dir: tempfile::tempdir().unwrap(), host: None, keys, shell: String::new() }
+    }
+    async fn start() -> T {
+        let mut t = Self::new_with_keys(MemoryKeyStore::new());
         t.boot().await;
         t
     }
@@ -497,11 +500,9 @@ async fn locking_by_hand_refuses_sealed_reads_and_the_keychain_does_not_undo_it(
 
 #[tokio::test]
 async fn a_passphrase_only_profile_locks_on_sleep_by_default() {
-    let mut t = T::start().await;
-    t.stop().await;
-    std::fs::remove_dir_all(t.profile()).unwrap();
-    t.keys = MemoryKeyStore::new();
-    t.keys.set_unavailable(Some("no Secret Service is running"));
+    let keys = MemoryKeyStore::new();
+    keys.set_unavailable(Some("no Secret Service is running"));
+    let mut t = T::new_with_keys(keys);
     t.boot().await;
     let (s, r) = t.post("/api/v1/data-protection/setup", json!({ "passphrase": PASSPHRASE })).await;
     assert_eq!(s, 200, "{r}");

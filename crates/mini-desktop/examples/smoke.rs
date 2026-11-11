@@ -64,6 +64,7 @@ fn main() -> anyhow::Result<()> {
 
     let builder = HostBuilder::new(&profile)
         .port(0)
+        .dev(true)
         .write_runtime_file(false)
         .ui_dir(Some(ui))
         .capabilities(mini_host::default_capabilities());
@@ -76,7 +77,7 @@ fn main() -> anyhow::Result<()> {
     })
 }
 
-const APP: &str = "dev.mini.smoke";
+const APP: &str = "dev.test.smoke";
 
 fn context() -> Context {
     Context { workspace: "local:ws_smoke".into(), ..Default::default() }
@@ -142,7 +143,7 @@ fn dechunk(mut rest: &str) -> String {
 fn package() -> Vec<u8> {
     let manifest = json!({
         "schema": "mini.app/v1", "id": APP, "name": "Smoke", "version": "0.0.1",
-        "publisher": {"id": "mini", "name": "Mini"},
+        "publisher": {"id": "test", "name": "Test"},
         "entry": {"ui": "ui/index.html"},
         "views": [{"id": "main", "title": "Smoke", "slots": ["pane"]}],
         "capabilities": [{"id": "host.webview", "reason": "Smoke test"}]
