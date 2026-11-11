@@ -294,3 +294,20 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 }
 /* A sidebar drag is not a pane drag: keep the panes undimmed (their iframes still stop taking the pointer). */
 .shell.sb-dragging .pane, .shell.sb-dragging .fl-host { opacity: 1; }
+
+/* ---------------------------------------------------------------- touch and small screens
+   Rows, the search pill and app buttons reach finger size under a coarse pointer. In a narrow window the sidebar is a
+   slide-over drawer: clear of the notch and home indicator, never wider than the screen minus a strip of the page
+   behind its scrim (a tap there closes it). */
+@media (pointer: coarse) {
+  .sidebar .drag { height: 52px; }
+  .sb-item, .sb-loose, .search-pill { height: 40px; }
+  .app-btn { width: 36px; height: 36px; }
+  .sidebar.rail .app-btn { width: 48px; height: 44px; }
+  .ctx-btn { min-height: 36px; }
+  .sb-grip { display: none; }
+}
+.sidebar.sheet { left: calc(8px + var(--safe-left)); top: calc(8px + var(--safe-top)); bottom: calc(8px + var(--safe-bottom)); max-width: calc(100vw - 56px - var(--safe-left)); }
+@media (max-width: 720px) {
+  .sidebar.sheet { width: min(300px, calc(100vw - 56px - var(--safe-left))); }
+}

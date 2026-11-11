@@ -26,7 +26,8 @@ import { pressVoice, releaseVoice, startVoice, voiceAvailable, voiceCommand, voi
 import { routeEnv } from "./routeEnv";
 import { checkMigration } from "./migration";
 
-const desktop = !!(window as any).__MINI__?.token;
+/** The geometry's `desktop`: the native window draws traffic lights over the top left, which only macOS does. */
+const desktop = !!(window as any).__MINI__?.token && (window as any).__MINI__?.platform === "macos";
 const reduced = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 const frames = (n: number) => new Promise<void>((resolve) => {

@@ -31,6 +31,10 @@ pub enum Perm {
     EditPolicies,
     /// Publish a team skill: org owner, admin or developer.
     PublishSkill,
+    /// Publish, edit and retire shared team bots: org owner, admin or developer (editing needs ownership or admin).
+    PublishBot,
+    /// Spend from the org model gateway (meter a request): org members except guests.
+    UseGateway,
     ReadAudit,
     /// Share a read-only snapshot: org members except guests.
     CreateSnapshot,
@@ -117,7 +121,8 @@ pub fn allowed(r: &Roles, perm: Perm) -> bool {
             org_admin
         }
         Perm::ManageDevices | Perm::DecideAgentAdmin => org_admin,
-        Perm::PublishSkill => op || matches!(r.org, Some(Owner) | Some(Admin) | Some(Developer)),
+        Perm::UseGateway => op || r.org.map(|o| o != Guest).unwrap_or(false),
+        Perm::PublishSkill | Perm::PublishBot => op || matches!(r.org, Some(Owner) | Some(Admin) | Some(Developer)),
         Perm::DecideAgentApprover => org_admin || r.org == Some(Approver),
         Perm::ReadAudit => org_admin || r.org == Some(Approver),
         Perm::CreateSnapshot => op || r.org.map(|o| o != Guest).unwrap_or(false),

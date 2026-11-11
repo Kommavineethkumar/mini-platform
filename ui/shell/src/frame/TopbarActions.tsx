@@ -2,16 +2,16 @@
 // top band. Icon buttons in one tab stop (arrow keys move inside, Home and End jump), "More" for what does not fit and for
 // "Customize actions…" (show, hide, reorder) and "Reset to default". Not drawn while Mini is locked. State: state/topbarActions.ts.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Checkbox, Dialog, Button, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { Checkbox, Dialog, Button, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, isApplePlatform } from "@mini/kit";
 import { type TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
 import { hasChoices, hideAction, moveActionTo, pressTopbarAction, resetActions, running, showAction, strip, topbarShortcut, wireTopbarActions } from "../state/topbarActions";
 import "./topbarActions.css";
 
-const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
-/** `Mod+N` as people read it: ⌘N on a Mac, Ctrl+N elsewhere. */
+const MAC = isApplePlatform();
+/** `Mod+N` as people read it: ⌘N on a Mac or iPad, Ctrl+N elsewhere (the kit's `formatShortcut`). */
 export function shortcutLabel(sc: string): string {
-  return sc.split("+").map((p) => (p === "Mod" ? (MAC ? "⌘" : "Ctrl") : p === "Shift" ? (MAC ? "⇧" : "Shift") : p === "Alt" ? (MAC ? "⌥" : "Alt") : p === "Ctrl" ? (MAC ? "⌃" : "Ctrl") : p === "Super" ? (MAC ? "⌘" : "Win") : p.toUpperCase())).join(MAC ? "" : "+");
+  return formatShortcut(sc);
 }
 const tip = (a: TopbarAction) => (a.shortcut ? `${a.title} (${shortcutLabel(a.shortcut)})` : a.title);
 

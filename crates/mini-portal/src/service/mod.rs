@@ -1,7 +1,10 @@
 //! Business logic. Every function takes a [`Tx`] and the calling user; HTTP handlers and the demo
 //! seed both go through here, so seed data follows the same rules as API calls.
 
+pub mod access;
 pub mod admin;
+pub mod bots;
+pub mod gateway;
 pub mod orgs;
 pub mod packages;
 pub mod skills;
@@ -233,6 +236,7 @@ pub fn register_with_setup(
         Some(t) => Some(orgs::accept_invite(tx, &user, t)?),
         None => None,
     };
+    access::auto_join(tx, &user)?;
     Ok((user, token, accepted))
 }
 

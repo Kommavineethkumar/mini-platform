@@ -31,6 +31,8 @@ import { editableSaveTarget, topbarShortcut } from "../state/topbarActions";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const desktop = !!(window as any).__MINI__?.token;
+/** macOS draws its traffic lights over the top-left corner of the window; Windows and Linux keep a native title bar. */
+const traffic = desktop && (window as any).__MINI__?.platform === "macos";
 
 // Pop-ups over native pages: kit overlays hold occlusion; the island card (its own element) too.
 installOcclusion();
@@ -135,7 +137,7 @@ export function Frame() {
   }, [f?.id, f && titles.value[f.id]?.title, activeLabel.value.workspace]);
 
   return (
-    <div class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${isInteracting() && !dragging.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}`} data-layout-mode={lm}
+    <div class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${traffic ? " traffic" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${isInteracting() && !dragging.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}`} data-layout-mode={lm}
       style={{ "--sbw": mode === "full" ? `${sidebarWidth.value}px` : mode === "rail" ? "68px" : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; (document.querySelector<HTMLElement>(id ? `iframe[data-item="${CSS.escape(id)}"]` : ".pane") ?? document.querySelector<HTMLElement>(".pane"))?.focus(); }}>Skip to content</a>
       {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}

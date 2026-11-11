@@ -340,3 +340,10 @@ describe("Board view in a local workspace", () => {
     expect(sdk.mini.ui.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" }));
   });
 });
+
+it("labels Bot run states and includes a card identifier in handoffs", async () => {
+  const { botRunLabel } = await import("../src/parts");
+  expect(["running", "waiting", "done"].map(botRunLabel)).toEqual(["Working", "Needs approval", "Done"]);
+  expect(buildTaskPrompt(sample({ assignee: { kind: "agent", name: "Scout" } }))).toContain("Assignee: agent:Scout");
+  expect(buildTaskPrompt(sample())).toContain("Card ID: tsk_rs001");
+});

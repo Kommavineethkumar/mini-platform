@@ -3,7 +3,7 @@
 // ("Move back to main window", "Close window"). The shell store, the event stream, the token push and the bridge
 // run here exactly as in the main window (the iframe's `AppFrame` does the bridge); only the layout is absent.
 import { useEffect, useState } from "preact/hooks";
-import { AppIcon, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { AppIcon, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { api } from "../api/client";
 import { CORE } from "../state/layout";
 import { pageIcon, pageTitle } from "../state/pages";
@@ -64,7 +64,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
           <Popover x={menu.x} y={menu.y} width={252} onClose={() => setMenu(null)} label="Window options">
             <MenuItem icon="window" onClick={back}>Move back to main window</MenuItem>
             <MenuSep />
-            <MenuItem icon="x" shortcut={isMac ? "⌘W" : "Ctrl+W"} onClick={() => { setMenu(null); closeThisWindow(); }}>Close window</MenuItem>
+            <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={() => { setMenu(null); closeThisWindow(); }}>Close window</MenuItem>
           </Popover>
         )}
       </div>

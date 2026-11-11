@@ -295,3 +295,5 @@ button.li-main:hover { background: var(--hover); }
 .sg-from { color: var(--muted); display: inline-flex; flex: none; }
 .sg-why { margin: 0; font-size: 12.5px; color: var(--muted); }
 .sg-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+
+.inbox-selected { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }

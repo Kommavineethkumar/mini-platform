@@ -5,7 +5,7 @@ import { FILTERABLE, GROUPABLE, agentNames, inOrganisation, applyFieldFilter, ap
 import type { BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Person, Task, TaskGroup } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { TaskSheet } from "./TaskSheet";
-import { AssigneeMark } from "./parts";
+import { AssigneeMark, BotRun } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { BoardSettings } from "./BoardSettings";
 import { ChooseTemplateCard } from "./Templates";
@@ -404,11 +404,12 @@ function Card({ task, cardDefs, people, today, selected, dragging, canWrite, onO
       {cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id])) && <span class="t-cf">{cardDefs.map((d) => <CardField key={d.id} def={d} value={task.fields?.[d.id]} people={people} today={today} />)}</span>}
       <span class="t-meta">
         <AssigneeMark task={task} />
-        <span class="who">{who}</span>
+        <span class="who">{task.assignee?.kind === "agent" ? `Bot · ${who}` : who}</span>
         {due && <span class={`due ${due.tone}`}>{due.label}</span>}
         {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} comments`}><Icon name="note" size={12} /> {task.commentCount}</span>}
       </span>
     </button>
+    {task.assignee?.kind === "agent" && <BotRun taskId={task.id} />}
     <button type="button" class="t-run" aria-label="Run with Agent" aria-describedby={titleId} title="Run with Agent" onClick={() => onRun(task)}>
       <Icon name="agent" size={13} />
     </button>

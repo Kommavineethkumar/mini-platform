@@ -1,0 +1,147 @@
+import { useState } from "preact/hooks";
+import { Button, Card, Field, IconButton, PageHead, Pill, Segmented, Select, Sheet, TextArea } from "@mini/kit";
+import * as api from "../portal";
+import { mini } from "../host";
+import { Async, EmptyState, Note, Page, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource } from "../kitx";
+import { useSession } from "../session";
+import { bare, fmtTime } from "../util";
+import { LIMITS, MODES, addToMyAgent, blankBot, botInput, filterBots, formFromBot, modeLabel, validateBot, type BotForm } from "../bots";
+import type { TeamBot, Workspace } from "../types";
+
+const MAX_CHIPS = 5;
+
+export function TeamBots() {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const res = useResource(() => api.teamBots(org), [org]);
+  const wsRes = useResource<Workspace[]>(() => api.workspaces(org), [org]);
+  const [q, setQ] = useState("");
+  const [editing, setEditing] = useState<TeamBot | "new" | null>(null);
+  const workspaces = wsRes.data ?? [];
+  const wsName = (id: string | null) => (id ? workspaces.find((w) => w.id === id)?.name ?? "A workspace" : "Whole organisation");
+
+  const add = async (bot: TeamBot) => {
+    const r = await addToMyAgent(bot, (action, input) => mini.invoke(action, input) as any);
+    if (r.ok) { toast(r.message); return; }
+    // The agent could not take it: hand the blueprint over as text so the member is never stuck.
+    const copied = r.reason === "unavailable" ? await copyText(r.fallback) : false;
+    toast(r.reason === "unavailable" && !copied ? "Your agent is not available here, and the blueprint could not be copied." : r.message, "error");
+  };
+  const remove = async (bot: TeamBot) => {
+    if (!(await confirmDialog({ title: `Delete “${bot.name}”?`, body: "It disappears for everyone. Agents that already added it keep their own copy.", confirmLabel: "Delete bot" }))) return;
+    await run({ done: "Bot deleted" }, () => api.deleteBot(org, bot.id), res.reload);
+  };
+
+  return (
+    <Page>
+      <Async res={res} rows={5}>
+        {({ bots, canPublish }) => {
+          const shown = filterBots(bots, q);
+          return (
+            <>
+              <PageHead icon="zap" title="Team bots" count={bots.length} sub="Ready-made agent roles your organisation publishes. Add one to your own agent in a click."
+                right={canPublish ? <Button kind="primary" icon="plus" onClick={() => setEditing("new")}>New team bot</Button> : undefined} />
+              {!canPublish && <Note icon="lock">Developers, admins and owners publish team bots. You can add any of them to your agent.</Note>}
+              {bots.length > 0 && <div style={{ display: "flex" }}><SearchBox value={q} onInput={setQ} placeholder="Search bots" /></div>}
+              {bots.length === 0 ? (
+                <EmptyState icon="zap" title="No team bots yet" sub={canPublish ? "Publish a role your team keeps repeating: a release manager, a triager, a weekly summariser." : "When someone publishes a bot for your team it appears here."}
+                  action={canPublish ? <Button kind="primary" onClick={() => setEditing("new")}>New team bot</Button> : undefined} />
+              ) : shown.length === 0 ? (
+                <EmptyState icon="search" title="No bots match" sub={`Nothing matches “${q}”.`} />
+              ) : (
+                <ul class="portal-cards" style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Team bots">
+                  {shown.map((b) => <li key={b.id} style={{ display: "contents" }}><BotCard bot={b} scope={wsName(b.workspaceId)} onAdd={() => add(b)} onEdit={() => setEditing(b)} onDelete={() => remove(b)} /></li>)}
+                </ul>
+              )}
+              {editing && <BotSheet org={org} bot={editing === "new" ? null : editing} workspaces={workspaces} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await res.reload(); }} />}
+            </>
+          );
+        }}
+      </Async>
+    </Page>
+  );
+}
+
+function BotCard({ bot, scope, onAdd, onEdit, onDelete }: { bot: TeamBot; scope: string; onAdd: () => Promise<void>; onEdit: () => void; onDelete: () => void }) {
+  const [busy, wrap] = useBusy();
+  const [open, setOpen] = useState(false);
+  const extra = bot.allowedActions.length - MAX_CHIPS;
+  return (
+    <Card style={{ display: "flex", flexDirection: "column", gap: 10, height: "100%" }}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 650, overflowWrap: "anywhere" }}>{bot.name}</h3>
+          <div class="muted" style={{ fontSize: 12.5 }}>{bot.role}</div>
+        </div>
+        {bot.canEdit && <>
+          <IconButton icon="edit" label={`Edit ${bot.name}`} onClick={onEdit} />
+          <IconButton icon="trash" label={`Delete ${bot.name}`} onClick={onDelete} />
+        </>}
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <Pill kind={bot.defaultMode === "read" ? "neutral" : "agent"} icon={bot.defaultMode === "read" ? "eye" : "hand"}>{modeLabel(bot.defaultMode)}</Pill>
+        {bot.scheduleHint && <Pill icon="clock">{bot.scheduleHint}</Pill>}
+        {bot.recommendedModel && <Pill icon="cpu"><span class="mono">{bot.recommendedModel}</span></Pill>}
+        <Pill icon={bot.workspaceId ? "layers" : "org"}>{scope}</Pill>
+      </div>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} class="muted" style={{ all: "unset", cursor: "pointer", fontSize: 12.5, lineHeight: 1.45, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: open ? 100 : 3, overflow: "hidden", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} title={open ? "Show less" : "Show all instructions"}>
+        <span class="sr-only" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Instructions: </span>{bot.instructions}
+      </button>
+      {bot.allowedActions.length > 0 && (
+        <div class="portal-chips" aria-label="Allowed actions">
+          {(open ? bot.allowedActions : bot.allowedActions.slice(0, MAX_CHIPS)).map((a) => <span key={a} class="portal-chip">{a}</span>)}
+          {!open && extra > 0 && <span class="portal-chip">+{extra}</span>}
+        </div>
+      )}
+      <div style={{ flex: 1 }} />
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <span class="muted" style={{ fontSize: 11.5, flex: 1, minWidth: 0 }}>{bot.createdByUser?.name ? `By ${bot.createdByUser.name} · ` : ""}{fmtTime(bot.updatedAt)}</span>
+        <Button kind="primary" icon="plus" disabled={busy} label={`Add ${bot.name} to my agent`} onClick={() => wrap(onAdd)}>Add to My Agent</Button>
+      </div>
+    </Card>
+  );
+}
+
+function BotSheet({ org, bot, workspaces, onClose, onSaved }: { org: string; bot: TeamBot | null; workspaces: Workspace[]; onClose: () => void; onSaved: () => Promise<void> }) {
+  const [f, setF] = useState<BotForm>(() => (bot ? formFromBot(bot) : blankBot()));
+  const [show, setShow] = useState(false);
+  const [busy, wrap] = useBusy();
+  const errors = validateBot(f);
+  const set = <K extends keyof BotForm>(k: K, v: BotForm[K]) => setF((x) => ({ ...x, [k]: v }));
+  const e = (k: keyof typeof errors) => (show ? errors[k] : undefined);
+  const hint = (k: keyof typeof errors, text: string) => (e(k) ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{e(k)}</span> : text);
+
+  const save = () => {
+    setShow(true);
+    if (Object.keys(errors).length) return;
+    return wrap(async () => {
+      const ok = await run({ done: bot ? "Bot saved" : "Bot published" }, () => (bot ? api.patchBot(org, bot.id, botInput(f)) : api.createBot(org, botInput(f))));
+      if (ok) await onSaved();
+    });
+  };
+
+  return (
+    <Sheet title={bot ? "Edit team bot" : "New team bot"} sub={bot ? bot.name : "Published to everyone in the organisation, or one workspace."} width={460} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={save}>{bot ? "Save bot" : "Publish bot"}</Button></>}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <Field label="Name" value={f.name} autoFocus onInput={(v) => set("name", v)} error={e("name")} hint={hint("name", "Shown on the card and as the bot's title in the agent.")} />
+        <Field label="Role" value={f.role} placeholder="Release manager" onInput={(v) => set("role", v)} error={e("role")} hint={hint("role", "One line on what it is for.")} />
+        <div>
+          <TextArea label="Instructions" rows={7} value={f.instructions} onInput={(v) => set("instructions", v)} placeholder="Every morning, read the Engineering board and post a summary of what moved…" />
+          <div class="hint" style={{ color: e("instructions") ? "var(--danger-ink)" : undefined }} role={e("instructions") ? "alert" : undefined}>{e("instructions") ?? `${f.instructions.trim().length} / ${LIMITS.instructions}`}</div>
+        </div>
+        <div>
+          <Segmented<BotForm["mode"]> label="How it acts by default" value={f.mode} onChange={(v) => set("mode", v)} items={MODES.map((m) => ({ value: m.value, label: m.label }))} />
+          <div class="hint">{MODES.find((m) => m.value === f.mode)?.sub} Members can change this in their agent.</div>
+        </div>
+        <Field label="Recommended model (optional)" mono value={f.model} placeholder="claude-sonnet-5-5" onInput={(v) => set("model", v)} error={e("model")} hint={hint("model", "A suggestion; the member's agent may use another.")} />
+        <Field label="Schedule hint (optional)" value={f.schedule} placeholder="Every weekday at 9:00" onInput={(v) => set("schedule", v)} error={e("schedule")} hint={hint("schedule", "Text only. The member sets up the schedule in their agent.")} />
+        <div>
+          <TextArea label="Allowed actions (optional, one per line)" rows={4} mono value={f.actions} onInput={(v) => set("actions", v)} placeholder={"notes.*\nteamboard.*"} />
+          <div class="hint" style={{ color: e("actions") ? "var(--danger-ink)" : undefined }} role={e("actions") ? "alert" : undefined}>{e("actions") ?? "The bot may only use these actions. Empty leaves it to the member's agent rules."}</div>
+        </div>
+        <Select label="Available to" value={f.workspaceId} options={[{ value: "", label: "Whole organisation" }, ...workspaces.map((w) => ({ value: w.id, label: w.name }))]} onChange={(v) => set("workspaceId", v)} hint="A workspace bot is shown only to people who can see that workspace." />
+      </div>
+    </Sheet>
+  );
+}

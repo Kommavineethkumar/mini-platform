@@ -7,3 +7,53 @@
 @container (max-width: 600px) {
   .portal-home-columns { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* AI Gateway, Team bots and Organisation access: one fluid layout that collapses with the pane (container query). */
+.portal-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
+  gap: 28px;
+  align-items: start;
+}
+.portal-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
+}
+.portal-meter {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--fill2);
+  overflow: hidden;
+}
+.portal-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ok);
+  transition: width var(--dur-base, 160ms) var(--ease, ease);
+}
+.portal-meter[data-level="warn"] > span { background: var(--warn); }
+.portal-meter[data-level="danger"] > span { background: var(--danger); }
+.portal-meter[data-level="none"] > span { background: var(--agent); opacity: 0.55; }
+.portal-provider {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: 10px 12px;
+  align-items: start;
+}
+.portal-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.portal-chip {
+  font: 11.5px/1 ui-monospace, "SF Mono", Menlo, monospace;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--wash);
+  color: var(--muted);
+}
+
+@container (max-width: 760px) {
+  .portal-split { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 520px) {
+  .portal-provider { grid-template-columns: minmax(0, 1fr); }
+}

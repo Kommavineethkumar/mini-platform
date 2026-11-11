@@ -4,7 +4,7 @@ import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton } from "@mi
 import { dayString, dueInfo, explain } from "./core";
 import type { Ctx, MyTask } from "./core";
 import { apiFor, whoAmI } from "./api";
-import { AssigneeMark } from "./parts";
+import { AssigneeMark, BotRun } from "./parts";
 import { onSidebarActivate, publishSidebar } from "./sidebar";
 
 const POLL_MS = 15_000;
@@ -93,14 +93,14 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
             {g.items.map((t) => {
               const d = dueInfo(t.due, today);
               return (
-                <button key={t.id} type="button" class="mine" onClick={() => openTask(t)}>
+                <div key={t.id}><button type="button" class="mine" onClick={() => openTask(t)}>
                   <AssigneeMark task={t} size={18} />
                   <span class="mine-main">
                     <span class="mine-title">{t.title}</span>
                     <span class="mine-meta">{t.scope.project?.name ?? t.scope.workspace.name} · {t.columnName}{d && <> · <span class={`due ${d.tone}`}>{d.label}</span></>}</span>
                   </span>
                   <Icon name="right" size={12} />
-                </button>
+                </button>{t.assignee?.kind === "agent" && <BotRun taskId={t.id} />}</div>
               );
             })}
           </div>

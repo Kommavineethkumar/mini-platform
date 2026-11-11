@@ -299,3 +299,8 @@ describe("PL-39: a routine the agent makes uses the person's local time zone, no
     expect((read!.args as { since: number }).since % (24 * 3600 * 1000)).toBe((24 - 10) * 3600 * 1000);
   });
 });
+
+it("uses minutes east of UTC for the device offset", async () => {
+  const { deviceTzOffset } = await import("../src/core");
+  expect(deviceTzOffset()).toBe(-new Date().getTimezoneOffset());
+});

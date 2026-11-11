@@ -41,3 +41,8 @@
 .lc-badge[data-active="0"] { opacity: .7; }
 .lc-badge[data-required="1"] { background: var(--warn-wash); color: var(--warn-ink); }
 .lc-upd { margin-right: 6px; }
+/* Phones and narrow windows: the launcher fits the visible screen (notch and home indicator included). */
+.lc-panel { max-height: min(580px, 78vh, calc(100dvh - 24px - var(--safe-top) - var(--safe-bottom))); }
+@media (max-width: 720px) {
+  .lc-panel { top: calc(var(--safe-top) + 8px); width: calc(100vw - 16px - var(--safe-left) - var(--safe-right)); max-height: calc(100dvh - 16px - var(--safe-top) - var(--safe-bottom)); }
+}

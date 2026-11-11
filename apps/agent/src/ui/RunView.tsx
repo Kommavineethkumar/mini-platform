@@ -69,8 +69,11 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   useEffect(() => {
     if (!runId) return;
     let alive = true;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
     const load = async () => {
+      clearTimeout(timer);
+      timer = undefined;
       const own = Object.values(c.state.sessions).some((session) => session.running && session.runId === runId);
       const r = (own ? c.state.runs[runId] : undefined) ?? (await c.store.getRun(runId).catch(() => undefined));
       if (!alive) return;
@@ -82,13 +85,19 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
           // outside the shell
         }
       }
+      // A finished run does not change: no timer at all. A live one is followed every second while the view can be seen.
       const live = r && (r.status === "running" || r.status === "waiting");
-      timer = setTimeout(load, live ? 1000 : 5000);
+      if (live && !hidden()) timer = setTimeout(load, 1000);
     };
     void load();
+    const back = () => { if (alive && !hidden() && !timer) void load(); };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
     return () => {
       alive = false;
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
     };
   }, [runId]);
 

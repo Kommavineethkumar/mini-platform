@@ -8,7 +8,7 @@ import { SidebarStatus } from "./SidebarStatus";
 import { AppSurfaceMenu } from "./AppSurfaceMenu";
 import { wireUpdates } from "../state/updates";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, useFocusScope } from "@mini/kit";
+import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useFocusScope } from "@mini/kit";
 import type { InstalledApp } from "@mini/types";
 import { api } from "../api/client";
 import { sidePanelOf } from "../state/layout";
@@ -254,15 +254,15 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           <IconButton icon="search" label="Search, open or ask" onClick={() => { paletteOpen.value = true; }} />
           <div class="app-row" role="toolbar" aria-label="Apps">
             {rail_.shown.map((a) => <AppButton key={a.id} a={a} />)}
-            <button type="button" class="app-btn" aria-label={hiddenLabel(rail_.hidden.length)} title="All apps (⇧⌘A)" aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={openLauncher}>{allBtn(rail_.hidden.length)}</button>
+            <button type="button" class="app-btn" aria-label={hiddenLabel(rail_.hidden.length)} title={shortcutTitle("All apps", "Mod+Shift+A")} aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={openLauncher}>{allBtn(rail_.hidden.length)}</button>
           </div>
           <IconButton icon="sidebar" label="Show sidebar" onClick={() => { sidebarSheet.value = true; }} />
           <IconButton icon="layers" label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any, 40) })} />
         </div>
       ) : (
         <div class="sb-top">
-          <button type="button" class="search-pill" onClick={() => { sidebarSheet.value = false; paletteOpen.value = true; }} aria-label="Search, open or ask (⌘K)">
-            <Icon name="search" size={13} /><span class="t">Search, open or ask</span><span class="kbd">⌘K</span>
+          <button type="button" class="search-pill" onClick={() => { sidebarSheet.value = false; paletteOpen.value = true; }} aria-label={shortcutTitle("Search, open or ask", "Mod+K")}>
+            <Icon name="search" size={13} /><span class="t">Search, open or ask</span><span class="kbd">{formatShortcut("Mod+K")}</span>
           </button>
           {lay === "day" && <DayHeader />}
           {lay === "browser" && (favApps.length + pins.length > 0) && (
@@ -295,7 +295,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {!rail && lay !== "browser" && apps_.length > 0 && (
         <div class="sb-apps" role="toolbar" aria-label="Apps">
           {row.shown.map((a) => <AppButton key={a.id} a={a} />)}
-          <button type="button" class="app-btn" aria-label={hiddenLabel(row.hidden.length)} title="All apps (⇧⌘A)" aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={openLauncher}>{allBtn(row.hidden.length)}</button>
+          <button type="button" class="app-btn" aria-label={hiddenLabel(row.hidden.length)} title={shortcutTitle("All apps", "Mod+Shift+A")} aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={openLauncher}>{allBtn(row.hidden.length)}</button>
         </div>
       )}
 

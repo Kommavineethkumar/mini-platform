@@ -585,6 +585,10 @@
   ],
   "capabilities": [
     {
+      "id": "actions.invoke",
+      "reason": "Find Bots, dispatch assigned tasks, and trigger subscribed routines"
+    },
+    {
       "id": "portal.api",
       "reason": "Read and change your team's tasks on your organisation's portal"
     },

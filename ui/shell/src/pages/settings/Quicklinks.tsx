@@ -1,7 +1,7 @@
 // Settings › General › Quicklinks (P5): a compact editor for `palette.quicklinks`. Each row is a name and a URL;
 // `{query}` in the URL is what you type after the name in ⌘K. Saved when a row is complete and valid.
 import { useState } from "preact/hooks";
-import { Button, IconButton } from "@mini/kit";
+import { Button, IconButton, formatShortcut } from "@mini/kit";
 import { hasQuery, parseQuicklinks, QUICKLINKS_KEY, safeUrl, type Quicklink } from "../../state/quicklinks";
 
 export interface QuicklinksProps { value: unknown; save: (key: string, value: unknown) => Promise<void> }
@@ -11,7 +11,7 @@ type Draft = { title: string; url: string; icon?: string };
 /** Problems with a draft row, or undefined when it can be saved. */
 export function quicklinkError(d: Draft, all: readonly Draft[]): string | undefined {
   if (!d.title.trim() && !d.url.trim()) return undefined;
-  if (!d.title.trim()) return "Give it a name to type in ⌘K.";
+  if (!d.title.trim()) return `Give it a name to type in ${formatShortcut("Mod+K")}.`;
   if (!safeUrl(d.url)) return "Use a web address starting with https:// (or mailto:).";
   if (all.filter((x) => x.title.trim().toLowerCase() === d.title.trim().toLowerCase()).length > 1) return "Two quicklinks share this name.";
   return undefined;
@@ -43,7 +43,7 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
               onInput={(e) => edit(i, { url: (e.target as HTMLInputElement).value })} onBlur={() => void commit(rows)} onKeyDown={(e) => { if (e.key === "Enter") void commit(rows); }} />
             <IconButton icon="trash" label={`Remove ${d.title || "quicklink"}`} onClick={() => remove(i)} />
             {err ? <div class="hint ql-err" id={`ql-err-${i}`} role="alert">{err}</div>
-              : d.url && <div class="hint ql-hint">{hasQuery(d.url) ? `Type "${d.title || "name"} something" in ⌘K.` : `Type "${d.title || "name"}" in ⌘K.`}</div>}
+              : d.url && <div class="hint ql-hint">{hasQuery(d.url) ? `Type "${d.title || "name"} something" in ${formatShortcut("Mod+K")}.` : `Type "${d.title || "name"}" in ${formatShortcut("Mod+K")}.`}</div>}
           </div>
         );
       })}

@@ -10,8 +10,7 @@ import { AppTiles, RunResult } from "./parts";
 type Kind = "interval" | "daily" | "weekdays" | "days" | "cron";
 const DAY_BTNS: [number, string, string][] = [[1, "M", "Monday"], [2, "T", "Tuesday"], [3, "W", "Wednesday"], [4, "T", "Thursday"], [5, "F", "Friday"], [6, "S", "Saturday"], [0, "S", "Sunday"]];
 
-function tzName(): string {
-  const off = deviceTzOffset();
+function tzName(off: number): string {
   const sign = off < 0 ? "-" : "+";
   const hh = Math.floor(Math.abs(off) / 60), mm = Math.abs(off) % 60;
   let zone = "";
@@ -30,6 +29,8 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [at, setAt] = useState(sug.at ?? "08:30");
   const [days, setDays] = useState<number[]>(sug.days ?? [1, 2, 3, 4, 5]);
   const [cron, setCron] = useState(sug.cron ?? "0 9 * * 1-5");
+  const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? "");
+  const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? 30));
   const [notify, setNotify] = useState<Routine["notify"]>(routine?.notify ?? ((mini.settings.notify as Routine["notify"]) || "toast"));
   const [allow, setAllow] = useState<string[]>(routine?.allow?.length ? routine.allow : recipe.actions);
   const [values, setValues] = useState(() => initialValues(recipe, routine?.inputs ?? presetInputs));
@@ -39,7 +40,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
 
   const form: ScheduleForm = kind === "interval" ? { kind: unit, every: Number(every) } : kind === "cron" ? { kind: "cron", cron } : { kind, at, ...(kind === "days" ? { days } : {}) };
   const formError = validateSchedule(form);
-  const tz = deviceTzOffset();
+  const tz = routine?.tzOffsetMinutes ?? deviceTzOffset();
   const preview = useMemo(() => nextRuns(form, tz, Date.now(), 3), [JSON.stringify(form), tz]);
 
   // The actions the recipe may use, as concrete installed actions (patterns expand), for "It may, without asking".
@@ -65,6 +66,8 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       inputs,
       schedule: form,
       tzOffsetMinutes: tz,
+      triggerOnEvent: trigger || undefined,
+      cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
       notify,
       allow: recipe.actions.every((a) => allow.includes(a)) ? [] : allow.length ? allow : ["-"], // "-": nothing
       enabled: routine?.enabled ?? true,
@@ -115,9 +118,15 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       ) : (
         <div class="rc-two">
           <Field label="At" value={at} onInput={setAt} type="time" />
-          <Field label="Time zone" value={tzName()} disabled />
+          <Field label="Time zone" value={tzName(tz)} disabled />
         </div>
       )}
+      {(kind === "interval" || kind === "cron") && <div class="rc-sub">Time zone: {tzName(tz)}</div>}
+      <label>Event trigger (optional)
+        <input class="inp" list="routine-events" value={trigger} onInput={(e) => setTrigger((e.target as HTMLInputElement).value)} placeholder="Choose or enter an event" />
+        <datalist id="routine-events"><option value="teamboard.task.assigned" /><option value="teamboard.task.moved" /><option value="notes.updated" /><option value="portal.bot.published" /></datalist>
+      </label>
+      {trigger && <Field label="Cooldown (seconds)" value={cooldown} onInput={setCooldown} type="number" />}
       <Select label="Where it runs" value="background" onChange={() => {}} options={[{ value: "background", label: "In the background, no window" }]} />
       <Select<Routine["notify"]> label="When done" value={notify} onChange={setNotify} options={[{ value: "island", label: "Notify me and add to the island" }, { value: "toast", label: "Notify me" }, { value: "none", label: "Keep it in the history only" }]} />
 

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, Field, KV, PageHead, Pill, Section, SettingRow, TextArea } from "@mini/kit";
+import { Button, Field, KV, PageHead, Section, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Note, Page, run, useBusy } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
+import { AccessSettings } from "./AccessSettings";
 import { bare, fmtDate, logoProblem } from "../util";
 
 const SWATCHES = ["#1f4fd1", "#2c9f6b", "#d9822b", "#c2477d", "#8a5cd6", "#2b8fbd", "#141416", "#6d7a86"];
@@ -51,15 +52,9 @@ export function Organisation() {
           <Section title="About">
             <KV keyWidth={90} rows={[["Short name", <span class="mono">{info?.slug ?? "—"}</span>], ["Created", info?.createdAt ? fmtDate(info.createdAt) : "—"], ["Portal", s.portalHost || "—"], ["Your role", s.role]]} />
           </Section>
-          <Section title="Joining">
-            <div style={{ fontSize: 12.5 }} class="muted">People join by invitation. Create invitations under Members; each one has its own code and expiry, and can be revoked until it is used.</div>
-            <Button onClick={() => s.go("members", { invite: "1" })}>Invite people</Button>
-          </Section>
-          <Section title="Single sign-on" right={<Pill>Not configured</Pill>}>
-            <div style={{ fontSize: 12.5 }} class="muted">This portal signs people in with an email address and password. SAML, OIDC and SCIM provisioning are not part of this portal version, so there is nothing to set up here yet.</div>
-          </Section>
         </div>
       </div>
+      <AccessSettings />
     </Page>
   );
 }

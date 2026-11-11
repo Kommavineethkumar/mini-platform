@@ -25,8 +25,8 @@ export const seesAdminGroup = (r?: string) => r === "owner" || r === "admin" || 
 // ---------------------------------------------------------------- sections
 
 export type SectionId =
-  | "home" | "people" | "workspaces" | "requests"
-  | "overview" | "members" | "offboarding" | "groups" | "adminws" | "policies" | "appsettings" | "catalog" | "approvals" | "devices" | "audit" | "organisation"
+  | "home" | "people" | "workspaces" | "teambots" | "requests"
+  | "overview" | "members" | "offboarding" | "groups" | "adminws" | "policies" | "appsettings" | "gateway" | "catalog" | "approvals" | "devices" | "audit" | "organisation"
   | "server";
 
 export interface SectionDef { id: SectionId; label: string; icon: string; group: "org" | "admin" | "operator" }
@@ -35,6 +35,7 @@ export const SECTIONS: SectionDef[] = [
   { id: "home", label: "Home", icon: "org", group: "org" },
   { id: "people", label: "People", icon: "users", group: "org" },
   { id: "workspaces", label: "Workspaces", icon: "layers", group: "org" },
+  { id: "teambots", label: "Team bots", icon: "zap", group: "org" },
   { id: "requests", label: "My requests", icon: "flag", group: "org" },
   { id: "overview", label: "Overview", icon: "grid", group: "admin" },
   { id: "members", label: "Members", icon: "user", group: "admin" },
@@ -43,6 +44,7 @@ export const SECTIONS: SectionDef[] = [
   { id: "adminws", label: "Workspaces & projects", icon: "folder", group: "admin" },
   { id: "policies", label: "Policies", icon: "shield", group: "admin" },
   { id: "appsettings", label: "App settings", icon: "puzzle", group: "admin" },
+  { id: "gateway", label: "AI Gateway", icon: "cpu", group: "admin" },
   { id: "catalog", label: "Catalog", icon: "box", group: "admin" },
   { id: "approvals", label: "Approvals", icon: "hand", group: "admin" },
   { id: "devices", label: "Devices", icon: "laptop", group: "admin" },
@@ -99,6 +101,8 @@ export const PERMISSIONS: Permission[] = [
   { id: "listing.public", group: "Catalog", label: "Approve a public listing", who: row("no", "no", "no", "no", "no", "no"), note: "Only the portal operator." },
   { id: "publish", group: "Catalog", label: "Publish (submit) an app", who: row("yes", "yes", "yes", "yes", "policy", "no"), note: "Everyone except guests; policy can restrict it to developers and above." },
   { id: "templates.edit", group: "Catalog", label: "Edit templates", who: row("yes", "yes", "no", "no", "no", "no") },
+  { id: "gateway.manage", group: "Agent and policy", label: "Configure the AI Gateway and its budgets", who: row("yes", "yes", "no", "no", "no", "no"), note: "Every member can see the budget and their own spend." },
+  { id: "bots.publish", group: "Agent and policy", label: "Publish and edit team bots", who: row("yes", "yes", "no", "yes", "no", "no"), note: "Developers can change the bots they published; admins can change any." },
   { id: "policies.edit", group: "Agent and policy", label: "Edit and publish policies", who: row("yes", "yes", "no", "no", "no", "no") },
   { id: "agent.decide", group: "Agent and policy", label: "Decide high-risk agent requests", who: row("yes", "yes", "yes", "no", "no", "no"), note: "Requests routed to approvers; admin-routed ones need an admin." },
   { id: "audit.read", group: "Audit", label: "Read the audit log", who: row("yes", "yes", "yes", "no", "no", "no") },
