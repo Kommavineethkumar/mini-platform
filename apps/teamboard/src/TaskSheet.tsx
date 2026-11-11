@@ -2,16 +2,22 @@ import { Fragment } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
 import { assigneeFromValue, assigneeValue, explain, fieldsPatch, labelKind, parseLabels, visibleFields } from "./core";
-import type { BoardData, Comment, FieldValues, Task } from "./core";
+import type { BlockedBy, BoardData, Comment, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskPatch } from "./portal";
-import { AssigneeMark, BlockedPill, focusOnMount } from "./parts";
-import { blockedByServer, openBlockers } from "./triage";
+import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
+import { blockedByServer } from "./triage";
 import { FieldControl, FieldReadout } from "./fields";
+import { BlockedMoveDialog, DependencyPicker } from "./Blocked";
+import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
 const NEW_AGENT = "agent:+new";
 
-export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSaved, onCommented, onDeleted, onRunWithAgent }: {
+export function TaskSheet({ task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onCommented, onDeleted, onRunWithAgent }: {
   task: Task; data: BoardData; meId: string; api: BoardApi; today: string; agents: string[];
+  /** The board's milestones, for the picker. */
+  milestones?: Milestone[];
+  /** Whether to offer "Approve for Agent" on a high risk task (admins, managers, approvers). The portal still decides. */
+  canApprove?: boolean;
   onClose: () => void; onSaved: (t: Task) => void; onCommented: (id: string) => void; onDeleted: (id: string) => void;
   /** "Run with Agent": hands the task as it is saved to the Agent. */
   onRunWithAgent?: (t: Task) => void;
@@ -25,6 +31,11 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
   const [agentName, setAgentName] = useState("");
   const [due, setDue] = useState(task.due ?? "");
   const [labels, setLabels] = useState(task.labels.join(", "));
+  const [milestoneId, setMilestoneId] = useState(task.milestoneId ?? "");
+  const [risk, setRisk] = useState<Risk | "">(task.risk ?? "");
+  const [held, setHeld] = useState<BlockedBy[] | null>(null);
+  const [deciding, setDeciding] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const defs = data.board.fields ?? [];
   const shownFields = visibleFields(defs);
   const [values, setValues] = useState<FieldValues>({ ...(task.fields ?? {}) });
@@ -57,25 +68,46 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
       if (now !== before) p.assignee = a ?? null;
     }
     if ((due || null) !== task.due) p.due = due || null;
+    if ((milestoneId || null) !== (task.milestoneId ?? null)) p.milestoneId = milestoneId || null;
+    if ((risk || null) !== (task.risk ?? null)) p.risk = risk || null;
     const l = parseLabels(labels);
     if (l.join("\u0000") !== task.labels.join("\u0000")) p.labels = l;
     const f = fieldsPatch(defs, task.fields, values);
     if (Object.keys(f).length) p.fields = f;
     return p;
-  }, [title, notes, column, assignee, agentName, due, labels, values, task]);
+  }, [title, notes, column, assignee, agentName, due, labels, milestoneId, risk, values, task]);
   const dirty = Object.keys(patch).length > 0;
   // a required value can be changed but not cleared (tasks made before the field existed may lack it and still be edited)
   const cleared = shownFields.filter((d) => d.required && d.type !== "checkbox" && patch.fields?.[d.id] === null);
   const invalid = !title.trim() || (assignee === NEW_AGENT && !agentName.trim()) || cleared.length > 0;
 
-  const save = async () => {
+  const save = async (force = false) => {
     if (!dirty || invalid || saving) return;
-    setSaving(true); setError(null);
+    setSaving(true); setError(null); setHeld(null);
     try {
-      const t = await api.updateTask(task.id, patch);
+      const t = await api.updateTask(task.id, force ? { ...patch, force: true } : patch);
       onSaved(t);
       onClose();
-    } catch (e) { setError(explain(e)); setSaving(false); }
+    } catch (e) {
+      // a blocked task leaving the first column: ask before starting it anyway
+      const gate = blockedGate(e);
+      if (gate) setHeld(gate.blockers); else setError(explain(e));
+      setSaving(false);
+    }
+  };
+
+  const personal = !!data.board.personal;
+  const gate = agentGate(task, personal);
+  const decide = async (step: "request" | "approve" | "reject") => {
+    if (deciding) return;
+    setDeciding(true); setError(null); setNote(null);
+    try {
+      const done = await (step === "request" ? api.requestApproval(task.id) : step === "approve" ? api.approveTask(task.id) : api.rejectTask(task.id));
+      const status = step === "request" ? "pending" : step === "approve" ? "approved" : "rejected";
+      onSaved({ ...task, approvalStatus: status, ...(done ?? {}) });
+      setNote(step === "request" ? "Approval requested. An approver will review it." : step === "approve" ? "Approved. An agent may run this task now." : "Rejected. An agent will not run this task.");
+    } catch (e) { setError(approvalError(e, step)); }
+    finally { setDeciding(false); }
   };
   const close = () => { if (dirty && canEdit && !discard) setDiscard(true); else onClose(); };
   const remove = async () => {
@@ -106,7 +138,23 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
     ...(canEdit ? [{ value: NEW_AGENT, label: "Another agent…" }] : []),
   ];
   const colName = data.board.columns.find((c) => c.id === task.column)?.name ?? task.column;
-  const run = onRunWithAgent ? <Button icon="agent" onClick={() => onRunWithAgent(task)} title={dirty ? "Uses the task as last saved" : undefined}>Run with Agent</Button> : null;
+  const ready = orderMilestones(milestones.filter((m) => m.status === "open" || m.id === task.milestoneId));
+  const msProgress = (m: Milestone) => milestoneProgress(m, data.tasks, data.board.columns[data.board.columns.length - 1]?.id);
+  // a high risk task needs an approver's yes before an agent runs it (organisation boards only)
+  const run = gate === "open"
+    ? (onRunWithAgent ? <Button icon="agent" onClick={() => onRunWithAgent(task)} title={dirty ? "Uses the task as last saved" : undefined}>Run with Agent</Button> : null)
+    : canApprove
+      ? (
+        <>
+          <Button icon="check" onClick={() => void decide("approve")} disabled={deciding}>Approve for Agent</Button>
+          {task.approvalStatus !== "rejected" && <Button onClick={() => void decide("reject")} disabled={deciding}>Reject</Button>}
+        </>
+      )
+      : gate === "pending"
+        ? <Pill kind="warn" icon="clock">Approval pending</Pill>
+        : canEdit
+          ? <Button icon="shield" onClick={() => void decide("request")} disabled={deciding}>Request approval</Button>
+          : null;
 
   return (
     <>
@@ -135,12 +183,19 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
               {(blockedByServer(task) ? task.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : task.labels).map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
             </div>
           )}
-          {(task.blockedBy?.length ?? 0) > 0 && (
-            <div class="blockers">
-              <div class="cap">{openBlockers(task).length ? "Waiting on" : "Was waiting on"}</div>
-              <ul>{task.blockedBy!.map((b) => <li key={b.id} class={b.done ? "done" : ""}>{b.title}{b.done ? <span class="muted"> · done</span> : null}</li>)}</ul>
+          {!personal && task.risk === "high" && (
+            <div class={`approval ${gate === "open" ? "ok" : gate}`} role="status">
+              <div class="t-labels"><RiskPills task={task} /></div>
+              <span class="muted">
+                {gate === "open" ? `Approved for an agent run${approverName(task.approvedBy) ? ` by ${approverName(task.approvedBy)}` : ""}.`
+                  : gate === "pending" ? (canApprove ? "An agent run is waiting for your decision." : "Waiting for an approver to decide whether an agent may run this.")
+                  : gate === "rejected" ? "An approver declined an agent run. Change the task, then ask again."
+                  : "An agent can run this only after an approver says yes."}
+              </span>
+              {note && <span class="approval-note">{note}</span>}
             </div>
           )}
+          <DependencyPicker task={task} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} />
           <div class="kv">
             <label for="ts-col">Status</label>
             <select id="ts-col" class="inp" value={column} disabled={!canEdit} onChange={(e) => setColumn((e.target as HTMLSelectElement).value)}>
@@ -157,6 +212,24 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
             <div class="due-row">
               <input id="ts-due" class="inp" type="date" value={due} disabled={!canEdit} min="1970-01-01" max="2200-12-31" onInput={(e) => setDue((e.target as HTMLInputElement).value)} />
               {due && canEdit && <button type="button" class="btn ghost sm" onClick={() => setDue("")}>Clear</button>}
+            </div>
+            {(ready.length > 0 || task.milestoneId) && (
+              <>
+                <label for="ts-ms">Milestone</label>
+                <select id="ts-ms" class="inp" value={milestoneId} disabled={!canEdit} onChange={(e) => setMilestoneId((e.target as HTMLSelectElement).value)}>
+                  <option value="">No milestone</option>
+                  {ready.map((m) => <option value={m.id}>{milestoneOption(m, msProgress(m))}</option>)}
+                  {task.milestoneId && !ready.some((m) => m.id === task.milestoneId) && <option value={task.milestoneId}>Milestone no longer listed</option>}
+                </select>
+              </>
+            )}
+            <label for="ts-risk">Risk</label>
+            <div class="fld-c">
+              <select id="ts-risk" class="inp" value={risk} disabled={!canEdit} onChange={(e) => setRisk((e.target as HTMLSelectElement).value as Risk | "")}>
+                <option value="">Not set</option>
+                {RISKS.map((r) => <option value={r.value}>{r.label}</option>)}
+              </select>
+              {risk === "high" && !personal && task.risk !== "high" && <span class="hint">Save first. A high risk task needs an approval before an agent runs it.</span>}
             </div>
             <label for="ts-labels">Labels</label>
             <input id="ts-labels" class="inp" value={labels} disabled={!canEdit} placeholder="Docs, Bug" onInput={(e) => setLabels((e.target as HTMLInputElement).value)} />
@@ -210,6 +283,10 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
           </div>
         </div>
       </Sheet>
+      {held && (
+        <BlockedMoveDialog title={task.title} columnName={data.board.columns.find((c) => c.id === column)?.name ?? column} blockers={held}
+          onCancel={() => setHeld(null)} onConfirm={() => void save(true)} />
+      )}
       {confirmDelete && (
         <Dialog title="Delete this task?" sub={task.title} width={380} onClose={() => setConfirmDelete(false)}
           footer={<><Button onClick={() => setConfirmDelete(false)}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove()}>Delete</Button></>}>

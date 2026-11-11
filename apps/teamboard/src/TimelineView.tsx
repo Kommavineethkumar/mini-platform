@@ -1,0 +1,179 @@
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { Icon, Pill, Segmented } from "@mini/kit";
+import { dueInfo } from "./core";
+import type { Column, Milestone, Task } from "./core";
+import { buildAgenda, buildTimeline, isDay, milestoneProgress, shortDay } from "./plan";
+import type { TimelineGroup } from "./plan";
+import { BlockedPill, RiskPills } from "./parts";
+import { ProgressMark } from "./Milestones";
+import { blockedByServer } from "./triage";
+
+/** Below this width the schedule is a dated list instead of a grid. */
+export const NARROW_PX = 640;
+
+function useNarrow(force: boolean | undefined): boolean {
+  const query = () => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(`(max-width: ${NARROW_PX - 1}px)`) : null);
+  const [narrow, setNarrow] = useState(() => !!query()?.matches);
+  useEffect(() => {
+    const q = query();
+    if (!q) return;
+    const on = () => setNarrow(q.matches);
+    on();
+    q.addEventListener?.("change", on);
+    return () => q.removeEventListener?.("change", on);
+  }, []);
+  return force ?? narrow;
+}
+
+/**
+ * Tasks on a calendar: a week header, a line for today, a bar per task on its due date, grouped by milestone or status.
+ * Tasks without a due date sit in "Unscheduled" so none is hidden. On a narrow pane it is a dated list.
+ */
+export function TimelineView(p: {
+  tasks: Task[]; milestones: Milestone[]; columns: Column[]; today: string; selected: string | null; filtered?: boolean; total?: number;
+  onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void;
+  /** Forces the narrow (list) or wide (grid) layout; by default the pane's width decides. */
+  narrow?: boolean; group?: TimelineGroup; onGroup?: (g: TimelineGroup) => void;
+}) {
+  const [ownGroup, setOwnGroup] = useState<TimelineGroup>("milestone");
+  const group = p.group ?? ownGroup;
+  const setGroup = (g: TimelineGroup) => { setOwnGroup(g); p.onGroup?.(g); };
+  const narrow = useNarrow(p.narrow);
+  const doneColumn = p.columns[p.columns.length - 1]?.id;
+  const tl = useMemo(() => buildTimeline({ tasks: p.tasks, milestones: p.milestones, columns: p.columns, today: p.today, group, doneColumn }), [p.tasks, p.milestones, p.columns, p.today, group, doneColumn]);
+  const agenda = useMemo(() => (narrow ? buildAgenda({ tasks: p.tasks, milestones: p.milestones, today: p.today, doneColumn }) : []), [narrow, p.tasks, p.milestones, p.today, doneColumn]);
+  const scheduled = p.tasks.length - tl.unscheduled.length;
+  const nothing = p.tasks.length === 0 && p.milestones.length === 0;
+
+  return (
+    <div class="tl">
+      <div class="tl-bar">
+        <Segmented<TimelineGroup> label="Group the timeline by" value={group} onChange={setGroup}
+          items={[{ value: "milestone", label: "Milestone" }, { value: "status", label: "Status" }]} />
+        <span class="grow" />
+        <span class="muted num tl-sum">{scheduled} scheduled · {tl.unscheduled.length} unscheduled</span>
+      </div>
+
+      {nothing && <div class="tv-none">{p.filtered && (p.total ?? 0) > 0 ? "No tasks match the filters." : "No tasks yet."}</div>}
+
+      {!nothing && !narrow && <Grid tl={tl} group={group} milestones={p.milestones} tasks={p.tasks} doneColumn={doneColumn} today={p.today} selected={p.selected} onOpen={p.onOpen} onOpenMilestone={p.onOpenMilestone} />}
+
+      {!nothing && narrow && (
+        <div class="tl-agenda" role="list" aria-label="Schedule, in date order">
+          {agenda.length === 0 && <div class="tv-none">Nothing is scheduled yet.</div>}
+          {agenda.map((s) => (
+            <section key={s.key} class={`tl-day ${s.tone}`} role="listitem" aria-label={s.label}>
+              <h3 class="tl-day-h">{s.label}</h3>
+              <ul>
+                {s.entries.map((e) => e.kind === "milestone"
+                  ? <li key={`m-${e.milestone.id}`}><button type="button" class="tl-ag tl-ag-ms" onClick={() => p.onOpenMilestone(e.milestone)}><Icon name="flag" size={13} /><span class="ell">{e.milestone.title}</span><span class="muted">Milestone target</span></button></li>
+                  : <li key={e.task.id}><AgendaTask task={e.task} done={e.done} today={p.today} selected={p.selected === e.task.id} onOpen={p.onOpen} /></li>)}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+
+      {!nothing && tl.unscheduled.length > 0 && (
+        <section class="tl-un" aria-label="Unscheduled tasks">
+          <h3 class="tl-un-h">Unscheduled <span class="num muted">{tl.unscheduled.length}</span></h3>
+          <p class="muted tl-un-p">These tasks have no due date yet, so they are not on the calendar.</p>
+          <ul class="tl-un-list">
+            {tl.unscheduled.map((t) => (
+              <li key={t.id}>
+                <button type="button" class={`tl-chip${p.selected === t.id ? " sel" : ""}${t.column === doneColumn ? " done" : ""}`} data-unscheduled={t.id} onClick={() => p.onOpen(t)}>
+                  <span class="ell">{t.title}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function Grid({ tl, group, milestones, tasks, doneColumn, today, selected, onOpen, onOpenMilestone }: {
+  tl: ReturnType<typeof buildTimeline>; group: TimelineGroup; milestones: Milestone[]; tasks: Task[]; doneColumn: string | undefined; today: string; selected: string | null;
+  onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void;
+}) {
+  return (
+    <div class="tl-scroll">
+      <div class="tl-grid" style={{ "--days": tl.days } as never} role="group" aria-label={`Schedule from ${shortDay(tl.start)} to ${shortDay(tl.end)}`}>
+        <div class="tl-row tl-head-row">
+          <div class="tl-label tl-corner" />
+          <div class="tl-track tl-head">
+            {tl.weeks.map((w) => <span key={w.date} class="tl-wk num" style={{ left: `calc(${w.offset} * var(--day))` }}>{w.label}</span>)}
+            <span class="tl-today-tag" style={{ left: `calc(${tl.todayOffset} * var(--day) + var(--day) / 2)` }}>Today</span>
+          </div>
+        </div>
+
+        {group === "status" && tl.markers.length > 0 && (
+          <div class="tl-row">
+            <div class="tl-label"><span class="tl-name">Milestones</span></div>
+            <div class="tl-track" style={{ height: "var(--lane)" }}>
+              {tl.markers.map((mk) => <Marker key={mk.milestone.id} milestone={mk.milestone} offset={mk.offset} onOpen={onOpenMilestone} />)}
+            </div>
+          </div>
+        )}
+
+        {tl.rows.map((r) => {
+          const prog = r.milestone ? milestoneProgress(r.milestone, tasks, doneColumn) : { done: r.done, total: r.total };
+          return (
+            <div class="tl-row" key={r.key}>
+              <div class="tl-label">
+                {r.milestone
+                  ? <button type="button" class="tl-name tl-name-btn" onClick={() => onOpenMilestone(r.milestone!)}>{r.label}</button>
+                  : <span class="tl-name">{r.label}</span>}
+                <span class="tl-sub">
+                  <ProgressMark done={prog.done} total={prog.total} />
+                  {r.milestone && isDay(r.milestone.dueDate) && <span class="muted num">{shortDay(r.milestone.dueDate)}</span>}
+                </span>
+              </div>
+              <div class="tl-track" style={{ height: `calc(${Math.max(1, r.lanes)} * var(--lane))` }}>
+                {r.marker && <Marker milestone={r.marker.milestone} offset={r.marker.offset} onOpen={onOpenMilestone} bare />}
+                {r.items.map((it) => {
+                  const due = dueInfo(it.task.due, today);
+                  return (
+                    <button key={it.task.id} type="button" data-task={it.task.id}
+                      class={`tl-pill${it.done ? " done" : ""}${it.overdue ? " overdue" : ""}${selected === it.task.id ? " sel" : ""}${blockedByServer(it.task) ? " blocked" : ""}`}
+                      style={{ left: `calc(${it.offset} * var(--day))`, top: `calc(${it.lane} * var(--lane))` }}
+                      title={`${it.task.title}${due ? `. ${due.label}` : ""}`} aria-label={`${it.task.title}${due ? `, ${due.label}` : ""}`} onClick={() => onOpen(it.task)}>
+                      <span class="ell">{it.task.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+        {/* the line for today runs through every row */}
+        <div class="tl-today" aria-hidden="true" style={{ left: `calc(var(--label) + ${tl.todayOffset} * var(--day) + var(--day) / 2)` }} />
+      </div>
+    </div>
+  );
+}
+
+function Marker({ milestone, offset, onOpen, bare }: { milestone: Milestone; offset: number; onOpen: (m: Milestone) => void; bare?: boolean }) {
+  return (
+    <button type="button" class={`tl-marker${milestone.status === "closed" ? " closed" : ""}`} style={{ left: `calc(${offset} * var(--day))` }}
+      aria-label={`Milestone ${milestone.title}, target ${milestone.dueDate ? shortDay(milestone.dueDate) : "not set"}`} title={`${milestone.title}, target ${milestone.dueDate ? shortDay(milestone.dueDate) : "not set"}`} onClick={() => onOpen(milestone)}>
+      <Icon name="flag" size={12} />{!bare && <span class="tl-marker-t">{milestone.title}</span>}
+    </button>
+  );
+}
+
+function AgendaTask({ task, done, today, selected, onOpen }: { task: Task; done: boolean; today: string; selected: boolean; onOpen: (t: Task) => void }) {
+  const due = dueInfo(task.due, today);
+  return (
+    <button type="button" class={`tl-ag${selected ? " sel" : ""}${done ? " done" : ""}`} data-agenda-task={task.id} onClick={() => onOpen(task)}>
+      <span class="tl-ag-t">{task.title}</span>
+      <span class="tl-ag-m">
+        <BlockedPill task={task} />
+        <RiskPills task={task} />
+        {due && !done && <span class={`due ${due.tone}`}>{due.label}</span>}
+        {done && <Pill kind="ok" icon="check">Done</Pill>}
+      </span>
+    </button>
+  );
+}

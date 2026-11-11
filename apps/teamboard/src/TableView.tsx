@@ -2,10 +2,10 @@ import { useMemo } from "preact/hooks";
 import { Icon, Pill } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { dueInfo, labelKind } from "./core";
-import type { Column, FieldDef, Person, Task } from "./core";
+import type { Column, FieldDef, Milestone, Person, Task } from "./core";
 import { sortTasks } from "./table";
 import type { Sort } from "./table";
-import { AssigneeMark, BlockedPill } from "./parts";
+import { AssigneeMark, BlockedPill, RiskPills } from "./parts";
 import { FieldReadout } from "./fields";
 import { blockedByServer } from "./triage";
 
@@ -15,11 +15,13 @@ const MAX_FIELD_COLUMNS = 4;
 /** A dense, sortable list of the tasks on the board. Rows open the task; the status can be changed in place. */
 export function TableView(p: {
   tasks: Task[]; columns: Column[]; defs: FieldDef[]; people: Person[]; today: string; sort: Sort | null; canWrite: boolean; selected: string | null;
-  filtered: boolean; total: number; addSlot?: ComponentChildren;
+  filtered: boolean; total: number; addSlot?: ComponentChildren; milestones?: Milestone[]; personal?: boolean;
   onSort: (key: string) => void; onOpen: (t: Task) => void; onStatus: (t: Task, column: string) => void;
 }) {
   const defs = p.defs.slice(0, MAX_FIELD_COLUMNS);
-  const rows = useMemo(() => sortTasks(p.tasks, p.sort, { columns: p.columns, defs: p.defs, people: p.people }), [p.tasks, p.sort, p.columns, p.defs, p.people]);
+  const rows = useMemo(() => sortTasks(p.tasks, p.sort, { columns: p.columns, defs: p.defs, people: p.people, milestones: p.milestones }), [p.tasks, p.sort, p.columns, p.defs, p.people, p.milestones]);
+  const msName = (t: Task) => (t.milestoneId ? p.milestones?.find((m) => m.id === t.milestoneId)?.title ?? null : null);
+  const showMs = (p.milestones?.length ?? 0) > 0 || p.tasks.some((t) => t.milestoneId);
   const colName = (id: string) => p.columns.find((c) => c.id === id)?.name ?? id;
   const head = (key: string, title: string, cls = "") => {
     const on = p.sort?.key === key;
@@ -43,6 +45,7 @@ export function TableView(p: {
             {head("column", "Status", "tv-c-status")}
             {head("assignee", "Assignee", "tv-c-assignee")}
             {head("due", "Due", "tv-c-due")}
+            {showMs && head("milestone", "Milestone", "tv-c-ms")}
             {defs.map((d) => head(`field:${d.id}`, d.name, "tv-c-field"))}
           </tr>
         </thead>
@@ -57,9 +60,10 @@ export function TableView(p: {
                   <button type="button" class="tv-open" data-task={t.id} onClick={() => p.onOpen(t)}>{t.title}</button>
                   <span class="tv-tags">
                     <BlockedPill task={t} />
+                    <RiskPills task={t} personal={p.personal} />
                     {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
                   </span>
-                  <span class="tv-sub">{who}{due ? <> · <span class={`due ${due.tone}`}>{due.label}</span></> : null}</span>
+                  <span class="tv-sub">{who}{due ? <> · <span class={`due ${due.tone}`}>{due.label}</span></> : null}{msName(t) ? <> · {msName(t)}</> : null}</span>
                 </td>
                 <td class="tv-c-status">
                   {p.canWrite
@@ -70,6 +74,7 @@ export function TableView(p: {
                 </td>
                 <td class="tv-c-assignee"><span class="tv-who"><AssigneeMark task={t} size={18} /><span class="ell">{who}</span></span></td>
                 <td class="tv-c-due num">{due ? <span class={`due ${due.tone}`}>{due.label}</span> : <span class="muted">—</span>}</td>
+                {showMs && <td class="tv-c-ms">{msName(t) ? <span class="t-ms" title={`Milestone: ${msName(t)}`}><Icon name="flag" size={11} /><span class="ell">{msName(t)}</span></span> : <span class="muted">—</span>}</td>}
                 {defs.map((d) => <td key={d.id} class="tv-c-field"><FieldReadout def={d} value={t.fields?.[d.id]} people={p.people} today={p.today} /></td>)}
               </tr>
             );

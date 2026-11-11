@@ -1,0 +1,91 @@
+import { useMemo, useState } from "preact/hooks";
+import { Button, Dialog, ErrorNote, Icon, IconButton } from "@mini/kit";
+import { explain } from "./core";
+import type { BlockedBy, Task } from "./core";
+import type { BoardApi } from "./portal";
+import { MAX_DEPENDENCIES, blockerCandidates } from "./plan";
+import { openBlockers } from "./triage";
+
+/** The calm question asked before a blocked task is started anyway. */
+export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onConfirm }: {
+  title: string; columnName: string; blockers: BlockedBy[]; onCancel: () => void; onConfirm: () => void;
+}) {
+  return (
+    <Dialog title="Move a blocked task?" sub={title} width={420} onClose={onCancel}
+      footer={<><Button onClick={onCancel}>Cancel</Button><Button kind="primary" icon="right" onClick={onConfirm}>Move anyway</Button></>}>
+      <div class="gate">
+        <p class="gate-p">This task is still waiting on unfinished work. Moving it to <b>{columnName}</b> starts it before that work is done.</p>
+        {blockers.length > 0 ? (
+          <>
+            <div class="cap">Waiting on</div>
+            <ul class="gate-list">{blockers.map((b, i) => <li key={b.id || i}>{b.title}</li>)}</ul>
+          </>
+        ) : <p class="gate-p muted">Some of what it waits on is not visible to you.</p>}
+      </div>
+    </Dialog>
+  );
+}
+
+/** "Blocked by": the tasks this one waits on, with a way to add and remove them. Changes are saved at once, like comments. */
+export function DependencyPicker({ task, tasks, api, canEdit, onChanged }: {
+  task: Task; tasks: Task[]; api: BoardApi; canEdit: boolean; onChanged: (t: Task) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const blockers = task.blockedBy ?? [];
+  const open = openBlockers(task);
+  const matches = useMemo(() => blockerCandidates(tasks, task, query).slice(0, 6), [tasks, task, query]);
+  const full = blockers.length >= MAX_DEPENDENCIES;
+
+  const add = async (other: Task) => {
+    if (busy) return;
+    setBusy(other.id); setError(null);
+    try { const t = await api.addDependency(task.id, other.id); if (t) onChanged(t); setQuery(""); }
+    catch (e) { setError(explain(e)); }
+    finally { setBusy(null); }
+  };
+  const remove = async (b: BlockedBy) => {
+    if (busy) return;
+    setBusy(b.id); setError(null);
+    try { const t = await api.removeDependency(task.id, b.id); if (t) onChanged(t); }
+    catch (e) { setError(explain(e)); }
+    finally { setBusy(null); }
+  };
+
+  if (!canEdit && blockers.length === 0) return null;
+  return (
+    <div class="blockers" role="group" aria-label="Blocked by">
+      <div class="cap">{open.length || blockers.length === 0 ? "Blocked by" : "Was blocked by"}</div>
+      {blockers.length === 0 && <div class="muted dep-none">Nothing is holding this task up.</div>}
+      {blockers.length > 0 && (
+        <ul class="dep-list">
+          {blockers.map((b) => (
+            <li key={b.id} class={b.done ? "done" : ""}>
+              <span class="dep-t">{b.title}{b.done ? <span class="muted"> · done</span> : null}</span>
+              {canEdit && <IconButton icon="x" label={`Remove blocker ${b.title}`} size={12} disabled={busy === b.id} onClick={() => void remove(b)} />}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canEdit && !full && (
+        <div class="dep-add">
+          <span class="tb-ctl dep-find">
+            <Icon name="search" size={13} />
+            <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80}
+              onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
+          </span>
+          {query.trim() && (
+            matches.length > 0
+              ? <ul class="dep-pick" aria-label="Tasks you can add as a blocker">{matches.map((m) => (
+                  <li key={m.id}><button type="button" class="dep-opt" disabled={busy === m.id} onClick={() => void add(m)}><Icon name="plus" size={12} /><span class="ell">{m.title}</span></button></li>
+                ))}</ul>
+              : <div class="muted dep-none">No other task matches.</div>
+          )}
+        </div>
+      )}
+      {canEdit && full && <div class="muted dep-none">A task can wait on at most {MAX_DEPENDENCIES} others.</div>}
+      <ErrorNote error={error} />
+    </div>
+  );
+}

@@ -173,20 +173,20 @@ describe("organisation board", () => {
 
   it("Alt+Arrow moves a card, and the Undo button restores column and index", async () => {
     await mount();
-    const card = host.querySelector('[data-task="t3"]') as HTMLElement; // second in To do
+    const card = host.querySelector('[data-task="t2"]') as HTMLElement; // first in To do (t3 is blocked: see the blocked-move tests)
     await key("ArrowRight", card, { altKey: true });
     await flush();
-    expect(sdk.mini.portal.request).toHaveBeenCalledWith("acct", "POST", "tasks/t3/move", { column: "doing", index: undefined });
+    expect(sdk.mini.portal.request).toHaveBeenCalledWith("acct", "POST", "tasks/t2/move", { column: "doing", index: undefined });
     await act(async () => { button("Undo", host).click(); });
     await flush();
-    expect(sdk.mini.portal.request).toHaveBeenLastCalledWith("acct", "POST", "tasks/t3/move", { column: "todo", index: 1 });
+    expect(sdk.mini.portal.request).toHaveBeenLastCalledWith("acct", "POST", "tasks/t2/move", { column: "todo", index: 0 });
   });
 
   it("the undo bar disappears after eight seconds", async () => {
     await mount();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     try {
-      const card = host.querySelector('[data-task="t3"]') as HTMLElement;
+      const card = host.querySelector('[data-task="t2"]') as HTMLElement;
       await key("ArrowRight", card, { altKey: true });
       await act(async () => { await vi.advanceTimersByTimeAsync(10); });
       expect(host.querySelector(".tb-undo")).toBeTruthy();
@@ -247,7 +247,7 @@ describe("organisation board", () => {
     const gate = new Promise<void>((r) => { release = r; });
     const base = sdk.mini.portal.request.getMockImplementation()!;
     sdk.mini.portal.request.mockImplementation(async (a: string, m: string, p: string, b?: any) => { if (/\/move$/.test(p)) await gate; return base(a, m, p, b); });
-    const card = host.querySelector('[data-task="t3"]') as HTMLElement;
+    const card = host.querySelector('[data-task="t2"]') as HTMLElement;
     await key("ArrowRight", card, { altKey: true });
     const during = boardCalls;
     await act(async () => { for (const cb of sdk.handlers.get("portal.invalidate")!) cb({ type: "portal.invalidate", orgId: "org_1", scopes: ["tasks"], workspaceIds: ["ws_1"], projectIds: ["prj_1"] }); });

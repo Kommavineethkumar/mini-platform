@@ -1,10 +1,13 @@
 // Sorting and remembered choices for the table view. Pure.
 import { bare, valueWords } from "./core";
-import type { Column, Ctx, FieldDef, Person, Task } from "./core";
+import type { Column, Ctx, FieldDef, Milestone, Person, Task } from "./core";
 
-export type ViewMode = "board" | "table";
+export type ViewMode = "board" | "table" | "timeline";
+export const VIEW_ORDER: ViewMode[] = ["board", "table", "timeline"];
+/** The view `v` switches to: board, table, timeline, and round again. */
+export const nextView = (v: ViewMode): ViewMode => VIEW_ORDER[(VIEW_ORDER.indexOf(v) + 1) % VIEW_ORDER.length]!;
 export type SortDir = "asc" | "desc";
-/** `title`, `column`, `assignee`, `due`, or `field:<field id>`. */
+/** `title`, `column`, `assignee`, `due`, `milestone`, or `field:<field id>`. */
 export interface Sort { key: string; dir: SortDir }
 export interface ViewPrefs { view: ViewMode; sort: Sort | null }
 
@@ -18,7 +21,7 @@ export function parsePrefs(raw: unknown): ViewPrefs {
   const o = raw as { view?: unknown; sort?: unknown };
   const s = o.sort as { key?: unknown; dir?: unknown } | null | undefined;
   const sort: Sort | null = s && typeof s.key === "string" && s.key && (s.dir === "asc" || s.dir === "desc") ? { key: s.key, dir: s.dir } : null;
-  return { view: o.view === "table" ? "table" : "board", sort };
+  return { view: o.view === "table" || o.view === "timeline" ? o.view : "board", sort };
 }
 
 /** Click on a column header: ascending, then descending, then back to the board's own order. */
@@ -27,7 +30,7 @@ export function nextSort(cur: Sort | null, key: string): Sort | null {
   return cur.dir === "asc" ? { key, dir: "desc" } : null;
 }
 
-export interface SortContext { columns: Column[]; defs: FieldDef[]; people: Person[] }
+export interface SortContext { columns: Column[]; defs: FieldDef[]; people: Person[]; milestones?: Milestone[] }
 
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
@@ -38,6 +41,7 @@ function sortValue(t: Task, key: string, c: SortContext): string | number | null
     case "column": { const i = c.columns.findIndex((x) => x.id === t.column); return i < 0 ? c.columns.length : i; }
     case "assignee": return t.assignee ? t.assignee.name : null;
     case "due": return t.due || null;
+    case "milestone": return (t.milestoneId && c.milestones?.find((m) => m.id === t.milestoneId)?.title) || null;
     default: {
       if (!key.startsWith("field:")) return null;
       const def = c.defs.find((d) => d.id === key.slice(6));

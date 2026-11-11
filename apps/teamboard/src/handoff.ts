@@ -1,11 +1,25 @@
 // "Run with Agent": hand a card to the Mini agent as a ready-to-review prompt. Pure, so the view and tests share it.
 import { PERSONAL_COLUMNS, PERSONAL_FIELDS } from "./personal";
-import type { Board, Task } from "./core";
+import { agentGate, approverName, riskLabel } from "./plan";
+import type { Board, Column, Milestone, Task } from "./core";
+import { openBlockers } from "./triage";
 
 export const AGENT_APP = "dev.mini.agent";
 const MAX_NOTES = 4_000;
 
 type BoardShape = Partial<Pick<Board, "columns" | "fields" | "personal">>;
+
+/** What else the Agent should know about the card: its milestone, and the tasks it waits on. */
+export interface HandoffContext { milestone?: Milestone | null; /** Counted for the milestone line, e.g. "3 of 5 done". */ progress?: { done: number; total: number } | null }
+
+/** The column an agent leaves finished work in so a person can check it: "Review" (or similar) on a team board, else the last one. */
+export function reviewColumn(columns: Column[], personal: boolean | undefined): Column | undefined {
+  if (!personal) {
+    const hit = columns.find((c) => /\b(review|verify|verification|qa)\b/i.test(c.name)) ?? columns.find((c) => /review|verif/i.test(c.name));
+    if (hit) return hit;
+  }
+  return columns[columns.length - 1];
+}
 
 function priorityOf(task: Task, board?: BoardShape): string {
   const defs = board?.fields?.length ? board.fields : PERSONAL_FIELDS;
@@ -16,10 +30,14 @@ function priorityOf(task: Task, board?: BoardShape): string {
 }
 
 /** A clear, actionable prompt: what the card is, where it stands, and what "done" means. */
-export function buildTaskPrompt(task: Task, board?: BoardShape): string {
+export function buildTaskPrompt(task: Task, board?: BoardShape, extra: HandoffContext = {}): string {
   const columns = board?.columns?.length ? board.columns : PERSONAL_COLUMNS;
   const status = columns.find((c) => c.id === task.column)?.name ?? task.column;
-  const doneCol = columns[columns.length - 1]?.name ?? "Done";
+  const target = reviewColumn(columns, board?.personal);
+  const doneCol = target?.name ?? "Done";
+  const toReview = !board?.personal && !!target && target.id !== columns[columns.length - 1]?.id;
+  const open = openBlockers(task);
+  const ms = extra.milestone;
   const where = board?.personal ? "personal board" : board ? "team board" : "board";
   const notes = task.notes.trim();
   const who = !task.assignee ? "" : task.assignee.kind === "agent" ? `agent:${task.assignee.name}` : task.assignee.name;
@@ -32,22 +50,37 @@ export function buildTaskPrompt(task: Task, board?: BoardShape): string {
     ...(task.due ? [`Due: ${task.due}`] : []),
     ...(task.labels.length ? [`Labels: ${task.labels.join(", ")}`] : []),
     ...(who ? [`Assignee: ${who}`] : []),
+    ...(ms ? [`Milestone: ${ms.title}${ms.dueDate ? ` (target ${ms.dueDate})` : ""}${extra.progress ? `, ${extra.progress.done} of ${extra.progress.total} tasks done` : ""}`] : []),
+    ...(task.risk ? [`Risk: ${riskLabel(task.risk)}${task.risk === "high" && task.approvalStatus === "approved" ? `, approved for an agent run${approverName(task.approvedBy) ? ` by ${approverName(task.approvedBy)}` : ""}` : ""}`] : []),
+    ...(open.length ? [`Blocked by (not finished): ${open.map((b) => b.title).join("; ")}`] : []),
     "",
     "Notes:",
     notes ? (notes.length > MAX_NOTES ? `${notes.slice(0, MAX_NOTES)}…` : notes) : "(none yet)",
     "",
     "Start with a short plan, then do the work in this workspace. Ask me before anything destructive.",
-    `When you are done, summarise what changed and what is left, and move the card to ${doneCol} with teamboard.task.update.v1 (id ${task.id}).`,
+    ...(open.length ? ["This task is waiting on the work above. Say so before you start, and do not mark anything it waits on as finished."] : []),
+    toReview
+      ? `When you are done, summarise what changed and what is left, and move the card to ${doneCol} with teamboard.task.update.v1 (id ${task.id}). Leave it in ${doneCol} for a person to verify: do not move it to ${columns[columns.length - 1]!.name}.`
+      : `When you are done, summarise what changed and what is left, and move the card to ${doneCol} with teamboard.task.update.v1 (id ${task.id}).`,
   ];
   return lines.join("\n");
 }
 
 /** What `mini.ui.openView` gets: the Agent's panel in the sidebar, prompt prefilled and not sent. */
-export function agentHandoff(task: Task, board?: BoardShape) {
+export function agentHandoff(task: Task, board?: BoardShape, extra: HandoffContext = {}) {
   return {
     app: AGENT_APP,
     view: "panel",
     slot: "sidebar-panel" as const,
-    params: { prompt: buildTaskPrompt(task, board), send: false, source: "teamboard" },
+    params: { prompt: buildTaskPrompt(task, board, extra), send: false, source: "teamboard" },
   };
+}
+
+/** Why a run is held back, in words, or null when the Agent may be started. */
+export function runBlockedReason(task: Task, board?: BoardShape): string | null {
+  const g = agentGate(task, !!board?.personal);
+  if (g === "open") return null;
+  if (g === "pending") return "This task is waiting for approval before an agent can run it.";
+  if (g === "rejected") return "An approver turned down an agent run for this task. Ask again after changing it.";
+  return "This is a high risk task. Ask for approval before an agent runs it.";
 }

@@ -3,8 +3,9 @@
 // portal client, so the board view, the task sheet and the worker's actions work on it unchanged.
 // No DOM and no host calls here: the view and the worker each pass their own `KvStore`.
 import { bare, moveLocal } from "./core";
-import type { Assignee, AssigneeIn, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, MyTask, Person, Task } from "./core";
-import type { BoardApi, ListFilter, NewTask, TaskPatch } from "./portal";
+import type { Assignee, AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task } from "./core";
+import type { BoardApi, ListFilter, MilestoneIn, MilestonePatch, MoveArgs, NewTask, TaskPatch } from "./portal";
+import { MAX_DEPENDENCIES } from "./plan";
 
 /** The little of `storage.kv` the personal board needs. */
 export interface KvStore {
@@ -24,7 +25,9 @@ export const PERSONAL_FIELDS: FieldDef[] = [{
   options: [{ id: "low", label: "Low", color: "gray" }, { id: "medium", label: "Medium", color: "blue" }, { id: "high", label: "High", color: "orange" }, { id: "urgent", label: "Urgent", color: "red" }],
 }];
 
-export interface PersonalState { v: 1; seq: number; createdAt: number; tasks: Task[]; comments: Comment[] }
+/** `taskId` waits on `dependsOn`. Milestones and blockers are optional: a board saved before they existed has neither. */
+export interface PersonalDep { taskId: string; dependsOn: string }
+export interface PersonalState { v: 1; seq: number; createdAt: number; tasks: Task[]; comments: Comment[]; milestones?: Milestone[]; deps?: PersonalDep[] }
 
 const me = { id: PERSONAL_ME.id, name: PERSONAL_ME.name };
 const notFound = () => Object.assign(new Error("That task is no longer on your personal board."), { code: "not_found" });
@@ -87,7 +90,10 @@ export function filterPersonal(tasks: Task[], f: ListFilter = {}): Task[] {
   const al = a.toLowerCase();
   const ws = words(f.q);
   const label = f.label?.trim().toLowerCase();
+  const ms = f.milestone?.trim();
   return tasks.filter((t) => {
+    if (ms === "none" && t.milestoneId) return false;
+    if (ms && ms !== "none" && t.milestoneId !== ms) return false;
     if (a) {
       if (al === "me" && !(t.assignee?.kind === "user" && t.assignee.id === PERSONAL_ME.id)) return false;
       if (al === "unassigned" && t.assignee) return false;
@@ -136,6 +142,80 @@ export function personalFields(before: FieldValues, patch: Record<string, unknow
   return out;
 }
 
+const invalid = (message: string, detail?: unknown) => Object.assign(new Error(message), { code: "invalid_input", ...(detail ? { detail } : {}) });
+const LAST_COLUMN = PERSONAL_COLUMNS[PERSONAL_COLUMNS.length - 1]!.id;
+const FIRST_COLUMN = PERSONAL_COLUMNS[0]!.id;
+
+/**
+ * A task with the blockers the portal would send. A board that never had a blocker returns plain tasks, as before; once one
+ * was added every task says what it waits on (possibly nothing), so the view's merge never keeps a blocker that was removed.
+ */
+function withBlockers(s: PersonalState, t: Task): Task {
+  if (!s.deps) return t;
+  const mine = s.deps.filter((d) => d.taskId === t.id);
+  if (!mine.length) return { ...t, blockedBy: [], blocked: false };
+  const blockedBy: BlockedBy[] = mine.flatMap((d) => {
+    const b = s.tasks.find((x) => x.id === d.dependsOn);
+    return b ? [{ id: b.id, title: b.title, done: b.column === LAST_COLUMN }] : [];
+  });
+  return { ...t, blockedBy, blocked: blockedBy.some((b) => !b.done) };
+}
+
+/** The portal's gate: a blocked task cannot leave the first column unless it is forced. */
+function gateMove(s: PersonalState, cur: Task, to: string, force: boolean | undefined): void {
+  if (force || to === cur.column || cur.column !== FIRST_COLUMN || to === FIRST_COLUMN) return;
+  const t = withBlockers(s, cur);
+  if (!t.blocked) return;
+  throw Object.assign(new Error("This task is blocked by unfinished dependencies."), {
+    code: "conflict",
+    detail: { reason: "blocked_by_dependencies", blockers: (t.blockedBy ?? []).filter((b) => !b.done) },
+  });
+}
+
+/** Whether `from` can already reach `target` by following "waits on" links (so adding target -> from would close a loop). */
+function reaches(deps: PersonalDep[], from: string, target: string): boolean {
+  const seen = new Set<string>();
+  const stack = [from];
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (id === target) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    for (const d of deps) if (d.taskId === id) stack.push(d.dependsOn);
+  }
+  return false;
+}
+
+const RISKS: Risk[] = ["low", "medium", "high"];
+function riskOk(r: unknown): Risk | null | undefined {
+  if (r === undefined) return undefined;
+  if (r === null || r === "") return null;
+  if (typeof r === "string" && (RISKS as string[]).includes(r)) return r as Risk;
+  throw invalid('"risk" must be low, medium or high.');
+}
+
+function milestoneRef(s: PersonalState, id: string | null | undefined): string | null | undefined {
+  if (id === undefined) return undefined;
+  if (id === null || id === "") return null;
+  if (!(s.milestones ?? []).some((m) => m.id === id)) throw invalid("That milestone no longer exists on your personal board.");
+  return id;
+}
+
+const withProgress = (s: PersonalState, m: Milestone): Milestone => {
+  const mine = s.tasks.filter((t) => t.milestoneId === m.id);
+  return { ...m, totalTasks: mine.length, doneTasks: mine.filter((t) => t.column === LAST_COLUMN).length };
+};
+const milestoneTitleOk = (t: unknown): string => {
+  if (typeof t !== "string" || !t.trim()) throw invalid('A milestone needs a "title".');
+  return t.trim().slice(0, 120);
+};
+const dueDayOk = (d: unknown): string | null => {
+  if (d === undefined || d === null || d === "") return null;
+  if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw invalid('"dueDate" must be a date like 2026-12-01.');
+  return d;
+};
+const notApprovals = () => new Error("Agent runs on a personal board need no approval. Approvals belong to organisation boards.");
+
 const titleOk = (t: unknown): string => {
   if (typeof t !== "string" || !t.trim()) throw Object.assign(new Error('"title" is required.'), { code: "invalid_input" });
   return t.trim().slice(0, 200);
@@ -161,8 +241,9 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
     return run;
   };
   const find = (s: PersonalState, id: string) => { const t = s.tasks.find((x) => x.id === id); if (!t) throw notFound(); return t; };
+  const out = (s: PersonalState, id: string) => withBlockers(s, find(s, id));
   const data = (s: PersonalState, f?: ListFilter): BoardData => ({
-    board: personalBoardMeta(ws), tasks: filterPersonal(s.tasks, f), people: [PERSONAL_ME], can: { write: true, delete: true, columns: false },
+    board: personalBoardMeta(ws), tasks: filterPersonal(s.tasks, f).map((t) => withBlockers(s, t)), people: [PERSONAL_ME], can: { write: true, delete: true, columns: false },
   });
   const nextId = (s: PersonalState, now: number) => { s.seq += 1; return taskId(now, s.seq); };
   const place = (s: PersonalState, id: string, column: string, index?: number) => { s.tasks = moveLocal(s.tasks, id, column, index); };
@@ -176,6 +257,8 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
         notes: typeof t.notes === "string" ? t.notes.slice(0, 10_000) : "",
         assignee: assigneeOf(t.assignee) ?? null, due: dueOk(t.due) ?? null, labels: t.labels ?? [],
         fields: personalFields({}, t.fields), via: t.via ?? null,
+        ...(milestoneRef(s, t.milestoneId) ? { milestoneId: milestoneRef(s, t.milestoneId) } : {}),
+        ...(riskOk(t.risk) ? { risk: riskOk(t.risk) } : {}),
       });
       s.tasks.push(task);
       return task;
@@ -183,6 +266,9 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
     updateTask: (id: string, p: TaskPatch) => change((s, now) => {
       const cur = find(s, id);
       const column = columnOf(p.column);
+      if (column) gateMove(s, cur, column, p.force);
+      const milestoneId = milestoneRef(s, p.milestoneId);
+      const risk = riskOk(p.risk);
       const next: Task = {
         ...cur,
         ...(p.title !== undefined ? { title: titleOk(p.title) } : {}),
@@ -193,23 +279,81 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
         fields: personalFields(cur.fields ?? {}, p.fields),
         updatedAt: now,
       };
+      if (milestoneId !== undefined) { if (milestoneId) next.milestoneId = milestoneId; else delete next.milestoneId; }
+      if (risk !== undefined) { if (risk) next.risk = risk; else delete next.risk; }
       s.tasks = s.tasks.map((x) => (x.id === id ? next : x));
       if ((column && column !== cur.column) || p.index !== undefined) place(s, id, column ?? cur.column, p.index);
-      return find(s, id);
+      return out(s, id);
     }),
-    moveTask: (id: string, column: string, index?: number) => change((s, now) => {
-      find(s, id);
-      place(s, id, columnOf(column)!, index);
+    moveTask: (id: string, to: string | MoveArgs, index?: number) => change((s, now) => {
+      const a: MoveArgs = typeof to === "string" ? { column: to, index } : to;
+      const cur = find(s, id);
+      const column = columnOf(a.column)!;
+      gateMove(s, cur, column, a.force);
+      place(s, id, column, a.index);
       s.tasks = s.tasks.map((x) => (x.id === id ? { ...x, updatedAt: now } : x));
-      return find(s, id);
+      return out(s, id);
     }),
     deleteTask: (id: string) => change((s) => {
       find(s, id);
       s.tasks = s.tasks.filter((x) => x.id !== id);
       s.comments = s.comments.filter((c) => c.taskId !== id);
+      if (s.deps) s.deps = s.deps.filter((d) => d.taskId !== id && d.dependsOn !== id);
       return { deleted: true };
     }),
-    task: async (id: string) => { const s = await queue.then(read); return { task: find(s, id), comments: s.comments.filter((c) => c.taskId === id) }; },
+    task: async (id: string) => { const s = await queue.then(read); return { task: out(s, id), comments: s.comments.filter((c) => c.taskId === id) }; },
+    milestones: async () => { const s = await queue.then(read); return (s.milestones ?? []).map((m) => withProgress(s, m)); },
+    createMilestone: (m: MilestoneIn) => change((s, now) => {
+      s.seq += 1;
+      const made: Milestone = {
+        id: `ms_${now.toString(36)}${s.seq.toString(36).padStart(3, "0")}`, workspaceId: bare(ws), projectId: null, title: milestoneTitleOk(m.title),
+        description: typeof m.description === "string" ? m.description.slice(0, 2000) : "", dueDate: dueDayOk(m.dueDate), status: "open", createdAt: now, updatedAt: now,
+      };
+      s.milestones = [...(s.milestones ?? []), made];
+      return withProgress(s, made);
+    }),
+    updateMilestone: (id: string, p: MilestonePatch) => change((s, now) => {
+      const cur = (s.milestones ?? []).find((m) => m.id === id);
+      if (!cur) throw Object.assign(new Error("That milestone no longer exists."), { code: "not_found" });
+      if (p.status !== undefined && p.status !== "open" && p.status !== "closed") throw invalid('"status" must be open or closed.');
+      const next: Milestone = {
+        ...cur,
+        ...(p.title !== undefined ? { title: milestoneTitleOk(p.title) } : {}),
+        ...(p.description !== undefined ? { description: String(p.description).slice(0, 2000) } : {}),
+        ...(p.dueDate !== undefined ? { dueDate: dueDayOk(p.dueDate) } : {}),
+        ...(p.status !== undefined ? { status: p.status } : {}),
+        updatedAt: now,
+      };
+      s.milestones = (s.milestones ?? []).map((m) => (m.id === id ? next : m));
+      return withProgress(s, next);
+    }),
+    deleteMilestone: (id: string) => change((s) => {
+      if (!(s.milestones ?? []).some((m) => m.id === id)) throw Object.assign(new Error("That milestone no longer exists."), { code: "not_found" });
+      s.milestones = (s.milestones ?? []).filter((m) => m.id !== id);
+      s.tasks = s.tasks.map((t) => { if (t.milestoneId !== id) return t; const { milestoneId: _gone, ...rest } = t; return rest; });
+      return { ok: true };
+    }),
+    addDependency: (id: string, dependsOnTaskId: string) => change((s, now) => {
+      const t = find(s, id);
+      find(s, dependsOnTaskId);
+      if (id === dependsOnTaskId) throw invalid("A task cannot wait on itself.");
+      const deps = s.deps ?? [];
+      if (deps.some((d) => d.taskId === id && d.dependsOn === dependsOnTaskId)) return withBlockers(s, t);
+      if (deps.filter((d) => d.taskId === id).length >= MAX_DEPENDENCIES) throw invalid(`A task can wait on at most ${MAX_DEPENDENCIES} others.`);
+      if (reaches(deps, dependsOnTaskId, id)) throw invalid("Those tasks would wait on each other.", { reason: "dependency_cycle" });
+      s.deps = [...deps, { taskId: id, dependsOn: dependsOnTaskId }];
+      s.tasks = s.tasks.map((x) => (x.id === id ? { ...x, updatedAt: now } : x));
+      return out(s, id);
+    }),
+    removeDependency: (id: string, depId: string) => change((s, now) => {
+      find(s, id);
+      s.deps = (s.deps ?? []).filter((d) => !(d.taskId === id && d.dependsOn === depId));
+      s.tasks = s.tasks.map((x) => (x.id === id ? { ...x, updatedAt: now } : x));
+      return out(s, id);
+    }),
+    requestApproval: async () => { throw notApprovals(); },
+    approveTask: async () => { throw notApprovals(); },
+    rejectTask: async () => { throw notApprovals(); },
     comments: async (id: string) => { const s = await queue.then(read); find(s, id); return s.comments.filter((c) => c.taskId === id); },
     addComment: (id: string, body: string, via?: string) => change((s, now) => {
       const t = find(s, id);
@@ -232,7 +376,7 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
       const s = await queue.then(read);
       const last = PERSONAL_COLUMNS[PERSONAL_COLUMNS.length - 1]!.id;
       return filterPersonal(s.tasks, f).map((t): MyTask => ({
-        ...t, scope: { workspace: { id: bare(ws), name: "Personal board" }, project: null },
+        ...withBlockers(s, t), scope: { workspace: { id: bare(ws), name: "Personal board" }, project: null },
         columnName: PERSONAL_COLUMNS.find((c) => c.id === t.column)?.name ?? t.column, done: t.column === last,
       }));
     },
