@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem } from "../core/types";
 import { readSettings } from "../core/settings";
 import type { Controller, DeletePreview, UiState } from "./controller";
+import { botWorking } from "./bot";
 import { BotAvatar, BotPresence, BotSettingsSheet, NewBotSheet, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
 import { imageSrc } from "./images";
 import { MemorySheet } from "./MemorySheet";
@@ -242,7 +243,7 @@ function ConvRow({ c, s, cv, onPicked }: { c: Controller; s: UiState; cv: Conver
         </form>
       ) : (
         <button type="button" class="conv-open" onClick={() => { void c.open(cv.id); onPicked?.(); }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, border: 0, background: "transparent", padding: "0 0 0 8px", textAlign: "left" }}>
-          {cv.bot ? <BotAvatar name={cv.title} working={!!sess?.running && !sess.waiting && s.runs[sess.runId ?? ""]?.status !== "waiting" && !s.runs[sess.runId ?? ""]?.paused} /> : cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}
+          {cv.bot ? <BotAvatar name={cv.title} working={botWorking(s, cv)} /> : cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}
           <span class="t">{cv.title}</span>
           {unread && <span class="ubadge" role="img" aria-label="Unread: finished or needs you since you last looked" />}
           <span class={`status ${cls}`}>{cls ? label : ago(cv.updatedAt)}</span>

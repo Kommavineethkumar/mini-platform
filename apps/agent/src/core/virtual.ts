@@ -173,10 +173,3 @@ export function answerText(p: ParsedAsk, a: { choiceId?: string; text?: string }
   if (text) return `The person answered: ${text}`;
   return "The person answered without any text.";
 }
-
-export const WAIT_LABEL: Record<WaitFor["kind"], string> = {
-  "sign-in": "sign in",
-  mfa: "finish the verification step",
-  captcha: "solve the check",
-  other: "finish something",
-};

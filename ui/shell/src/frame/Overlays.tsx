@@ -136,7 +136,11 @@ function QuestionReview({ r, close }: { r: ApprovalRequest; close: () => void })
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const handoff = !!q.waitFor && !q.choices.length && !q.allowText;
+  // A question the organisation's rules route to its admins is theirs to answer (the host and the app bridge refuse it here).
+  const canAnswer = !r.routedTo || r.routedTo === "user";
+  const locked = busy || !canAnswer;
   const decide = async (d: "answer" | "deny", answer?: QuestionAnswer) => {
+    if (!canAnswer) return;
     setBusy(true); setErr("");
     try { await api.decide(r.id, d, undefined, undefined, answer); await refreshRequests(); toast(d === "deny" ? "Question cancelled." : "Answered.", { icon: d === "deny" ? "x" : "check" }); close(); }
     catch (e) { setErr(explain(e)); setBusy(false); }
@@ -152,9 +156,10 @@ function QuestionReview({ r, close }: { r: ApprovalRequest; close: () => void })
       footer={<>
         {hasPage && <Button kind="ghost" size="sm" onClick={() => { close(); navigate(`requests/${r.id}`); }}>All requests</Button>}
         <span style={{ flex: 1 }} />
-        <Button disabled={busy} onClick={() => void decide("deny")}>{handoff ? "Cancel" : "Cancel the question"}</Button>
-        <Button kind="primary" disabled={busy} onClick={send}>{handoff ? "Done" : "Send answer"}</Button>
+        <Button disabled={locked} onClick={() => void decide("deny")}>{handoff ? "Cancel" : "Cancel the question"}</Button>
+        <Button kind="primary" disabled={locked} onClick={send}>{handoff ? "Done" : "Send answer"}</Button>
       </>}>
+      {!canAnswer && <div style={{ display: "flex", gap: 6 }}><Pill kind="private" icon="org">Routed to your organisation</Pill></div>}
       <div style={{ fontSize: "var(--fs-title)", fontWeight: 600, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{q.prompt}</div>
       {q.waitFor && (
         <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
@@ -164,16 +169,17 @@ function QuestionReview({ r, close }: { r: ApprovalRequest; close: () => void })
       {q.choices.length > 0 && (
         <div role="radiogroup" aria-label="Choices" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {q.choices.map((c) => (
-            <button type="button" role="radio" aria-checked={choice === c.id} disabled={busy} onClick={() => { setChoice(c.id); setErr(""); }}
+            <button type="button" role="radio" aria-checked={choice === c.id} disabled={locked} onClick={() => { setChoice(c.id); setErr(""); }}
               style={{ textAlign: "left", padding: "9px 12px", border: 0, borderRadius: 10, background: "var(--raised)", fontSize: textPx(13.5), boxShadow: choice === c.id ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)" }}>
               {c.label}
             </button>
           ))}
         </div>
       )}
-      {q.allowText && <Field label={q.choices.length ? "Or write an answer" : "Your answer"} value={text} onInput={(v) => { setText(v.slice(0, QUESTION_TEXT_MAX)); setErr(""); }} placeholder="Type here" onEnter={send} disabled={busy}
+      {q.allowText && <Field label={q.choices.length ? "Or write an answer" : "Your answer"} value={text} onInput={(v) => { setText(v.slice(0, QUESTION_TEXT_MAX)); setErr(""); }} placeholder="Type here" onEnter={() => { if (canAnswer) send(); }} disabled={locked}
         hint={looksSecret(text) ? <span style={{ color: "var(--danger)" }}>This looks like a password or code. {PASSWORD_NOTE}</span> : PASSWORD_NOTE} />}
       {!q.allowText && <div class="muted" style={{ fontSize: textPx(12.5) }}>{PASSWORD_NOTE} Sign in on the page itself.</div>}
+      {!canAnswer && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>Your organisation's rules send this question to its admins. You will see their answer in Requests.</div>}
       <ErrorNote error={err} />
     </Dialog>
   );

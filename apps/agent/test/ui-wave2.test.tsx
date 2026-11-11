@@ -6,9 +6,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { runSummary } from "../src/core/store";
+import type { Queued } from "../src/core/loop";
 import type { Conversation, ConvItem, ModelMessage, Run } from "../src/core/types";
 import { ANSWER_TIMEOUT_MS } from "../src/ui/askBridge";
-import { BLUEPRINTS, DEFAULT_CHECKIN_PROMPT, availableBotScopes, scheduleArgsFromHint, scheduleSuggestion } from "../src/ui/bot";
+import { looksLikeSecret } from "../src/ui/AskCard";
+import { BLUEPRINTS, DEFAULT_CHECKIN_PROMPT, accessLine, availableBotScopes, botExtras, botWorking, scheduleArgsFromHint, scheduleSuggestion } from "../src/ui/bot";
 import { TRIAGE_HINT } from "../src/ui/BotStudio";
 import { Chat } from "../src/ui/Chat";
 import { Controller, recipeIdFor } from "../src/ui/controller";
@@ -52,7 +54,8 @@ function stub(o: { invoke?: Invoke; actions?: unknown[]; settings?: Record<strin
     ui: { setTitle() {}, island() {}, toast(t: string) { toasts.push(t); }, openView(v: unknown) { views.push(v); } },
     invoke: async (action: string, input: any) => { invoked.push({ action, input }); return o.invoke ? o.invoke(action, input) : { status: "ok", output: {} }; },
   };
-  return { mini, data, views, toasts, invoked };
+  const emit = (ev: string, v: unknown) => { for (const cb of [...(listeners.get(ev) ?? [])]) cb(v); };
+  return { mini, data, views, toasts, invoked, emit };
 }
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
@@ -175,6 +178,13 @@ describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {
     expect(scheduleArgsFromHint("Mon, Tue, Wed, Thu, Fri 10:00")).toEqual({ daily: "10:00", weekdays: true });
     expect(scheduleArgsFromHint("Weekends 10:00")).toEqual({ daily: "10:00", days: [0, 6] });
     for (const bad of ["Mon 9", "Daily 25:00", "Every 0 minutes", "When the build breaks", "Daily", "", undefined]) expect(scheduleArgsFromHint(bad)).toBeUndefined();
+    // A time alone is every day (the Portal and bots write it so); a bare number still is not a time.
+    expect(scheduleArgsFromHint("8:30am")).toEqual({ daily: "08:30" });
+    expect(scheduleArgsFromHint("at 9")).toEqual({ daily: "09:00" });
+    expect(scheduleArgsFromHint("18:00")).toEqual({ daily: "18:00" });
+    expect(scheduleArgsFromHint("Every weekday at 9:00")).toEqual({ daily: "09:00", weekdays: true });
+    expect(scheduleArgsFromHint("Mon, Wed at 9am")).toEqual({ daily: "09:00", days: [1, 3] });
+    for (const bad of ["9", "at", "at noon"]) expect(scheduleArgsFromHint(bad)).toBeUndefined();
     // Every blueprint's check-in can be turned on in one click.
     for (const b of BLUEPRINTS) if (b.checkIn) expect(scheduleArgsFromHint(b.checkIn.when)).toBeDefined();
   });
@@ -494,7 +504,8 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
   it("a question without choices takes text; a hand-off (sign in) is answered with Done", async () => {
     const shell = shellWindow();
     const { c } = await setup();
-    await act(() => render(<RunBody run={asking({ prompt: "What should the title be?" })} c={c} />, root));
+    // The loop always says whether text is taken (parseAsk): a question without choices takes it.
+    await act(() => render(<RunBody run={asking({ prompt: "What should the title be?", allowText: true })} c={c} />, root));
     expect(byLabel("Your answer")).not.toBeNull();
     await act(() => render(null, root));
     await act(() => render(<RunBody run={asking({ prompt: "Sign in to your bank", allowText: false, waitFor: { kind: "sign-in" } })} c={c} />, root));
@@ -502,6 +513,40 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     expect(root.textContent).toContain("Sign in, then press Done.");
     await act(() => { btn("Done")!.click(); });
     expect(sent(shell)[0]).toMatchObject({ type: "question.answer", decision: "answer", done: true });
+  });
+
+  it("offers a text box only when the question takes text (the shell refuses typed answers otherwise)", async () => {
+    shellWindow();
+    const { c } = await setup();
+    for (const ask of [{ prompt: "Which day works?", choices }, { prompt: "Which day works?", choices, allowText: false }, { prompt: "Anything else?" }]) {
+      await act(() => render(<RunBody run={asking(ask)} c={c} />, root));
+      expect(root.querySelector(".ask-text")).toBeNull();
+      expect(root.textContent).not.toContain("Never type passwords here.");
+      await act(() => render(null, root));
+    }
+    await act(() => render(<RunBody run={asking({ prompt: "Which day works?", choices, allowText: true })} c={c} />, root));
+    expect(byLabel("Or write an answer")).not.toBeNull();
+  });
+
+  it("warns, without blocking, when a typed answer looks like a key or password", async () => {
+    const shell = shellWindow();
+    const { c } = await setup();
+    await act(() => render(<RunBody run={asking({ prompt: "Paste the token", allowText: true })} c={c} />, root));
+    const input = byLabel<HTMLInputElement>("Your answer")!;
+    expect(root.querySelector(".ask-warn")).toBeNull();
+    for (const secret of ["sk-proj-abcdefghijklmnop1234", "ghp_abcdefghijklmnopqrstuvwxyz0123", "AKIAIOSFODNN7EXAMPLE", "-----BEGIN OPENSSH PRIVATE KEY-----", "password: hunter2"]) {
+      await type(input, secret);
+      expect(root.querySelector(".ask-warn")?.textContent).toContain("looks like a key or password");
+      expect(root.textContent).not.toContain("Never type passwords here.");
+    }
+    for (const plain of ["Thursday after 3", "skip the sk- prefix", "AKIA is a prefix"]) {
+      await type(input, plain);
+      expect(root.querySelector(".ask-warn")).toBeNull();
+    }
+    await type(input, "sk-proj-abcdefghijklmnop1234");
+    await act(() => { btn("Send")!.click(); });
+    expect(sent(shell)[0]).toMatchObject({ decision: "answer", text: "sk-proj-abcdefghijklmnop1234" });
+    expect(looksLikeSecret("my api key = 1234")).toBe(true);
   });
 
   it("outside the shell the card offers Requests; with no word from an older shell it points there too", async () => {
@@ -591,6 +636,44 @@ describe("6 · Continue, Retry and Edit & resend", () => {
       expect(s.ok && s.rewind.patch.history).toEqual([{ role: "user", content: [{ type: "text", text: "[Summary]" }] }]);
     });
 
+    it("(a) a message whose own image storage let go of: the placeholder goes with it, and only images still kept are sent again", () => {
+      const PRUNED = { type: "text" as const, text: "[earlier image]" };
+      const runs = { r1: run("r1"), r2: run("r2") };
+      // The thread's thumbnail and the model's copy are both gone: nothing is left of the image, not even "[earlier image]".
+      const gone = chat([user("m1", "Look at this", [{ kind: "image", label: "shot.png" }]), runItem("i1", "r1")], [{ role: "user", content: [PRUNED, { type: "text", text: "Look at this" }] }, assistant("Seen.")]);
+      const a = rewindTo(gone, "m1", runs);
+      expect(a.ok && a.rewind.patch.history).toEqual([]);
+      expect(a.ok && a.rewind.attachments).toEqual([]);
+      // Two images: the first is gone everywhere, the second is only in the model's copy. Each keeps its own slot.
+      const half = chat([user("m1", "first"), runItem("i1", "r1"), user("m2", "Compare", [{ kind: "image", label: "old.png" }, { kind: "image", label: "new.png" }]), runItem("i2", "r2")], [
+        { role: "user", content: "first" }, assistant("A1."),
+        { role: "user", content: [PRUNED, { type: "image", mediaType: "image/png", data: B64 }, { type: "text", text: "Compare" }] }, assistant("A2."),
+      ]);
+      const b = rewindTo(half, "m2", runs);
+      expect(b.ok && b.rewind.patch.history).toEqual(half.history.slice(0, 2));
+      expect(b.ok && b.rewind.attachments).toEqual([{ kind: "image", label: "new.png", text: "", mediaType: "image/png", data: B64 }]);
+      // A summary merged in front of it stays; its images and their placeholders do not.
+      const merged = chat([user("m2", "Compare", [{ kind: "image", label: "old.png" }]), runItem("i2", "r2")], [{ role: "user", content: [{ type: "text", text: "[Summary]" }, PRUNED, { type: "text", text: "Compare" }] }]);
+      const m = rewindTo(merged, "m2", runs);
+      expect(m.ok && m.rewind.patch.history).toEqual([{ role: "user", content: [{ type: "text", text: "[Summary]" }] }]);
+    });
+
+    it("(b) an earlier message before a turn whose image was let go of can still be edited", () => {
+      const PRUNED = { type: "text" as const, text: "[earlier image]" };
+      const c1 = chat([user("m1", "Plan the trip"), runItem("i1", "r1"), user("m2", "What about this map?", [{ kind: "image", label: "map.png" }]), runItem("i2", "r2")], [
+        { role: "user", content: "Plan the trip" }, assistant("Plan."),
+        { role: "user", content: [PRUNED, { type: "text", text: "What about this map?" }] }, assistant("A map."),
+      ], { lastRunId: "r2", lastStatus: "done" });
+      const at1 = rewindTo(c1, "m1", { r1: run("r1"), r2: run("r2") });
+      expect(at1).toMatchObject({ ok: true });
+      expect(at1.ok && at1.rewind.patch).toMatchObject({ items: [], history: [], lastRunId: undefined });
+      // What the person typed is still read as theirs, even when it is the same words.
+      const typed = chat([user("m1", "[earlier image]", [{ kind: "image", label: "x.png", mediaType: "image/png", data: B64 }]), runItem("i1", "r1")], [{ role: "user", content: [{ type: "image", mediaType: "image/png", data: B64 }, { type: "text", text: "[earlier image]" }] }]);
+      const t = rewindTo(typed, "m1", { r1: run("r1") });
+      expect(t.ok && t.rewind.patch.history).toEqual([]);
+      expect(t.ok && t.rewind.attachments).toHaveLength(1);
+    });
+
     it("a skill message goes again through its /name; other '/' text stays plain; context comes back from what the model saw", () => {
       expect(contextsOf(`Follow the instructions…\n\n<context kind="skill" label="triage">\nSteps\n</context>\n\n/triage now`, "/triage now")).toEqual({ attachments: [], skill: true });
       const skill = rewindTo(chat([user("m1", "/triage now"), runItem("i1", "r1")], [{ role: "user", content: `<context kind="skill" label="triage">\nSteps\n</context>\n\n/triage now` }]), "m1", { r1: run("r1") });
@@ -650,6 +733,20 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     expect(saved.history.length).toBe(2);
     expect(root.textContent).not.toContain("Reply of r2.");
     expect(root.textContent).toContain("On it.");
+  });
+
+  it("Edit & resend works on a chat whose images storage let go of, and leaves no placeholder behind", async () => {
+    const { c, data } = await setup();
+    await seed(c, chat([user("m1", "Look at this", [{ kind: "image", label: "shot.png" }]), runItem("i1", "r1"), user("m2", "And now?"), runItem("i2", "r2")], [
+      { role: "user", content: [{ type: "text", text: "[earlier image]" }, { type: "text", text: "Look at this" }] }, assistant("Seen."),
+      { role: "user", content: "And now?" }, assistant("Still seen."),
+    ], { lastRunId: "r2", lastStatus: "done" }), [run("r1", { prompt: "Look at this" }), run("r2", { prompt: "And now?" })]);
+    expect(await c.editAndResend("m1", "Look again")).toBe(true);
+    await idle(c);
+    const saved = data.get("conv:conv_1") as Conversation;
+    expect(saved.items.filter((i) => i.kind === "user").map((i) => (i as { text: string }).text)).toEqual(["Look again"]);
+    expect(saved.history[0]).toEqual({ role: "user", content: "Look again" });
+    expect(JSON.stringify(saved.history)).not.toContain("[earlier image]");
   });
 
   it("Edit is offered only while the chat is idle, and a bad command is refused before anything is taken out", async () => {
@@ -755,6 +852,116 @@ describe("7 · Check-in model, app scopes and the bot's working state", () => {
 
 // ===========================================================================================================================
 
+describe("7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they were given", () => {
+  const portalScopes = ["*", "mcp:github.search", "notes.*", "teamboard.task.create.v1", "a.b-c_d:e*"];
+
+  it("the Studio keeps every pattern the Portal and the worker accept, up to 64 of 100 characters", () => {
+    expect(botExtras({ scopes: [...portalScopes, "bad action", "", "x".repeat(101), "notes.*"] }).botAllowedActions).toEqual(portalScopes);
+    const many = Array.from({ length: 70 }, (_, i) => `app${i}.*`);
+    expect(botExtras({ scopes: many }).botAllowedActions).toEqual(many.slice(0, 64));
+    expect(botExtras({ scopes: ["p".repeat(100)] }).botAllowedActions).toEqual(["p".repeat(100)]);
+    expect(availableBotScopes([], ["*"]).find((s) => s.id === "*")).toMatchObject({ label: "Any action" });
+    expect(accessLine({ mode: "read", scopes: ["*", "notes.*"] })).toBe("Read only · Any action, Notes");
+  });
+
+  it("saving Bot settings of a Portal bot keeps its * and : scopes and its whole role", async () => {
+    const { c, data } = await setup();
+    const role = "Release manager. ".repeat(17).trim(); // 288 characters: more than the Portal's old 120
+    await seed(c, chat([], [], { id: "conv_portal", title: "Release bot", bot: true, botRole: role, botInstructions: "Check the board.", botMode: "ask", botAllowedActions: portalScopes }));
+    await show(c);
+    await act(() => { byLabel<HTMLButtonElement>("Bot settings")!.click(); });
+    await settle(5);
+    expect((document.querySelector<HTMLInputElement>('input[aria-label="Edit bot role"]'))!.value).toBe(role);
+    await act(async () => { btn("Save bot settings")!.click(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(data.get("conv:conv_portal")).toMatchObject({ botRole: role, botAllowedActions: portalScopes });
+  });
+
+  it("botWorking: a run here that is not queued, paused or waiting, or a run elsewhere the chat says is going", () => {
+    const s = (sessions: Record<string, unknown>, runs: Record<string, Partial<Run>> = {}) => ({ sessions, runs } as never);
+    expect(botWorking(s({}), { id: "b", lastStatus: "running" })).toBe(true); // a routine or the CLI runs it
+    expect(botWorking(s({}), { id: "b", lastStatus: "done" })).toBe(false);
+    expect(botWorking(s({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "running" } }), { id: "b" })).toBe(true);
+    expect(botWorking(s({ b: { running: true, waiting: true, queue: [] } }), { id: "b", lastStatus: "running" })).toBe(false);
+    expect(botWorking(s({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "waiting" } }), { id: "b", lastStatus: "running" })).toBe(false);
+    expect(botWorking(s({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "running", paused: true } }), { id: "b" })).toBe(false);
+  });
+
+  it("a bot made by another app shows up when it is opened, when a hand-off names it, and when the view comes back", async () => {
+    const { c, emit } = await setup();
+    c.watchHandoffs();
+    const made = (id: string) => c.store.saveConversation(chat([], [], { id, title: id, bot: true, updatedAt: Date.now() }));
+    await made("bot_opened");
+    expect(c.state.convs.some((x) => x.id === "bot_opened")).toBe(false);
+    await act(async () => { await c.open("bot_opened"); });
+    expect(c.state.conv?.id).toBe("bot_opened");
+    expect(c.state.convs.some((x) => x.id === "bot_opened")).toBe(true);
+    // Portal's "Open in Agent" on a view that is already open.
+    await made("bot_portal");
+    await act(async () => { emit("command", { name: "view.params", args: { params: { conversationId: "bot_portal" } } }); await new Promise((r) => setTimeout(r, 10)); });
+    expect(c.state.conv?.id).toBe("bot_portal");
+    expect(c.state.convs.some((x) => x.id === "bot_portal")).toBe(true);
+    // Made while the view was in the background: back in sight, the list has it, even with no run to poll for.
+    await made("bot_recipes");
+    await act(async () => { window.dispatchEvent(new Event("focus")); await new Promise((r) => setTimeout(r, 10)); });
+    expect(c.state.convs.some((x) => x.id === "bot_recipes")).toBe(true);
+    await made("bot_later");
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); await new Promise((r) => setTimeout(r, 10)); });
+    expect(c.state.convs.some((x) => x.id === "bot_later")).toBe(true);
+  });
+
+  it("settings saved here are not undone by a run's older copy of the chat; the newest quiet-check count is kept", async () => {
+    const { c } = await setup();
+    const old = chat([], [], { id: "conv_bot", title: "Scout", bot: true, botRole: "Old role", botInstructions: "Old", botModel: "test::deep", botTriageModel: "test::fake", quietChecks: { count: 5, lastAt: 500 } });
+    await seed(c, old);
+    await c.configureBot("conv_bot", "New role", "New", { model: "", triageModel: "", scopes: ["notes.*"] });
+    const event = (conversation: Conversation) => (c as unknown as { onEvent(e: unknown): void }).onEvent({ type: "conversation", conversation });
+    // A run that started before the edit saves its copy: the edit stays, and so does the newer count.
+    event({ ...old, quietChecks: { count: 3, lastAt: 100 } });
+    expect(c.state.conv).toMatchObject({ botRole: "New role", botInstructions: "New", botAllowedActions: ["notes.*"], quietChecks: { count: 5, lastAt: 500 } });
+    expect(c.state.conv?.botModel).toBeUndefined();
+    expect(c.state.conv?.botTriageModel).toBeUndefined();
+    expect(c.state.convs.find((x) => x.id === "conv_bot")).toMatchObject({ botRole: "New role", botAllowedActions: ["notes.*"] });
+    // A copy that has the edit (the next run's) is shown as it is, with its newer quiet checks.
+    event({ ...old, botRole: "New role", botInstructions: "New", botModel: undefined, botTriageModel: undefined, botAllowedActions: ["notes.*"], quietChecks: { count: 6, lastAt: 900 } });
+    expect(c.state.conv).toMatchObject({ botRole: "New role", quietChecks: { count: 6, lastAt: 900 } });
+    expect(c.state.conv?.bot).toBe(true);
+  });
+
+  it("clearing the check-in model or the schedule hint removes them from the saved chat", async () => {
+    const { c, data } = await setup();
+    await seed(c, chat([], [], { id: "conv_bot", title: "Scout", bot: true, botTriageModel: "test::fake", botScheduleHint: "Every hour" }));
+    await c.store.updateConversation("conv_bot", { botTriageModel: "", botScheduleHint: "" });
+    const saved = data.get("conv:conv_bot") as Conversation;
+    expect("botTriageModel" in saved).toBe(false);
+    expect("botScheduleHint" in saved).toBe(false);
+  });
+
+  it("a bot message with large images is sent with them; its unsent copy keeps them only while it is small", async () => {
+    const { c, data } = await setup();
+    await seed(c, chat([], [], { id: "conv_bot", title: "Scout", bot: true }));
+    const big = toBase64(new Uint8Array(400_000).fill(9)); // ~533 KB of base64 each
+    const image = (label: string) => ({ kind: "image" as const, label, text: "", mediaType: "image/png", data: big });
+    const outbox = vi.spyOn(c.store, "updateOutbox");
+    await act(async () => { await c.send("Compare these", { attachments: [image("a.png"), image("b.png"), { kind: "page", label: "Docs", text: "Spec" }] }); });
+    await idle(c);
+    const journal = structuredClone(await outbox.mock.results[0]!.value) as Queued[]; // what the admission stored
+    // The journal entry: its images without their data, the rest as sent.
+    expect(JSON.stringify(journal).length).toBeLessThan(700_000);
+    expect(journal).toMatchObject([{ text: "Compare these", attachments: [{ kind: "image", label: "a.png" }, { kind: "image", label: "b.png" }, { kind: "page", label: "Docs", text: "Spec" }] }]);
+    expect(journal[0]!.attachments!.every((a) => a.data === undefined)).toBe(true);
+    // The run got both images.
+    const conv = data.get("conv:conv_bot") as Conversation;
+    expect(conv.items.find((i) => i.kind === "user")).toMatchObject({ attachments: [{ label: "a.png" }, { label: "b.png" }, { label: "Docs" }] });
+    // Restoring such a copy says which images have to be attached again.
+    c.set({ failedSend: journal[0] });
+    await c.restoreFailedSend("");
+    expect(c.state.attachments.map((a) => a.label)).toEqual(["Docs"]);
+    expect(c.state.info).toContain("2 images were too large");
+  });
+});
+
+// ===========================================================================================================================
+
 describe("8 · Side panel: switch between bots and chats", () => {
   it("lists bots (pinned first) and recent chats, opens one, and shows the bot it talks to", async () => {
     const { c } = await setup();
@@ -763,7 +970,7 @@ describe("8 · Side panel: switch between bots and chats", () => {
     await act(async () => { await c.pin(c.state.convs.find((x) => x.title === "Orion")!.id, true); });
     await c.store.saveConversation(chat([user("m1", "Plan the launch"), runItem("i1", "r1")], [{ role: "user", content: "Plan the launch" }], { id: "conv_plain", title: "Plan the launch", updatedAt: Date.now() }));
     c.set({ convs: await c.store.listConversations() });
-    const opened = vi.spyOn(c, "openConversation");
+    const opened = vi.spyOn(c, "open");
     await act(() => render(<Panel c={c} />, root));
     const trigger = root.querySelector<HTMLButtonElement>(".ag-switch-btn")!;
     expect(trigger.querySelector(".bot-avatar")!.textContent).toBe("A"); // talking to Atlas

@@ -57,9 +57,10 @@ export interface ToolFilter {
   allowedActions?: string[];
 }
 
+/** `notes.create.v1` (or its tool name) is that action; a trailing `*` is any action starting so (`notes.*`); `*` alone is any. */
 export function matchesAllowedAction(a: ActionInfo, allowed: string[]): boolean {
   const toolName = sanitizeToolName(a.id);
-  return allowed.some((rule) => rule.endsWith(".*") ? a.id.startsWith(rule.slice(0, -1)) : rule === a.id || rule === toolName);
+  return allowed.some((rule) => rule.endsWith("*") ? a.id.startsWith(rule.slice(0, -1)) : rule === a.id || rule === toolName);
 }
 
 export function actionNamespace(a: ActionInfo): string {

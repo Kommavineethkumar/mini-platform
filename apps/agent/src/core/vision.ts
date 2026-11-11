@@ -1,5 +1,11 @@
 import type { ContentBlock, ContextAttachment, ImageContentBlock } from "./types";
 
+/**
+ * What an image becomes once a saved chat or a compaction lets go of its payload: a text block in the image's place.
+ * It is not something the person said (see rewind.ts).
+ */
+export const PRUNED_IMAGE = "[earlier image]";
+
 const imageTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const imageUrl = /^data:image\/(png|jpe?g|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i;
 

@@ -1,7 +1,8 @@
 // Conversations, runs and recipes in storage.kv. Indexes hold summaries; full objects live under their own keys.
 import { KEY as MEM_KEY } from "./memory/engine";
 import { botStateKey } from "./bot-state";
-import type { Conversation, ConversationSummary, FileRecord, KvStore, Recipe, Run, RunSummary } from "./types";
+import { PRUNED_IMAGE } from "./vision";
+import type { Conversation, ConversationSummary, FileRecord, KvStore, ModelMessage, Recipe, Run, RunSummary } from "./types";
 
 const MEM_CHAT_KEY = MEM_KEY.chat;
 
@@ -29,40 +30,114 @@ export const K = {
 export const convKeys = (convId: string) => [K.conv(convId), K.draft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), MEM_CHAT_KEY(convId)];
 
 const MAX_INDEX = 500;
-const MAX_CONVERSATION_CHARS = 750_000;
+/** A saved chat is one storage value and the host takes at most 1 MiB: older images give way well below that. */
+export const MAX_CONVERSATION_BYTES = 750_000;
+/** The latest turn keeps its own images while the saved chat still fits under this, close to the host's limit. */
+export const MAX_LATEST_TURN_BYTES = 950_000;
 
-function conversationFits(c: Conversation): boolean {
-  const json = JSON.stringify(c);
-  return json.length <= MAX_CONVERSATION_CHARS && new TextEncoder().encode(json).byteLength <= MAX_CONVERSATION_CHARS;
+const PRUNED_BLOCK = { type: "text", text: PRUNED_IMAGE } as const;
+const encoder = new TextEncoder();
+/** UTF-8 size of a value as storage keeps it (never less than its JSON length). */
+const jsonBytes = (v: unknown): number => encoder.encode(JSON.stringify(v)).byteLength;
+
+/** Where the latest turn starts in the history: the person's last message (the run's tool results and steering follow it). */
+function latestTurnStart(history: readonly ModelMessage[]): number {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i]!;
+    if (m.role === "user" && (typeof m.content === "string" || m.content.some((b) => b.type !== "tool_result"))) return i;
+  }
+  return history.length;
 }
 
-/** Keep recent image payloads while bounding each saved chat well below the host's KV value limit. */
-function trimConversationImages(c: Conversation): void {
-  if (conversationFits(c)) return;
-  for (const item of c.items) {
-    if (item.kind !== "user" || !item.attachments) continue;
-    for (const attachment of item.attachments) {
-      if (attachment.kind !== "image" || attachment.data === undefined) continue;
-      delete attachment.data;
-      delete attachment.mediaType;
-      if (conversationFits(c)) return;
+/**
+ * The copy of a chat that goes to storage. When the chat is too big for one storage value, images give way oldest first:
+ * the thread's thumbnails, then what the model was shown, down to `MAX_CONVERSATION_BYTES`. The latest turn (the
+ * person's last message and what its run added) keeps its images while the chat still fits `MAX_LATEST_TURN_BYTES`.
+ * `c` itself is never changed, nor anything it holds: a run keeps showing the model this turn's images.
+ */
+export function storableConversation(c: Conversation): Conversation {
+  let size = jsonBytes(c);
+  if (size <= MAX_CONVERSATION_BYTES) return c;
+  const items = c.items.slice();
+  const history = c.history.slice();
+  // Each step changes copies only (of the item or message it touches) and counts exactly what it saved.
+  const dropThumbnails = (from: number, to: number, limit: number) => {
+    for (let i = from; i < to && size > limit; i++) {
+      const it = items[i]!;
+      if (it.kind !== "user" || !it.attachments) continue;
+      const attachments = it.attachments.slice();
+      for (let j = 0; j < attachments.length && size > limit; j++) {
+        const a = attachments[j]!;
+        if (a.kind !== "image" || a.data === undefined) continue;
+        const { data: _data, mediaType: _mediaType, ...label } = a;
+        size -= jsonBytes(a) - jsonBytes(label);
+        attachments[j] = label;
+        items[i] = { ...it, attachments };
+      }
     }
-  }
-  for (const message of c.history) {
-    if (typeof message.content === "string") continue;
-    for (let i = 0; i < message.content.length; i++) {
-      const block = message.content[i];
-      if (block.type === "image") {
-        message.content[i] = { type: "text", text: "[earlier image]" };
-        if (conversationFits(c)) return;
-      } else if (block.type === "tool_result" && Array.isArray(block.content)) {
-        for (let j = 0; j < block.content.length; j++) {
-          if (block.content[j].type !== "image") continue;
-          block.content[j] = { type: "text", text: "[earlier image]" };
-          if (conversationFits(c)) return;
+  };
+  const dropImages = (from: number, to: number, limit: number) => {
+    for (let i = from; i < to && size > limit; i++) {
+      const m = history[i]!;
+      if (typeof m.content === "string") continue;
+      const content = m.content.slice();
+      for (let j = 0; j < content.length && size > limit; j++) {
+        const b = content[j]!;
+        if (b.type === "image") {
+          size -= jsonBytes(b) - jsonBytes(PRUNED_BLOCK);
+          content[j] = { ...PRUNED_BLOCK };
+          history[i] = { ...m, content };
+        } else if (b.type === "tool_result" && Array.isArray(b.content)) {
+          const inner = b.content.slice();
+          for (let k = 0; k < inner.length && size > limit; k++) {
+            const x = inner[k]!;
+            if (x.type !== "image") continue;
+            size -= jsonBytes(x) - jsonBytes(PRUNED_BLOCK);
+            inner[k] = { ...PRUNED_BLOCK };
+            content[j] = { ...b, content: inner };
+            history[i] = { ...m, content };
+          }
         }
       }
     }
+  };
+  let lastUser = -1;
+  for (let i = items.length - 1; i >= 0 && lastUser < 0; i--) if (items[i]!.kind === "user") lastUser = i;
+  const turn = latestTurnStart(history);
+  dropThumbnails(0, Math.max(0, lastUser), MAX_CONVERSATION_BYTES);
+  dropImages(0, turn, MAX_CONVERSATION_BYTES);
+  // Only when the latest turn alone is still too big does it give up images too (its thumbnails first).
+  dropThumbnails(Math.max(0, lastUser), items.length, MAX_LATEST_TURN_BYTES);
+  dropImages(turn, history.length, MAX_LATEST_TURN_BYTES);
+  return { ...c, items, history };
+}
+
+/**
+ * A copy of `c` with what the person edits in the chat list (pin, archive, name, project, memory, seen) taken from the
+ * stored chat `cur`, so a run's long-held copy never writes over those edits.
+ */
+function withStoredListFields(c: Conversation, cur: Conversation | undefined): Conversation {
+  if (!cur) return c;
+  const out: Conversation = { ...c, pinned: cur.pinned, archived: cur.archived, project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace, memoryOff: cur.memoryOff };
+  if (out.projectId === undefined) delete out.projectId;
+  if (out.projectWorkspace === undefined) delete out.projectWorkspace;
+  if (out.memoryOff === undefined) delete out.memoryOff;
+  if (cur.seenAt !== undefined && cur.seenAt > (c.seenAt ?? 0)) out.seenAt = cur.seenAt;
+  if (cur.titleSet) {
+    out.title = cur.title;
+    out.titleSet = true;
+  }
+  if (out.botScheduleHint === undefined) out.botScheduleHint = cur.botScheduleHint;
+  return out;
+}
+
+const LIST_FIELDS = ["pinned", "archived", "project", "projectId", "projectWorkspace", "memoryOff", "seenAt", "title", "titleSet", "botScheduleHint"] as const satisfies readonly (keyof Conversation)[];
+
+/** Keep a copy someone holds for long (a run's) in step with the list fields its save took from storage. */
+export function adoptListFields(held: Conversation, saved: Conversation): void {
+  for (const k of LIST_FIELDS) {
+    if (saved[k] === undefined) Reflect.deleteProperty(held, k);
+    else Object.assign(held, { [k]: saved[k] });
   }
 }
 
@@ -225,36 +300,20 @@ export class AgentStore {
   }
   /**
    * Save a chat. A run holds its chat in memory for a long time, so the fields the person edits in the list meanwhile
-   * (pin, archive, name, project, seen) are taken from what is stored instead of being written over.
+   * (pin, archive, name, project, seen) are taken from what is stored instead of being written over. `c` is never
+   * changed (a too-big chat is trimmed in the stored copy only, see `storableConversation`); the result is `c` with
+   * the stored list fields, before any trimming.
    */
-  saveConversation(c: Conversation, o: { raw?: boolean } = {}): Promise<void> {
+  saveConversation(c: Conversation, o: { raw?: boolean } = {}): Promise<Conversation> {
     return this.serial(K.conv(c.id), () => this.writeConversation(c, o));
   }
 
-  private async writeConversation(c: Conversation, o: { raw?: boolean }): Promise<void> {
-    if (!o.raw) {
-      const cur = await this.kv.get<Conversation>(K.conv(c.id));
-      if (cur) {
-        c.pinned = cur.pinned;
-        c.archived = cur.archived;
-        c.project = cur.project;
-        c.projectId = cur.projectId;
-        c.projectWorkspace = cur.projectWorkspace;
-        c.memoryOff = cur.memoryOff;
-        if (c.projectId === undefined) delete c.projectId;
-        if (c.projectWorkspace === undefined) delete c.projectWorkspace;
-        if (c.memoryOff === undefined) delete c.memoryOff;
-        if (cur.seenAt !== undefined && cur.seenAt > (c.seenAt ?? 0)) c.seenAt = cur.seenAt;
-        if (cur.titleSet) {
-          c.title = cur.title;
-          c.titleSet = true;
-        }
-        if (c.botScheduleHint === undefined) c.botScheduleHint = cur.botScheduleHint;
-      }
-    }
-    trimConversationImages(c);
-    await this.kv.set(K.conv(c.id), c);
-    await this.updateIndex<ConversationSummary>(K.convIndex, (list) => upsert(list, convSummary(c), (x) => x.updatedAt));
+  private async writeConversation(c: Conversation, o: { raw?: boolean }): Promise<Conversation> {
+    const next = o.raw ? c : withStoredListFields(c, await this.kv.get<Conversation>(K.conv(c.id)));
+    const stored = storableConversation(next);
+    await this.kv.set(K.conv(c.id), stored);
+    await this.updateIndex<ConversationSummary>(K.convIndex, (list) => upsert(list, convSummary(stored), (x) => x.updatedAt));
+    return next;
   }
   /**
    * Delete a chat and everything kept for it (DC3): the transcript, every run (the traces, with sub-agent runs and their
@@ -347,6 +406,8 @@ export class AgentStore {
       }
       if (patch.memoryOff === false) delete next.memoryOff;
       if ("botModel" in patch && !patch.botModel) delete next.botModel;
+      if ("botTriageModel" in patch && !patch.botTriageModel) delete next.botTriageModel;
+      if ("botScheduleHint" in patch && !patch.botScheduleHint) delete next.botScheduleHint;
       if ("botAllowedActions" in patch && !patch.botAllowedActions?.length) delete next.botAllowedActions;
       await this.writeConversation(next, { raw: true });
       return next;

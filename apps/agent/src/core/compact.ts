@@ -5,6 +5,7 @@
 // that is not tool output, everything before it is replaced by a summary that is merged into that message, and the
 // roles keep alternating. Thinking blocks go with the part that is summarised.
 import { addUsage } from "./stream";
+import { PRUNED_IMAGE } from "./vision";
 import type { AgentPlatform, ContentBlock, Conversation, ModelMessage, ToolSpec, Usage } from "./types";
 
 export const AUTO_COMPACT_AT = 0.75;
@@ -46,7 +47,7 @@ function toolContentChars(content: string | Extract<ContentBlock, { type: "text"
 }
 
 function toolContentText(content: string | Extract<ContentBlock, { type: "text" | "image" }>[]): string {
-  return typeof content === "string" ? content : content.map((b) => b.type === "text" ? b.text : "[earlier image]").join("\n");
+  return typeof content === "string" ? content : content.map((b) => b.type === "text" ? b.text : PRUNED_IMAGE).join("\n");
 }
 
 /** Rough size of a request in tokens: system prompt, tool specs and messages. */
@@ -91,7 +92,7 @@ export function transcript(messages: ModelMessage[], maxChars: number): string {
   for (const m of messages) {
     for (const b of blocksOf(m)) {
       if (b.type === "text") lines.push(`${m.role === "user" ? "Person" : "Agent"}: ${b.text}`);
-      else if (b.type === "image") lines.push(`${m.role === "user" ? "Person" : "Agent"}: [earlier image]`);
+      else if (b.type === "image") lines.push(`${m.role === "user" ? "Person" : "Agent"}: ${PRUNED_IMAGE}`);
       else if (b.type === "tool_use") lines.push(`[Agent called ${b.name} with ${clip(JSON.stringify(b.input ?? {}), 300)}]`);
       else if (b.type === "tool_result") lines.push(`[${b.isError ? "Error" : "Result"}: ${clip(toolContentText(b.content), TRANSCRIPT_TOOL_CHARS)}]`);
     }
@@ -116,7 +117,7 @@ export function shrinkToolResults(history: ModelMessage[], keepRecent = KEEP_REC
     for (let j = 0; j < m.content.length; j++) {
       const b = m.content[j];
       if (b.type === "image") {
-        m.content[j] = { type: "text", text: "[earlier image]" };
+        m.content[j] = { type: "text", text: PRUNED_IMAGE };
         n++;
         continue;
       }
@@ -124,7 +125,7 @@ export function shrinkToolResults(history: ModelMessage[], keepRecent = KEEP_REC
       if (Array.isArray(b.content)) {
         for (let k = 0; k < b.content.length; k++) {
           if (b.content[k].type !== "image") continue;
-          b.content[k] = { type: "text", text: "[earlier image]" };
+          b.content[k] = { type: "text", text: PRUNED_IMAGE };
           n++;
         }
       }

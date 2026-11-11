@@ -239,7 +239,7 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
 // ---------------------------------------------------------------- Ensemble
 
 /** Ensemble (2×2 verify): what the chip says, and the `team:` prefix the core understands. */
-export const ENSEMBLE_INFO = "Two teams of two answer independently, then the answers are compared. No host tools; up to 12 model calls; answers are unverified.";
+export const ENSEMBLE_INFO = "Two teams of two work on it independently with read-only tools and debate in a team forum, then their answers are synthesized. Answers are unverified.";
 /** The text to send with Ensemble on: `team:` once, never twice, and never in front of a command or skill. */
 export function ensembleText(text: string, on: boolean): string {
   const t = text.trim();

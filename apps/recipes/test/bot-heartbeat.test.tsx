@@ -42,6 +42,36 @@ it.each([
   await act(() => render(null, root)); root.remove(); vi.restoreAllMocks();
 });
 
+it.each([
+  ["Every hour", { kind: "Every…", every: "1", unit: "hours" }],
+  ["Mon, Wed at 9am", { kind: "On days", at: "09:00", days: ["Monday", "Wednesday"] }],
+  ["Weekends 10:00", { kind: "On days", at: "10:00", days: ["Saturday", "Sunday"] }],
+  ["Every weekday at 9:00", { kind: "Weekdays", at: "09:00" }],
+])("Customize… from Bot Studio starts the sheet from %s", async (schedule, want) => {
+  vi.spyOn(mini, "call").mockResolvedValue({ conversations: [{ id: "scout", title: "Scout", bot: true }] });
+  const root = document.createElement("div"); document.body.append(root);
+  await act(() => render(<HeartbeatSheet bot presetChat="scout" initialSchedule={schedule} onClose={() => {}} onSaved={() => {}} />, root));
+  expect(root.querySelector('[aria-label="How often"] [aria-selected="true"]')?.textContent).toBe(want.kind);
+  if ("every" in want) {
+    expect(root.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe(want.every);
+    expect([...root.querySelectorAll("select")].some((s) => s.value === want.unit)).toBe(true);
+  } else expect(root.querySelector<HTMLInputElement>('input[type="time"]')?.value).toBe(want.at);
+  if ("days" in want) expect([...root.querySelectorAll<HTMLButtonElement>('.rc-day[aria-pressed="true"]')].map((b) => b.getAttribute("aria-label")).sort()).toEqual(want.days);
+  await act(() => render(null, root)); root.remove(); vi.restoreAllMocks();
+});
+
+it("keeps an Ask bot asking: the bot's mode is where the sheet starts (Full is clamped to Ask)", async () => {
+  vi.spyOn(mini, "call").mockResolvedValue({ conversations: [{ id: "scout", title: "Scout", bot: true }] });
+  const root = document.createElement("div"); document.body.append(root);
+  const modeSelect = () => [...document.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === "read"));
+  for (const [initialMode, want] of [["ask", "ask"], ["read", "read"], ["full", "ask"], [undefined, "read"]] as const) {
+    await act(() => render(<HeartbeatSheet key={String(initialMode)} bot presetChat="scout" initialMode={initialMode} onClose={() => {}} onSaved={() => {}} />, root));
+    expect([initialMode, modeSelect()?.value]).toEqual([initialMode, want]);
+    await act(() => render(null, root));
+  }
+  root.remove(); vi.restoreAllMocks();
+});
+
 it("prefills a heartbeat from a blueprint", async () => {
   vi.spyOn(mini, "call").mockResolvedValue({ conversations: [{ id: "scout", title: "Scout", bot: true }] });
   const root = document.createElement("div"); document.body.append(root);

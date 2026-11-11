@@ -242,8 +242,6 @@ async function tzFor(ctx: WorkerCtx, given: unknown) {
   return resolveTz(given, given === undefined || given === null ? await kv.get<{ tzOffsetMinutes?: number }>(ctx, KEY.device).catch(() => undefined) : undefined);
 }
 
-const clampTz = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(-840, Math.min(840, Math.round(v))) : 0);
-
 /** This app's own step actions run in-process (no round trip through the dispatcher). */
 const OWN: Record<string, { side: SideEffect; run: (input: any, ctx: WorkerCtx) => Promise<unknown> }> = {
   "recipes.activity.v1": { side: "none", run: activityDigest },

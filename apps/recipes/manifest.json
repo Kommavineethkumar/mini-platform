@@ -366,7 +366,7 @@
             "enum": [
               "none",
               "toast",
-              "notification"
+              "island"
             ]
           },
           "mode": {

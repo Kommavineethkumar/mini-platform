@@ -488,19 +488,59 @@ export function digestActivity(rows: ActivityRow[], from: number, to: number, tz
 
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/** Parse the schedule hints supplied by Bot Studio. */
+const DAY_NAMES: [RegExp, number][] = [[/^sun(day)?s?$/, 0], [/^mon(day)?s?$/, 1], [/^tue(s(day)?)?s?$/, 2], [/^wed(nesday)?s?$/, 3], [/^thu(r(s(day)?)?)?s?$/, 4], [/^fri(day)?s?$/, 5], [/^sat(urday)?s?$/, 6]];
+
+/** "09:00", "9:30am", "5 pm", "17.45" (and a bare "9" after "at") → "HH:MM" (24 h), or undefined. */
+function clockOf(raw: string, bareHour: boolean): string | undefined {
+  const m = /^(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?$/.exec(raw.trim());
+  if (!m) return undefined;
+  let h = Number(m[1]);
+  const min = m[2] === undefined ? 0 : Number(m[2]);
+  const half = m[3]?.[0];
+  if (m[2] === undefined && !half && !bareHour) return undefined; // "Mon 9" is not clearly a time; "Mon at 9" is
+  if (half) {
+    if (h < 1 || h > 12) return undefined;
+    h = (h % 12) + (half === "p" ? 12 : 0);
+  }
+  if (h > 23 || min > 59) return undefined;
+  return `${pad(h)}:${pad(min)}`;
+}
+
+/**
+ * A schedule in words, as Bot Studio, the Portal and bots suggest it, to the form the sheets start from: "Every hour",
+ * "Hourly", "Every 30m", "Every 2 hours", "Every 15 minutes", "Every 1d", "Daily at 18:00", "Every weekday at 9:00",
+ * "Weekdays 8:30am", "Weekends 10:00", "Mon, Wed at 9am", "8:30am". Undefined for anything else. The Agent reads the
+ * same words for its one-click schedule (`scheduleArgsFromHint`, apps/agent/src/ui/bot.ts): keep the two in step.
+ */
 export function parseSchedulePreset(hint?: string): ScheduleForm | undefined {
-  if (!hint) return undefined;
-  const timed = /^(weekdays|daily)(?:\s+at)?\s+(\d{1,2}:\d{2})$/i.exec(hint.trim());
-  if (timed) {
-    const form: ScheduleForm = { kind: timed[1]!.toLowerCase() as "daily" | "weekdays", at: timed[2]! };
-    return validateSchedule(form) ? undefined : form;
-  }
-  const interval = /^every\s+(.+)$/i.exec(hint.trim());
+  if (typeof hint !== "string") return undefined;
+  const s = hint.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.;]$/, "");
+  if (!s || s.length > 80) return undefined;
+  const ok = (f: ScheduleForm) => (validateSchedule(f) ? undefined : f);
+  if (/^(hourly|every hour)$/.test(s)) return { kind: "hours", every: 1 };
+  if (s === "every minute") return { kind: "minutes", every: 1 };
+  const interval = /^every (\d.*)$/.exec(s);
   if (interval) {
-    try { const form = everyForm(interval[1]); return validateSchedule(form) ? undefined : form; } catch { return undefined; }
+    try { return ok(everyForm(interval[1])); } catch { return undefined; }
   }
-  return undefined;
+  // "<days> [at] <time>", or a time alone ("8:30am", "at 9"): every day.
+  const m = /^(?:(.*?) )??(at )?(\d{1,2}(?:[:.]\d{2})?(?: ?(?:am|pm|a\.m\.|p\.m\.))?)$/.exec(s);
+  if (!m) return undefined;
+  const at = clockOf(m[3]!, !!m[2]);
+  if (!at) return undefined;
+  const head = (m[1] ?? "").trim();
+  if (!head || /^(daily|every day|each day|everyday)$/.test(head)) return ok({ kind: "daily", at });
+  if (/^(weekdays|every weekday|each weekday|mon(day)?\s?-\s?fri(day)?)$/.test(head)) return ok({ kind: "weekdays", at });
+  if (/^(weekends|every weekend)$/.test(head)) return ok({ kind: "days", at, days: [0, 6] });
+  const days: number[] = [];
+  for (const word of head.replace(/^(every|each|on) /, "").replace(/\s*(?:,|&|\band\b)\s*/g, " ").split(" ").filter(Boolean)) {
+    const d = DAY_NAMES.find(([re]) => re.test(word))?.[1];
+    if (d === undefined) return undefined;
+    if (!days.includes(d)) days.push(d);
+  }
+  if (!days.length) return undefined;
+  days.sort((a, b) => a - b);
+  return ok(days.join(",") === "1,2,3,4,5" ? { kind: "weekdays", at } : { kind: "days", at, days });
 }
 
 export function defaultCatchUp(f: ScheduleForm): boolean {
@@ -722,12 +762,12 @@ export function summarizeRun(status: RunRecord["status"], steps: StepResult[], r
 
 const SCHEDULE_KEYS = ["every", "daily", "cron"] as const;
 
-/** `15m`, `2h`, `1d` or a plain number of minutes → a schedule form. */
+/** `15m`, `2h` (`2 hrs`, `2 hours`), `1d` or a plain number of minutes → a schedule form. */
 function everyForm(v: unknown): ScheduleForm {
   let minutes: number;
   if (typeof v === "number") minutes = v;
   else if (typeof v === "string") {
-    const m = /^\s*(\d+)\s*(m|min|mins|minutes?|h|hours?|d|days?)?\s*$/i.exec(v);
+    const m = /^\s*(\d+)\s*(m|min|mins|minutes?|h|hrs?|hours?|d|days?)?\s*$/i.exec(v);
     if (!m) throw new Error('"every" looks like 15m, 2h or 1d.');
     const n = Number(m[1]);
     const u = (m[2] ?? "m").toLowerCase()[0];

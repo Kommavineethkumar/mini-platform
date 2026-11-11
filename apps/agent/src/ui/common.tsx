@@ -24,7 +24,7 @@ export const openRequests = (c: Controller, id?: string) => openView(c, { app: "
 export const openModelSettings = (c: Controller) => openView(c, { app: "core", view: "settings", params: { section: "models" } });
 
 /** A toast through the shell; nothing outside it. */
-export function toast(c: Controller, text: string) {
+export function toast(c: Pick<Controller, "mini">, text: string) {
   try {
     c.mini.ui.toast(text);
   } catch {

@@ -4,10 +4,15 @@ import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import { type Mode, type Routine, type ScheduleForm, describeSchedule, deviceTzOffset, defaultCatchUp, newId, parseSchedulePreset, validateSchedule } from "../core";
 import { type RoutineRow, api, explain } from "./api";
+import { DayPicker } from "./parts";
 
-type Kind = "interval" | "daily" | "weekdays";
+type Kind = "interval" | "daily" | "weekdays" | "days" | "cron";
 
-export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initialPrompt, initialSchedule, onClose, onSaved }: { routine?: RoutineRow; presetChat?: string; bot?: boolean; initialLabel?: string; initialPrompt?: string; initialSchedule?: string; onClose: () => void; onSaved: () => void }) {
+/**
+ * `initialSchedule` is a schedule in words (Bot Studio's suggestion, a Portal hint) and `initialMode` the bot's own mode,
+ * so a bot that asks before acting keeps doing so. A heartbeat never runs in Full: it is clamped to Ask.
+ */
+export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initialPrompt, initialSchedule, initialMode, onClose, onSaved }: { routine?: RoutineRow; presetChat?: string; bot?: boolean; initialLabel?: string; initialPrompt?: string; initialSchedule?: string; initialMode?: Mode; onClose: () => void; onSaved: () => void }) {
   const sug: ScheduleForm = routine?.schedule ?? parseSchedulePreset(initialSchedule) ?? { kind: "weekdays", at: "09:00" };
   const [label, setLabel] = useState(routine?.label ?? initialLabel ?? "");
   const [chat, setChat] = useState(routine?.heartbeat?.conversationId ?? presetChat ?? "");
@@ -43,15 +48,18 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
     } catch (e) { setError(explain(e)); }
   };
   const [prompt, setPrompt] = useState(routine?.heartbeat?.prompt ?? initialPrompt ?? "");
-  const [kind, setKind] = useState<Kind>(sug.kind === "minutes" || sug.kind === "hours" ? "interval" : sug.kind === "daily" ? "daily" : "weekdays");
+  const [kind, setKind] = useState<Kind>(sug.kind === "minutes" || sug.kind === "hours" ? "interval" : sug.kind);
   const [every, setEvery] = useState(String(sug.every ?? 60));
   const [unit, setUnit] = useState<"minutes" | "hours">(sug.kind === "hours" ? "hours" : "minutes");
   const [at, setAt] = useState(sug.at ?? "09:00");
-  const [mode, setMode] = useState<Mode>(routine?.mode === "full" ? "ask" : routine?.mode ?? (bot ? "read" : "ask"));
+  const [days, setDays] = useState<number[]>(sug.days ?? [1, 2, 3, 4, 5]);
+  const [cron, setCron] = useState(sug.cron ?? "0 9 * * 1-5");
+  const startMode = routine?.mode ?? initialMode ?? (bot ? "read" : "ask");
+  const [mode, setMode] = useState<Mode>(startMode === "full" ? "ask" : startMode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const form: ScheduleForm = kind === "interval" ? { kind: unit, every: Number(every) } : { kind, at };
+  const form: ScheduleForm = kind === "interval" ? { kind: unit, every: Number(every) } : kind === "cron" ? { kind: "cron", cron } : { kind, at, ...(kind === "days" ? { days } : {}) };
 
   const save = async () => {
     setError(null);
@@ -111,14 +119,15 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       <TextArea label="Message to send" value={prompt} onInput={setPrompt} rows={4} placeholder="Check what changed since yesterday and tell me." />
       <div>
         <div class="lbl">Runs</div>
-        <Segmented<Kind> label="How often" value={kind} onChange={setKind} items={[{ value: "weekdays", label: "Weekdays" }, { value: "daily", label: "Daily" }, { value: "interval", label: "Every…" }]} />
+        <Segmented<Kind> label="How often" value={kind} onChange={setKind} items={[{ value: "weekdays", label: "Weekdays" }, { value: "daily", label: "Daily" }, { value: "days", label: "On days" }, { value: "interval", label: "Every…" }, ...(sug.kind === "cron" ? [{ value: "cron" as const, label: "Cron" }] : [])]} />
       </div>
+      {kind === "days" && <DayPicker days={days} onChange={setDays} />}
       {kind === "interval" ? (
         <div class="rc-two">
           <Field label="Every" value={every} onInput={setEvery} type="number" />
           <Select<"minutes" | "hours"> label="Unit" value={unit} onChange={setUnit} options={[{ value: "minutes", label: "Minutes" }, { value: "hours", label: "Hours" }]} />
         </div>
-      ) : <Field label="At" value={at} onInput={setAt} type="time" />}
+      ) : kind === "cron" ? <Field label="Cron (minute hour day month weekday)" value={cron} onInput={setCron} mono /> : <Field label="At" value={at} onInput={setAt} type="time" />}
       <div class="rc-sub">Time zone: UTC{(routine?.tzOffsetMinutes ?? deviceTzOffset()) >= 0 ? "+" : ""}{(routine?.tzOffsetMinutes ?? deviceTzOffset()) / 60}</div>
       <Checkbox checked={catchUp ?? defaultCatchUp(form)} onChange={setCatchUp} label="Run missed check-in when Mini wakes" sub="Catches up once if Mini or your Mac was asleep at the scheduled time" />
       <label>Event trigger (optional)

@@ -2,9 +2,10 @@
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
 import { Button, Checkbox, Icon, IconButton, Radio, Select, Sheet, Spinner, Tile, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { BOT_LIMITS } from "../core/bot-limits";
 import type { Conversation, Mode } from "../core/types";
 import { modelKey } from "../platform/common";
-import { BLUEPRINTS, MODE_CHOICES, accessLine, availableBotScopes, blueprintById, configOf, quietLine, recoveryView, whenText, type BotConfig } from "./bot";
+import { BLUEPRINTS, MODE_CHOICES, accessLine, availableBotScopes, blueprintById, botWorking, configOf, quietLine, recoveryView, whenText, type BotConfig } from "./bot";
 import { openView } from "./common";
 import type { Controller, UiState } from "./controller";
 
@@ -40,11 +41,11 @@ function BotFields({ s, cfg, onChange, idPrefix, editing }: { s: UiState; cfg: B
     <>
       <div>
         <label class="lbl" for={roleId}>Role</label>
-        <input id={roleId} class="inp" aria-label={editing ? "Edit bot role" : "Bot role"} value={cfg.role} maxLength={500} placeholder="Assistant" onInput={(e) => onChange({ role: e.currentTarget.value })} />
+        <input id={roleId} class="inp" aria-label={editing ? "Edit bot role" : "Bot role"} value={cfg.role} maxLength={BOT_LIMITS.role} placeholder="Assistant" onInput={(e) => onChange({ role: e.currentTarget.value })} />
       </div>
       <div>
         <label class="lbl" for={instId}>Instructions</label>
-        <textarea id={instId} class="inp bs-instructions" aria-label={editing ? "Edit bot instructions" : "Bot instructions"} rows={5} value={cfg.instructions} maxLength={20000}
+        <textarea id={instId} class="inp bs-instructions" aria-label={editing ? "Edit bot instructions" : "Bot instructions"} rows={5} value={cfg.instructions} maxLength={BOT_LIMITS.instructions}
           placeholder="What it should look at, what to report and when to stay quiet." onInput={(e) => onChange({ instructions: e.currentTarget.value })} />
       </div>
       <fieldset class="bs-group">
@@ -300,8 +301,10 @@ export function Responsibilities({ c, s, conv }: { c: Controller; s: UiState; co
   const r = s.routines?.convId === conv.id ? s.routines : undefined;
   const list = r?.list ?? [];
   const suggestion = !list.length && r?.available !== false ? c.scheduleSuggestion(conv) : undefined;
-  const add = () => openView(c, { app: "dev.mini.recipes", view: "main", slot: "full-page", params: { tab: "routines", conversationId: conv.id, bot: true, ...(suggestion ? { prompt: suggestion.prompt } : {}) } });
-  const customize = () => suggestion && openView(c, { app: "dev.mini.recipes", view: "main", slot: "full-page", params: { tab: "routines", conversationId: conv.id, bot: true, label: conv.title, prompt: suggestion.prompt, schedule: suggestion.when } });
+  // The routine runs in the bot's own mode (an Ask bot is not quietly made Read only), and the sheet starts from the suggestion.
+  const base = { tab: "routines", conversationId: conv.id, bot: true, ...(conv.botMode ? { mode: conv.botMode } : {}) };
+  const add = () => openView(c, { app: "dev.mini.recipes", view: "main", slot: "full-page", params: { ...base, ...(suggestion ? { prompt: suggestion.prompt } : {}) } });
+  const customize = () => suggestion && openView(c, { app: "dev.mini.recipes", view: "main", slot: "full-page", params: { ...base, label: conv.title, prompt: suggestion.prompt, schedule: suggestion.when } });
   const manage = () => openView(c, { app: "dev.mini.recipes", view: "main", slot: "full-page", params: { tab: "routines" } });
   const shown = list.slice(0, 3);
   const active = list.filter((x) => x.enabled).length;
@@ -368,7 +371,7 @@ export function QuietChecks({ conv }: { conv: Conversation }) {
 export function BotPresence({ s, conv, onTasks, onSettings }: { s: UiState; conv: Conversation; onTasks: () => void; onSettings: () => void }) {
   const sess = s.sessions[conv.id];
   const liveRun = sess?.running ? s.runs[sess.runId ?? ""] : undefined;
-  const working = !!sess?.running && !sess.waiting && liveRun?.status !== "waiting" && !liveRun?.paused;
+  const working = botWorking(s, conv);
   const LAST: Record<string, string> = { waiting: "Needs you", running: "Working", done: "Done", stopped: "Stopped", error: "Failed" };
   const state = sess?.waiting ? "Queued" : sess?.running ? (liveRun?.paused ? "Paused" : liveRun?.status === "waiting" ? "Needs you" : "Working") : conv.lastStatus ? `Last reported: ${LAST[conv.lastStatus] ?? conv.lastStatus}` : "No runs yet";
   const cfg = configOf(conv);

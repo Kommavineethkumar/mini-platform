@@ -49,23 +49,23 @@ export const api = {
     return routines.map((r) => ({ ...r, host: byId.get(r.id) }));
   },
 
-  /** Save the routine in kv, then (re)schedule it with the host. The host fires recipes.routine.fire.v1. */
+  /**
+   * (Re)schedule the routine with the host, then keep it in kv. The host fires recipes.routine.fire.v1. Scheduling goes
+   * first, so a schedule the host refuses (or a Mini that cannot run routines) leaves no routine behind; if keeping it
+   * fails, the host's schedule goes back to what it was.
+   */
   saveRoutine: async (row: Routine): Promise<HostSchedule> => {
     // Rows carry their history and host entry for display; only the routine itself is stored.
     const { history: _h, host: _s, ...r } = row as Routine & { history?: unknown; host?: unknown };
     if (r.enabled) delete r.pausedReason;
-    await mini.kv.set(KEY.routine + r.id, r);
-    const res = await mini.cap<{ schedule: HostSchedule }>("schedule", "set", {
-      id: r.id,
-      ...scheduleArgs(r.schedule),
-      catchUp: r.catchUp ?? defaultCatchUp(r.schedule),
-      tzOffsetMinutes: r.tzOffsetMinutes,
-      action: FIRE_ACTION,
-      input: { routineId: r.id },
-      label: r.label,
-      enabled: r.enabled,
-      pauseAfterFailures: PAUSE_AFTER_FAILURES,
-    });
+    const before = await mini.kv.get<Routine>(KEY.routine + r.id).catch(() => undefined);
+    const res = await mini.cap<{ schedule: HostSchedule }>("schedule", "set", hostSchedule(r));
+    try {
+      await mini.kv.set(KEY.routine + r.id, r);
+    } catch (e) {
+      await (before ? mini.cap("schedule", "set", hostSchedule(before)) : mini.cap("schedule", "remove", { id: r.id })).catch(() => {});
+      throw e;
+    }
     return res.schedule;
   },
 
@@ -75,6 +75,21 @@ export const api = {
     await mini.kv.delete(KEY.history + id);
   },
 };
+
+/** The host's `schedule/set` input for a routine (the same as the worker's `hostSet`). */
+function hostSchedule(r: Routine) {
+  return {
+    id: r.id,
+    ...scheduleArgs(r.schedule),
+    catchUp: r.catchUp ?? defaultCatchUp(r.schedule),
+    tzOffsetMinutes: r.tzOffsetMinutes,
+    action: FIRE_ACTION,
+    input: { routineId: r.id },
+    label: r.label,
+    enabled: r.enabled,
+    pauseAfterFailures: PAUSE_AFTER_FAILURES,
+  };
+}
 
 async function schedules(): Promise<HostSchedule[]> {
   const r = await mini.cap<{ schedules?: HostSchedule[] }>("schedule", "list", {});

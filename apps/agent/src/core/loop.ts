@@ -8,12 +8,12 @@ import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelo
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, NONE, coreBlock, retrievedBlock, type Injected, type MemoryContext } from "./memory";
 import { extractSources, resultForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { skillsBlock } from "./skills";
-import { AgentStore, K, titleFrom } from "./store";
+import { AgentStore, K, adoptListFields, titleFrom } from "./store";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, type ToolUse } from "./stream";
 import { PROGRESSIVE_TOOL_THRESHOLD, activateToolNamespaces, buildTools, filterActions, initialActiveTools, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
 import { extractToolImages, imageAttachment, userContent } from "./vision";
-import { ACTIVATE_TOOLS, ASK_TOOL, BOT_STATE_SET, DELEGATE_TOOL, ESCALATE_MODEL, FINISH_QUIET_CHECK, TODO_TOOL, WAIT_LABEL, answerText, parseAsk, parseTodo, todoBlock, todoLine, virtualSpecs, type ParsedAsk } from "./virtual";
+import { ACTIVATE_TOOLS, ASK_TOOL, BOT_STATE_SET, DELEGATE_TOOL, ESCALATE_MODEL, FINISH_QUIET_CHECK, TODO_TOOL, answerText, parseAsk, parseTodo, todoBlock, todoLine, virtualSpecs, type ParsedAsk } from "./virtual";
 import type {
   ActionInfo,
   AgentPlatform,
@@ -26,6 +26,7 @@ import type {
   ModelMessage,
   Mode,
   Run,
+  RunContext,
   RunOptions,
   RunStatus,
   SkillInfo,
@@ -112,6 +113,23 @@ function partitionToolWaves(uses: readonly ToolUse[], tools: ToolMap, guardMode:
 
 export function defaultId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** The context a chat's calls run in: its project's when it is scoped to one, a bot's view context, else the caller's scope. */
+export function chatScope(conv: Pick<Conversation, "bot" | "projectId" | "projectWorkspace"> | undefined, opts: RunOptions): RunContext | undefined {
+  if (conv?.projectId) return { workspace: conv.projectWorkspace ?? opts.context?.workspace, project: conv.projectId };
+  if (conv?.bot) return { workspace: opts.context?.workspace, project: opts.context?.project };
+  return opts.scope;
+}
+
+/** The actions a chat may change things with: a bot's own allowlist when it has one, else the caller's. Reads stay available. */
+export function scopeAllowed(conv: Pick<Conversation, "bot" | "botAllowedActions"> | undefined, opts: RunOptions): string[] | undefined {
+  return conv?.bot && conv.botAllowedActions?.length ? conv.botAllowedActions : opts.allowedActions;
+}
+
+/** A team turn's members call tools on the chat's behalf, so they get the chat's scope and allowlist (as an ordinary turn does). */
+function teamInput(input: TurnInput, conv: Conversation | undefined): TurnInput {
+  return { ...input, options: { ...input.options, scope: chatScope(conv, input.options), allowedActions: scopeAllowed(conv, input.options) } };
 }
 
 export function effectiveMaxSteps(o: RunOptions): number {
@@ -204,7 +222,8 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
     if (journal !== undefined && !Array.isArray(journal)) throw new Error("Bot deletion is pending or complete.");
   }
   const bot = existing?.bot;
-  if (!bot) return (input.text.startsWith("team:") ? teamTurn(p, input, ordinaryTurn) : ordinaryTurn(p, input));
+  const team = input.text.startsWith("team:");
+  if (!bot) return team ? teamTurn(p, teamInput(input, existing), ordinaryTurn) : ordinaryTurn(p, input);
   const cas = p.store.compareExchange?.bind(p.store);
   if (!cas) throw new Error("This host cannot safely run bots: atomic storage is unavailable.");
   const key = K.lock(input.conversationId!);
@@ -229,7 +248,9 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
       throw e;
     }
   } });
-  if (!(await new AgentStore(p.store).getConversation(input.conversationId!))?.bot) {
+  // Read again under the claim: settings edited meanwhile (scopes, project) apply to this turn.
+  const claimed = await new AgentStore(p.store).getConversation(input.conversationId!);
+  if (!claimed?.bot) {
     await cas(key, owner, undefined);
     throw new Error("Bot no longer exists.");
   }
@@ -239,7 +260,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
     if (!await cas(key, owner, undefined)) throw new Error("Bot claim changed before release.");
     throw new Error("Bot deletion is pending or the saved message was cleared; it was not sent.");
   }
-  const result = await (input.text.startsWith("team:") ? teamTurn(platform, { ...input, runId: owner.id }, ordinaryTurn) : ordinaryTurn(platform, { ...input, runId: owner.id }));
+  const result = await (team ? teamTurn(platform, teamInput({ ...input, runId: owner.id }, claimed), ordinaryTurn) : ordinaryTurn(platform, { ...input, runId: owner.id }));
   if (!uncertain && result.run.status !== "error" && !result.run.steps.some((step) => step.kind === "tool" && (step.status === "stopped" || step.error === "Still waiting for a decision."))) {
     if (!await cas(key, owner, undefined)) throw new Error("Bot run claim changed before release; check the run.");
     return { ...result, botAcknowledged: true };
@@ -294,7 +315,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     ...(opts.firstSite ? { firstSite: opts.firstSite } : {}),
   };
   conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: input.attachments?.map((a) => {
-    const image = a.kind === "image" && typeof a.data === "string" && a.data.length <= 512_000 ? imageAttachment(a) : undefined;
+    // The thread shows every image the turn carries; a saved copy keeps them while the chat has room (storableConversation).
+    const image = a.kind === "image" ? imageAttachment(a) : undefined;
     return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}) };
   }) });
   conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
@@ -318,7 +340,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   };
   const saveConv = async () => {
     if (isSub) return; // a sub-agent's conversation is only its own memory of the sub-task
-    await store.saveConversation(conv!);
+    // Storage trims its own copy, never `conv`: the model keeps seeing this turn's images. List edits made meanwhile come back.
+    adoptListFields(conv!, await store.saveConversation(conv!));
     p.emit({ type: "conversation", conversation: structuredCopy(conv!) });
   };
   await saveConv();
@@ -358,9 +381,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     actions = [];
   }
   // A chat scoped to a project runs its calls in that project's context, not just under its label.
-  const runContext = conv.projectId ? { workspace: conv.projectWorkspace ?? opts.context?.workspace, project: conv.projectId } : conv.bot ? { workspace: opts.context?.workspace, project: opts.context?.project } : opts.scope;
+  const runContext = chatScope(conv, opts);
   const memoryOn = opts.memory !== false && !isSub && !conv.memoryOff;
-  const allowedActions = conv.bot && conv.botAllowedActions?.length ? conv.botAllowedActions : opts.allowedActions;
+  const allowedActions = scopeAllowed(conv, opts);
   const toolFilter = { mode: opts.mode, memory: memoryOn, allowedActions };
   const offered = filterActions(actions, toolFilter);
   const allTools = buildTools(offered, toolFilter);

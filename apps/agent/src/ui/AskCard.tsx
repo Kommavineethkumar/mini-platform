@@ -39,14 +39,22 @@ export function RequestCard({ step, c }: { step: Step; c: Controller }) {
 
 const WAIT_LABEL: Record<string, string> = { "sign-in": "Sign in", mfa: "Finish the second factor", captcha: "Solve the captcha", other: "Do what it asks" };
 
+/**
+ * Typed text that looks like a key or other secret: an API key or token (`sk-…`, `ghp_…`, `github_pat_…`, `AKIA…`,
+ * `xox…-`, `AIza…`), a private key block, a JWT, or "password: …". The answer goes to the model as plain text.
+ */
+const SECRET_RE = /\b(?:sk-[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:pass(?:word|code)?|pin|otp|2fa|secret|token|api[ _-]?key)\b\s*[:=]/i;
+export const looksLikeSecret = (text: string): boolean => SECRET_RE.test(text);
+
 /** The model asked you something (ask_user): its choices as chips, a short answer box, Cancel. Answered through the shell. */
 export function AskCard({ step, c }: { step: Step; c: Controller }) {
   const ask = step.ask;
   const kind = ask?.waitFor?.kind;
   const choices = (ask?.choices ?? []).filter((x) => x && typeof x.id === "string" && typeof x.label === "string").slice(0, 12);
-  // A hand-off (sign in, then Done) has nothing to pick or type; otherwise text is offered unless the question rules it out.
+  // A hand-off (sign in, then Done) has nothing to pick or type. Text only when the question takes it: the shell refuses a
+  // typed answer to any other (bridgeMsg's `allowText === true`).
   const handoff = !!kind && !choices.length && ask?.allowText !== true;
-  const allowText = !handoff && (ask?.allowText !== false || !choices.length);
+  const allowText = !handoff && ask?.allowText === true;
   const [text, setText] = useState("");
   const [state, setState] = useState<{ busy?: string; error?: string; done?: string }>({});
   const shellHere = inShell() && !!step.request;
@@ -99,7 +107,9 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
               <span style={{ flex: 1 }} />
               <button type="button" class="lnk" onClick={() => openRequests(c, step.request)}>Open in Requests</button>
             </div>
-            {allowText && <div class="muted ask-note">Never type passwords here.</div>}
+            {allowText && (looksLikeSecret(text)
+              ? <div class="ask-note ask-warn" role="status"><Icon name="warn" size={12} /> This looks like a key or password. The agent sees it as plain text: send it only if you mean to.</div>
+              : <div class="muted ask-note">Never type passwords here.</div>)}
           </>
         )}
         {state.done && <div class="muted ask-note" role="status"><Icon name="check" size={12} /> {state.done}</div>}

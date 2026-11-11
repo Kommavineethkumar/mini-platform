@@ -290,6 +290,68 @@ describe("bot replies", () => {
     expect(r.log.spoken).toEqual(["Needs your approval in Agent."]);
     r.ctl.end();
   });
+  it("stops the headless run it started when the person barges in, mutes, starts over or ends the session", async () => {
+    for (const interrupt of ["orbClick", "toggleMute", "press", "end"] as const) {
+      const cancelled: string[] = [];
+      let asked = false;
+      const r = rig({ voiceApi: {
+        bots: async () => bots, target: async () => "bot_scout", getRun: async () => ({ status: "running" }),
+        listRuns: async () => (asked ? [{ id: "run_voice", status: "running", conversationId: "bot_scout" }, { id: "run_other", status: "running", conversationId: "chat_x" }] : []),
+        ask: () => { asked = true; return new Promise(() => {}); },
+        cancelRun: async (id) => { cancelled.push(id); },
+      } });
+      await r.ctl.start("button"); r.ctl.done(); await flush(60);
+      expect(cancelled).toEqual([]);
+      if (interrupt === "press") await r.ctl.press("shortcut");
+      else r.ctl[interrupt]();
+      await flush(60);
+      expect([interrupt, cancelled]).toEqual([interrupt, ["run_voice"]]); // ours only, never another chat's
+      r.ctl.end(); await flush(20);
+      expect(cancelled).toEqual(["run_voice"]);
+    }
+  });
+
+  it("finds a run that was not listed yet when the person barged in, and stops it", async () => {
+    const cancelled: string[] = [];
+    let calls = 0;
+    const r = rig({ voiceApi: {
+      bots: async () => bots, target: async () => "bot_scout", getRun: async () => ({ status: "running" }),
+      listRuns: async () => (++calls >= 3 ? [{ id: "run_late", status: "running", conversationId: "bot_scout" }] : []),
+      ask: () => new Promise(() => {}),
+      cancelRun: async (id) => { cancelled.push(id); },
+    } });
+    await r.ctl.start("button"); r.ctl.done(); await flush(60);
+    expect(calls).toBe(2);
+    r.ctl.orbClick(); await flush(60);
+    expect(cancelled).toEqual(["run_late"]);
+    r.ctl.end();
+  });
+
+  it("leaves the run going when Voice only stops waiting (the deadline), and once the answer is in", async () => {
+    const cancelled: string[] = [];
+    let slowAsked = false;
+    const slow = rig({ voiceApi: {
+      bots: async () => bots, target: async () => "bot_scout", getRun: async () => ({ status: "running" }),
+      listRuns: async () => [{ id: "run_slow", status: "running", conversationId: "bot_scout" }].filter(() => slowAsked),
+      ask: () => { slowAsked = true; return new Promise(() => {}); },
+      cancelRun: async (id) => { cancelled.push(id); },
+    } });
+    await slow.ctl.start("button"); slow.ctl.done(); await flush(60);
+    slow.fire(slow.log.timers.findIndex((t) => t.ms === 25_000 && t.live)); await flush(60);
+    expect(slow.log.spoken).toEqual(["Still working on that in Agent."]);
+    slow.ctl.end(); await flush(20);
+    expect(cancelled).toEqual([]);
+    const quick = rig({ voiceApi: {
+      bots: async () => bots, target: async () => "bot_scout", getRun: async () => ({ status: "done" }),
+      ask: async () => ({ status: "done", text: "All good." }),
+      cancelRun: async (id) => { cancelled.push(id); },
+    } });
+    await quick.ctl.start("button"); quick.ctl.done(); await flush(60);
+    expect(quick.log.spoken).toEqual(["All good."]);
+    quick.ctl.end(); await flush(20);
+    expect(cancelled).toEqual([]);
+  });
+
   it("cancels the waiting timer immediately on barge-in", async () => {
     const r = rig({ voiceApi: {
       bots: async () => bots, target: async () => "bot_scout", getRun: async () => ({ status: "running" }),

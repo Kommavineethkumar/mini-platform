@@ -6,6 +6,7 @@
 // replaces older history by a summary. So the cut is found from the end: the history's last user-text insertions must be,
 // in order, the message and everything the person said after it. When they are not, nothing is cut.
 import type { ContentBlock, ContextAttachment, Conversation, ConvItem, ModelMessage, Run } from "../core/types";
+import { PRUNED_IMAGE } from "../core/vision";
 import { isImageType } from "./images";
 
 export interface Rewind {
@@ -21,13 +22,21 @@ export type RewindResult = { ok: true; rewind: Rewind } | { ok: false; reason: s
 
 interface Insertion { msg: number; block: number; text: string }
 
+/**
+ * An image storage or a compaction let go of: "[earlier image]" in the image's place, which is always before the text
+ * of its message. (The same words as the last block are what the person typed.)
+ */
+const isPrunedImage = (b: ContentBlock | undefined, last = false): boolean => b?.type === "text" && b.text === PRUNED_IMAGE && !last;
+/** Where one of a message's images is, or was. */
+const isImageSlot = (b: ContentBlock | undefined): boolean => b?.type === "image" || isPrunedImage(b);
+
 /** Every text the person (or the loop on their behalf) put into the history, in order. Tool results are not text blocks. */
 function insertions(history: readonly ModelMessage[]): Insertion[] {
   const out: Insertion[] = [];
   history.forEach((m, i) => {
     if (m.role !== "user") return;
     if (typeof m.content === "string") out.push({ msg: i, block: -1, text: m.content });
-    else m.content.forEach((b, j) => { if (b.type === "text") out.push({ msg: i, block: j, text: b.text }); });
+    else m.content.forEach((b, j, all) => { if (b.type === "text" && !isPrunedImage(b, j === all.length - 1)) out.push({ msg: i, block: j, text: b.text }); });
   });
   return out;
 }
@@ -77,7 +86,8 @@ export function rewindTo(conv: Conversation, itemId: string, runs: Readonly<Reco
 
   let history: ModelMessage[] = conv.history.slice();
   const images = item.attachments?.filter((a) => a.kind === "image") ?? [];
-  let fromHistory: { mediaType: string; data: string }[] = [];
+  // One slot per image of the message, in order: the image the model was shown, or nothing where storage let it go.
+  let fromHistory: ({ mediaType: string; data: string } | undefined)[] = [];
   let ctx: { attachments: ContextAttachment[]; skill: boolean } = { attachments: [], skill: false };
   const first = tail[0];
   if (first) {
@@ -85,15 +95,16 @@ export function rewindTo(conv: Conversation, itemId: string, runs: Readonly<Reco
     if (first.block < 0 || typeof m.content === "string") history = conv.history.slice(0, first.msg);
     else {
       let start = first.block;
-      // The message's own images sit right before its text.
-      if (targetKept) while (start > 0 && first.block - start < images.length && m.content[start - 1]?.type === "image") start--;
-      fromHistory = m.content.slice(start, first.block).filter((b): b is Extract<ContentBlock, { type: "image" }> => b.type === "image");
+      // The message's own images (or what is left of them) sit right before its text, and go with it.
+      if (targetKept) while (start > 0 && first.block - start < images.length && isImageSlot(m.content[start - 1])) start--;
+      fromHistory = m.content.slice(start, first.block).map((b) => (b.type === "image" ? b : undefined));
       const kept = m.content.slice(0, start);
       history = [...conv.history.slice(0, first.msg), ...(kept.length ? [{ role: "user" as const, content: kept }] : [])];
     }
     if (targetKept) ctx = contextsOf(first.text, item.text);
   }
 
+  // An image nobody kept (neither the thread's copy nor the model's) cannot be sent again; the rest go as they were.
   const attachments: ContextAttachment[] = images.map((a, n) => {
     const src = isImageType(a.mediaType) && a.data ? { mediaType: a.mediaType, data: a.data } : fromHistory[n];
     return src && isImageType(src.mediaType) ? { kind: "image" as const, label: a.label, text: "", mediaType: src.mediaType, data: src.data } : undefined;

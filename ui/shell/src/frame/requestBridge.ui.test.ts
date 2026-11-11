@@ -170,6 +170,27 @@ describe("RequestReview for a question", () => {
     expect(decide).toHaveBeenCalledWith("req_q", "answer", undefined, undefined, { done: true });
   });
 
+  it("a question routed to the organisation's admins says so and cannot be answered or cancelled here", async () => {
+    pendingRequests.value = [question({ routedTo: "org:acme" })];
+    act(() => { render(h(RequestReview, { id: "req_q" }), root); });
+    expect(document.body.textContent).toContain("Routed to your organisation");
+    expect(document.body.textContent).toContain("send this question to its admins");
+    expect(button("Send answer")!.disabled).toBe(true);
+    expect(button("Cancel the question")!.disabled).toBe(true);
+    const radios = [...document.querySelectorAll<HTMLButtonElement>('[role="radiogroup"] [role="radio"]')];
+    expect(radios.every((r) => r.disabled)).toBe(true);
+    const input = document.querySelector<HTMLInputElement>("input.inp")!;
+    expect(input.disabled).toBe(true);
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); button("Send answer")!.click(); await flush(); });
+    expect(decide).not.toHaveBeenCalled();
+    // The person's own question is answered as before.
+    act(() => { render(null, root); });
+    pendingRequests.value = [question()];
+    act(() => { render(h(RequestReview, { id: "req_q" }), root); });
+    expect(button("Send answer")!.disabled).toBe(false);
+    expect(document.body.textContent).not.toContain("Routed to your organisation");
+  });
+
   it("other requests keep their Allow buttons, and a question's toast says Answer, not Approve", () => {
     pendingRequests.value = [action()];
     act(() => { render(h(RequestReview, { id: "req_a" }), root); });
