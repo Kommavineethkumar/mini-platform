@@ -116,3 +116,14 @@ describe("recipes worker", () => {
     expect((await worker["recipes.routine.fire.v1"]({ routineId: "rt_2" }, ctx)).status).toBe("error");
   });
 });
+
+it("fires matching event heartbeats with context and a cooldown", async () => {
+  const { ctx, invoked } = fakeCtx({ invoke: () => ({ text: "ok" }) });
+  const { routine } = await worker["recipes.routine.create.v1"]({ conversationId: "conv_1", prompt: "Review", daily: "09:00", triggerOnEvent: "teamboard.task.assigned" }, ctx);
+  const input = { event: "teamboard.task.assigned", payload: { taskId: "task_1" }, conversationId: "conv_1" };
+  expect((await worker["recipes.trigger.event.v1"](input, ctx)).records).toHaveLength(1);
+  expect(invoked[0]?.input.prompt).toContain('"taskId":"task_1"');
+  expect((await worker["recipes.trigger.event.v1"](input, ctx)).records).toHaveLength(0);
+  expect((await worker["recipes.trigger.event.v1"]({ ...input, conversationId: "other" }, ctx)).records).toHaveLength(0);
+  expect(routine.triggerOnEvent).toBe(input.event);
+});

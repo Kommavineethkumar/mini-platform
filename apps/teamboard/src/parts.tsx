@@ -1,4 +1,6 @@
 import { Avatar, Icon, Pill } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { useEffect, useState } from "preact/hooks";
 import type { Task } from "./core";
 import { blockedByServer, openBlockers } from "./triage";
 
@@ -37,4 +39,62 @@ export function RiskPills({ task, personal = false }: { task: Pick<Task, "risk" 
 export function MilestoneBadge({ title }: { title: string | null | undefined }) {
   if (!title) return null;
   return <span class="t-ms" title={`Milestone: ${title}`}><Icon name="flag" size={11} /><span class="ell">{title}</span></span>;
+}
+
+export function botRunLabel(status: string): string {
+  return status === "waiting" ? "Needs approval" : status === "running" ? "Working" : status === "done" ? "Done" : status;
+}
+
+type RunSnap = { id: string; status: string };
+const RUNS_TTL_MS = 2_000;
+let runsCache: { at: number; promise: Promise<RunSnap[]> } | null = null;
+const botRunListeners = new Map<string, Set<() => void>>();
+
+function listAgentRuns(force = false): Promise<RunSnap[]> {
+  const now = Date.now();
+  if (!force && runsCache && now - runsCache.at < RUNS_TTL_MS) return runsCache.promise;
+  const promise = Promise.resolve(mini.call("agent.runs.list.v1", { limit: 100 }) as Promise<{ runs?: RunSnap[] }>)
+    .then((r) => r?.runs ?? [])
+    .catch((e) => { runsCache = null; throw e; });
+  runsCache = { at: now, promise };
+  return promise;
+}
+
+export function notifyBotRun(taskId: string): void {
+  runsCache = null;
+  botRunListeners.get(taskId)?.forEach((fn) => fn());
+}
+
+export function BotRun({ taskId }: { taskId: string }) {
+  const [run, setRun] = useState<RunSnap | null>(null);
+  useEffect(() => {
+    let live = true;
+    let timer = 0;
+    const load = async (force = false) => {
+      window.clearTimeout(timer);
+      try {
+        const saved = await mini.kv.get(`bot-run:${taskId}`) as { runId?: string } | null;
+        if (!saved?.runId) { if (live) setRun(null); return; }
+        const runs = await listAgentRuns(force);
+        const next = runs.find((r) => r.id === saved.runId) ?? { id: saved.runId, status: "unknown" };
+        if (!live) return;
+        setRun(next);
+        if (next.status === "running" || next.status === "waiting") timer = window.setTimeout(() => void load(true), 10_000);
+      } catch { /* Agent may be unavailable. */ }
+    };
+    const wake = () => void load(true);
+    let set = botRunListeners.get(taskId);
+    if (!set) { set = new Set(); botRunListeners.set(taskId, set); }
+    set.add(wake);
+    void load();
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+      set?.delete(wake);
+      if (set && !set.size) botRunListeners.delete(taskId);
+    };
+  }, [taskId]);
+  if (!run) return null;
+  const label = botRunLabel(run.status);
+  return <button type="button" class="bot-run" aria-label={`View Bot Run: ${label}`} onClick={(e) => { e.stopPropagation(); mini.ui.openView({ app: "dev.mini.agent", view: "run", params: { runId: run.id } }); }}>Bot · {label} · View Bot Run</button>;
 }

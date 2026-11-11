@@ -169,6 +169,23 @@ describe("sub-tasks, modes and questions in the worker", () => {
     expect(kv.has("conv-lock:bot")).toBe(false);
   });
 
+  it("uses saved Bot mode and triage model, then permits escalation to its primary model", async () => {
+    const { ctx, calls, kv } = fakeCtx([
+      [{ type: "tool_use", id: "escalate", name: "escalate_model", input: { reason: "Needs a deeper review" } }, { type: "done", stopReason: "tool_use" }],
+      [{ type: "tool_use", id: "create", name: "notes__create__v1", input: { text: "checked" } }, { type: "done", stopReason: "tool_use" }],
+      say("Created the note."),
+    ]);
+    kv.set("conv:bot", {
+      id: "bot", bot: true, title: "Scout", botMode: "ask", botModel: "primary-model", botTriageModel: "triage-model",
+      botAllowedActions: ["notes.create.v1"], createdAt: 1, updatedAt: 1, items: [], history: [],
+    });
+    const result = await worker["agent.ask.v1"]({ prompt: "Check and record", conversationId: "bot", mustExist: true }, ctx as never);
+    const requests = calls.filter((call) => call.cap === "model" && call.op === "complete").map((call) => call.args);
+    expect(result).toMatchObject({ status: "done", text: "Created the note." });
+    expect(requests.map((request) => request.model)).toEqual(["triage-model", "primary-model", "primary-model"]);
+    expect(calls.find((call) => call.cap === "actions.invoke" && call.op === "invoke")?.args.mode).toBe("ask");
+  });
+
   it("agent.delegate.v1 needs a task", async () => {
     const { ctx } = fakeCtx([]);
     await expect(worker["agent.delegate.v1"]({ task: " " }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });

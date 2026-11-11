@@ -379,6 +379,13 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "triggerOnEvent": {
+            "type": "string"
+          },
+          "cooldownSec": {
+            "type": "number",
+            "minimum": 0
           }
         }
       },
@@ -541,6 +548,39 @@
       },
       "sideEffect": "destructive",
       "handler": "worker"
+    },
+    {
+      "id": "recipes.trigger.event.v1",
+      "title": "Trigger routines for an event",
+      "description": "Runs enabled routines subscribed to an event, subject to their cooldown.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string"
+          },
+          "payload": {
+            "type": "object"
+          },
+          "conversationId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
     }
   ],
   "topbar": {
@@ -555,9 +595,23 @@
         "icon": "warn",
         "privacy": "private",
         "expiresSec": 900,
-        "compact": { "icon": "warn", "text": "Routine failed", "tint": "warn" },
-        "expanded": { "body": "A routine stopped with an error. Its history says which step failed and why." },
-        "triggers": [{ "id": "failed", "on": "schedule", "schedule": "*", "when": "status=error", "minIntervalSec": 30 }]
+        "compact": {
+          "icon": "warn",
+          "text": "Routine failed",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "A routine stopped with an error. Its history says which step failed and why."
+        },
+        "triggers": [
+          {
+            "id": "failed",
+            "on": "schedule",
+            "schedule": "*",
+            "when": "status=error",
+            "minIntervalSec": 30
+          }
+        ]
       }
     ]
   },

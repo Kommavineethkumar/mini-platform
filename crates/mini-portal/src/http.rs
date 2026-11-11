@@ -408,6 +408,11 @@ pub fn router(state: PortalState) -> Router {
             get(get_skill).delete(retract_skill),
         )
         .route("/orgs/{org}/skills/{name}/versions", get(skill_versions))
+        .route("/orgs/{org}/gateway", get(get_gateway).put(put_gateway))
+        .route("/orgs/{org}/gateway/meter", post(meter_gateway))
+        .route("/orgs/{org}/bots", get(list_bots).post(create_bot))
+        .route("/orgs/{org}/bots/{bot}", axum::routing::patch(patch_bot).delete(delete_bot))
+        .route("/orgs/{org}/access", get(get_access).put(put_access))
         .route("/orgs/{org}/policies", get(list_policies))
         .route("/orgs/{org}/policies/{area}", put(put_policy))
         .route("/orgs/{org}/policies/{area}/publish", post(publish_policy))
@@ -1596,11 +1601,43 @@ async fn retract_skill(
     write!(s, c, |tx, u| service::skills::retract(tx, u, &org, &name))
 }
 
-async fn list_policies(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
-) -> ApiResult {
+async fn get_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::gateway::get(tx, u, &org))
+}
+
+async fn put_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::gateway::put(tx, u, &org, b))
+}
+
+async fn meter_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::gateway::meter(tx, u, &org, b))
+}
+
+async fn list_bots(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::bots::list(tx, u, &org))
+}
+
+async fn create_bot(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::bots::create(tx, u, &org, b))
+}
+
+async fn patch_bot(State(s): State<PortalState>, Auth(c): Auth, Path((org, bot)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::bots::patch(tx, u, &org, &bot, b))
+}
+
+async fn delete_bot(State(s): State<PortalState>, Auth(c): Auth, Path((org, bot)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| service::bots::delete(tx, u, &org, &bot))
+}
+
+async fn get_access(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::access::get(tx, u, &org))
+}
+
+async fn put_access(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::access::put(tx, u, &org, b))
+}
+
+async fn list_policies(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
     read!(s, c, |tx, u| admin::list_policies(tx, u, &org))
 }
 

@@ -1,8 +1,16 @@
 // Turning Mini actions into model tools: sanitized names (with a map back), schemas passed through,
 // read-mode filtering, and the agent's own actions excluded.
-import { AGENT_APP_ID, type ActionInfo, type Mode, type ToolSpec } from "./types";
+import { AGENT_APP_ID, type ActionInfo, type Mode, type ModelMessage, type ToolSpec } from "./types";
 
 const MAX_NAME = 64;
+
+/** "provider::model" so the same model id from two providers stays distinct. */
+export const modelKey = (m: { provider?: string; id: string }) => (m.provider ? `${m.provider}::${m.id}` : m.id);
+export function parseModelKey(k: string | undefined): { provider?: string; model?: string } {
+  if (!k) return {};
+  const i = k.indexOf("::");
+  return i < 0 ? { model: k } : { provider: k.slice(0, i), model: k.slice(i + 2) };
+}
 
 /** `notes.create.v1` → `notes__create__v1`. Anything outside [A-Za-z0-9_-] becomes `_`. */
 export function sanitizeToolName(actionId: string): string {
@@ -37,6 +45,7 @@ export interface ToolMap {
  * (ask, cancel, lists, widgets) is for other callers and stays out of the model's tools.
  */
 export const OWN_TOOLS = new Set(["agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.skill.read.v1"]);
+export const PROGRESSIVE_TOOL_THRESHOLD = 48;
 
 export interface ToolFilter {
   mode: Mode;
@@ -44,6 +53,76 @@ export interface ToolFilter {
   excludeApps?: string[];
   /** Leave out the memory actions (the person turned memory off). */
   memory?: boolean;
+  /** Bot or caller action allowlist. Reads remain available; mutations must match. */
+  allowedActions?: string[];
+}
+
+export function matchesAllowedAction(a: ActionInfo, allowed: string[]): boolean {
+  const toolName = sanitizeToolName(a.id);
+  return allowed.some((rule) => rule.endsWith(".*") ? a.id.startsWith(rule.slice(0, -1)) : rule === a.id || rule === toolName);
+}
+
+export function actionNamespace(a: ActionInfo): string {
+  return a.id.split(".", 1)[0] || a.appId;
+}
+
+export function progressiveCatalog(actions: ActionInfo[], activeActions: Set<string>, activeNamespaces: Set<string>): string {
+  const counts = new Map<string, number>();
+  const previouslyUsed = new Set(actions.filter((a) => activeActions.has(a.id)).map(actionNamespace));
+  for (const a of actions) {
+    const namespace = actionNamespace(a);
+    if (!activeActions.has(a.id) && !activeNamespaces.has(namespace)) counts.set(namespace, (counts.get(namespace) ?? 0) + 1);
+  }
+  const groups = [...counts].sort(([a], [b]) => Number(previouslyUsed.has(b)) - Number(previouslyUsed.has(a)) || a.localeCompare(b));
+  if (!groups.length) return "";
+  const shown = groups.map(([name, count]) => `${name} (${count})`);
+  return `Additional tool namespaces: ${shown.join(", ")}. Call activate_tools with namespace names to load their schemas.`;
+}
+
+/** Build the initially active subset of `allTools` when progressive tool discovery is enabled. */
+export function initialActiveTools(offered: ActionInfo[], allTools: ToolMap, history: readonly ModelMessage[], progressive: boolean): { tools: ToolMap; activeActionIds: Set<string> } {
+  if (!progressive) return { tools: allTools, activeActionIds: new Set(offered.map((a) => a.id)) };
+  const usedIds = new Set<string>();
+  for (const message of history) {
+    if (typeof message.content === "string") continue;
+    for (const block of message.content) {
+      if (block.type === "tool_use") {
+        const used = allTools.byName.get(block.name);
+        if (used) usedIds.add(used.id);
+      }
+    }
+  }
+  const activeActionIds = new Set(offered.filter((a) => usedIds.has(a.id) || (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id))).map((a) => a.id));
+  return {
+    activeActionIds,
+    tools: {
+      specs: allTools.specs.filter((s) => { const a = allTools.byName.get(s.name); return !!a && activeActionIds.has(a.id); }),
+      byName: new Map([...allTools.byName].filter(([, a]) => activeActionIds.has(a.id))),
+      nameOf: new Map([...allTools.nameOf].filter(([id]) => activeActionIds.has(id))),
+    },
+  };
+}
+
+/** Activate all tools in `requested` namespaces into `tools`, returning the newly loaded tool names. */
+export function activateToolNamespaces(offered: ActionInfo[], allTools: ToolMap, tools: ToolMap, activeActionIds: Set<string>, activatedNamespaces: Set<string>, requested: Set<string>): string[] {
+  const loaded: string[] = [];
+  for (const a of offered) {
+    const namespace = actionNamespace(a);
+    if (!requested.has(namespace)) continue;
+    const name = allTools.nameOf.get(a.id);
+    if (!name || tools.byName.has(name)) continue;
+    const spec = allTools.specs.find((s) => s.name === name);
+    tools.byName.set(name, a);
+    tools.nameOf.set(a.id, name);
+    if (spec) {
+      tools.specs.push(spec);
+      activeActionIds.add(a.id);
+    }
+    activatedNamespaces.add(namespace);
+    loaded.push(name);
+  }
+  tools.specs.sort((a, b) => a.name.localeCompare(b.name));
+  return loaded;
 }
 
 /** Which actions the model may see. Read mode offers only `sideEffect: "none"`. */
@@ -56,6 +135,7 @@ export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[
       if (!ownTool) return false;
     }
     if (f.mode === "read" && a.sideEffect !== "none") return false;
+    if (f.allowedActions?.length && a.sideEffect !== "none" && !matchesAllowedAction(a, f.allowedActions)) return false;
     return true;
   });
 }
@@ -91,6 +171,7 @@ export function buildTools(actions: ActionInfo[], f: ToolFilter): ToolMap {
     const desc = [`${app}${a.title}.`, a.description ?? "", `[${a.id}] ${EFFECT_NOTE[a.sideEffect] ?? ""}`].filter(Boolean).join(" ");
     specs.push({ name, description: desc.slice(0, 1024), inputSchema: toObjectSchema(a.input) });
   }
+  specs.sort((a, b) => a.name.localeCompare(b.name));
   return { specs, byName, nameOf };
 }
 

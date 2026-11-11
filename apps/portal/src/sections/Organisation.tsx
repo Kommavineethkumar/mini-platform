@@ -4,6 +4,7 @@ import * as api from "../portal";
 import { Note, Page, run, useBusy } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
+import { AccessSettings } from "./AccessSettings";
 import { bare, fmtDate, logoProblem } from "../util";
 import { SsoSection, WebhooksSection } from "./Governance";
 
@@ -52,13 +53,10 @@ export function Organisation() {
           <Section title="About">
             <KV keyWidth={90} rows={[["Short name", <span class="mono">{info?.slug ?? "—"}</span>], ["Created", info?.createdAt ? fmtDate(info.createdAt) : "—"], ["Portal", s.portalHost || "—"], ["Your role", s.role]]} />
           </Section>
-          <Section title="Joining">
-            <div style={{ fontSize: 12.5 }} class="muted">People join by invitation. Create invitations under Members; each one has its own code and expiry, and can be revoked until it is used.</div>
-            <Button onClick={() => s.go("members", { invite: "1" })}>Invite people</Button>
-          </Section>
         </div>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 26, maxWidth: 760, borderTop: "1px solid var(--hair)", paddingTop: 20 }}>
+        <AccessSettings />
         <SsoSection editable={editable} />
         <WebhooksSection editable={editable} />
       </div>

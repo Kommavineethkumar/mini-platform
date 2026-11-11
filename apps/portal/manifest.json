@@ -26,7 +26,8 @@
   "capabilities": [
     { "id": "portal.api", "reason": "Manage your organisations" },
     { "id": "notify", "reason": "Show pending approvals in the island" },
-    { "id": "shell.views", "reason": "Open project boards and apps in their workspace" }
+    { "id": "shell.views", "reason": "Open project boards and apps in their workspace" },
+    { "id": "actions.invoke", "reason": "Add a team bot your organisation published to your own agent" }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

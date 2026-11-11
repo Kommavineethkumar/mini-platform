@@ -311,6 +311,28 @@ pub trait Tx {
     /// Hard-deletes snapshots that expired before `before`; returns how many.
     fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64>;
 
+    // org model gateway (docs/design/portal-realtime-and-gateway.md § 5)
+    fn gateway_config(&mut self, org_id: &str) -> MiniResult<Option<GatewayConfigRow>>;
+    fn put_gateway_config(&mut self, row: &GatewayConfigRow) -> MiniResult<()>;
+    /// Adds one metered request to the ledger row of `(org, workspace, user, day)` (`workspace_id` is `""` for none).
+    fn gateway_usage_record(&mut self, org_id: &str, workspace_id: &str, user_id: &str, month_ym: &str, day_ymd: &str, add: &UsageTotals) -> MiniResult<()>;
+    fn gateway_usage_sum(&mut self, org_id: &str, filter: &UsageFilter) -> MiniResult<UsageTotals>;
+    /// `(workspace id or "", totals)` of one month, biggest spender first.
+    fn gateway_usage_by_workspace(&mut self, org_id: &str, month_ym: &str) -> MiniResult<Vec<(String, UsageTotals)>>;
+
+    // shared team bots
+    fn bots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<BotRow>>;
+    fn bot_by_id(&mut self, id: &str) -> MiniResult<Option<BotRow>>;
+    fn insert_bot(&mut self, b: &BotRow) -> MiniResult<()>;
+    fn update_bot(&mut self, b: &BotRow) -> MiniResult<()>;
+    fn delete_bot(&mut self, id: &str) -> MiniResult<()>;
+
+    // org access (join mode, allowed domains, SSO)
+    fn org_access(&mut self, org_id: &str) -> MiniResult<Option<OrgAccessRow>>;
+    fn put_org_access(&mut self, row: &OrgAccessRow) -> MiniResult<()>;
+    /// Access rows whose join mode is `domain_auto_join` (every org that auto-admits by email domain).
+    fn auto_join_access(&mut self) -> MiniResult<Vec<OrgAccessRow>>;
+
     /// Audit rows written through this transaction so far, drained. The [`Store`] turns them into
     /// real-time events once the transaction has committed.
     fn take_audit_log(&mut self) -> Vec<AuditRow>;

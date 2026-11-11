@@ -1,5 +1,5 @@
 // The Dashboard's own widgets. They draw from the same state as any other widget (`WState`), but their data is not WidgetData.
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, Pill, Stat, ago } from "@mini/kit";
 import type { RequestsResult, ActivityRow, AppSummary } from "../client";
 import { activityTitle } from "../client";
@@ -12,7 +12,7 @@ import { useStore } from "./ctx";
 export function BuiltinView({ inst, state, id, preview }: { inst: Instance; state: WState; id: string; preview?: boolean }) {
   switch (id) {
     case "greeting": return <Greeting inst={inst} preview={preview} />;
-    case "needs-you": return <NeedsYou state={state} />;
+    case "needs-you": return <NeedsYou state={state} preview={preview} />;
     case "activity": return <Activity state={state} />;
     case "links": return <Links inst={inst} />;
     case "clock": return <ClockView />;
@@ -65,48 +65,51 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   );
 }
 
-function NeedsYou({ state }: { state: WState }) {
+interface InboxRun { id: string; conversationId: string; title: string; status: string; startedAt: number }
+interface InboxData { runs?: InboxRun[]; conversations?: { id: string; title: string; bot?: boolean }[] }
+
+function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
   const store = useStore();
-  const data = state.data as RequestsResult | undefined;
-  const openRequests = (id?: string, decision?: string) => { store.open({ app: "core", view: "requests", params: id ? { request: id, decision } : undefined }); if (id) store.say("Opening Requests so you can confirm."); };
+  const data = state.data as (RequestsResult & InboxData) | undefined;
   const inline = store.inline.value;
+  const [selected, setSelected] = useState(0);
+  const requests = data?.ok ? data.requests : [];
+  const runs = (data?.runs ?? []).filter((r) => r && typeof r.id === "string" && typeof r.conversationId === "string");
+  const count = requests.length + runs.length;
+  const openRequests = (id?: string, decision?: string) => { store.open({ app: "core", view: "requests", params: id ? { request: id, decision } : undefined }); if (id) store.say("Opening Requests so you can confirm."); };
+  const openRun = (r: InboxRun) => store.open({ app: "dev.mini.agent", view: "run", params: { runId: r.id } });
+  useEffect(() => {
+    if (preview || !count) return;
+    const key = (e: KeyboardEvent) => {
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? "") || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+      if (e.key === "Enter" && target?.closest('button, a, summary, [role="button"], [role="tab"], [role="menuitem"]')) return;
+      const index = Math.min(selected, count - 1);
+      if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); setSelected(Math.min(index + 1, count - 1)); }
+      else if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); setSelected(Math.max(index - 1, 0)); }
+      else if (e.key === "Enter" || e.key === "o") { e.preventDefault(); if (index < requests.length) openRequests(requests[index]?.id); else { const run = runs[index - requests.length]; if (run) openRun(run); } }
+      else if ((e.key === "a" || e.key === "d") && index < requests.length) { e.preventDefault(); openRequests(requests[index]?.id, inline.on ? (e.key === "a" ? "approve" : "deny") : undefined); }
+    };
+    window.addEventListener("keydown", key); return () => window.removeEventListener("keydown", key);
+  }, [preview, selected, count, requests, runs, inline.on]);
   if (!data) return null;
-  if (!data.ok) {
-    return (
-      <div class="empty">
-        <span class="e-ic"><Icon name="bell" size={16} /></span>
-        <div class="e-tx">{data.reason === "forbidden" ? "Dashboard can't list your waiting requests yet. Open Requests to see them." : data.message}</div>
-        <Button size="sm" onClick={() => openRequests()}>Open Requests</Button>
-      </div>
-    );
-  }
-  if (!data.requests.length) return <div class="empty"><span class="e-ic ok"><Icon name="check" size={16} /></span><div class="e-tx">All clear. Nothing is waiting for you.</div></div>;
-  return (
-    <div class="wv">
-      <ul class="list ny" role="list">
-        {data.requests.map((r) => (
-          <li class="li ny-i" key={r.id}>
-            <span class="li-dot" style={{ background: r.risk === "high" ? "var(--danger)" : r.risk === "medium" ? "var(--warn-ink)" : "var(--accent)" }} aria-hidden="true" />
-            <span class="li-tx">
-              <span class="li-t wrap">{r.summary}</span>
-              <span class="li-s">{[r.actorName, r.kind.replace("_", " "), ago(r.createdAt)].filter(Boolean).join(" · ")}</span>
-            </span>
-            {r.risk !== "low" && <Pill kind={r.risk === "high" ? "danger" : "warn"}>{r.risk} risk</Pill>}
-            <span class="ny-btns">
-              {inline.on ? (
-                <>
-                  <Button size="sm" kind="danger" label={`Deny: ${r.summary}`} onClick={() => openRequests(r.id, "deny")}>Deny</Button>
-                  <Button size="sm" kind="primary" label={`Approve: ${r.summary}`} onClick={() => openRequests(r.id, "approve")}>Approve</Button>
-                </>
-              ) : <Button size="sm" label={`Review: ${r.summary}`} onClick={() => openRequests(r.id)}>Review</Button>}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {!inline.on && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
-      <button type="button" class="wv-foot link" onClick={() => openRequests()}>Open Requests<Icon name="right" size={12} /></button>
-    </div>
-  );
+  return <div class="wv" aria-label="Smart Inbox">
+    {!data.ok && <div class="empty"><div class="e-tx">{data.reason === "forbidden" ? "Dashboard can't list your waiting requests yet. Open Requests to see them." : data.message}</div><Button size="sm" onClick={() => openRequests()}>Open Requests</Button></div>}
+    {!count && data.ok && <div class="empty"><span class="e-ic ok"><Icon name="check" size={16} /></span><div class="e-tx">All clear. Nothing is waiting for you.</div></div>}
+    {count > 0 && <ul class="list ny" role="list">
+      {requests.map((r, i) => <li class={`li ny-i${selected === i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(i)}>
+        <span class="li-dot" style={{ background: r.risk === "high" ? "var(--danger)" : r.risk === "medium" ? "var(--warn-ink)" : "var(--accent)" }} aria-hidden="true" />
+        <span class="li-tx"><span class="li-t wrap">{r.summary}</span><span class="li-s">{[r.actorName, r.kind.replace("_", " "), ago(r.createdAt)].filter(Boolean).join(" · ")}</span></span>
+        {r.risk !== "low" && <Pill kind={r.risk === "high" ? "danger" : "warn"}>{r.risk} risk</Pill>}
+        <span class="ny-btns">{inline.on ? <><Button size="sm" kind="danger" label={`Deny: ${r.summary}`} onClick={() => openRequests(r.id, "deny")}>Deny</Button><Button size="sm" kind="primary" label={`Approve: ${r.summary}`} onClick={() => openRequests(r.id, "approve")}>Approve</Button></> : <Button size="sm" label={`Review: ${r.summary}`} onClick={() => openRequests(r.id)}>Review</Button>}</span>
+      </li>)}
+      {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
+    </ul>}
+    {count > 0 && <p class="muted org-note">j/k or ↑/↓ select · a allow · d deny · Enter/o open</p>}
+    {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
+    <button type="button" class="wv-foot link" onClick={() => openRequests()}>Open Requests<Icon name="right" size={12} /></button>
+  </div>;
 }
 
 const ACTOR_ICON: Record<string, string> = { agent: "agent", user: "user", external: "link", app: "box", system: "gear" };

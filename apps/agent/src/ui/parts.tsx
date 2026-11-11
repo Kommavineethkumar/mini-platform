@@ -537,6 +537,27 @@ function AttachPicker({ c, s, sources }: { c: Controller; s: UiState; sources: A
 
 // ---------------------------------------------------------------- composer
 
+/** Ensemble (2×2 verify): what the chip says, and the `team:` prefix the core understands. */
+export const ENSEMBLE_INFO = "Two teams of two answer independently, then the answers are compared. No host tools; up to 12 model calls; answers are unverified.";
+/** The text to send with Ensemble on: `team:` once, never twice, and never in front of a command or skill. */
+export function ensembleText(text: string, on: boolean): string {
+  const t = text.trim();
+  if (!on || !t || t.startsWith("/") || /^team(-verify)?:/i.test(t)) return text;
+  return `team: ${t}`;
+}
+
+/** The composer's Ensemble chip: one click turns the next message into a 2×2 verify, with the badge saying so. */
+function EnsembleChip({ c, s, compact }: { c: Controller; s: UiState; compact?: boolean }) {
+  const on = !!s.ensemble;
+  return (
+    <button type="button" class={`pick ensemble${on ? " on" : ""}`} aria-pressed={on} aria-label={compact ? "Ensemble (2×2 verify)" : undefined}
+      title={`Ensemble (2×2 verify): ${ENSEMBLE_INFO}${s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}`}
+      onClick={() => c.setEnsemble?.(!on)}>
+      <Icon name="users" size={12} />{compact ? "2×2" : "Ensemble"}
+    </button>
+  );
+}
+
 export const attIcon = (kind: string) => (kind === "page" ? "doc" : kind === "terminal" ? "term" : kind === "skill" ? "wand" : "file");
 
 export function Queue({ c, s }: { c: Controller; s: UiState }) {
@@ -603,10 +624,14 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
     if (!text.trim() || s.failedSend) return;
     const how = running ? (flip ? (followUp === "steer" ? "queue" : "steer") : followUp) : undefined;
     const submitted = text;
-    void c.send(submitted, how ? { how } : {}).then((sent) => {
+    // A queued follow-up starts its own turn, so Ensemble applies; a message that steers the running turn stays plain.
+    const ensemble = !!s.ensemble && how !== "steer";
+    void c.send(ensembleText(submitted, ensemble), how ? { how } : {}).then((sent) => {
       if (!sent || ta.current?.value !== submitted) return;
       setText("");
       c.saveDraft(convId, "");
+      // Ensemble is for one message: the next one is an ordinary turn again unless the chip is pressed again.
+      if (ensemble) c.setEnsemble?.(false);
     });
   };
   // The unsent text of a chat is kept (and thrown away with the chat).
@@ -637,9 +662,15 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
   return (
     <div class="composer-wrap">
       <div class="composer-inner">
-        {!compact && <div class="muted">Compare independent answers: start with <code>team:</code> followed by your task. No host tools; answers are unverified. Up to 12 model calls; input costs and cancellation are not guaranteed.</div>}
         <TodoList items={c.todoItems()} />
-        {s.failedSend && <div class="queue" role="alert">
+        {s.ensemble && (
+          <div class="ensemble-badge" role="status">
+            <Icon name="users" size={12} />
+            <span><b>Ensemble on</b> for your next message. {ENSEMBLE_INFO}</span>
+            <IconButton icon="x" size={12} label="Turn Ensemble off" onClick={() => c.setEnsemble?.(false)} />
+          </div>
+        )}
+        {s.failedSend && !s.conv?.bot && <div class="queue" role="alert">
           <span>Saved message (not retried; outcome may be unknown): {s.failedSend.text} ({s.failedSend.attachments?.length ?? 0} attachments)</span>
           <Button size="sm" onClick={() => void c.restoreFailedSend(text)}>Restore to composer</Button>
           <Button size="sm" onClick={() => void c.discardFailedSend()}>Clear saved copy</Button>
@@ -690,6 +721,7 @@ export function Composer({ c, s, compact, placeholder }: { c: Controller; s: UiS
             <button type="button" class="pick" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
               <Icon name="book" size={12} />Research
             </button>
+            <EnsembleChip c={c} s={s} compact={compact} />
             <span style={{ flex: 1 }} />
             <ContextMeter c={c} s={s} />
             {running && (

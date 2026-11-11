@@ -421,7 +421,14 @@ export class Store {
 
   async loadBuiltin(id: string): Promise<unknown> {
     switch (id) {
-      case "needs-you": return this.host.requests();
+      case "needs-you": {
+        const [requests, runs, conversations] = await Promise.all([
+          this.host.requests(),
+          this.host.invokeRead("agent.runs.list.v1", { limit: 20 }).catch(() => null),
+          this.host.invokeRead("agent.conversations.list.v1", { limit: 100 }).catch(() => null),
+        ]);
+        return { ...requests, runs: (runs as { runs?: unknown[] } | null)?.runs ?? [], conversations: (conversations as { conversations?: unknown[] } | null)?.conversations ?? [] };
+      }
       case "activity": return this.host.activity(30);
       case "summary": {
         const org = this.inOrg();

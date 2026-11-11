@@ -11,10 +11,14 @@ export type Mode = "ask" | "full" | "read";
 // ---------------------------------------------------------------- model wire format
 // Provider-neutral message format sent to `model/complete` (see docs/CHANGE_REQUESTS.md: agent-app #1).
 
+export type ImageContentBlock = { type: "image"; mediaType: string; data: string };
+export type ToolResultContentBlock = { type: "text"; text: string } | ImageContentBlock;
+
 export type ContentBlock =
   | { type: "text"; text: string }
+  | ImageContentBlock
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "tool_result"; toolUseId: string; content: string; isError?: boolean }
+  | { type: "tool_result"; toolUseId: string; content: string | ToolResultContentBlock[]; isError?: boolean }
   // Reasoning blocks go back to the provider unchanged (signature included) while thinking stays on (PAR15).
   | { type: "thinking"; thinking: string; signature: string }
   | { type: "redacted_thinking"; data: string };
@@ -243,6 +247,11 @@ export interface Conversation {
   bot?: boolean;
   botRole?: string;
   botInstructions?: string;
+  botMode?: Mode;
+  botModel?: string;
+  botTriageModel?: string;
+  botAllowedActions?: string[];
+  quietChecks?: { count: number; lastAt: number; lastSummary?: string };
   id: string;
   title: string;
   createdAt: number;
@@ -276,6 +285,12 @@ export interface Conversation {
 
 export interface ConversationSummary {
   bot?: boolean;
+  botRole?: string;
+  botMode?: Mode;
+  botModel?: string;
+  botTriageModel?: string;
+  botAllowedActions?: string[];
+  quietChecks?: { count: number; lastAt: number; lastSummary?: string };
   id: string;
   title: string;
   updatedAt: number;
@@ -409,6 +424,10 @@ export interface RunOptions {
   mode: Mode;
   provider?: string;
   model?: string;
+  /** Actions a caller permits this run to invoke; read-only actions remain available. */
+  allowedActions?: string[];
+  /** Primary model used when a bot run escalates from its triage model. */
+  primaryModel?: string;
   research: boolean;
   maxSteps: number;
   maxTokens?: number;

@@ -120,3 +120,26 @@ button.mk-metric-pill:active { transform: scale(.98); }
   :root:not([data-motion="full"]) .mk-metric-pop { animation-name: mk-fade; }
   :root:not([data-motion="full"]) .mk-swap-ib:active, :root:not([data-motion="full"]) .mk-effort-model:active, :root:not([data-motion="full"]) .mk-metric-pill:active { transform: none; }
 }
+
+/* ---------------------------------------------------------------- focus and touch
+   Keyboard focus is always visible; under a finger every primitive reaches a 40 to 44 px target (tokens.css --hit). */
+.mk-swap-ib:focus-visible, .mk-effort-model:focus-visible, .mk-metric-pill:focus-visible, .mk-detents:focus-visible, .mk-rewind-track:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .mk-swap-ib { min-width: var(--icon-hit); height: var(--icon-hit); }
+  .mk-swap.btn { min-height: var(--hit); }
+  .mk-effort-model, .mk-effort-row { min-height: var(--hit); }
+  .mk-detents { height: 36px; }
+  .mk-metric-pill, .mk-metric.compact .mk-metric-pill { min-height: var(--icon-hit); }
+  .mk-rewind-track { height: var(--hit); }
+  .mk-rewind-rail, .mk-rewind-fill { top: 21px; }
+  .mk-rewind-tick { top: 16px; }
+  .mk-rewind-thumb { top: 12px; width: 22px; height: 22px; margin-left: -11px; }
+  .mk-setup-item { min-height: var(--hit); }
+  .mk-setup-x { width: var(--icon-hit); height: var(--icon-hit); }
+}
+@media (forced-colors: active) {
+  .mk-swap-ib, .mk-effort, .mk-effort-model, .mk-metric-pill, .mk-rewind, .mk-setup { border: 1px solid ButtonText; }
+  .mk-effort-model[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .mk-detent { forced-color-adjust: none; background: GrayText; }
+  .mk-detent.on, .mk-detent.cur { background: Highlight; }
+}

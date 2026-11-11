@@ -199,7 +199,7 @@ pub fn scrub_request(req: &mut Request) -> usize {
                     hits += n;
                 }
                 Block::ToolUse { input, .. } => scrub_value(input, &mut hits),
-                Block::Thinking { .. } | Block::RedactedThinking { .. } => {}
+                Block::Image { .. } | Block::Thinking { .. } | Block::RedactedThinking { .. } => {}
             }
         }
     }

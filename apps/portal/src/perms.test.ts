@@ -5,7 +5,7 @@ const ids = (role: string, op = false) => sectionsFor(role, op).map((s) => s.id)
 
 describe("sections by role", () => {
   it("members and guests only see the org group", () => {
-    for (const r of ["member", "developer", "guest"]) expect(ids(r)).toEqual(["home", "projects", "shared", "people", "workspaces", "requests"]);
+    for (const r of ["member", "developer", "guest"]) expect(ids(r)).toEqual(["home", "projects", "shared", "people", "workspaces", "teambots", "requests"]);
   });
   it("owner and admin see every admin section but not Server", () => {
     for (const r of ["owner", "admin"]) {
@@ -14,7 +14,7 @@ describe("sections by role", () => {
     }
   });
   it("approvers see only what they can act on", () => {
-    expect(ids("approver")).toEqual(["home", "projects", "shared", "people", "workspaces", "requests", "overview", "catalog", "approvals", "audit"]);
+    expect(ids("approver")).toEqual(["home", "projects", "shared", "people", "workspaces", "teambots", "requests", "overview", "catalog", "approvals", "audit"]);
   });
   it("Server is for the operator, whatever the org role", () => {
     expect(ids("member", true)).toContain("server");
@@ -27,8 +27,15 @@ describe("sections by role", () => {
     expect(canOpenSection("appsettings", "admin")).toBe(true);
     expect(canOpenSection("appsettings", "approver")).toBe(false);
   });
+  it("Team bots is for everyone, the AI Gateway for owners and admins", () => {
+    for (const r of ["owner", "admin", "approver", "developer", "member", "guest"]) expect(ids(r)).toContain("teambots");
+    for (const r of ["owner", "admin"]) expect(ids(r)).toContain("gateway");
+    for (const r of ["approver", "developer", "member", "guest"]) expect(ids(r)).not.toContain("gateway");
+    expect(canOpenSection("gateway", "admin")).toBe(true);
+    expect(canOpenSection("gateway", "developer")).toBe(false);
+  });
   it("unknown role gets the member view", () => {
-    expect(ids("")).toEqual(["home", "projects", "shared", "people", "workspaces", "requests"]);
+    expect(ids("")).toEqual(["home", "projects", "shared", "people", "workspaces", "teambots", "requests"]);
     expect(canOpenSection("members", undefined)).toBe(false);
     expect(canOpenSection("members", "admin")).toBe(true);
   });

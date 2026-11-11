@@ -31,12 +31,22 @@ it("creates and chats with a bot through the rendered interface", async () => {
   const root = document.createElement("div"); document.body.append(root);
   await act(() => render(<Chat c={c} />, root));
   await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "New bot")!.click(); });
+  // Bot Studio: making a bot is a modal kit sheet with blueprints, not a cramped form in the chat list.
+  const sheet = root.querySelector<HTMLElement>(".mini-sheet")!;
+  expect(sheet.getAttribute("role")).toBe("dialog");
+  expect(sheet.querySelectorAll('[role="radiogroup"] [role="radio"]')).toHaveLength(5);
+  expect(root.querySelector(".ag-list .bot-create, .ag-list form")).toBeNull();
   const name = root.querySelector<HTMLInputElement>('[aria-label="Bot name"]')!;
   await act(() => { name.value = "Orion"; name.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(root.querySelector(".bot-preview")?.textContent).toContain("Orion");
   expect(root.querySelector(".bot-preview .bot-avatar")?.textContent).toBe("O");
   expect(root.querySelector(".bot-presence")?.textContent).toContain("No runs yet");
   await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Cancel")!.click(); });
+  expect(root.querySelector(".mini-sheet")).toBeNull();
+  // A healthy bot: settings behind one button, no recovery banner, no raw details.
+  expect(root.querySelector('button[aria-label="Bot settings"]')).not.toBeNull();
+  expect(root.querySelector(".bot-recovery")).toBeNull();
+  expect(root.querySelector("details")).toBeNull();
   await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Task controls")!.click(); });
   await act(async () => { await c.loadTasks(); });
   expect(root.textContent).toContain("Last 7 days");

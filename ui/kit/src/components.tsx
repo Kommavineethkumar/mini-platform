@@ -32,19 +32,26 @@ export function SvgIcon({ svg, size = 16 }: { svg: string; size?: number }) {
 }
 
 type BtnKind = "" | "primary" | "ghost" | "danger";
-export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string }) {
-  const cls = ["btn", props.kind, props.size].filter(Boolean).join(" ");
+/**
+ * A push button. `pressed` makes it a toggle (`aria-pressed`); `expanded` / `haspopup` describe a button that opens
+ * something; `class` adds classes after the kit's own.
+ */
+export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string }) {
+  const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
-    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick as any} disabled={props.disabled} style={props.style}>
+    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick as any} disabled={props.disabled} style={props.style}
+      aria-pressed={props.pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy}>
       {props.icon && <Icon name={props.icon} size={14} />}
       {props.children}
     </button>
   );
 }
 
-export function IconButton({ icon, label, onClick, active, color, size = 16, disabled }: { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean }) {
+/** An icon-only button: `label` is its accessible name and tooltip. `pressed` makes it a toggle; `active` only shows it selected. */
+export function IconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title }: { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string }) {
   return (
-    <button type="button" class="ib" aria-label={label} title={label} onClick={onClick as any} disabled={disabled} style={{ background: active ? "var(--sel)" : undefined, color: color ?? "var(--muted)", opacity: disabled ? 0.4 : undefined }}>
+    <button type="button" class="ib" aria-label={label} title={title ?? label} onClick={onClick as any} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+      style={{ background: active ? "var(--sel)" : undefined, color: color ?? "var(--muted)", opacity: disabled ? 0.4 : undefined }}>
       <Icon name={icon} size={size} />
     </button>
   );
@@ -70,7 +77,7 @@ export const Kbd = ({ children }: { children?: ComponentChildren }) => <span cla
 
 export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange?: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange?.(!on)}
+    <button type="button" role="switch" class="mini-switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange?.(!on)}
       style={{ position: "relative", width: 30, height: 18, flex: "none", border: 0, borderRadius: 9, background: on ? "var(--ok)" : "var(--fill2)", padding: 0, boxShadow: "inset 0 0 0 1px var(--hair)", opacity: disabled ? 0.45 : 1, transition: "background-color var(--dur-base) var(--ease)", boxSizing: "content-box", outlineOffset: 2 }}>
       <span style={{ position: "absolute", left: 2, top: 2, width: 14, height: 14, borderRadius: "50%", background: "#fff", boxShadow: "0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25)", transform: on ? "translateX(12px)" : "none", transition: "transform var(--dur-base) var(--ease)" }} />
     </button>
@@ -79,9 +86,9 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
 
 export function Checkbox({ checked, onChange, label, sub, disabled }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean }) {
   return (
-    <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, opacity: disabled ? 0.5 : 1 }}>
+    <label class="mini-check" style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, opacity: disabled ? 0.5 : 1, position: "relative" }}>
       <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange?.((e.target as HTMLInputElement).checked)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
-      <span aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: 4, marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", transition: "background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease)", ...(checked ? { background: "var(--accent)", color: "var(--on-accent)" } : { boxShadow: "inset 0 0 0 1.5px var(--hair3)" }) }}>
+      <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: 4, marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", transition: "background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease)", ...(checked ? { background: "var(--accent)", color: "var(--on-accent)" } : { boxShadow: "inset 0 0 0 1.5px var(--hair3)" }) }}>
         {checked && <Icon name="check" size={11} />}
       </span>
       <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: 12 }}>{sub}</span>}</span>
@@ -91,9 +98,9 @@ export function Checkbox({ checked, onChange, label, sub, disabled }: { checked:
 
 export function Radio({ checked, onChange, label, sub, name }: { checked: boolean; onChange?: () => void; label: ComponentChildren; sub?: ComponentChildren; name?: string }) {
   return (
-    <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13 }}>
+    <label class="mini-radio" style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, position: "relative" }}>
       <input type="radio" name={name} checked={checked} onChange={() => onChange?.()} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
-      <span aria-hidden="true" style={{ width: 16, height: 16, flex: "none", marginTop: 1, borderRadius: "50%", boxShadow: `inset 0 0 0 ${checked ? "5px var(--accent)" : "1.5px var(--hair3)"}`, transition: "box-shadow var(--dur-base) var(--ease)" }} />
+      <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", marginTop: 1, borderRadius: "50%", boxShadow: `inset 0 0 0 ${checked ? "5px var(--accent)" : "1.5px var(--hair3)"}`, transition: "box-shadow var(--dur-base) var(--ease)" }} />
       <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: 12 }}>{sub}</span>}</span>
     </label>
   );
@@ -113,13 +120,21 @@ function useIndicator(ref: RefObject<HTMLElement>, sel: string, dep: unknown) {
   return { box, ready };
 }
 
+/** Arrow keys (and Home / End) move the selection of a tab list; returns the item to select, or undefined. */
+export function rovingNext<T>(items: readonly { value: T }[], value: T, key: string): { value: T } | undefined {
+  const i = items.findIndex((it) => it.value === value);
+  if (!items.length) return undefined;
+  if (key === "Home") return items[0];
+  if (key === "End") return items[items.length - 1];
+  if (key !== "ArrowRight" && key !== "ArrowLeft") return undefined;
+  return items[(Math.max(0, i) + (key === "ArrowRight" ? 1 : items.length - 1)) % items.length];
+}
+
 export function Segmented<T extends string>({ items, value, onChange, label }: { items: { value: T; label: ComponentChildren }[]; value: T; onChange: (v: T) => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const { box, ready } = useIndicator(ref, 'button[aria-selected="true"]', value);
   const move = (e: KeyboardEvent) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    const i = items.findIndex((it) => it.value === value);
-    const n = items[(i + (e.key === "ArrowRight" ? 1 : items.length - 1)) % items.length];
+    const n = rovingNext(items, value, e.key);
     if (n) { e.preventDefault(); onChange(n.value); requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('button[aria-selected="true"]')?.focus()); }
   };
   return (
@@ -141,10 +156,16 @@ export function Segmented<T extends string>({ items, value, onChange, label }: {
 export function Tabs<T extends string>({ items, value, onChange, label }: { items: { value: T; label: ComponentChildren }[]; value: T; onChange: (v: T) => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const { box, ready } = useIndicator(ref, 'button[aria-selected="true"]', value);
+  // One tab stop for the list; arrow keys, Home and End move between tabs (WAI-ARIA tabs pattern).
+  const move = (e: KeyboardEvent) => {
+    const n = rovingNext(items, value, e.key);
+    if (n) { e.preventDefault(); onChange(n.value); requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('button[aria-selected="true"]')?.focus()); }
+  };
+  const anySelected = items.some((it) => it.value === value);
   return (
-    <div ref={ref} role="tablist" aria-label={label} class={`mini-tabs${ready ? " ready" : ""}`}>
-      {items.map((it) => (
-        <button type="button" role="tab" aria-selected={it.value === value} onClick={() => onChange(it.value)}>{it.label}</button>
+    <div ref={ref} role="tablist" aria-label={label} class={`mini-tabs${ready ? " ready" : ""}`} onKeyDown={move}>
+      {items.map((it, i) => (
+        <button type="button" role="tab" aria-selected={it.value === value} tabIndex={it.value === value || (!anySelected && i === 0) ? 0 : -1} onClick={() => onChange(it.value)}>{it.label}</button>
       ))}
       {box && <span class="bar" aria-hidden="true" style={{ width: box.w, transform: `translateX(${box.x}px)` }} />}
     </div>
@@ -152,50 +173,58 @@ export function Tabs<T extends string>({ items, value, onChange, label }: { item
 }
 
 let fieldSeq = 0;
-export function Field(props: { label?: string; value: string; onInput?: (v: string) => void; placeholder?: string; icon?: IconName | string; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string }) {
-  const id = `f${++fieldSeq}`;
+/** An id that stays the same for the life of the component (labels, hints and descriptions point at it). */
+export function useFieldId(prefix = "f"): string {
+  const [id] = useState(() => `${prefix}${++fieldSeq}`);
+  return id;
+}
+
+export function Field(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; placeholder?: string; icon?: IconName | string; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string }) {
+  const id = useFieldId();
   return (
     <div style={{ width: props.width }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <div style={{ position: "relative" }}>
         {props.icon && <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
         <input id={id} name={props.name} class="inp" type={props.type ?? "text"} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
-          aria-label={props.label ? undefined : props.placeholder}
+          aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} aria-invalid={props.error ? true : undefined} aria-describedby={props.error || props.hint ? `${id}-d` : undefined}
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
           onKeyDown={(e) => { if (e.key === "Enter") props.onEnter?.(); }}
           style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? 'ui-monospace,"SF Mono",Menlo,monospace' : undefined, fontSize: props.mono ? 12 : undefined, boxShadow: props.error ? "0 0 0 1.5px var(--danger)" : undefined, opacity: props.disabled ? 0.55 : 1 }} />
         {props.trailing && <span style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: 6, alignItems: "center" }}>{props.trailing}</span>}
       </div>
-      {props.error ? <div class="hint" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div class="hint">{props.hint}</div>}
+      {props.error ? <div id={`${id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
   );
 }
 
-export function TextArea(props: { label?: string; value: string; onInput?: (v: string) => void; placeholder?: string; rows?: number; mono?: boolean }) {
-  const id = `f${++fieldSeq}`;
+export function TextArea(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; placeholder?: string; rows?: number; mono?: boolean; hint?: ComponentChildren; maxLength?: number; disabled?: boolean }) {
+  const id = useFieldId();
   return (
     <div>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
-      <textarea id={id} class="inp" rows={props.rows ?? 4} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.placeholder}
+      <textarea id={id} class="inp" rows={props.rows ?? 4} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} maxLength={props.maxLength} disabled={props.disabled}
+        aria-describedby={props.hint ? `${id}-d` : undefined}
         onInput={(e) => props.onInput?.((e.target as HTMLTextAreaElement).value)}
         style={{ height: "auto", padding: "8px 10px", resize: "vertical", fontFamily: props.mono ? 'ui-monospace,"SF Mono",Menlo,monospace' : undefined }} />
+      {props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
   );
 }
 
-export function Select<T extends string>(props: { label?: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; disabled?: boolean }) {
-  const id = `f${++fieldSeq}`;
+export function Select<T extends string>(props: { label?: string; ariaLabel?: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; disabled?: boolean }) {
+  const id = useFieldId();
   return (
     <div style={{ width: props.width }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <div style={{ position: "relative" }}>
-        <select id={id} class="inp" value={props.value} disabled={props.disabled} onChange={(e) => props.onChange((e.target as HTMLSelectElement).value as T)}
+        <select id={id} class="inp" value={props.value} disabled={props.disabled} aria-label={props.label ? undefined : props.ariaLabel} aria-describedby={props.hint ? `${id}-d` : undefined} onChange={(e) => props.onChange((e.target as HTMLSelectElement).value as T)}
           style={{ appearance: "none", WebkitAppearance: "none", paddingRight: 28 }}>
           {props.options.map((o) => <option value={o.value} selected={o.value === props.value}>{o.label}</option>)}
         </select>
         <span style={{ position: "absolute", right: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--muted)", pointerEvents: "none" }}><Icon name="down" size={13} /></span>
       </div>
-      {props.hint && <div class="hint">{props.hint}</div>}
+      {props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
   );
 }
@@ -453,18 +482,21 @@ export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void 
   return <div class="mini-scrim" onClick={onClick} style={dark ? undefined : { background: "var(--scrim)" }} />;
 }
 
+/** Where an overlay puts focus when it opens: a control in its body, else the footer's main button, never the close button first. */
+const OVERLAY_FIRST = '.db [autofocus], .db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"], .df .btn.primary:not([disabled]), .df button:not([disabled])';
+
 export function Dialog({ title, sub, children, footer, width = 560, onClose, label }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  // Focus the first control in the body, else the footer's main button, never the close button first.
-  useFocusScope(ref, { onEscape: onClose, trap: true, first: '.db [autofocus], .db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"], .df .btn.primary:not([disabled]), .df button:not([disabled])' });
+  const subId = useFieldId("dlg");
+  useFocusScope(ref, { onEscape: onClose, trap: true, first: OVERLAY_FIRST });
   useOverlayHold("dialog");
   return (
     <>
       <Scrim dark onClick={onClose} />
-      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label ?? (typeof title === "string" ? title : "Dialog")} class="mini-dialog" style={{ width }}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label ?? (typeof title === "string" ? title : "Dialog")} aria-describedby={title && sub ? subId : undefined} class="mini-dialog" style={{ width }}>
         {title && (
           <div class="dh">
-            <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}><div class="tt">{title}</div>{sub && <div class="st">{sub}</div>}</div>
+            <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}><div class="tt">{title}</div>{sub && <div class="st" id={subId}>{sub}</div>}</div>
             {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
           </div>
         )}
@@ -475,21 +507,30 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
   );
 }
 
-export function Sheet({ title, sub, children, footer, width = 440, onClose, label }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string }) {
+/**
+ * A side sheet (a bottom sheet on a phone). Modal by default: `role="dialog"` with `aria-modal`, Tab stays inside,
+ * Escape calls `onClose` and focus goes back to what had it before. `modal={false}` makes it a panel the person can
+ * leave with Tab (still closed by Escape). `scrim` dims what is behind it and closes it on a click there.
+ */
+export function Sheet({ title, sub, children, footer, width = 440, onClose, label, modal = true, scrim = false }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; modal?: boolean; scrim?: boolean }) {
   const ref = useRef<HTMLElement>(null);
-  useFocusScope(ref, { onEscape: onClose });
+  const subId = useFieldId("sheet");
+  useFocusScope(ref, { onEscape: onClose, trap: modal, first: OVERLAY_FIRST });
   useOverlayHold("sheet");
   return (
-    <aside ref={ref} tabIndex={-1} aria-label={label ?? (typeof title === "string" ? title : "Details")} class="mini-sheet" style={{ width }}>
-      {title && (
-        <div class="dh">
-          <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}><div class="tt">{title}</div>{sub && <div class="st">{sub}</div>}</div>
-          {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
-        </div>
-      )}
-      <div class="db">{children}</div>
-      {footer && <div class="df">{footer}</div>}
-    </aside>
+    <>
+      {scrim && <div class="mini-sheet-scrim" aria-hidden="true" onClick={onClose} />}
+      <aside ref={ref} tabIndex={-1} role="dialog" aria-modal={modal ? "true" : undefined} aria-label={label ?? (typeof title === "string" ? title : "Details")} aria-describedby={title && sub ? subId : undefined} class="mini-sheet" style={{ width }}>
+        {title && (
+          <div class="dh">
+            <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}><div class="tt">{title}</div>{sub && <div class="st" id={subId}>{sub}</div>}</div>
+            {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
+          </div>
+        )}
+        <div class="db">{children}</div>
+        {footer && <div class="df">{footer}</div>}
+      </aside>
+    </>
   );
 }
 

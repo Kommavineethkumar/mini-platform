@@ -371,6 +371,10 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "policy.publish" => "policy.published",
         "skill.publish" => "skill.published",
         "skill.retract" => "skill.retracted",
+        "gateway.update" => "gateway.updated",
+        "bot.publish" => "bot.published",
+        "bot.update" => "bot.updated",
+        "bot.delete" => "bot.deleted",
         "device.approve" | "device.revoke" => "device.decided",
         "agent_request.create" => "agent_request.created",
         "agent_request.decide" => "agent_request.decided",
@@ -410,13 +414,15 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             one(org, kind, audience, ws, project, detail.clone())
         }
         "skill.published" | "skill.retracted" => {
-            if let Some(audience) = scoped_audience(&ws, &project) {
-                one(org, kind, audience, ws, project, detail.clone())
-            } else {
-                one(org, kind, Audience::Org, None, None, detail.clone())
-            }
+            let audience = scoped_audience(&ws, &project).unwrap_or(Audience::Org);
+            one(org, kind, audience, ws, project, detail.clone())
         }
-        "policy.published" | "snapshot.created" | "snapshot.revoked" => {
+        "bot.published" | "bot.updated" | "bot.deleted" => {
+            // a bot scoped to a workspace is announced to the people who can see that workspace
+            let audience = scoped_audience(&ws, &None).unwrap_or(Audience::Org);
+            one(org, kind, audience, ws, None, detail.clone())
+        }
+        "gateway.updated" | "policy.published" | "snapshot.created" | "snapshot.revoked" => {
             one(org, kind, Audience::Org, None, None, detail.clone())
         }
         "device.decided" => one(

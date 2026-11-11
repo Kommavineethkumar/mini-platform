@@ -127,7 +127,7 @@ const button = (text: string, root: ParentNode = document) => [...root.querySele
 const byLabel = (label: string, root: ParentNode = document) => root.querySelector(`[aria-label="${label}"]`) as HTMLElement;
 const click = async (el: Element | null | undefined) => { expect(el, "element to click").toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); await flush(); };
 const sheet = () => document.querySelector("aside.mini-sheet") as HTMLElement | null;
-const dialog = () => document.querySelector('[role="dialog"]') as HTMLElement | null;
+const dialog = () => document.querySelector('[role="dialog"]:not(.mini-sheet)') as HTMLElement | null;
 const openTask = async (id: string) => { await click(host.querySelector(`[data-task="${id}"]`)); expect(sheet(), `sheet of ${id}`).toBeTruthy(); };
 
 async function mount() {

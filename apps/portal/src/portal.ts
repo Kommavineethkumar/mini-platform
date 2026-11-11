@@ -1,7 +1,7 @@
 // One place that knows the portal API. Every endpoint the app uses is a function here;
 // every failure is a PortalError with words for people (see host.ts).
 import { mini, toPortalError, type PortalError } from "./host";
-import type { AccessReview, AccessReviewItem, AgentRequest, AppConfig, EffectivePolicy, Milestone, OrgTask, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
+import type { AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayView, Milestone, OrgAccess, OrgTask, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
 import { activityDays, bare } from "./util";
 
 let account = "";
@@ -396,3 +396,51 @@ export const startAccessReview = (o: string, body: { scopeKind: "org" | "workspa
 export const accessReview = (id: string) => req<any>("GET", `/access-reviews/${enc(id)}`).then(normReview);
 export const decideAccessReview = (id: string, user: string, body: { decision: ReviewDecision; note: string }) => req<any>("POST", `/access-reviews/${enc(id)}/items/${enc(user)}/decide`, body);
 export const closeAccessReview = (id: string) => req<any>("POST", `/access-reviews/${enc(id)}/close`).then(normReview);
+
+// ---------------------------------------------------------------- org model gateway, team bots, org access
+
+const n0 = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const nOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/** `GET|PUT /orgs/{o}/gateway`: fills in what an older portal leaves out. */
+export function normGateway(r: any): GatewayView {
+  const g = r?.gateway ?? {}, u = r?.usage ?? {};
+  return {
+    canManage: !!r?.canManage,
+    gateway: {
+      enabled: !!g.enabled, defaultModel: g.defaultModel ?? null, allowedModels: Array.isArray(g.allowedModels) ? g.allowedModels : [],
+      monthlyBudgetMicros: n0(g.monthlyBudgetMicros), perMemberDailyMicros: n0(g.perMemberDailyMicros),
+      workspaceBudgetsMicros: g.workspaceBudgetsMicros && typeof g.workspaceBudgetsMicros === "object" ? g.workspaceBudgetsMicros : {},
+      providers: Array.isArray(g.providers) ? g.providers : [], updatedAt: g.updatedAt ?? null, updatedBy: g.updatedBy ?? null,
+    },
+    usage: {
+      month: String(u.month ?? ""), spentMicros: n0(u.spentMicros), remainingMicros: nOrNull(u.remainingMicros),
+      inputTokens: n0(u.inputTokens), outputTokens: n0(u.outputTokens), requests: n0(u.requests),
+      myTodayMicros: n0(u.myTodayMicros), myTodayRemainingMicros: nOrNull(u.myTodayRemainingMicros),
+      byWorkspace: Array.isArray(u.byWorkspace) ? u.byWorkspace : [],
+    },
+  };
+}
+export const gateway = async (o: string) => normGateway(await req("GET", `/orgs/${enc(o)}/gateway`));
+export const putGateway = async (o: string, body: Record<string, unknown>) => normGateway(await req("PUT", `/orgs/${enc(o)}/gateway`, body));
+
+export function normBot(r: any): TeamBot {
+  return { ...r, workspaceId: r?.workspaceId ?? null, recommendedModel: r?.recommendedModel ?? null, scheduleHint: r?.scheduleHint ?? null, allowedActions: Array.isArray(r?.allowedActions) ? r.allowedActions : [], defaultMode: r?.defaultMode === "read" ? "read" : "ask" };
+}
+export async function teamBots(o: string): Promise<{ bots: TeamBot[]; canPublish: boolean }> {
+  const r: any = await req("GET", `/orgs/${enc(o)}/bots`);
+  return { bots: asList<any>(r, "bots").map(normBot), canPublish: !!r?.canPublish };
+}
+export const createBot = (o: string, body: BotInput) => req<any>("POST", `/orgs/${enc(o)}/bots`, body).then((r): TeamBot => normBot(r?.bot ?? r));
+export const patchBot = (o: string, id: string, body: Partial<BotInput>) => req<any>("PATCH", `/orgs/${enc(o)}/bots/${enc(id)}`, body).then((r): TeamBot => normBot(r?.bot ?? r));
+export const deleteBot = (o: string, id: string) => req("DELETE", `/orgs/${enc(o)}/bots/${enc(id)}`);
+
+export async function orgAccess(o: string): Promise<{ access: OrgAccess; canEdit: boolean }> {
+  const r: any = await req("GET", `/orgs/${enc(o)}/access`);
+  return normAccess(r);
+}
+export const putOrgAccess = async (o: string, body: { joinMode: string; allowedDomains: string[]; ssoProvider: unknown }) => normAccess(await req("PUT", `/orgs/${enc(o)}/access`, body));
+function normAccess(r: any): { access: OrgAccess; canEdit: boolean } {
+  const a = r?.access ?? {};
+  return { canEdit: !!r?.canEdit, access: { joinMode: ["domain_auto_join", "domain_request"].includes(a.joinMode) ? a.joinMode : "invite_only", allowedDomains: Array.isArray(a.allowedDomains) ? a.allowedDomains : [], ssoProvider: a.ssoProvider ?? null, updatedAt: a.updatedAt ?? null, updatedBy: a.updatedBy ?? null } };
+}

@@ -418,18 +418,16 @@ try {
     );
     throw e;
   }
-  await f3.getByText(/Saved message \(not retried; outcome may be unknown\)/).waitFor();
+  await f3.getByText(/A message to .* wasn't confirmed/).waitFor();
   await f3.getByRole("button", { name: "Restore to composer" }).click();
   for (let i = 0; i < 100 && await f3.locator("#ag-input").inputValue() !== "Crash during model call"; i++) await sleep(50);
   if (await f3.locator("#ag-input").inputValue() !== "Crash during model call") throw Error("recovery did not restore composer");
   await f3.getByText("Crash attachment", { exact: true }).first().waitFor();
   if (model.calls.length !== callsBeforeRestart) throw Error("recovery replayed message");
-  await f3.getByText("Bot settings and recovery").click();
-  await f3.getByRole("button", { name: "Inspect interrupted run" }).click();
-  await f3.getByText(/A run may still be active/).waitFor();
-  await f3.getByRole("checkbox", { name: /I verified/ }).check();
-  await f3.getByRole("button", { name: "Clear this claim" }).click();
-  await f3.getByText(/Claim cleared/).waitFor();
+  await f3.getByText(/is still marked as busy/).waitFor();
+  await f3.getByRole("checkbox", { name: /I checked what this bot already changed/ }).check();
+  await f3.getByRole("button", { name: "Release hold" }).click();
+  await f3.getByText(/Hold released\./).waitFor();
   if (
     (
       await api(

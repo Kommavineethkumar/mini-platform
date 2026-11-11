@@ -23,6 +23,8 @@ import { Approvals } from "./sections/Approvals";
 import { Devices } from "./sections/Devices";
 import { Audit } from "./sections/Audit";
 import { Organisation } from "./sections/Organisation";
+import { Gateway } from "./sections/Gateway";
+import { TeamBots } from "./sections/TeamBots";
 import { Server } from "./sections/Server";
 import { IslandView } from "./Island";
 
@@ -163,6 +165,7 @@ function SectionView({ id }: { id: SectionId }) {
     case "shared": return <Shared />;
     case "people": return <People />;
     case "workspaces": return <Workspaces manage={false} />;
+    case "teambots": return <TeamBots />;
     case "requests": return <MyRequests />;
     case "overview": return <Overview />;
     case "members": return <Members />;
@@ -171,6 +174,7 @@ function SectionView({ id }: { id: SectionId }) {
     case "adminws": return <Workspaces manage />;
     case "policies": return <Policies />;
     case "appsettings": return <AppSettings />;
+    case "gateway": return <Gateway />;
     case "catalog": return <Catalog />;
     case "approvals": return <Approvals />;
     case "devices": return <Devices />;

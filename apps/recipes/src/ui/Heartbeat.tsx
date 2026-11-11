@@ -1,7 +1,7 @@
 // "Continue a chat" routine: each run sends a prompt into an existing agent chat on a schedule.
 import { Button, Field, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { type Mode, type Routine, type ScheduleForm, describeSchedule, deviceTzOffset, newId, validateSchedule } from "../core";
 import { type RoutineRow, api, explain } from "./api";
 
@@ -11,12 +11,35 @@ export function HeartbeatSheet({ routine, presetChat, bot, onClose, onSaved }: {
   const sug: ScheduleForm = routine?.schedule ?? { kind: "weekdays", at: "09:00" };
   const [label, setLabel] = useState(routine?.label ?? "");
   const [chat, setChat] = useState(routine?.heartbeat?.conversationId ?? presetChat ?? "");
+  const [conversations, setConversations] = useState<{ id: string; title: string; bot?: boolean }[] | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [botTitle, setBotTitle] = useState("");
+  const [botRole, setBotRole] = useState("");
+  const [botInstructions, setBotInstructions] = useState("");
+  const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? "");
+  const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? 30));
+  useEffect(() => {
+    void mini.call("agent.conversations.list.v1", { limit: 100 }).then((result) => {
+      const rows = (result as { conversations?: { id: string; title: string; bot?: boolean }[] }).conversations ?? [];
+      setConversations(rows.slice().sort((a, b) => Number(!!b.bot) - Number(!!a.bot) || a.title.localeCompare(b.title)));
+    }).catch(() => setUnavailable(true));
+  }, []);
+  const createBot = async () => {
+    try {
+      const result = await mini.call("agent.bot.create.v1", { title: botTitle.trim(), botRole, botInstructions, botMode: mode });
+      const conv = (result as { conversation?: { id: string; title: string; bot?: boolean } }).conversation;
+      if (!conv?.id) throw new Error("The Agent did not return a new Bot.");
+      setConversations((rows) => [...(rows ?? []), { ...conv, bot: true }]); setChat(conv.id); setCreating(false);
+    } catch (e) { setError(explain(e)); }
+  };
   const [prompt, setPrompt] = useState(routine?.heartbeat?.prompt ?? "");
   const [kind, setKind] = useState<Kind>(sug.kind === "minutes" || sug.kind === "hours" ? "interval" : sug.kind === "daily" ? "daily" : "weekdays");
   const [every, setEvery] = useState(String(sug.every ?? 60));
   const [unit, setUnit] = useState<"minutes" | "hours">(sug.kind === "hours" ? "hours" : "minutes");
   const [at, setAt] = useState(sug.at ?? "09:00");
-  const [mode, setMode] = useState<Mode>(routine?.mode ?? (bot ? "read" : "ask"));
+  const [mode, setMode] = useState<Mode>(routine?.mode === "full" ? "ask" : routine?.mode ?? (bot ? "read" : "ask"));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,7 +63,9 @@ export function HeartbeatSheet({ routine, presetChat, bot, onClose, onSaved }: {
       label: (label.trim() || prompt.trim()).slice(0, 80),
       inputs: {},
       schedule: form,
-      tzOffsetMinutes: deviceTzOffset(),
+      tzOffsetMinutes: routine?.tzOffsetMinutes ?? deviceTzOffset(),
+      triggerOnEvent: trigger || undefined,
+      cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
       notify: routine?.notify ?? ((mini.settings.notify as Routine["notify"]) || "toast"),
       allow: [],
       enabled: routine?.enabled ?? true,
@@ -63,7 +88,17 @@ export function HeartbeatSheet({ routine, presetChat, bot, onClose, onSaved }: {
         <Button kind="primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
       </>}>
       <Field label="Name" value={label} onInput={setLabel} placeholder="Morning check-in" />
-      <Field label="Chat id" value={chat} onInput={setChat} mono placeholder="conv_…" />
+      {!unavailable && <label>Bot / Chat selector
+        <select aria-label="Bot / Chat selector" value={chat} onChange={(e) => { const value = (e.target as HTMLSelectElement).value; if (value === "+create") setCreating(true); else setChat(value); }}>
+          <option value="">Select a Bot or chat</option>
+          <optgroup label="Bots">{conversations?.filter((c) => c.bot).map((c) => <option value={c.id}>{c.title} · Bot</option>)}</optgroup>
+          <optgroup label="Chats">{conversations?.filter((c) => !c.bot).map((c) => <option value={c.id}>{c.title}</option>)}</optgroup>
+          {chat && !conversations?.some((c) => c.id === chat) && <option value={chat}>{routine?.heartbeat?.chatTitle ?? chat}</option>}
+          <option value="+create">+ Create a new Bot</option>
+        </select>
+      </label>}
+      {creating && <div><Field label="Bot name" value={botTitle} onInput={setBotTitle} /><Field label="Bot role" value={botRole} onInput={setBotRole} /><TextArea label="Bot instructions" value={botInstructions} onInput={setBotInstructions} rows={3} /><Button disabled={!botTitle.trim()} onClick={() => void createBot()}>Create Bot</Button></div>}
+      {unavailable && <div><button type="button" onClick={() => setAdvanced(!advanced)}>Advanced: enter chat ID</button>{advanced && <Field label="Chat ID" value={chat} onInput={setChat} mono placeholder="conv_…" />}</div>}
       <TextArea label="Message to send" value={prompt} onInput={setPrompt} rows={4} placeholder="Check what changed since yesterday and tell me." />
       <div>
         <div class="lbl">Runs</div>
@@ -75,8 +110,14 @@ export function HeartbeatSheet({ routine, presetChat, bot, onClose, onSaved }: {
           <Select<"minutes" | "hours"> label="Unit" value={unit} onChange={setUnit} options={[{ value: "minutes", label: "Minutes" }, { value: "hours", label: "Hours" }]} />
         </div>
       ) : <Field label="At" value={at} onInput={setAt} type="time" />}
-      {bot && <div class="rc-sub">Bot responsibilities run read-only, even if a less restrictive mode is selected here.</div>}
-      <Select<Mode> label="The agent may" value={mode} onChange={setMode} options={[{ value: "read", label: "Read only" }, { value: "ask", label: "Ask before acting" }, { value: "full", label: "Act on its own" }]} />
+      <div class="rc-sub">Time zone: UTC{(routine?.tzOffsetMinutes ?? deviceTzOffset()) >= 0 ? "+" : ""}{(routine?.tzOffsetMinutes ?? deviceTzOffset()) / 60}</div>
+      <label>Event trigger (optional)
+        <input class="inp" list="routine-events" value={trigger} onInput={(e) => setTrigger((e.target as HTMLInputElement).value)} placeholder="Choose or enter an event" />
+        <datalist id="routine-events"><option value="teamboard.task.assigned" /><option value="teamboard.task.moved" /><option value="notes.updated" /><option value="portal.bot.published" /></datalist>
+      </label>
+      {trigger && <Field label="Cooldown (seconds)" type="number" value={cooldown} onInput={setCooldown} />}
+      <Select<Mode> label="The agent may" value={mode} onChange={setMode} options={[{ value: "read", label: "Read only (safe unattended)" }, { value: "ask", label: "Ask before acting" }]} />
+      <div class="rc-sub">Ask before acting queues approvals in Needs You when allowed on the Bot.</div>
       <div class="rc-sub">Your Agent mode setting still applies: this can only lower it. After 5 failed runs in a row the routine pauses itself. If the chat is deleted it pauses too.</div>
       {error && <div class="rc-err" role="alert">{error}</div>}
     </Sheet>

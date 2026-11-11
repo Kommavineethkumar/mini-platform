@@ -117,7 +117,6 @@ export interface OrgTask {
   assignee?: TaskAssignee; due?: string | null; labels?: string[];
   createdBy?: Brief | null; createdAt?: number; updatedAt?: number; commentCount?: number;
   scope?: { workspace: { id: string; name: string }; project: { id: string; name: string } | null };
-  /** `blockedBy` is not served yet; kept so a later portal can send it without a client change. */
   blockedBy?: string[];
 }
 
@@ -158,3 +157,33 @@ export interface AccessReview {
   status: "open" | "closed" | string; createdBy?: Brief | null; createdAt: number; dueAt?: number | null; closedAt?: number | null;
   total?: number; decided?: number; items?: AccessReviewItem[];
 }
+
+// ---------------------------------------------------------------- org model gateway, team bots, org access
+
+/** A provider as the portal returns it: the key itself never comes back, only `keySet` and the last four characters. */
+export interface GatewayProvider { id: string; kind: string; keySet: boolean; keyHint?: string | null; baseUrl?: string | null }
+export interface GatewayConfig {
+  enabled: boolean; defaultModel: string | null; allowedModels: string[];
+  /** Micro-USD (1_000_000 = $1); 0 means unlimited. */
+  monthlyBudgetMicros: number; perMemberDailyMicros: number; workspaceBudgetsMicros: Record<string, number>;
+  providers: GatewayProvider[]; updatedAt?: number | null; updatedBy?: Brief | null;
+}
+export interface GatewayWorkspaceUsage { workspaceId: string | null; name: string | null; spentMicros: number; inputTokens: number; outputTokens: number; requests: number; budgetMicros: number }
+export interface GatewayUsage {
+  month: string; spentMicros: number; /** null when the month has no limit */ remainingMicros: number | null;
+  inputTokens: number; outputTokens: number; requests: number;
+  myTodayMicros: number; myTodayRemainingMicros: number | null; byWorkspace: GatewayWorkspaceUsage[];
+}
+export interface GatewayView { gateway: GatewayConfig; usage: GatewayUsage; canManage: boolean }
+
+export type BotMode = "read" | "ask";
+export interface TeamBot {
+  id: string; orgId: string; workspaceId: string | null; name: string; role: string; instructions: string; defaultMode: BotMode;
+  recommendedModel: string | null; scheduleHint: string | null; allowedActions: string[];
+  createdBy: string; createdByUser?: Brief | null; createdAt: number; updatedAt: number; canEdit?: boolean;
+}
+export interface BotInput { name: string; role: string; instructions: string; defaultMode: BotMode; recommendedModel: string | null; scheduleHint: string | null; allowedActions: string[]; workspaceId: string | null }
+
+export type JoinMode = "invite_only" | "domain_auto_join" | "domain_request";
+export interface SsoProvider { kind: "oidc" | "saml"; issuerUrl: string; clientId: string; enforceSso: boolean }
+export interface OrgAccess { joinMode: JoinMode; allowedDomains: string[]; ssoProvider: SsoProvider | null; updatedAt?: number | null; updatedBy?: Brief | null }

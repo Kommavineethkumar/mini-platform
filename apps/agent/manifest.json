@@ -56,6 +56,34 @@
   ],
   "actions": [
     {
+      "id": "agent.bot.create.v1",
+      "title": "Create an agent bot",
+      "description": "Creates a persistent bot conversation with optional role instructions, mode, model, and allowed action patterns.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "botRole": { "type": "string", "maxLength": 120 },
+          "botInstructions": { "type": "string", "maxLength": 20000 },
+          "botMode": { "type": "string", "enum": ["read", "ask", "full"] },
+          "botModel": { "type": "string", "maxLength": 200 },
+          "botAllowedActions": { "type": "array", "maxItems": 128, "items": { "type": "string", "maxLength": 200 } }
+        },
+        "required": ["title"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "conversationId": { "type": "string" },
+          "title": { "type": "string" },
+          "bot": { "type": "boolean" }
+        },
+        "required": ["conversationId", "title", "bot"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "agent.ask.v1",
       "title": "Ask Mini's agent",
       "description": "Runs Mini's built-in agent on a prompt with the installed apps' actions as tools, and returns its final answer and the run id. Actions it takes follow the person's agent mode and rules. Page content the agent reads from the web is treated as untrusted data.",

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { runTurn } from "../src/core/loop";
+import { resultForModel } from "../src/core/prompt";
 import { AgentStore } from "../src/core/store";
+import { buildTools } from "../src/core/tools";
 import { parseAsk, parseTodo } from "../src/core/virtual";
 import type { ContentBlock, ModelMessage } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
@@ -23,13 +25,15 @@ describe("todo (H19)", () => {
     expect((await new AgentStore(p.store).getRun(r.run.id))!.todo).toHaveLength(3);
   });
 
-  it("an unfinished checklist is told to the model in the next turn of the chat", async () => {
+  it("adds an unfinished checklist to the next user message without changing the system or saved history", async () => {
     const p = new FakePlatform({
       script: [[tool("t1", "todo", { items: [{ text: "Step A", status: "in_progress" }] }), done("tool_use")], [text("ok"), done()], [text("continuing"), done()]],
     });
     const r1 = await runTurn(p, { text: "start", options: opts() });
-    await runTurn(p, { text: "go on", conversationId: r1.conversation.id, options: opts() });
-    expect(p.requests[2].system).toContain("Step A");
+    const r2 = await runTurn(p, { text: "go on", conversationId: r1.conversation.id, options: opts() });
+    expect(p.requests[0].system).toBe(p.requests[2].system);
+    expect(JSON.stringify(p.requests[2].messages.at(-1)?.content)).toContain("Your checklist from earlier in this chat");
+    expect(JSON.stringify(r2.conversation.history)).not.toContain("Your checklist from earlier in this chat");
   });
 
   it("rejects a list that is not a list, and clips long ones", () => {
@@ -38,6 +42,42 @@ describe("todo (H19)", () => {
     const ok = parseTodo({ items: Array.from({ length: 40 }, (_, i) => ({ text: `t${i}`, status: i === 0 ? "bogus" : "done" })) });
     expect("items" in ok && ok.items).toHaveLength(20);
     expect("items" in ok && ok.items[0].status).toBe("pending");
+  });
+});
+
+describe("tool result shaping and deterministic tools", () => {
+  it("shrinks old tool results after crossing the 60% pre-compaction threshold", async () => {
+    const old = "z".repeat(5_000);
+    const history: ModelMessage[] = [
+      { role: "user", content: "Earlier request" },
+      { role: "assistant", content: [{ type: "tool_use", id: "old_1", name: "notes__list__v1", input: {} }] },
+      { role: "user", content: [{ type: "tool_result", toolUseId: "old_1", content: old }] },
+      { role: "assistant", content: [{ type: "tool_use", id: "old_2", name: "notes__list__v1", input: {} }] },
+      { role: "user", content: [{ type: "tool_result", toolUseId: "old_2", content: old }] },
+      { role: "assistant", content: "Earlier answer" },
+    ];
+    const p = new FakePlatform({ script: [[text("Continuing."), done()]] });
+    await new AgentStore(p.store).saveConversation({ id: "conv_old", title: "Earlier", createdAt: 1, updatedAt: 1, items: [], history });
+    const r = await runTurn(p, { text: "Continue", conversationId: "conv_old", options: opts({ contextWindow: 5_000 }) });
+    const messages = p.requests[0].messages;
+    const firstResult = blocks(messages[2])[0] as Extract<ContentBlock, { type: "tool_result" }>;
+    expect(firstResult.content.length).toBeLessThan(800);
+    expect(firstResult.content).toContain("older tool output removed");
+    expect(r.run.steps.some((step) => step.action === "compact")).toBe(false);
+  });
+
+  it("preserves the head and tail of large results and reports top-level counts", () => {
+    const textResult = resultForModel("h".repeat(20_000) + "t".repeat(20_000));
+    expect(textResult).toContain("[... omitted 18000 chars ...]");
+    expect(textResult.startsWith("h".repeat(16_000))).toBe(true);
+    expect(textResult.endsWith("t".repeat(6_000))).toBe(true);
+    expect(resultForModel(["x".repeat(30_000), "last"])).toContain("array has 2 top-level items");
+    expect(resultForModel({ a: "x".repeat(30_000), b: 1 })).toContain("object has 2 top-level items");
+  });
+
+  it("sorts model tool specs by exposed name", () => {
+    const built = buildTools([action("zeta.read.v1", "none"), action("alpha.read.v1", "none")], { mode: "read" });
+    expect(built.specs.map((s) => s.name)).toEqual([...built.specs.map((s) => s.name)].sort((a, b) => a.localeCompare(b)));
   });
 });
 

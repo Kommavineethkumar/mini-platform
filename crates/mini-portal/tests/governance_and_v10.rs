@@ -295,7 +295,7 @@ fn v10_migration_bootstraps_existing_team_board_schema() {
     let version: i64 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 10);
+    assert_eq!(version, 11);
 }
 
 #[test]

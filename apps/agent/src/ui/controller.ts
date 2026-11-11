@@ -14,6 +14,8 @@ import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../plat
 import { createUiPlatform } from "../platform/ui";
 import type { EffortLevel } from "@mini/kit";
 import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "./effort";
+import { LOCK_QUIET_MS, botExtras, lockAt, routinesFor, type BotConfig, type BotRoutine, type BotStatus } from "./bot";
+import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 
 export interface AttachSource {
   kind: ContextAttachment["kind"];
@@ -52,6 +54,27 @@ export interface MemorySheetState {
   notice?: string;
   /** The last change that can be undone. */
   undo?: { id: string; text: string };
+}
+
+/** The open bot's responsibilities: Recipes routines that send it a message on a schedule. */
+export interface RoutinesState {
+  convId: string;
+  loading: boolean;
+  list: BotRoutine[];
+  /** Recipes answered (it is installed and lets the Agent read its routines). */
+  available: boolean;
+  /** The routine an action is going for (Run now, Pause, Resume). */
+  busy?: string;
+  /** The outcome of the last action, in words. */
+  notice?: string;
+  error?: string;
+}
+
+/** A first responsibility the blueprint suggests, shown once on the bot it made. */
+export interface BotSuggestion {
+  convId: string;
+  when: string;
+  prompt: string;
 }
 
 export interface ProjectChoice {
@@ -142,6 +165,12 @@ export interface UiState {
   memory: MemorySheetState;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
+  /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */
+  ensemble: boolean;
+  /** The open bot's lock and deletion claims, as last checked (the recovery banner reads them). */
+  botStatus?: BotStatus;
+  routines?: RoutinesState;
+  botSuggestion?: BotSuggestion;
 }
 
 export interface ContextMeter {
@@ -182,6 +211,21 @@ export function usageLast7Days(runs: readonly RunSummary[], now: number): { days
   return { days, totals };
 }
 
+/**
+ * Agent panes of one window share an origin: a run started, stopped or steered in one wakes the others at once. Only
+ * inside an app frame (tests and standalone pages run several controllers in one process, which must not wake each other).
+ */
+function openLiveChannel(onMessage: () => void): BroadcastChannel | undefined {
+  try {
+    if (typeof window === "undefined" || window.parent === window || typeof BroadcastChannel === "undefined") return undefined;
+    const ch = new BroadcastChannel("mini.agent.live");
+    ch.onmessage = () => onMessage();
+    return ch;
+  } catch {
+    return undefined;
+  }
+}
+
 export class Controller {
   readonly store: AgentStore;
   readonly memory: MemoryEngine;
@@ -196,6 +240,18 @@ export class Controller {
   private budgetResolve: ((a: "continue" | "stop") => void) | undefined;
   private listeners = new Set<() => void>();
   private timers: ReturnType<typeof setInterval>[] = [];
+  // ---- live sync (zero idle work): events wake the view; a timer runs only while a run is live and the view is seen
+  private liveStarted = false;
+  private disposed = false;
+  private pollTimer: ReturnType<typeof setTimeout> | undefined;
+  private pollDelay = LIVE_POLL_MS;
+  private wakeTimer: ReturnType<typeof setTimeout> | undefined;
+  private lockRecheck: ReturnType<typeof setTimeout> | undefined;
+  private inflight: Promise<boolean> | undefined;
+  private syncAgain = false;
+  private shellVisible = true;
+  private liveOffs: (() => void)[] = [];
+  private channel: BroadcastChannel | undefined;
   private draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private pendingDrafts = new Map<string, string>();
   private newChatDraft = "";
@@ -235,6 +291,7 @@ export class Controller {
       compacting: false,
       memory: { open: false, loading: false, items: [], personWide: false, ctx: {} },
       contexts: null,
+      ensemble: false,
     };
     this.slots.onChange(() => {
       this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
@@ -248,18 +305,23 @@ export class Controller {
     });
   }
 
-  /** What each new run starts with: the composer's choices and the app's settings. */
-  private runOptions() {
-    const pm = parseModelKey(this.state.model);
+  /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
+  private runOptions(conversationId?: string) {
+    const conv = conversationId
+      ? (this.state.conv?.id === conversationId ? this.state.conv : this.state.convs.find((c) => c.id === conversationId))
+      : this.state.conv;
+    const chosenModel = conv?.bot && conv.botModel ? conv.botModel : this.state.model;
+    const pm = parseModelKey(chosenModel);
     const cfg = readSettings(this.mini.settings);
+    const mode = conv?.bot && conv.botMode ? stricterMode(this.state.mode, conv.botMode) : this.state.mode;
     return {
-      mode: this.state.mode,
+      mode,
       provider: pm.provider,
       model: pm.model,
       research: this.state.research,
       maxSteps: this.maxSteps(),
       thinking: this.state.thinking,
-      contextWindow: this.window(),
+      contextWindow: windowFor(this.state.models, pm.provider, pm.model),
       tokenBudget: cfg.tokenBudget,
       memory: cfg.memory,
       memoryConfig: cfg.memoryConfig,
@@ -274,7 +336,7 @@ export class Controller {
   private makeSession(conversationId?: string): AgentSession {
     const sess: AgentSession = new AgentSession(
       this.platform,
-      () => this.runOptions(),
+      () => this.runOptions(conversationId),
       conversationId,
       (st) => this.onSession(sess, st),
       this.slots,
@@ -366,7 +428,14 @@ export class Controller {
   }
 
   dispose() {
+    this.disposed = true;
     for (const t of this.timers) clearInterval(t);
+    this.stopPoll();
+    clearTimeout(this.wakeTimer);
+    clearTimeout(this.lockRecheck);
+    for (const off of this.liveOffs.splice(0)) { try { off(); } catch { /* already gone */ } }
+    try { this.channel?.close(); } catch { /* closed */ }
+    this.channel = undefined;
   }
 
   // ---------------------------------------------------------------- loading
@@ -380,7 +449,7 @@ export class Controller {
       id = last && convs.some((c) => c.id === last) ? last : convs[0]?.id;
     }
     if (id) await this.open(id);
-    this.timers.push(setInterval(() => void this.sync(), 2000));
+    this.startLiveSync();
   }
 
   async loadModels() {
@@ -517,10 +586,20 @@ export class Controller {
     }));
     const outbox = await this.platform.store.get<Queued[]>(K.outbox(id));
     const failedSend = outbox?.[0] ?? await this.platform.store.get<Queued>(K.failedSend(id));
-    this.set({ conv, runs, failedSend });
+    const sameBot = this.state.conv?.id === id;
+    this.set({
+      conv, runs, failedSend,
+      ...(sameBot ? {} : { botStatus: undefined, botSuggestion: this.state.botSuggestion?.convId === id ? this.state.botSuggestion : undefined }),
+      ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
+    });
     this.set({ session: this.currentSessionState() });
     this.mini.kv.set(LAST_CONV, id).catch(() => {});
     void this.markSeen(conv);
+    if (conv.bot) {
+      void this.refreshBotStatus(id);
+      if (!sameBot || !this.state.routines) void this.loadRoutines(id);
+    }
+    this.schedulePoll();
     try {
       this.mini.ui.setTitle(conv.title, "Agent");
     } catch {
@@ -528,41 +607,83 @@ export class Controller {
     }
   }
 
-  /** A bot is a named persistent conversation, using the same permissions and agent runtime as chat. */
-  async createBot(name: string, role = "Assistant", instructions = "") {
+  /**
+   * A bot is a named persistent conversation, using the same permissions and agent runtime as chat. `extras` sets how much
+   * it may do (never more than the person's agent mode allows), the model it runs with and the actions it may use.
+   */
+  async createBot(name: string, role = "Assistant", instructions = "", extras: Partial<Pick<BotConfig, "mode" | "model" | "scopes">> & { suggest?: { when: string; prompt: string } } = {}) {
     const title = name.trim();
     if (!title || title.length > 80) throw new Error("Enter a name of up to 80 characters.");
     if (role.length > 500 || instructions.length > 20_000) throw new Error("Role or instructions are too long.");
     const now = Date.now();
-    const conv: Conversation = { id: `conv_${crypto.randomUUID()}`, bot: true, botRole: role.trim(), botInstructions: instructions.trim(), title, titleSet: true, createdAt: now, updatedAt: now, items: [], history: [] };
+    const conv: Conversation = { id: `conv_${crypto.randomUUID()}`, bot: true, botRole: role.trim(), botInstructions: instructions.trim(), title, titleSet: true, createdAt: now, updatedAt: now, items: [], history: [], ...botExtras(extras) };
     const cas = this.platform.store.compareExchange;
     if (!cas) throw new Error("This host does not support safe bot runs.");
     const probe = { id: crypto.randomUUID(), at: now };
     if (!await cas(K.lock(conv.id), undefined, probe)) throw new Error("Could not verify atomic storage.");
     if (!await cas(K.lock(conv.id), probe, undefined)) throw new Error("Could not release the bot setup claim.");
     await this.store.saveConversation(conv);
-    this.set({ convs: await this.store.listConversations() });
+    this.set({ convs: await this.store.listConversations(), ...(extras.suggest ? { botSuggestion: { convId: conv.id, ...extras.suggest } } : {}) });
     await this.open(conv.id);
+    this.announce();
   }
 
-  async configureBot(id: string, role: string, instructions: string) {
+  async configureBot(id: string, role: string, instructions: string, extras?: Partial<Pick<BotConfig, "mode" | "model" | "scopes">>) {
     if (role.length > 500 || instructions.length > 20_000) throw new Error("Role or instructions are too long.");
-    await this.patchConv(id, { botRole: role.trim(), botInstructions: instructions.trim() });
+    await this.patchConv(id, { botRole: role.trim(), botInstructions: instructions.trim(), ...(extras ? botExtras(extras, true) : {}) });
+    this.announce();
+  }
+
+  /** The Studio's "Not now" on a blueprint's suggested responsibility. */
+  dismissSuggestion() {
+    if (this.state.botSuggestion) this.set({ botSuggestion: undefined });
   }
 
   async botLock(id: string) { return this.platform.store.get(K.lock(id)); }
-  async recoverBot(id: string, observed: unknown) { return this.store.recoverBotLock(id, observed); }
+  async recoverBot(id: string, observed: unknown) {
+    const ok = await this.store.recoverBotLock(id, observed);
+    await this.refreshBotStatus(id);
+    if (ok) this.announce();
+    return ok;
+  }
   async botDeletion(id: string) {
     const value = await this.platform.store.get<{ deleted?: boolean }>(K.outbox(id));
     return value?.deleted === true ? value : undefined;
   }
-  async recoverBotDeletion(id: string, observed: unknown) { return this.store.recoverBotDeletion(id, observed); }
+  async recoverBotDeletion(id: string, observed: unknown) {
+    const ok = await this.store.recoverBotDeletion(id, observed);
+    await this.refreshBotStatus(id);
+    return ok;
+  }
+
+  /**
+   * Look at the open bot's claims again: the lock a run (or a settings change) holds while it works, and an interrupted
+   * deletion. The recovery banner shows only what is stuck; a healthy bot shows nothing.
+   */
+  async refreshBotStatus(id: string | undefined = this.state.conv?.id): Promise<BotStatus | undefined> {
+    if (!id || this.state.conv?.id !== id || !this.state.conv.bot) return undefined;
+    const [locked, deletion] = await Promise.all([this.botLock(id).catch(() => undefined), this.botDeletion(id).catch(() => undefined)]);
+    if (this.state.conv?.id !== id) return undefined;
+    const status: BotStatus = { convId: id, ...(locked ? { locked } : {}), ...(deletion ? { deletion } : {}), checkedAt: Date.now() };
+    const prev = this.state.botStatus;
+    // While a lock is held its age decides whether the banner shows, so a look that finds the same lock still re-renders.
+    const same = prev?.convId === id && JSON.stringify(prev.locked) === JSON.stringify(status.locked) && JSON.stringify(prev.deletion) === JSON.stringify(status.deletion);
+    if (!same || locked) this.set({ botStatus: status });
+    // A lock that is still young may be a settings change or a run starting elsewhere: look once more when it would show.
+    clearTimeout(this.lockRecheck);
+    const age = Date.now() - (lockAt(locked) ?? 0);
+    if (locked && lockAt(locked) !== undefined && age <= LOCK_QUIET_MS && !this.state.sessions[id]?.running && !this.disposed) {
+      this.lockRecheck = setTimeout(() => void this.refreshBotStatus(id), LOCK_QUIET_MS - age + 500);
+    }
+    return status;
+  }
 
   /** A new, empty chat. Runs in other chats keep going. */
   newChat() {
     // A draft that already started keeps running (it is in `pending` until its chat exists); an unused one is dropped.
     this.draftSession = undefined;
-    this.set({ conv: undefined, attachments: [], failedSend: undefined, session: idleSession() });
+    clearTimeout(this.lockRecheck);
+    this.set({ conv: undefined, attachments: [], failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false });
     try {
       this.mini.ui.setTitle("New chat", "Agent");
     } catch {
@@ -1082,6 +1203,69 @@ export class Controller {
     return r;
   }
 
+  // ---------------------------------------------------------------- Ensemble and responsibilities (Bot Studio)
+
+  /** Ensemble (2×2 verify) for the next message: two teams of two answer it independently and the answers are compared. */
+  setEnsemble(on: boolean) {
+    if (this.state.ensemble !== on) this.set({ ensemble: on });
+  }
+
+  private hasAction(id: string): boolean {
+    return this.state.actions.some((a) => a.id === id);
+  }
+
+  /** The open bot's responsibilities: Recipes routines that message it on a schedule. Quietly empty without Recipes. */
+  async loadRoutines(convId: string | undefined = this.state.conv?.id) {
+    if (!convId || this.state.conv?.id !== convId || !this.state.conv.bot) return;
+    const prev = this.state.routines?.convId === convId ? this.state.routines : undefined;
+    this.set({ routines: { convId, list: prev?.list ?? [], available: prev?.available ?? false, loading: true, notice: prev?.notice, error: prev?.error } });
+    let next: RoutinesState;
+    try {
+      const res = await this.mini.invoke("recipes.routine.list.v1", {});
+      next = res.status === "ok" ? { convId, loading: false, available: true, list: routinesFor(res.output, convId) } : { convId, loading: false, available: false, list: [] };
+    } catch {
+      next = { convId, loading: false, available: false, list: [] }; // Recipes is not installed, or this is not inside Mini
+    }
+    if (this.state.conv?.id !== convId) return;
+    const cur = this.state.routines;
+    this.set({ routines: { ...next, notice: cur?.notice, error: cur?.error } });
+  }
+
+  /** Run a responsibility now: it sends its message to the bot as if its time had come. */
+  async runRoutine(id: string) {
+    await this.routineAction(id, "recipes.routine.run.v1", { id }, (out) => {
+      const o = (out ?? {}) as { started?: boolean; skipped?: boolean; reason?: string };
+      return o.skipped ? `Not started: ${o.reason ?? "it is already running"}.` : "Started. The bot reports here when it is done.";
+    });
+  }
+
+  /** Pause or resume a responsibility. */
+  async setRoutineEnabled(id: string, on: boolean) {
+    // Recipes has pause and resume; a newer one may offer only a general update.
+    const direct = on ? "recipes.routine.resume.v1" : "recipes.routine.pause.v1";
+    const viaUpdate = !this.hasAction(direct) && this.hasAction("recipes.routine.update.v1");
+    await this.routineAction(id, viaUpdate ? "recipes.routine.update.v1" : direct, viaUpdate ? { id, enabled: on } : { id }, () => (on ? "Resumed." : "Paused. It won't run until you resume it."));
+  }
+
+  private async routineAction(id: string, action: string, input: unknown, ok: (out: unknown) => string) {
+    const r = this.state.routines;
+    if (!r || r.busy) return;
+    this.set({ routines: { ...r, busy: id, notice: undefined, error: undefined } });
+    let notice: string | undefined;
+    let error: string | undefined;
+    try {
+      const res = await this.mini.invoke(action, input);
+      if (res.status === "ok") notice = ok(res.output);
+      else if (res.status === "pending") notice = "Waiting for your OK in Requests.";
+      else error = res.error?.message ?? "Recipes did not allow that.";
+    } catch (e) {
+      error = errMessage(e);
+    }
+    const cur = this.state.routines;
+    if (cur && cur.convId === r.convId) this.set({ routines: { ...cur, busy: undefined, notice, error } });
+    await this.loadRoutines(r.convId);
+  }
+
   // ---------------------------------------------------------------- runs of other chats (H3)
 
   private allSessions(): AgentSession[] {
@@ -1103,6 +1287,7 @@ export class Controller {
       return;
     }
     await this.mini.kv.set(STOP_KEY(runId), Date.now());
+    this.announce();
   }
 
   /**
@@ -1112,14 +1297,20 @@ export class Controller {
   async requestPause(runId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.pause();
-    else await this.mini.kv.set(K.ctl(runId), { cmd: "pause", at: Date.now() });
+    else {
+      await this.mini.kv.set(K.ctl(runId), { cmd: "pause", at: Date.now() });
+      this.announce();
+    }
     this.markPause(runId, "pausing");
   }
 
   async requestResume(runId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.resumeRun();
-    else await this.mini.kv.set(K.ctl(runId), { cmd: "resume", at: Date.now() });
+    else {
+      await this.mini.kv.set(K.ctl(runId), { cmd: "resume", at: Date.now() });
+      this.announce();
+    }
     this.markPause(runId, "none");
   }
 
@@ -1137,7 +1328,10 @@ export class Controller {
   async takeOver(runId: string, conversationId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.takeOver();
-    else await this.mini.kv.set(K.ctl(runId), { cmd: "takeover", at: Date.now() });
+    else {
+      await this.mini.kv.set(K.ctl(runId), { cmd: "takeover", at: Date.now() });
+      this.announce();
+    }
     this.markPause(runId, "pausing");
     this.set({ tasks: { ...this.state.tasks, runs: this.state.tasks.runs.map((r) => (r.id === runId ? { ...r, takenOver: true } : r)) } });
     await this.open(conversationId);
@@ -1156,7 +1350,10 @@ export class Controller {
   async handBack(runId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.handBack();
-    else await this.mini.kv.set(K.ctl(runId), { cmd: "handback", at: Date.now() });
+    else {
+      await this.mini.kv.set(K.ctl(runId), { cmd: "handback", at: Date.now() });
+      this.announce();
+    }
     this.markPause(runId, "none");
   }
 
@@ -1181,6 +1378,7 @@ export class Controller {
     // A pause that was asked for stays "pausing" until the run's record says it holds; a run that ended is no longer pausing.
     const pausing = this.state.tasks.pausing.filter((id) => sorted.some((r) => r.id === id && (r.status === "running" || r.status === "waiting") && !r.paused));
     this.set({ tasks: { loaded: true, runs: sorted, queued, days, totals, pausing } });
+    this.schedulePoll();
   }
 
   /** Publish this view's runs that wait for a slot so the Tasks view in any pane lists them. */
@@ -1210,6 +1408,7 @@ export class Controller {
 
   private onSession(sess: AgentSession, st: SessionState) {
     const id = st.conversationId;
+    const wasRunning = !!(id ? this.state.sessions[id]?.running : this.state.session.running && this.isCurrent(sess, id));
     const sessions = { ...this.state.sessions };
     if (id) {
       if (st.running || st.queue.length) sessions[id] = st;
@@ -1221,9 +1420,17 @@ export class Controller {
     if (!st.running) {
       if (!id) this.pending = this.pending.filter((x) => x !== sess);
       void this.refreshList();
-      if (id && this.state.conv?.id === id) void this.store.getConversation(id).then((c) => c && this.markSeen(c));
+      if (id && this.state.conv?.id === id) {
+        void this.store.getConversation(id).then((c) => c && this.markSeen(c));
+        if (this.state.conv.bot) void this.refreshBotStatus(id);
+      }
     }
     void this.publishQueued();
+    // A run started or ended here: other panes look now, and this view polls only while one of its runs goes.
+    if (wasRunning !== st.running) {
+      this.announce();
+      this.schedulePoll(true);
+    }
   }
 
   /** A new chat's first conversation event belongs to the oldest session that started without one. */
@@ -1315,6 +1522,138 @@ export class Controller {
   private async refreshList() {
     const convs = await this.store.listConversations().catch(() => this.state.convs);
     this.set({ convs });
+    this.schedulePoll();
+  }
+
+  // ---------------------------------------------------------------- live sync: no idle work
+
+  /**
+   * Follow changes made elsewhere without a timer while idle. The view wakes when it comes back into sight or the window gets
+   * focus, on the host's events for this app (its requests, its schedules, `app.event`s its worker sends) and when another Agent
+   * pane says something changed. It polls only while a run is going or waiting somewhere, only while it can be seen.
+   */
+  private startLiveSync() {
+    if (this.liveStarted || this.disposed) return;
+    this.liveStarted = true;
+    const wake = () => this.wake();
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      const onVisibility = () => (viewVisible(this.shellVisible) ? this.wake() : this.stopPoll());
+      document.addEventListener("visibilitychange", onVisibility);
+      this.liveOffs.push(() => document.removeEventListener("visibilitychange", onVisibility));
+    }
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("focus", wake);
+      this.liveOffs.push(() => window.removeEventListener("focus", wake));
+    }
+    // The shell says when this view is shown or parked: a parked pane is still a visible document.
+    try {
+      this.liveOffs.push(this.mini.on("visibility", (v) => {
+        this.shellVisible = v !== false;
+        if (this.shellVisible) this.wake();
+        else this.stopPoll();
+      }));
+    } catch {
+      // outside the shell
+    }
+    for (const type of ["request.created", "request.decided", "schedule.fired", "app.event"]) {
+      try {
+        this.liveOffs.push(this.mini.on(type, wake));
+      } catch {
+        // no event socket here (outside Mini)
+      }
+    }
+    this.channel = openLiveChannel(wake);
+    this.schedulePoll(true);
+  }
+
+  /** Something may have changed elsewhere: look now (a burst of reasons is read as one), then poll only if a run is live. */
+  wake() {
+    if (this.disposed || !this.liveStarted) return;
+    clearTimeout(this.wakeTimer);
+    this.wakeTimer = setTimeout(() => {
+      this.wakeTimer = undefined;
+      if (this.disposed || !viewVisible(this.shellVisible)) return;
+      void this.runSync().then(() => this.schedulePoll(true));
+    }, WAKE_DEBOUNCE_MS);
+  }
+
+  /** Tell the other Agent panes of this window to look (a run started, ended, or was asked to stop or pause). */
+  private announce() {
+    try {
+      this.channel?.postMessage({ at: Date.now() });
+    } catch {
+      // closed
+    }
+  }
+
+  private ownRunning(): boolean {
+    return this.allSessions().some((x) => x.snapshot.running);
+  }
+
+  private liveInputs(): LiveInputs {
+    const t = this.state.tasks;
+    return {
+      ownRunning: this.ownRunning(),
+      publishedQueue: !!this.lastQueued,
+      statuses: [this.state.conv?.lastStatus, ...this.state.convs.map((c) => c.lastStatus), ...(t.loaded ? t.runs.map((r) => r.status) : [])],
+    };
+  }
+
+  private stopPoll() {
+    clearTimeout(this.pollTimer);
+    this.pollTimer = undefined;
+  }
+
+  /** Poll if (and only if) something live needs it and the view can be seen. `reset`: start again from the shortest delay. */
+  private schedulePoll(reset = false) {
+    if (this.disposed || !this.liveStarted) return;
+    if (reset) {
+      this.stopPoll();
+      this.pollDelay = LIVE_POLL_MS;
+    }
+    if (!viewVisible(this.shellVisible) || !needsLivePoll(this.liveInputs())) {
+      this.stopPoll();
+      this.pollDelay = LIVE_POLL_MS;
+      return;
+    }
+    if (this.pollTimer || this.inflight) return; // the poll in flight schedules the next one
+    this.pollTimer = setTimeout(() => void this.pollOnce(), this.pollDelay);
+  }
+
+  private async pollOnce() {
+    this.pollTimer = undefined;
+    if (this.disposed) return;
+    const changed = await this.runSync();
+    // A run that keeps changing is followed every 2 s; one that looks stuck is checked less and less often, up to every 30 s.
+    this.pollDelay = nextPollDelay(this.pollDelay, changed, this.ownRunning());
+    this.schedulePoll();
+  }
+
+  /** One sync at a time; a reason that arrives meanwhile runs it once more. */
+  private runSync(): Promise<boolean> {
+    if (this.inflight) {
+      this.syncAgain = true;
+      return this.inflight;
+    }
+    const run = async () => {
+      let changed = false;
+      try {
+        do {
+          this.syncAgain = false;
+          changed = (await this.sync().catch(() => false)) || changed;
+        } while (this.syncAgain && !this.disposed);
+      } finally {
+        this.inflight = undefined;
+      }
+      return changed;
+    };
+    this.inflight = run();
+    return this.inflight;
+  }
+
+  /** Is a poll timer set right now (tests: an idle view has none), and with which delay. */
+  livePoll(): { polling: boolean; delay: number } {
+    return { polling: !!this.pollTimer, delay: this.pollTimer ? this.pollDelay : 0 };
   }
 
   /** Pick up runs started elsewhere (another pane, the CLI), stop and pause requests for our runs, and our waiting list. */
@@ -1323,9 +1662,10 @@ export class Controller {
     return this.sync();
   }
 
-  private async sync() {
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+  private async sync(): Promise<boolean> {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
     let ownRunning = false;
+    let changed = false;
     for (const sess of this.allSessions()) {
       const rid = sess.snapshot.runId;
       if (!sess.snapshot.running) continue;
@@ -1335,10 +1675,12 @@ export class Controller {
       if (stop) {
         sess.stop();
         this.mini.kv.delete(STOP_KEY(rid)).catch(() => {});
+        changed = true;
         continue;
       }
       const ctl = await this.mini.kv.get<{ cmd?: string }>(K.ctl(rid)).catch(() => undefined);
       if (ctl && typeof ctl === "object") {
+        changed = true;
         this.mini.kv.delete(K.ctl(rid)).catch(() => {});
         if (ctl.cmd === "pause") {
           sess.pause();
@@ -1357,14 +1699,24 @@ export class Controller {
     }
     if (ownRunning || this.lastQueued) void this.publishQueued();
     const cur = this.state.conv;
-    if (cur && this.state.sessions[cur.id]?.running) return; // the open chat streams in through events
+    if (cur && this.state.sessions[cur.id]?.running) return true; // the open chat streams in through events
     const convs = await this.store.listConversations().catch(() => undefined);
-    if (!convs) return;
-    const changed = JSON.stringify(convs) !== JSON.stringify(this.state.convs);
-    if (changed) this.set({ convs });
+    if (!convs) return changed;
+    const listChanged = JSON.stringify(convs) !== JSON.stringify(this.state.convs);
+    if (listChanged) this.set({ convs });
+    changed ||= listChanged;
     if (cur) {
       const s = convs.find((c) => c.id === cur.id);
-      if (s && (s.updatedAt !== cur.updatedAt || s.lastStatus === "running" || s.lastStatus === "waiting")) await this.open(cur.id);
+      if (s && (s.updatedAt !== cur.updatedAt || s.lastStatus === "running" || s.lastStatus === "waiting")) {
+        const moved = s.updatedAt !== cur.updatedAt;
+        changed ||= moved;
+        await this.open(cur.id);
+        // A responsibility just ran (or one is going): its next run time moved.
+        if (moved && cur.bot) void this.loadRoutines(cur.id);
+      } else if (cur.bot) await this.refreshBotStatus(cur.id);
     }
+    // The Tasks view lists runs of every chat: keep it in step while something there is live.
+    if (this.state.tasks.loaded && this.state.tasks.runs.some((r) => r.status === "running" || r.status === "waiting")) await this.loadTasks();
+    return changed || ownRunning;
   }
 }

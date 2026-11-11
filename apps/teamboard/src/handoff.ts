@@ -44,6 +44,7 @@ export function buildTaskPrompt(task: Task, board?: BoardShape, extra: HandoffCo
   const lines = [
     `Please work on this task from my ${where}.`,
     "",
+    `Card ID: ${task.id}`,
     `Task: ${task.title}`,
     `Status: ${status}`,
     `Priority: ${priorityOf(task, board)}`,

@@ -54,6 +54,7 @@ const sdk = vi.hoisted(() => {
         set: vi.fn(async (key: string, value: unknown, _ws?: string) => { kv.set(key, JSON.parse(JSON.stringify(value))); }),
       },
       ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
+      call: vi.fn(async (_action: string, _args?: unknown): Promise<unknown> => ({})),
       on: () => () => {},
       sidebar: { on: () => () => {}, set: vi.fn(async () => {}) },
       portal: { request: vi.fn(async () => { throw new Error("the portal must not be called on a personal board"); }) },
@@ -339,4 +340,47 @@ describe("Board view in a local workspace", () => {
     await act(async () => { run.click(); });
     expect(sdk.mini.ui.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" }));
   });
+  it("saves an external agent assignee cleanly without failing Bot dispatch, and coalesces BotRun lookups", async () => {
+    sdk.mini.call.mockImplementation(async (action: string) => {
+      if (action === "agent.conversations.list.v1") return { conversations: [{ id: "bot_1", title: "Scout", bot: true }] };
+      if (action === "agent.runs.list.v1") return { runs: [{ id: "run_a", status: "done" }, { id: "run_b", status: "done" }] };
+      return {};
+    });
+    const { Board } = await import("../src/Board");
+    const { BotRun, notifyBotRun } = await import("../src/parts");
+    notifyBotRun("reset");
+    await act(async () => { render(h(Board, { ctx: { workspace: "local:ws_ui" } }), host); });
+    await flush();
+    await act(async () => { (host.querySelector("[data-task]") as HTMLButtonElement).click(); });
+    await flush(2);
+    const sel = document.querySelector("#ts-who") as HTMLSelectElement;
+    sel.value = "agent:+new";
+    await act(async () => { sel.dispatchEvent(new Event("change", { bubbles: true })); });
+    const name = document.querySelector('input[aria-label="Agent name"]') as HTMLInputElement;
+    name.value = "Claude Code";
+    await act(async () => { name.dispatchEvent(new Event("input", { bubbles: true })); });
+    const save = [...document.querySelectorAll("button")].find((b) => b.textContent === "Save") as HTMLButtonElement;
+    await act(async () => { save.click(); });
+    await flush(3);
+    expect(document.querySelector(".mini-sheet")).toBeNull();
+
+    sdk.kv.set("bot-run:t1", { runId: "run_a" });
+    sdk.kv.set("bot-run:t2", { runId: "run_b" });
+    sdk.mini.call.mockClear();
+    const badges = document.createElement("div");
+    document.body.append(badges);
+    await act(async () => { render(h("div", null, h(BotRun, { taskId: "t1" }), h(BotRun, { taskId: "t2" })), badges); });
+    await flush(3);
+    expect(badges.querySelectorAll(".bot-run")).toHaveLength(2);
+    expect(sdk.mini.call.mock.calls.filter((c) => c[0] === "agent.runs.list.v1")).toHaveLength(1);
+    render(null, badges);
+    badges.remove();
+  });
+});
+
+it("labels Bot run states and includes a card identifier in handoffs", async () => {
+  const { botRunLabel } = await import("../src/parts");
+  expect(["running", "waiting", "done"].map(botRunLabel)).toEqual(["Working", "Needs approval", "Done"]);
+  expect(buildTaskPrompt(sample({ assignee: { kind: "agent", name: "Scout" } }))).toContain("Assignee: agent:Scout");
+  expect(buildTaskPrompt(sample())).toContain("Card ID: tsk_rs001");
 });

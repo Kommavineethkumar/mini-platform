@@ -1,10 +1,12 @@
 import { Fragment } from "preact";
+import { mini } from "@mini/sdk";
+import { buildTaskPrompt } from "./handoff";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
 import { assigneeFromValue, assigneeValue, explain, fieldsPatch, labelKind, parseLabels, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Comment, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskPatch } from "./portal";
-import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
+import { AssigneeMark, BlockedPill, RiskPills, focusOnMount, notifyBotRun } from "./parts";
 import { blockedByServer } from "./triage";
 import { FieldControl, FieldReadout } from "./fields";
 import { BlockedMoveDialog, DependencyPicker } from "./Blocked";
@@ -28,6 +30,7 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
   const [notes, setNotes] = useState(task.notes);
   const [column, setColumn] = useState(task.column);
   const [assignee, setAssignee] = useState(assigneeValue(task.assignee));
+  const [bots, setBots] = useState<{ id: string; title: string }[]>([]);
   const [agentName, setAgentName] = useState("");
   const [due, setDue] = useState(task.due ?? "");
   const [labels, setLabels] = useState(task.labels.join(", "));
@@ -47,6 +50,33 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
   const [text, setText] = useState("");
   const [posting, setPosting] = useState(false);
   const listEnd = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let live = true;
+    Promise.resolve().then(() => mini.call("agent.conversations.list.v1", { limit: 100 })).then((result) => {
+      const list = (result as { conversations?: { id: string; title: string; bot?: boolean }[] })?.conversations ?? [];
+      if (live) setBots(list.filter((c) => c.bot));
+    }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+
+  const fireAssignedEvent = async (t: Task) => {
+    if (t.assignee?.kind !== "agent") return;
+    try { await mini.call("recipes.trigger.event.v1", { event: "teamboard.task.assigned", payload: { taskId: t.id, title: t.title, assignee: `agent:${t.assignee.name}` } }); }
+    catch (e) { if ((e as { code?: string })?.code !== "not_found") throw e; }
+  };
+
+  const dispatch = async (t: Task) => {
+    if (t.assignee?.kind !== "agent") throw new Error("Assign this task to a Bot first.");
+    const matches = bots.filter((b) => b.title === t.assignee?.name);
+    if (matches.length !== 1) throw new Error(matches.length ? "Multiple Bots have this name. Give them unique names before dispatching." : "This Bot is unavailable.");
+    const bot = matches[0]!;
+    await fireAssignedEvent(t);
+    const result = await mini.call("agent.ask.v1", { conversationId: bot.id, prompt: buildTaskPrompt(t, data.board), mustExist: true, mode: "ask" });
+    const runId = (result as { runId?: string })?.runId;
+    if (runId) { await mini.kv.set(`bot-run:${t.id}`, { runId, conversationId: bot.id }); notifyBotRun(t.id); }
+    mini.ui.toast("Bot dispatched.");
+  };
 
   useEffect(() => {
     let live = true;
@@ -87,6 +117,14 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
     try {
       const t = await api.updateTask(task.id, force ? { ...patch, force: true } : patch);
       onSaved(t);
+      if (patch.assignee?.kind === "agent") {
+        const matches = bots.filter((b) => b.title === t.assignee?.name);
+        if (matches.length > 0) {
+          try { await dispatch(t); } catch (e) { setError(`Task saved, but dispatch failed: ${explain(e)}`); setSaving(false); return; }
+        } else {
+          await fireAssignedEvent(t).catch(() => {});
+        }
+      }
       onClose();
     } catch (e) {
       // a blocked task leaving the first column: ask before starting it anyway
@@ -134,13 +172,14 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
     ...people.map((p) => ({ value: `user:${p.id}`, label: p.id === meId ? `${p.name} (you)` : p.name })),
     // a person who left the board (or is not on it any more) stays selectable so saving does not drop them silently
     ...(task.assignee?.kind === "user" && !knownIds.has(task.assignee.id) ? [{ value: `user:${task.assignee.id}`, label: `${task.assignee.name} (no longer on this board)` }] : []),
-    ...agents.map((a) => ({ value: `agent:${a}`, label: `Agent: ${a}` })),
+    ...[...new Set([...bots.map((b) => b.title), ...agents])].map((a) => ({ value: `agent:${a}`, label: `${bots.some((b) => b.title === a) ? "Bot" : "Agent"}: ${a}` })),
     ...(canEdit ? [{ value: NEW_AGENT, label: "Another agent…" }] : []),
   ];
   const colName = data.board.columns.find((c) => c.id === task.column)?.name ?? task.column;
   const ready = orderMilestones(milestones.filter((m) => m.status === "open" || m.id === task.milestoneId));
   const msProgress = (m: Milestone) => milestoneProgress(m, data.tasks, data.board.columns[data.board.columns.length - 1]?.id);
-  // a high risk task needs an approver's yes before an agent runs it (organisation boards only)
+  const isLocalBot = task.assignee?.kind === "agent" && bots.some((b) => b.title === task.assignee?.name);
+  // a high risk task needs an approver's yes before an agent or bot runs it (organisation boards only)
   const run = gate === "open"
     ? (onRunWithAgent ? <Button icon="agent" onClick={() => onRunWithAgent(task)} title={dirty ? "Uses the task as last saved" : undefined}>Run with Agent</Button> : null)
     : canApprove
@@ -169,6 +208,7 @@ export function TaskSheet({ task, data, meId, api, today, agents, milestones = [
               {canDelete && <Button kind="danger" icon="trash" onClick={() => setConfirmDelete(true)}>Delete</Button>}
               <span class="grow" />
               {run}
+              {isLocalBot && gate === "open" && <Button disabled={saving || dirty} onClick={() => { setSaving(true); void dispatch(task).catch((e) => setError(explain(e))).finally(() => setSaving(false)); }}>Dispatch to Bot</Button>}
               <Button onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
               <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving}>{saving ? "Saving…" : "Save"}</Button>
             </>

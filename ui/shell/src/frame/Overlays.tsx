@@ -1,6 +1,6 @@
 // Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, ToastStack, type StackToast } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, ToastStack, formatShortcut, type StackToast } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision } from "@mini/types";
 import { api, explain } from "../api/client";
 import { appMenu, finishAppMenu } from "../state/appMenu";
@@ -88,12 +88,15 @@ export function Toasts() {
   );
 }
 
-// ---------------------------------------------------------------- shortcuts sheet (⌘/)
-const SHORTCUTS: [string, [string, string | string[]][]][] = [
-  ["General", [["Command palette", "⌘K"], ["All apps", "⇧⌘A"], ["Settings", "⌘,"], ["Keyboard shortcuts", "⌘/"], ["Close dialog or menu", "esc"]]],
-  ["Layout", [["Toggle sidebar", "⌘\\"], ["One pane", "⌘1"], ["Two panes", "⌘2"], ["Three panes", "⌘3"], ["Close view", "⌘W"]]],
-  ["Palette", [["Move through results", ["↑", "↓"]], ["Run", "↵"], ["Edit fields", "⇥"], ["Ask the agent instead", "⌘↵"]]],
-  ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", ["esc"]], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"]]],
+// ---------------------------------------------------------------- shortcuts sheet (Mod+/)
+/** A shortcut written the platform's way (`sc`: ⌘K on a Mac, Ctrl+K elsewhere), separate keys, or words. */
+type Keys = { sc: string } | string[] | string;
+const sc = (s: string): Keys => ({ sc: s });
+const SHORTCUTS: [string, [string, Keys][]][] = [
+  ["General", [["Command palette", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Close dialog or menu", sc("Esc")]]],
+  ["Layout", [["Toggle sidebar", sc("Mod+\\")], ["One pane", sc("Mod+1")], ["Two panes", sc("Mod+2")], ["Three panes", sc("Mod+3")], ["Close view", sc("Mod+W")]]],
+  ["Palette", [["Move through results", ["↑", "↓"]], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
+  ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", sc("Esc")], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"]]],
 ];
 export function ShortcutsSheet() {
   return (
@@ -101,7 +104,7 @@ export function ShortcutsSheet() {
       <div class="sc-grid">
         {SHORTCUTS.flatMap(([g, rows]) => [
           <h4 key={g}>{g}</h4>,
-          ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{typeof k === "string" && /^.{1,3}$/.test(k) || (typeof k === "string" && k === "esc") ? <Kbd>{k}</Kbd> : Array.isArray(k) ? k.map((p) => <Kbd>{p}</Kbd>) : <span class="muted" style={{ fontSize: 12 }}>{k}</span>}</span>]),
+          ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{Array.isArray(k) ? k.map((p) => <Kbd>{p}</Kbd>) : typeof k === "object" ? <Kbd>{formatShortcut(k.sc)}</Kbd> : <span class="muted" style={{ fontSize: 12 }}>{k}</span>}</span>]),
         ])}
       </div>
     </Dialog>
