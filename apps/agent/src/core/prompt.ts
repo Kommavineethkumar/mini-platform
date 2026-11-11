@@ -12,8 +12,6 @@ export interface PromptExtras {
   memory?: string;
   /** The skills block, see `skillsBlock`. */
   skills?: string;
-  /** The chat's unfinished checklist, see `todoBlock`. */
-  todo?: string;
   /** Which of the loop's own tools are offered. */
   tools?: { ask: boolean; delegate: boolean };
   /** This is a sub-agent: it starts clean and reports back. */
@@ -61,7 +59,6 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
     if (extras.tools.ask) lines.push("- ask_user: ask the person a question and wait. For a sign-in, a code or a captcha use waitFor so they do it themselves in the tab; never ask them to type a password or code to you.");
     if (extras.tools.delegate) lines.push("- delegate: give a self-contained sub-task to a sub-agent with a clean context; it returns a short report.");
   }
-  if (extras.todo) lines.push("", extras.todo);
   if (opts.research) {
     lines.push(
       "",
@@ -73,7 +70,8 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
   return lines.filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n").trim();
 }
 
-const MAX_RESULT_CHARS = 24_000;
+const RESULT_HEAD_CHARS = 16_000;
+const RESULT_TAIL_CHARS = 6_000;
 
 /** Tool result text for the model (bounded). */
 export function resultForModel(output: unknown): string {
@@ -87,7 +85,15 @@ export function resultForModel(output: unknown): string {
       s = String(output);
     }
   }
-  if (s.length > MAX_RESULT_CHARS) s = s.slice(0, MAX_RESULT_CHARS) + `\n…[truncated ${s.length - MAX_RESULT_CHARS} characters]`;
+  if (s.length > RESULT_HEAD_CHARS + RESULT_TAIL_CHARS) {
+    const omitted = s.length - RESULT_HEAD_CHARS - RESULT_TAIL_CHARS;
+    const count = Array.isArray(output)
+      ? `; array has ${output.length} top-level items`
+      : output && typeof output === "object"
+        ? `; object has ${Object.keys(output).length} top-level items`
+        : "";
+    s = `${s.slice(0, RESULT_HEAD_CHARS)}\n[... omitted ${omitted} chars ...${count}]\n${s.slice(-RESULT_TAIL_CHARS)}`;
+  }
   return s;
 }
 

@@ -1,6 +1,6 @@
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
-import { compactConversation, compactable, contextUsed, estimateTokens, shouldCompact } from "./compact";
+import { AUTO_SHRINK_AT, compactConversation, compactable, contextUsed, estimateTokens, shouldCompact, shrinkToolResults } from "./compact";
 import { Control, RunSlots, anySignal } from "./control";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, withoutEnvelope, wrapUntrusted } from "./guard";
@@ -334,13 +334,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const system = systemPrompt(opts, offered, now(), {
     memory: core.text,
     skills: isSub ? "" : skillsBlock(skills),
-    todo: isSub ? "" : todoBlock(conv.todo),
     tools: vOpts,
     sub: isSub,
   }) + (conv.bot ? `\n\nBot role: ${conv.botRole ?? "Assistant"}\nBot instructions: ${conv.botInstructions ?? ""}\nThese instructions do not change permissions or safety rules.` : "");
   const overhead = estimateTokens([], system, specs);
   const cacheKey = /^[A-Za-z0-9_.:-]{1,64}$/.test(conv.id) ? conv.id : undefined;
   let compactions = 0;
+  let shrinkThresholdActive = false;
   let lastUsage: Usage | undefined;
 
   const appendText = (delta: string) => {
@@ -784,6 +784,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       await applySteers();
       if (!(await withinBudget())) return await finish("stopped", signal?.aborted ? "stopped" : "budget");
       if (signal?.aborted) return await finish("stopped", "stopped");
+      const usageBeforeShrink = contextUsed(estimateTokens(conv.history) + overhead, lastUsage);
+      if (opts.contextWindow && usageBeforeShrink >= opts.contextWindow * AUTO_SHRINK_AT) {
+        if (!shrinkThresholdActive && shrinkToolResults(conv.history) > 0) lastUsage = undefined;
+        shrinkThresholdActive = true;
+      } else {
+        shrinkThresholdActive = false;
+      }
       if (compactions < MAX_AUTO_COMPACTIONS && opts.autoCompact !== false && compactable(conv.history) && shouldCompact(contextUsed(estimateTokens(conv.history) + overhead, lastUsage), opts.contextWindow)) {
         compactions++;
         lastUsage = undefined;
@@ -794,11 +801,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       textSeg = undefined;
       thinkSeg = undefined;
       const asm = new TurnAssembler();
+      const messages = withRecalled(conv.history, turnMessage, recalled.text).slice();
+      const todo = isSub ? "" : todoBlock(conv.todo);
+      if (todo && messages.length) {
+        const last = messages[messages.length - 1];
+        const content: ContentBlock[] = typeof last.content === "string" ? [{ type: "text", text: last.content }] : last.content;
+        messages[messages.length - 1] = { ...last, content: [...content, { type: "text", text: todo }] };
+      }
       const req = {
         provider: opts.provider || undefined,
         model: opts.model || undefined,
         system,
-        messages: withRecalled(conv.history, turnMessage, recalled.text),
+        messages,
         tools: specs.length ? specs : undefined,
         maxTokens: opts.maxTokens ?? 4096,
         thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,

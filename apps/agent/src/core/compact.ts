@@ -8,6 +8,7 @@ import { addUsage } from "./stream";
 import type { AgentPlatform, ContentBlock, Conversation, ModelMessage, ToolSpec, Usage } from "./types";
 
 export const AUTO_COMPACT_AT = 0.75;
+export const AUTO_SHRINK_AT = 0.6;
 /** Characters per token for the estimate (deliberately on the low side so we compact a little early). */
 const CHARS_PER_TOKEN = 3.5;
 const TRANSCRIPT_TOOL_CHARS = 800;

@@ -91,6 +91,7 @@ export function buildTools(actions: ActionInfo[], f: ToolFilter): ToolMap {
     const desc = [`${app}${a.title}.`, a.description ?? "", `[${a.id}] ${EFFECT_NOTE[a.sideEffect] ?? ""}`].filter(Boolean).join(" ");
     specs.push({ name, description: desc.slice(0, 1024), inputSchema: toObjectSchema(a.input) });
   }
+  specs.sort((a, b) => a.name.localeCompare(b.name));
   return { specs, byName, nameOf };
 }
 
