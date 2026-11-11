@@ -238,11 +238,12 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     wb = wb.with_window_icon(crate::icon::window_icon());
     #[cfg(target_os = "macos")]
     crate::icon::set_macos_app_icon();
+    // The title bar (titlebar.rs): on macOS transparent, the traffic lights floating over the sidebar and the shell drawing
+    // the rest; on Windows and Linux the operating system's own, so Snap Layouts, Aero Snap and the window manager's
+    // controls keep working.
+    wb = crate::titlebar::TitleBar::current().apply(wb);
     #[cfg(target_os = "macos")]
     {
-        use tao::platform::macos::WindowBuilderExtMacOS;
-        // Traffic lights float over the sidebar; the shell draws the rest of the title bar.
-        wb = wb.with_titlebar_transparent(true).with_fullsize_content_view(true).with_title_hidden(true);
         // Glass window: NSVisualEffectView behind a transparent shell (see native.rs / macos.rs).
         wb = wb.with_transparent(true);
     }

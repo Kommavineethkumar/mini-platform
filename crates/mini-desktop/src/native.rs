@@ -647,11 +647,12 @@ impl Native {
         if let (Some(x), Some(y)) = (geometry.x, geometry.y) {
             wb = wb.with_position(LogicalPosition::new(x, y));
         }
+        // The same title bar as the main window (titlebar.rs): on macOS transparent over glass with the traffic lights in the
+        // shell's slim bar; on Windows and Linux the native one.
+        wb = crate::titlebar::TitleBar::current().apply(wb);
         #[cfg(target_os = "macos")]
         {
-            use tao::platform::macos::WindowBuilderExtMacOS;
-            // The same chrome as the main window: a transparent title bar over glass, the traffic lights in the shell's slim bar.
-            wb = wb.with_titlebar_transparent(true).with_fullsize_content_view(true).with_title_hidden(true).with_transparent(true);
+            wb = wb.with_transparent(true);
         }
         #[cfg(windows)]
         if self.backdrop != crate::win::Backdrop::None {
