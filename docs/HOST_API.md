@@ -120,7 +120,7 @@ The file is also re-read when it changes on disk (checked on each of these calls
 * `host.process/run {command, args, cwd, timeoutMs}` → `{code, signal, stdout, stderr, timedOut, truncated:{stdout,stderr}}` (timeout is a normal result)
 * `host.fs/stat {path}` → `{exists, name?, kind?, size?, mtime?, readonly?}` (missing path → `exists:false`)
 
-RD1 file handlers may declare `types` and `extensions`; the host filters `open.file` and `share.file` candidates using MIME or path extension. `GET /api/v1/intents` accepts `path` and `mime` query parameters to filter file handlers. `open.file` data is `{path, mime?, page?}`.
+RD1 file handlers may declare `types` and `extensions`; the host filters `open.file` and `share.file` candidates using MIME or path extension. `GET /api/v1/intents` accepts `path`, `name`, and `mime` query parameters to filter file handlers when `intent` is `open.file` or `share.file`. `open.file` data is `{path, mime?, page?}`.
 
 CP6 manifests may declare `audience: "any" | "person"` (default `any`). Person-only apps cannot be required in org/workspace templates; the host excludes their widgets in org contexts, and the portal rejects them in team dashboard layouts.
 * `host.pty/list` → `{sessions:[{id, cwd, shell, pid, cols, rows, startedAt, status, exitCode?}]}`

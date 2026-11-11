@@ -217,7 +217,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
       if (p === "/api/v1/intents" && req.method === "GET") {
         const intent = url.searchParams.get("intent");
         const fileData = { path: url.searchParams.get("path") ?? undefined, name: url.searchParams.get("name") ?? undefined, mime: url.searchParams.get("mime") ?? undefined };
-        const hasFileData = !!(fileData.path || fileData.name || fileData.mime);
+        const hasFileData = ["open.file", "share.file"].includes(intent) && !!(fileData.path || fileData.name || fileData.mime);
         const handlers = [...apps.values()].flatMap((a) => (a.manifest.intents ?? []).filter((d) => (!intent || d.intent === intent) && (!hasFileData || intentAccepts(d, fileData))).map((d) => ({ id: `${a.manifest.id}/${d.action ?? `view:${d.view}`}`, intent: d.intent, appId: a.manifest.id, appName: a.manifest.name, title: d.title, kind: d.action ? "action" : "view", ...(d.action ? { action: d.action } : {}), ...(d.view ? { view: d.view } : {}), ...(d.types?.length ? { types: d.types } : {}), ...(d.extensions?.length ? { extensions: d.extensions } : {}) })));
         return json(res, 200, { handlers });
       }
