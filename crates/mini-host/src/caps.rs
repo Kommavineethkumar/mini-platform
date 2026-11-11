@@ -353,19 +353,67 @@ fn shell_views(state: &S, app: &mini_contract::InstalledApp, call: CapCall) -> M
 /// Core pages the shell can open for `appId: "core"` (settings may carry a sub-route, e.g. `settings/accounts`).
 const CORE_PAGES: [&str; 8] = ["settings", "library", "requests", "activity", "onboarding", "map", "vault", "widgets"];
 
+/// The context a `view.open` targets (`args.context`, CONTRACT § 5 `openView`). Without one it is the caller's context.
+/// With one it must be a workspace the person has: a local workspace, or an account/org/workspace/project from the
+/// cached account tree. A portal workspace may be named bare (`ws_2` with `account`) or prefixed (`acct_1/ws_2`).
+/// A project the cached tree does not list yet (made a moment ago) falls back to its workspace; anything else unknown
+/// is refused, so an app can never move the person into a context they do not have.
+pub fn target_context(state: &S, ctx: &Context, args: &Value) -> MiniResult<Option<Context>> {
+    let Some(raw) = args.get("context").filter(|v| !v.is_null()) else { return Ok(None) };
+    let bad = || MiniError::invalid("context must be an object with a workspace.");
+    let mut want: Context = serde_json::from_value(raw.clone()).map_err(|_| bad())?;
+    want.workspace = want.workspace.trim().to_string();
+    if want.workspace.is_empty() || want.workspace.len() > 400 {
+        return Err(bad());
+    }
+    for v in [&mut want.account, &mut want.org, &mut want.project] {
+        if v.as_deref().is_some_and(|x| x.trim().is_empty()) {
+            *v = None;
+        }
+    }
+    if let Some(acct) = &want.account {
+        if !want.workspace.starts_with("local:") && !want.workspace.starts_with(&format!("{acct}/")) {
+            let bare = want.workspace.rsplit('/').next().unwrap_or_default().to_string();
+            want.workspace = format!("{acct}/{bare}");
+        }
+    }
+    if let Some(k) = dispatch::known_context(state, &want)? {
+        return Ok(Some(k));
+    }
+    if want.project.is_some() {
+        let ws_only = Context { project: None, ..want.clone() };
+        if let Some(k) = dispatch::known_context(state, &ws_only)? {
+            return Ok(Some(k));
+        }
+    }
+    if want == *ctx {
+        return Ok(Some(ctx.clone()));
+    }
+    Err(MiniError::not_found("That workspace is not one of yours."))
+}
+
 pub fn open_view(state: &S, ctx: &Context, app_id: &str, args: &Value, by: &Actor) -> MiniResult<Value> {
+    // A cross-context open is checked against the target context: the app must be there, not where the person is now.
+    let target = target_context(state, ctx, args)?;
+    let ctx = target.as_ref().unwrap_or(ctx);
+    let with_context = |mut payload: Value| {
+        if let Some(t) = &target {
+            payload["context"] = serde_json::to_value(t).unwrap_or(Value::Null);
+        }
+        payload
+    };
     if app_id == "core" {
         let view_id = args.get("viewId").or_else(|| args.get("view")).and_then(|v| v.as_str()).unwrap_or("library").to_string();
         let page = view_id.split('/').next().unwrap_or_default();
         if !CORE_PAGES.contains(&page) {
             return Err(MiniError::not_found(format!("Mini has no page {view_id}.")));
         }
-        let payload = json!({
+        let payload = with_context(json!({
             "appId": "core",
             "viewId": view_id,
             "params": args.get("params").cloned().unwrap_or(Value::Null),
             "by": by,
-        });
+        }));
         state.emit(Event::new("view.open", payload.clone()));
         return Ok(payload);
     }
@@ -395,14 +443,14 @@ pub fn open_view(state: &S, ctx: &Context, app_id: &str, args: &Value, by: &Acto
         }
         None => view.default.clone().or_else(|| view.slots.first().cloned()).unwrap_or_else(|| "pane".into()),
     };
-    let payload = json!({
+    let payload = with_context(json!({
         "appId": app.id,
         "version": app.version,
         "viewId": view_id,
         "slot": slot,
         "params": args.get("params").cloned().unwrap_or(Value::Null),
         "by": by,
-    });
+    }));
     state.emit(Event::new("view.open", payload.clone()));
     Ok(payload)
 }
@@ -519,4 +567,97 @@ fn notify_sessions(state: &S, app: &mini_contract::InstalledApp, call: CapCall) 
         state.emit(Event::new("sessions.changed", json!({ "appId": app.id })));
     }
     Ok(CapOutput::Json(json!({ "count": count })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::HostBuilder;
+
+    fn host() -> (tempfile::TempDir, crate::Host) {
+        let dir = tempfile::tempdir().unwrap();
+        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let st = &host.state;
+        st.store
+            .workspace_insert(&mini_store::LocalWorkspace { id: "local:ws_home".into(), name: "Home".into(), folder: None, created_at: 1 })
+            .unwrap();
+        st.store
+            .account_upsert(&mini_store::AccountRow {
+                id: "acct_1".into(),
+                portal_url: "https://portal.example".into(),
+                user: json!({ "id": "u_1", "email": "a@example.com", "name": "A" }),
+                me: json!({ "orgs": [{ "id": "org_b", "name": "B", "role": "member", "workspaces": [
+                    { "id": "ws_b", "name": "Team B", "role": "member", "projects": [{ "id": "prj_1", "name": "Launch", "role": "member" }] }
+                ] }] }),
+                status: "online".into(),
+                token_item: None,
+                created_at: 1,
+                updated_at: 1,
+            })
+            .unwrap();
+        (dir, host)
+    }
+
+    fn here() -> Context {
+        Context { workspace: "local:ws_home".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn no_context_keeps_the_callers() {
+        let (_d, h) = host();
+        assert_eq!(target_context(&h.state, &here(), &json!({ "viewId": "main" })).unwrap(), None);
+        assert_eq!(target_context(&h.state, &here(), &json!({ "context": null })).unwrap(), None);
+    }
+
+    #[test]
+    fn portal_context_resolves_bare_or_prefixed() {
+        let (_d, h) = host();
+        let want = Context { account: Some("acct_1".into()), org: Some("org_b".into()), workspace: "acct_1/ws_b".into(), project: Some("prj_1".into()) };
+        let bare = json!({ "context": { "account": "acct_1", "org": "org_b", "workspace": "ws_b", "project": "prj_1" } });
+        assert_eq!(target_context(&h.state, &here(), &bare).unwrap(), Some(want.clone()));
+        let prefixed = json!({ "context": { "account": "acct_1", "workspace": "acct_1/ws_b", "project": "prj_1" } });
+        assert_eq!(target_context(&h.state, &here(), &prefixed).unwrap(), Some(want));
+    }
+
+    #[test]
+    fn unlisted_project_falls_back_to_its_workspace() {
+        let (_d, h) = host();
+        let v = json!({ "context": { "account": "acct_1", "workspace": "ws_b", "project": "prj_new" } });
+        let got = target_context(&h.state, &here(), &v).unwrap().unwrap();
+        assert_eq!(got.workspace, "acct_1/ws_b");
+        assert_eq!(got.project, None);
+    }
+
+    #[test]
+    fn unknown_or_malformed_contexts_are_refused() {
+        let (_d, h) = host();
+        for v in [
+            json!({ "context": { "account": "acct_1", "workspace": "ws_other" } }),
+            json!({ "context": { "account": "acct_9", "workspace": "ws_b" } }),
+            json!({ "context": { "workspace": "local:ws_nope" } }),
+            json!({ "context": { "account": "acct_1", "org": "org_x", "workspace": "ws_b" } }),
+            json!({ "context": { "workspace": "" } }),
+            json!({ "context": "local:ws_home" }),
+            json!({ "context": { "org": "org_b" } }),
+        ] {
+            assert!(target_context(&h.state, &here(), &v).is_err(), "{v}");
+        }
+        let local = json!({ "context": { "workspace": "local:ws_home" } });
+        assert_eq!(target_context(&h.state, &here(), &local).unwrap(), Some(here()));
+    }
+
+    #[test]
+    fn view_open_event_carries_the_target_context() {
+        let (_d, h) = host();
+        let mut rx = h.state.events.subscribe();
+        let args = json!({ "viewId": "library", "context": { "account": "acct_1", "workspace": "ws_b" } });
+        let out = open_view(&h.state, &here(), "core", &args, &Actor::User).unwrap();
+        assert_eq!(out["context"]["workspace"], "acct_1/ws_b");
+        assert_eq!(out["context"]["org"], "org_b");
+        let ev = rx.try_recv().unwrap();
+        assert_eq!(ev.kind, "view.open");
+        let plain = open_view(&h.state, &here(), "core", &json!({ "viewId": "library" }), &Actor::User).unwrap();
+        assert!(plain.get("context").is_none());
+        assert!(open_view(&h.state, &here(), "dev.mini.teamboard", &json!({ "context": { "workspace": "local:ws_nope" } }), &Actor::User).is_err());
+    }
 }

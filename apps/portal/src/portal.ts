@@ -1,7 +1,7 @@
 // One place that knows the portal API. Every endpoint the app uses is a function here;
 // every failure is a PortalError with words for people (see host.ts).
-import { mini, toPortalError } from "./host";
-import type { AgentRequest, AppConfig, EffectivePolicy, OrgTask, Skill, SkillVersion, Snapshot, SnapshotMeta, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Workspace } from "./types";
+import { mini, toPortalError, type PortalError } from "./host";
+import type { AccessReview, AccessReviewItem, AgentRequest, AppConfig, EffectivePolicy, Milestone, OrgTask, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
 import { activityDays, bare } from "./util";
 
 let account = "";
@@ -36,6 +36,16 @@ export function asList<T>(raw: unknown, ...keys: string[]): T[] {
 }
 
 const num = (...vals: unknown[]): number => { for (const v of vals) if (typeof v === "number" && Number.isFinite(v)) return v; return 0; };
+
+/** True when the portal does not have this route (an older portal): `404` or `405`, or `not_found` with no status. */
+export function isMissingRoute(e: unknown): boolean {
+  const p = toPortalError(e) as PortalError;
+  return p.status === 404 || p.status === 405 || (p.status === 0 && p.code === "not_found");
+}
+/** Run a call against a newer route; `null` when this portal does not have it, so the caller can fall back. */
+export async function orMissing<T>(p: Promise<T>): Promise<T | null> {
+  try { return await p; } catch (e) { if (isMissingRoute(e)) return null; throw e; }
+}
 
 // ---------------------------------------------------------------- me and organisations
 
@@ -87,7 +97,49 @@ export const patchWorkspace = (ws: string, body: { name?: string; slug?: string 
 export const deleteWorkspace = (ws: string) => req("DELETE", `/workspaces/${enc(ws)}`);
 export const projects = async (ws: string) => asList<Project>(await req("GET", `/workspaces/${enc(ws)}/projects`), "projects");
 export const createProject = (ws: string, body: { name: string; slug: string }) => req<any>("POST", `/workspaces/${enc(ws)}/projects`, body).then((r): Project => r?.project ?? r);
-export const patchProject = (p: string, body: { name?: string; slug?: string }) => req<any>("PATCH", `/projects/${enc(p)}`, body).then((r): Project => r?.project ?? r);
+export const patchProject = (p: string, body: ProjectPatch) => req<any>("PATCH", `/projects/${enc(p)}`, body).then((r): Project => r?.project ?? r);
+
+// ---------------------------------------------------------------- project management (migration 9)
+
+export function normSummary(r: any): ProjectSummary {
+  const t = r?.tasks ?? {}, m = r?.milestones ?? {};
+  return {
+    project: (r?.project ?? {}) as Project,
+    lead: r?.lead && typeof r.lead === "object" ? r.lead : null,
+    memberCount: num(r?.memberCount),
+    tasks: { total: num(t.total), open: num(t.open), done: num(t.done), overdue: num(t.overdue), blocked: num(t.blocked), byColumn: Array.isArray(t.byColumn) ? t.byColumn : [] },
+    milestones: { open: num(m.open), closed: num(m.closed), nextDue: typeof m.nextDue === "string" && m.nextDue ? m.nextDue : null },
+    latestUpdate: r?.latestUpdate && typeof r.latestUpdate === "object" ? normUpdate(r.latestUpdate) : null,
+  };
+}
+/** The server's project rollups for a workspace; `null` from a portal without the route (the caller rolls up tasks). */
+export async function projectSummaries(ws: string): Promise<ProjectSummary[] | null> {
+  const r = await orMissing(req("GET", `/workspaces/${enc(ws)}/projects/summary`));
+  return r === null ? null : asList<any>(r, "projects", "summaries").map(normSummary);
+}
+
+export function normMilestone(r: any): Milestone {
+  return {
+    ...r,
+    id: String(r?.id ?? ""), title: String(r?.title ?? ""), status: r?.status === "closed" ? "closed" : "open",
+    dueDate: typeof r?.dueDate === "string" && r.dueDate ? r.dueDate : null,
+    projectId: r?.projectId ?? null, totalTasks: num(r?.totalTasks), doneTasks: num(r?.doneTasks),
+  };
+}
+export const milestones = async (p: string) => asList<any>(await req("GET", `/projects/${enc(p)}/milestones`), "milestones").map(normMilestone);
+export const workspaceMilestones = async (ws: string) => asList<any>(await req("GET", `/workspaces/${enc(ws)}/milestones`), "milestones").map(normMilestone);
+export const createMilestone = (p: string, body: { title: string; description?: string; dueDate?: string }) => req<any>("POST", `/projects/${enc(p)}/milestones`, body).then((r) => normMilestone(r?.milestone ?? r));
+export const patchMilestone = (id: string, body: { title?: string; description?: string | null; dueDate?: string | null; status?: "open" | "closed" }) => req<any>("PATCH", `/milestones/${enc(id)}`, body).then((r) => normMilestone(r?.milestone ?? r));
+export const deleteMilestone = (id: string) => req("DELETE", `/milestones/${enc(id)}`);
+
+export function normUpdate(r: any): ProjectUpdate {
+  return { ...r, id: String(r?.id ?? ""), health: String(r?.health ?? "on_track"), body: String(r?.body ?? ""), title: r?.title ?? null, author: r?.author && typeof r.author === "object" ? r.author : null, createdAt: num(r?.createdAt) };
+}
+export const projectUpdates = async (p: string, limit = 50) => asList<any>(await req("GET", `/projects/${enc(p)}/updates${qs({ limit })}`), "updates").map(normUpdate);
+/** Credentials in the text are refused with `400` and `detail.code: "secret_detected"` (see `isSecretDetected`). */
+export const postProjectUpdate = (p: string, body: { health: string; title?: string; body: string }) => req<any>("POST", `/projects/${enc(p)}/updates`, body).then((r) => normUpdate(r?.update ?? r));
+export const deleteProjectUpdate = (id: string) => req("DELETE", `/project-updates/${enc(id)}`);
+export const isSecretDetected = (e: unknown) => { const d = (toPortalError(e) as PortalError).detail as any; return d?.code === "secret_detected" || d?.reason === "secret_detected"; };
 export const deleteProject = (p: string) => req("DELETE", `/projects/${enc(p)}`);
 
 export function normScopeMember(r: any): ScopeMember {
@@ -188,9 +240,21 @@ export const decideAgentRequest = (id: string, body: { decision: "allow" | "deny
 /** The server clamps `limit` to 1–1000 (default 100); the Audit section asks for AUDIT_LIMIT. */
 export const AUDIT_LIMIT = 300;
 export const AUDIT_MAX = 1000;
-export async function audit(o: string, f: { actor?: string; action?: string; since?: number; limit?: number } = {}): Promise<AuditRow[]> {
+export interface AuditFilter { actor?: string; action?: string; target?: string; since?: number; limit?: number }
+/** `target` is filtered by newer portals; older ones ignore it (the Audit section filters the loaded rows too). */
+export async function audit(o: string, f: AuditFilter = {}): Promise<AuditRow[]> {
   const limit = Math.min(AUDIT_MAX, Math.max(1, f.limit ?? 200));
-  return asList<AuditRow>(await req("GET", `/orgs/${enc(o)}/audit${qs({ actor: f.actor, action: f.action, since: f.since, limit })}`), "events", "audit");
+  return asList<AuditRow>(await req("GET", `/orgs/${enc(o)}/audit${qs({ actor: f.actor, action: f.action, target: f.target, since: f.since, limit })}`), "events", "audit");
+}
+/** Rows the server-side export returns at most. */
+export const AUDIT_EXPORT_MAX = 10_000;
+/** Server-side CSV of the filtered audit log (`GET /orgs/{o}/audit.csv`); `null` from a portal without it. */
+export async function auditCsvExport(o: string, f: AuditFilter = {}): Promise<string | null> {
+  const limit = Math.min(AUDIT_EXPORT_MAX, Math.max(1, f.limit ?? AUDIT_EXPORT_MAX));
+  const r: any = await orMissing(req("GET", `/orgs/${enc(o)}/audit.csv${qs({ actor: f.actor, action: f.action, target: f.target, since: f.since, limit })}`));
+  if (r === null) return null;
+  if (typeof r === "string") return r;
+  return typeof r?.csv === "string" ? r.csv : null;
 }
 
 export async function devices(o: string): Promise<Device[]> {
@@ -264,6 +328,18 @@ export const snapshot = async (id: string) => { const r: any = await req("GET", 
 export const deleteSnapshot = (id: string) => req("DELETE", `/snapshots/${enc(id)}`);
 
 export const skills = async (o: string) => asList<Skill>(await req("GET", `/orgs/${enc(o)}/skills`), "skills");
+/** The base path of a scope's skills: org, workspace or project (owner decision 4). */
+export const skillBase = (o: string, scope: SkillScope) => scope.kind === "org" ? `/orgs/${enc(o)}/skills` : scope.kind === "workspace" ? `/workspaces/${enc(scope.id)}/skills` : `/projects/${enc(scope.id)}/skills`;
+/** Skills published for one scope; `null` from a portal that has only organisation skills. */
+export async function scopedSkills(o: string, scope: SkillScope): Promise<Skill[] | null> {
+  if (scope.kind === "org") return (await skills(o)).map((k) => ({ ...k, scope }));
+  const r = await orMissing(req("GET", skillBase(o, scope)));
+  return r === null ? null : asList<Skill>(r, "skills").map((k) => ({ ...k, scope: (k.scope as SkillScope | undefined) ?? scope }));
+}
+export const scopedSkill = async (o: string, scope: SkillScope, name: string, version?: number) => { const r: any = await req("GET", `${skillBase(o, scope)}/${enc(name)}${qs({ version })}`); return { ...(r?.skill ?? r), scope } as Skill; };
+export const scopedSkillVersions = async (o: string, scope: SkillScope, name: string) => asList<SkillVersion>(await req("GET", `${skillBase(o, scope)}/${enc(name)}/versions`), "versions");
+export const publishScopedSkill = async (o: string, scope: SkillScope, body: { name: string; description?: string; body: string }) => { const r: any = await req("POST", skillBase(o, scope), body); return { ...(r?.skill ?? r), scope } as Skill; };
+export const retractScopedSkill = (o: string, scope: SkillScope, name: string) => req("DELETE", `${skillBase(o, scope)}/${enc(name)}`);
 export const skill = async (o: string, name: string, version?: number) => { const r: any = await req("GET", `/orgs/${enc(o)}/skills/${enc(name)}${qs({ version })}`); return (r?.skill ?? r) as Skill; };
 export const skillVersions = async (o: string, name: string) => asList<SkillVersion>(await req("GET", `/orgs/${enc(o)}/skills/${enc(name)}/versions`), "versions");
 /** Publishing an unchanged skill returns the current version and writes nothing. */
@@ -275,3 +351,48 @@ export async function effectivePolicy(o: string): Promise<EffectivePolicy> {
   const r: any = await req("GET", `/orgs/${enc(o)}/policy`);
   return { orgId: r?.orgId, policies: r?.policies && typeof r.policies === "object" ? r.policies : {} };
 }
+
+// ---------------------------------------------------------------- governance: single sign-on, SIEM webhooks, access reviews
+// Newer portals only: each read returns `null` from a portal without the route, so the section can say so.
+
+export function normSso(r: any): SsoConfig {
+  const c = r?.sso ?? r ?? {};
+  const s = (v: unknown) => (typeof v === "string" ? v : "");
+  return {
+    enabled: !!c.enabled, issuer: s(c.issuer), authorizationEndpoint: s(c.authorizationEndpoint), tokenEndpoint: s(c.tokenEndpoint), clientId: s(c.clientId),
+    clientSecretSet: !!(c.clientSecretSet ?? c.hasClientSecret), defaultRole: s(c.defaultRole) || "member", jitProvisioning: c.jitProvisioning !== false, updatedAt: c.updatedAt ?? null,
+    redirectUri: s(c.redirectUri ?? r?.redirectUri) || null,
+  };
+}
+export const sso = async (o: string): Promise<SsoConfig | null> => { const r = await orMissing(req("GET", `/orgs/${enc(o)}/sso`)); return r === null ? null : normSso(r); };
+/** `clientSecret` is sent only when the admin typed a new one; leaving it out keeps the saved secret. */
+export const putSso = (o: string, body: Omit<SsoConfig, "clientSecretSet" | "updatedAt" | "redirectUri"> & { clientSecret?: string }) => req<any>("PUT", `/orgs/${enc(o)}/sso`, body).then(normSso);
+
+export const webhooks = async (o: string): Promise<Webhook[] | null> => { const r = await orMissing(req("GET", `/orgs/${enc(o)}/webhooks`)); return r === null ? null : asList<Webhook>(r, "webhooks"); };
+export const createWebhook = (o: string, body: { url: string; description?: string }) => req<any>("POST", `/orgs/${enc(o)}/webhooks`, body).then((r): WebhookCreated => ({ webhook: r?.webhook ?? r, secret: typeof r?.secret === "string" ? r.secret : undefined }));
+export const deleteWebhook = (o: string, id: string) => req("DELETE", `/orgs/${enc(o)}/webhooks/${enc(id)}`);
+/** Sends one signed test event; resolves with whether the receiver answered 2xx. */
+export const testWebhook = (o: string, id: string) => req<any>("POST", `/orgs/${enc(o)}/webhooks/${enc(id)}/test`).then((r) => {
+  const d = r?.delivery ?? r ?? {};
+  const status = typeof d.status === "number" ? d.status : undefined;
+  return { ok: d.ok ?? (status !== undefined ? status >= 200 && status < 300 : true), status, error: typeof d.error === "string" ? d.error : undefined };
+});
+
+export function normReviewItem(r: any): AccessReviewItem {
+  const u = r?.user ?? {};
+  const d = r?.decision;
+  return {
+    userId: String(r?.userId ?? u.id ?? ""), name: String(r?.name ?? u.name ?? r?.email ?? u.email ?? ""), email: String(r?.email ?? u.email ?? ""),
+    role: String(r?.role ?? "member"), decision: d === "keep" || d === "remove" ? d : null, note: r?.note ?? null, decidedBy: r?.decidedBy ?? null, decidedAt: r?.decidedAt ?? null,
+  };
+}
+export function normReview(r: any): AccessReview {
+  const v = r?.review ?? r ?? {};
+  const items = Array.isArray(r?.items) ? r.items : Array.isArray(v.items) ? v.items : undefined;
+  return { ...v, id: String(v.id ?? ""), scopeKind: v.scopeKind ?? v.scope?.kind ?? "org", scopeId: v.scopeId ?? v.scope?.id ?? null, status: v.status === "closed" ? "closed" : "open", createdAt: num(v.createdAt), items: items?.map(normReviewItem) };
+}
+export const accessReviews = async (o: string): Promise<AccessReview[] | null> => { const r = await orMissing(req("GET", `/orgs/${enc(o)}/access-reviews`)); return r === null ? null : asList<any>(r, "reviews").map(normReview); };
+export const startAccessReview = (o: string, body: { scopeKind: "org" | "workspace"; scopeId?: string; title?: string; dueAt?: number }) => req<any>("POST", `/orgs/${enc(o)}/access-reviews`, body).then(normReview);
+export const accessReview = (id: string) => req<any>("GET", `/access-reviews/${enc(id)}`).then(normReview);
+export const decideAccessReview = (id: string, user: string, body: { decision: ReviewDecision; note: string }) => req<any>("POST", `/access-reviews/${enc(id)}/items/${enc(user)}/decide`, body);
+export const closeAccessReview = (id: string) => req<any>("POST", `/access-reviews/${enc(id)}/close`).then(normReview);

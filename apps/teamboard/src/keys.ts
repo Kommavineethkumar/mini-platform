@@ -43,7 +43,7 @@ export function stepIndex(count: number, cur: number, dir: 1 | -1): number {
 export const SHORTCUTS: { keys: string[]; label: string; write?: boolean }[] = [
   { keys: ["/"], label: "Search tasks" },
   { keys: ["C"], label: "New task in the first column", write: true },
-  { keys: ["V"], label: "Switch between board and table" },
+  { keys: ["V"], label: "Switch between board, table and timeline" },
   { keys: ["J"], label: "Next task" },
   { keys: ["K"], label: "Previous task" },
   { keys: ["Enter"], label: "Open the focused task" },

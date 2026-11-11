@@ -44,6 +44,14 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "openView" })).toBeNull();
     expect(ok({ mini: 1, type: "openView", view: "m", slot: "floating" })).toBeNull();
     expect(ok({ mini: 1, type: "openView", view: "m", app: 3 })).toBeNull();
+    // A cross-context open: `context` must be an object with a non-empty workspace (CONTRACT § 5).
+    const ctx = { account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "prj_1" };
+    expect(ok({ mini: 1, type: "openView", app: "dev.mini.teamboard", view: "main", context: ctx })).toMatchObject({ context: ctx });
+    expect(ok({ mini: 1, type: "openView", view: "m", context: { workspace: " local:ws_1 ", project: "" } })).toMatchObject({ context: { workspace: "local:ws_1" } });
+    expect(ok({ mini: 1, type: "openView", view: "m" })).not.toHaveProperty("context");
+    for (const bad of ["acct_1/ws_b", { workspace: "" }, { workspace: 3 }, { org: "org_b" }, [], { workspace: "w", account: 7 }]) {
+      expect(ok({ mini: 1, type: "openView", view: "m", context: bad })).toBeNull();
+    }
   });
   it("toast", () => {
     expect(ok({ mini: 1, type: "toast", text: "Saved", action: "Undo" })).toEqual({ type: "toast", text: "Saved", action: "Undo" });

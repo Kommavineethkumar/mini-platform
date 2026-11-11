@@ -18,3 +18,23 @@ export function BlockedPill({ task }: { task: Pick<Task, "blocked" | "blockedBy"
   const open = openBlockers(task);
   return <Pill kind="danger" icon="lock">{open.length ? `Blocked by ${open.length}` : "Blocked"}</Pill>;
 }
+
+/** "High risk" on a card, and where its approval stands. Low and medium risk draw nothing: only the exception is worth a pill. */
+export function RiskPills({ task, personal = false }: { task: Pick<Task, "risk" | "approvalStatus">; personal?: boolean }) {
+  if (task.risk !== "high") return null;
+  const a = task.approvalStatus;
+  return (
+    <>
+      <Pill kind="danger" icon="warn">High risk</Pill>
+      {!personal && a === "pending" && <Pill kind="warn" icon="clock">Approval pending</Pill>}
+      {!personal && a === "approved" && <Pill kind="ok" icon="check">Approved</Pill>}
+      {!personal && a === "rejected" && <Pill kind="danger" icon="x">Approval rejected</Pill>}
+    </>
+  );
+}
+
+/** The milestone a task belongs to, small and quiet. */
+export function MilestoneBadge({ title }: { title: string | null | undefined }) {
+  if (!title) return null;
+  return <span class="t-ms" title={`Milestone: ${title}`}><Icon name="flag" size={11} /><span class="ell">{title}</span></span>;
+}

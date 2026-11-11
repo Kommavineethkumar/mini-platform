@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { agenda, buildRoadmap, dayNum, dayOf, markWords, moveFocus, pctAt } from "./roadmap";
+import { rollupProjects } from "./projects";
+import type { MeWorkspace, Milestone, Project } from "./types";
+
+const TODAY = "2026-11-11";
+const tree: MeWorkspace[] = [{ id: "acct/ws_eng", name: "Engineering", role: "admin", projects: [
+  { id: "acct/p_a", name: "Alpha", role: "manager" }, { id: "acct/p_b", name: "Beta", role: "member" }, { id: "acct/p_c", name: "Gamma", role: "member" },
+] }];
+const extra = new Map<string, Project>([
+  ["p_a", { id: "p_a", slug: "a", name: "Alpha", targetDate: "2027-01-15", health: "at_risk" }],
+  ["p_b", { id: "p_b", slug: "b", name: "Beta", targetDate: "2026-10-30" }],
+]);
+const ms = (id: string, dueDate: string | null, status = "open", done = 1, total = 4): Milestone => ({ id, title: id.toUpperCase(), dueDate, status, doneTasks: done, totalTasks: total });
+const rows = rollupProjects({ workspaces: tree, tasks: [{ id: "t1", title: "x", workspaceId: "ws_eng", projectId: "p_b", done: false }], meId: "u", today: TODAY, orgAdmin: true, extra });
+const miles = new Map<string, Milestone[]>([["p_a", [ms("m1", "2026-12-01"), ms("m0", "2026-11-01", "open"), ms("mx", null)]], ["p_b", [ms("m2", "2026-10-01", "closed", 4, 4)]]]);
+
+describe("buildRoadmap", () => {
+  const r = buildRoadmap(rows, miles, TODAY, "en-GB");
+  it("places projects with a target date or a dated milestone, and lists the rest", () => {
+    expect(r.lanes.map((l) => l.row.key)).toEqual(["p_a", "p_b"]);
+    expect(r.unplaced.map((x) => x.key)).toEqual(["p_c"]);
+  });
+  it("sorts marks by day and keeps undated open milestones aside", () => {
+    const a = r.lanes[0]!;
+    expect(a.marks.map((m) => m.id)).toEqual(["m0", "m1", "target:p_a"]);
+    expect(a.undated.map((m) => m.id)).toEqual(["mx"]);
+    expect(a.tone).toBe("warn");
+  });
+  it("marks overdue milestones and a passed target date with open work", () => {
+    const a = r.lanes[0]!;
+    expect(a.marks.find((m) => m.id === "m0")).toMatchObject({ overdue: true, tone: "danger", pct: 25 });
+    expect(a.marks.find((m) => m.id === "m1")).toMatchObject({ overdue: false, tone: "progress" });
+    const b = r.lanes[1]!;
+    expect(b.marks.find((m) => m.kind === "target")).toMatchObject({ overdue: true, tone: "danger" });
+    expect(b.marks.find((m) => m.id === "m2")).toMatchObject({ closed: true, overdue: false, tone: "ok" });
+  });
+  it("draws the bar from the first mark (or today) to the target", () => {
+    expect(r.lanes[0]!.bar).toEqual({ from: dayNum("2026-11-01"), to: dayNum("2027-01-15") });
+  });
+  it("spans whole months around every mark, at least three months", () => {
+    expect(dayOf(r.start)).toBe("2026-09-01");
+    expect(dayOf(r.end)).toBe("2027-03-01");
+    expect(r.months.map((m) => m.day)).toEqual(["2026-09-01", "2026-10-01", "2026-11-01", "2026-12-01", "2027-01-01", "2027-02-01"]);
+    expect(r.months.filter((m) => m.year).map((m) => m.day)).toEqual(["2026-09-01", "2027-01-01"]);
+    expect(pctAt(r, r.start)).toBe(0);
+    expect(pctAt(r, r.end + 40)).toBe(100);
+    const empty = buildRoadmap([], new Map(), TODAY);
+    expect(empty.end - empty.start).toBeGreaterThanOrEqual(90);
+  });
+});
+
+describe("agenda", () => {
+  it("lists every mark in date order, grouped by month", () => {
+    const g = agenda(buildRoadmap(rows, miles, TODAY), "en-GB");
+    expect(g.map((x) => x.month)).toEqual(["2026-10", "2026-11", "2026-12", "2027-01"]);
+    expect(g[0]!.marks.map((m) => m.id)).toEqual(["m2", "target:p_b"]);
+  });
+});
+
+describe("markWords and keyboard movement", () => {
+  const r = buildRoadmap(rows, miles, TODAY, "en-GB");
+  it("says what, when and how far along", () => {
+    expect(markWords(r.lanes[0]!.marks[0]!, TODAY, "en-GB")).toBe("Alpha: milestone M0, 1 Nov 2026, 10 days overdue, 1 of 4 tasks done");
+    expect(markWords(r.lanes[0]!.marks[2]!, TODAY, "en-GB")).toMatch(/^Alpha: target date, 15 Jan 2027, in 65 days/);
+  });
+  it("moves within a lane and to the nearest mark in the next lane", () => {
+    expect(moveFocus(r, { lane: 0, mark: 0 }, "ArrowRight")).toEqual({ lane: 0, mark: 1 });
+    expect(moveFocus(r, { lane: 0, mark: 0 }, "ArrowLeft")).toBeNull();
+    expect(moveFocus(r, { lane: 0, mark: 2 }, "Home")).toEqual({ lane: 0, mark: 0 });
+    expect(moveFocus(r, { lane: 0, mark: 0 }, "ArrowDown")).toEqual({ lane: 1, mark: 1 });
+    expect(moveFocus(r, { lane: 1, mark: 0 }, "ArrowDown")).toBeNull();
+    expect(moveFocus(r, { lane: 0, mark: 0 }, "x")).toBeNull();
+  });
+});

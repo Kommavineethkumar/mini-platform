@@ -1,12 +1,24 @@
 // Project hub rollups: one pass over the org's tasks gives every project its progress, overdue count and health.
 // Pure data, no UI imports (unit-tested in projects.test.ts).
-import type { MeWorkspace, OrgTask, Project, ProjectHealth } from "./types";
+import type { Context } from "@mini/types";
+import type { MeWorkspace, Milestone, OrgTask, Project, ProjectHealth, ProjectStatus, ProjectSummary, ProjectUpdate } from "./types";
 import { bare } from "./util";
 
 export const HEALTH: ProjectHealth[] = ["on_track", "at_risk", "off_track"];
 export const HEALTH_LABEL: Record<ProjectHealth, string> = { on_track: "On track", at_risk: "At risk", off_track: "Off track" };
 export const HEALTH_KIND: Record<ProjectHealth, "ok" | "warn" | "danger"> = { on_track: "ok", at_risk: "warn", off_track: "danger" };
 export const isHealth = (x: unknown): x is ProjectHealth => typeof x === "string" && (HEALTH as string[]).includes(x);
+
+export const PROJECT_STATUSES: ProjectStatus[] = ["planned", "active", "at_risk", "paused", "completed", "archived"];
+export const STATUS_LABEL: Record<ProjectStatus, string> = { planned: "Planned", active: "Active", at_risk: "At risk", paused: "Paused", completed: "Completed", archived: "Archived" };
+export const STATUS_KIND: Record<ProjectStatus, "ok" | "warn" | "danger" | "progress" | "neutral"> = { planned: "neutral", active: "progress", at_risk: "warn", paused: "neutral", completed: "ok", archived: "neutral" };
+export const isStatus = (x: unknown): x is ProjectStatus => typeof x === "string" && (PROJECT_STATUSES as string[]).includes(x);
+/** Where a row's health came from, in words (health is never shown by colour alone). */
+export const HEALTH_FROM_LABEL: Record<"portal" | "checkin" | "tasks", string> = {
+  portal: "Set by a project manager",
+  checkin: "From the latest check-in",
+  tasks: "Worked out from overdue work and the target date",
+};
 
 /** Local calendar date as `YYYY-MM-DD` (task `due` dates are calendar dates, not instants). */
 export function isoDay(d: Date = new Date()): string {
@@ -43,11 +55,24 @@ export interface ProjectRow {
   /** Done share, 0–100, rounded. */
   pct: number;
   health: ProjectHealth;
-  /** `portal` when the project carried its own health or status, otherwise worked out from the tasks. */
-  healthFrom: "portal" | "tasks";
+  /**
+   * `portal` when a manager set the project's health directly (owner decision 3: it wins), `checkin` when it comes
+   * from the latest check-in, otherwise worked out from the tasks.
+   */
+  healthFrom: "portal" | "checkin" | "tasks";
   targetDate: string | null;
   nextDue: string | null;
   description: string | null;
+  /** Project status (`planned` … `archived`) when the portal sends one. */
+  status: ProjectStatus | null;
+  leadUserId: string | null;
+  leadName: string | null;
+  memberCount: number | null;
+  milestonesOpen: number;
+  nextMilestone: string | null;
+  latestUpdate: ProjectUpdate | null;
+  /** `server` when the counts came from `GET …/projects/summary`, `tasks` when rolled up here from the org's tasks. */
+  countsFrom: "server" | "tasks";
 }
 
 /** Health from the tasks when the portal does not send one. Past target date with open work, or a quarter of the open work overdue, is off track. */
@@ -76,14 +101,17 @@ export interface RollupInput {
   orgAdmin?: boolean;
   /** Extra project fields from `GET /workspaces/{ws}/projects`, by bare project id. */
   extra?: Map<string, Project>;
+  /** Server rollups from `GET /workspaces/{ws}/projects/summary`, by bare project id. Their counts win over the tasks'. */
+  summaries?: Map<string, ProjectSummary>;
 }
 
 /** One row per project the caller can see, plus a row per workspace board that has tasks. One pass over the tasks. */
-export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = false, extra }: RollupInput): ProjectRow[] {
+export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = false, extra, summaries }: RollupInput): ProjectRow[] {
   const rows = new Map<string, ProjectRow>();
   const blank = (o: Pick<ProjectRow, "key" | "kind" | "workspaceId" | "workspaceName" | "projectId" | "name" | "role" | "roleLabel" | "member" | "manages">): ProjectRow => ({
     ...o, total: 0, open: 0, done: 0, overdue: 0, dueSoon: 0, mine: 0, mineOpen: 0, unassigned: 0, agents: 0, blocked: 0, pct: 0,
     health: "on_track", healthFrom: "tasks", targetDate: null, nextDue: null, description: null,
+    status: null, leadUserId: null, leadName: null, memberCount: null, milestonesOpen: 0, nextMilestone: null, latestUpdate: null, countsFrom: "tasks",
   });
   const wsName = new Map<string, string>();
   const wsRole = new Map<string, string>();
@@ -128,17 +156,112 @@ export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = fals
     if (isMine(t, meId)) { r.mine++; if (!t.done) r.mineOpen++; }
   }
   for (const r of rows.values()) {
+    const sum = r.projectId ? summaries?.get(r.projectId) : undefined;
+    if (sum) {
+      // The server counts every task on the board, including ones this person's task read did not return.
+      r.total = sum.tasks.total; r.open = sum.tasks.open; r.done = sum.tasks.done; r.overdue = sum.tasks.overdue; r.blocked = sum.tasks.blocked;
+      r.memberCount = sum.memberCount; r.milestonesOpen = sum.milestones.open; r.nextMilestone = sum.milestones.nextDue;
+      r.latestUpdate = sum.latestUpdate; r.countsFrom = "server";
+      if (sum.lead) { r.leadUserId = bare(sum.lead.id); r.leadName = sum.lead.name || sum.lead.email || null; }
+    }
     r.pct = r.total ? Math.round((r.done / r.total) * 100) : 0;
-    const p = r.projectId ? extra?.get(r.projectId) : undefined;
+    const p: Project | undefined = (r.projectId ? extra?.get(r.projectId) : undefined) ?? sum?.project;
     if (p) {
       r.targetDate = typeof p.targetDate === "string" && p.targetDate ? p.targetDate : null;
       r.description = typeof p.description === "string" && p.description ? p.description : null;
+      r.status = isStatus(p.status) ? p.status : null;
+      const lead = p.leadUserId ?? (typeof p.lead === "string" ? p.lead : p.lead?.id);
+      if (lead) r.leadUserId = bare(lead);
+      if (!r.leadName && p.lead && typeof p.lead === "object") r.leadName = p.lead.name || null;
     }
-    const given = p?.health ?? p?.status;
+    // Owner decision 3: a manager's direct health wins, then the latest check-in, then the tasks.
+    const given = p?.health ?? (isHealth(p?.status) ? p?.status : undefined);
     if (isHealth(given)) { r.health = given; r.healthFrom = "portal"; }
+    else if (isHealth(r.latestUpdate?.health)) { r.health = r.latestUpdate!.health as ProjectHealth; r.healthFrom = "checkin"; }
     else r.health = deriveHealth(r, today);
   }
   return [...rows.values()];
+}
+
+/** Summaries by bare project id, for `rollupProjects`. */
+export const summaryMap = (list: ProjectSummary[]) => new Map(list.filter((x) => x.project?.id).map((x) => [bare(x.project.id), x]));
+
+// ---------------------------------------------------------------- editing, check-ins and milestones (pure rules)
+
+/** Project managers, workspace admins and org admins edit the project header (PORTAL_API § Project management). */
+export const canEditProject = (r: Pick<ProjectRow, "kind" | "manages">) => r.kind === "project" && r.manages;
+/** Non-guest project members may post a check-in; a manager may too even when not a listed member. */
+export const canPostUpdate = (r: Pick<ProjectRow, "kind" | "member" | "manages">, orgRole: string) => r.kind === "project" && orgRole !== "guest" && (r.member || r.manages);
+/** The author, a project manager, a workspace admin or an org owner/admin may delete a check-in. */
+export const canDeleteUpdate = (u: Pick<ProjectUpdate, "author" | "authorId">, meId: string, r: Pick<ProjectRow, "manages">) =>
+  r.manages || bare(u.author?.id ?? u.authorId ?? "") === bare(meId);
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** A real calendar day `YYYY-MM-DD` (not 2026-02-30). */
+export function isDay(s: string | null | undefined): s is string {
+  if (!s || !DAY.test(s)) return false;
+  const [y, m, d] = s.split("-").map(Number);
+  const t = new Date(Date.UTC(y!, m! - 1, d!));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m! - 1 && t.getUTCDate() === d;
+}
+
+export const UPDATE_MAX_TITLE = 200;
+export const UPDATE_MAX_BODY = 8000;
+export function updateErrors(d: { health: string; title: string; body: string }): Partial<Record<"health" | "title" | "body", string>> {
+  const e: Partial<Record<"health" | "title" | "body", string>> = {};
+  if (!isHealth(d.health)) e.health = "Pick on track, at risk or off track.";
+  if (d.title.trim().length > UPDATE_MAX_TITLE) e.title = `Keep the title under ${UPDATE_MAX_TITLE} characters.`;
+  if (!d.body.trim()) e.body = "Say what moved, what is next and what is in the way.";
+  else if (d.body.length > UPDATE_MAX_BODY) e.body = `Keep the update under ${UPDATE_MAX_BODY} characters.`;
+  return e;
+}
+
+export function milestoneErrors(d: { title: string; dueDate: string }): Partial<Record<"title" | "dueDate", string>> {
+  const e: Partial<Record<"title" | "dueDate", string>> = {};
+  if (!d.title.trim()) e.title = "Give the milestone a name.";
+  else if (d.title.trim().length > 200) e.title = "Keep the name under 200 characters.";
+  if (d.dueDate && !isDay(d.dueDate)) e.dueDate = "Use a real date.";
+  return e;
+}
+
+/** Done share of a milestone's tasks, 0–100. */
+export const milestonePct = (m: Pick<Milestone, "doneTasks" | "totalTasks">) => (m.totalTasks > 0 ? Math.round((Math.min(m.doneTasks, m.totalTasks) / m.totalTasks) * 100) : 0);
+export const milestoneOverdue = (m: Pick<Milestone, "dueDate" | "status">, today: string) => m.status !== "closed" && !!m.dueDate && m.dueDate < today;
+/** Open milestones first by due date (undated last), then closed ones, most recent due first. */
+export function sortMilestones<T extends Pick<Milestone, "dueDate" | "status" | "title">>(list: T[]): T[] {
+  return [...list].sort((a, b) => {
+    if ((a.status === "closed") !== (b.status === "closed")) return a.status === "closed" ? 1 : -1;
+    const ad = a.dueDate ?? "9999-12-31", bd = b.dueDate ?? "9999-12-31";
+    return (a.status === "closed" ? bd.localeCompare(ad) : ad.localeCompare(bd)) || a.title.localeCompare(b.title);
+  });
+}
+
+/**
+ * The project header fields that changed, as a `PATCH /projects/{p}` body. `health: null` returns the project to
+ * automatic health; `targetDate: null` and `leadUserId: null` clear them.
+ */
+export function projectPatch(before: { description: string | null; status: ProjectStatus | null; health: ProjectHealth | null; targetDate: string | null; leadUserId: string | null },
+  after: { description: string; status: ProjectStatus | ""; health: ProjectHealth | ""; targetDate: string; leadUserId: string }) {
+  const out: { description?: string | null; status?: ProjectStatus; health?: ProjectHealth | null; targetDate?: string | null; leadUserId?: string | null } = {};
+  const desc = after.description.trim() || null;
+  if (desc !== (before.description ?? null)) out.description = desc;
+  if (after.status && after.status !== before.status) out.status = after.status;
+  const health = after.health || null;
+  if (health !== before.health) out.health = health;
+  const target = after.targetDate || null;
+  if (target !== before.targetDate) out.targetDate = target;
+  const lead = after.leadUserId || null;
+  if (lead !== (before.leadUserId ?? null)) out.leadUserId = lead;
+  return out;
+}
+
+/**
+ * Where "Open board" takes the person (owner decision 2): the Team board in the project's own workspace, so the shell
+ * switches there first when it is not the active one. The shell checks it is one of the person's contexts.
+ */
+export function boardContext(account: string, orgId: string, workspaceId: string, projectId?: string | null): Context {
+  const ws = bare(workspaceId);
+  return { account, org: bare(orgId), workspace: account ? `${account}/${ws}` : ws, ...(projectId ? { project: bare(projectId) } : {}) };
 }
 
 const HEALTH_ORDER: Record<ProjectHealth, number> = { off_track: 0, at_risk: 1, on_track: 2 };

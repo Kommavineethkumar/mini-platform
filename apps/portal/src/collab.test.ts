@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canDeleteSnapshot, canPublishSkill, canRetractSkill, canSeeSkillVersions, fmtBytes, memberNews, skillErrors, skillSlug, skillUnchanged, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot } from "./collab";
+import { canDeleteSnapshot, canPublishScoped, canPublishSkill, canRetractScoped, skillScopeLabel, canRetractSkill, canSeeSkillVersions, fmtBytes, memberNews, skillErrors, skillSlug, skillUnchanged, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot } from "./collab";
 import { ORG_ROLES } from "./perms";
 import type { MeOrg, Skill } from "./types";
 
@@ -104,5 +104,29 @@ describe("memberNews", () => {
   it("is empty when nothing is recent or nothing loaded", () => {
     expect(memberNews(undefined, undefined, now)).toEqual([]);
     expect(memberNews({ policies: {} }, [skill("old", 2, now - 20 * day)], now)).toEqual([]);
+  });
+});
+
+describe("scoped team skills (owner decision 4)", () => {
+  const org: MeOrg = { id: "o", name: "Acme", role: "member", workspaces: [
+    { id: "acct/ws_a", name: "Design", role: "admin", projects: [{ id: "acct/p_1", name: "Launch", role: "member" }] },
+    { id: "acct/ws_b", name: "Ops", role: "member", projects: [{ id: "acct/p_2", name: "Rota", role: "manager" }] },
+  ] };
+  it("lets workspace admins and project managers publish for their own scope", () => {
+    expect(canPublishScoped({ kind: "org" }, "member", org)).toBe(false);
+    expect(canPublishScoped({ kind: "org" }, "developer", org)).toBe(true);
+    expect(canPublishScoped({ kind: "workspace", id: "ws_a" }, "member", org)).toBe(true);
+    expect(canPublishScoped({ kind: "workspace", id: "ws_b" }, "member", org)).toBe(false);
+    expect(canPublishScoped({ kind: "project", id: "p_1" }, "member", org)).toBe(true);
+    expect(canPublishScoped({ kind: "project", id: "p_2" }, "member", org)).toBe(true);
+    expect(canPublishScoped({ kind: "workspace", id: "ws_b" }, "admin", org)).toBe(true);
+    expect(canRetractScoped({ kind: "org" }, "developer", org)).toBe(false);
+    expect(canRetractScoped({ kind: "project", id: "p_2" }, "member", org)).toBe(true);
+  });
+  it("labels where a skill applies", () => {
+    expect(skillScopeLabel(undefined, org)).toBe("Org");
+    expect(skillScopeLabel({ kind: "workspace", id: "acct/ws_a" }, org)).toBe("Workspace · Design");
+    expect(skillScopeLabel({ kind: "project", id: "p_2" }, org)).toBe("Project · Rota");
+    expect(skillScopeLabel({ kind: "project", id: "p_9" }, org)).toBe("Project");
   });
 });

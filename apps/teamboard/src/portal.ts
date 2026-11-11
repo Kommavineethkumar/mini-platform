@@ -3,7 +3,7 @@
 // `portal.api` capability. Both reach the same portal as the signed-in person.
 import { bare, scopeBase } from "./core";
 import type { SnapshotRequest } from "./snapshot";
-import type { AssigneeIn, BoardData, Comment, Ctx, MyTask, SettingsLevel, Task, Template } from "./core";
+import type { AssigneeIn, BoardData, Comment, Ctx, Milestone, MyTask, Risk, SettingsLevel, Task, Template } from "./core";
 
 export interface PortalClient {
   request<T = any>(method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T>;
@@ -17,10 +17,20 @@ export function qs(o: Record<string, string | number | undefined | null>): strin
 
 export const APP_ID = "dev.mini.teamboard";
 
-export interface ListFilter { assignee?: string; column?: string; label?: string; q?: string; field?: string }
+export interface ListFilter { assignee?: string; column?: string; label?: string; q?: string; field?: string; milestone?: string }
 /** `fields` are keyed by field id or name; the portal checks every value against the field's type. */
-export interface NewTask { title: string; notes?: string; column?: string; assignee?: AssigneeIn | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown>; via?: string }
-export interface TaskPatch { title?: string; notes?: string; column?: string; index?: number; assignee?: AssigneeIn | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown> }
+export interface NewTask { title: string; notes?: string; column?: string; assignee?: AssigneeIn | null; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; via?: string }
+/** `force` lets a blocked task leave the first column anyway (the portal answers `409 blocked_by_dependencies` without it). */
+export interface TaskPatch { title?: string; notes?: string; column?: string; index?: number; assignee?: AssigneeIn | null; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean }
+export interface MoveArgs { column: string; index?: number; force?: boolean }
+export interface MilestoneIn { title: string; description?: string; dueDate?: string | null }
+export interface MilestonePatch { title?: string; description?: string; dueDate?: string | null; status?: "open" | "closed" }
+
+/** The task in an approval answer, when the portal sends one back (`{task}`). */
+const taskIn = (r: unknown): Task | null => {
+  const t = (r as { task?: Task } | null | undefined)?.task;
+  return t && typeof t === "object" && typeof t.id === "string" ? t : null;
+};
 
 /** Where a board setting is stored: the whole organisation, one workspace, or one project. */
 export interface LevelTarget { level: SettingsLevel; workspaceId?: string; projectId?: string }
@@ -69,7 +79,25 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     board: (f: ListFilter = {}) => c.request<BoardData>("GET", `${base()}/board${qs({ ...f })}`),
     createTask: (t: NewTask) => c.request<{ task: Task }>("POST", `${base()}/tasks`, t).then((r) => r.task),
     updateTask: (id: string, patch: TaskPatch) => c.request<{ task: Task }>("PATCH", `/tasks/${enc(id)}`, patch).then((r) => r.task),
-    moveTask: (id: string, column: string, index?: number) => c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/move`, { column, index }).then((r) => r.task),
+    /** `moveTask(id, "doing", 2)` or `moveTask(id, { column: "doing", index: 2, force: true })`. */
+    moveTask: (id: string, to: string | MoveArgs, index?: number) => {
+      const a: MoveArgs = typeof to === "string" ? { column: to, index } : to;
+      const body: MoveArgs = { column: a.column, index: a.index };
+      if (a.force) body.force = true;
+      return c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/move`, body).then((r) => r.task);
+    },
+    /** Milestones of the board's project, or of its workspace. `doneTasks` counts tasks in the last column. */
+    milestones: () => c.request<{ milestones: Milestone[] }>("GET", `${base()}/milestones`).then((r) => r.milestones ?? []),
+    createMilestone: (m: MilestoneIn) => c.request<{ milestone: Milestone }>("POST", `${base()}/milestones`, m).then((r) => r.milestone),
+    updateMilestone: (id: string, p: MilestonePatch) => c.request<{ milestone: Milestone }>("PATCH", `/milestones/${enc(id)}`, p).then((r) => r.milestone),
+    deleteMilestone: (id: string) => c.request("DELETE", `/milestones/${enc(id)}`),
+    /** Makes `dependsOnTaskId` a blocker of `id`. A loop is refused with `400 invalid_input` (`detail.reason: "dependency_cycle"`). */
+    addDependency: (id: string, dependsOnTaskId: string) => c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/dependencies`, { dependsOnTaskId }).then((r) => r.task),
+    removeDependency: (id: string, depId: string) => c.request<{ task: Task }>("DELETE", `/tasks/${enc(id)}/dependencies/${enc(depId)}`).then((r) => r.task),
+    /** Approval before an agent runs a high risk task. The portal answers with the task when it supports approvals. */
+    requestApproval: (id: string) => c.request("POST", `/tasks/${enc(id)}/request-approval`, {}).then(taskIn),
+    approveTask: (id: string) => c.request("POST", `/tasks/${enc(id)}/approve`, {}).then(taskIn),
+    rejectTask: (id: string) => c.request("POST", `/tasks/${enc(id)}/reject`, {}).then(taskIn),
     deleteTask: (id: string) => c.request("DELETE", `/tasks/${enc(id)}`),
     task: (id: string) => c.request<{ task: Task; comments: Comment[] }>("GET", `/tasks/${enc(id)}`),
     comments: (id: string) => c.request<{ comments: Comment[] }>("GET", `/tasks/${enc(id)}/comments`).then((r) => r.comments),

@@ -221,10 +221,20 @@ Nothing has a fixed width wider than the narrowest slot; tables scroll inside th
 6. **Policy "restore" writes the published JSON as the draft** using the existing draft route, so it is audited like any draft save and needs no server change.
 7. **Narrow panes get a native `<select>` section picker** instead of a custom drawer: it is accessible by default, shows the platform picker on touch, and costs no code in the kit.
 
-## 8. Open questions for the owner
+## 8. Owner decisions (confirmed)
 
-1. Should project `health` be settable directly by a manager, or only through a check-in (which leaves a record)?
-2. Do guests get Projects at all, or only Home? They see only their scopes either way; the question is noise.
-3. Should "Open board" switch the shell's active context to that workspace and project (needs a shell API), or keep today's behaviour of passing params to Team board?
-4. Default snapshot expiry: none (today) or a policy-set number of days?
-5. Are workspace-scoped team skills wanted, or is one org-wide set enough for v1?
+The owner answered the Wave 1 open questions below. The numbering is the owner's; each answer says where it is built (Wave 2).
+
+* **Decision 2: "Open board" switches the shell's context.** `mini.ui.openView` takes an optional `context: {account?, org?, workspace, project?}` (`sdk/js/src/ui.ts`, `BridgeMessage` in `sdk/types`). The shell validates it (`ui/shell/src/state/bridgeMsg.ts` `parseOpenContext`), resolves it against the person's contexts tree (`state/contextSwitch.ts`: a local workspace, or an account/org/workspace/project they belong to; an unlisted project falls back to its workspace), switches, reloads the apps, then opens the view. An app can never move the person into a context they do not have. For another app's view the host checks the `shell.views` grant and that the app is installed in the *target* context (`crates/mini-host/src/caps.rs` `target_context`, `open_view`), and the `view.open` event carries the resolved `context`. The Portal declares `shell.views` and passes `boardContext(account, org, workspace, project)`.
+* **Decision 3: a manager may set project health directly.** Precedence is: a health set by a project manager, workspace admin or org admin (`PATCH /projects/{p}` `health`; `null` returns to automatic) → the latest check-in (`POST /projects/{p}/updates`) → derived from the tasks (§ 2.2). The UI always says which ("Set by a project manager", "From the latest check-in", "Worked out from overdue work and the target date"). Check-ins stay the record of why. Built in `projects.ts` (`rollupProjects`, `projectPatch`, `HEALTH_FROM_LABEL`) and the Edit project dialog in `sections/ProjectSheet.tsx`.
+* **Decision 4: snapshot expiry is policy-set, and team skills may be scoped.**
+  * Data policy gains `defaultSnapshotRetentionDays` (0 = keep until deleted) and `maxSnapshotRetentionDays` (0 = no maximum); the default may not exceed the maximum. The portal applies them when a snapshot is created (`policy.ts` `PORTAL_ENFORCEMENT`, kept apart from the host's `ENFORCEMENT` mirror until `crates/mini-host/src/policy.rs` lists them).
+  * Team skills exist at three levels: organisation (`/orgs/{o}/skills`), workspace (`/workspaces/{ws}/skills`) and project (`/projects/{p}/skills`). Org owners, admins and developers publish org skills; workspace admins publish for their workspace; project managers for their project (`collab.ts` `canPublishScoped`). Agents in a workspace or project use its skills as well as the organisation's. The Team skills tab has an Organisation | Workspace | Project selector and scope pills; a portal without the scoped routes shows a note instead.
+
+Still open: whether guests get Projects at all (today they see only their own scopes, unchanged).
+
+### 8.1 Also built in Wave 2
+
+* **Project management on migration 9.** Projects reads `GET /workspaces/{ws}/projects/summary` (server counts win; an older portal falls back to the task rollup), edits description, status, health, target date and lead, and shows Check-ins and Milestones tabs in the project sheet (post with `secret_detected` handled in place; delete by author or manager; milestones with done/total progress, open/close, edit, delete).
+* **Roadmap view.** A Cards | Roadmap switch on Projects. The roadmap (`roadmap.ts`, `sections/Roadmap.tsx`) lays each project on a month grid by target date with its milestones by due date, coloured by health and labelled in words, with overdue markers, a today line, arrow-key movement between dates, and a dated agenda under 640 px.
+* **Governance (Track B UI).** Audit passes `target=` to the server and exports through `GET /orgs/{o}/audit.csv` (up to 10 000 rows), falling back to the client CSV. Organisation has **Single sign-on (OIDC)** (`GET/PUT /orgs/{o}/sso`: issuer, endpoints, client ID, write-only secret, default role, add-on-first-sign-in, on/off) and **SIEM audit webhooks** (`GET/POST/DELETE /orgs/{o}/webhooks`, **Send test event**, signing secret shown once). Members has **Access reviews** (`POST /orgs/{o}/access-reviews`, `GET /access-reviews/{id}`, keep or remove with a required reason, close). Every newer route tolerates `404` from an older portal and says so in place.

@@ -5,9 +5,10 @@ import { Button, Checkbox, Dialog, Field, IconButton, KV, PageHead, Pill, Sectio
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, SearchBox, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useLive, useSession } from "../session";
-import { SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishSkill, canRetractSkill, canSeeSkillVersions, fmtBytes, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, SNAPSHOT_KINDS, type SnapshotView } from "../collab";
+import { SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, fmtBytes, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, SNAPSHOT_KINDS, type SnapshotView } from "../collab";
 import { bare, fmtTime, plural } from "../util";
-import type { Skill, SnapshotMeta } from "../types";
+import type { Skill, SkillScope, SnapshotMeta } from "../types";
+import type { Session } from "../session";
 
 type Tab = "snapshots" | "skills";
 
@@ -17,7 +18,7 @@ export function Shared() {
   useEffect(() => { if (s.nav.params.tab === "skills" || s.nav.params.tab === "snapshots") setTab(s.nav.params.tab); }, [s.nav.params.tab]);
   return (
     <Page>
-      <PageHead title="Shared and skills" sub="Snapshots your teammates shared, and the instructions your organisation gives its agents." />
+      <PageHead title="Shared and skills" sub="Snapshots your teammates shared, and the instructions your organisation, workspaces and projects give their agents." />
       <Tabs<Tab> label="Shared and skills" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "skills", label: "Team skills" }]} />
       {tab === "snapshots" ? <Snapshots /> : <Skills />}
     </Page>
@@ -155,84 +156,119 @@ function SnapshotBody({ view }: { view: SnapshotView }) {
 
 // ---------------------------------------------------------------- skills
 
+type ScopeKind = SkillScope["kind"];
+const SCOPE_ITEMS: { value: ScopeKind; label: string }[] = [{ value: "org", label: "Organisation" }, { value: "workspace", label: "Workspace" }, { value: "project", label: "Project" }];
+
+/** The workspace or project the person most likely means: one they administer or manage, else the first. */
+function defaultScopeId(s: Session, kind: ScopeKind): string {
+  if (kind === "workspace") return bare((s.org.workspaces.find((w) => w.role === "admin") ?? s.org.workspaces[0])?.id);
+  const all = s.org.workspaces.flatMap((w) => w.projects);
+  return bare((all.find((p) => p.role === "manager") ?? all[0])?.id);
+}
+
 function Skills() {
   const s = useSession();
   const org = bare(s.org.id);
-  const res = useResource(() => api.skills(org), [org]);
+  const [kind, setKind] = useState<ScopeKind>(s.nav.params.scope === "workspace" || s.nav.params.scope === "project" ? s.nav.params.scope : "org");
+  const [scopeId, setScopeId] = useState(() => s.nav.params.scopeId ?? defaultScopeId(s, kind));
+  const changeKind = (k: ScopeKind) => { setKind(k); setScopeId(defaultScopeId(s, k)); };
+  const scope: SkillScope | null = kind === "org" ? { kind: "org" } : scopeId ? { kind, id: scopeId } : null;
+  const scopeKey = scope ? `${scope.kind}:${scope.kind === "org" ? "" : scope.id}` : "none";
+  const res = useResource(async () => (scope ? api.scopedSkills(org, scope) : []), [org, scopeKey]);
   useLive(["policy"], () => res.reload());
   const [q, setQ] = useState("");
   const [openName, setOpenName] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ skill?: Skill } | null>(null);
-  const publisher = canPublishSkill(s.role);
+  useEffect(() => { setOpenName(null); setEditing(null); }, [scopeKey]);
+  const publisher = !!scope && canPublishScoped(scope, s.role, s.org);
+  const missing = res.data === null;
   const list = res.data ?? [];
   const shown = list.filter((k) => !q.trim() || `${k.name} ${k.description}`.toLowerCase().includes(q.trim().toLowerCase()));
   const openSkill = list.find((k) => k.name === openName) ?? null;
+  const where = scope ? skillScopeLabel(scope, s.org) : "";
+  const targets = kind === "workspace"
+    ? s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))
+    : s.org.workspaces.flatMap((w) => w.projects.map((p) => ({ value: bare(p.id), label: `${w.name} › ${p.name}` })));
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div class="portal-toolbar">
+        <Segmented<ScopeKind> label="Skills for" value={kind} onChange={changeKind} items={SCOPE_ITEMS} />
+        {kind !== "org" && targets.length > 0 && <Select label="" width={220} value={scopeId} options={targets} onChange={setScopeId} />}
         {list.length > 6 && <SearchBox value={q} onInput={setQ} placeholder="Search skills" />}
-        <span class="muted" style={{ fontSize: 12, flex: 1 }}>{list.length ? <span class="num">{list.length} of {SKILL_MAX_PER_ORG} skills</span> : null}</span>
-        {publisher && <Button kind="primary" icon="plus" disabled={list.length >= SKILL_MAX_PER_ORG} onClick={() => setEditing({})}>New skill</Button>}
+        <span class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1 }}>{list.length ? <span class="num">{list.length} of {SKILL_MAX_PER_ORG} skills</span> : null}</span>
+        {publisher && !missing && <Button kind="primary" icon="plus" disabled={list.length >= SKILL_MAX_PER_ORG} onClick={() => setEditing({})}>New skill</Button>}
       </div>
-      {!publisher && <Note icon="lock">Owners, admins and developers publish skills. Your agents follow the latest version of each.</Note>}
-      <Async res={res} rows={4} isEmpty={(d) => d.length === 0}
-        empty={<EmptyState icon="book" title="No team skills yet" sub="A skill is a set of Markdown instructions every member's agent can use, such as how your team writes release notes." action={publisher ? <Button kind="primary" onClick={() => setEditing({})}>Write the first skill</Button> : undefined} />}>
-        {() => shown.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No skills match “{q}”.</div> : (
-          <ul class="portal-list" aria-label="Team skills">
-            {shown.map((k) => (
-              <li key={k.name} class="portal-row">
-                <button type="button" class="portal-rowbtn" onClick={() => setOpenName(k.name)}>
-                  <Tile icon="book" size={28} />
-                  <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}><span class="mono ell" style={{ fontSize: 12.5, fontWeight: 600 }}>{k.name}</span><Pill kind="neutral">v{k.version}</Pill></span>
-                    <span class="muted ell" style={{ display: "block", fontSize: 11.5 }}>{k.description || "No description"} · {k.publishedBy?.name ?? "Someone"} · {ago(k.publishedAt)}</span>
-                  </span>
-                  <span class="num muted portal-hide-narrow" style={{ fontSize: 11.5 }}>{fmtBytes(k.bytes ?? utf8Bytes(k.body ?? ""))}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Async>
-      {openSkill && <SkillSheet skill={openSkill} onClose={() => setOpenName(null)} onEdit={() => setEditing({ skill: openSkill })}
+      {kind !== "org" && targets.length === 0 ? <EmptyState icon="layers" title={kind === "workspace" ? "No workspaces" : "No projects"} sub="You are not in one yet, so there is nowhere to publish for." />
+        : missing ? <Note icon="info">This portal keeps team skills for the whole organisation only. Ask your operator to update it to publish skills for a workspace or a project.</Note>
+        : <>
+          {!publisher && <Note icon="lock">{kind === "org" ? "Owners, admins and developers publish organisation skills." : kind === "workspace" ? "Workspace admins publish skills for their workspace." : "Project managers and workspace admins publish skills for a project."} Your agents follow the latest version of each.</Note>}
+          {kind !== "org" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Agents working in {where.replace(/^(Workspace|Project) · /, "")} use these as well as the organisation's skills.</div>}
+          <Async res={res} rows={4} isEmpty={(d) => !d || d.length === 0}
+            empty={<EmptyState icon="book" title={kind === "org" ? "No team skills yet" : `No skills for ${where.replace(/^(Workspace|Project) · /, "")} yet`} sub="A skill is a set of Markdown instructions every member's agent can use, such as how your team writes release notes." action={publisher ? <Button kind="primary" onClick={() => setEditing({})}>Write the first skill</Button> : undefined} />}>
+            {() => shown.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No skills match “{q}”.</div> : (
+              <ul class="portal-list" aria-label={`Team skills, ${where}`}>
+                {shown.map((k) => (
+                  <li key={k.name} class="portal-row">
+                    <button type="button" class="portal-rowbtn" onClick={() => setOpenName(k.name)}>
+                      <Tile icon="book" size={28} />
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                          <span class="mono ell" style={{ fontSize: "var(--fs-sm)", fontWeight: 600 }}>{k.name}</span>
+                          <Pill kind="neutral">v{k.version}</Pill>
+                          <Pill kind={k.scope?.kind && k.scope.kind !== "org" ? "progress" : "neutral"}>{skillScopeLabel(k.scope, s.org)}</Pill>
+                        </span>
+                        <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{k.description || "No description"} · {k.publishedBy?.name ?? "Someone"} · {ago(k.publishedAt)}</span>
+                      </span>
+                      <span class="num muted portal-hide-narrow" style={{ fontSize: "var(--fs-meta)" }}>{fmtBytes(k.bytes ?? utf8Bytes(k.body ?? ""))}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Async>
+        </>}
+      {openSkill && scope && <SkillSheet skill={openSkill} scope={scope} onClose={() => setOpenName(null)} onEdit={() => setEditing({ skill: openSkill })}
         onRetracted={async () => { setOpenName(null); await res.reload(); }} />}
-      {editing && <SkillEditor existing={editing.skill} all={list} onClose={() => setEditing(null)} onPublished={async (k) => { setEditing(null); await res.reload(); setOpenName(k.name); }} />}
+      {editing && scope && <SkillEditor scope={scope} existing={editing.skill} all={list} onClose={() => setEditing(null)} onPublished={async (k) => { setEditing(null); await res.reload(); setOpenName(k.name); }} />}
     </div>
   );
 }
 
-function SkillSheet({ skill, onClose, onEdit, onRetracted }: { skill: Skill; onClose: () => void; onEdit: () => void; onRetracted: () => Promise<void> }) {
+function SkillSheet({ skill, scope, onClose, onEdit, onRetracted }: { skill: Skill; scope: SkillScope; onClose: () => void; onEdit: () => void; onRetracted: () => Promise<void> }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [version, setVersion] = useState<number>(skill.version);
   useEffect(() => setVersion(skill.version), [skill.name, skill.version]);
-  const seesVersions = canSeeSkillVersions(s.role);
-  const versions = useResource(() => api.skillVersions(org, skill.name), [org, skill.name, skill.version], !seesVersions);
-  const old = useResource(() => api.skill(org, skill.name, version), [org, skill.name, version], version === skill.version);
+  const publisher = canPublishScoped(scope, s.role, s.org);
+  const seesVersions = scope.kind === "org" ? canSeeSkillVersions(s.role) : publisher;
+  const versions = useResource(() => api.scopedSkillVersions(org, scope, skill.name), [org, skill.name, skill.version], !seesVersions);
+  const old = useResource(() => api.scopedSkill(org, scope, skill.name, version), [org, skill.name, version], version === skill.version);
   const shown = version === skill.version ? skill : old.data;
+  const where = skillScopeLabel(scope, s.org);
 
   const retract = async () => {
-    if (!(await confirmDialog({ title: `Retract ${skill.name}?`, body: `Every version is withdrawn and members' agents stop using it on their next sync. Publishing the name again starts at v${skill.version + 1}.`, confirmLabel: "Retract skill" }))) return;
-    await run({ done: `Retracted ${skill.name}` }, () => api.retractSkill(org, skill.name), onRetracted);
+    if (!(await confirmDialog({ title: `Retract ${skill.name}?`, body: `Every version is withdrawn and agents in ${where === "Org" ? "the organisation" : where.replace(/^(Workspace|Project) · /, "")} stop using it on their next sync. Publishing the name again starts at v${skill.version + 1}.`, confirmLabel: "Retract skill" }))) return;
+    await run({ done: `Retracted ${skill.name}` }, () => api.retractScopedSkill(org, scope, skill.name), onRetracted);
   };
 
   return (
     <Sheet title={<span class="mono">{skill.name}</span>} label={`Skill ${skill.name}`} sub={skill.description || undefined} width={540} onClose={onClose}
       footer={<>
-        {canRetractSkill(s.role) && <Button kind="danger" onClick={retract}>Retract</Button>}
+        {canRetractScoped(scope, s.role, s.org) && <Button kind="danger" onClick={retract}>Retract</Button>}
         <span style={{ flex: 1 }} />
         {shown && <CopyButton text={shown.body} label="Copy" />}
-        {canPublishSkill(s.role) && <Button kind="primary" icon="edit" onClick={onEdit}>Publish new version</Button>}
+        {publisher && <Button kind="primary" icon="edit" onClick={onEdit}>Publish new version</Button>}
       </>}>
       <KV keyWidth={110} rows={[
+        ["Applies to", <Pill kind={scope.kind === "org" ? "neutral" : "progress"}>{where}</Pill>],
         ["Version", <span class="num">v{version}{version === skill.version ? " (current)" : ""}</span>],
         ["Published", shown ? `${fmtTime(shown.publishedAt)} by ${shown.publishedBy?.name ?? "someone"}` : "…"],
         ["Size", <span class="num">{fmtBytes(shown?.bytes ?? 0)}</span>],
       ]} />
-      {version !== skill.version && <Note icon="history">You are reading an older version. Members' agents use v{skill.version}.</Note>}
+      {version !== skill.version && <Note icon="history">You are reading an older version. Agents use v{skill.version}.</Note>}
       {old.error && version !== skill.version ? <ErrorState error={old.error} onRetry={old.reload} /> : !shown ? <LoadingRows rows={4} /> : <pre class="mono portal-pre" aria-label={`Instructions, version ${version}`}>{shown.body}</pre>}
-      {seesVersions && (
+      {seesVersions && !(versions.error && api.isMissingRoute(versions.error)) && (
         <Section title="History" sub={versions.data ? plural(versions.data.length, "version") : undefined}>
           <Async res={versions} rows={2}>
             {(vs) => (
@@ -242,7 +278,7 @@ function SkillSheet({ skill, onClose, onEdit, onRetracted }: { skill: Skill; onC
                     <button type="button" class="portal-rowbtn" aria-pressed={v.version === version} onClick={() => setVersion(v.version)}>
                       <span class="num" style={{ fontWeight: 600, width: 34 }}>v{v.version}</span>
                       <span style={{ flex: 1, minWidth: 0 }} class="ell">{v.description || "No description"}</span>
-                      <span class="muted portal-hide-narrow" style={{ fontSize: 11.5 }}>{v.publishedBy?.name ?? ""} · {ago(v.publishedAt)}</span>
+                      <span class="muted portal-hide-narrow" style={{ fontSize: "var(--fs-meta)" }}>{v.publishedBy?.name ?? ""} · {ago(v.publishedAt)}</span>
                     </button>
                   </li>
                 ))}
@@ -255,7 +291,7 @@ function SkillSheet({ skill, onClose, onEdit, onRetracted }: { skill: Skill; onC
   );
 }
 
-function SkillEditor({ existing, all, onClose, onPublished }: { existing?: Skill; all: Skill[]; onClose: () => void; onPublished: (k: Skill) => Promise<void> }) {
+function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: SkillScope; existing?: Skill; all: Skill[]; onClose: () => void; onPublished: (k: Skill) => Promise<void> }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [name, setName] = useState(existing?.name ?? "");
@@ -269,22 +305,24 @@ function SkillEditor({ existing, all, onClose, onPublished }: { existing?: Skill
   const next = (current?.version ?? 0) + 1;
   const unchanged = skillUnchanged(draft, current);
   const bytes = utf8Bytes(body);
+  const where = skillScopeLabel(scope, s.org);
 
   const publish = () => wrap(async () => {
     setShow(true);
     if (Object.keys(errors).length) return;
     try {
-      const k = await api.publishSkill(org, { name: draft.name, description: description.trim() || undefined, body });
+      const k = await api.publishScopedSkill(org, scope, { name: draft.name, description: description.trim() || undefined, body });
       toast(current && k.version === current.version ? `No changes. ${k.name} v${k.version} is still current.` : `Published ${k.name} v${k.version}`);
       await onPublished(k);
     } catch (e) { toast((e as Error).message, "error"); }
   });
 
   return (
-    <Dialog title={existing ? `Publish ${existing.name} v${next}` : "New team skill"} sub="Members' agents use the latest version on their next sync. Every version stays in the history." width={620} onClose={onClose}
+    <Dialog title={existing ? `Publish ${existing.name} v${next}` : scope.kind === "org" ? "New team skill" : `New skill for ${where.replace(/^(Workspace|Project) · /, "")}`}
+      sub={`${scope.kind === "org" ? "Every member's agent" : `Agents working in ${where.replace(/^(Workspace|Project) · /, "")}`} use the latest version on their next sync. Every version stays in the history.`} width={620} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || unchanged} onClick={publish}>{unchanged ? `v${current?.version} is current` : `Publish v${next}`}</Button></>}>
       <Field label="Name" mono value={name} disabled={!!existing} autoFocus={!existing} placeholder="release-notes" error={show ? errors.name : undefined}
-        hint={!existing && current ? `A skill with this name exists. Publishing adds v${next}.` : "Lowercase letters, numbers, dashes and underscores."}
+        hint={!existing && current ? `A skill with this name exists here. Publishing adds v${next}.` : "Lowercase letters, numbers, dashes and underscores."}
         onInput={(v) => setName(v.toLowerCase().includes(" ") ? skillSlug(v) : v.toLowerCase())} />
       <Field label="Description" value={description} placeholder="One line on when an agent should use it" error={show ? errors.description : undefined} onInput={setDescription} />
       <div>

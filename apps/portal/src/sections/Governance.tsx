@@ -1,0 +1,167 @@
+// Enterprise governance on the Organisation page: single sign-on (OIDC) and signed SIEM audit webhooks. Both are newer
+// portal routes; an older portal answers 404 and the section says so instead of offering controls that cannot work.
+import { useEffect, useState } from "preact/hooks";
+import { Button, Dialog, Field, IconButton, KV, Pill, Section, Select, SettingRow, Toggle, ago } from "@mini/kit";
+import * as api from "../portal";
+import { Async, CopyButton, EmptyState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource, ErrorState } from "../kitx";
+import { useSession } from "../session";
+import { SSO_ROLES, ssoBody, ssoDirty, ssoDraft, ssoErrors, webhookUrlError, type SsoDraft } from "../governance";
+import { ROLE_LABEL, type OrgRole } from "../perms";
+import { bare } from "../util";
+import type { Webhook } from "../types";
+
+// ---------------------------------------------------------------- single sign-on (OIDC)
+
+export function SsoSection({ editable }: { editable: boolean }) {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const res = useResource(() => api.sso(org), [org]);
+  const cfg = res.data ?? null;
+  const [d, setD] = useState<SsoDraft>(ssoDraft(cfg));
+  const [show, setShow] = useState(false);
+  const [busy, wrap] = useBusy();
+  useEffect(() => { setD(ssoDraft(cfg)); setShow(false); }, [cfg]);
+  const set = <K extends keyof SsoDraft>(k: K, v: SsoDraft[K]) => setD((x) => ({ ...x, [k]: v }));
+  const errors = ssoErrors(d, !!cfg?.clientSecretSet);
+  const dirty = ssoDirty(d, cfg);
+  const status = !cfg ? null : cfg.enabled ? <Pill kind="ok" dot>On</Pill> : cfg.issuer ? <Pill kind="neutral">Set up, off</Pill> : <Pill>Not configured</Pill>;
+
+  const save = () => wrap(async () => {
+    setShow(true);
+    if (Object.keys(errors).length) return;
+    await run({ done: d.enabled ? "Single sign-on is on" : "Single sign-on saved" }, async () => res.set(await api.putSso(org, ssoBody(d))));
+  });
+
+  if (res.data === undefined && !res.error) return <Section title="Single sign-on (OIDC)"><LoadingRows rows={2} /></Section>;
+  if (res.data === null) {
+    return (
+      <Section title="Single sign-on (OIDC)" right={<Pill>Not available</Pill>}>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This portal signs people in with an email address and password. Single sign-on arrives with a newer portal version; ask your operator to update it.</div>
+      </Section>
+    );
+  }
+  if (res.error) return <Section title="Single sign-on (OIDC)"><ErrorState error={res.error} onRetry={res.reload} /></Section>;
+
+  return (
+    <Section title="Single sign-on (OIDC)" right={status}>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>People sign in with your identity provider, such as Okta, Entra ID or Google Workspace.</div>
+      {!editable && <Note icon="lock">Only owners and admins can change single sign-on.</Note>}
+      {cfg?.redirectUri && (
+        <KV keyWidth={130} rows={[["Redirect URL", <span style={{ display: "inline-flex", gap: 6, alignItems: "center", minWidth: 0, flexWrap: "wrap" }}><span class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{cfg.redirectUri}</span><CopyButton text={cfg.redirectUri} /></span>]]} />
+      )}
+      <div class="portal-formgrid">
+        <Field label="Issuer URL" value={d.issuer} disabled={!editable} onInput={(v) => set("issuer", v)} placeholder="https://login.example.com" error={show ? errors.issuer : undefined} />
+        <Field label="Client ID" mono value={d.clientId} disabled={!editable} onInput={(v) => set("clientId", v)} error={show ? errors.clientId : undefined} />
+        <Field label="Authorization endpoint" value={d.authorizationEndpoint} disabled={!editable} onInput={(v) => set("authorizationEndpoint", v)} placeholder="Read from the issuer" error={show ? errors.authorizationEndpoint : undefined} />
+        <Field label="Token endpoint" value={d.tokenEndpoint} disabled={!editable} onInput={(v) => set("tokenEndpoint", v)} placeholder="Read from the issuer" error={show ? errors.tokenEndpoint : undefined} />
+        <Field label="Client secret" type="password" value={d.clientSecret} disabled={!editable} onInput={(v) => set("clientSecret", v)}
+          placeholder={cfg?.clientSecretSet ? "Saved. Type to replace it." : ""} hint={cfg?.clientSecretSet ? "Stored encrypted on the portal and never shown again." : undefined} error={show ? errors.clientSecret : undefined} />
+        <Select label="Role for new people" value={d.defaultRole} disabled={!editable} onChange={(v) => set("defaultRole", v)}
+          options={SSO_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r as OrgRole] }))} hint="Used when someone signs in for the first time." />
+      </div>
+      <div>
+        <SettingRow first title="Add people on first sign-in" sub="Anyone your identity provider lets in joins with the role above. Off: only people with an invitation." control={<Toggle on={d.jitProvisioning} disabled={!editable} onChange={(v) => set("jitProvisioning", v)} label="Add people on first sign-in" />} />
+        <SettingRow title="Use single sign-on" sub="Members see Sign in with your organisation on the portal." control={<Toggle on={d.enabled} disabled={!editable} onChange={(v) => set("enabled", v)} label="Use single sign-on" />} />
+      </div>
+      {editable && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <Button kind="primary" disabled={busy || !dirty} onClick={save}>Save single sign-on</Button>
+          {dirty && <Button kind="ghost" onClick={() => { setD(ssoDraft(cfg)); setShow(false); }}>Discard changes</Button>}
+          {cfg?.updatedAt ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Changed {ago(cfg.updatedAt)}</span> : null}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+// ---------------------------------------------------------------- SIEM audit webhooks
+
+export function WebhooksSection({ editable }: { editable: boolean }) {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const res = useResource(() => api.webhooks(org), [org]);
+  const [adding, setAdding] = useState(false);
+  const [secret, setSecret] = useState<{ url: string; secret: string } | null>(null);
+  const [testing, setTesting] = useState<string | null>(null);
+
+  const test = async (w: Webhook) => {
+    setTesting(w.id);
+    try {
+      const r = await api.testWebhook(org, w.id);
+      toast(r.ok ? `Test event delivered${r.status ? ` (${r.status})` : ""}` : `The receiver did not accept the test event${r.status ? ` (${r.status})` : ""}${r.error ? `: ${r.error}` : "."}`, r.ok ? "ok" : "error");
+      await res.reload();
+    } catch (e) { toast((e as Error).message, "error"); } finally { setTesting(null); }
+  };
+  const remove = async (w: Webhook) => {
+    if (!(await confirmDialog({ title: "Stop sending audit events here?", body: `${w.url} stops receiving events straight away. Events already sent are not affected.`, confirmLabel: "Remove webhook" }))) return;
+    await run({ done: "Webhook removed" }, () => api.deleteWebhook(org, w.id), res.reload);
+  };
+
+  if (res.data === null) {
+    return (
+      <Section title="SIEM audit webhooks" right={<Pill>Not available</Pill>}>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This portal version cannot stream the audit log. Export CSV from the Audit log, or ask your operator to update the portal.</div>
+      </Section>
+    );
+  }
+  return (
+    <Section title="SIEM audit webhooks" right={editable && res.data ? <Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add webhook</Button> : undefined}>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every audit event is sent as signed JSON (HMAC-SHA256) to your SIEM, with retries. Secret values are never included.</div>
+      <Async res={res} rows={2} isEmpty={(d) => !d || d.length === 0}
+        empty={<EmptyState icon="send" title="No webhooks" sub="Add your SIEM's collector address to stream the audit log." action={editable ? <Button kind="primary" onClick={() => setAdding(true)}>Add webhook</Button> : undefined} />}>
+        {(list) => (
+          <ul class="portal-list" aria-label="Audit webhooks">
+            {(list ?? []).map((w) => (
+              <li key={w.id} class="portal-row" style={{ flexWrap: "wrap" }}>
+                <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+                  <div class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{w.url}</div>
+                  <div class="muted ell" style={{ fontSize: "var(--fs-meta)" }}>
+                    {w.description ? `${w.description} · ` : ""}{w.lastDeliveryAt ? `Last sent ${ago(w.lastDeliveryAt)}` : "Nothing sent yet"}{w.lastStatus ? ` · ${w.lastStatus}` : ""}
+                  </div>
+                </div>
+                {w.failing && <Pill kind="danger" dot>Failing</Pill>}
+                {editable && (
+                  <span style={{ display: "inline-flex", gap: 4 }}>
+                    <Button size="sm" disabled={testing === w.id} onClick={() => void test(w)}>{testing === w.id ? "Sending…" : "Send test event"}</Button>
+                    <IconButton icon="trash" label={`Remove webhook ${w.url}`} onClick={() => void remove(w)} />
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Async>
+      {adding && <AddWebhook org={org} onClose={() => setAdding(false)} onAdded={async (url, sec) => { setAdding(false); if (sec) setSecret({ url, secret: sec }); await res.reload(); }} />}
+      {secret && (
+        <Dialog title="Save the signing secret" sub="It is shown once. Your SIEM uses it to check each event came from this portal." width={480} onClose={() => setSecret(null)}
+          footer={<><CopyButton text={secret.secret} label="Copy secret" /><Button kind="primary" onClick={() => setSecret(null)}>Done</Button></>}>
+          <KV keyWidth={80} rows={[["Webhook", <span class="mono ell">{secret.url}</span>], ["Secret", <span class="mono" style={{ overflowWrap: "anywhere" }}>{secret.secret}</span>]]} />
+        </Dialog>
+      )}
+    </Section>
+  );
+}
+
+function AddWebhook({ org, onClose, onAdded }: { org: string; onClose: () => void; onAdded: (url: string, secret?: string) => Promise<void> }) {
+  const [url, setUrl] = useState("");
+  const [description, setDescription] = useState("");
+  const [show, setShow] = useState(false);
+  const [busy, wrap] = useBusy();
+  const err = webhookUrlError(url);
+  const add = () => wrap(async () => {
+    setShow(true);
+    if (err) return;
+    try {
+      const r = await api.createWebhook(org, { url: url.trim(), ...(description.trim() ? { description: description.trim() } : {}) });
+      toast("Webhook added");
+      await onAdded(url.trim(), r.secret);
+    } catch (e) { toast((e as Error).message, "error"); }
+  });
+  return (
+    <Dialog title="Add an audit webhook" width={480} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={add}>Add webhook</Button></>}>
+      <Field label="Collector URL" value={url} autoFocus onInput={setUrl} onEnter={add} placeholder="https://siem.example.com/collect/mini" error={show ? err ?? undefined : undefined} />
+      <Field label="Description" value={description} onInput={setDescription} placeholder="Optional, for example Splunk production" />
+      <div class="hint">Events start with the next audit row.</div>
+    </Dialog>
+  );
+}

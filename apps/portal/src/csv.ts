@@ -52,3 +52,20 @@ export function auditMatchesTarget(r: AuditRow, q: string): boolean {
   const hay = `${r.targetKind} ${r.targetId} ${auditTargetLabel(r)} ${r.detail ? JSON.stringify(r.detail) : ""}`.toLowerCase();
   return t.split(/\s+/).every((w) => hay.includes(w));
 }
+
+/** Records in a CSV text, header included: line breaks inside quoted cells do not count. */
+export function csvRecords(text: string): number {
+  let n = 0, quoted = false, empty = true;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') quoted = !quoted;
+    if (!quoted && (c === "\n" || c === "\r")) {
+      if (!empty) n++;
+      empty = true;
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      continue;
+    }
+    if (c !== "\ufeff") empty = false;
+  }
+  return empty ? n : n + 1;
+}

@@ -25,7 +25,8 @@
   ],
   "capabilities": [
     { "id": "portal.api", "reason": "Manage your organisations" },
-    { "id": "notify", "reason": "Show pending approvals in the island" }
+    { "id": "notify", "reason": "Show pending approvals in the island" },
+    { "id": "shell.views", "reason": "Open project boards and apps in their workspace" }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

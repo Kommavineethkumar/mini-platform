@@ -49,8 +49,33 @@ export interface Task {
   /** Newer portals may say a task is blocked, and by what. Both are optional: an older portal sends neither. */
   blocked?: boolean;
   blockedBy?: BlockedBy[];
+  /** The milestone the task counts towards, if any. */
+  milestoneId?: string | null;
+  /** How risky it is to let an agent run the task. A high risk task needs an approver's yes on an organisation board. */
+  risk?: Risk | null;
+  approvalStatus?: ApprovalStatus;
+  approvedBy?: Approver;
 }
+export type Risk = "low" | "medium" | "high";
+export type ApprovalStatus = "none" | "pending" | "approved" | "rejected";
+export type Approver = { id: string; name?: string } | string | null;
 export interface BlockedBy { id: string; title: string; done?: boolean }
+export interface Milestone {
+  id: string;
+  workspaceId?: string;
+  /** Null for a workspace-wide milestone. */
+  projectId?: string | null;
+  title: string;
+  description?: string;
+  /** `YYYY-MM-DD`, the target date. */
+  dueDate: string | null;
+  status: "open" | "closed";
+  createdAt?: number;
+  updatedAt?: number;
+  /** Counted by the portal; `doneTasks` are the ones in the last column of their board. */
+  totalTasks?: number;
+  doneTasks?: number;
+}
 export interface MyTask extends Task {
   scope: { workspace: { id: string; name: string }; project: { id: string; name: string } | null };
   columnName: string;
@@ -319,6 +344,8 @@ export function resolveColumn(columns: Column[], input: unknown): string | undef
 export function explain(e: unknown): string {
   const code = (e as { code?: string })?.code;
   const detail = (e as { detail?: { reason?: string; paths?: unknown } } | null)?.detail;
+  if (detail?.reason === "dependency_cycle") return "That would make a loop: the task you picked already waits on this one, directly or through other tasks. Choose a different blocker.";
+  if (detail?.reason === "blocked_by_dependencies") return "This task is waiting on unfinished work.";
   if (detail?.reason === "secret_detected") {
     const paths = Array.isArray(detail.paths) ? detail.paths.map(String).slice(0, 3) : [];
     return `The portal did not accept this because it contains what looks like a secret${paths.length ? ` (${paths.join(", ")})` : ""}. Remove it and try again.`;

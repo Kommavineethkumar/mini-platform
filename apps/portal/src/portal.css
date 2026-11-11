@@ -143,8 +143,55 @@
 
 .portal-meter { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 
+/* Two form columns that stack in narrow panes (project editor, single sign-on). */
+.portal-formgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px 14px; }
+.portal-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.portal-choice {
+  border: 0; margin: 0; padding: 3px; border-radius: 999px; background: transparent; font: inherit; color: inherit;
+  box-shadow: inset 0 0 0 1px var(--hair); transition: box-shadow var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); opacity: .7;
+}
+.portal-choice[aria-checked="true"] { box-shadow: 0 0 0 2px var(--accent); opacity: 1; }
+.portal-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Organisation: the form beside its about column; stacks in narrow panes. */
+.portal-orggrid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 30px; align-items: start; }
+
+/* Roadmap: lanes of projects over months. The track scrolls inside its own box, never the page. */
+.portal-roadmap { overflow-x: auto; min-width: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); padding: 8px 12px 10px; }
+.portal-roadmap-inner { display: flex; flex-direction: column; }
+.portal-roadmap-head, .portal-roadmap-lane { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 10px; align-items: center; }
+.portal-roadmap-head { height: 24px; border-bottom: 1px solid var(--hair); }
+.portal-roadmap-lane { min-height: 52px; border-top: 1px solid var(--hair); }
+.portal-roadmap-lane:first-child { border-top: 0; }
+.portal-roadmap-track { position: relative; height: 100%; min-height: 24px; }
+.portal-roadmap-month, .portal-roadmap-todaylabel { position: absolute; top: 4px; font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; padding-left: 4px; }
+.portal-roadmap-todaylabel { color: var(--accent); font-weight: 600; transform: translateX(-50%); padding: 0; }
+.portal-roadmap-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--hair); }
+.portal-roadmap-today { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); opacity: .55; transform: translateX(-1px); }
+.portal-roadmap-bar { position: absolute; top: 50%; height: 10px; border-radius: 5px; transform: translateY(-50%); }
+.portal-roadmap-mark {
+  position: absolute; top: 50%; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; background: transparent; color: var(--mark-fill);
+  transform: translate(-50%, -50%); transition: transform var(--dur-fast) var(--ease);
+}
+.portal-roadmap-mark:hover { transform: translate(-50%, -50%) scale(1.15); }
+.portal-roadmap-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.portal-roadmap-mark .portal-roadmap-diamond { background: var(--mark-fill); }
+.portal-roadmap-mark.closed .portal-roadmap-diamond { opacity: .55; }
+.portal-roadmap-mark.target { background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--mark-fill); }
+.portal-roadmap-diamond { display: inline-block; width: 10px; height: 10px; border-radius: 2px; transform: rotate(45deg); }
+.portal-roadmap-late {
+  position: absolute; top: 0; right: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--raised);
+}
+.portal-roadmap-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.portal-roadmap-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: var(--fs-meta); color: var(--muted); }
+.portal-roadmap-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.portal-roadmap-swatch { width: 10px; height: 10px; border-radius: 3px; }
+.portal-roadmap-flag { display: inline-flex; color: var(--ink2); }
+
 @container (max-width: 640px) {
   .portal-split { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .portal-orggrid { grid-template-columns: minmax(0, 1fr); gap: 22px; }
 }
 
 @container (max-width: 600px) {
@@ -163,6 +210,9 @@
     min-height: 44px;
   }
   .portal-page .ib, .mini-sheet .ib { min-width: 44px; }
+  .portal-roadmap-mark { width: 44px; height: 44px; }
+  .portal-roadmap-lane { min-height: 56px; }
+  .portal-choice { min-height: 44px; padding: 0 8px; }
   .portal-page .mini-seg > button, .portal-page [role="tab"] { min-height: 40px; }
   .portal-row { padding: 4px 0; }
 }
@@ -171,4 +221,8 @@
   .portal-live-dot { animation: portal-pulse 2.4s var(--ease) 1; }
 }
 :root[data-motion="reduced"] .portal-live-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .portal-roadmap-mark, .portal-roadmap-mark:hover { transition: none; transform: translate(-50%, -50%); }
+}
+:root[data-motion="reduced"] .portal-roadmap-mark, :root[data-motion="reduced"] .portal-roadmap-mark:hover { transition: none; transform: translate(-50%, -50%); }
 @keyframes portal-pulse { 0% { opacity: .25; transform: scale(.8); } 100% { opacity: 1; transform: none; } }

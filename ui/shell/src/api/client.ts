@@ -343,7 +343,7 @@ export const api = {
   /** One look at a status surface: the host runs the surface's own action under its claim and checks the answer. */
   surfaceStatus: (id: string, surface: string) => req<{ data: StatusData; cached: boolean }>("POST", `/api/v1/surfaces/${encodeURIComponent(id)}/${encodeURIComponent(surface)}/status`),
   /** Open a view *as an app* (host enforces the `shell.views` grant); the host then emits `view.open` to the shell. */
-  openViewAs: async (appToken: string, body: { appId: string; viewId: string; slot?: string; params?: unknown }) => {
+  openViewAs: async (appToken: string, body: { appId: string; viewId: string; slot?: string; params?: unknown; context?: Context }) => {
     const r = await fetch(`${base}/api/v1/views/open`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!r.ok) { const d = await r.json().catch(() => null); throw new HostError(r.status, d?.error ?? { code: "forbidden", message: r.statusText }); }
   },

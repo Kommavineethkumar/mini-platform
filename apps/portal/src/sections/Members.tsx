@@ -6,6 +6,7 @@ import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, type OrgRole } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtDate, parseEmails, plural } from "../util";
 import { OffboardSheet } from "./Offboarding";
+import { AccessReviews } from "./AccessReviews";
 import type { InviteCreated, Member } from "../types";
 
 const INVITE_ROLES = ORG_ROLES.filter((r) => r !== "owner");
@@ -14,7 +15,7 @@ export function Members() {
   const s = useSession();
   const org = bare(s.org.id);
   const manage = can(s.role, "members.manage");
-  const [tab, setTab] = useState<"active" | "invited">("active");
+  const [tab, setTab] = useState<"active" | "invited" | "reviews">(s.nav.params.tab === "reviews" ? "reviews" : "active");
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
   const dq = useDebounced(q);
@@ -42,14 +43,14 @@ export function Members() {
         right={manage ? <Button kind="primary" icon="plus" onClick={() => setInviting(true)}>Invite</Button> : undefined} />
       {!manage && <Note icon="lock">Only owners and admins can change members. You can see who is here.</Note>}
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        {manage && <Segmented label="Members or invites" value={tab} onChange={setTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingInvites.length > 0 && <span class="num muted"> {pendingInvites.length}</span>}</> }]} />}
+        {manage && <Segmented label="Members, invites or access reviews" value={tab} onChange={setTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingInvites.length > 0 && <span class="num muted"> {pendingInvites.length}</span>}</> }, { value: "reviews", label: "Access reviews" }]} />}
         {tab === "active" && <>
           <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" />
           <Select label="" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
         </>}
       </div>
 
-      {tab === "active" ? (
+      {tab === "reviews" && manage ? <AccessReviews org={org} /> : tab === "active" ? (
         <Async res={list} isEmpty={() => rows.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No members"} sub={q || role ? "Try a different search or role." : "Invite people to get started."} action={manage && !q && !role ? <Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button> : undefined} />}>
           {() => (
             <Table rows={rows} columns={[

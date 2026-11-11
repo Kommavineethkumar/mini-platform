@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AUDIT_CSV_HEADERS, auditCsv, auditMatchesTarget, csvCell, csvFileName, toCsv } from "./csv";
+import { AUDIT_CSV_HEADERS, auditCsv, auditMatchesTarget, csvCell, csvFileName, csvRecords, toCsv } from "./csv";
 import type { AuditRow } from "./types";
 
 describe("csvCell", () => {
@@ -62,5 +62,14 @@ describe("audit export", () => {
     expect(auditMatchesTarget(rows[0]!, "user nobody")).toBe(false);
     expect(auditMatchesTarget(rows[1]!, "t9")).toBe(true);
     expect(auditMatchesTarget(rows[2]!, "")).toBe(true);
+  });
+});
+
+describe("csvRecords", () => {
+  it("counts records, not lines inside quoted cells", () => {
+    expect(csvRecords("")).toBe(0);
+    expect(csvRecords("a,b\r\n1,2\r\n")).toBe(2);
+    expect(csvRecords('a,b\r\n"line one\nline two",2\r\n3,4')).toBe(3);
+    expect(csvRecords(auditCsv([], () => ""))).toBe(1);
   });
 });

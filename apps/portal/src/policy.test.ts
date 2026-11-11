@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { AREAS, ENFORCEMENT, FIELDS, enforcementNote, enforcerOf, defaultValues, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate } from "./policy";
+import { AREAS, ENFORCEMENT, FIELDS, PORTAL_ENFORCEMENT, enforcementNote, enforcerOf, defaultValues, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate } from "./policy";
 
 describe("policy form <-> json", () => {
   it("round-trips every area's defaults", () => {
@@ -163,7 +163,8 @@ describe("top bar alerts (AK18)", () => {
 describe("every policy key says who enforces it", () => {
   const keys = AREAS.flatMap((a) => FIELDS[a.id].map((f) => `${a.id}.${f.key}`));
   it("has an entry for each form field and no entry without a field", () => {
-    expect([...keys].sort()).toEqual(Object.keys(ENFORCEMENT).sort());
+    expect([...keys].sort()).toEqual([...Object.keys(ENFORCEMENT), ...Object.keys(PORTAL_ENFORCEMENT)].sort());
+    for (const k of Object.keys(PORTAL_ENFORCEMENT)) expect(ENFORCEMENT[k], k).toBeUndefined();
   });
   it("labels the keys that are not enforced yet", () => {
     expect(enforcementNote("browser", "allowExtensions")).toBe("Not enforced yet.");
@@ -224,5 +225,29 @@ describe("devices.approval", () => {
     expect(both.values.approval).toBe("auto");
     expect(both.warnings).toEqual([]);
     expect("requireApproval" in formToJson("devices", both.values, both.extra)).toBe(false);
+  });
+});
+
+describe("snapshot retention (owner decision 4)", () => {
+  it("defaults to keeping snapshots until deleted, with no maximum", () => {
+    const v = defaultValues("data");
+    expect(v.defaultSnapshotRetentionDays).toBe(0);
+    expect(v.maxSnapshotRetentionDays).toBe(0);
+    expect(validate("data", v)).toEqual({});
+  });
+  it("round-trips and is applied by the portal", () => {
+    const f = jsonToForm("data", { defaultSnapshotRetentionDays: 30, maxSnapshotRetentionDays: 90 });
+    expect(f.warnings).toEqual([]);
+    expect(formToJson("data", f.values)).toMatchObject({ defaultSnapshotRetentionDays: 30, maxSnapshotRetentionDays: 90 });
+    expect(enforcerOf("data", "defaultSnapshotRetentionDays")).toBe("portal");
+    expect(enforcementNote("data", "maxSnapshotRetentionDays")).toBe("Enforced by this portal.");
+    expect(diffPolicy("data", { defaultSnapshotRetentionDays: 30 }, { defaultSnapshotRetentionDays: 14 })).toEqual(["~ Shared snapshots: keep for: 30 days → 14 days"]);
+  });
+  it("keeps the default within the maximum", () => {
+    const v = { ...defaultValues("data"), maxSnapshotRetentionDays: 60 };
+    expect(validate("data", { ...v, defaultSnapshotRetentionDays: 30 })).toEqual({});
+    expect(validate("data", { ...v, defaultSnapshotRetentionDays: 90 }).defaultSnapshotRetentionDays).toMatch(/60 days or fewer/);
+    expect(validate("data", { ...v, defaultSnapshotRetentionDays: 0 }).defaultSnapshotRetentionDays).toMatch(/60 days or fewer/);
+    expect(validate("data", { ...v, maxSnapshotRetentionDays: -1 }).maxSnapshotRetentionDays).toMatch(/whole number/);
   });
 });

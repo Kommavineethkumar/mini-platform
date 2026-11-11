@@ -1,0 +1,155 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.checkin",
+  "name": "Check-ins",
+  "version": "0.1.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "Share project check-ins and review release readiness.",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Check-ins",
+      "slots": [
+        "full-page",
+        "pane",
+        "sidebar-panel"
+      ],
+      "default": "pane"
+    }
+  ],
+  "actions": [
+    {
+      "id": "checkin.draft.v1",
+      "title": "Draft a check-in",
+      "description": "Drafts a check-in from your tasks.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.post.v1",
+      "title": "Post a check-in",
+      "description": "Posts a project check-in or saves one locally.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "string"
+          },
+          "next": {
+            "type": "string"
+          },
+          "blockers": {
+            "type": "string"
+          },
+          "health": {
+            "type": "string",
+            "enum": [
+              "on_track",
+              "at_risk",
+              "off_track"
+            ]
+          }
+        },
+        "required": [
+          "health"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "external",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.widget.latest.v1",
+      "title": "Latest check-ins",
+      "description": "Shows recent check-ins and release readiness.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "latest",
+      "title": "Team check-ins",
+      "description": "Recent check-ins and release readiness",
+      "action": "checkin.widget.latest.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Team check-ins",
+        "items": [
+          {
+            "title": "Project check-in",
+            "subtitle": "On track"
+          },
+          {
+            "title": "Release readiness",
+            "subtitle": "Review release gates"
+          }
+        ]
+      }
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "portal.api",
+      "reason": "Read tasks and share project updates and snapshots"
+    },
+    {
+      "id": "storage.kv",
+      "reason": "Keep local check-ins and release sign-offs"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Read tasks from Team board"
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open the Agent to refine a check-in"
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0"
+}
