@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.4.2",
-    "sha256": "6a5d5e5508e8ed9ef2d7aa26e6e8c1fd93f3ca172fe747669cbbb2354eeb5b82",
-    "size": 210827,
+    "sha256": "857712cfceac493cf96a97f043fb59622be583c766a35f20ca48021a270cdbc5",
+    "size": 211588,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -1076,8 +1076,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.5.0",
-    "sha256": "7c9796efad126a45322b7bdc76ec606896a278abd036a21722da9256af763557",
-    "size": 134243,
+    "sha256": "a150c538a7a2b95ab33ef37c54bf89cd82cee7a5a4ea21bcea8d4a9c14bfe4ee",
+    "size": 134898,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -2771,8 +2771,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.0.0",
-    "sha256": "f82c29c7f3cccae104cd207841fe27f68553f7f6a7ede3842c93c3564a87a274",
-    "size": 93988,
+    "sha256": "1399b943da4b3529df15df5898b2196e56c9b9ac5082de57544adb352e025cfb",
+    "size": 95641,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -2823,8 +2823,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "0e8386a4b2f99de196ab6ce061608aa06c7eb6ad9a238824c6416350f0792539",
-    "size": 48076,
+    "sha256": "28b5bf9ee3ba1d96596975765ed3506a2540449aa087b1edc5e8386142209233",
+    "size": 48785,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -3538,8 +3538,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.2.0",
-    "sha256": "93fc0c7aaaa17687c48c7086fa9276c2f34a5dc972a8c3a43bed98b91ad768f7",
-    "size": 102585,
+    "sha256": "a60233811f91fe39dd1f02567659a994330e5e42824135dd94f105b6d2580ae4",
+    "size": 103222,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -3862,8 +3862,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "b0c3a4a5c5af44336fe3d7bbd906f39ec1863031a888f5ce8c8bcb094581a007",
-    "size": 302538,
+    "sha256": "a578b6a78debc5aff69d2699ea75c6269b56a9a437f158c78c0c29a69433b0c9",
+    "size": 303176,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -4048,8 +4048,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "379939daa76120682627ade5497393ded5ebf7d088ee3c9bc46a5b5b85d3f193",
-    "size": 43741,
+    "sha256": "4c8c92ac6a28dbef674418a20d6ddbe96a2ea943029eaf298d80451443dffed0",
+    "size": 44337,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -4136,8 +4136,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "f9d9b6db10ab59b8e3c304a38d5f0cc1e3511b3f8506ac88e8aaca79ca51df84",
-    "size": 59428,
+    "sha256": "e74a6c07f8ba46a720d338c659c51c07f90a1f425ee52787cd94879f48c3e61d",
+    "size": 60006,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -4604,10 +4604,303 @@
     }
   },
   {
+    "packageId": "dev.mini.focus",
+    "version": "0.1.0",
+    "sha256": "237a37ad2cd468fdaed4a526fac8e87439671bb19e0b5e841e9e2fa7ad4df668",
+    "size": 46329,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.focus",
+      "name": "Focus",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "A calm private focus timer.",
+      "audience": "person",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Focus",
+          "keepAlive": true,
+          "slots": [
+            "pane",
+            "full-page",
+            "sidebar-panel",
+            "dock"
+          ],
+          "default": "pane"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Keep your focus sessions and presets locally"
+        },
+        {
+          "id": "notify",
+          "reason": "Offer gentle focus notifications"
+        },
+        {
+          "id": "shell.views",
+          "reason": "Return to Capital"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Hand off when requested"
+        }
+      ],
+      "actions": [
+        {
+          "id": "focus.session.start.v1",
+          "title": "Session Start",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer",
+                "minimum": 15,
+                "maximum": 180
+              },
+              "linkedHourId": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.session.status.v1",
+          "title": "Session Status",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.session.pause.v1",
+          "title": "Session Pause",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.session.resume.v1",
+          "title": "Session Resume",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.session.complete.v1",
+          "title": "Session Complete",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.session.cancel.v1",
+          "title": "Session Cancel",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.presets.list.v1",
+          "title": "Presets List",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.presets.save.v1",
+          "title": "Presets Save",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "presets": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "presets"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.widget.active.v1",
+          "title": "Widget Active",
+          "description": "Manage your private focus blocks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "intents": [
+        {
+          "intent": "focus.start",
+          "title": "Start a focus block",
+          "action": "focus.session.start.v1",
+          "map": {
+            "title": "$.title",
+            "minutes": "$.minutes",
+            "linkedHourId": "$.linkedHourId",
+            "category": "$.category"
+          }
+        }
+      ],
+      "widgets": [
+        {
+          "id": "active",
+          "title": "Focus",
+          "description": "Private focus timer",
+          "action": "focus.widget.active.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 60,
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "preview": {
+            "kind": "markdown",
+            "title": "Focus",
+            "markdown": "Focus · Idle"
+          },
+          "privacy": "private"
+        }
+      ]
+    }
+  },
+  {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "c4e22d0023d87b5305adaac200b56d74643f741629c138d103b31374ec7d8bc8",
-    "size": 58739,
+    "sha256": "04a65e41346d010b7bf559ece43890111edfdd46c37b01529725e8d91ab97d2b",
+    "size": 59318,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -4691,8 +4984,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.2.0",
-    "sha256": "06028716ff3d595eb78cafb9accd245d71099fde8a0dcd3f7c7340fe6e541c6d",
-    "size": 83062,
+    "sha256": "60ff1cd86c0557aa5900509d23ebb93a60ba87b55ae0960cc8431e44506c97c4",
+    "size": 83700,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -5262,8 +5555,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "9253e84d53742496003d2e42652d42f641223dfb27d944f5ff5e27423c9c08f8",
-    "size": 105764,
+    "sha256": "92aa12bd75c5fd4206b1168f46cf39eba700f3c349fbbfc83efabdbfb86d4607",
+    "size": 106915,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -5347,8 +5640,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.0.0",
-    "sha256": "08fdf919b2ef0e54a3533cf60b796ee74e84dc69fb4a33d2de41cb53b379d1f6",
-    "size": 583833,
+    "sha256": "d69cd37c601ad2f1e609f2a3155d07c57d87f278f59e837b24e6bf9bb7b38b33",
+    "size": 584360,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -5858,8 +6151,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.1",
-    "sha256": "c1c2b24f2593e4eeae2c0421c1e53973e19c40cb22ff9295e1d2c6565ed5dbf5",
-    "size": 78883,
+    "sha256": "fe8f7fe24468182bc6223923249be85f1c555905b1ac4aec3682bc78ed0bda2b",
+    "size": 79677,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -6573,8 +6866,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "70639d63beae36c954717490b3e5e4843218135a040cd823f31f3ed12d117e8e",
-    "size": 96831,
+    "sha256": "2c74ee57f0636ee740a14842202c52338a286a582579d8db7679925008692260",
+    "size": 97412,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -6936,8 +7229,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.0.0",
-    "sha256": "242b1356a96906d904c53075af12d01c814e6d16cc72def06124c5544606b098",
-    "size": 86091,
+    "sha256": "1b8b2c64b02074226585c00e8bece66afbfc4f8a96a41d033ae86bc3c9b9a02e",
+    "size": 86927,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -7555,8 +7848,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.3.0",
-    "sha256": "3a548f39a2f6af9a12c25b1157ce9c7d06ac585b672e24139ed5f99af3d1968f",
-    "size": 210131,
+    "sha256": "be104de38d581b344bf5718cd99987596ebe8aa9c93d6362147659e5637a3e8d",
+    "size": 210795,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -8004,8 +8297,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.0.0",
-    "sha256": "b8c3acbac0e949621aecd23cb68e693e2e065a1d413c5ec47b252a71326ca435",
-    "size": 49596,
+    "sha256": "e15a4d90f70ed0c4e06b04d75490339bcd5dca9fe2398e30e8c0b1249769cdbf",
+    "size": 50193,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -8049,8 +8342,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.0.0",
-    "sha256": "ffe8b22403a07171d817d0c167c0119a035911bf47c8f123c4ff7411324d17d1",
-    "size": 62840,
+    "sha256": "54dfb8f12259efa092701d97730c034783aaa9938435a69bfc1908cd222c600f",
+    "size": 63434,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
