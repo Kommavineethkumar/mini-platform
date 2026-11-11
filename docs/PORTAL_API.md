@@ -44,7 +44,10 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `POST /invites/accept` | `{org, membership, workspaces, installs}` (`installs` = the effective template items) |
 | `GET/POST /orgs/{o}/workspaces` · `GET/PATCH /workspaces/{ws}` | `{workspaces}` · `{workspace}` |
 | `GET/PUT /workspaces/{ws}/members`, `/projects/{p}/members` | `{members}` |
-| `GET/POST /workspaces/{ws}/projects` · `GET/PATCH /projects/{p}` | `{projects}` · `{project}` |
+| `GET/POST /workspaces/{ws}/projects` · `GET/PATCH /projects/{p}` | `{projects}` · `{project}` (includes `description`, `status`, `targetDate`, `leadUserId`) |
+| `GET /workspaces/{ws}/projects/summary` · `GET /projects/{p}/summary` | `{projects:[ProjectSummary]}` · `{summary: ProjectSummary}` |
+| `GET/POST /workspaces/{ws}/milestones`, `/projects/{p}/milestones` · `PATCH/DELETE /milestones/{id}` | `{milestones}` · `{milestone}` · `{ok:true}` |
+| `GET/POST /projects/{p}/updates` · `DELETE /project-updates/{id}` | `{updates}` · `{update}` (`POST` returns `201`) · `{ok:true}` |
 | `POST /packages` | `{package, version, listing}` |
 | `GET /packages/{id}` · `…/versions` | `{package, publisher, latestVersion, isPublisher}` · `{versions}` |
 | `POST /packages/{id}/versions/{v}/listings`, `…/listings/{id}/decide`, `…/withdraw` | `{listing}` |
@@ -62,6 +65,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /workspaces/{ws}/board` · `GET /projects/{p}/board` | `{board, tasks, people, can}` (§ Team board) |
 | `PUT /workspaces/{ws}/board` · `PUT /projects/{p}/board` | `{board}` |
 | `POST /workspaces/{ws}/tasks` · `POST /projects/{p}/tasks` · `PATCH /tasks/{id}` · `POST /tasks/{id}/move` | `{task}` |
+| `POST /tasks/{id}/dependencies` · `DELETE /tasks/{id}/dependencies/{depId}` | `{task}` |
 | `GET /tasks/{id}` | `{task, comments}` |
 | `DELETE /tasks/{id}` | `{ok: true}` |
 | `GET /tasks/{id}/comments` · `POST /tasks/{id}/comments` | `{comments}` · `{comment}` |
@@ -87,7 +91,7 @@ orgs(id, slug UNIQUE, name, logo_svg NULL, color NULL, created_at, created_by)
 org_members(org_id, user_id, role, status: active|offboarding|removed, joined_at, PRIMARY KEY(org_id,user_id))
 workspaces(id, org_id, slug, name, created_at, created_by, UNIQUE(org_id, slug))
 workspace_members(workspace_id, user_id, role, PRIMARY KEY(workspace_id,user_id))
-projects(id, workspace_id, slug, name, created_at, created_by, UNIQUE(workspace_id, slug))
+projects(id, workspace_id, slug, name, description, status: planned|active|at_risk|paused|completed|archived, target_date NULL, lead_user_id NULL, created_at, created_by, UNIQUE(workspace_id, slug))
 project_members(project_id, user_id, role, PRIMARY KEY(project_id,user_id))
 invites(id, org_id, email, role, workspace_ids_json, token_hash, message NULL, created_by, created_at, expires_at, accepted_at NULL, revoked_at NULL)
 packages(id (app id), name, description, category, icon_svg NULL, publisher_user_id, publisher_org_id NULL, created_at)
@@ -100,11 +104,14 @@ agent_requests(id, org_id, user_id, summary, detail_json, risk, status, routed_t
 audit(id, org_id NULL, actor_user_id NULL, actor_kind: user|agent|system, action, target_kind, target_id, detail_json, at)
 task_boards(id, scope_key UNIQUE (workspace id, or project id for a project board), org_id, workspace_id, project_id NULL, columns_json (legacy: since migration 4 the columns live in `app_config`), created_at, updated_at)
 tasks(id, board_id, org_id, workspace_id, project_id NULL, title, notes, column_id, position, assignee_kind NULL: user|agent, assignee_id NULL (user id, or the agent's name),
-      due NULL (YYYY-MM-DD), labels_json, fields_json (custom field values by field id, default '{}'), created_by, via NULL, created_at, updated_at, updated_by)
+      due NULL (YYYY-MM-DD), milestone_id NULL, labels_json, fields_json (custom field values by field id, default '{}'), created_by, via NULL, created_at, updated_at, updated_by)
 app_config(id, org_id, app_id, level: org|workspace|project, scope_id (the org, workspace or project id), values_json, updated_by, updated_at,
            UNIQUE(org_id, app_id, level, scope_id))
 board_templates(id, org_id, name, description NULL, columns_json, fields_json, card_fields_json, created_by, created_at, UNIQUE(org_id, lower(name)))
 task_comments(id, task_id, author_id, via NULL, body, created_at)
+milestones(id, org_id, workspace_id, project_id NULL, title, description, due_date NULL, status: open|closed, created_by, created_at, updated_at)
+task_dependencies(task_id, depends_on_task_id, created_by, created_at, PRIMARY KEY(task_id, depends_on_task_id))
+project_updates(id, project_id, org_id, workspace_id, author_id, health: on_track|at_risk|off_track, title NULL, body, created_at)
 ```
 
 ## Scan
@@ -165,21 +172,33 @@ Shared tasks for a workspace, or for one project of it (the `dev.mini.teamboard`
 
 Endpoints (base `/portal/v1`, `Authorization: Bearer`):
 
-* `GET /workspaces/{ws}/board` · `GET /projects/{p}/board` → `{board, tasks, people, can}`. Query filters: `assignee` (`me`, `unassigned`, `agents`, `user:<id>`, `agent:<name>`), `column` (column id), `label`, `q` (words in title or notes). `field=<field id or name>:<value>` keeps tasks whose custom field has that value (select: option id or label; person: user id, name or email; checkbox: `yes`/`no`; text: contains; `none` or an empty value: no value); an unknown field or a malformed `field` is `400`. `board` is `{id, orgId, workspace:{id,name}, project:{id,name}|null, workspaceId, projectId, columns:[{id,name}], fields:[Field], cardFields:[fieldId], template, onboarded, sources, createdAt, updatedAt}`, where `columns`, `fields`, `cardFields`, `template` and `onboarded` are the **effective** values and `sources` says where each came from (`default`, `org`, `workspace` or `project`); `tasks` are ordered by column, then `order`; `people` is `[{id, name, email, role}]`, the people tasks can be assigned to; `can` is `{write, delete, columns, levels:{org, workspace, project}}` for the caller (`delete` means "may delete any task", i.e. workspace admin; the creator may always delete their own when `write`; `columns` is "may change this board's setup at its own level"; `levels` says at which levels the caller may write the board's config).
+* `GET /workspaces/{ws}/board` · `GET /projects/{p}/board` → `{board, tasks, people, can}`. Query filters: `assignee` (`me`, `unassigned`, `agents`, `user:<id>`, `agent:<name>`), `column` (column id), `label`, `milestone` (milestone id or `none`), `q` (words in title or notes). `field=<field id or name>:<value>` keeps tasks whose custom field has that value (select: option id or label; person: user id, name or email; checkbox: `yes`/`no`; text: contains; `none` or an empty value: no value); an unknown field or a malformed `field` is `400`. `board` is `{id, orgId, workspace:{id,name}, project:{id,name}|null, workspaceId, projectId, columns:[{id,name}], fields:[Field], cardFields:[fieldId], template, onboarded, sources, createdAt, updatedAt}`, where `columns`, `fields`, `cardFields`, `template` and `onboarded` are the **effective** values and `sources` says where each came from (`default`, `org`, `workspace` or `project`); `tasks` are ordered by column, then `order`; `people` is `[{id, name, email, role}]`, the people tasks can be assigned to; `can` is `{write, delete, columns, levels:{org, workspace, project}}` for the caller (`delete` means "may delete any task", i.e. workspace admin; the creator may always delete their own when `write`; `columns` is "may change this board's setup at its own level"; `levels` says at which levels the caller may write the board's config).
 * `PUT /workspaces/{ws}/board` · `PUT /projects/{p}/board` `{columns:[{id?, name}]}` → `{board}`. Kept for compatibility: it writes the `columns` key of the board's own level (workspace or project) through the app configuration. 1–8 columns, names 1–40 characters and unique; a column with an `id` keeps its tasks (rename or reorder), one without gets a new id. Removing a column that still has tasks is `409 conflict` (`detail.reason: "columns_in_use"`, with the columns and task counts). Writes at the org or workspace level are checked the same way against every board that would use the new columns.
-* `POST /workspaces/{ws}/tasks` · `POST /projects/{p}/tasks` `{title, notes?, column?, assignee?, due?, labels?, fields?, via?}` → `{task}`. The task goes to the end of `column` (default: the first column).
+* `POST /workspaces/{ws}/tasks` · `POST /projects/{p}/tasks` `{title, notes?, column?, assignee?, due?, milestoneId?, labels?, fields?, via?}` → `{task}`. The task goes to the end of `column` (default: the first column). A milestone must belong to the same workspace and either be workspace-wide or belong to this project.
 * `GET /tasks/{id}` → `{task, comments}`.
-* `PATCH /tasks/{id}` `{title?, notes?, column?, index?, assignee?, due?, labels?, fields?}` → `{task}`. An absent key is left alone (inside `fields` too: only the fields named change, `null` clears one); `assignee: null` and `due: null` clear them; `column` and `index` move the task (default: end of the column).
-* `POST /tasks/{id}/move` `{column, index?}` → `{task}`. `index` is the position inside the target column (clamped); the columns it touches are renumbered 0..n.
+* `PATCH /tasks/{id}` `{title?, notes?, column?, index?, assignee?, due?, milestoneId?, labels?, fields?, force?}` → `{task}`. An absent key is left alone (inside `fields` too: only the fields named change, `null` clears one); `assignee`, `due` and `milestoneId` set to `null` clear them; `column` and `index` move the task (default: end of the column).
+* `POST /tasks/{id}/move` `{column, index?, force?}` → `{task}`. `index` is the position inside the target column (clamped); the columns it touches are renumbered 0..n. Moving a blocked task out of the first column returns `409 conflict` with `detail.reason: "blocked_by_dependencies"` and blocker ids/titles. `force: true` bypasses this gate.
+* `POST /tasks/{id}/dependencies` `{dependsOnTaskId}` adds a blocker; `DELETE /tasks/{id}/dependencies/{depId}` removes it. Both tasks must be in the same org; the caller needs write access to the task and read access to its blocker. Self-dependencies and cycles return `400 invalid_input` (`detail.reason: "dependency_cycle"` for a cycle); at most 25 dependencies are allowed per task. Deleting either task cascades its dependency rows.
 * `DELETE /tasks/{id}` → `{ok: true}`.
 * `GET /tasks/{id}/comments` → `{comments}`; `POST /tasks/{id}/comments` `{body, via?}` (1–4000 characters) → `{comment}`.
-* `GET /orgs/{o}/tasks?assignee=&column=&label=&q=` → `{tasks}`: tasks across every board in the org that the caller can read (the "My tasks" view); each task also has `scope:{workspace:{id,name}, project:{id,name}|null}`, `columnName` and `done` (it sits in its board's last column).
+* `GET /orgs/{o}/tasks?assignee=&column=&label=&q=&milestone=` → `{tasks}`: tasks across every board in the org that the caller can read (the "My tasks" view); each task also has `scope:{workspace:{id,name}, project:{id,name}|null}`, `columnName` and `done` (it sits in its board's last column). Use `milestone=none` for tasks without a milestone.
 
-A task is `{id, boardId, orgId, workspaceId, projectId, title (1–200), notes (≤ 10 000), column, order, assignee, due, labels, fields, createdBy:{id,name}, via, createdAt, updatedAt, commentCount}`. `assignee` is `{kind:"user", id, name, email}`, `{kind:"agent", name}` or `null`; in requests it is `{kind:"user", id}` or `{kind:"agent", name}`. `due` is a real calendar date `YYYY-MM-DD`; `labels` are up to 8 distinct (case-insensitive) strings of 1–24 characters. `via` is the name of an agent that acted for the person (an agent that creates a task or comment through the person's connection says so); it is shown on the task and recorded in the audit detail, and the actor stays the person.
+A task is `{id, boardId, orgId, workspaceId, projectId, title (1–200), notes (≤ 10 000), column, order, assignee, due, milestoneId, labels, fields, blockedBy:[{id,title,done}], blocked, createdBy:{id,name}, via, createdAt, updatedAt, commentCount}`. `blocked` is true when a dependency is not in its board's last column; `blockedBy` lists blockers visible to the caller. `assignee` is `{kind:"user", id, name, email}`, `{kind:"agent", name}` or `null`; in requests it is `{kind:"user", id}` or `{kind:"agent", name}`. `due` is a real calendar date `YYYY-MM-DD`; `labels` are up to 8 distinct (case-insensitive) strings of 1–24 characters. `via` is the name of an agent that acted for the person (an agent that creates a task or comment through the person's connection says so); it is shown on the task and recorded in the audit detail, and the actor stays the person.
 
 Audit (`GET /orgs/{o}/audit`): `task.create`, `task.update` (`detail.fields` lists what changed; a custom field shows as `field:<id>`), `task.move` (`detail.from`/`to` are column names; also written for a reorder inside a column), `task.delete`, `task.comment` (target kind `task`) and `board.columns` (target kind `board`; written by the legacy `PUT …/board`). Configuration changes write `appconfig.update` and the template actions `board.template.create|delete|apply` (§ App configuration, § Board templates). A request that changes nothing writes no row.
 
 Not implemented: attachments, task history beyond the audit, per-person notifications, and moving a task between boards.
+
+## Project management
+
+Project creation remains `{name, slug?}` compatible and also accepts optional `{description, status, targetDate, leadUserId}`. `status` is `planned`, `active`, `at_risk`, `paused`, `completed` or `archived` (default `active`); `targetDate` is a real `YYYY-MM-DD` date; `leadUserId` must identify an active org member who can access the workspace. `PATCH /projects/{p}` accepts these fields alongside `name` and `slug`; `targetDate: null` and `leadUserId: null` clear them. Only the project manager, workspace admin, or org owner/admin may update project metadata.
+
+* `GET /workspaces/{ws}/milestones` · `GET /projects/{p}/milestones` → `{milestones:[{id, workspaceId, projectId, title, description, dueDate, status, createdBy, createdAt, updatedAt, totalTasks, doneTasks}]}`. `doneTasks` counts tasks in the last column of their board.
+* `POST /workspaces/{ws}/milestones` · `POST /projects/{p}/milestones` `{title, description?, dueDate?}` creates an open milestone. Workspace admins/org admins manage workspace milestones; project managers, workspace admins and org admins manage project milestones. `PATCH /milestones/{id}` accepts `title`, `description`, `dueDate` (nullable) and `status` (`open|closed`). `DELETE /milestones/{id}` clears task references to `null` in the same transaction before deleting the milestone.
+* `GET /projects/{p}/updates?limit=` → `{updates}` (default 50, maximum 200). `POST /projects/{p}/updates` `{health, title?, body}` → `{update}` with `health` in `on_track|at_risk|off_track`; credentials detected in either text field are rejected with `400` and `detail.code: "secret_detected"`. Non-guest project members may post. `DELETE /project-updates/{id}` is allowed to its author, project manager, workspace admin, or org owner/admin.
+* Project summaries return `{project, lead:{id,name,email}|null, memberCount, tasks:{total,open,done,overdue,blocked,byColumn:[{id,name,count}]}, milestones:{open,closed,nextDue}, latestUpdate:{id,health,title,body,author,createdAt}|null}`. The workspace endpoint returns only projects visible to the caller. Task and dependency rollups scan task/dependency rows in batches, rather than querying once per task.
+
+Project and team mutations write audit rows: `project.update`, `milestone.create|update|delete`, `task.dependency.add|remove`, and `project_update.create|delete`. The event feed emits scoped `project.updated`, `milestone.*`, `task.dependency.*` and `project_update.*` events only to members allowed to view the relevant workspace or project.
 
 ### Custom fields
 

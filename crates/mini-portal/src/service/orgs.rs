@@ -9,9 +9,17 @@ pub const INVITE_TTL_DAYS_MAX: i64 = 30;
 
 // ---------------------------------------------------------------- orgs
 
-pub fn create_org(tx: &mut dyn Tx, user: &User, name: &str, slug: Option<&str>, self_serve: bool) -> MiniResult<Org> {
+pub fn create_org(
+    tx: &mut dyn Tx,
+    user: &User,
+    name: &str,
+    slug: Option<&str>,
+    self_serve: bool,
+) -> MiniResult<Org> {
     if !self_serve && !user.is_operator {
-        return Err(MiniError::forbidden("Only the portal operator can create organizations here."));
+        return Err(MiniError::forbidden(
+            "Only the portal operator can create organizations here.",
+        ));
     }
     let name = clean_name(name, "Organization name")?;
     let slug = match slug {
@@ -19,7 +27,9 @@ pub fn create_org(tx: &mut dyn Tx, user: &User, name: &str, slug: Option<&str>, 
         _ => slugify(&name),
     };
     if tx.org_by_slug(&slug)?.is_some() {
-        return Err(conflict(format!("The address '{slug}' is taken. Choose another slug.")));
+        return Err(conflict(format!(
+            "The address '{slug}' is taken. Choose another slug."
+        )));
     }
     let now = now_ms();
     let org = Org {
@@ -41,15 +51,35 @@ pub fn create_org(tx: &mut dyn Tx, user: &User, name: &str, slug: Option<&str>, 
         offboard_at: None,
         transfer_to: None,
     })?;
-    audit(tx, Some(&org.id), Some(user), "org.create", "org", &org.id, json!({"name": org.name, "slug": org.slug}))?;
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        "org.create",
+        "org",
+        &org.id,
+        json!({"name": org.name, "slug": org.slug}),
+    )?;
     // Default template: every public first-party app, suggested. Admins edit it afterwards.
     let mut items: Vec<TemplateItem> = Vec::new();
     for l in tx.approved_listings_in(&[(ScopeKind::Public, None)])? {
         if !items.iter().any(|i| i.package_id == l.package_id) {
-            items.push(TemplateItem { package_id: l.package_id, version: None, required: false });
+            items.push(TemplateItem {
+                package_id: l.package_id,
+                version: None,
+                required: false,
+            });
         }
     }
-    admin::create_template(tx, user, &org.id, ScopeKind::Org, None, "Default apps", items)?;
+    admin::create_template(
+        tx,
+        user,
+        &org.id,
+        ScopeKind::Org,
+        None,
+        "Default apps",
+        items,
+    )?;
     Ok(org)
 }
 
@@ -73,7 +103,10 @@ pub fn org_json(o: &Org, role: Option<OrgRole>) -> Value {
 pub fn get_org(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
-    let role = tx.org_member(&org.id, &user.id)?.filter(|m| m.status == MemberStatus::Active).map(|m| m.role);
+    let role = tx
+        .org_member(&org.id, &user.id)?
+        .filter(|m| m.status == MemberStatus::Active)
+        .map(|m| m.role);
     Ok(json!({"org": org_json(&org, role)}))
 }
 
@@ -102,15 +135,22 @@ pub fn patch_org(tx: &mut dyn Tx, user: &User, key: &str, p: OrgPatch) -> MiniRe
     if let Some(logo) = p.logo_svg {
         if let Some(l) = &logo {
             let t = l.trim_start();
-            if l.len() > 32 * 1024 || !(t.starts_with("<svg") || t.starts_with("<?xml")) || l.contains("<script") {
-                return Err(MiniError::invalid("Logo must be an SVG under 32 KB without scripts."));
+            if l.len() > 32 * 1024
+                || !(t.starts_with("<svg") || t.starts_with("<?xml"))
+                || l.contains("<script")
+            {
+                return Err(MiniError::invalid(
+                    "Logo must be an SVG under 32 KB without scripts.",
+                ));
             }
         }
         org.logo_svg = logo;
     }
     if let Some(color) = p.color {
         if let Some(c) = &color {
-            let ok = c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
+            let ok = c.len() == 7
+                && c.starts_with('#')
+                && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
             if !ok {
                 return Err(MiniError::invalid("Colour must look like #3366ff."));
             }
@@ -118,7 +158,15 @@ pub fn patch_org(tx: &mut dyn Tx, user: &User, key: &str, p: OrgPatch) -> MiniRe
         org.color = color;
     }
     tx.update_org(&org)?;
-    audit(tx, Some(&org.id), Some(user), "org.update", "org", &org.id, json!({"name": org.name, "slug": org.slug}))?;
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        "org.update",
+        "org",
+        &org.id,
+        json!({"name": org.name, "slug": org.slug}),
+    )?;
     get_org(tx, user, &org.id)
 }
 
@@ -141,8 +189,14 @@ pub fn list_members(
 ) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
-    let role = role.filter(|r| !r.is_empty()).map(OrgRole::parse).transpose()?;
-    let status = status.filter(|s| !s.is_empty()).map(MemberStatus::parse).transpose()?;
+    let role = role
+        .filter(|r| !r.is_empty())
+        .map(OrgRole::parse)
+        .transpose()?;
+    let status = status
+        .filter(|s| !s.is_empty())
+        .map(MemberStatus::parse)
+        .transpose()?;
     let q = q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
     let members: Vec<Value> = tx
         .org_members(&org.id)?
@@ -153,7 +207,9 @@ pub fn list_members(
         })
         .filter(|(m, _)| role.map(|r| m.role == r).unwrap_or(true))
         .filter(|(_, u)| {
-            q.as_ref().map(|q| u.name.to_lowercase().contains(q) || u.email.contains(q.as_str())).unwrap_or(true)
+            q.as_ref()
+                .map(|q| u.name.to_lowercase().contains(q) || u.email.contains(q.as_str()))
+                .unwrap_or(true)
         })
         .map(|(m, u)| member_json(&m, &u))
         .collect();
@@ -178,20 +234,36 @@ fn caller_is_owner(tx: &mut dyn Tx, user: &User, org_id: &str) -> MiniResult<boo
 
 /// Rules for taking an owner out of an org (offboarding, removal): only an owner (or the portal
 /// operator) may do it, and the last active owner can never go.
-fn guard_owner_removal(tx: &mut dyn Tx, user: &User, org_id: &str, m: &OrgMember, verb: &str) -> MiniResult<()> {
+fn guard_owner_removal(
+    tx: &mut dyn Tx,
+    user: &User,
+    org_id: &str,
+    m: &OrgMember,
+    verb: &str,
+) -> MiniResult<()> {
     if m.role != OrgRole::Owner {
         return Ok(());
     }
     if !caller_is_owner(tx, user, org_id)? {
-        return Err(MiniError::forbidden(format!("Only an owner can {verb} an owner.")));
+        return Err(MiniError::forbidden(format!(
+            "Only an owner can {verb} an owner."
+        )));
     }
     if m.status == MemberStatus::Active && active_owner_count(tx, org_id)? <= 1 {
-        return Err(conflict(format!("Make someone else an owner before you {verb} the last owner.")));
+        return Err(conflict(format!(
+            "Make someone else an owner before you {verb} the last owner."
+        )));
     }
     Ok(())
 }
 
-pub fn set_member_role(tx: &mut dyn Tx, user: &User, key: &str, member_id: &str, role: &str) -> MiniResult<Value> {
+pub fn set_member_role(
+    tx: &mut dyn Tx,
+    user: &User,
+    key: &str,
+    member_id: &str,
+    role: &str,
+) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
     let role = OrgRole::parse(role)?;
@@ -199,8 +271,11 @@ pub fn set_member_role(tx: &mut dyn Tx, user: &User, key: &str, member_id: &str,
         .org_member(&org.id, member_id)?
         .filter(|m| m.status != MemberStatus::Removed)
         .ok_or_else(|| MiniError::not_found("Member not found."))?;
-    if (role == OrgRole::Owner || m.role == OrgRole::Owner) && !caller_is_owner(tx, user, &org.id)? {
-        return Err(MiniError::forbidden("Only an owner can grant or change the owner role."));
+    if (role == OrgRole::Owner || m.role == OrgRole::Owner) && !caller_is_owner(tx, user, &org.id)?
+    {
+        return Err(MiniError::forbidden(
+            "Only an owner can grant or change the owner role.",
+        ));
     }
     if m.role == OrgRole::Owner
         && role != OrgRole::Owner
@@ -212,7 +287,15 @@ pub fn set_member_role(tx: &mut dyn Tx, user: &User, key: &str, member_id: &str,
     let old = m.role;
     m.role = role;
     tx.upsert_org_member(&m)?;
-    audit(tx, Some(&org.id), Some(user), "member.role", "user", member_id, json!({"from": old, "to": role}))?;
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        "member.role",
+        "user",
+        member_id,
+        json!({"from": old, "to": role}),
+    )?;
     let u = find_user(tx, member_id)?;
     Ok(json!({"member": member_json(&m, &u)}))
 }
@@ -235,11 +318,18 @@ pub fn offboard(
     guard_owner_removal(tx, user, &org.id, &m, "offboard")?;
     if let Some(t) = transfer_to {
         if t == member_id {
-            return Err(MiniError::invalid("Transfer to someone other than the person leaving."));
+            return Err(MiniError::invalid(
+                "Transfer to someone other than the person leaving.",
+            ));
         }
-        let ok = tx.org_member(&org.id, t)?.map(|m| m.status == MemberStatus::Active).unwrap_or(false);
+        let ok = tx
+            .org_member(&org.id, t)?
+            .map(|m| m.status == MemberStatus::Active)
+            .unwrap_or(false);
         if !ok {
-            return Err(MiniError::invalid("transferTo must be an active member of this organization."));
+            return Err(MiniError::invalid(
+                "transferTo must be an active member of this organization.",
+            ));
         }
     }
     let now = now_ms();
@@ -264,7 +354,12 @@ pub fn offboard(
     Ok(json!({"member": member_json(&m, &u)}))
 }
 
-pub fn remove_member(tx: &mut dyn Tx, user: &User, key: &str, member_id: &str) -> MiniResult<Value> {
+pub fn remove_member(
+    tx: &mut dyn Tx,
+    user: &User,
+    key: &str,
+    member_id: &str,
+) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
     let m = tx
@@ -278,7 +373,11 @@ pub fn remove_member(tx: &mut dyn Tx, user: &User, key: &str, member_id: &str) -
 }
 
 /// Final step of offboarding: memberships dropped, work transferred, tokens and devices revoked.
-pub fn finalize_removal(tx: &mut dyn Tx, actor: Option<&User>, mut m: OrgMember) -> MiniResult<OrgMember> {
+pub fn finalize_removal(
+    tx: &mut dyn Tx,
+    actor: Option<&User>,
+    mut m: OrgMember,
+) -> MiniResult<OrgMember> {
     let now = now_ms();
     tx.remove_user_from_org_scopes(&m.org_id, &m.user_id)?;
     // Pending submissions by the person leaving are withdrawn; their packages move to transferTo.
@@ -379,23 +478,37 @@ pub fn create_invite(
     let email = normalize_email(&input.email)?;
     let role = OrgRole::parse(&input.role)?;
     if role == OrgRole::Owner && !caller_is_owner(tx, user, &org.id)? {
-        return Err(MiniError::forbidden("Only an owner can invite another owner."));
+        return Err(MiniError::forbidden(
+            "Only an owner can invite another owner.",
+        ));
     }
     if let Some((u, _)) = tx.user_by_email(&email)? {
-        if tx.org_member(&org.id, &u.id)?.map(|m| m.status == MemberStatus::Active).unwrap_or(false) {
+        if tx
+            .org_member(&org.id, &u.id)?
+            .map(|m| m.status == MemberStatus::Active)
+            .unwrap_or(false)
+        {
             return Err(conflict(format!("{email} is already a member.")));
         }
     }
     let mut ws_ids = Vec::new();
     for w in input.workspace_ids {
         let ws = tx.workspace_by_id(&w)?.filter(|ws| ws.org_id == org.id);
-        let ws = ws.ok_or_else(|| MiniError::invalid(format!("Workspace {w} is not in this organization.")))?;
+        let ws = ws.ok_or_else(|| {
+            MiniError::invalid(format!("Workspace {w} is not in this organization."))
+        })?;
         if !ws_ids.contains(&ws.id) {
             ws_ids.push(ws.id);
         }
     }
-    let message = input.message.map(|m| m.trim().chars().take(2000).collect::<String>()).filter(|m| !m.is_empty());
-    let days = input.expires_in_days.unwrap_or(INVITE_TTL_DAYS_DEFAULT).clamp(1, INVITE_TTL_DAYS_MAX);
+    let message = input
+        .message
+        .map(|m| m.trim().chars().take(2000).collect::<String>())
+        .filter(|m| !m.is_empty());
+    let days = input
+        .expires_in_days
+        .unwrap_or(INVITE_TTL_DAYS_DEFAULT)
+        .clamp(1, INVITE_TTL_DAYS_MAX);
     let now = now_ms();
     let raw = random_token();
     let inv = Invite {
@@ -413,7 +526,15 @@ pub fn create_invite(
         revoked_at: None,
     };
     tx.insert_invite(&inv, &hash_token(&raw))?;
-    audit(tx, Some(&org.id), Some(user), "invite.create", "invite", &inv.id, json!({"email": inv.email, "role": role}))?;
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        "invite.create",
+        "invite",
+        &inv.id,
+        json!({"email": inv.email, "role": role}),
+    )?;
     let url = public_url.map(|u| format!("{}/invite/{raw}", u.trim_end_matches('/')));
     Ok(json!({"invite": invite_json(tx, &inv)?, "token": raw, "url": url}))
 }
@@ -431,14 +552,25 @@ pub fn list_invites(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value
 pub fn revoke_invite(tx: &mut dyn Tx, user: &User, key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
-    let mut inv = tx.invite_by_id(id)?.filter(|i| i.org_id == org.id).ok_or_else(|| MiniError::not_found("Invite not found."))?;
+    let mut inv = tx
+        .invite_by_id(id)?
+        .filter(|i| i.org_id == org.id)
+        .ok_or_else(|| MiniError::not_found("Invite not found."))?;
     if inv.accepted_at.is_some() {
         return Err(conflict("This invite was already accepted."));
     }
     if inv.revoked_at.is_none() {
         inv.revoked_at = Some(now_ms());
         tx.update_invite(&inv)?;
-        audit(tx, Some(&org.id), Some(user), "invite.revoke", "invite", &inv.id, json!({"email": inv.email}))?;
+        audit(
+            tx,
+            Some(&org.id),
+            Some(user),
+            "invite.revoke",
+            "invite",
+            &inv.id,
+            json!({"email": inv.email}),
+        )?;
     }
     Ok(json!({"invite": invite_json(tx, &inv)?}))
 }
@@ -448,7 +580,9 @@ pub fn preview_invite(tx: &mut dyn Tx, token: &str) -> MiniResult<Value> {
     let inv = tx
         .invite_by_token_hash(&hash_token(token))?
         .ok_or_else(|| MiniError::not_found("This invite link is not valid."))?;
-    let org = tx.org_by_id(&inv.org_id)?.ok_or_else(|| MiniError::not_found("Organization not found."))?;
+    let org = tx
+        .org_by_id(&inv.org_id)?
+        .ok_or_else(|| MiniError::not_found("Organization not found."))?;
     let inviter = tx.user_by_id(&inv.created_by)?;
     let mut workspaces = Vec::new();
     for w in &inv.workspace_ids {
@@ -479,7 +613,9 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
             inv.email
         )));
     }
-    let org = tx.org_by_id(&inv.org_id)?.ok_or_else(|| MiniError::not_found("Organization not found."))?;
+    let org = tx
+        .org_by_id(&inv.org_id)?
+        .ok_or_else(|| MiniError::not_found("Organization not found."))?;
     let member = match tx.org_member(&org.id, &user.id)? {
         Some(m) if m.status == MemberStatus::Active => m,
         _ => {
@@ -498,16 +634,34 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
     };
     let mut workspaces = Vec::new();
     for w in &inv.workspace_ids {
-        let Some(ws) = tx.workspace_by_id(w)? else { continue };
-        if tx.scope_member_role(MemberScope::Workspace, &ws.id, &user.id)?.is_none() {
-            tx.set_scope_member(MemberScope::Workspace, &ws.id, &user.id, WsRole::Member.as_str())?;
+        let Some(ws) = tx.workspace_by_id(w)? else {
+            continue;
+        };
+        if tx
+            .scope_member_role(MemberScope::Workspace, &ws.id, &user.id)?
+            .is_none()
+        {
+            tx.set_scope_member(
+                MemberScope::Workspace,
+                &ws.id,
+                &user.id,
+                WsRole::Member.as_str(),
+            )?;
         }
         workspaces.push(json!({"id": ws.id, "name": ws.name}));
     }
     inv.accepted_at = Some(now);
     inv.accepted_by = Some(user.id.clone());
     tx.update_invite(&inv)?;
-    audit(tx, Some(&org.id), Some(user), "invite.accept", "invite", &inv.id, json!({"role": member.role}))?;
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        "invite.accept",
+        "invite",
+        &inv.id,
+        json!({"role": member.role}),
+    )?;
     let first_ws = inv.workspace_ids.first().cloned();
     let installs = admin::effective_template(tx, user, &org.id, first_ws.as_deref())?;
     Ok(json!({
@@ -526,10 +680,12 @@ fn ws_json(w: &Workspace, role: Option<String>) -> Value {
 }
 
 pub fn find_ws(tx: &mut dyn Tx, id: &str) -> MiniResult<Workspace> {
-    tx.workspace_by_id(id)?.ok_or_else(|| MiniError::not_found("Workspace not found."))
+    tx.workspace_by_id(id)?
+        .ok_or_else(|| MiniError::not_found("Workspace not found."))
 }
 pub fn find_project(tx: &mut dyn Tx, id: &str) -> MiniResult<Project> {
-    tx.project_by_id(id)?.ok_or_else(|| MiniError::not_found("Project not found."))
+    tx.project_by_id(id)?
+        .ok_or_else(|| MiniError::not_found("Project not found."))
 }
 
 pub fn list_workspaces(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
@@ -537,7 +693,12 @@ pub fn list_workspaces(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Va
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut out = Vec::new();
     for w in tx.workspaces_for_org(&org.id)? {
-        if perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.id.clone()))? {
+        if perm::can(
+            tx,
+            user,
+            Perm::ViewWorkspace,
+            &Target::Workspace(w.id.clone()),
+        )? {
             let role = tx.scope_member_role(MemberScope::Workspace, &w.id, &user.id)?;
             out.push(ws_json(&w, role));
         }
@@ -545,16 +706,33 @@ pub fn list_workspaces(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Va
     Ok(json!({"workspaces": out}))
 }
 
-pub fn create_workspace(tx: &mut dyn Tx, user: &User, key: &str, name: &str, slug: Option<&str>) -> MiniResult<Workspace> {
+pub fn create_workspace(
+    tx: &mut dyn Tx,
+    user: &User,
+    key: &str,
+    name: &str,
+    slug: Option<&str>,
+) -> MiniResult<Workspace> {
     let org = find_org(tx, key)?;
-    perm::require(tx, user, Perm::CreateWorkspace, &Target::Org(org.id.clone()))?;
+    perm::require(
+        tx,
+        user,
+        Perm::CreateWorkspace,
+        &Target::Org(org.id.clone()),
+    )?;
     let name = clean_name(name, "Workspace name")?;
     let slug = match slug {
         Some(s) if !s.trim().is_empty() => check_slug(s.trim())?,
         _ => slugify(&name),
     };
-    if tx.workspaces_for_org(&org.id)?.iter().any(|w| w.slug == slug) {
-        return Err(conflict(format!("A workspace called '{slug}' already exists.")));
+    if tx
+        .workspaces_for_org(&org.id)?
+        .iter()
+        .any(|w| w.slug == slug)
+    {
+        return Err(conflict(format!(
+            "A workspace called '{slug}' already exists."
+        )));
     }
     let w = Workspace {
         id: new_id("ws"),
@@ -565,14 +743,32 @@ pub fn create_workspace(tx: &mut dyn Tx, user: &User, key: &str, name: &str, slu
         created_by: user.id.clone(),
     };
     tx.insert_workspace(&w)?;
-    tx.set_scope_member(MemberScope::Workspace, &w.id, &user.id, WsRole::Admin.as_str())?;
-    audit(tx, Some(&org.id), Some(user), "workspace.create", "workspace", &w.id, json!({"name": w.name}))?;
+    tx.set_scope_member(
+        MemberScope::Workspace,
+        &w.id,
+        &user.id,
+        WsRole::Admin.as_str(),
+    )?;
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        "workspace.create",
+        "workspace",
+        &w.id,
+        json!({"name": w.name}),
+    )?;
     Ok(w)
 }
 
 pub fn get_workspace(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     let w = find_ws(tx, id)?;
-    perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.id.clone()))?;
+    perm::require(
+        tx,
+        user,
+        Perm::ViewWorkspace,
+        &Target::Workspace(w.id.clone()),
+    )?;
     let role = tx.scope_member_role(MemberScope::Workspace, &w.id, &user.id)?;
     let projects = list_projects_inner(tx, user, &w)?;
     let mut v = ws_json(&w, role);
@@ -586,25 +782,86 @@ pub struct NamePatch {
     pub slug: Option<String>,
 }
 
+fn double_option<'de, T, D>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Ok(Some(Option::deserialize(d)?))
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectCreateIn {
+    pub name: String,
+    #[serde(default)]
+    pub slug: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub target_date: Option<String>,
+    #[serde(default)]
+    pub lead_user_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectPatch {
+    pub name: Option<String>,
+    pub slug: Option<String>,
+    pub description: Option<String>,
+    pub status: Option<String>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub target_date: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub lead_user_id: Option<Option<String>>,
+}
+
 pub fn patch_workspace(tx: &mut dyn Tx, user: &User, id: &str, p: NamePatch) -> MiniResult<Value> {
     let mut w = find_ws(tx, id)?;
-    perm::require(tx, user, Perm::ManageWorkspace, &Target::Workspace(w.id.clone()))?;
+    perm::require(
+        tx,
+        user,
+        Perm::ManageWorkspace,
+        &Target::Workspace(w.id.clone()),
+    )?;
     if let Some(n) = p.name {
         w.name = clean_name(&n, "Workspace name")?;
     }
     if let Some(s) = p.slug {
         let s = check_slug(&s)?;
-        if tx.workspaces_for_org(&w.org_id)?.iter().any(|o| o.slug == s && o.id != w.id) {
-            return Err(conflict(format!("A workspace called '{s}' already exists.")));
+        if tx
+            .workspaces_for_org(&w.org_id)?
+            .iter()
+            .any(|o| o.slug == s && o.id != w.id)
+        {
+            return Err(conflict(format!(
+                "A workspace called '{s}' already exists."
+            )));
         }
         w.slug = s;
     }
     tx.update_workspace(&w)?;
-    audit(tx, Some(&w.org_id), Some(user), "workspace.update", "workspace", &w.id, json!({"name": w.name}))?;
+    audit(
+        tx,
+        Some(&w.org_id),
+        Some(user),
+        "workspace.update",
+        "workspace",
+        &w.id,
+        json!({"name": w.name}),
+    )?;
     get_workspace(tx, user, &w.id)
 }
 
-fn withdraw_scope_listings(tx: &mut dyn Tx, kind: ScopeKind, id: &str, why: &str) -> MiniResult<()> {
+fn withdraw_scope_listings(
+    tx: &mut dyn Tx,
+    kind: ScopeKind,
+    id: &str,
+    why: &str,
+) -> MiniResult<()> {
     for mut l in tx.listings_for_scope(kind, id)? {
         if matches!(l.status, ListingStatus::Pending | ListingStatus::Approved) {
             l.status = ListingStatus::Withdrawn;
@@ -629,7 +886,15 @@ pub fn delete_workspace(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Va
     }
     tx.delete_app_config_scope("workspace", &w.id)?;
     tx.delete_workspace(&w.id)?;
-    audit(tx, Some(&w.org_id), Some(user), "workspace.delete", "workspace", &w.id, json!({"name": w.name}))?;
+    audit(
+        tx,
+        Some(&w.org_id),
+        Some(user),
+        "workspace.delete",
+        "workspace",
+        &w.id,
+        json!({"name": w.name}),
+    )?;
     Ok(json!({"ok": true}))
 }
 
@@ -644,17 +909,32 @@ pub struct MembersIn {
     pub members: Vec<MemberIn>,
 }
 
-pub fn scope_members(tx: &mut dyn Tx, user: &User, scope: MemberScope, id: &str) -> MiniResult<Value> {
+pub fn scope_members(
+    tx: &mut dyn Tx,
+    user: &User,
+    scope: MemberScope,
+    id: &str,
+) -> MiniResult<Value> {
     let target = match scope {
         MemberScope::Workspace => Target::Workspace(find_ws(tx, id)?.id),
         MemberScope::Project => Target::Project(find_project(tx, id)?.id),
     };
-    let view = if scope == MemberScope::Workspace { Perm::ViewWorkspace } else { Perm::ViewProject };
+    let view = if scope == MemberScope::Workspace {
+        Perm::ViewWorkspace
+    } else {
+        Perm::ViewProject
+    };
     perm::require(tx, user, view, &target)?;
     Ok(json!({"members": tx.scope_members(scope, id)?}))
 }
 
-pub fn put_scope_members(tx: &mut dyn Tx, user: &User, scope: MemberScope, id: &str, input: MembersIn) -> MiniResult<Value> {
+pub fn put_scope_members(
+    tx: &mut dyn Tx,
+    user: &User,
+    scope: MemberScope,
+    id: &str,
+    input: MembersIn,
+) -> MiniResult<Value> {
     let (org_id, target) = match scope {
         MemberScope::Workspace => {
             let w = find_ws(tx, id)?;
@@ -665,7 +945,11 @@ pub fn put_scope_members(tx: &mut dyn Tx, user: &User, scope: MemberScope, id: &
             (p.org_id, Target::Project(p.id))
         }
     };
-    let manage = if scope == MemberScope::Workspace { Perm::ManageWorkspace } else { Perm::ManageProject };
+    let manage = if scope == MemberScope::Workspace {
+        Perm::ManageWorkspace
+    } else {
+        Perm::ManageProject
+    };
     perm::require(tx, user, manage, &target)?;
     let mut seen = std::collections::HashSet::new();
     for m in &input.members {
@@ -674,19 +958,40 @@ pub fn put_scope_members(tx: &mut dyn Tx, user: &User, scope: MemberScope, id: &
             MemberScope::Project => ProjectRole::parse(&m.role).map(|_| ())?,
         }
         if !seen.insert(m.user_id.clone()) {
-            return Err(MiniError::invalid(format!("{} is listed twice.", m.user_id)));
+            return Err(MiniError::invalid(format!(
+                "{} is listed twice.",
+                m.user_id
+            )));
         }
-        let active = tx.org_member(&org_id, &m.user_id)?.map(|om| om.status == MemberStatus::Active).unwrap_or(false);
+        let active = tx
+            .org_member(&org_id, &m.user_id)?
+            .map(|om| om.status == MemberStatus::Active)
+            .unwrap_or(false);
         if !active {
-            return Err(MiniError::invalid(format!("{} is not an active member of the organization.", m.user_id)));
+            return Err(MiniError::invalid(format!(
+                "{} is not an active member of the organization.",
+                m.user_id
+            )));
         }
     }
     tx.clear_scope_members(scope, id)?;
     for m in &input.members {
         tx.set_scope_member(scope, id, &m.user_id, &m.role)?;
     }
-    let kind = if scope == MemberScope::Workspace { "workspace" } else { "project" };
-    audit(tx, Some(&org_id), Some(user), &format!("{kind}.members"), kind, id, json!({"count": input.members.len()}))?;
+    let kind = if scope == MemberScope::Workspace {
+        "workspace"
+    } else {
+        "project"
+    };
+    audit(
+        tx,
+        Some(&org_id),
+        Some(user),
+        &format!("{kind}.members"),
+        kind,
+        id,
+        json!({"count": input.members.len()}),
+    )?;
     Ok(json!({"members": tx.scope_members(scope, id)?}))
 }
 
@@ -694,6 +999,7 @@ pub fn put_scope_members(tx: &mut dyn Tx, user: &User, scope: MemberScope, id: &
 
 fn project_json(p: &Project, role: Option<String>) -> Value {
     json!({"id": p.id, "workspaceId": p.workspace_id, "orgId": p.org_id, "slug": p.slug, "name": p.name,
+           "description": p.description, "status": p.status, "targetDate": p.target_date, "leadUserId": p.lead_user_id,
            "createdAt": p.created_at, "createdBy": p.created_by, "role": role})
 }
 
@@ -708,20 +1014,101 @@ fn list_projects_inner(tx: &mut dyn Tx, user: &User, w: &Workspace) -> MiniResul
 
 pub fn list_projects(tx: &mut dyn Tx, user: &User, ws_id: &str) -> MiniResult<Value> {
     let w = find_ws(tx, ws_id)?;
-    perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.id.clone()))?;
+    perm::require(
+        tx,
+        user,
+        Perm::ViewWorkspace,
+        &Target::Workspace(w.id.clone()),
+    )?;
     Ok(json!({"projects": list_projects_inner(tx, user, &w)?}))
 }
 
-pub fn create_project(tx: &mut dyn Tx, user: &User, ws_id: &str, name: &str, slug: Option<&str>) -> MiniResult<Project> {
+pub fn create_project(
+    tx: &mut dyn Tx,
+    user: &User,
+    ws_id: &str,
+    name: &str,
+    slug: Option<&str>,
+) -> MiniResult<Project> {
+    create_project_with_metadata(
+        tx,
+        user,
+        ws_id,
+        ProjectCreateIn {
+            name: name.to_owned(),
+            slug: slug.map(str::to_owned),
+            ..ProjectCreateIn::default()
+        },
+    )
+}
+
+pub fn create_project_with_metadata(
+    tx: &mut dyn Tx,
+    user: &User,
+    ws_id: &str,
+    input: ProjectCreateIn,
+) -> MiniResult<Project> {
     let w = find_ws(tx, ws_id)?;
-    perm::require(tx, user, Perm::CreateProject, &Target::Workspace(w.id.clone()))?;
-    let name = clean_name(name, "Project name")?;
-    let slug = match slug {
+    perm::require(
+        tx,
+        user,
+        Perm::CreateProject,
+        &Target::Workspace(w.id.clone()),
+    )?;
+    let name = clean_name(&input.name, "Project name")?;
+    let slug = match input.slug.as_deref() {
         Some(s) if !s.trim().is_empty() => check_slug(s.trim())?,
         _ => slugify(&name),
     };
-    if tx.projects_for_workspace(&w.id)?.iter().any(|p| p.slug == slug) {
-        return Err(conflict(format!("A project called '{slug}' already exists in this workspace.")));
+    if tx
+        .projects_for_workspace(&w.id)?
+        .iter()
+        .any(|p| p.slug == slug)
+    {
+        return Err(conflict(format!(
+            "A project called '{slug}' already exists in this workspace."
+        )));
+    }
+    let description = input.description.unwrap_or_default();
+    if description.chars().count() > 10_000
+        || description
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\r' && c != '\t')
+    {
+        return Err(MiniError::invalid(
+            "description must be at most 10,000 characters and contain no other control characters.",
+        ));
+    }
+    let status = input
+        .status
+        .as_deref()
+        .map(ProjectStatus::parse)
+        .transpose()?
+        .unwrap_or(ProjectStatus::Active);
+    let target_date = input
+        .target_date
+        .as_deref()
+        .map(crate::tasks::clean_due)
+        .transpose()?
+        .flatten();
+    if let Some(lead_id) = input.lead_user_id.as_deref() {
+        let active_member = tx
+            .org_member(&w.org_id, lead_id)?
+            .is_some_and(|m| m.status == MemberStatus::Active);
+        let can_access_workspace = match tx.user_by_id(lead_id)? {
+            Some(lead) => perm::can(
+                tx,
+                &lead,
+                Perm::ViewWorkspace,
+                &Target::Workspace(w.id.clone()),
+            )?,
+            None => false,
+        };
+        if !active_member || !can_access_workspace {
+            return Err(MiniError::invalid(
+                "leadUserId must identify an active member who can access this workspace.",
+            ));
+        }
     }
     let p = Project {
         id: new_id("prj"),
@@ -729,12 +1116,29 @@ pub fn create_project(tx: &mut dyn Tx, user: &User, ws_id: &str, name: &str, slu
         org_id: w.org_id.clone(),
         slug,
         name,
+        description: description.trim().to_owned(),
+        status,
+        target_date,
+        lead_user_id: input.lead_user_id,
         created_at: now_ms(),
         created_by: user.id.clone(),
     };
     tx.insert_project(&p)?;
-    tx.set_scope_member(MemberScope::Project, &p.id, &user.id, ProjectRole::Manager.as_str())?;
-    audit(tx, Some(&w.org_id), Some(user), "project.create", "project", &p.id, json!({"name": p.name, "workspaceId": w.id}))?;
+    tx.set_scope_member(
+        MemberScope::Project,
+        &p.id,
+        &user.id,
+        ProjectRole::Manager.as_str(),
+    )?;
+    audit(
+        tx,
+        Some(&w.org_id),
+        Some(user),
+        "project.create",
+        "project",
+        &p.id,
+        json!({"name": p.name, "workspaceId": w.id, "projectId": p.id}),
+    )?;
     Ok(p)
 }
 
@@ -745,30 +1149,105 @@ pub fn get_project(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> 
     Ok(json!({"project": project_json(&p, role)}))
 }
 
-pub fn patch_project(tx: &mut dyn Tx, user: &User, id: &str, patch: NamePatch) -> MiniResult<Value> {
+pub fn patch_project(
+    tx: &mut dyn Tx,
+    user: &User,
+    id: &str,
+    patch: ProjectPatch,
+) -> MiniResult<Value> {
     let mut p = find_project(tx, id)?;
-    perm::require(tx, user, Perm::ManageProject, &Target::Project(p.id.clone()))?;
+    perm::require(
+        tx,
+        user,
+        Perm::ManageProject,
+        &Target::Project(p.id.clone()),
+    )?;
     if let Some(n) = patch.name {
         p.name = clean_name(&n, "Project name")?;
     }
     if let Some(s) = patch.slug {
         let s = check_slug(&s)?;
-        if tx.projects_for_workspace(&p.workspace_id)?.iter().any(|o| o.slug == s && o.id != p.id) {
+        if tx
+            .projects_for_workspace(&p.workspace_id)?
+            .iter()
+            .any(|o| o.slug == s && o.id != p.id)
+        {
             return Err(conflict(format!("A project called '{s}' already exists.")));
         }
         p.slug = s;
     }
+    if let Some(description) = patch.description {
+        if description.chars().count() > 10_000
+            || description
+                .chars()
+                .any(|c| c.is_control() && c != '\n' && c != '\r' && c != '\t')
+        {
+            return Err(MiniError::invalid(
+                "description must be at most 10,000 characters and contain no other control characters.",
+            ));
+        }
+        p.description = description.trim().to_owned();
+    }
+    if let Some(status) = patch.status {
+        p.status = ProjectStatus::parse(&status)?;
+    }
+    if let Some(target_date) = patch.target_date {
+        p.target_date = target_date
+            .map(|d| crate::tasks::clean_due(&d))
+            .transpose()?
+            .flatten();
+    }
+    if let Some(lead_user_id) = patch.lead_user_id {
+        if let Some(lead_id) = &lead_user_id {
+            let lead = tx.user_by_id(lead_id)?.ok_or_else(|| {
+                MiniError::invalid(
+                    "leadUserId must identify an active member who can access this project.",
+                )
+            })?;
+            if !tx
+                .org_member(&p.org_id, lead_id)?
+                .is_some_and(|m| m.status == MemberStatus::Active)
+                || !perm::can(tx, &lead, Perm::ViewProject, &Target::Project(p.id.clone()))?
+            {
+                return Err(MiniError::invalid(
+                    "leadUserId must identify an active member who can access this project.",
+                ));
+            }
+        }
+        p.lead_user_id = lead_user_id;
+    }
     tx.update_project(&p)?;
-    audit(tx, Some(&p.org_id), Some(user), "project.update", "project", &p.id, json!({"name": p.name}))?;
+    audit(
+        tx,
+        Some(&p.org_id),
+        Some(user),
+        "project.update",
+        "project",
+        &p.id,
+        json!({"name": p.name, "workspaceId": p.workspace_id, "projectId": p.id}),
+    )?;
     get_project(tx, user, &p.id)
 }
 
 pub fn delete_project(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     let p = find_project(tx, id)?;
-    perm::require(tx, user, Perm::ManageWorkspace, &Target::Workspace(p.workspace_id.clone()))?;
+    perm::require(
+        tx,
+        user,
+        Perm::ManageWorkspace,
+        &Target::Workspace(p.workspace_id.clone()),
+    )?;
     withdraw_scope_listings(tx, ScopeKind::Project, &p.id, "Project deleted")?;
     tx.delete_app_config_scope("project", &p.id)?;
     tx.delete_project(&p.id)?;
-    audit(tx, Some(&p.org_id), Some(user), "project.delete", "project", &p.id, json!({"name": p.name}))?;
+    audit(
+        tx,
+        Some(&p.org_id),
+        Some(user),
+        "project.delete",
+        "project",
+        &p.id,
+        json!({"name": p.name}),
+    )?;
     Ok(json!({"ok": true}))
 }

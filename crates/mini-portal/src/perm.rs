@@ -97,6 +97,7 @@ pub fn allowed(r: &Roles, perm: Perm) -> bool {
     let op = r.is_operator;
     let org_admin = op || r.org.map(|o| o.is_admin()).unwrap_or(false);
     let org_member = op || r.org.is_some();
+    let non_guest_member = op || r.org.is_some_and(|role| role != Guest);
     let ws_admin = r.workspace == Some(WsRole::Admin);
     let ws_member = r.workspace.is_some();
     let pm = r.project == Some(ProjectRole::Manager);
@@ -113,16 +114,18 @@ pub fn allowed(r: &Roles, perm: Perm) -> bool {
     match perm {
         Perm::Operate => op,
         Perm::ReadOrg => org_member,
-        Perm::ManageMembers | Perm::ManageOrg | Perm::CreateWorkspace | Perm::EditTemplates | Perm::EditPolicies => {
-            org_admin
-        }
+        Perm::ManageMembers
+        | Perm::ManageOrg
+        | Perm::CreateWorkspace
+        | Perm::EditTemplates
+        | Perm::EditPolicies => org_admin,
         Perm::ManageDevices | Perm::DecideAgentAdmin => org_admin,
         Perm::PublishSkill => op || matches!(r.org, Some(Owner) | Some(Admin) | Some(Developer)),
         Perm::DecideAgentApprover => org_admin || r.org == Some(Approver),
         Perm::ReadAudit => org_admin || r.org == Some(Approver),
         Perm::CreateSnapshot => op || r.org.map(|o| o != Guest).unwrap_or(false),
         Perm::ViewWorkspace => can_see_ws,
-        Perm::ManageWorkspace | Perm::CreateProject => org_member && (org_admin || ws_admin),
+        Perm::ManageWorkspace | Perm::CreateProject => non_guest_member && (org_admin || ws_admin),
         Perm::ViewProject => can_see_project,
         Perm::ReadTasks => match t {
             TargetKind::Workspace => can_see_ws,
@@ -138,7 +141,7 @@ pub fn allowed(r: &Roles, perm: Perm) -> bool {
                     _ => false,
                 }
         }
-        Perm::ManageProject => org_member && (org_admin || ws_admin || pm),
+        Perm::ManageProject => non_guest_member && (org_admin || ws_admin || pm),
         Perm::Publish => match t {
             TargetKind::User => r.own_user_scope,
             TargetKind::Public => true,
@@ -150,7 +153,9 @@ pub fn allowed(r: &Roles, perm: Perm) -> bool {
         Perm::Approve => match t {
             TargetKind::User => r.own_user_scope,
             TargetKind::Public => op,
-            TargetKind::Org => org_admin || (r.org == Some(Approver) && r.policy.approver_can_approve_org),
+            TargetKind::Org => {
+                org_admin || (r.org == Some(Approver) && r.policy.approver_can_approve_org)
+            }
             TargetKind::Workspace => org_member && (org_admin || ws_admin),
             TargetKind::Project => org_member && (org_admin || ws_admin || pm),
             TargetKind::Portal => false,
@@ -183,31 +188,50 @@ pub fn require(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) -> Min
         _ => true,
     };
     if visible {
-        Err(MiniError::forbidden("You don't have permission to do that here."))
+        Err(MiniError::forbidden(
+            "You don't have permission to do that here.",
+        ))
     } else {
         Err(MiniError::not_found("Not found."))
     }
 }
 
 pub fn resolve(tx: &mut dyn Tx, user: &User, target: &Target) -> MiniResult<Roles> {
-    let mut r = Roles { user_id: user.id.clone(), is_operator: user.is_operator, ..Default::default() };
+    let mut r = Roles {
+        user_id: user.id.clone(),
+        is_operator: user.is_operator,
+        ..Default::default()
+    };
     let (org_id, ws_id, project_id, kind) = match target {
         Target::Portal => (None, None, None, TargetKind::Portal),
-        Target::Org(o) | Target::Scope(ScopeKind::Org, Some(o)) => (Some(o.clone()), None, None, TargetKind::Org),
+        Target::Org(o) | Target::Scope(ScopeKind::Org, Some(o)) => {
+            (Some(o.clone()), None, None, TargetKind::Org)
+        }
         Target::Workspace(w) | Target::Scope(ScopeKind::Workspace, Some(w)) => {
-            let ws = tx.workspace_by_id(w)?.ok_or_else(|| MiniError::not_found("Workspace not found."))?;
+            let ws = tx
+                .workspace_by_id(w)?
+                .ok_or_else(|| MiniError::not_found("Workspace not found."))?;
             (Some(ws.org_id), Some(ws.id), None, TargetKind::Workspace)
         }
         Target::Project(p) | Target::Scope(ScopeKind::Project, Some(p)) => {
-            let pr = tx.project_by_id(p)?.ok_or_else(|| MiniError::not_found("Project not found."))?;
-            (Some(pr.org_id), Some(pr.workspace_id), Some(pr.id), TargetKind::Project)
+            let pr = tx
+                .project_by_id(p)?
+                .ok_or_else(|| MiniError::not_found("Project not found."))?;
+            (
+                Some(pr.org_id),
+                Some(pr.workspace_id),
+                Some(pr.id),
+                TargetKind::Project,
+            )
         }
         Target::Scope(ScopeKind::User, id) => {
             r.own_user_scope = id.as_deref().map(|i| i == user.id).unwrap_or(true);
             (None, None, None, TargetKind::User)
         }
         Target::Scope(ScopeKind::Public, _) => (None, None, None, TargetKind::Public),
-        Target::Scope(_, None) => return Err(MiniError::invalid("scopeId is required for this scope")),
+        Target::Scope(_, None) => {
+            return Err(MiniError::invalid("scopeId is required for this scope"))
+        }
     };
     r.target = kind;
     if let Some(org_id) = &org_id {
@@ -242,8 +266,13 @@ pub fn org_policy(tx: &mut dyn Tx, org_id: &str) -> MiniResult<OrgPolicy> {
         return Ok(OrgPolicy::default());
     };
     Ok(OrgPolicy {
-        approver_can_approve_org: p.json.get("approverCanApproveOrg").and_then(|v| v.as_bool()).unwrap_or(false),
-        publish_requires_developer: p.json.get("publishRequires").and_then(|v| v.as_str()) == Some("developer"),
+        approver_can_approve_org: p
+            .json
+            .get("approverCanApproveOrg")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        publish_requires_developer: p.json.get("publishRequires").and_then(|v| v.as_str())
+            == Some("developer"),
     })
 }
 
@@ -251,8 +280,20 @@ pub fn org_policy(tx: &mut dyn Tx, org_id: &str) -> MiniResult<OrgPolicy> {
 mod tests {
     use super::*;
 
-    fn roles(target: TargetKind, org: Option<OrgRole>, ws: Option<WsRole>, p: Option<ProjectRole>) -> Roles {
-        Roles { user_id: "u".into(), org, workspace: ws, project: p, target, ..Default::default() }
+    fn roles(
+        target: TargetKind,
+        org: Option<OrgRole>,
+        ws: Option<WsRole>,
+        p: Option<ProjectRole>,
+    ) -> Roles {
+        Roles {
+            user_id: "u".into(),
+            org,
+            workspace: ws,
+            project: p,
+            target,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -264,12 +305,23 @@ mod tests {
             assert_eq!(allowed(&r, Perm::CreateWorkspace), admin, "{role}");
             assert_eq!(allowed(&r, Perm::EditTemplates), admin, "{role}");
             assert_eq!(allowed(&r, Perm::EditPolicies), admin, "{role}");
-            assert_eq!(allowed(&r, Perm::ReadAudit), admin || *role == OrgRole::Approver, "{role}");
+            assert_eq!(
+                allowed(&r, Perm::ReadAudit),
+                admin || *role == OrgRole::Approver,
+                "{role}"
+            );
             assert!(allowed(&r, Perm::ReadOrg));
             assert_eq!(allowed(&r, Perm::Approve), admin, "org approval {role}");
-            assert_eq!(allowed(&r, Perm::Publish), *role != OrgRole::Guest, "publish {role}");
+            assert_eq!(
+                allowed(&r, Perm::Publish),
+                *role != OrgRole::Guest,
+                "publish {role}"
+            );
         }
-        assert!(!allowed(&roles(TargetKind::Org, None, None, None), Perm::ReadOrg));
+        assert!(!allowed(
+            &roles(TargetKind::Org, None, None, None),
+            Perm::ReadOrg
+        ));
     }
 
     #[test]
@@ -291,18 +343,46 @@ mod tests {
     fn workspace_and_project_routing() {
         let member = Some(OrgRole::Member);
         // workspace: ws admin or org admin approve; plain member does not
-        assert!(allowed(&roles(TargetKind::Workspace, member, Some(WsRole::Admin), None), Perm::Approve));
-        assert!(!allowed(&roles(TargetKind::Workspace, member, Some(WsRole::Member), None), Perm::Approve));
-        assert!(allowed(&roles(TargetKind::Workspace, Some(OrgRole::Admin), None, None), Perm::Approve));
+        assert!(allowed(
+            &roles(TargetKind::Workspace, member, Some(WsRole::Admin), None),
+            Perm::Approve
+        ));
+        assert!(!allowed(
+            &roles(TargetKind::Workspace, member, Some(WsRole::Member), None),
+            Perm::Approve
+        ));
+        assert!(allowed(
+            &roles(TargetKind::Workspace, Some(OrgRole::Admin), None, None),
+            Perm::Approve
+        ));
         // project manager approves project listings but not workspace ones
-        let pm = roles(TargetKind::Project, member, Some(WsRole::Member), Some(ProjectRole::Manager));
+        let pm = roles(
+            TargetKind::Project,
+            member,
+            Some(WsRole::Member),
+            Some(ProjectRole::Manager),
+        );
         assert!(allowed(&pm, Perm::Approve));
         assert!(allowed(&pm, Perm::ManageProject));
         assert!(!allowed(&pm, Perm::CreateProject));
-        assert!(!allowed(&roles(TargetKind::Project, member, Some(WsRole::Member), Some(ProjectRole::Member)), Perm::Approve));
+        assert!(!allowed(
+            &roles(
+                TargetKind::Project,
+                member,
+                Some(WsRole::Member),
+                Some(ProjectRole::Member)
+            ),
+            Perm::Approve
+        ));
         // creating projects: ws admin or org admin
-        assert!(allowed(&roles(TargetKind::Workspace, member, Some(WsRole::Admin), None), Perm::CreateProject));
-        assert!(!allowed(&roles(TargetKind::Workspace, member, Some(WsRole::Member), None), Perm::CreateProject));
+        assert!(allowed(
+            &roles(TargetKind::Workspace, member, Some(WsRole::Admin), None),
+            Perm::CreateProject
+        ));
+        assert!(!allowed(
+            &roles(TargetKind::Workspace, member, Some(WsRole::Member), None),
+            Perm::CreateProject
+        ));
         // visibility: not a ws member → cannot see or publish into it
         let outsider = roles(TargetKind::Workspace, member, None, None);
         assert!(!allowed(&outsider, Perm::ViewWorkspace));
@@ -326,18 +406,38 @@ mod tests {
         u.own_user_scope = false;
         assert!(!allowed(&u, Perm::Publish));
         // required: only org/workspace scopes, only admins
-        assert!(allowed(&roles(TargetKind::Org, Some(OrgRole::Admin), None, None), Perm::RequireListing));
-        assert!(!allowed(&roles(TargetKind::Org, Some(OrgRole::Approver), None, None), Perm::RequireListing));
-        assert!(allowed(&roles(TargetKind::Workspace, Some(OrgRole::Member), Some(WsRole::Admin), None), Perm::RequireListing));
+        assert!(allowed(
+            &roles(TargetKind::Org, Some(OrgRole::Admin), None, None),
+            Perm::RequireListing
+        ));
         assert!(!allowed(
-            &roles(TargetKind::Project, Some(OrgRole::Owner), None, Some(ProjectRole::Manager)),
+            &roles(TargetKind::Org, Some(OrgRole::Approver), None, None),
+            Perm::RequireListing
+        ));
+        assert!(allowed(
+            &roles(
+                TargetKind::Workspace,
+                Some(OrgRole::Member),
+                Some(WsRole::Admin),
+                None
+            ),
+            Perm::RequireListing
+        ));
+        assert!(!allowed(
+            &roles(
+                TargetKind::Project,
+                Some(OrgRole::Owner),
+                None,
+                Some(ProjectRole::Manager)
+            ),
             Perm::RequireListing
         ));
     }
 
     #[test]
     fn team_board_read_write() {
-        let ws = |org: Option<OrgRole>, w: Option<WsRole>| roles(TargetKind::Workspace, org, w, None);
+        let ws =
+            |org: Option<OrgRole>, w: Option<WsRole>| roles(TargetKind::Workspace, org, w, None);
         // members of the workspace read and write; guests only read
         let member = ws(Some(OrgRole::Member), Some(WsRole::Member));
         assert!(allowed(&member, Perm::ReadTasks) && allowed(&member, Perm::WriteTasks));
@@ -351,20 +451,42 @@ mod tests {
         assert!(!allowed(&ws(None, Some(WsRole::Admin)), Perm::ReadTasks));
         // a project: workspace members see it, project members see it
         let p = |org, w, pr| roles(TargetKind::Project, org, w, pr);
-        assert!(allowed(&p(Some(OrgRole::Member), Some(WsRole::Member), None), Perm::WriteTasks));
-        assert!(allowed(&p(Some(OrgRole::Member), None, Some(ProjectRole::Member)), Perm::WriteTasks));
-        assert!(!allowed(&p(Some(OrgRole::Guest), None, Some(ProjectRole::Member)), Perm::WriteTasks));
-        assert!(allowed(&p(Some(OrgRole::Guest), None, Some(ProjectRole::Member)), Perm::ReadTasks));
+        assert!(allowed(
+            &p(Some(OrgRole::Member), Some(WsRole::Member), None),
+            Perm::WriteTasks
+        ));
+        assert!(allowed(
+            &p(Some(OrgRole::Member), None, Some(ProjectRole::Member)),
+            Perm::WriteTasks
+        ));
+        assert!(!allowed(
+            &p(Some(OrgRole::Guest), None, Some(ProjectRole::Member)),
+            Perm::WriteTasks
+        ));
+        assert!(allowed(
+            &p(Some(OrgRole::Guest), None, Some(ProjectRole::Member)),
+            Perm::ReadTasks
+        ));
         // other targets never have boards
-        assert!(!allowed(&roles(TargetKind::Org, Some(OrgRole::Owner), None, None), Perm::ReadTasks));
+        assert!(!allowed(
+            &roles(TargetKind::Org, Some(OrgRole::Owner), None, None),
+            Perm::ReadTasks
+        ));
     }
 
     #[test]
     fn operator_is_owner_everywhere() {
         let mut r = roles(TargetKind::Project, None, None, None);
         r.is_operator = true;
-        assert!(allowed(&r, Perm::ViewProject) && allowed(&r, Perm::Approve) && allowed(&r, Perm::ManageProject));
+        assert!(
+            allowed(&r, Perm::ViewProject)
+                && allowed(&r, Perm::Approve)
+                && allowed(&r, Perm::ManageProject)
+        );
         assert!(allowed(&r, Perm::Operate));
-        assert!(!allowed(&roles(TargetKind::Portal, Some(OrgRole::Owner), None, None), Perm::Operate));
+        assert!(!allowed(
+            &roles(TargetKind::Portal, Some(OrgRole::Owner), None, None),
+            Perm::Operate
+        ));
     }
 }

@@ -1,0 +1,432 @@
+//! Projects, milestones, dependencies, check-ins, event routing and rollup summaries.
+
+mod common;
+use common::*;
+use serde_json::json;
+
+#[test]
+fn migration_and_project_metadata_follow_project_roles() {
+    let p = start();
+    let c = crew(&p);
+    let created = p.ok(p.post(
+        &format!("/workspaces/{}/projects", c.w.eng),
+        &c.priya,
+        json!({
+            "name": "Planning project",
+            "description": "  project\nmetadata  ",
+            "status": "planned",
+            "targetDate": "2027-03-01",
+            "leadUserId": c.rahul_id
+        }),
+    ));
+    assert_eq!(created["project"]["description"], "project\nmetadata");
+    assert_eq!(created["project"]["status"], "planned");
+    assert_eq!(created["project"]["targetDate"], "2027-03-01");
+    assert_eq!(created["project"]["leadUserId"], c.rahul_id);
+    assert_eq!(
+        p.post(
+            &format!("/workspaces/{}/projects", c.w.eng),
+            &c.priya,
+            json!({"name": "Invalid lead", "leadUserId": "usr_missing"})
+        )
+        .0,
+        400
+    );
+
+    let db_path = p._dir.as_ref().unwrap().path().join("portal.db");
+    let db = rusqlite::Connection::open(db_path).unwrap();
+    let version: i64 = db
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 9);
+    for (table, expected) in [
+        (
+            "projects",
+            vec!["description", "status", "target_date", "lead_user_id"],
+        ),
+        ("tasks", vec!["milestone_id"]),
+    ] {
+        let mut stmt = db.prepare(&format!("PRAGMA table_info({table})")).unwrap();
+        let names: Vec<String> = stmt
+            .query_map([], |r| r.get(1))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        for column in expected {
+            assert!(
+                names.iter().any(|n| n == column),
+                "missing {table}.{column}"
+            );
+        }
+    }
+    for table in ["milestones", "task_dependencies", "project_updates"] {
+        let found: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                [table],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(found, 1, "missing table {table}");
+    }
+
+    let project = format!("/projects/{}", c.w.project);
+    // Workspace/project member cannot change metadata until made a project manager.
+    assert_eq!(
+        p.patch(&project, &c.rahul, json!({"description": "delivery"}))
+            .0,
+        403
+    );
+    assert_eq!(
+        p.patch(&project, &c.lena, json!({"status": "paused"})).0,
+        403
+    );
+    assert_eq!(
+        p.patch(&project, &c.outsider, json!({"status": "paused"}))
+            .0,
+        404
+    );
+
+    p.ok(p.put(
+        &format!("{project}/members"),
+        &c.w.op,
+        json!({"members": [{"userId": c.rahul_id, "role": "manager"}]}),
+    ));
+    let changed = p.ok(p.patch(&project, &c.rahul, json!({
+        "description": "  Ship the release  ", "status": "at_risk", "targetDate": "2027-01-15", "leadUserId": c.rahul_id
+    })));
+    assert_eq!(changed["project"]["description"], "Ship the release");
+    assert_eq!(changed["project"]["status"], "at_risk");
+    assert_eq!(changed["project"]["targetDate"], "2027-01-15");
+    assert_eq!(changed["project"]["leadUserId"], c.rahul_id);
+    assert_eq!(
+        p.patch(&project, &c.rahul, json!({"status": "unknown"})).0,
+        400
+    );
+    assert_eq!(
+        p.patch(&project, &c.rahul, json!({"targetDate": "2027-02-30"}))
+            .0,
+        400
+    );
+    let cleared = p.ok(p.patch(
+        &project,
+        &c.rahul,
+        json!({"targetDate": null, "leadUserId": null}),
+    ));
+    assert!(cleared["project"]["targetDate"].is_null());
+    assert!(cleared["project"]["leadUserId"].is_null());
+}
+
+#[test]
+fn milestones_dependencies_and_project_rollups_stay_consistent() {
+    let p = start();
+    let c = crew(&p);
+    let project = format!("/projects/{}", c.w.project);
+    let ws = format!("/workspaces/{}", c.w.eng);
+    p.ok(p.put(
+        &format!("{project}/members"),
+        &c.w.op,
+        json!({"members": [{"userId": c.rahul_id, "role": "manager"}]}),
+    ));
+    p.ok(p.patch(&project, &c.rahul, json!({"leadUserId": c.rahul_id})));
+
+    let milestone = p.ok(p.post(
+        &format!("{project}/milestones"),
+        &c.rahul,
+        json!({"title": "Release", "description": "1.4", "dueDate": "2026-12-30"}),
+    ))["milestone"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    p.ok(p.patch(
+        &format!("/milestones/{milestone}"),
+        &c.rahul,
+        json!({"title": "Release 1.4", "dueDate": "2026-12-31"}),
+    ));
+    assert_eq!(
+        p.patch(
+            &format!("/milestones/{milestone}"),
+            &c.lena,
+            json!({"status": "closed"})
+        )
+        .0,
+        403
+    );
+    let workspace_milestone = p.ok(p.post(
+        &format!("{ws}/milestones"),
+        &c.priya,
+        json!({"title": "Workspace goal"}),
+    ))["milestone"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        p.post(
+            &format!("{project}/milestones"),
+            &c.lena,
+            json!({"title": "Guest cannot manage"})
+        )
+        .0,
+        403
+    );
+
+    let blocker = p.ok(p.post(
+        &format!("{project}/tasks"),
+        &c.rahul,
+        json!({"title": "Unfinished blocker", "milestoneId": milestone, "due": "2020-01-01"}),
+    ))["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let waiting = p.ok(p.post(
+        &format!("{project}/tasks"),
+        &c.rahul,
+        json!({"title": "Waiting", "milestoneId": milestone, "due": "2020-01-02"}),
+    ))["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let workspace_task = p.ok(p.post(&format!("{project}/tasks"), &c.rahul, json!({"title": "Workspace milestone task", "milestoneId": workspace_milestone, "column": "done"})))
+        ["task"]["id"].as_str().unwrap().to_string();
+
+    let dep = p.ok(p.post(
+        &format!("/tasks/{waiting}/dependencies"),
+        &c.rahul,
+        json!({"dependsOnTaskId": blocker}),
+    ));
+    assert_eq!(dep["task"]["blocked"], true);
+    assert_eq!(dep["task"]["blockedBy"][0]["id"], blocker);
+    let cycle = p.post(
+        &format!("/tasks/{blocker}/dependencies"),
+        &c.rahul,
+        json!({"dependsOnTaskId": waiting}),
+    );
+    assert_eq!(cycle.0, 400);
+    assert_eq!(cycle.1["error"]["detail"]["reason"], "dependency_cycle");
+    let self_dependency = p.post(
+        &format!("/tasks/{waiting}/dependencies"),
+        &c.rahul,
+        json!({"dependsOnTaskId": waiting}),
+    );
+    assert_eq!(self_dependency.0, 400);
+    assert_eq!(
+        self_dependency.1["error"]["detail"]["reason"],
+        "dependency_cycle"
+    );
+
+    let blocked_move = p.post(
+        &format!("/tasks/{waiting}/move"),
+        &c.rahul,
+        json!({"column": "doing"}),
+    );
+    assert_eq!(blocked_move.0, 409);
+    assert_eq!(
+        blocked_move.1["error"]["detail"]["reason"],
+        "blocked_by_dependencies"
+    );
+    assert_eq!(
+        blocked_move.1["error"]["detail"]["blockers"][0]["id"],
+        blocker
+    );
+    p.ok(p.post(
+        &format!("/tasks/{waiting}/move"),
+        &c.rahul,
+        json!({"column": "doing", "force": true}),
+    ));
+    assert_eq!(
+        p.ok(p.get(&format!("{project}/summary"), &c.rahul))["summary"]["tasks"]["blocked"],
+        1
+    );
+
+    let milestones = p.ok(p.get(&format!("{project}/milestones"), &c.rahul));
+    let release = milestones["milestones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == milestone)
+        .unwrap();
+    assert_eq!(release["totalTasks"], 2);
+    assert_eq!(release["doneTasks"], 0);
+    let workspace_list = p.ok(p.get(&format!("{ws}/milestones"), &c.rahul));
+    assert_eq!(workspace_list["milestones"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        ids(
+            &p.ok(p.get(&format!("{project}/board?milestone={milestone}"), &c.rahul)),
+            "tasks"
+        ),
+        ["Unfinished blocker", "Waiting"]
+    );
+    assert_eq!(
+        ids(
+            &p.ok(p.get(
+                &format!("/orgs/{}/tasks?milestone={milestone}", c.w.org),
+                &c.rahul
+            )),
+            "tasks"
+        ),
+        ["Unfinished blocker", "Waiting"]
+    );
+    assert_eq!(
+        p.ok(p.get(
+            &format!("/orgs/{}/tasks?milestone=none", c.w.org),
+            &c.rahul
+        ))["tasks"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(
+        p.ok(p.get(&format!("{project}/board?milestone=none"), &c.rahul))["tasks"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+
+    // Completing the blocker releases the task, and the dependency response reports current progress.
+    p.ok(p.post(
+        &format!("/tasks/{blocker}/move"),
+        &c.rahul,
+        json!({"column": "done"}),
+    ));
+    let progress = p.ok(p.get(&format!("{project}/milestones"), &c.rahul));
+    let release = progress["milestones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == milestone)
+        .unwrap();
+    assert_eq!(release["doneTasks"], 1);
+    let waiting_now = p.ok(p.get(&format!("/tasks/{waiting}"), &c.rahul))["task"].clone();
+    assert_eq!(waiting_now["blocked"], false);
+    assert_eq!(waiting_now["blockedBy"][0]["done"], true);
+    p.ok(p.delete(
+        &format!("/tasks/{waiting}/dependencies/{blocker}"),
+        &c.rahul,
+    ));
+    assert_eq!(
+        p.ok(p.get(&format!("/tasks/{waiting}"), &c.rahul))["task"]["blockedBy"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+
+    // Deleting a milestone detaches tasks without deleting them.
+    p.ok(p.delete(&format!("/milestones/{workspace_milestone}"), &c.priya));
+    assert!(
+        p.ok(p.get(&format!("/tasks/{workspace_task}"), &c.rahul))["task"]["milestoneId"].is_null()
+    );
+    p.ok(p.patch(
+        &format!("/tasks/{waiting}"),
+        &c.rahul,
+        json!({"milestoneId": null}),
+    ));
+    assert!(p.ok(p.get(&format!("/tasks/{waiting}"), &c.rahul))["task"]["milestoneId"].is_null());
+
+    let summary = p.ok(p.get(&format!("{project}/summary"), &c.rahul))["summary"].clone();
+    assert_eq!(summary["tasks"]["total"], 3);
+    assert_eq!(summary["tasks"]["done"], 2);
+    assert_eq!(summary["tasks"]["open"], 1);
+    assert_eq!(
+        summary["tasks"]["overdue"], 1,
+        "the unfinished task is overdue"
+    );
+    assert_eq!(summary["tasks"]["blocked"], 0);
+    assert_eq!(summary["milestones"]["closed"], 0);
+    assert_eq!(summary["lead"]["name"], "rahul");
+    assert_eq!(
+        summary["tasks"]["byColumn"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["count"].as_u64().unwrap())
+            .sum::<u64>(),
+        3
+    );
+    assert_eq!(summary["memberCount"], 1);
+
+    let summaries = p.ok(p.get(&format!("{ws}/projects/summary"), &c.rahul));
+    assert_eq!(summaries["projects"].as_array().unwrap().len(), 1);
+    assert_eq!(summaries["projects"][0]["tasks"]["total"], 3);
+}
+
+#[test]
+fn project_updates_redact_secrets_and_stream_only_to_project_members() {
+    let p = start();
+    let c = crew(&p);
+    let project = format!("/projects/{}", c.w.project);
+
+    let stream = p.sse(&format!("/orgs/{}/events", c.w.org), &c.rahul, None);
+    assert_eq!(stream.status, 200);
+    assert_eq!(stream.next_event(WAIT).unwrap().event, "ready");
+    let secret = p.post(&format!("{project}/updates"), &c.rahul, json!({"health": "at_risk", "title": "Release", "body": "sk-proj-AbCd1234EfGh5678IjKl9012"}));
+    assert_eq!(secret.0, 400);
+    assert_eq!(secret.1["error"]["detail"]["code"], "secret_detected");
+
+    let (status, created) = p.post(&format!("{project}/updates"), &c.rahul, json!({"health": "on_track", "title": "Weekly check-in", "body": "Build and tests are progressing."}));
+    assert_eq!(status, 201, "{created}");
+    let update_id = created["update"]["id"].as_str().unwrap().to_string();
+    assert_eq!(created["update"]["author"]["name"], "rahul");
+    let event = stream
+        .collect_until("project_update.created", WAIT)
+        .unwrap();
+    assert_eq!(event[0].json()["scope"]["projectId"], c.w.project);
+
+    let outsider_events = p.ok(p.get(&format!("/orgs/{}/events?since=0", c.w.org), &c.outsider));
+    assert!(outsider_events["events"].as_array().unwrap().is_empty());
+    let list = p.ok(p.get(&format!("{project}/updates?limit=1"), &c.rahul));
+    assert_eq!(list["updates"].as_array().unwrap().len(), 1);
+    assert_eq!(list["updates"][0]["id"], update_id);
+    assert_eq!(
+        p.ok(p.get(&format!("{project}/summary"), &c.rahul))["summary"]["latestUpdate"]["health"],
+        "on_track"
+    );
+    assert_eq!(
+        p.post(
+            &format!("{project}/updates"),
+            &c.lena,
+            json!({"health": "on_track", "body": "Guest"})
+        )
+        .0,
+        403
+    );
+    p.ok(p.delete(&format!("/project-updates/{update_id}"), &c.w.op));
+    assert!(
+        p.ok(p.get(&format!("{project}/summary"), &c.rahul))["summary"]["latestUpdate"].is_null()
+    );
+}
+
+#[test]
+fn summaries_hide_projects_the_caller_cannot_view() {
+    let p = start();
+    let c = crew(&p);
+    assert_eq!(
+        p.get(
+            &format!("/workspaces/{}/projects/summary", c.w.eng),
+            &c.outsider
+        )
+        .0,
+        404
+    );
+    assert_eq!(
+        p.get(&format!("/projects/{}/summary", c.w.project), &c.outsider)
+            .0,
+        404
+    );
+    let visible = p.ok(p.get(
+        &format!("/workspaces/{}/projects/summary", c.w.eng),
+        &c.rahul,
+    ));
+    assert_eq!(visible["projects"].as_array().unwrap().len(), 1);
+    let bad = p.patch(
+        &format!("/projects/{}", c.w.project),
+        &c.rahul,
+        json!({"leadUserId": "usr_missing"}),
+    );
+    assert_eq!(
+        bad.0, 403,
+        "ordinary project members cannot update metadata"
+    );
+}

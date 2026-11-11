@@ -46,7 +46,10 @@ pub enum Audience {
     /// Org owners and admins (device approval queue).
     OrgAdmin,
     /// The people who may decide the request (by the role it was routed to) and its requester.
-    AgentRequest { routed_to: String, requester: String },
+    AgentRequest {
+        routed_to: String,
+        requester: String,
+    },
 }
 
 /// One real-time event.
@@ -86,7 +89,10 @@ impl Event {
     }
 
     fn to_sse(&self) -> SseEvent {
-        SseEvent::default().id(self.seq.to_string()).event(self.kind.clone()).data(self.to_json().to_string())
+        SseEvent::default()
+            .id(self.seq.to_string())
+            .event(self.kind.clone())
+            .data(self.to_json().to_string())
     }
 }
 
@@ -112,7 +118,11 @@ struct OrgLog {
 
 impl OrgLog {
     fn new() -> Self {
-        Self { next: 1, buf: VecDeque::new(), tx: broadcast::channel(CHANNEL_CAPACITY).0 }
+        Self {
+            next: 1,
+            buf: VecDeque::new(),
+            tx: broadcast::channel(CHANNEL_CAPACITY).0,
+        }
     }
     fn head(&self) -> u64 {
         self.next - 1
@@ -171,7 +181,8 @@ impl EventHub {
 
     /// Changes the SSE keepalive / re-check interval (streams opened afterwards use it).
     pub fn set_keepalive(&self, every: Duration) {
-        self.keepalive_ms.store((every.as_millis() as u64).max(10), Ordering::Relaxed);
+        self.keepalive_ms
+            .store((every.as_millis() as u64).max(10), Ordering::Relaxed);
     }
 
     /// Ends every open stream and refuses new ones. Called on server shutdown.
@@ -189,7 +200,10 @@ impl EventHub {
 
     /// Latest `seq` of the org (0 when nothing happened yet in this run).
     pub fn head(&self, org_id: &str) -> u64 {
-        self.logs.lock().map(|l| l.get(org_id).map(|o| o.head()).unwrap_or(0)).unwrap_or(0)
+        self.logs
+            .lock()
+            .map(|l| l.get(org_id).map(|o| o.head()).unwrap_or(0))
+            .unwrap_or(0)
     }
 
     /// Turns committed audit rows into events and publishes them.
@@ -202,7 +216,9 @@ impl EventHub {
     }
 
     fn publish(&self, d: Draft) {
-        let Ok(mut logs) = self.logs.lock() else { return };
+        let Ok(mut logs) = self.logs.lock() else {
+            return;
+        };
         let log = logs.entry(d.org_id.clone()).or_insert_with(OrgLog::new);
         let ev = Arc::new(Event {
             seq: log.next,
@@ -234,18 +250,37 @@ impl EventHub {
         let head = log.head();
         let rx = log.tx.subscribe();
         let Some(since) = since else {
-            return Subscription { replay: Vec::new(), rx, head, resync: false };
+            return Subscription {
+                replay: Vec::new(),
+                rx,
+                head,
+                resync: false,
+            };
         };
         let oldest = log.buf.front().map(|e| e.seq).unwrap_or(head + 1);
         // A cursor ahead of the head comes from before a restart; one behind the oldest kept event lost some.
         let resync = since > head || since + 1 < oldest;
-        let replay = if resync { Vec::new() } else { log.buf.iter().filter(|e| e.seq > since).cloned().collect() };
-        Subscription { replay, rx, head, resync }
+        let replay = if resync {
+            Vec::new()
+        } else {
+            log.buf.iter().filter(|e| e.seq > since).cloned().collect()
+        };
+        Subscription {
+            replay,
+            rx,
+            head,
+            resync,
+        }
     }
 
     /// Buffered events after `since` for the poll fallback: `(page, head, resync, more)` with at most
     /// `limit` events (visible or not). With `resync` the page is empty.
-    pub fn after(&self, org_id: &str, since: u64, limit: usize) -> (Vec<Arc<Event>>, u64, bool, bool) {
+    pub fn after(
+        &self,
+        org_id: &str,
+        since: u64,
+        limit: usize,
+    ) -> (Vec<Arc<Event>>, u64, bool, bool) {
         let logs = self.logs.lock().unwrap_or_else(|e| e.into_inner());
         let Some(log) = logs.get(org_id) else {
             return (Vec::new(), 0, since > 0, false);
@@ -278,7 +313,12 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         (None, Some(w)) => Some(Audience::Workspace(w.clone())),
         _ => None,
     };
-    let one = |org: &str, kind: &'static str, audience: Audience, ws: Option<String>, project: Option<String>, data: Value| Draft {
+    let one = |org: &str,
+               kind: &'static str,
+               audience: Audience,
+               ws: Option<String>,
+               project: Option<String>,
+               data: Value| Draft {
         org_id: org.to_string(),
         kind,
         audience,
@@ -293,7 +333,11 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
     let Some(org) = a.org_id.as_deref() else {
         // The only org-less row that matters: a device that now waits for approval in some orgs.
         if a.action == "device.register" && str_of(detail, "status") == Some("pending") {
-            let orgs: Vec<&str> = detail.get("orgIds").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            let orgs: Vec<&str> = detail
+                .get("orgIds")
+                .and_then(Value::as_array)
+                .map(|l| l.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
             return orgs
                 .into_iter()
                 .map(|org| {
@@ -311,6 +355,14 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "task.move" => "task.moved",
         "task.delete" => "task.deleted",
         "task.comment" => "task.commented",
+        "task.dependency.add" => "task.dependency.added",
+        "task.dependency.remove" => "task.dependency.removed",
+        "project.update" => "project.updated",
+        "milestone.create" => "milestone.created",
+        "milestone.update" => "milestone.updated",
+        "milestone.delete" => "milestone.deleted",
+        "project_update.create" => "project_update.created",
+        "project_update.delete" => "project_update.deleted",
         "board.columns" => "board.updated",
         "board.template.apply" => "board.template.applied",
         "appconfig.update" => "appconfig.updated",
@@ -320,14 +372,30 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "device.approve" | "device.revoke" => "device.decided",
         "agent_request.create" => "agent_request.created",
         "agent_request.decide" => "agent_request.decided",
-        "listing.approve" | "listing.reject" | "listing.block" | "listing.withdraw" => "listing.decided",
+        "listing.approve" | "listing.reject" | "listing.block" | "listing.withdraw" => {
+            "listing.decided"
+        }
         "snapshot.create" => "snapshot.created",
         "snapshot.revoke" => "snapshot.revoked",
         _ => return Vec::new(),
     };
     let draft = match kind {
-        "task.created" | "task.updated" | "task.moved" | "task.deleted" | "task.commented" | "board.updated"
-        | "board.template.applied" | "appconfig.updated" => {
+        "task.created"
+        | "task.updated"
+        | "task.moved"
+        | "task.deleted"
+        | "task.commented"
+        | "task.dependency.added"
+        | "task.dependency.removed"
+        | "project.updated"
+        | "milestone.created"
+        | "milestone.updated"
+        | "milestone.deleted"
+        | "project_update.created"
+        | "project_update.deleted"
+        | "board.updated"
+        | "board.template.applied"
+        | "appconfig.updated" => {
             let Some(audience) = scoped_audience(&ws, &project) else {
                 // A task event without a scope cannot be routed safely; org-level app settings are org-wide.
                 if kind == "appconfig.updated" {
@@ -337,9 +405,8 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             };
             one(org, kind, audience, ws, project, detail.clone())
         }
-        "policy.published" | "skill.published" | "skill.retracted" | "snapshot.created" | "snapshot.revoked" => {
-            one(org, kind, Audience::Org, None, None, detail.clone())
-        }
+        "policy.published" | "skill.published" | "skill.retracted" | "snapshot.created"
+        | "snapshot.revoked" => one(org, kind, Audience::Org, None, None, detail.clone()),
         "device.decided" => one(
             org,
             kind,
@@ -349,7 +416,11 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             json!({"deviceId": a.target_id, "userId": detail["userId"], "decision": if a.action == "device.approve" { "approved" } else { "revoked" }}),
         ),
         "agent_request.created" | "agent_request.decided" => {
-            let (Some(routed), Some(requester)) = (str_of(detail, "routedTo"), str_of(detail, "requesterId")) else { return Vec::new() };
+            let (Some(routed), Some(requester)) =
+                (str_of(detail, "routedTo"), str_of(detail, "requesterId"))
+            else {
+                return Vec::new();
+            };
             let mut data = Map::new();
             data.insert("requestId".into(), json!(a.target_id));
             for k in ["risk", "decision", "status", "summary"] {
@@ -357,7 +428,17 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
                     data.insert(k.into(), v.clone());
                 }
             }
-            one(org, kind, Audience::AgentRequest { routed_to: routed.into(), requester: requester.into() }, None, None, Value::Object(data))
+            one(
+                org,
+                kind,
+                Audience::AgentRequest {
+                    routed_to: routed.into(),
+                    requester: requester.into(),
+                },
+                None,
+                None,
+                Value::Object(data),
+            )
         }
         "listing.decided" => {
             let audience = match (str_of(detail, "scopeKind"), str_of(detail, "scopeId")) {
@@ -394,14 +475,23 @@ pub fn visible_to(tx: &mut dyn Tx, user: &User, ev: &Event) -> bool {
     let org = Target::Org(ev.org_id.clone());
     let r: MiniResult<bool> = match &ev.audience {
         Audience::Org => perm::can(tx, user, Perm::ReadOrg, &org),
-        Audience::Workspace(w) => perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.clone())),
+        Audience::Workspace(w) => {
+            perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.clone()))
+        }
         Audience::Project(p) => perm::can(tx, user, Perm::ViewProject, &Target::Project(p.clone())),
         Audience::OrgAdmin => perm::can(tx, user, Perm::ManageDevices, &org),
-        Audience::AgentRequest { routed_to, requester } => {
+        Audience::AgentRequest {
+            routed_to,
+            requester,
+        } => {
             if requester == &user.id {
                 perm::can(tx, user, Perm::ReadOrg, &org)
             } else {
-                let p = if routed_to == "approver" { Perm::DecideAgentApprover } else { Perm::DecideAgentAdmin };
+                let p = if routed_to == "approver" {
+                    Perm::DecideAgentApprover
+                } else {
+                    Perm::DecideAgentAdmin
+                };
                 perm::can(tx, user, p, &org)
             }
         }
@@ -411,7 +501,11 @@ pub fn visible_to(tx: &mut dyn Tx, user: &User, ev: &Event) -> bool {
 
 /// Keeps the events `user` may see.
 pub fn filter_visible(tx: &mut dyn Tx, user: &User, events: &[Arc<Event>]) -> Vec<Arc<Event>> {
-    events.iter().filter(|e| visible_to(tx, user, e)).cloned().collect()
+    events
+        .iter()
+        .filter(|e| visible_to(tx, user, e))
+        .cloned()
+        .collect()
 }
 
 // ---------------------------------------------------------------- poll
@@ -422,12 +516,24 @@ pub fn filter_visible(tx: &mut dyn Tx, user: &User, events: &[Arc<Event>]) -> Ve
 /// a quiet stream is not refetched forever. `resync` means the cursor could not be honoured (events were
 /// dropped from the buffer, or it predates a restart): no events are returned, refetch your state and
 /// continue from `cursor` (the current head).
-pub async fn poll(store: &Store, user: User, org_id: String, since: u64, limit: usize) -> MiniResult<Value> {
+pub async fn poll(
+    store: &Store,
+    user: User,
+    org_id: String,
+    since: u64,
+    limit: usize,
+) -> MiniResult<Value> {
     let hub = store.events().clone();
     let limit = limit.clamp(1, MAX_POLL_LIMIT);
     let (page, head, resync, more) = hub.after(&org_id, since, limit);
-    let cursor = if resync { head } else { page.last().map(|e| e.seq).unwrap_or(since.min(head)) };
-    let events = store.read(move |tx| Ok(filter_visible(tx, &user, &page))).await?;
+    let cursor = if resync {
+        head
+    } else {
+        page.last().map(|e| e.seq).unwrap_or(since.min(head))
+    };
+    let events = store
+        .read(move |tx| Ok(filter_visible(tx, &user, &page)))
+        .await?;
     Ok(json!({
         "events": events.iter().map(|e| e.to_json()).collect::<Vec<_>>(),
         "cursor": cursor,
@@ -456,11 +562,17 @@ struct StreamState {
 impl StreamState {
     /// Is the token still good and the user still in the org?
     async fn still_authorized(&self) -> bool {
-        let (token, org, user_id) = (self.token.clone(), self.org_id.clone(), self.user.id.clone());
+        let (token, org, user_id) = (
+            self.token.clone(),
+            self.org_id.clone(),
+            self.user.id.clone(),
+        );
         self.store
             .read(move |tx| {
                 let (caller, _) = service::authenticate(tx, &token)?;
-                Ok(!caller.device_pending() && caller.user.id == user_id && perm::can(tx, &caller.user, Perm::ReadOrg, &Target::Org(org))?)
+                Ok(!caller.device_pending()
+                    && caller.user.id == user_id
+                    && perm::can(tx, &caller.user, Perm::ReadOrg, &Target::Org(org))?)
             })
             .await
             .unwrap_or(false)
@@ -494,7 +606,11 @@ impl StreamState {
         }
         let user = self.user.clone();
         let replay = sub.replay;
-        let visible = self.store.read(move |tx| Ok(filter_visible(tx, &user, &replay))).await.unwrap_or_default();
+        let visible = self
+            .store
+            .read(move |tx| Ok(filter_visible(tx, &user, &replay)))
+            .await
+            .unwrap_or_default();
         for ev in visible {
             self.last = self.last.max(ev.seq);
             self.out.push_back(ev.to_sse());
@@ -503,7 +619,10 @@ impl StreamState {
 }
 
 fn resync_event(head: u64, reason: &str) -> SseEvent {
-    SseEvent::default().event("resync").id(head.to_string()).data(json!({"head": head, "reason": reason}).to_string())
+    SseEvent::default()
+        .event("resync")
+        .id(head.to_string())
+        .data(json!({"head": head, "reason": reason}).to_string())
 }
 
 /// The SSE body for `GET /orgs/{org}/events`. Ends when the portal shuts down, the token stops working or the
@@ -532,7 +651,10 @@ pub async fn stream(
         out.push_back(resync_event(sub.head, "cursor"));
     } else if since.is_some() {
         let (u, replay) = (user.clone(), sub.replay);
-        let visible = store.read(move |tx| Ok(filter_visible(tx, &u, &replay))).await.unwrap_or_default();
+        let visible = store
+            .read(move |tx| Ok(filter_visible(tx, &u, &replay)))
+            .await
+            .unwrap_or_default();
         // Everything up to the head at subscribe time is covered by the replay (the receiver only gets newer ones).
         for ev in visible {
             out.push_back(ev.to_sse());
@@ -540,9 +662,23 @@ pub async fn stream(
     } else {
         last = sub.head;
     }
-    let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + hub.keepalive(), hub.keepalive());
+    let mut tick = tokio::time::interval_at(
+        tokio::time::Instant::now() + hub.keepalive(),
+        hub.keepalive(),
+    );
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let st = StreamState { closed: hub.closed_signal(), store, hub, user, org_id, token, rx: sub.rx, out, last, tick };
+    let st = StreamState {
+        closed: hub.closed_signal(),
+        store,
+        hub,
+        user,
+        org_id,
+        token,
+        rx: sub.rx,
+        out,
+        last,
+        tick,
+    };
     futures_util::stream::unfold(st, |mut st| async move {
         loop {
             if let Some(e) = st.out.pop_front() {
@@ -601,7 +737,11 @@ mod tests {
     }
 
     fn task_row(org: &str, n: u32) -> AuditRow {
-        row(Some(org), "task.create", json!({"title": format!("t{n}"), "workspaceId": "ws_1", "projectId": null}))
+        row(
+            Some(org),
+            "task.create",
+            json!({"title": format!("t{n}"), "workspaceId": "ws_1", "projectId": null}),
+        )
     }
 
     #[test]
@@ -622,7 +762,13 @@ mod tests {
         }
         // seq 1 and 2 fell off; a cursor at 2 is still contiguous (3, 4, 5), a cursor at 1 lost event 2
         let ok = hub.subscribe("a", Some(2));
-        assert_eq!((ok.replay.iter().map(|e| e.seq).collect::<Vec<_>>(), ok.resync), (vec![3, 4, 5], false));
+        assert_eq!(
+            (
+                ok.replay.iter().map(|e| e.seq).collect::<Vec<_>>(),
+                ok.resync
+            ),
+            (vec![3, 4, 5], false)
+        );
         let lost = hub.subscribe("a", Some(1));
         assert!(lost.resync && lost.replay.is_empty());
         let (page, head, resync, more) = hub.after("a", 0, 10);
@@ -654,7 +800,11 @@ mod tests {
             row(None, "task.create", json!({"workspaceId": "ws_1"})),
             row(Some("a"), "task.update", json!({"title": "no scope"})),
             row(Some("a"), "listing.approve", json!({"scopeKind": "public"})),
-            row(Some("a"), "agent_request.create", json!({"summary": "no routing"})),
+            row(
+                Some("a"),
+                "agent_request.create",
+                json!({"summary": "no routing"}),
+            ),
             row(Some("a"), "task.update", json!({"workspaceId": "ws_1"})),
         ]);
         assert_eq!(hub.head("a"), 1, "only the scoped task.update is announced");
@@ -663,14 +813,59 @@ mod tests {
     #[test]
     fn audiences_follow_the_scope_in_the_row() {
         let a = |row: AuditRow| translate(&row).pop().unwrap().audience;
-        assert_eq!(a(row(Some("o"), "task.move", json!({"workspaceId": "ws_1", "projectId": "prj_1"}))), Audience::Project("prj_1".into()));
-        assert_eq!(a(row(Some("o"), "task.move", json!({"workspaceId": "ws_1", "projectId": null}))), Audience::Workspace("ws_1".into()));
-        assert_eq!(a(row(Some("o"), "appconfig.update", json!({"level": "org"}))), Audience::Org);
-        assert_eq!(a(row(Some("o"), "policy.publish", json!({}))), Audience::Org);
-        assert_eq!(a(row(Some("o"), "device.revoke", json!({"userId": "u"}))), Audience::OrgAdmin);
-        assert_eq!(a(row(Some("o"), "listing.block", json!({"scopeKind": "project", "scopeId": "prj_9"}))), Audience::Project("prj_9".into()));
-        let pending = translate(&row(None, "device.register", json!({"status": "pending", "orgIds": ["o1", "o2"], "name": "n", "os": "x"})));
-        assert_eq!(pending.iter().map(|d| d.org_id.as_str()).collect::<Vec<_>>(), ["o1", "o2"]);
-        assert!(translate(&row(None, "device.register", json!({"status": "approved", "orgIds": []}))).is_empty());
+        assert_eq!(
+            a(row(
+                Some("o"),
+                "task.move",
+                json!({"workspaceId": "ws_1", "projectId": "prj_1"})
+            )),
+            Audience::Project("prj_1".into())
+        );
+        assert_eq!(
+            a(row(
+                Some("o"),
+                "task.move",
+                json!({"workspaceId": "ws_1", "projectId": null})
+            )),
+            Audience::Workspace("ws_1".into())
+        );
+        assert_eq!(
+            a(row(Some("o"), "appconfig.update", json!({"level": "org"}))),
+            Audience::Org
+        );
+        assert_eq!(
+            a(row(Some("o"), "policy.publish", json!({}))),
+            Audience::Org
+        );
+        assert_eq!(
+            a(row(Some("o"), "device.revoke", json!({"userId": "u"}))),
+            Audience::OrgAdmin
+        );
+        assert_eq!(
+            a(row(
+                Some("o"),
+                "listing.block",
+                json!({"scopeKind": "project", "scopeId": "prj_9"})
+            )),
+            Audience::Project("prj_9".into())
+        );
+        let pending = translate(&row(
+            None,
+            "device.register",
+            json!({"status": "pending", "orgIds": ["o1", "o2"], "name": "n", "os": "x"}),
+        ));
+        assert_eq!(
+            pending
+                .iter()
+                .map(|d| d.org_id.as_str())
+                .collect::<Vec<_>>(),
+            ["o1", "o2"]
+        );
+        assert!(translate(&row(
+            None,
+            "device.register",
+            json!({"status": "approved", "orgIds": []})
+        ))
+        .is_empty());
     }
 }

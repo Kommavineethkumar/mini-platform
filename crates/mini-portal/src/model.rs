@@ -48,6 +48,9 @@ impl OrgRole {
 str_enum!(MemberStatus { Active => "active", Offboarding => "offboarding", Removed => "removed" });
 str_enum!(WsRole { Admin => "admin", Member => "member" });
 str_enum!(ProjectRole { Manager => "manager", Member => "member" });
+str_enum!(ProjectStatus { Planned => "planned", Active => "active", AtRisk => "at_risk", Paused => "paused", Completed => "completed", Archived => "archived" });
+str_enum!(MilestoneStatus { Open => "open", Closed => "closed" });
+str_enum!(ProjectHealth { OnTrack => "on_track", AtRisk => "at_risk", OffTrack => "off_track" });
 str_enum!(ListingStatus { Pending => "pending", Approved => "approved", Rejected => "rejected", Blocked => "blocked", Withdrawn => "withdrawn" });
 str_enum!(Availability { Available => "available", Required => "required" });
 str_enum!(DeviceStatus { Pending => "pending", Approved => "approved", Revoked => "revoked" });
@@ -157,8 +160,40 @@ pub struct Project {
     pub org_id: String,
     pub slug: String,
     pub name: String,
+    pub description: String,
+    pub status: ProjectStatus,
+    pub target_date: Option<String>,
+    pub lead_user_id: Option<String>,
     pub created_at: i64,
     pub created_by: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Milestone {
+    pub id: String,
+    pub org_id: String,
+    pub workspace_id: String,
+    pub project_id: Option<String>,
+    pub title: String,
+    pub description: String,
+    pub due_date: Option<String>,
+    pub status: MilestoneStatus,
+    pub created_by: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProjectUpdate {
+    pub id: String,
+    pub project_id: String,
+    pub org_id: String,
+    pub workspace_id: String,
+    pub author_id: String,
+    pub health: ProjectHealth,
+    pub title: Option<String>,
+    pub body: String,
+    pub created_at: i64,
 }
 
 /// Which membership table.

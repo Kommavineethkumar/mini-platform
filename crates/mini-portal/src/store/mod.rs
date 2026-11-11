@@ -21,7 +21,12 @@ pub trait Tx {
     fn set_operator(&mut self, user_id: &str, value: bool) -> MiniResult<()>;
 
     // operator setup code (hash only; at most one row)
-    fn setup_code_put(&mut self, code_hash: &str, created_at: i64, expires_at: i64) -> MiniResult<()>;
+    fn setup_code_put(
+        &mut self,
+        code_hash: &str,
+        created_at: i64,
+        expires_at: i64,
+    ) -> MiniResult<()>;
     /// The pending code's hash and expiry.
     fn setup_code_get(&mut self) -> MiniResult<Option<(String, i64)>>;
     fn setup_code_delete(&mut self) -> MiniResult<()>;
@@ -64,11 +69,52 @@ pub trait Tx {
     fn insert_project(&mut self, p: &Project) -> MiniResult<()>;
     fn project_by_id(&mut self, id: &str) -> MiniResult<Option<Project>>;
     fn projects_for_workspace(&mut self, ws_id: &str) -> MiniResult<Vec<Project>>;
+    fn project_member_counts_for_workspace(
+        &mut self,
+        workspace_id: &str,
+    ) -> MiniResult<Vec<(String, i64)>>;
+    fn project_updates_for_workspace(
+        &mut self,
+        workspace_id: &str,
+    ) -> MiniResult<Vec<ProjectUpdate>>;
     fn update_project(&mut self, p: &Project) -> MiniResult<()>;
     fn delete_project(&mut self, id: &str) -> MiniResult<()>;
+    fn milestones_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<Milestone>>;
+    fn milestones_for_project(&mut self, project_id: &str) -> MiniResult<Vec<Milestone>>;
+    fn milestone_by_id(&mut self, id: &str) -> MiniResult<Option<Milestone>>;
+    fn insert_milestone(&mut self, milestone: &Milestone) -> MiniResult<()>;
+    fn update_milestone(&mut self, milestone: &Milestone) -> MiniResult<()>;
+    fn delete_milestone(&mut self, id: &str) -> MiniResult<()>;
+    fn insert_task_dependency(
+        &mut self,
+        task_id: &str,
+        depends_on_task_id: &str,
+        created_by: &str,
+        created_at: i64,
+    ) -> MiniResult<()>;
+    fn delete_task_dependency(&mut self, task_id: &str, depends_on_task_id: &str)
+        -> MiniResult<()>;
+    fn task_dependencies(&mut self, task_id: &str) -> MiniResult<Vec<(String, String)>>;
+    fn task_dependency_edges(&mut self, org_id: &str) -> MiniResult<Vec<(String, String)>>;
+    fn task_dependency_count(&mut self, task_id: &str) -> MiniResult<i64>;
+    fn insert_project_update(&mut self, update: &ProjectUpdate) -> MiniResult<()>;
+    fn project_update_by_id(&mut self, id: &str) -> MiniResult<Option<ProjectUpdate>>;
+    fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>>;
+    fn delete_project_update(&mut self, id: &str) -> MiniResult<()>;
     fn scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<Vec<ScopeMember>>;
-    fn scope_member_role(&mut self, scope: MemberScope, id: &str, user_id: &str) -> MiniResult<Option<String>>;
-    fn set_scope_member(&mut self, scope: MemberScope, id: &str, user_id: &str, role: &str) -> MiniResult<()>;
+    fn scope_member_role(
+        &mut self,
+        scope: MemberScope,
+        id: &str,
+        user_id: &str,
+    ) -> MiniResult<Option<String>>;
+    fn set_scope_member(
+        &mut self,
+        scope: MemberScope,
+        id: &str,
+        user_id: &str,
+        role: &str,
+    ) -> MiniResult<()>;
     fn clear_scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<()>;
     /// Drops the user's workspace and project memberships inside the org.
     fn remove_user_from_org_scopes(&mut self, org_id: &str, user_id: &str) -> MiniResult<()>;
@@ -89,16 +135,28 @@ pub trait Tx {
     fn version(&mut self, package_id: &str, version: &str) -> MiniResult<Option<PackageVersion>>;
     fn versions(&mut self, package_id: &str) -> MiniResult<Vec<PackageVersion>>;
     /// Operator-wide block of one version: `Some((at, by))` blocks it, `None` lifts the block.
-    fn set_version_block(&mut self, package_id: &str, version: &str, block: Option<(i64, &str)>) -> MiniResult<()>;
+    fn set_version_block(
+        &mut self,
+        package_id: &str,
+        version: &str,
+        block: Option<(i64, &str)>,
+    ) -> MiniResult<()>;
     fn version_count(&mut self) -> MiniResult<(i64, i64)>;
     fn insert_listing(&mut self, l: &Listing) -> MiniResult<()>;
     fn listing_by_id(&mut self, id: &str) -> MiniResult<Option<Listing>>;
     fn update_listing(&mut self, l: &Listing) -> MiniResult<()>;
     /// Filter by status and/or org (`org_id` column).
-    fn listings(&mut self, status: Option<ListingStatus>, org_id: Option<&str>) -> MiniResult<Vec<Listing>>;
+    fn listings(
+        &mut self,
+        status: Option<ListingStatus>,
+        org_id: Option<&str>,
+    ) -> MiniResult<Vec<Listing>>;
     fn listings_for_package(&mut self, package_id: &str) -> MiniResult<Vec<Listing>>;
     /// Approved listings in any of the given scopes. `(User, Some(uid))` matches user listings of uid.
-    fn approved_listings_in(&mut self, scopes: &[(ScopeKind, Option<String>)]) -> MiniResult<Vec<Listing>>;
+    fn approved_listings_in(
+        &mut self,
+        scopes: &[(ScopeKind, Option<String>)],
+    ) -> MiniResult<Vec<Listing>>;
     fn listings_for_scope(&mut self, kind: ScopeKind, scope_id: &str) -> MiniResult<Vec<Listing>>;
 
     // templates
@@ -120,7 +178,11 @@ pub trait Tx {
     fn insert_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()>;
     fn agent_request_by_id(&mut self, id: &str) -> MiniResult<Option<AgentRequest>>;
     fn update_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()>;
-    fn agent_requests_for_org(&mut self, org_id: &str, status: Option<AgentRequestStatus>) -> MiniResult<Vec<AgentRequest>>;
+    fn agent_requests_for_org(
+        &mut self,
+        org_id: &str,
+        status: Option<AgentRequestStatus>,
+    ) -> MiniResult<Vec<AgentRequest>>;
 
     // audit
     fn insert_audit(&mut self, a: &AuditRow) -> MiniResult<()>;
@@ -132,8 +194,14 @@ pub trait Tx {
     fn update_board(&mut self, b: &Board) -> MiniResult<()>;
     fn tasks_for_board(&mut self, board_id: &str) -> MiniResult<Vec<TaskRow>>;
     /// Every task of the org; `assignee` is `(kind, id-or-agent-name)`.
-    fn tasks_for_org(&mut self, org_id: &str, assignee: Option<(&str, &str)>) -> MiniResult<Vec<TaskRow>>;
+    fn tasks_for_org(
+        &mut self,
+        org_id: &str,
+        assignee: Option<(&str, &str)>,
+    ) -> MiniResult<Vec<TaskRow>>;
     fn task_by_id(&mut self, id: &str) -> MiniResult<Option<TaskRow>>;
+    fn tasks_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<TaskRow>>;
+    fn tasks_for_project(&mut self, project_id: &str) -> MiniResult<Vec<TaskRow>>;
     fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()>;
     fn update_task(&mut self, t: &TaskRow) -> MiniResult<()>;
     /// Moves a task to `(column, position)` without touching its other fields.
@@ -142,16 +210,37 @@ pub trait Tx {
     fn task_comments(&mut self, task_id: &str) -> MiniResult<Vec<TaskComment>>;
     fn insert_task_comment(&mut self, c: &TaskComment) -> MiniResult<()>;
     /// `(task id, comment count)` for the tasks of a board and/or an org.
-    fn task_comment_counts(&mut self, board_id: Option<&str>, org_id: Option<&str>) -> MiniResult<Vec<(String, i64)>>;
+    fn task_comment_counts(
+        &mut self,
+        board_id: Option<&str>,
+        org_id: Option<&str>,
+    ) -> MiniResult<Vec<(String, i64)>>;
 
     /// Boards of an org, narrowed to a workspace (its own board and its projects') or one project.
-    fn boards_in_scope(&mut self, org_id: &str, workspace_id: Option<&str>, project_id: Option<&str>) -> MiniResult<Vec<Board>>;
+    fn boards_in_scope(
+        &mut self,
+        org_id: &str,
+        workspace_id: Option<&str>,
+        project_id: Option<&str>,
+    ) -> MiniResult<Vec<Board>>;
 
     // app configuration (per app, per level)
-    fn app_config(&mut self, org_id: &str, app_id: &str, level: &str, scope_id: &str) -> MiniResult<Option<AppConfigRow>>;
+    fn app_config(
+        &mut self,
+        org_id: &str,
+        app_id: &str,
+        level: &str,
+        scope_id: &str,
+    ) -> MiniResult<Option<AppConfigRow>>;
     /// Inserts or replaces the row for `(org, app, level, scope)`.
     fn put_app_config(&mut self, row: &AppConfigRow) -> MiniResult<()>;
-    fn delete_app_config(&mut self, org_id: &str, app_id: &str, level: &str, scope_id: &str) -> MiniResult<()>;
+    fn delete_app_config(
+        &mut self,
+        org_id: &str,
+        app_id: &str,
+        level: &str,
+        scope_id: &str,
+    ) -> MiniResult<()>;
     /// Every row of one app in an org (all levels).
     fn app_configs_for_app(&mut self, org_id: &str, app_id: &str) -> MiniResult<Vec<AppConfigRow>>;
     /// Every row in an org (all apps and levels), for the App settings overview.
@@ -220,7 +309,10 @@ pub struct Store {
 
 impl Store {
     pub fn new(backend: Arc<dyn Backend>) -> Self {
-        Self { backend, events: Arc::new(EventHub::new()) }
+        Self {
+            backend,
+            events: Arc::new(EventHub::new()),
+        }
     }
 
     /// The real-time event hub fed by committed audit rows.
@@ -282,7 +374,9 @@ where
     let mut out = None;
     let mut audit = Vec::new();
     backend.run(write, &mut |tx| {
-        let f = f.take().ok_or_else(|| MiniError::internal("transaction closure ran twice"))?;
+        let f = f
+            .take()
+            .ok_or_else(|| MiniError::internal("transaction closure ran twice"))?;
         out = Some(f(tx)?);
         audit = tx.take_audit_log();
         Ok(())
