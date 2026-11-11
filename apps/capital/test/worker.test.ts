@@ -29,8 +29,24 @@ describe("Capital worker", () => {
     const {ctx} = fake();
     const backup = {version: 1, exportedAt: "original", extra: {nested: true}, hours: [{id:"a", unknown:{x:1}}], backlog: [], tasks: []};
     await worker["capital.backup.import.v1"]({backup, expectedWorkspace:"local:one"},ctx);
-    expect(await worker["capital.backup.export.v1"]({},ctx)).toEqual(backup);
-    expect(await worker["capital.backup.import.v1"]({backup, expectedWorkspace:"local:one"},ctx)).toEqual({imported:{hours:0,backlog:0,tasks:0}});
+    expect(await worker["capital.backup.export.v1"]({},ctx)).toEqual({...backup, exportedAt: expect.any(String)});
+    expect(await worker["capital.backup.import.v1"]({backup, expectedWorkspace:"local:one"},ctx)).toEqual({imported:{hours:0,backlog:0,tasks:0},skipped:{hours:1,backlog:0,tasks:0}});
+  });
+  it("merges partial backups repeatedly and preserves unknown fields through updates", async () => {
+    const {ctx} = fake();
+    const first = {version:1, hours:[], backlog:[{id:"b", title:"Old", custom:{nested:true}}], tasks:[{id:"t", title:"Task", future:42}]};
+    const second = {version:1, hours:[{id:"h", extra:"yes"}], backlog:[{id:"b", title:"Ignored"}, {id:"c", title:"New"}], tasks:[]};
+    await worker["capital.backup.import.v1"]({backup:first},ctx);
+    expect(await worker["capital.backup.import.v1"]({backup:second},ctx)).toEqual({imported:{hours:1,backlog:1,tasks:0},skipped:{hours:0,backlog:1,tasks:0}});
+    expect(await worker["capital.backup.import.v1"]({backup:second},ctx)).toEqual({imported:{hours:0,backlog:0,tasks:0},skipped:{hours:1,backlog:2,tasks:0}});
+    await worker["capital.backlog.update.v1"]({id:"b",title:"Updated"},ctx);
+    await worker["capital.task.update.v1"]({id:"t",status:"running"},ctx);
+    const result = await worker["capital.backup.export.v1"]({},ctx) as typeof first & {exportedAt:string};
+    expect(result.backlog.find(row => row.id === "b")).toMatchObject({title:"Updated",custom:{nested:true}});
+    expect(result.tasks[0]).toMatchObject({status:"running",future:42});
+    expect(Number.isFinite(Date.parse(result.exportedAt))).toBe(true);
+    await worker["capital.task.update.v1"]({id:"t",status:"completed"},ctx);
+    await expect(worker["capital.task.update.v1"]({id:"t",status:"invalid"},ctx)).rejects.toThrow(/Invalid status/);
   });
   it("sends only explicitly approved promotion fields", async () => {
     const {ctx,calls} = fake();

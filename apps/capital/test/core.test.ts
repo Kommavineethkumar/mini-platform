@@ -30,6 +30,11 @@ describe("weekly patterns", () => {
     const rows = [1, 2, 3].map((n) => ({ id: String(n), date: "2026-11-11", status: "completed", category: "__proto__" }));
     expect(weeklyAnalytics(rows, "2026-11-11").recommendation).toContain("not enough category evidence");
   });
+  it("recommends producing evidence from learning or repeating the strongest category", () => {
+    const rows = [1,2,3].map(n => ({id:String(n),date:"2026-11-11",status:"completed",category:"Learning"}));
+    expect(weeklyAnalytics(rows,"2026-11-11").recommendation).toContain("learning block");
+    expect(weeklyAnalytics(rows.map(row => ({...row,category:"Automation & Leverage"})),"2026-11-11").recommendation).toContain("automation & leverage");
+  });
   it("escapes CSV values and preserves extra columns", () => {
     expect(hoursCsv([{ id: "a", notes: 'a, "b"\nline', future: 4 }])).toBe('"id","notes","future"\r\n"a","a, ""b""\nline","4"');
   });
