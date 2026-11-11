@@ -259,6 +259,32 @@ pub trait Tx {
     /// Marks every live version retracted; returns how many rows changed.
     fn retract_skill(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64>;
     fn skill_names(&mut self, org_id: &str) -> MiniResult<Vec<String>>;
+    fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>>;
+    fn scoped_skill_versions(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Vec<ScopedSkillRow>>;
+    fn scoped_skill_max_version(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<i64>;
+    fn insert_scoped_skill(&mut self, s: &ScopedSkillRow) -> MiniResult<()>;
+    fn retract_scoped_skill(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str, at: i64) -> MiniResult<u64>;
+
+    // SIEM webhooks and delivery outbox
+    fn webhooks_for_org(&mut self, org_id: &str) -> MiniResult<Vec<WebhookRow>>;
+    fn webhook_by_id(&mut self, org_id: &str, id: &str) -> MiniResult<Option<WebhookRow>>;
+    fn insert_webhook(&mut self, w: &WebhookRow) -> MiniResult<()>;
+    fn update_webhook(&mut self, w: &WebhookRow) -> MiniResult<()>;
+    fn delete_webhook(&mut self, org_id: &str, id: &str) -> MiniResult<u64>;
+    fn insert_webhook_delivery(&mut self, d: &WebhookDeliveryRow) -> MiniResult<()>;
+    fn webhook_deliveries(&mut self, org_id: &str, webhook_id: &str, limit: i64) -> MiniResult<Vec<WebhookDeliveryRow>>;
+    fn pending_webhook_deliveries(&mut self, org_id: &str, limit: i64) -> MiniResult<Vec<WebhookDeliveryRow>>;
+    fn update_webhook_delivery(&mut self, d: &WebhookDeliveryRow) -> MiniResult<u64>;
+
+    // access reviews
+    fn access_reviews_for_org(&mut self, org_id: &str) -> MiniResult<Vec<AccessReviewRow>>;
+    fn access_review_by_id(&mut self, id: &str) -> MiniResult<Option<AccessReviewRow>>;
+    fn insert_access_review(&mut self, r: &AccessReviewRow) -> MiniResult<()>;
+    fn close_access_review(&mut self, id: &str, at: i64) -> MiniResult<()>;
+    fn access_review_items(&mut self, review_id: &str) -> MiniResult<Vec<AccessReviewItemRow>>;
+    fn insert_access_review_item(&mut self, i: &AccessReviewItemRow) -> MiniResult<()>;
+    fn decide_access_review_item(&mut self, review_id: &str, user_id: &str, decision: &str, reviewer_id: &str, note: &str, at: i64) -> MiniResult<u64>;
+    fn remove_scope_member(&mut self, scope: MemberScope, id: &str, user_id: &str) -> MiniResult<u64>;
 
     // custom board templates
     fn board_templates(&mut self, org_id: &str) -> MiniResult<Vec<BoardTemplateRow>>;

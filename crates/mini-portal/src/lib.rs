@@ -19,6 +19,7 @@
 pub mod appconfig;
 pub mod boardcfg;
 pub mod boardtpl;
+pub mod crypto;
 pub mod events;
 pub mod http;
 pub mod model;

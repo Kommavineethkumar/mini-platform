@@ -18,7 +18,7 @@ use axum::extract::{
 use axum::http::{header, request::Parts, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use mini_contract::{ErrorCode, MiniError, MiniResult};
 use serde::de::DeserializeOwned;
@@ -383,6 +383,12 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/orgs/{org}/policy", get(effective_policy))
         .route("/orgs/{org}/skills", get(list_skills).post(publish_skill))
+        .route("/workspaces/{ws}/skills", get(list_workspace_skills).post(publish_workspace_skill))
+        .route("/workspaces/{ws}/skills/{name}", get(get_workspace_skill).delete(retract_workspace_skill))
+        .route("/workspaces/{ws}/skills/{name}/versions", get(workspace_skill_versions))
+        .route("/projects/{p}/skills", get(list_project_skills).post(publish_project_skill))
+        .route("/projects/{p}/skills/{name}", get(get_project_skill).delete(retract_project_skill))
+        .route("/projects/{p}/skills/{name}/versions", get(project_skill_versions))
         .route(
             "/orgs/{org}/skills/{name}",
             get(get_skill).delete(retract_skill),
@@ -392,6 +398,15 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/policies/{area}", put(put_policy))
         .route("/orgs/{org}/policies/{area}/publish", post(publish_policy))
         .route("/orgs/{org}/audit", get(audit))
+        .route("/orgs/{org}/audit.csv", get(audit_csv))
+        .route("/orgs/{org}/webhooks", get(list_webhooks).post(create_webhook))
+        .route("/orgs/{org}/webhooks/{id}", patch(patch_webhook).delete(delete_webhook))
+        .route("/orgs/{org}/webhooks/{id}/deliveries", get(webhook_deliveries))
+        .route("/orgs/{org}/webhooks/{id}/test", post(test_webhook))
+        .route("/orgs/{org}/access-reviews", get(list_access_reviews).post(create_access_review))
+        .route("/access-reviews/{id}", get(get_access_review))
+        .route("/access-reviews/{id}/items/{user}/decide", post(decide_access_review))
+        .route("/access-reviews/{id}/close", post(close_access_review))
         .route("/orgs/{org}/devices", get(org_devices))
         .route("/orgs/{org}/devices/{id}/approve", post(approve_device))
         .route("/orgs/{org}/devices/{id}/revoke", post(revoke_device))
@@ -427,6 +442,9 @@ pub fn router(state: PortalState) -> Router {
             get(get_task).patch(patch_task).delete(delete_task),
         )
         .route("/tasks/{id}/move", post(move_task))
+        .route("/tasks/{id}/request-approval", post(request_task_approval))
+        .route("/tasks/{id}/approve", post(decide_task_approval))
+        .route("/tasks/{id}/reject", post(reject_task_approval))
         .route("/tasks/{id}/dependencies", post(add_task_dependency))
         .route(
             "/tasks/{id}/dependencies/{dep_id}",
@@ -1479,8 +1497,47 @@ async fn list_skills(
     State(s): State<PortalState>,
     Auth(c): Auth,
     Path(org): Path<String>,
+    Q(q): Q<SkillScopeQ>,
 ) -> ApiResult {
-    read!(s, c, |tx, u| service::skills::list(tx, u, &org))
+    if q.workspace.is_some() || q.project.is_some() {
+        read!(s, c, |tx, u| service::skills::list_effective(tx, u, &org, q.workspace.as_deref(), q.project.as_deref()))
+    } else {
+        read!(s, c, |tx, u| service::skills::list(tx, u, &org))
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct SkillScopeQ { workspace: Option<String>, project: Option<String> }
+
+async fn list_workspace_skills(State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::skills::list_scoped(tx,u,"workspace",&ws))
+}
+async fn publish_workspace_skill(State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::skills::publish_scoped(tx,u,"workspace",&ws,b))
+}
+async fn retract_workspace_skill(State(s): State<PortalState>, Auth(c): Auth, Path((ws,name)): Path<(String,String)>) -> ApiResult {
+    write!(s, c, |tx, u| service::skills::retract_scoped(tx,u,"workspace",&ws,&name))
+}
+async fn get_workspace_skill(State(s): State<PortalState>, Auth(c): Auth, Path((ws,name)): Path<(String,String)>, Q(q): Q<SkillQ>) -> ApiResult {
+    read!(s, c, |tx, u| service::skills::get_scoped(tx,u,"workspace",&ws,&name,q.version))
+}
+async fn workspace_skill_versions(State(s): State<PortalState>, Auth(c): Auth, Path((ws,name)): Path<(String,String)>) -> ApiResult {
+    read!(s, c, |tx, u| service::skills::scoped_versions(tx,u,"workspace",&ws,&name))
+}
+async fn list_project_skills(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::skills::list_scoped(tx,u,"project",&p))
+}
+async fn publish_project_skill(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::skills::publish_scoped(tx,u,"project",&p,b))
+}
+async fn retract_project_skill(State(s): State<PortalState>, Auth(c): Auth, Path((p,name)): Path<(String,String)>) -> ApiResult {
+    write!(s, c, |tx, u| service::skills::retract_scoped(tx,u,"project",&p,&name))
+}
+async fn get_project_skill(State(s): State<PortalState>, Auth(c): Auth, Path((p,name)): Path<(String,String)>, Q(q): Q<SkillQ>) -> ApiResult {
+    read!(s, c, |tx, u| service::skills::get_scoped(tx,u,"project",&p,&name,q.version))
+}
+async fn project_skill_versions(State(s): State<PortalState>, Auth(c): Auth, Path((p,name)): Path<(String,String)>) -> ApiResult {
+    read!(s, c, |tx, u| service::skills::scoped_versions(tx,u,"project",&p,&name))
 }
 
 #[derive(Deserialize, Default)]
@@ -1555,6 +1612,7 @@ async fn publish_policy(
 struct AuditQ {
     actor: Option<String>,
     action: Option<String>,
+    target: Option<String>,
     since: Option<i64>,
     limit: Option<i64>,
 }
@@ -1566,9 +1624,35 @@ async fn audit(
     Q(q): Q<AuditQ>,
 ) -> ApiResult {
     read!(s, c, |tx, u| admin::query_audit(
-        tx, u, &org, q.actor, q.action, q.since, q.limit
+        tx, u, &org, q.actor, q.action, q.target, q.since, q.limit
     ))
 }
+
+async fn audit_csv(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<AuditQ>) -> Result<Response, ApiError> {
+    let user=c.user.clone();
+    let rows=s.store.read(move |tx| admin::audit_csv_rows(tx,&user,&org,q.actor,q.action,q.target,q.since,q.limit)).await?;
+    let stream = futures_util::stream::iter(rows.into_iter().map(|row| {
+        Ok::<_, std::convert::Infallible>(axum::body::Bytes::from(row))
+    }));
+    let mut response=Body::from_stream(stream).into_response();
+    response.headers_mut().insert(header::CONTENT_TYPE,HeaderValue::from_static("text/csv; charset=utf-8"));
+    Ok(response)
+}
+
+async fn list_webhooks(State(s):State<PortalState>,Auth(c):Auth,Path(org):Path<String>)->ApiResult { read!(s,c,|tx,u| admin::list_webhooks(tx,u,&org)) }
+async fn create_webhook(State(s):State<PortalState>,Auth(c):Auth,Path(org):Path<String>,JsonIn(b):JsonIn<Value>)->ApiResult { write!(s,c,|tx,u| admin::create_webhook(tx,u,&org,b)) }
+async fn patch_webhook(State(s):State<PortalState>,Auth(c):Auth,Path((org,id)):Path<(String,String)>,JsonIn(b):JsonIn<Value>)->ApiResult { write!(s,c,|tx,u| admin::patch_webhook(tx,u,&org,&id,b)) }
+async fn delete_webhook(State(s):State<PortalState>,Auth(c):Auth,Path((org,id)):Path<(String,String)>)->ApiResult { write!(s,c,|tx,u| admin::delete_webhook(tx,u,&org,&id)) }
+#[derive(Deserialize,Default)] struct DeliveryQ { limit:Option<i64> }
+async fn webhook_deliveries(State(s):State<PortalState>,Auth(c):Auth,Path((org,id)):Path<(String,String)>,Q(q):Q<DeliveryQ>)->ApiResult { read!(s,c,|tx,u| admin::webhook_deliveries(tx,u,&org,&id,q.limit)) }
+async fn test_webhook(State(s):State<PortalState>,Auth(c):Auth,Path((org,id)):Path<(String,String)>)->ApiResult { write!(s,c,|tx,u| admin::test_webhook(tx,u,&org,&id)) }
+
+#[derive(Deserialize,Default)] #[serde(rename_all="camelCase")] struct AccessReviewQ { scope_kind:Option<String>, scope_id:Option<String> }
+async fn list_access_reviews(State(s):State<PortalState>,Auth(c):Auth,Path(org):Path<String>,Q(q):Q<AccessReviewQ>)->ApiResult { read!(s,c,|tx,u| service::access_reviews::list(tx,u,&org,q.scope_kind.as_deref(),q.scope_id.as_deref())) }
+async fn create_access_review(State(s):State<PortalState>,Auth(c):Auth,Path(org):Path<String>,JsonIn(b):JsonIn<Value>)->ApiResult { write!(s,c,|tx,u| service::access_reviews::create(tx,u,&org,b)) }
+async fn get_access_review(State(s):State<PortalState>,Auth(c):Auth,Path(id):Path<String>)->ApiResult { read!(s,c,|tx,u| service::access_reviews::get(tx,u,&id)) }
+async fn decide_access_review(State(s):State<PortalState>,Auth(c):Auth,Path((id,user)):Path<(String,String)>,JsonIn(b):JsonIn<Value>)->ApiResult { write!(s,c,|tx,u| service::access_reviews::decide(tx,u,&id,&user,b)) }
+async fn close_access_review(State(s):State<PortalState>,Auth(c):Auth,Path(id):Path<String>)->ApiResult { write!(s,c,|tx,u| service::access_reviews::close(tx,u,&id)) }
 
 // ---------------------------------------------------------------- devices, agent requests, overview
 
@@ -1807,6 +1891,33 @@ async fn patch_task(
     JsonIn(b): JsonIn<tasks::TaskPatch>,
 ) -> ApiResult {
     write!(s, c, |tx, u| tasks::update_task(tx, u, &id, b))
+}
+
+async fn request_task_approval(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<tasks::ApprovalIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| tasks::request_approval(tx, u, &id, b))
+}
+
+async fn decide_task_approval(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<tasks::ApprovalIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| tasks::decide_approval(tx, u, &id, b))
+}
+
+async fn reject_task_approval(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<tasks::ApprovalIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| tasks::reject_approval(tx, u, &id, b))
 }
 
 async fn delete_task(

@@ -804,6 +804,8 @@ pub struct ProjectCreateIn {
     pub target_date: Option<String>,
     #[serde(default)]
     pub lead_user_id: Option<String>,
+    #[serde(default)]
+    pub health: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -817,6 +819,8 @@ pub struct ProjectPatch {
     pub target_date: Option<Option<String>>,
     #[serde(default, deserialize_with = "double_option")]
     pub lead_user_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub health: Option<Option<String>>,
 }
 
 pub fn patch_workspace(tx: &mut dyn Tx, user: &User, id: &str, p: NamePatch) -> MiniResult<Value> {
@@ -999,7 +1003,7 @@ pub fn put_scope_members(
 
 fn project_json(p: &Project, role: Option<String>) -> Value {
     json!({"id": p.id, "workspaceId": p.workspace_id, "orgId": p.org_id, "slug": p.slug, "name": p.name,
-           "description": p.description, "status": p.status, "targetDate": p.target_date, "leadUserId": p.lead_user_id,
+        "description": p.description, "status": p.status, "health": p.health, "targetDate": p.target_date, "leadUserId": p.lead_user_id,
            "createdAt": p.created_at, "createdBy": p.created_by, "role": role})
 }
 
@@ -1085,6 +1089,7 @@ pub fn create_project_with_metadata(
         .map(ProjectStatus::parse)
         .transpose()?
         .unwrap_or(ProjectStatus::Active);
+    let health = input.health.as_deref().map(ProjectHealth::parse).transpose()?;
     let target_date = input
         .target_date
         .as_deref()
@@ -1120,6 +1125,7 @@ pub fn create_project_with_metadata(
         status,
         target_date,
         lead_user_id: input.lead_user_id,
+        health,
         created_at: now_ms(),
         created_by: user.id.clone(),
     };
@@ -1215,6 +1221,9 @@ pub fn patch_project(
             }
         }
         p.lead_user_id = lead_user_id;
+    }
+    if let Some(health) = patch.health {
+        p.health = health.as_deref().map(ProjectHealth::parse).transpose()?;
     }
     tx.update_project(&p)?;
     audit(

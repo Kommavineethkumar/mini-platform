@@ -199,7 +199,71 @@ CREATE TABLE IF NOT EXISTS project_updates(
   title TEXT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS project_updates_project_created ON project_updates(project_id, created_at DESC);
 "#,
+    // 10: project health, agent task approvals, scoped skills and enterprise governance records.
+    r#"
+CREATE TABLE IF NOT EXISTS scoped_skills(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, scope_kind TEXT NOT NULL,
+  scope_id TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, description TEXT NOT NULL,
+  body TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, retracted_at INTEGER NULL,
+  PRIMARY KEY(org_id, scope_kind, scope_id, name, version));
+CREATE INDEX IF NOT EXISTS scoped_skills_lookup ON scoped_skills(org_id, scope_kind, scope_id, name, retracted_at);
+CREATE TABLE IF NOT EXISTS org_webhooks(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, url TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '', secret TEXT NOT NULL, events_json TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS org_webhooks_org ON org_webhooks(org_id);
+CREATE TABLE IF NOT EXISTS webhook_deliveries(
+  id TEXT PRIMARY KEY, webhook_id TEXT NOT NULL REFERENCES org_webhooks(id) ON DELETE CASCADE,
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, event_action TEXT NOT NULL,
+  payload_json TEXT NOT NULL, signature TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NULL, created_at INTEGER NOT NULL, delivered_at INTEGER NULL);
+CREATE INDEX IF NOT EXISTS webhook_deliveries_hook ON webhook_deliveries(webhook_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS org_sso(
+  org_id TEXT PRIMARY KEY REFERENCES orgs(id) ON DELETE CASCADE, issuer_url TEXT NOT NULL,
+  authorization_endpoint TEXT NOT NULL, token_endpoint TEXT NOT NULL, client_id TEXT NOT NULL,
+  client_secret TEXT NOT NULL, scopes TEXT NOT NULL, default_role TEXT NOT NULL, allow_jit INTEGER NOT NULL,
+  enabled INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS oidc_states(
+  state TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  code_verifier TEXT NOT NULL, nonce TEXT NOT NULL, redirect_uri TEXT NOT NULL, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS user_identities(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, provider_issuer TEXT NOT NULL,
+  subject TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(org_id, subject));
+CREATE TABLE IF NOT EXISTS access_reviews(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL,
+  due_at INTEGER NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, closed_at INTEGER NULL);
+CREATE INDEX IF NOT EXISTS access_reviews_org ON access_reviews(org_id, status, created_at DESC);
+CREATE TABLE IF NOT EXISTS access_review_items(
+  review_id TEXT NOT NULL REFERENCES access_reviews(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, role_snapshot TEXT NOT NULL,
+  decision TEXT NOT NULL DEFAULT 'pending', reviewer_id TEXT NULL, note TEXT NULL, decided_at INTEGER NULL,
+  PRIMARY KEY(review_id, user_id));
+"#,
 ];
+
+fn migrate_v10_columns(c: &Connection) -> MiniResult<()> {
+    fn has_column(c: &Connection, table: &str, column: &str) -> MiniResult<bool> {
+        let mut st = c.prepare(&format!("PRAGMA table_info({table})")).map_err(db_err)?;
+        let rows = st.query_map([], |r| r.get::<_, String>(1)).map_err(db_err)?;
+        for row in rows {
+            if row.map_err(db_err)? == column { return Ok(true); }
+        }
+        Ok(false)
+    }
+    for (table, column, ddl) in [
+        ("projects", "health", "ALTER TABLE projects ADD COLUMN health TEXT NULL CHECK(health IS NULL OR health IN ('on_track','at_risk','off_track'))"),
+        ("tasks", "risk", "ALTER TABLE tasks ADD COLUMN risk TEXT NOT NULL DEFAULT 'low' CHECK(risk IN ('low','medium','high'))"),
+        ("tasks", "approval_status", "ALTER TABLE tasks ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'none' CHECK(approval_status IN ('none','pending','approved','rejected'))"),
+        ("tasks", "approved_by", "ALTER TABLE tasks ADD COLUMN approved_by TEXT NULL"),
+        ("tasks", "approved_at", "ALTER TABLE tasks ADD COLUMN approved_at INTEGER NULL"),
+        ("org_webhooks", "description", "ALTER TABLE org_webhooks ADD COLUMN description TEXT NOT NULL DEFAULT ''"),
+    ] {
+        if !has_column(c, table, column)? { c.execute_batch(ddl).map_err(db_err)?; }
+    }
+    Ok(())
+}
 
 fn migrate_v9_columns(c: &Connection) -> MiniResult<()> {
     fn has_column(c: &Connection, table: &str, column: &str) -> MiniResult<bool> {
@@ -345,6 +409,9 @@ fn migrate(c: &Connection) -> MiniResult<()> {
             if v == 9 {
                 migrate_v9_columns(c)?;
             }
+            if v == 10 {
+                migrate_v10_columns(c)?;
+            }
             c.execute_batch(&format!("PRAGMA user_version = {v}; COMMIT;"))
                 .map_err(db_err)
         })();
@@ -483,7 +550,7 @@ fn ws_row(r: &Row) -> rusqlite::Result<Workspace> {
         created_by: r.get(5)?,
     })
 }
-const PROJECT_SELECT: &str = "SELECT p.id, p.workspace_id, w.org_id, p.slug, p.name, p.description, p.status, p.target_date, p.lead_user_id, p.created_at, p.created_by \
+const PROJECT_SELECT: &str = "SELECT p.id, p.workspace_id, w.org_id, p.slug, p.name, p.description, p.status, p.target_date, p.lead_user_id, p.health, p.created_at, p.created_by \
     FROM projects p JOIN workspaces w ON w.id = p.workspace_id";
 fn project_row(r: &Row) -> rusqlite::Result<Project> {
     Ok(Project {
@@ -496,8 +563,9 @@ fn project_row(r: &Row) -> rusqlite::Result<Project> {
         status: parse_col(r, 6, ProjectStatus::parse)?,
         target_date: r.get(7)?,
         lead_user_id: r.get(8)?,
-        created_at: r.get(9)?,
-        created_by: r.get(10)?,
+        health: r.get::<_, Option<String>>(9)?.as_deref().map(|s| ProjectHealth::parse(s).map_err(|e| rusqlite::Error::FromSqlConversionFailure(9, rusqlite::types::Type::Text, Box::new(e)))).transpose()?,
+        created_at: r.get(10)?,
+        created_by: r.get(11)?,
     })
 }
 const INVITE_COLS: &str =
@@ -684,7 +752,7 @@ fn board_row(r: &Row) -> rusqlite::Result<Board> {
     })
 }
 const TASK_COLS: &str = "id, board_id, org_id, workspace_id, project_id, title, notes, column_id, position, assignee_kind, \
-    assignee_id, due, labels_json, created_by, via, created_at, updated_at, updated_by, fields_json, milestone_id";
+    assignee_id, due, labels_json, created_by, via, created_at, updated_at, updated_by, fields_json, milestone_id, risk, approval_status, approved_by, approved_at";
 fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
     let labels: Value = json_col(r, 12)?;
     Ok(TaskRow {
@@ -711,6 +779,10 @@ fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
             _ => Default::default(),
         },
         milestone_id: r.get(19)?,
+        risk: parse_col(r, 20, Risk::parse)?,
+        approval_status: r.get(21)?,
+        approved_by: r.get(22)?,
+        approved_at: r.get(23)?,
     })
 }
 fn comment_row(r: &Row) -> rusqlite::Result<TaskComment> {
@@ -743,6 +815,35 @@ fn snap_row(r: &Row) -> rusqlite::Result<SnapshotRow> {
         revoked_by: r.get(13)?,
     })
 }
+fn webhook_row(r: &Row) -> rusqlite::Result<WebhookRow> {
+    let events: Value=json_col(r,5)?;
+    Ok(WebhookRow {id:r.get(0)?,org_id:r.get(1)?,url:r.get(2)?,description:r.get(3)?,secret:r.get(4)?,events:serde_json::from_value(events).unwrap_or_default(),enabled:r.get::<_,i64>(6)?!=0,created_by:r.get(7)?,created_at:r.get(8)?})
+}
+fn webhook_delivery_row(r: &Row) -> rusqlite::Result<WebhookDeliveryRow> {
+    Ok(WebhookDeliveryRow {id:r.get(0)?,webhook_id:r.get(1)?,org_id:r.get(2)?,event_action:r.get(3)?,payload:json_col(r,4)?,signature:r.get(5)?,status:r.get(6)?,attempts:r.get(7)?,last_error:r.get(8)?,created_at:r.get(9)?,delivered_at:r.get(10)?})
+}
+fn webhook_event_name(action: &str) -> &str {
+    match action {
+        "task.create" => "task.created", "task.update" => "task.updated", "task.move" => "task.moved",
+        "task.delete" => "task.deleted", "task.comment" => "task.commented", "task.approval.request" => "task.approval.requested",
+        "task.approval.decide" => "task.approval.decided", "task.dependency.add" => "task.dependency.added",
+        "task.dependency.remove" => "task.dependency.removed", "project.update" => "project.updated",
+        "milestone.create" => "milestone.created", "milestone.update" => "milestone.updated", "milestone.delete" => "milestone.deleted",
+        "project_update.create" => "project_update.created", "project_update.delete" => "project_update.deleted",
+        "policy.publish" => "policy.published", "skill.publish" => "skill.published", "skill.retract" => "skill.retracted",
+        "snapshot.create" => "snapshot.created", "snapshot.revoke" => "snapshot.revoked",
+        "board.columns" => "board.updated", "board.template.apply" => "board.template.applied",
+        "appconfig.update" => "appconfig.updated", "listing.approve" | "listing.reject" | "listing.block" | "listing.withdraw" => "listing.decided",
+        "device.approve" | "device.revoke" => "device.decided", "agent_request.create" => "agent_request.created",
+        "agent_request.decide" => "agent_request.decided", _ => action,
+    }
+}
+fn access_review_row(r: &Row) -> rusqlite::Result<AccessReviewRow> {
+    Ok(AccessReviewRow{id:r.get(0)?,org_id:r.get(1)?,scope_kind:r.get(2)?,scope_id:r.get(3)?,title:r.get(4)?,status:r.get(5)?,due_at:r.get(6)?,created_by:r.get(7)?,created_at:r.get(8)?,closed_at:r.get(9)?})
+}
+fn access_review_item_row(r: &Row) -> rusqlite::Result<AccessReviewItemRow> {
+    Ok(AccessReviewItemRow{review_id:r.get(0)?,user_id:r.get(1)?,role_snapshot:r.get(2)?,decision:r.get(3)?,reviewer_id:r.get(4)?,note:r.get(5)?,decided_at:r.get(6)?})
+}
 
 const SKILL_COLS: &str =
     "org_id, name, version, description, body, created_by, created_at, retracted_at";
@@ -756,6 +857,13 @@ fn skill_row(r: &Row) -> rusqlite::Result<SkillRow> {
         created_by: r.get(5)?,
         created_at: r.get(6)?,
         retracted_at: r.get(7)?,
+    })
+}
+fn scoped_skill_row(r: &Row) -> rusqlite::Result<ScopedSkillRow> {
+    Ok(ScopedSkillRow {
+        org_id: r.get(0)?, scope_kind: r.get(1)?, scope_id: r.get(2)?, name: r.get(3)?,
+        version: r.get(4)?, description: r.get(5)?, body: r.get(6)?, created_by: r.get(7)?,
+        created_at: r.get(8)?, retracted_at: r.get(9)?,
     })
 }
 
@@ -1089,8 +1197,8 @@ impl Tx for SqliteTx<'_> {
     }
     fn insert_project(&mut self, p: &Project) -> MiniResult<()> {
         self.exec(
-            "INSERT INTO projects(id, workspace_id, slug, name, description, status, target_date, lead_user_id, created_at, created_by) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
-            params![p.id, p.workspace_id, p.slug, p.name, p.description, p.status.as_str(), p.target_date, p.lead_user_id, p.created_at, p.created_by],
+            "INSERT INTO projects(id, workspace_id, slug, name, description, status, target_date, lead_user_id, health, created_at, created_by) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+            params![p.id, p.workspace_id, p.slug, p.name, p.description, p.status.as_str(), p.target_date, p.lead_user_id, p.health.map(ProjectHealth::as_str), p.created_at, p.created_by],
         )?;
         Ok(())
     }
@@ -1121,7 +1229,7 @@ impl Tx for SqliteTx<'_> {
         self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE workspace_id = ?1 ORDER BY created_at DESC, id DESC"), [workspace_id], project_update_row)
     }
     fn update_project(&mut self, p: &Project) -> MiniResult<()> {
-        self.exec("UPDATE projects SET slug = ?2, name = ?3, description = ?4, status = ?5, target_date = ?6, lead_user_id = ?7 WHERE id = ?1", params![p.id, p.slug, p.name, p.description, p.status.as_str(), p.target_date, p.lead_user_id])?;
+        self.exec("UPDATE projects SET slug = ?2, name = ?3, description = ?4, status = ?5, target_date = ?6, lead_user_id = ?7, health = ?8 WHERE id = ?1", params![p.id, p.slug, p.name, p.description, p.status.as_str(), p.target_date, p.lead_user_id, p.health.map(ProjectHealth::as_str)])?;
         Ok(())
     }
     fn delete_project(&mut self, id: &str) -> MiniResult<()> {
@@ -1255,6 +1363,10 @@ impl Tx for SqliteTx<'_> {
         let (table, col) = member_table(scope);
         self.exec(&format!("DELETE FROM {table} WHERE {col} = ?1"), [id])?;
         Ok(())
+    }
+    fn remove_scope_member(&mut self, scope: MemberScope, id: &str, user_id: &str) -> MiniResult<u64> {
+        let (table,col)=member_table(scope);
+        self.exec(&format!("DELETE FROM {table} WHERE {col}=?1 AND user_id=?2"),params![id,user_id])
     }
     fn remove_user_from_org_scopes(&mut self, org_id: &str, user_id: &str) -> MiniResult<()> {
         self.exec(
@@ -1642,6 +1754,19 @@ impl Tx for SqliteTx<'_> {
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
             params![a.id, a.org_id, a.actor_user_id, a.actor_kind, a.action, a.target_kind, a.target_id, js(&a.detail), a.at],
         )?;
+        if let Some(org_id) = a.org_id.as_deref().filter(|_| a.action != "webhook.test") {
+            let event_name = webhook_event_name(&a.action);
+            for webhook in self.webhooks_for_org(org_id)?.into_iter().filter(|w| w.enabled && (w.events.iter().any(|event| event == "*" || event == &a.action || event == event_name))) {
+                let payload = serde_json::to_value(a).map_err(|e| MiniError::internal(e.to_string()))?;
+                let body = serde_json::to_vec(&payload).map_err(|e| MiniError::internal(e.to_string()))?;
+                let signature = format!("sha256={}", crate::crypto::hmac_sha256(webhook.secret.as_bytes(), &body));
+                self.insert_webhook_delivery(&WebhookDeliveryRow {
+                    id: mini_contract::new_id("whd"), webhook_id: webhook.id, org_id: org_id.into(),
+                    event_action: event_name.into(), payload, signature, status: "pending".into(),
+                    attempts: 0, last_error: None, created_at: a.at, delivered_at: None,
+                })?;
+            }
+        }
         self.audit_log.push(a.clone());
         Ok(())
     }
@@ -1653,9 +1778,10 @@ impl Tx for SqliteTx<'_> {
             &format!(
                 "SELECT {AUDIT_COLS} FROM audit WHERE (?1 IS NULL OR org_id = ?1) AND (?2 IS NULL OR actor_user_id = ?2) \
                  AND (?3 IS NULL OR action = ?3 OR action LIKE ?3 || '.%') AND (?4 IS NULL OR at >= ?4) \
-                 ORDER BY at DESC, id DESC LIMIT ?5"
+                 AND (?5 IS NULL OR target_kind = ?5 OR target_id LIKE '%' || ?5 || '%') \
+                 ORDER BY at DESC, id DESC LIMIT ?6"
             ),
-            params![q.org_id, q.actor, q.action, q.since, q.limit],
+            params![q.org_id, q.actor, q.action, q.since, q.target, q.limit],
             audit_row,
         )
     }
@@ -1724,11 +1850,11 @@ impl Tx for SqliteTx<'_> {
     }
     fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()> {
         self.exec(
-            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)"),
+            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24)"),
             params![
                 t.id, t.board_id, t.org_id, t.workspace_id, t.project_id, t.title, t.notes, t.column_id, t.position,
                 t.assignee_kind, t.assignee_id, t.due, js(&t.labels), t.created_by, t.via, t.created_at, t.updated_at, t.updated_by,
-                js(&t.fields), t.milestone_id
+                js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at
             ],
         )?;
         Ok(())
@@ -1736,8 +1862,9 @@ impl Tx for SqliteTx<'_> {
     fn update_task(&mut self, t: &TaskRow) -> MiniResult<()> {
         self.exec(
             "UPDATE tasks SET title = ?2, notes = ?3, column_id = ?4, position = ?5, assignee_kind = ?6, assignee_id = ?7, \
-             due = ?8, labels_json = ?9, updated_at = ?10, updated_by = ?11, fields_json = ?12, milestone_id = ?13 WHERE id = ?1",
-            params![t.id, t.title, t.notes, t.column_id, t.position, t.assignee_kind, t.assignee_id, t.due, js(&t.labels), t.updated_at, t.updated_by, js(&t.fields), t.milestone_id],
+             due = ?8, labels_json = ?9, updated_at = ?10, updated_by = ?11, fields_json = ?12, milestone_id = ?13,
+             risk = ?14, approval_status = ?15, approved_by = ?16, approved_at = ?17 WHERE id = ?1",
+            params![t.id, t.title, t.notes, t.column_id, t.position, t.assignee_kind, t.assignee_id, t.due, js(&t.labels), t.updated_at, t.updated_by, js(&t.fields), t.milestone_id, t.risk.as_str(), t.approval_status, t.approved_by, t.approved_at],
         )?;
         Ok(())
     }
@@ -1929,6 +2056,74 @@ impl Tx for SqliteTx<'_> {
             [org_id],
             |r| r.get(0),
         )
+    }
+    fn webhooks_for_org(&mut self, org_id: &str) -> MiniResult<Vec<WebhookRow>> {
+        self.many("SELECT id,org_id,url,description,secret,events_json,enabled,created_by,created_at FROM org_webhooks WHERE org_id=?1 ORDER BY created_at,id",[org_id],webhook_row)
+    }
+    fn webhook_by_id(&mut self, org_id: &str, id: &str) -> MiniResult<Option<WebhookRow>> {
+        self.one("SELECT id,org_id,url,description,secret,events_json,enabled,created_by,created_at FROM org_webhooks WHERE org_id=?1 AND id=?2",params![org_id,id],webhook_row)
+    }
+    fn insert_webhook(&mut self, w: &WebhookRow) -> MiniResult<()> {
+        self.exec("INSERT INTO org_webhooks(id,org_id,url,description,secret,events_json,enabled,created_by,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![w.id,w.org_id,w.url,w.description,w.secret,js(&w.events),w.enabled as i64,w.created_by,w.created_at])?; Ok(())
+    }
+    fn update_webhook(&mut self, w: &WebhookRow) -> MiniResult<()> {
+        self.exec("UPDATE org_webhooks SET url=?3,description=?4,secret=?5,events_json=?6,enabled=?7 WHERE org_id=?1 AND id=?2",params![w.org_id,w.id,w.url,w.description,w.secret,js(&w.events),w.enabled as i64])?; Ok(())
+    }
+    fn delete_webhook(&mut self, org_id: &str, id: &str) -> MiniResult<u64> { self.exec("DELETE FROM org_webhooks WHERE org_id=?1 AND id=?2",params![org_id,id]) }
+    fn insert_webhook_delivery(&mut self, d: &WebhookDeliveryRow) -> MiniResult<()> {
+        self.exec("INSERT INTO webhook_deliveries(id,webhook_id,org_id,event_action,payload_json,signature,status,attempts,last_error,created_at,delivered_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",params![d.id,d.webhook_id,d.org_id,d.event_action,js(&d.payload),d.signature,d.status,d.attempts,d.last_error,d.created_at,d.delivered_at])?; Ok(())
+    }
+    fn webhook_deliveries(&mut self, org_id: &str, webhook_id: &str, limit: i64) -> MiniResult<Vec<WebhookDeliveryRow>> {
+        self.many("SELECT id,webhook_id,org_id,event_action,payload_json,signature,status,attempts,last_error,created_at,delivered_at FROM webhook_deliveries WHERE org_id=?1 AND webhook_id=?2 ORDER BY created_at DESC,id DESC LIMIT ?3",params![org_id,webhook_id,limit],webhook_delivery_row)
+    }
+    fn pending_webhook_deliveries(&mut self, org_id: &str, limit: i64) -> MiniResult<Vec<WebhookDeliveryRow>> {
+        self.many("SELECT id,webhook_id,org_id,event_action,payload_json,signature,status,attempts,last_error,created_at,delivered_at FROM webhook_deliveries WHERE org_id=?1 AND status='pending' ORDER BY created_at,id LIMIT ?2",params![org_id,limit],webhook_delivery_row)
+    }
+    fn update_webhook_delivery(&mut self, d: &WebhookDeliveryRow) -> MiniResult<u64> {
+        self.exec("UPDATE webhook_deliveries SET status=?3,attempts=?4,last_error=?5,delivered_at=?6 WHERE org_id=?1 AND id=?2",params![d.org_id,d.id,d.status,d.attempts,d.last_error,d.delivered_at])
+    }
+    fn access_reviews_for_org(&mut self, org_id: &str) -> MiniResult<Vec<AccessReviewRow>> {
+        self.many("SELECT id,org_id,scope_kind,scope_id,title,status,due_at,created_by,created_at,closed_at FROM access_reviews WHERE org_id=?1 ORDER BY created_at DESC,id DESC",[org_id],access_review_row)
+    }
+    fn access_review_by_id(&mut self, id: &str) -> MiniResult<Option<AccessReviewRow>> {
+        self.one("SELECT id,org_id,scope_kind,scope_id,title,status,due_at,created_by,created_at,closed_at FROM access_reviews WHERE id=?1",[id],access_review_row)
+    }
+    fn insert_access_review(&mut self, r: &AccessReviewRow) -> MiniResult<()> {
+        self.exec("INSERT INTO access_reviews(id,org_id,scope_kind,scope_id,title,status,due_at,created_by,created_at,closed_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![r.id,r.org_id,r.scope_kind,r.scope_id,r.title,r.status,r.due_at,r.created_by,r.created_at,r.closed_at])?; Ok(())
+    }
+    fn close_access_review(&mut self, id: &str, at: i64) -> MiniResult<()> { self.exec("UPDATE access_reviews SET status='closed',closed_at=?2 WHERE id=?1 AND status='open'",params![id,at])?; Ok(()) }
+    fn access_review_items(&mut self, review_id: &str) -> MiniResult<Vec<AccessReviewItemRow>> {
+        self.many("SELECT review_id,user_id,role_snapshot,decision,reviewer_id,note,decided_at FROM access_review_items WHERE review_id=?1 ORDER BY user_id",[review_id],access_review_item_row)
+    }
+    fn insert_access_review_item(&mut self, i: &AccessReviewItemRow) -> MiniResult<()> {
+        self.exec("INSERT INTO access_review_items(review_id,user_id,role_snapshot,decision,reviewer_id,note,decided_at) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![i.review_id,i.user_id,i.role_snapshot,i.decision,i.reviewer_id,i.note,i.decided_at])?; Ok(())
+    }
+    fn decide_access_review_item(&mut self, review_id: &str, user_id: &str, decision: &str, reviewer_id: &str, note: &str, at: i64) -> MiniResult<u64> {
+        self.exec("UPDATE access_review_items SET decision=?3,reviewer_id=?4,note=?5,decided_at=?6 WHERE review_id=?1 AND user_id=?2",params![review_id,user_id,decision,reviewer_id,note,at])
+    }
+    fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>> {
+        self.many(
+            "SELECT s.org_id,s.scope_kind,s.scope_id,s.name,s.version,s.description,s.body,s.created_by,s.created_at,s.retracted_at \
+             FROM scoped_skills s WHERE s.org_id=?1 AND s.scope_kind=?2 AND s.scope_id=?3 AND s.retracted_at IS NULL \
+             AND s.version=(SELECT MAX(version) FROM scoped_skills WHERE org_id=s.org_id AND scope_kind=s.scope_kind AND scope_id=s.scope_id AND name=s.name AND retracted_at IS NULL) ORDER BY s.name",
+            params![org_id, scope_kind, scope_id], scoped_skill_row)
+    }
+    fn scoped_skill_versions(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Vec<ScopedSkillRow>> {
+        self.many(
+            "SELECT org_id,scope_kind,scope_id,name,version,description,body,created_by,created_at,retracted_at \
+             FROM scoped_skills WHERE org_id=?1 AND scope_kind=?2 AND scope_id=?3 AND name=?4 ORDER BY version DESC",
+            params![org_id, scope_kind, scope_id, name], scoped_skill_row)
+    }
+    fn scoped_skill_max_version(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<i64> {
+        let rows = self.many("SELECT MAX(version) FROM scoped_skills WHERE org_id=?1 AND scope_kind=?2 AND scope_id=?3 AND name=?4", params![org_id, scope_kind, scope_id, name], |r| r.get::<_, Option<i64>>(0))?;
+        Ok(rows.into_iter().flatten().next().unwrap_or(0))
+    }
+    fn insert_scoped_skill(&mut self, s: &ScopedSkillRow) -> MiniResult<()> {
+        self.exec("INSERT INTO scoped_skills(org_id,scope_kind,scope_id,name,version,description,body,created_by,created_at,retracted_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,NULL)", params![s.org_id,s.scope_kind,s.scope_id,s.name,s.version,s.description,s.body,s.created_by,s.created_at])?;
+        Ok(())
+    }
+    fn retract_scoped_skill(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str, at: i64) -> MiniResult<u64> {
+        self.exec("UPDATE scoped_skills SET retracted_at=?5 WHERE org_id=?1 AND scope_kind=?2 AND scope_id=?3 AND name=?4 AND retracted_at IS NULL", params![org_id,scope_kind,scope_id,name,at])
     }
 
     fn board_templates(&mut self, org_id: &str) -> MiniResult<Vec<BoardTemplateRow>> {

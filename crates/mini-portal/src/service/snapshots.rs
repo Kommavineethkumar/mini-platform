@@ -33,7 +33,10 @@ pub struct SnapshotIn {
     #[serde(default)]
     pub project_id: Option<String>,
     #[serde(default)]
+    #[serde(alias = "ttlSec")]
     pub expires_in_sec: Option<i64>,
+    #[serde(default)]
+    pub expires_at: Option<i64>,
     /// Replace obvious secrets with `[REDACTED:kind]` instead of refusing the snapshot.
     #[serde(default)]
     pub redact: Option<bool>,
@@ -97,10 +100,31 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: SnapshotIn, pu
     if input.content.len() > MAX_CONTENT_BYTES {
         return Err(MiniError::invalid(format!("A snapshot is limited to {} KB of content.", MAX_CONTENT_BYTES / 1024)));
     }
-    let ttl = input.expires_in_sec.unwrap_or(DEFAULT_TTL_SEC);
-    if !(MIN_TTL_SEC..=MAX_TTL_SEC).contains(&ttl) {
-        return Err(MiniError::invalid(format!("expiresInSec must be between {MIN_TTL_SEC} and {MAX_TTL_SEC} (one year).")));
-    }
+    let now = now_ms();
+    let data_policy = tx.policy_published(&org.id, PolicyArea::Data)?.map(|p| p.json).unwrap_or(Value::Null);
+    let default_days = data_policy.get("defaultSnapshotRetentionDays").and_then(Value::as_i64).filter(|d| *d > 0);
+    let max_days = data_policy.get("maxSnapshotRetentionDays").and_then(Value::as_i64).filter(|d| *d > 0);
+    let max_expiry = max_days.map(|d| now.saturating_add(d.saturating_mul(86_400_000)));
+    let expires_at = if let Some(expiry) = input.expires_at {
+        if expiry <= now { return Err(MiniError::invalid("expiresAt must be in the future.")); }
+        if max_expiry.is_some_and(|max| expiry > max) {
+            return Err(MiniError::invalid("expiresAt exceeds maxSnapshotRetentionDays."));
+        }
+        expiry
+    } else if let Some(ttl) = input.expires_in_sec {
+        if !(MIN_TTL_SEC..=MAX_TTL_SEC).contains(&ttl) {
+            return Err(MiniError::invalid(format!("expiresInSec must be between {MIN_TTL_SEC} and {MAX_TTL_SEC} (one year).")));
+        }
+        let expiry = now.saturating_add(ttl.saturating_mul(1000));
+        if max_expiry.is_some_and(|max| expiry > max) {
+            return Err(MiniError::invalid("expiresInSec exceeds maxSnapshotRetentionDays."));
+        }
+        expiry
+    } else {
+        let ttl = default_days.map(|d| d.saturating_mul(86_400)).unwrap_or(DEFAULT_TTL_SEC);
+        let requested = now.saturating_add(ttl.saturating_mul(1000));
+        max_expiry.map(|max| requested.min(max)).unwrap_or(requested)
+    };
 
     // scope: a project implies its workspace; both must belong to this org and be visible to the creator
     let (mut workspace_id, project_id) = (input.workspace_id.filter(|s| !s.is_empty()), input.project_id.filter(|s| !s.is_empty()));
@@ -135,7 +159,6 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: SnapshotIn, pu
         content = redact::redact(&content, &content_hits);
     }
 
-    let now = now_ms();
     let token = random_token();
     let row = SnapshotRow {
         id: new_id("snap"),
@@ -149,7 +172,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: SnapshotIn, pu
         project_id,
         created_by: user.id.clone(),
         created_at: now,
-        expires_at: now + ttl * 1000,
+        expires_at,
         revoked_at: None,
         revoked_by: None,
     };

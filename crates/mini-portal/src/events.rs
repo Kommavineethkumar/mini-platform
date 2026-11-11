@@ -357,6 +357,8 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "task.comment" => "task.commented",
         "task.dependency.add" => "task.dependency.added",
         "task.dependency.remove" => "task.dependency.removed",
+        "task.approval.request" => "task.approval.requested",
+        "task.approval.decide" => "task.approval.decided",
         "project.update" => "project.updated",
         "milestone.create" => "milestone.created",
         "milestone.update" => "milestone.updated",
@@ -387,6 +389,8 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         | "task.commented"
         | "task.dependency.added"
         | "task.dependency.removed"
+        | "task.approval.requested"
+        | "task.approval.decided"
         | "project.updated"
         | "milestone.created"
         | "milestone.updated"
@@ -405,8 +409,16 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             };
             one(org, kind, audience, ws, project, detail.clone())
         }
-        "policy.published" | "skill.published" | "skill.retracted" | "snapshot.created"
-        | "snapshot.revoked" => one(org, kind, Audience::Org, None, None, detail.clone()),
+        "skill.published" | "skill.retracted" => {
+            if let Some(audience) = scoped_audience(&ws, &project) {
+                one(org, kind, audience, ws, project, detail.clone())
+            } else {
+                one(org, kind, Audience::Org, None, None, detail.clone())
+            }
+        }
+        "policy.published" | "snapshot.created" | "snapshot.revoked" => {
+            one(org, kind, Audience::Org, None, None, detail.clone())
+        }
         "device.decided" => one(
             org,
             kind,

@@ -164,6 +164,7 @@ pub struct Project {
     pub status: ProjectStatus,
     pub target_date: Option<String>,
     pub lead_user_id: Option<String>,
+    pub health: Option<ProjectHealth>,
     pub created_at: i64,
     pub created_by: String,
 }
@@ -372,6 +373,7 @@ pub struct AuditQuery {
     pub org_id: Option<String>,
     pub actor: Option<String>,
     pub action: Option<String>,
+    pub target: Option<String>,
     pub since: Option<i64>,
     pub limit: i64,
 }
@@ -401,6 +403,52 @@ pub struct SkillRow {
     pub created_by: String,
     pub created_at: i64,
     pub retracted_at: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ScopedSkillRow {
+    pub org_id: String,
+    pub scope_kind: String,
+    pub scope_id: String,
+    pub name: String,
+    pub version: i64,
+    pub description: String,
+    pub body: String,
+    pub created_by: String,
+    pub created_at: i64,
+    pub retracted_at: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct WebhookRow {
+    pub id: String, pub org_id: String, pub url: String, pub description: String, pub secret: String, pub events: Vec<String>,
+    pub enabled: bool, pub created_by: String, pub created_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct WebhookDeliveryRow {
+    pub id: String, pub webhook_id: String, pub org_id: String, pub event_action: String,
+    pub payload: Value, pub signature: String, pub status: String, pub attempts: i64,
+    pub last_error: Option<String>, pub created_at: i64, pub delivered_at: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct WebhookDispatch {
+    pub url: String,
+    pub delivery: WebhookDeliveryRow,
+}
+
+#[derive(Debug, Clone)]
+pub struct AccessReviewRow {
+    pub id: String, pub org_id: String, pub scope_kind: String, pub scope_id: String,
+    pub title: String, pub status: String, pub due_at: Option<i64>, pub created_by: String,
+    pub created_at: i64, pub closed_at: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AccessReviewItemRow {
+    pub review_id: String, pub user_id: String, pub role_snapshot: String, pub decision: String,
+    pub reviewer_id: Option<String>, pub note: Option<String>, pub decided_at: Option<i64>,
 }
 
 /// A custom board template an org admin saved from a board's setup.

@@ -258,6 +258,7 @@ pub fn query_audit(
     org_key: &str,
     actor: Option<String>,
     action: Option<String>,
+    target: Option<String>,
     since: Option<i64>,
     limit: Option<i64>,
 ) -> MiniResult<Value> {
@@ -267,6 +268,7 @@ pub fn query_audit(
         org_id: Some(org.id.clone()),
         actor: actor.filter(|s| !s.is_empty()),
         action: action.filter(|s| !s.is_empty()),
+        target: target.filter(|s| !s.is_empty()),
         since,
         limit: limit.unwrap_or(100).clamp(1, 1000),
     })?;
@@ -288,6 +290,147 @@ pub fn query_audit(
         out.push(v);
     }
     Ok(json!({"audit": out}))
+}
+
+pub fn audit_csv_rows(tx: &mut dyn Tx, user: &User, org_key: &str, actor: Option<String>, action: Option<String>, target: Option<String>, since: Option<i64>, limit: Option<i64>) -> MiniResult<Vec<String>> {
+    let org=find_org(tx,org_key)?;
+    perm::require(tx,user,Perm::ReadAudit,&Target::Org(org.id.clone()))?;
+    let rows=tx.audit(&AuditQuery {org_id:Some(org.id),actor:actor.filter(|v|!v.is_empty()),action:action.filter(|v|!v.is_empty()),target:target.filter(|v|!v.is_empty()),since,limit:limit.unwrap_or(1000).clamp(1,10_000)})?;
+    fn cell(value: &str) -> String {
+        let safe=if value.chars().next().is_some_and(|c| matches!(c,'='|'+'|'-'|'@')) { format!("'{value}") } else { value.to_owned() };
+        format!("\"{}\"", safe.replace('"', "\"\""))
+    }
+    let mut csv=vec!["id,orgId,actorUserId,actorKind,action,targetKind,targetId,detail,at\r\n".to_string()];
+    for r in rows {
+        let cells=[r.id,r.org_id.unwrap_or_default(),r.actor_user_id.unwrap_or_default(),r.actor_kind,r.action,r.target_kind,r.target_id,r.detail.to_string(),r.at.to_string()];
+        csv.push(format!("{}\r\n", cells.iter().map(|c|cell(c)).collect::<Vec<_>>().join(",")));
+    }
+    Ok(csv)
+}
+
+fn webhook_view(w: &WebhookRow, reveal_secret: bool) -> Value {
+    let masked=if w.secret.len()<=4 {"****".to_string()} else {format!("{}***",&w.secret[..4])};
+    json!({"id":w.id,"orgId":w.org_id,"url":w.url,"description":w.description,"secret":if reveal_secret {w.secret.clone()} else {masked},"events":w.events,"enabled":w.enabled,"createdBy":w.created_by,"createdAt":w.created_at})
+}
+
+fn webhook_url(v: &str) -> MiniResult<String> {
+    let v=v.trim();
+    let valid = v.split_once("://").is_some_and(|(scheme, rest)| {
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+            && !authority.is_empty()
+            && !authority.starts_with(':')
+            && !authority.contains('@')
+            && !rest.chars().any(char::is_control)
+            && !rest.chars().any(char::is_whitespace)
+    });
+    if !valid { return Err(MiniError::invalid("Webhook URL must be a valid http or https URL.")); }
+    Ok(v.to_owned())
+}
+
+fn webhook_events(v: Option<&Value>) -> MiniResult<Vec<String>> {
+    let Some(value) = v else { return Ok(vec!["*".into()]); };
+    let Some(values)=value.as_array() else {return Err(MiniError::invalid("events must be an array of event names."));};
+    if values.is_empty() || values.len()>100 {return Err(MiniError::invalid("events must contain 1 to 100 event names."));}
+    let mut out=Vec::new();
+    for value in values {
+        let Some(name)=value.as_str().map(str::trim).filter(|s|!s.is_empty() && s.len()<=100) else {return Err(MiniError::invalid("Each webhook event name must be 1 to 100 characters."));};
+        if !out.iter().any(|e|e==name) {out.push(name.to_owned());}
+    }
+    Ok(out)
+}
+
+pub fn list_webhooks(tx:&mut dyn Tx,user:&User,org_key:&str)->MiniResult<Value>{
+    let org=find_org(tx,org_key)?; perm::require(tx,user,Perm::ManageOrg,&Target::Org(org.id.clone()))?;
+    Ok(json!({"webhooks":tx.webhooks_for_org(&org.id)?.iter().map(|w|webhook_view(w,false)).collect::<Vec<_>>() }))
+}
+
+pub fn create_webhook(tx:&mut dyn Tx,user:&User,org_key:&str,body:Value)->MiniResult<Value>{
+    let org=find_org(tx,org_key)?; perm::require(tx,user,Perm::ManageOrg,&Target::Org(org.id.clone()))?;
+    let raw_secret=body["secret"].as_str().filter(|s|!s.is_empty()).map(str::to_owned).unwrap_or_else(super::random_token);
+    if raw_secret.len()<16 || raw_secret.len()>512 || !raw_secret.is_ascii() {return Err(MiniError::invalid("Webhook secret must be 16 to 512 ASCII bytes."));}
+    let description=body.get("description").and_then(Value::as_str).unwrap_or_default().trim().to_string();
+    if description.chars().count()>500 || description.chars().any(char::is_control) {return Err(MiniError::invalid("description must be at most 500 characters without control characters."));}
+    let row=WebhookRow{id:new_id("whk"),org_id:org.id.clone(),url:webhook_url(body["url"].as_str().unwrap_or_default())?,description,secret:raw_secret.clone(),events:webhook_events(body.get("events"))?,enabled:body.get("enabled").and_then(Value::as_bool).unwrap_or(true),created_by:user.id.clone(),created_at:now_ms()};
+    tx.insert_webhook(&row)?; audit(tx,Some(&org.id),Some(user),"webhook.create","webhook",&row.id,json!({"url":row.url,"description":row.description,"events":row.events}))?;
+    Ok(json!({"webhook":webhook_view(&row,true)}))
+}
+
+pub fn patch_webhook(tx:&mut dyn Tx,user:&User,org_key:&str,id:&str,body:Value)->MiniResult<Value>{
+    let org=find_org(tx,org_key)?; perm::require(tx,user,Perm::ManageOrg,&Target::Org(org.id.clone()))?;
+    let mut row=tx.webhook_by_id(&org.id,id)?.ok_or_else(||MiniError::not_found("Webhook not found."))?;
+    if let Some(url)=body.get("url").and_then(Value::as_str){row.url=webhook_url(url)?;}
+    if let Some(description)=body.get("description").and_then(Value::as_str){
+        let description=description.trim();
+        if description.chars().count()>500 || description.chars().any(char::is_control) {return Err(MiniError::invalid("description must be at most 500 characters without control characters."));}
+        row.description=description.into();
+    }
+    if body.get("events").is_some(){row.events=webhook_events(body.get("events"))?;}
+    if let Some(enabled)=body.get("enabled").and_then(Value::as_bool){row.enabled=enabled;}
+    if let Some(secret)=body.get("secret").and_then(Value::as_str){if secret.len()<16 || secret.len()>512 || !secret.is_ascii(){return Err(MiniError::invalid("Webhook secret must be 16 to 512 ASCII bytes."));} row.secret=secret.into();}
+    tx.update_webhook(&row)?; audit(tx,Some(&org.id),Some(user),"webhook.update","webhook",id,json!({"url":row.url,"description":row.description,"enabled":row.enabled}))?;
+    Ok(json!({"webhook":webhook_view(&row,false)}))
+}
+
+pub fn delete_webhook(tx:&mut dyn Tx,user:&User,org_key:&str,id:&str)->MiniResult<Value>{
+    let org=find_org(tx,org_key)?; perm::require(tx,user,Perm::ManageOrg,&Target::Org(org.id.clone()))?;
+    if tx.delete_webhook(&org.id,id)?==0{return Err(MiniError::not_found("Webhook not found."));}
+    audit(tx,Some(&org.id),Some(user),"webhook.delete","webhook",id,json!({}))?; Ok(json!({"ok":true}))
+}
+
+pub fn webhook_deliveries(tx:&mut dyn Tx,user:&User,org_key:&str,id:&str,limit:Option<i64>)->MiniResult<Value>{
+    let org=find_org(tx,org_key)?; perm::require(tx,user,Perm::ManageOrg,&Target::Org(org.id.clone()))?;
+    if tx.webhook_by_id(&org.id,id)?.is_none(){return Err(MiniError::not_found("Webhook not found."));}
+    let rows=tx.webhook_deliveries(&org.id,id,limit.unwrap_or(100).clamp(1,1000))?;
+    let deliveries=rows.into_iter().map(|d|json!({"id":d.id,"webhookId":d.webhook_id,"eventAction":d.event_action,"payload":d.payload,"signature":d.signature,"status":d.status,"attempts":d.attempts,"lastError":d.last_error,"createdAt":d.created_at,"deliveredAt":d.delivered_at})).collect::<Vec<_>>();
+    Ok(json!({"deliveries":deliveries}))
+}
+
+/// Returns queued requests for a host-owned delivery worker. The transport runs outside the store
+/// transaction; call `record_webhook_attempt` after sending each request.
+pub fn pending_webhook_dispatches(tx: &mut dyn Tx, org_key: &str, limit: Option<i64>) -> MiniResult<Vec<WebhookDispatch>> {
+    let org = find_org(tx, org_key)?;
+    let urls: BTreeMap<String, String> = tx.webhooks_for_org(&org.id)?
+        .into_iter().filter(|w| w.enabled).map(|w| (w.id, w.url)).collect();
+    let rows = tx.pending_webhook_deliveries(&org.id, limit.unwrap_or(100).clamp(1, 1000))?;
+    Ok(rows.into_iter().filter_map(|delivery| {
+        urls.get(&delivery.webhook_id).map(|url| WebhookDispatch { url: url.clone(), delivery })
+    }).collect())
+}
+
+/// Records one outbound attempt after the host's HTTP transport finishes.
+pub fn record_webhook_attempt(tx: &mut dyn Tx, mut dispatch: WebhookDispatch, result: Result<(), String>) -> MiniResult<Value> {
+    if dispatch.delivery.status != "pending" {
+        return Err(MiniError::invalid("Webhook delivery is no longer pending."));
+    }
+    dispatch.delivery.attempts += 1;
+    match result {
+        Ok(()) => {
+            dispatch.delivery.status = "delivered".into();
+            dispatch.delivery.last_error = None;
+            dispatch.delivery.delivered_at = Some(now_ms());
+        }
+        Err(error) => {
+            dispatch.delivery.status = "failed".into();
+            dispatch.delivery.last_error = Some(error.chars().take(1000).collect());
+            dispatch.delivery.delivered_at = None;
+        }
+    }
+    if tx.update_webhook_delivery(&dispatch.delivery)? == 0 {
+        return Err(MiniError::not_found("Webhook delivery not found."));
+    }
+    Ok(json!({"delivery":{"id":dispatch.delivery.id,"status":dispatch.delivery.status,"attempts":dispatch.delivery.attempts,"lastError":dispatch.delivery.last_error,"deliveredAt":dispatch.delivery.delivered_at}}))
+}
+
+pub fn test_webhook(tx:&mut dyn Tx,user:&User,org_key:&str,id:&str)->MiniResult<Value>{
+    let org=find_org(tx,org_key)?; perm::require(tx,user,Perm::ManageOrg,&Target::Org(org.id.clone()))?;
+    let w=tx.webhook_by_id(&org.id,id)?.filter(|w|w.enabled).ok_or_else(||MiniError::not_found("Enabled webhook not found."))?;
+    let payload=json!({"id":new_id("evt"),"type":"webhook.test","orgId":org.id,"createdAt":now_ms()});
+    let body=serde_json::to_vec(&payload).map_err(|e|MiniError::internal(e.to_string()))?;
+    let signature=format!("sha256={}",hmac_sha256(w.secret.as_bytes(),&body));
+    let row=WebhookDeliveryRow{id:new_id("whd"),webhook_id:w.id.clone(),org_id:org.id.clone(),event_action:"webhook.test".into(),payload,signature,status:"pending".into(),attempts:0,last_error:None,created_at:now_ms(),delivered_at:None};
+    tx.insert_webhook_delivery(&row)?; audit(tx,Some(&org.id),Some(user),"webhook.test","webhook",id,json!({"deliveryId":row.id,"status":"pending"}))?;
+    Ok(json!({"delivery":{"id":row.id,"status":row.status,"signature":row.signature},"queued":true}))
 }
 
 // ---------------------------------------------------------------- devices

@@ -92,6 +92,10 @@ pub struct TaskRow {
     /// Custom field values by field id (typed, see [`crate::boardcfg`]). Values of hidden, removed or retyped
     /// fields stay here; clients only see what fits the board's current fields.
     pub fields: Map<String, Value>,
+    pub risk: Risk,
+    pub approval_status: String,
+    pub approved_by: Option<String>,
+    pub approved_at: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -150,6 +154,8 @@ pub struct TaskIn {
     /// Custom field values keyed by field id or name.
     #[serde(default)]
     pub fields: Option<Map<String, Value>>,
+    #[serde(default)]
+    pub risk: Option<String>,
 }
 
 /// `null` clears `assignee` and `due`; an absent key leaves them alone.
@@ -178,6 +184,77 @@ pub struct TaskPatch {
     pub fields: Option<Map<String, Value>>,
     #[serde(default)]
     pub force: bool,
+    #[serde(default)]
+    pub risk: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalIn {
+    pub note: Option<String>,
+    pub decision: Option<String>,
+}
+
+fn approval_response(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<Value> {
+    let sc = Scope::of_task(t);
+    let cfg = boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
+    let count = tx.task_comments(&t.id)?.len() as i64;
+    let mut names = Names::default();
+    Ok(json!({"task": task_json(tx, user, &mut names, t, count, &cfg.fields)?}))
+}
+
+pub fn request_approval(tx: &mut dyn Tx, user: &User, id: &str, input: ApprovalIn) -> MiniResult<Value> {
+    let mut t = find_task(tx, id)?;
+    let sc = Scope::of_task(&t);
+    require(tx, user, Perm::WriteTasks, &sc)?;
+    if t.risk != Risk::High {
+        return Err(MiniError::invalid("Approval can only be requested for a high-risk task."));
+    }
+    let note = input.note.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(|s| clean_short(s, 1000, "Approval note")).transpose()?.unwrap_or_default();
+    t.approval_status = "pending".into();
+    t.approved_by = None;
+    t.approved_at = None;
+    t.updated_at = now_ms();
+    t.updated_by = user.id.clone();
+    tx.update_task(&t)?;
+    audit(tx, &t.org_id, user, None, "task.approval.request", "task", &t.id, json!({"workspaceId":t.workspace_id,"projectId":t.project_id,"note": note}))?;
+    approval_response(tx, user, &t)
+}
+
+pub fn decide_approval(tx: &mut dyn Tx, user: &User, id: &str, input: ApprovalIn) -> MiniResult<Value> {
+    let mut t = find_task(tx, id)?;
+    let org_member = tx.org_member(&t.org_id, &user.id)?;
+    let is_org_approver = org_member.as_ref().is_some_and(|m| m.status == MemberStatus::Active && matches!(m.role, OrgRole::Owner | OrgRole::Admin | OrgRole::Approver));
+    let is_scoped_approver = org_member.as_ref().is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest)
+        && (tx.scope_member_role(MemberScope::Workspace, &t.workspace_id, &user.id)?.as_deref() == Some(WsRole::Admin.as_str())
+            || t.project_id.as_deref().map(|p| tx.scope_member_role(MemberScope::Project, p, &user.id)).transpose()?.flatten().as_deref() == Some(ProjectRole::Manager.as_str()));
+    if !is_org_approver && !is_scoped_approver {
+        return Err(MiniError::forbidden("Only an organization owner, admin or approver, workspace admin, or project manager can decide task approval."));
+    }
+    if t.risk != Risk::High || t.approval_status != "pending" {
+        return Err(MiniError::invalid("This task has no pending high-risk approval."));
+    }
+    let decision = input.decision.as_deref().unwrap_or("approved");
+    let status = match decision {
+        "approve" | "approved" => "approved",
+        "reject" | "rejected" => "rejected",
+        _ => return Err(MiniError::invalid("decision must be approve or reject.")),
+    };
+    let note = input.note.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(|s| clean_short(s, 1000, "Approval note")).transpose()?.unwrap_or_default();
+    let at = now_ms();
+    t.approval_status = status.into();
+    t.approved_by = Some(user.id.clone());
+    t.approved_at = Some(at);
+    t.updated_at = at;
+    t.updated_by = user.id.clone();
+    tx.update_task(&t)?;
+    audit(tx, &t.org_id, user, None, "task.approval.decide", "task", &t.id, json!({"workspaceId":t.workspace_id,"projectId":t.project_id,"decision": status, "note": note}))?;
+    approval_response(tx, user, &t)
+}
+
+pub fn reject_approval(tx: &mut dyn Tx, user: &User, id: &str, mut input: ApprovalIn) -> MiniResult<Value> {
+    input.decision = Some("rejected".into());
+    decide_approval(tx, user, id, input)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -808,6 +885,7 @@ pub fn create_task(
     let (assignee_kind, assignee_id) = validate_assignee(tx, &sc, input.assignee)?;
     let due = input.due.as_deref().map(clean_due).transpose()?.flatten();
     let labels = clean_labels(input.labels.unwrap_or_default())?;
+    let risk = input.risk.as_deref().map(Risk::parse).transpose()?.unwrap_or(Risk::Low);
     let via = clean_via(input.via.as_deref())?;
     let (fields, _) = apply_fields(
         tx,
@@ -851,6 +929,10 @@ pub fn create_task(
         updated_at: now,
         updated_by: user.id.clone(),
         fields,
+        risk,
+        approval_status: if risk == Risk::High { "pending" } else { "none" }.into(),
+        approved_by: None,
+        approved_at: None,
     };
     tx.insert_task(&t)?;
     let detail = json!({
@@ -888,17 +970,20 @@ pub fn get_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
 
 pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> MiniResult<Value> {
     let mut t = find_task(tx, id)?;
+    let was_high_risk = t.risk == Risk::High;
     let sc = Scope::of_task(&t);
     require(tx, user, Perm::WriteTasks, &sc)?;
     let (board, cfg) = board_with_config(tx, &sc)?;
     let from_column = t.column_id.clone();
     let mut fields: Vec<String> = Vec::new();
+    let mut approval_relevant_change = false;
 
     if let Some(title) = &p.title {
         let title = clean_title(title)?;
         if title != t.title {
             t.title = title;
             fields.push("title".into());
+            approval_relevant_change = true;
         }
     }
     if let Some(notes) = &p.notes {
@@ -906,6 +991,15 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> Mini
         if notes != t.notes {
             t.notes = notes;
             fields.push("notes".into());
+            approval_relevant_change = true;
+        }
+    }
+    if let Some(risk) = &p.risk {
+        let risk = Risk::parse(risk)?;
+        if risk != t.risk {
+            t.risk = risk;
+            fields.push("risk".into());
+            approval_relevant_change = true;
         }
     }
     if let Some(a) = p.assignee {
@@ -952,6 +1046,13 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, p: TaskPatch) -> Mini
         None => t.column_id.clone(),
     };
     let moved = target_column != t.column_id || p.index.is_some();
+    if approval_relevant_change && (was_high_risk || t.risk == Risk::High) {
+        if t.approval_status == "approved" {
+            t.approval_status = if t.risk == Risk::High { "pending" } else { "none" }.into();
+        }
+        t.approved_by = None;
+        t.approved_at = None;
+    }
     if target_column != t.column_id
         && board
             .columns
@@ -1705,6 +1806,10 @@ fn task_json(
         "commentCount": comments,
         "blockedBy": blocked_by,
         "blocked": blocked,
+        "risk": t.risk,
+        "approvalStatus": t.approval_status,
+        "approvedBy": t.approved_by,
+        "approvedAt": t.approved_at,
     }))
 }
 

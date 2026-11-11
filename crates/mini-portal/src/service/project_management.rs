@@ -47,6 +47,8 @@ pub struct ProjectUpdateIn {
     #[serde(default)]
     pub title: Option<String>,
     pub body: String,
+    #[serde(default)]
+    pub sync_project_health: Option<bool>,
 }
 
 fn find_workspace(tx: &mut dyn Tx, id: &str) -> MiniResult<Workspace> {
@@ -453,6 +455,11 @@ pub fn create_project_update(
         created_at: now_ms(),
     };
     tx.insert_project_update(&update)?;
+    if input.sync_project_health != Some(false) {
+        let mut project = project;
+        project.health = Some(health);
+        tx.update_project(&project)?;
+    }
     audit(
         tx,
         Some(&update.org_id),
@@ -640,10 +647,12 @@ fn project_summary(
         .transpose()?
         .unwrap_or(Value::Null);
     let role = tx.scope_member_role(MemberScope::Project, &project.id, &user.id)?;
+    let effective_health = project.health.or_else(|| latest.map(|u| u.health));
     let project_json = json!({"id": project.id, "workspaceId": project.workspace_id, "orgId": project.org_id, "slug": project.slug,
         "name": project.name, "description": project.description, "status": project.status, "targetDate": project.target_date,
-        "leadUserId": project.lead_user_id, "createdAt": project.created_at, "createdBy": project.created_by, "role": role});
+        "health": project.health, "effectiveHealth": effective_health, "leadUserId": project.lead_user_id, "createdAt": project.created_at, "createdBy": project.created_by, "role": role});
     Ok(json!({
+        "effectiveHealth": effective_health,
         "project": project_json,
         "lead": lead,
         "memberCount": data.member_counts.get(&project.id).copied().unwrap_or(0),

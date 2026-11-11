@@ -2,11 +2,14 @@
 //! seed both go through here, so seed data follows the same rules as API calls.
 
 pub mod admin;
+pub mod access_reviews;
 pub mod orgs;
 pub mod packages;
 pub mod project_management;
 pub mod skills;
 pub mod snapshots;
+
+pub use crate::crypto::hmac_sha256;
 
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
