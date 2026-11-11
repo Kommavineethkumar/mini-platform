@@ -74,27 +74,49 @@ pub fn list_effective(tx: &mut dyn Tx, user: &User, org_key: &str, workspace_id:
     Ok(json!({"skills":by_name.into_values().collect::<Vec<_>>()}))
 }
 
-fn scoped_target(tx: &mut dyn Tx, scope_kind: &str, scope_id: &str) -> MiniResult<(String, Target)> {
-    match scope_kind {
-        "workspace" => { let w=tx.workspace_by_id(scope_id)?.ok_or_else(||MiniError::not_found("Workspace not found."))?; Ok((w.org_id.clone(),Target::Workspace(w.id))) },
-        "project" => { let p=tx.project_by_id(scope_id)?.ok_or_else(||MiniError::not_found("Project not found."))?; Ok((p.org_id.clone(),Target::Project(p.id))) },
-        _ => Err(MiniError::invalid("scopeKind must be workspace or project.")),
+fn require_scoped(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: &str, write: bool) -> MiniResult<String> {
+    let (org_id, target, p) = match scope_kind {
+        "workspace" => {
+            let w = tx.workspace_by_id(scope_id)?.ok_or_else(|| MiniError::not_found("Workspace not found."))?;
+            (w.org_id, Target::Workspace(w.id), if write { Perm::ManageWorkspace } else { Perm::ViewWorkspace })
+        }
+        "project" => {
+            let p = tx.project_by_id(scope_id)?.ok_or_else(|| MiniError::not_found("Project not found."))?;
+            (p.org_id, Target::Project(p.id), if write { Perm::ManageProject } else { Perm::ViewProject })
+        }
+        _ => return Err(MiniError::invalid("scopeKind must be workspace or project.")),
+    };
+    perm::require(tx, user, p, &target)?;
+    Ok(org_id)
+}
+
+fn clean_skill_input(body: &Value) -> MiniResult<(String, String, String)> {
+    let name = body["name"].as_str().unwrap_or_default().trim().to_string();
+    if !valid_name(&name) {
+        return Err(MiniError::invalid(
+            "A skill name is 1 to 64 lower case letters, digits, '-' or '_', starting with a letter or digit.",
+        ));
     }
+    let description = body["description"].as_str().unwrap_or_default().trim().to_string();
+    if description.chars().count() > MAX_DESCRIPTION || description.contains('\n') || description.contains('\0') {
+        return Err(MiniError::invalid("A skill description is one line of up to 300 characters."));
+    }
+    let text = body["body"].as_str().unwrap_or_default().to_string();
+    if text.trim().is_empty() || text.len() > MAX_BODY || text.contains('\0') {
+        return Err(MiniError::invalid("A skill body is 1 byte to 64 KB of text."));
+    }
+    Ok((name, description, text))
 }
 
 pub fn list_scoped(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: &str) -> MiniResult<Value> {
-    let (org_id, target) = scoped_target(tx, scope_kind, scope_id)?;
-    let read_perm = if scope_kind == "workspace" { Perm::ViewWorkspace } else { Perm::ViewProject };
-    perm::require(tx, user, read_perm, &target)?;
+    let org_id = require_scoped(tx, user, scope_kind, scope_id, false)?;
     let mut out = Vec::new();
     for s in tx.scoped_skills_latest(&org_id, scope_kind, scope_id)? { out.push(scoped_view(tx, &s, true)?); }
-    Ok(json!({"skills":out}))
+    Ok(json!({"skills": out}))
 }
 
 pub fn get_scoped(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: &str, name: &str, version: Option<i64>) -> MiniResult<Value> {
-    let (org_id, target) = scoped_target(tx, scope_kind, scope_id)?;
-    let read_perm = if scope_kind == "workspace" { Perm::ViewWorkspace } else { Perm::ViewProject };
-    perm::require(tx, user, read_perm, &target)?;
+    let org_id = require_scoped(tx, user, scope_kind, scope_id, false)?;
     let rows = tx.scoped_skill_versions(&org_id, scope_kind, scope_id, name)?;
     let row = match version {
         Some(version) => rows.into_iter().find(|s| s.version == version && s.retracted_at.is_none()),
@@ -105,9 +127,7 @@ pub fn get_scoped(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: &str
 }
 
 pub fn scoped_versions(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Value> {
-    let (org_id, target) = scoped_target(tx, scope_kind, scope_id)?;
-    let read_perm = if scope_kind == "workspace" { Perm::ViewWorkspace } else { Perm::ViewProject };
-    perm::require(tx, user, read_perm, &target)?;
+    let org_id = require_scoped(tx, user, scope_kind, scope_id, false)?;
     let rows = tx.scoped_skill_versions(&org_id, scope_kind, scope_id, name)?;
     if rows.is_empty() {
         return Err(MiniError::not_found("Skill not found."));
@@ -120,30 +140,31 @@ pub fn scoped_versions(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id:
 }
 
 pub fn publish_scoped(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: &str, body: Value) -> MiniResult<Value> {
-    let (org_id, target) = scoped_target(tx, scope_kind, scope_id)?;
-    let publish_perm = if scope_kind == "workspace" { Perm::ManageWorkspace } else { Perm::ManageProject };
-    perm::require(tx, user, publish_perm, &target)?;
-    let name=body["name"].as_str().unwrap_or_default().trim().to_string();
-    if !valid_name(&name) { return Err(MiniError::invalid("A skill name is 1 to 64 lower case letters, digits, '-' or '_', starting with a letter or digit.")); }
-    let description=body["description"].as_str().unwrap_or_default().trim().to_string();
-    if description.chars().count()>MAX_DESCRIPTION || description.contains('\n') || description.contains('\0') { return Err(MiniError::invalid("A skill description is one line of up to 300 characters.")); }
-    let text=body["body"].as_str().unwrap_or_default().to_string();
-    if text.trim().is_empty() || text.len()>MAX_BODY || text.contains('\0') { return Err(MiniError::invalid("A skill body is 1 byte to 64 KB of text.")); }
-    let row=ScopedSkillRow { org_id:org_id.clone(), scope_kind:scope_kind.into(), scope_id:scope_id.into(), name:name.clone(), version:tx.scoped_skill_max_version(&org_id,scope_kind,scope_id,&name)?+1,
-        description,body:text,created_by:user.id.clone(),created_at:now_ms(),retracted_at:None };
+    let org_id = require_scoped(tx, user, scope_kind, scope_id, true)?;
+    let (name, description, text) = clean_skill_input(&body)?;
+    let row = ScopedSkillRow {
+        org_id: org_id.clone(),
+        scope_kind: scope_kind.into(),
+        scope_id: scope_id.into(),
+        name: name.clone(),
+        version: tx.scoped_skill_max_version(&org_id, scope_kind, scope_id, &name)? + 1,
+        description,
+        body: text,
+        created_by: user.id.clone(),
+        created_at: now_ms(),
+        retracted_at: None,
+    };
     tx.insert_scoped_skill(&row)?;
-    audit(tx,Some(&org_id),Some(user),"skill.publish","skill",&name,json!({"scopeKind":scope_kind,"scopeId":scope_id,"workspaceId":if scope_kind=="workspace"{Some(scope_id)}else{None},"projectId":if scope_kind=="project"{Some(scope_id)}else{None},"version":row.version,"bytes":row.body.len()}))?;
-    Ok(json!({"skill":scoped_view(tx,&row,true)?}))
+    audit(tx, Some(&org_id), Some(user), "skill.publish", "skill", &name, json!({"scopeKind": scope_kind, "scopeId": scope_id, "workspaceId": (scope_kind == "workspace").then_some(scope_id), "projectId": (scope_kind == "project").then_some(scope_id), "version": row.version, "bytes": row.body.len()}))?;
+    Ok(json!({"skill": scoped_view(tx, &row, true)?}))
 }
 
 pub fn retract_scoped(tx: &mut dyn Tx, user: &User, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Value> {
-    let (org_id,target)=scoped_target(tx,scope_kind,scope_id)?;
-    let publish_perm=if scope_kind=="workspace" {Perm::ManageWorkspace}else{Perm::ManageProject};
-    perm::require(tx,user,publish_perm,&target)?;
-    let n=tx.retract_scoped_skill(&org_id,scope_kind,scope_id,name,now_ms())?;
-    if n==0 {return Err(MiniError::not_found("Skill not found."));}
-    audit(tx,Some(&org_id),Some(user),"skill.retract","skill",name,json!({"scopeKind":scope_kind,"scopeId":scope_id,"workspaceId":if scope_kind=="workspace"{Some(scope_id)}else{None},"projectId":if scope_kind=="project"{Some(scope_id)}else{None},"versions":n}))?;
-    Ok(json!({"ok":true}))
+    let org_id = require_scoped(tx, user, scope_kind, scope_id, true)?;
+    let n = tx.retract_scoped_skill(&org_id, scope_kind, scope_id, name, now_ms())?;
+    if n == 0 { return Err(MiniError::not_found("Skill not found.")); }
+    audit(tx, Some(&org_id), Some(user), "skill.retract", "skill", name, json!({"scopeKind": scope_kind, "scopeId": scope_id, "workspaceId": (scope_kind == "workspace").then_some(scope_id), "projectId": (scope_kind == "project").then_some(scope_id), "versions": n}))?;
+    Ok(json!({"ok": true}))
 }
 
 pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, name: &str, version: Option<i64>) -> MiniResult<Value> {
@@ -175,20 +196,7 @@ pub fn versions(tx: &mut dyn Tx, user: &User, org_key: &str, name: &str) -> Mini
 pub fn publish(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::PublishSkill, &Target::Org(org.id.clone()))?;
-    let name = body["name"].as_str().unwrap_or_default().trim().to_string();
-    if !valid_name(&name) {
-        return Err(MiniError::invalid(
-            "A skill name is 1 to 64 lower case letters, digits, '-' or '_', starting with a letter or digit.",
-        ));
-    }
-    let description = body["description"].as_str().unwrap_or_default().trim().to_string();
-    if description.chars().count() > MAX_DESCRIPTION || description.contains('\n') {
-        return Err(MiniError::invalid("A skill description is one line of up to 300 characters."));
-    }
-    let text = body["body"].as_str().unwrap_or_default().to_string();
-    if text.trim().is_empty() || text.len() > MAX_BODY || text.contains('\0') {
-        return Err(MiniError::invalid("A skill body is 1 byte to 64 KB of text."));
-    }
+    let (name, description, text) = clean_skill_input(&body)?;
     let latest = tx.skill_versions(&org.id, &name)?.into_iter().next();
     if let Some(l) = &latest {
         if l.body == text && l.description == description {

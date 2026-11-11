@@ -14,10 +14,10 @@ use crate::appconfig::{self, Level, ScopeIds};
 use crate::boardcfg::{self, BoardConfig, FieldDef, FieldFilter, FieldKind};
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
-use crate::service::conflict;
+use crate::service::{conflict, double_option};
 use crate::store::Tx;
 use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -122,14 +122,6 @@ pub enum ScopeRef {
 pub enum AssigneeIn {
     User { id: String },
     Agent { name: String },
-}
-
-fn double_option<'de, T, D>(d: D) -> Result<Option<Option<T>>, D::Error>
-where
-    T: Deserialize<'de>,
-    D: Deserializer<'de>,
-{
-    Ok(Some(Option::deserialize(d)?))
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]

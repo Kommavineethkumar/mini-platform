@@ -348,7 +348,7 @@ fn webhook_secrets_are_masked_and_test_events_are_signed_and_queued() {
     assert_eq!(delivery["signature"], expected);
     let org_id = c.w.org.clone();
     let mut dispatches = p.rt.block_on(p.portal.as_ref().unwrap().state().store.read(move |tx| {
-        mini_portal::service::admin::pending_webhook_dispatches(tx, &org_id, Some(100))
+        mini_portal::service::webhooks::pending_dispatches(tx, &org_id, Some(100))
     })).unwrap();
     let test_dispatch = dispatches
         .drain(..)
@@ -356,7 +356,7 @@ fn webhook_secrets_are_masked_and_test_events_are_signed_and_queued() {
         .unwrap();
     assert_eq!(test_dispatch.url, "HTTPS://hooks.example.test/mini");
     let sent = p.rt.block_on(p.portal.as_ref().unwrap().state().store.write(move |tx| {
-        mini_portal::service::admin::record_webhook_attempt(tx, test_dispatch, Ok(()))
+        mini_portal::service::webhooks::record_attempt(tx, test_dispatch, Ok(()))
     })).unwrap();
     assert_eq!(sent["delivery"]["status"], "delivered");
     let after_send = p.ok(p.get(&format!("{base}/{id}/deliveries"), &c.w.op));

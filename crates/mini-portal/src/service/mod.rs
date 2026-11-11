@@ -6,11 +6,14 @@ pub mod access_reviews;
 pub mod admin;
 pub mod bots;
 pub mod gateway;
+pub mod oidc;
 pub mod orgs;
 pub mod packages;
 pub mod project_management;
+pub mod projects;
 pub mod skills;
 pub mod snapshots;
+pub mod webhooks;
 
 pub use crate::crypto::hmac_sha256;
 
@@ -22,6 +25,31 @@ use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+
+pub(crate) fn double_option<'de, T, D>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Ok(Some(Option::deserialize(d)?))
+}
+
+pub fn http_url(raw: &str, what: &str) -> MiniResult<String> {
+    let v = raw.trim();
+    let valid = v.split_once("://").is_some_and(|(scheme, rest)| {
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+            && !authority.is_empty()
+            && !authority.starts_with(':')
+            && !authority.contains('@')
+            && !rest.chars().any(char::is_control)
+            && !rest.chars().any(char::is_whitespace)
+    });
+    if !valid {
+        return Err(MiniError::invalid(format!("{what} must be a valid http or https URL.")));
+    }
+    Ok(v.to_owned())
+}
 
 pub const TOKEN_TTL_MS: i64 = 30 * 24 * 3600 * 1000;
 /// Sliding expiry is refreshed at most this often per token.

@@ -4,21 +4,15 @@ use crate::boardcfg;
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::redact;
-use crate::service::{audit, clean_name};
+use crate::service::orgs::{find_project, find_ws as find_workspace};
+use crate::service::projects::project_json as base_project_json;
+use crate::service::{audit, clean_name, double_option};
 use crate::store::Tx;
 use crate::tasks::{self, TaskRow};
 use mini_contract::{new_id, now_ms, MiniError, MiniResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-
-fn double_option<'de, T, D>(d: D) -> Result<Option<Option<T>>, D::Error>
-where
-    T: Deserialize<'de>,
-    D: serde::Deserializer<'de>,
-{
-    Ok(Some(Option::deserialize(d)?))
-}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,16 +45,6 @@ pub struct ProjectUpdateIn {
     pub sync_project_health: Option<bool>,
 }
 
-fn find_workspace(tx: &mut dyn Tx, id: &str) -> MiniResult<Workspace> {
-    tx.workspace_by_id(id)?
-        .ok_or_else(|| MiniError::not_found("Workspace not found."))
-}
-
-fn find_project(tx: &mut dyn Tx, id: &str) -> MiniResult<Project> {
-    tx.project_by_id(id)?
-        .ok_or_else(|| MiniError::not_found("Project not found."))
-}
-
 fn milestone_target(m: &Milestone) -> Target {
     m.project_id
         .as_ref()
@@ -76,9 +60,7 @@ fn milestone_manager_perm(m: &Milestone) -> Perm {
     }
 }
 
-fn clean_date(value: &str) -> MiniResult<Option<String>> {
-    tasks::clean_due(value)
-}
+use tasks::clean_due as clean_date;
 
 fn task_last_columns(tx: &mut dyn Tx, rows: &[TaskRow]) -> MiniResult<HashMap<String, String>> {
     let mut last = HashMap::new();
@@ -648,9 +630,8 @@ fn project_summary(
         .unwrap_or(Value::Null);
     let role = tx.scope_member_role(MemberScope::Project, &project.id, &user.id)?;
     let effective_health = project.health.or_else(|| latest.map(|u| u.health));
-    let project_json = json!({"id": project.id, "workspaceId": project.workspace_id, "orgId": project.org_id, "slug": project.slug,
-        "name": project.name, "description": project.description, "status": project.status, "targetDate": project.target_date,
-        "health": project.health, "effectiveHealth": effective_health, "leadUserId": project.lead_user_id, "createdAt": project.created_at, "createdBy": project.created_by, "role": role});
+    let mut project_json = base_project_json(project, role);
+    project_json["effectiveHealth"] = json!(effective_health);
     Ok(json!({
         "effectiveHealth": effective_health,
         "project": project_json,

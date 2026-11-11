@@ -18,7 +18,6 @@ describe("check-in and release calculations", () => {
     const pending = task("pending", "done", { risk: "high", approvalStatus: "pending" });
     expect(readiness([pending], [])).toMatchObject({ unapproved: 1, ready: false });
     expect(readiness([{ ...pending, approvalStatus: "approved" }], [])).toMatchObject({ unapproved: 0, ready: true });
-    expect(readiness([task("snake case", "done", { risk: "high", approval_status: "approved" })], []).unapproved).toBe(0);
     expect(readiness([task("label", "done", { labels: ["high risk", "approved"] })], []).unapproved).toBe(0);
   });
   it("requires tasks and every gate, including human sign-off", () => {

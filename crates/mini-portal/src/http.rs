@@ -1691,38 +1691,38 @@ async fn audit_csv(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<
     Ok(response)
 }
 
-async fn list_webhooks(State(s):State<PortalState>,Auth(c):Auth,Path(org):Path<String>)->ApiResult { read!(s,c,|tx,u| admin::list_webhooks(tx,u,&org)) }
-async fn create_webhook(State(s):State<PortalState>,Auth(c):Auth,Path(org):Path<String>,JsonIn(b):JsonIn<Value>)->ApiResult { write!(s,c,|tx,u| admin::create_webhook(tx,u,&org,b)) }
-async fn patch_webhook(State(s):State<PortalState>,Auth(c):Auth,Path((org,id)):Path<(String,String)>,JsonIn(b):JsonIn<Value>)->ApiResult { write!(s,c,|tx,u| admin::patch_webhook(tx,u,&org,&id,b)) }
-async fn delete_webhook(State(s):State<PortalState>,Auth(c):Auth,Path((org,id)):Path<(String,String)>)->ApiResult { write!(s,c,|tx,u| admin::delete_webhook(tx,u,&org,&id)) }
-#[derive(Deserialize,Default)] struct DeliveryQ { limit:Option<i64> }
-async fn webhook_deliveries(State(s):State<PortalState>,Auth(c):Auth,Path((org,id)):Path<(String,String)>,Q(q):Q<DeliveryQ>)->ApiResult { read!(s,c,|tx,u| admin::webhook_deliveries(tx,u,&org,&id,q.limit)) }
-async fn test_webhook(State(s):State<PortalState>,Auth(c):Auth,Path((org,id)):Path<(String,String)>)->ApiResult { write!(s,c,|tx,u| admin::test_webhook(tx,u,&org,&id)) }
+async fn list_webhooks(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult { read!(s, c, |tx, u| service::webhooks::list(tx, u, &org)) }
+async fn create_webhook(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult { write!(s, c, |tx, u| service::webhooks::create(tx, u, &org, b)) }
+async fn patch_webhook(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult { write!(s, c, |tx, u| service::webhooks::patch(tx, u, &org, &id, b)) }
+async fn delete_webhook(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult { write!(s, c, |tx, u| service::webhooks::delete(tx, u, &org, &id)) }
+#[derive(Deserialize, Default)] struct DeliveryQ { limit: Option<i64> }
+async fn webhook_deliveries(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, Q(q): Q<DeliveryQ>) -> ApiResult { read!(s, c, |tx, u| service::webhooks::deliveries(tx, u, &org, &id, q.limit)) }
+async fn test_webhook(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult { write!(s, c, |tx, u| service::webhooks::test(tx, u, &org, &id)) }
 
-#[derive(Deserialize,Default)] #[serde(rename_all="camelCase")] struct AccessReviewQ { scope_kind:Option<String>, scope_id:Option<String> }
-async fn list_access_reviews(State(s):State<PortalState>,Auth(c):Auth,Path(org):Path<String>,Q(q):Q<AccessReviewQ>)->ApiResult { read!(s,c,|tx,u| service::access_reviews::list(tx,u,&org,q.scope_kind.as_deref(),q.scope_id.as_deref())) }
-async fn create_access_review(State(s):State<PortalState>,Auth(c):Auth,Path(org):Path<String>,JsonIn(b):JsonIn<Value>)->ApiResult { write!(s,c,|tx,u| service::access_reviews::create(tx,u,&org,b)) }
-async fn get_access_review(State(s):State<PortalState>,Auth(c):Auth,Path(id):Path<String>)->ApiResult { read!(s,c,|tx,u| service::access_reviews::get(tx,u,&id)) }
-async fn decide_access_review(State(s):State<PortalState>,Auth(c):Auth,Path((id,user)):Path<(String,String)>,JsonIn(b):JsonIn<Value>)->ApiResult { write!(s,c,|tx,u| service::access_reviews::decide(tx,u,&id,&user,b)) }
-async fn close_access_review(State(s):State<PortalState>,Auth(c):Auth,Path(id):Path<String>)->ApiResult { write!(s,c,|tx,u| service::access_reviews::close(tx,u,&id)) }
+#[derive(Deserialize, Default)] #[serde(rename_all = "camelCase")] struct AccessReviewQ { scope_kind: Option<String>, scope_id: Option<String> }
+async fn list_access_reviews(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<AccessReviewQ>) -> ApiResult { read!(s, c, |tx, u| service::access_reviews::list(tx, u, &org, q.scope_kind.as_deref(), q.scope_id.as_deref())) }
+async fn create_access_review(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult { write!(s, c, |tx, u| service::access_reviews::create(tx, u, &org, b)) }
+async fn get_access_review(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult { read!(s, c, |tx, u| service::access_reviews::get(tx, u, &id)) }
+async fn decide_access_review(State(s): State<PortalState>, Auth(c): Auth, Path((id, user)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult { write!(s, c, |tx, u| service::access_reviews::decide(tx, u, &id, &user, b)) }
+async fn close_access_review(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult { write!(s, c, |tx, u| service::access_reviews::close(tx, u, &id)) }
 
 async fn get_sso(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
     let url = s.public_url.clone();
-    read!(s, c, |tx, u| admin::get_sso(tx, u, &org, url.as_deref()))
+    read!(s, c, |tx, u| service::oidc::get_sso(tx, u, &org, url.as_deref()))
 }
 
 async fn put_sso(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
     let url = s.public_url.clone();
-    write!(s, c, |tx, u| admin::put_sso(tx, u, &org, b, url.as_deref()))
+    write!(s, c, |tx, u| service::oidc::put_sso(tx, u, &org, b, url.as_deref()))
 }
 
 async fn oidc_start(State(s): State<PortalState>, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
     let url = s.public_url.clone();
-    Ok(Json(s.store.write(move |tx| admin::oidc_start(tx, &org, b, url.as_deref())).await?))
+    Ok(Json(s.store.write(move |tx| service::oidc::start(tx, &org, b, url.as_deref())).await?))
 }
 
 async fn oidc_exchange(State(s): State<PortalState>, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    Ok(Json(s.store.write(move |tx| admin::oidc_exchange(tx, &org, b)).await?))
+    Ok(Json(s.store.write(move |tx| service::oidc::exchange(tx, &org, b)).await?))
 }
 
 // ---------------------------------------------------------------- devices, agent requests, overview

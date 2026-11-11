@@ -1,5 +1,5 @@
 export type Health = "on_track" | "at_risk" | "off_track";
-export interface Task { id: string; title: string; column: string; columnId?: string; due?: string | null; blocked?: boolean; labels?: string[]; milestoneId?: string | null; fields?: Record<string, unknown>; assignee?: unknown; risk?: string; approvalStatus?: string; approval_status?: string }
+export interface Task { id: string; title: string; column: string; columnId?: string; due?: string | null; blocked?: boolean; labels?: string[]; milestoneId?: string | null; fields?: Record<string, unknown>; assignee?: unknown; risk?: string; approvalStatus?: string }
 export interface Draft { done: string; next: string; blockers: string; suggestedHealth: Health }
 export interface Signoff { id: string; title: string; reviewedAt: number | null; reviewer?: string }
 export interface Update { id: string; health: Health; title?: string; body: string; createdAt: number; author?: { name: string } }
@@ -22,7 +22,7 @@ export function markdown(d: Pick<Draft, "done" | "next" | "blockers">): string {
 export function readiness(tasks: Task[], signoffs: Signoff[], doneColumn = "done", today = new Date().toISOString().slice(0, 10)) {
   const open = tasks.filter(t => !doneTask(t, doneColumn));
   const highRisk = tasks.filter(t => t.risk === "high" || (t.labels ?? []).some(l => l.toLowerCase() === "high risk"));
-  const unapproved = highRisk.filter(t => t.approvalStatus !== "approved" && t.approval_status !== "approved" && !(t.labels ?? []).some(l => l.toLowerCase() === "approved"));
+  const unapproved = highRisk.filter(t => t.approvalStatus !== "approved" && !(t.labels ?? []).some(l => l.toLowerCase() === "approved"));
   const result = { total: tasks.length, done: tasks.length - open.length, blocked: open.filter(isBlocked).length, overdue: open.filter(t => overdue(t, today, doneColumn)).length, unapproved: unapproved.length, unsigned: signoffs.filter(s => !s.reviewedAt).length };
   return { ...result, ready: result.total > 0 && result.done === result.total && !result.blocked && !result.overdue && !result.unapproved && !result.unsigned };
 }

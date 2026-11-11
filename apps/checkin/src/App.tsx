@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, ErrorNote, Field, Pill, Segmented, Select, TextArea } from "@mini/kit";
 import { bare, explain, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { board, key, makeDraft, milestones, post, signs, snapshot, updates, type Client } from "./service";
 
-function clientFor(c: Context): Client {
+function clientFor(account?: string): Client {
   return {
     get: async <T,>(key: string) => (await mini.cap<{ value?: T }>("storage.kv", "get", { key })).value ?? null,
     set: async (key, value) => { await mini.cap("storage.kv", "set", { key, value }); },
-    request: (method, path, body) => mini.portal.request(c.account ?? "", method, path, body) as Promise<any>,
+    request: (method, path, body) => mini.portal.request(account ?? "", method, path, body) as Promise<any>,
     invoke: (action, input) => mini.call(action, input) as Promise<any>,
   };
 }
@@ -22,16 +22,16 @@ export function App() {
   const [loadingSigns, setLoadingSigns] = useState(false);
   const [newItem, setNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
-  const generation = useRef(0), visible = useRef(true);
-  const client = clientFor(ctx);
+  const generation = useRef(0), visible = useRef(true), meCache = useRef<{ account?: string; name: string } | null>(null);
+  const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
   const reload = useCallback(async () => {
-    const seq = ++generation.current; const c = clientFor(ctx);
+    const seq = ++generation.current;
     try {
-      const [u, m, b] = await Promise.all([updates(c, ctx), milestones(c, ctx), board(c, ctx)]);
+      const [u, m, b] = await Promise.all([updates(client, ctx), milestones(client, ctx), board(client, ctx)]);
       if (generation.current !== seq) return;
       setFeed(u); setList(m); setTasks(b.tasks); setDoneColumn(b.doneColumn); setSelected(s => m.some(x => x.id === s) ? s : m[0]?.id ?? ""); setError(null);
     } catch (e) { if (generation.current === seq) setError(explain(e)); }
-  }, [ctx.account, ctx.org, ctx.workspace, ctx.project]);
+  }, [client, ctx.org, ctx.workspace, ctx.project]);
   useEffect(() => { mini.ui.setTitle("Check-ins"); void reload(); return () => { generation.current++; }; }, [reload]);
   useEffect(() => {
     const a = mini.on("context", c => { setForm(empty); setHealth("on_track"); setSelected(""); setChecklist([]); setCtx(c as Context); });
@@ -39,9 +39,16 @@ export function App() {
     const d = mini.on("portal.invalidate", () => { if (visible.current) void reload(); });
     return () => { a(); b(); d(); };
   }, [reload]);
-  useEffect(() => { let active = true; setChecklist([]); setLoadingSigns(!!selected); if (selected) void signs(clientFor(ctx), ctx, selected).then(s => { if (active) { setChecklist(s); setLoadingSigns(false); } }).catch(e => { if (active) setError(explain(e)); }); return () => { active = false; }; }, [selected, ctx.account, ctx.workspace, ctx.project]);
+  useEffect(() => { let active = true; setChecklist([]); setLoadingSigns(!!selected); if (selected) void signs(client, ctx, selected).then(s => { if (active) { setChecklist(s); setLoadingSigns(false); } }).catch(e => { if (active) setError(explain(e)); }); return () => { active = false; }; }, [client, selected, ctx.workspace, ctx.project]);
   const run = async (fn: () => Promise<void>) => { setBusy(true); setError(null); setNotice(""); try { await fn(); } catch (e) { setError(explain(e)); } finally { setBusy(false); } };
   const saveSigns = async (next: Signoff[]) => { await client.set(key(ctx, `signoffs:${selected}`), next); setChecklist(next); };
+  const viewerName = async () => {
+    if (personal(ctx)) return "You";
+    if (meCache.current && meCache.current.account === ctx.account) return meCache.current.name;
+    const name = (await client.request<{ user: { name: string } }>("GET", "me")).user.name;
+    meCache.current = { account: ctx.account, name };
+    return name;
+  };
   const chosen = list.find(m => m.id === selected);
   const milestoneTasks = personal(ctx) ? tasks : tasks.filter(t => t.milestoneId === selected);
   const ready = readiness(milestoneTasks, checklist, doneColumn);
@@ -68,7 +75,7 @@ export function App() {
         {personal(ctx) && <p class="muted">Local milestones use all tasks on your personal board.</p>}
         <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li><li><span class="num">{ready.blocked}</span> blocked tasks</li><li><span class="num">{ready.overdue}</span> overdue tasks</li><li><span class="num">{ready.unapproved}</span> unapproved high-risk tasks</li></ul>
         <p class="muted">High-risk tasks require human approval on the Team board before release.</p>
-        <h2>Sign-offs</h2>{checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} onChange={v => void run(async () => { let reviewer = "You"; if (v && !personal(ctx)) reviewer = (await client.request<{ user: { name: string } }>("GET", "me")).user.name; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer: v ? reviewer : undefined } : x)); })} /><Button size="sm" disabled={busy} onClick={() => void run(() => saveSigns(checklist.filter(x => x.id !== s.id)))}>Remove {s.title}</Button></div>)}
+        <h2>Sign-offs</h2>{checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} onChange={v => void run(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><Button size="sm" disabled={busy} onClick={() => void run(() => saveSigns(checklist.filter(x => x.id !== s.id)))}>Remove {s.title}</Button></div>)}
         <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass" /><Button disabled={busy || !newItem.trim()} onClick={() => void run(async () => { await saveSigns([...checklist, { id: crypto.randomUUID(), title: newItem.trim(), reviewedAt: null }]); setNewItem(""); })}>Add sign-off</Button></div>
         {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns} onClick={() => void run(async () => { const title = `Release · ${chosen.title}`; await snapshot(client, ctx, "board", title, { milestone: chosen, readiness: ready, tasks: milestoneTasks, signoffs: checklist }); if (ctx.project) { try { await client.request("POST", `projects/${encodeURIComponent(bare(ctx.project))}/updates`, { health: ready.ready ? "on_track" : "at_risk", title, syncProjectHealth: false, body: `Release snapshot captured. ${ready.done} of ${ready.total} tasks complete; ${ready.blocked} blocked, ${ready.overdue} overdue, ${ready.unapproved} unapproved high-risk, ${ready.unsigned} unsigned.` }); } catch (e) { throw new Error(`Release snapshot captured, but the project update was not posted. ${explain(e)}`); } } setNotice("Release snapshot captured."); })}>Capture release snapshot</Button>}
       </>}
