@@ -474,7 +474,13 @@
     {
       "intent": "open.file",
       "title": "Open in Reader",
-      "view": "main"
+      "view": "main",
+      "types": [
+        "application/pdf"
+      ],
+      "extensions": [
+        "pdf"
+      ]
     },
     {
       "intent": "open.pdf",

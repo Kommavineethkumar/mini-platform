@@ -10,6 +10,7 @@
   "description": "Plan and review your hours privately.",
   "icon": "icon.svg",
   "category": "productivity",
+  "audience": "person",
   "entry": {
     "ui": "ui/index.html",
     "worker": "worker.js"

@@ -30,7 +30,7 @@ describe("manifest and code agree", () => {
   });
   it("declares open.file (the standard hand-off) and open.pdf (its alias) for the same view, and a widget that opens its own view", () => {
     expect(manifest.intents).toEqual([
-      { intent: "open.file", title: "Open in Reader", view: "main" },
+      { intent: "open.file", title: "Open in Reader", view: "main", types: ["application/pdf"], extensions: ["pdf"] },
       { intent: "open.pdf", title: "Open in Reader", view: "main" },
     ]);
     expect(manifest.widgets[0]!.action).toBe("reader.widget.continue.v1");

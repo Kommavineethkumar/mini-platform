@@ -9,12 +9,14 @@ import { check, done, setup, snap } from "./lib.mjs";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../apps/reader/test/fixtures");
 /** A one-page text PDF whose content stream is padded to about `pad` bytes (valid xref), to exercise big-file reads. */
-function paddedPdf(pad) {
+function paddedPdf(pad, { unused = false } = {}) {
   const text = "BT /F1 18 Tf 72 700 Td (Padded big book, page one) Tj ET\n";
-  const content = text + " ".repeat(pad);
+  const content = unused ? text : text + " ".repeat(pad);
   const objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
     `<< /Length ${content.length} >>\nstream\n${content}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+  // `unused`: the padding is a stream nothing refers to, so showing page one only needs the head and the xref at the tail of the file.
+  if (unused) objs.push(`<< /Length ${pad} >>\nstream\n${" ".repeat(pad)}\nendstream`);
   let out = "%PDF-1.4\n"; const offs = [];
   objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
   const x = out.length;
@@ -23,7 +25,7 @@ function paddedPdf(pad) {
 }
 const t = await setup();
 const invoke = async (action, input = {}) => {
-  const r = await fetch(`${t.host.url}/api/v1/actions/invoke`, { method: "POST", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ action, input, context: { workspace: "local:dev" } }) });
+  const r = await fetch(`${t.host.url}/api/v1/actions/invoke`, { method: "POST", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ action, input, context: { workspace: t.host.workspaceId } }) });
   return r.json();
 };
 try {
@@ -93,6 +95,26 @@ try {
     await big.frame.waitForSelector(".page.drawn", { timeout: 30000 });
     await big.frame.waitForFunction(() => /Padded big book/.test(document.querySelector(".textLayer")?.textContent ?? ""), null, { timeout: 30000 });
     await big.page.close();
+  });
+
+  await check("a PDF over the old 10 MB whole-file limit (10.5 MB, generated here, never committed) streams in 2 MiB host.fs slices, not in one read", async () => {
+    const size = Math.round(10.5 * 1024 * 1024);
+    writeFileSync(join(t.host.workspace, "docs/huge.pdf"), paddedPdf(size, { unused: true }));
+    const reads = [];
+    const huge = await t.open("dev.mini.reader", {
+      slot: "full-page", w: 900, h: 560, params: { path: "docs/huge.pdf" },
+      onPage: (pg) => pg.on("request", (rq) => {
+        if (rq.method() !== "POST" || !/\/api\/v1\/cap\/host\.fs\/read$/.test(rq.url())) return;
+        try { const b = JSON.parse(rq.postData() ?? "{}"); reads.push({ offset: b.offset, length: b.length }); } catch { /* not JSON */ }
+      }),
+    });
+    await huge.frame.waitForSelector(".page.drawn", { timeout: 30000 });
+    await huge.frame.waitForFunction(() => /Padded big book/.test(document.querySelector(".textLayer")?.textContent ?? ""), null, { timeout: 30000 });
+    assert.ok(reads.length >= 2, `expected several ranged host.fs reads, saw ${JSON.stringify(reads)}`);
+    assert.ok(reads.every((r) => r.length !== undefined && r.length <= 2 * 1024 * 1024), `every read must be a ranged slice of at most 2 MiB: ${JSON.stringify(reads)}`);
+    const total = reads.reduce((n, r) => n + r.length, 0);
+    assert.ok(total < size, `the Reader read ${total} of ${size} bytes: it should only need the head and the tail of this file`);
+    await huge.page.close();
   });
 
   await check("the open.file hand-off opens the PDF", async () => {
