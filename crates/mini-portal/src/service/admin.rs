@@ -19,6 +19,15 @@ fn check_items(tx: &mut dyn Tx, items: &[TemplateItem]) -> MiniResult<()> {
         if tx.package_by_id(&i.package_id)?.is_none() {
             return Err(MiniError::invalid(format!("Unknown package {}.", i.package_id)));
         }
+        if i.required {
+            let version = match &i.version {
+                Some(version) => tx.version(&i.package_id, version)?,
+                None => tx.versions(&i.package_id)?.into_iter().max_by_key(|v| semver::Version::parse(&v.version).ok()),
+            };
+            if version.is_some_and(|v| v.manifest["audience"].as_str() == Some("person")) {
+                return Err(MiniError::invalid(format!("{} is person-only and cannot be required by an organization or workspace template.", i.package_id)));
+            }
+        }
         if let Some(v) = &i.version {
             if tx.version(&i.package_id, v)?.is_none() {
                 return Err(MiniError::invalid(format!("{} has no version {v}.", i.package_id)));

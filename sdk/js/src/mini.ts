@@ -304,7 +304,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     return events.subscribe(event, cb);
   }
 
-  const callerBase: CapCaller = { cap, capStream, request: (m, p, b) => http().request(m, p, b) };
+  const callerBase: CapCaller = { cap, capStream, request: (m, p, b) => http().request(m, p, b), fetch: (p, init) => http().fetch(p, init) };
   const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, cb); };
   const ui = () => makeUi(bridge ?? (() => { throw notReady(); })());
   const uiProxy: MiniUi = new Proxy({} as MiniUi, { get: (_t, k) => (ui() as any)[k] });

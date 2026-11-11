@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 /// Top-level manifest fields this version of Mini knows. `mini app check` warns about any other.
 pub const KNOWN_FIELDS: &[&str] = &[
     "$schema", "schema", "id", "name", "version", "publisher", "description", "icon", "category", "entry", "views", "actions", "capabilities",
-    "settings", "orgSettings", "roles", "minHost", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind",
+    "settings", "orgSettings", "roles", "minHost", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
     "extends", "contributes", "webExtension", "pack", "background", "topbar",
 ];
 
@@ -53,6 +53,7 @@ pub fn manifest_json_schema() -> Value {
             "description": string("One or two plain sentences for the Library."),
             "icon": string("Path of a 16-pixel-grid stroke icon inside the package, for example icon.svg."),
             "category": string("browser, agent, developer, productivity, communication, data, admin or other."),
+            "audience": { "enum": ["any", "person"], "default": "any", "description": "Where the app may be required or shared: any (default) or person-only." },
             "kind": { "enum": kinds, "description": "Optional. The kind is derived from the rest of the manifest; declare it only to say what you mean. A kind that disagrees is an install error. See developer/kinds.md." },
             "entry": {
                 "type": "object",
@@ -127,7 +128,9 @@ pub fn manifest_json_schema() -> Value {
                     "title": { "type": "string", "minLength": 1, "maxLength": 100 },
                     "action": { "type": "string" }, "view": { "type": "string" },
                     "map": { "type": "object" },
-                    "schemes": { "type": "array", "maxItems": 10, "items": { "type": "string", "pattern": r"^[a-z0-9+.-]{1,32}$" } }
+                    "schemes": { "type": "array", "maxItems": 10, "items": { "type": "string", "pattern": r"^[a-z0-9+.-]{1,32}$" } },
+                    "types": { "type": "array", "maxItems": 32, "items": { "type": "string", "pattern": r"^[A-Za-z0-9-]+/(\*|[A-Za-z0-9.+-]+)$" } },
+                    "extensions": { "type": "array", "maxItems": 32, "items": { "type": "string", "pattern": r"^\.?[A-Za-z0-9._-]{1,32}$" } }
                 },
                 "oneOf": [ { "required": ["action"], "not": { "required": ["view"] } }, { "required": ["view"], "not": { "anyOf": [ { "required": ["action"] }, { "required": ["map"] } ] } } ]
             } },
@@ -225,7 +228,7 @@ mod tests {
         let Manifest {
             schema: _, id: _, name: _, version: _, publisher: _, description: _, icon: _, category: _, entry: _, views: _, actions: _,
             capabilities: _, settings: _, org_settings: _, roles: _, min_host: _, engine: _, widgets: _, intents: _, skills: _,
-            provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _,
+            provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, audience: _,
         } = Manifest::default();
         let schema = manifest_json_schema();
         let mut props: Vec<&str> = schema["properties"].as_object().unwrap().keys().map(String::as_str).collect();
@@ -233,7 +236,7 @@ mod tests {
         props.sort();
         known.sort();
         assert_eq!(props, known);
-        assert_eq!(known.len(), 32, "31 manifest fields plus $schema");
+        assert_eq!(known.len(), 33, "32 manifest fields plus $schema");
     }
 
     #[test]

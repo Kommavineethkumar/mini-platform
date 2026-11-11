@@ -31,6 +31,7 @@ README.md            optional
   "description": "Quick notes for each workspace.",
   "icon": "icon.svg",
   "category": "productivity",            // browser|agent|developer|productivity|communication|data|admin|other
+  "audience": "any",                     // optional: any (default) or person
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
   "views": [
     { "id": "main", "title": "Notes", "slots": ["full-page", "pane", "sidebar-panel"], "default": "pane" }
@@ -529,6 +530,7 @@ Standard intents and their `data`:
 | `share.url` | `{url, title?, excerpt?}` |
 | `share.file` | `{path}` (host.fs path) or `{name, mime, base64}` (≤ 2 MB) |
 | `open.url` | `{url}` |
+| `open.file` | `{path, mime?, page?}` |
 | `create.note` | `{text, title?}` |
 | `create.task` | `{title, notes?, due?}` |
 | `ask.agent` | `{prompt, attachments?: [{kind, title, text?, url?}]}` |
@@ -538,10 +540,17 @@ Manifest (additive):
 "intents": [ { "intent": "share.url", "title": "Save to Notes", "action": "notes.create.v1" },
              { "intent": "ask.agent", "title": "Ask the Agent", "view": "panel" } ]
 ```
+- `types` and `extensions` optionally filter `open.file` and `share.file` handlers. A MIME type or extension match is sufficient; no filters means all files. MIME matching and extension comparison are case-insensitive; extensions may start with a dot.
 - With `action`, `data` is the action's input. Use `map` to rename fields, e.g. `{"text": "$.url"}`.
 - Delivery goes through the dispatcher as the **sending app**, so the receiver's rules and approvals apply.
 
 `GET /api/v1/intents?intent=&context=current` (S) lists the handlers.
+
+**RD1.** `open.file` carries a workspace/granted `path` and optional MIME and page context. File handlers may declare MIME `types` (including wildcards such as `image/*`) and/or `extensions` to filter chooser candidates.
+
+**RD2.** `host.fs/read {path, offset?, length?, encoding?}` keeps the legacy `{content, encoding, size}` response when no range is requested; with `offset` or `length`, it returns `{size, offset, length, eof, data, encoding}` for at most 10 MiB. `GET` and `HEAD /api/v1/fs/blob?path=…` use the same checked `host.fs` roots and support bounded HTTP byte ranges; a file larger than 10 MiB returns the first bounded chunk as `206` with `Content-Range`, even without a `Range` header.
+
+**CP6.** `audience: "person"` marks an app for an individual. Portal templates cannot require it; the host will not auto-install it as required and omits its widgets in org contexts; team dashboard layouts reject those widgets. Omission or `"any"` allows shared placement.
 
 ### 3.9 Skills (decided 2026-11-07, PAR6)
 

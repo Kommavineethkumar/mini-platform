@@ -9,8 +9,8 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { closeSync, createReadStream, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync, existsSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -19,6 +19,27 @@ const root = resolve(here, "../..");
 const require = createRequire(join(root, "sdk/js/package.json"));
 const { WebSocketServer } = require("ws");
 const { unzipSync } = require("fflate");
+const MAX_READ = 10 * 1024 * 1024;
+const isCredentialPath = (path) => {
+  const parts = path.toLowerCase().split(sep);
+  const blocked = [".ssh", ".aws", ".azure", ".gnupg", ".kube", ".netrc", ".npmrc", ".pypirc", ".git-credentials"];
+  return parts.some((part) => blocked.includes(part)) || parts.some((part, i) => part === ".config" && ["gcloud", "gh", "azure"].includes(parts[i + 1])) || parts.some((part, i) => part === ".docker" && parts[i + 1] === "config.json");
+};
+
+export function intentAccepts(def, data = {}) {
+  if (def.intent !== "open.file" && def.intent !== "share.file") return true;
+  if (!(def.types?.length || def.extensions?.length)) return true;
+  const extName = String(data.path ?? data.name ?? "").split(/[\\/]/).pop() ?? "";
+  const ext = extName.includes(".") ? extName.slice(extName.lastIndexOf(".") + 1).toLowerCase() : "";
+  const inferredMime = ({ pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", md: "text/markdown", txt: "text/plain", json: "application/json" })[ext] ?? "";
+  const mime = String(data.mime ?? inferredMime).toLowerCase();
+  const mimeOk = (def.types ?? []).some((t) => {
+    t = String(t).toLowerCase();
+    return t.endsWith("/*") ? mime.startsWith(`${t.slice(0, -1)}`) : t === mime;
+  });
+  const extOk = (def.extensions ?? []).some((e) => String(e).replace(/^\./, "").toLowerCase() === ext);
+  return mimeOk || extOk;
+}
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
 export async function startDevHost({ noWorkspace = false, port = Number(arg("port", 7411)), packages = resolve(root, arg("packages", "packages")), workspace = arg("workspace", mkdtempSync(join(tmpdir(), "mini-ws-"))), profile = mkdtempSync(join(tmpdir(), "mini-profile-")) } = {}) {
@@ -50,7 +71,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
 
   const err = (res, status, code, message, detail) => json(res, status, { error: { code, message, ...(detail ? { detail } : {}) } });
   const json = (res, status, body) => { res.writeHead(status, { "content-type": "application/json", ...cors }); res.end(JSON.stringify(body)); };
-  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS" };
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, range", "access-control-allow-methods": "GET, HEAD, POST, PUT, DELETE, OPTIONS", "access-control-expose-headers": "accept-ranges, content-range, content-length, etag" };
   const readBody = (req) => new Promise((ok) => { const c = []; req.on("data", (d) => c.push(d)); req.on("end", () => { const t = Buffer.concat(c).toString(); try { ok(t ? JSON.parse(t) : {}); } catch { ok(null); } }); });
   const broadcast = (e) => { const m = JSON.stringify({ at: Date.now(), ...e }); sockets.forEach((s) => s.readyState === 1 && s.send(m)); };
 
@@ -60,11 +81,24 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
     if (noWorkspace) { const e = new CapError(400, "invalid_input", "This workspace has no folder. Set one in Settings › Workspaces."); e.detail = { reason: "no_workspace_folder" }; throw e; }
     p = String(p).replaceAll("${workspace}", workspace);
     const decl = app.manifest.capabilities.find((c) => c.id === "host.fs");
-    const roots = (decl.roots ?? ["${workspace}"]).map((r) => resolve(r.replace("${workspace}", workspace)));
+    if (!decl) throw new CapError(403, "capability_not_declared", `${app.manifest.id} did not declare host.fs`);
+    const roots = (decl.roots ?? ["${workspace}"]).map((r) => realpathSync(resolve(r.replace("${workspace}", workspace))));
     if (write && decl.mode !== "rw") throw new CapError(403, "forbidden", "host.fs is granted read-only for this app");
-    const abs = resolve(String(p));
-    if (!roots.some((r) => abs === r || abs.startsWith(r + sep))) throw new CapError(403, "forbidden", `Path ${abs} is outside the allowed folders`);
-    return abs;
+    const expanded = String(p).replaceAll("${workspace}", workspace);
+    const abs = isAbsolute(expanded) ? resolve(expanded) : resolve(workspace, expanded);
+    if (existsSync(abs)) {
+      const real = realpathSync(abs);
+      if (!roots.some((r) => real === r || real.startsWith(r + sep))) throw new CapError(403, "forbidden", `Path ${abs} is outside the allowed folders`);
+      if (isCredentialPath(real)) throw new CapError(403, "forbidden", "credential files cannot be read through host.fs");
+      return real;
+    }
+    let parent = dirname(abs);
+    while (!existsSync(parent) && parent !== dirname(parent)) parent = dirname(parent);
+    const realParent = realpathSync(parent);
+    const real = resolve(realParent, relative(parent, abs));
+    if (!roots.some((r) => real === r || real.startsWith(r + sep))) throw new CapError(403, "forbidden", `Path ${abs} is outside the allowed folders`);
+    if (isCredentialPath(real)) throw new CapError(403, "forbidden", "credential files cannot be read through host.fs");
+    return real;
   };
   const kindOf = (st) => (st.isDirectory() ? "dir" : st.isFile() ? "file" : st.isSymbolicLink() ? "symlink" : "other");
   const ptyInfo = (s) => ({ id: s.id, pid: s.proc.pid, cwd: s.cwd, shell: s.shell, title: `${s.shell.split("/").pop()} · ${s.cwd.split("/").pop() || "/"}`, cols: s.cols, rows: s.rows, status: s.exit === null ? "running" : "exited", exitCode: s.exit, createdAt: s.createdAt });
@@ -77,7 +111,23 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
       case "storage.kv/set": kv.get(app.manifest.id).set(a.key, JSON.parse(JSON.stringify(a.value))); return {};
       case "storage.kv/delete": kv.get(app.manifest.id).delete(a.key); return {};
       case "storage.kv/list": return { keys: [...kv.get(app.manifest.id).keys()].filter((k) => k.startsWith(a.prefix ?? "")).sort() };
-      case "host.fs/read": return { content: readFileSync(confine(app, a.path), a.encoding === "base64" ? "base64" : "utf8") };
+      case "host.fs/read": {
+        const p = confine(app, a.path);
+        const st = statSync(p);
+        if (!st.isFile()) throw new CapError(400, "invalid_input", "that path is not a file");
+        const ranged = a.offset !== undefined || a.length !== undefined;
+        const offset = ranged ? Number(a.offset ?? 0) : 0;
+        const length = ranged ? Number(a.length ?? MAX_READ) : st.size;
+        if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 0 || length > MAX_READ) throw new CapError(400, "invalid_input", "offset and length must be non-negative and length at most 10 MB");
+        if (!ranged && st.size > MAX_READ) throw new CapError(400, "invalid_input", "file is larger than 10 MB");
+        const n = Math.min(length, Math.max(0, st.size - offset));
+        const fd = openSync(p, "r");
+        const buf = Buffer.alloc(n);
+        let actual;
+        try { actual = readSync(fd, buf, 0, n, offset); } finally { closeSync(fd); }
+        const data = a.encoding === "base64" ? buf.subarray(0, actual).toString("base64") : buf.subarray(0, actual).toString("utf8");
+        return ranged ? { size: st.size, offset, length: actual, eof: offset + actual >= st.size, content: data, data, encoding: a.encoding === "base64" ? "base64" : "utf8" } : { content: data };
+      }
       case "host.fs/write": { const p = confine(app, a.path, true); if (a.createDirs) mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, a.content, a.encoding === "base64" ? "base64" : "utf8"); return {}; }
       case "host.fs/list": { const p = confine(app, a.path); return { entries: readdirSync(p, { withFileTypes: true }).map((d) => { const st = statSync(join(p, d.name)); return { name: d.name, kind: kindOf(st), size: st.size, mtime: Math.round(st.mtimeMs) }; }) }; }
       case "host.fs/stat": { const st = statSync(confine(app, a.path)); return { kind: kindOf(st), size: st.size, mtime: Math.round(st.mtimeMs) }; }
@@ -139,7 +189,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
     }
   }
 
-  const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2", ".wasm": "application/wasm", ".map": "application/json" };
+  const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".wasm": "application/wasm", ".map": "application/json" };
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
@@ -164,6 +214,54 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
       const isShell = auth === shellToken;
       const appId = tokens.get(auth);
       if (!isShell && !appId) return err(res, 401, "unauthenticated", "Missing or unknown token");
+      if (p === "/api/v1/intents" && req.method === "GET") {
+        const intent = url.searchParams.get("intent");
+        const fileData = { path: url.searchParams.get("path") ?? undefined, name: url.searchParams.get("name") ?? undefined, mime: url.searchParams.get("mime") ?? undefined };
+        const hasFileData = !!(fileData.path || fileData.name || fileData.mime);
+        const handlers = [...apps.values()].flatMap((a) => (a.manifest.intents ?? []).filter((d) => (!intent || d.intent === intent) && (!hasFileData || intentAccepts(d, fileData))).map((d) => ({ id: `${a.manifest.id}/${d.action ?? `view:${d.view}`}`, intent: d.intent, appId: a.manifest.id, appName: a.manifest.name, title: d.title, kind: d.action ? "action" : "view", ...(d.action ? { action: d.action } : {}), ...(d.view ? { view: d.view } : {}), ...(d.types?.length ? { types: d.types } : {}), ...(d.extensions?.length ? { extensions: d.extensions } : {}) })));
+        return json(res, 200, { handlers });
+      }
+      if (p === "/api/v1/fs/blob" && (req.method === "GET" || req.method === "HEAD")) {
+        const app = appId ? apps.get(appId) : null;
+        const raw = url.searchParams.get("path");
+        if (!raw) return err(res, 400, "invalid_input", "path is required");
+        try {
+          let file;
+          if (app) file = confine(app, raw);
+          else {
+            if (noWorkspace) return err(res, 400, "invalid_input", "This workspace has no folder.");
+            const expanded = raw.replaceAll("${workspace}", workspace);
+            file = isAbsolute(expanded) ? resolve(expanded) : resolve(workspace, expanded);
+            const real = realpathSync(file), rootPath = realpathSync(workspace);
+            if (!real.startsWith(rootPath + sep) && real !== rootPath) return err(res, 403, "forbidden", "path is outside the workspace");
+            file = real;
+            if (isCredentialPath(file)) return err(res, 403, "forbidden", "credential files cannot be read through host.fs");
+          }
+          const st = statSync(file);
+          if (!st.isFile()) return err(res, 400, "invalid_input", "that path is not a file");
+          const total = st.size;
+          const etag = `"${total.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+          const range = req.headers.range;
+          let start = 0, end = Math.min(total - 1, MAX_READ - 1), status = total > MAX_READ ? 206 : 200;
+          if (range !== undefined) {
+            const match = /^bytes=(\d+)-(\d+)$/.exec(range);
+            if (!match || total === 0) { res.writeHead(416, { ...cors, "content-range": `bytes */${total}`, "accept-ranges": "bytes", etag }); return res.end(); }
+            start = Number(match[1]); const requestedEnd = Number(match[2]);
+            if (!Number.isSafeInteger(start) || !Number.isSafeInteger(requestedEnd) || requestedEnd < start || start >= total) { res.writeHead(416, { ...cors, "content-range": `bytes */${total}`, "accept-ranges": "bytes", etag }); return res.end(); }
+            end = Math.min(requestedEnd, total - 1, start + MAX_READ - 1); status = 206;
+          }
+          const ext = file.slice(file.lastIndexOf(".")).toLowerCase();
+          const headers = { ...cors, "accept-ranges": "bytes", "content-type": MIME[ext] ?? "application/octet-stream", "content-length": String(Math.max(0, end - start + 1)), etag, ...(status === 206 ? { "content-range": `bytes ${start}-${end}/${total}` } : {}) };
+          res.writeHead(status, headers);
+          if (req.method === "HEAD" || total === 0) return res.end();
+          createReadStream(file, { start, end }).pipe(res);
+          return;
+        } catch (e) {
+          if (e instanceof CapError) return err(res, e.status, e.code, e.message, e.detail);
+          if (e?.code === "ENOENT") return err(res, 404, "not_found", "file not found");
+          return err(res, 500, "internal", e?.message ?? String(e));
+        }
+      }
       if (p === "/api/v1/apps" && req.method === "GET") return json(res, 200, [...apps.values()].map((a) => ({ id: a.manifest.id, version: a.manifest.version, name: a.manifest.name, manifest: a.manifest, enabled: true })));
       if ((m = p.match(/^\/api\/v1\/apps\/([^/]+)\/token$/)) && req.method === "POST") { const a = apps.get(m[1]); return a ? json(res, 200, { token: a.token, expiresAt: Date.now() + 86400000 }) : err(res, 404, "not_found", "no such app"); }
       if (p === "/api/v1/contexts") return json(res, 200, { local: [{ id: "local:dev", name: "Dev", folder: workspace }], accounts: [], active: { workspace: "local:dev" } });

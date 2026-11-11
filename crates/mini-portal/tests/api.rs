@@ -1,5 +1,8 @@
 //! HTTP integration tests: each test spawns a real portal on port 0 in a temp dir.
 
+#[path = "common/mod.rs"]
+mod common;
+use common::audience_package;
 use mini_portal::{serve, PortalConfig, RunningPortal};
 use serde_json::{json, Value};
 use std::io::Write;
@@ -526,6 +529,12 @@ fn org_required_listing_and_effective_template() {
     assert_eq!(r["listing"]["availability"], "required");
     let pkg2 = p.ok(p.upload(&w.op, &package("dev.acme.notes", "1.0.0", &[]), &[("scopeKind", "org"), ("scopeId", &w.org)]));
     assert_eq!(pkg2["listing"]["availability"], "available");
+    let personal = audience_package("dev.acme.personal", "person");
+    assert_eq!(p.upload(&w.op, &personal, &[("scopeKind", "org"), ("scopeId", &w.org), ("availability", "required")]).0, 400);
+    p.ok(p.upload(&w.op, &personal, &[("scopeKind", "org"), ("scopeId", &w.org)]));
+    assert_eq!(p.post(&format!("/orgs/{}/templates", w.org), &w.op, json!({"name": "bad", "items": [{"packageId": "dev.acme.personal", "required": true}]})).0, 400);
+    let suggested = p.ok(p.post(&format!("/orgs/{}/templates", w.org), &w.op, json!({"name": "Personal", "items": [{"packageId": "dev.acme.personal", "required": false}]})));
+    assert_eq!(suggested["template"]["items"][0]["required"], false);
     p.ok(p.upload(&w.op, &package("dev.acme.wsonly", "1.0.0", &[]), &[("scopeKind", "workspace"), ("scopeId", &w.eng)]));
     // org template: notes suggested; workspace template makes notes required and adds the ws app
     let t = p.ok(p.post(

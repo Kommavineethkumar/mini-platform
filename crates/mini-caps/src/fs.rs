@@ -46,6 +46,14 @@ fn kind_of(ft: std::fs::FileType) -> &'static str {
     }
 }
 
+fn credential_path(path: &std::path::Path) -> bool {
+    let parts: Vec<String> = path.components().filter_map(|c| c.as_os_str().to_str()).map(|s| s.to_ascii_lowercase()).collect();
+    let blocked_dirs = [".ssh", ".aws", ".azure", ".gnupg", ".kube"];
+    if parts.iter().any(|p| blocked_dirs.contains(&p.as_str())) { return true; }
+    if parts.iter().any(|p| matches!(p.as_str(), ".netrc" | ".npmrc" | ".pypirc" | ".git-credentials")) { return true; }
+    parts.windows(2).any(|w| matches!((w[0].as_str(), w[1].as_str()), (".config", "gcloud" | "gh" | "azure") | (".docker", "config.json")))
+}
+
 fn decode_content(args: &Value) -> MiniResult<Vec<u8>> {
     let content = arg_str(args, "content")?;
     match opt_str(args, "encoding").unwrap_or("utf8") {
@@ -150,6 +158,9 @@ fn run(call: CapCall) -> MiniResult<Value> {
             if !exists {
                 return Err(MiniError::not_found("file not found"));
             }
+            if credential_path(&path) {
+                return Err(MiniError::forbidden("credential files cannot be read through host.fs"));
+            }
             let md = std::fs::metadata(&path).map_err(|e| io_err(e, "file"))?;
             if !md.is_file() {
                 return Err(MiniError::invalid("that path is not a file"));
@@ -207,7 +218,7 @@ fn run(call: CapCall) -> MiniResult<Value> {
                 _ => return Err(MiniError::invalid("`encoding` must be \"utf8\" or \"base64\"")),
             };
             if ranged {
-                Ok(json!({ "size": md.len(), "offset": offset, "length": read_len, "eof": offset.saturating_add(read_len as u64) >= md.len(), "data": data, "encoding": encoding }))
+                Ok(json!({ "size": md.len(), "offset": offset, "length": read_len, "eof": offset.saturating_add(read_len as u64) >= md.len(), "content": data.clone(), "data": data, "encoding": encoding }))
             } else {
                 Ok(json!({ "content": data, "encoding": encoding, "size": read_len }))
             }

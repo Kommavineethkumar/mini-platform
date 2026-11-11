@@ -627,9 +627,17 @@ pub async fn apply_templates(state: &S, ctx: &Context) -> MiniResult<Value> {
                 download(state, &acct_id, pid, it["version"].as_str()).await.map(|b| (b, format!("portal:{acct_id}")))
             };
             match fetched {
-                Ok((bytes, source)) => match apps::begin_install(state, bytes, scope.clone(), &source, true, true) {
-                    Ok(_) => installed.push(pid.to_string()),
-                    Err(e) => tracing::warn!(package = pid, error = %e.message, "required app install failed"),
+                Ok((bytes, source)) => match apps::parse_package(bytes) {
+                    Ok(pkg) if pkg.manifest.audience.as_deref() == Some("person") => {
+                        let mut suggestion = it.clone();
+                        suggestion["required"] = Value::Bool(false);
+                        suggested.push(suggestion);
+                    }
+                    Ok(pkg) => match apps::begin_install(state, pkg.bytes, scope.clone(), &source, true, true) {
+                        Ok(_) => installed.push(pid.to_string()),
+                        Err(e) => tracing::warn!(package = pid, error = %e.message, "required app install failed"),
+                    },
+                    Err(e) => tracing::warn!(package = pid, error = %e.message, "required app package was invalid"),
                 },
                 Err(e) => tracing::warn!(package = pid, error = %e.message, "required app download failed"),
             }

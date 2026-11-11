@@ -151,6 +151,9 @@ pub struct Manifest {
     pub icon: Option<String>,
     #[serde(default = "default_category")]
     pub category: String,
+    /// `any` (default) or `person`; person apps cannot be required or placed on team dashboards.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<String>,
     #[serde(default)]
     pub entry: Entry,
     #[serde(default)]
@@ -325,7 +328,7 @@ pub const SKILLS_PATH_MAX: usize = 200;
 pub const WIDGET_SIZES: &[&str] = &["s", "m", "l", "xl"];
 pub const WIDGET_MIN_REFRESH_SEC: u32 = 30;
 /// The intents every Mini knows (CONTRACT § 3.8). Apps may also use their own (`acme.thing`).
-pub const STANDARD_INTENTS: &[&str] = &["share.text", "share.url", "share.file", "open.url", "create.note", "create.task", "ask.agent"];
+pub const STANDARD_INTENTS: &[&str] = &["share.text", "share.url", "share.file", "open.url", "open.file", "create.note", "create.task", "ask.agent"];
 
 /// A widget (CONTRACT § 3.7).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -375,11 +378,18 @@ pub struct IntentDef {
     /// Empty: any. Lets the Editor take `open.url` for `file:` URLs without showing up for web pages.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub schemes: Vec<String>,
+    /// MIME types accepted by `open.file` or `share.file`; supports wildcards such as `image/*`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types: Vec<String>,
+    /// File extensions accepted by `open.file` or `share.file`; leading dots are optional.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<String>,
 }
 
 fn default_category() -> String {
     "other".into()
 }
+
 fn default_roles() -> Vec<String> {
     vec!["desktop".into()]
 }
@@ -532,6 +542,9 @@ impl Manifest {
         }
         if semver::Version::parse(&self.version).is_err() {
             return Err(MiniError::invalid("version must be semver"));
+        }
+        if self.audience.as_deref().is_some_and(|a| !matches!(a, "any" | "person")) {
+            return Err(MiniError::invalid("audience must be \"any\" or \"person\""));
         }
         self.validate_kind()?;
         for v in &self.views {
@@ -745,6 +758,20 @@ impl Manifest {
             }
             if i.schemes.len() > 10 || i.schemes.iter().any(|x| x.is_empty() || x.len() > 32 || !x.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '+' | '-' | '.'))) {
                 return Err(MiniError::invalid(format!("intent {}: schemes must be lowercase URL schemes like https or file", i.intent)));
+            }
+            if i.types.len() > 32 || i.types.iter().any(|x| {
+                let Some((major, minor)) = x.split_once('/') else { return true };
+                major.is_empty() || minor.is_empty() || x.len() > 128
+                    || !major.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+                    || !(minor == "*" || minor.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '-')))
+            }) {
+                return Err(MiniError::invalid(format!("intent {}: types must be MIME types, optionally with a wildcard subtype", i.intent)));
+            }
+            if i.extensions.len() > 32 || i.extensions.iter().any(|x| {
+                let x = x.strip_prefix('.').unwrap_or(x);
+                x.is_empty() || x.len() > 32 || !x.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+            }) {
+                return Err(MiniError::invalid(format!("intent {}: extensions must be file extensions without path separators", i.intent)));
             }
             if let Some(m) = &i.map {
                 if m.len() > 50 || m.keys().any(|k| k.is_empty() || k.len() > 100) {
@@ -1267,6 +1294,19 @@ mod tests {
     }
 
     #[test]
+    fn audience_is_optional_and_restricted_to_any_or_person() {
+        let mut m = sample();
+        m.validate().unwrap();
+        m.audience = Some("any".into());
+        m.validate().unwrap();
+        assert_eq!(serde_json::to_value(&m).unwrap()["audience"], "any");
+        m.audience = Some("person".into());
+        m.validate().unwrap();
+        m.audience = Some("team".into());
+        assert!(m.validate().is_err());
+    }
+
+    #[test]
     fn view_keep_alive_is_optional_and_round_trips() {
         let m = sample();
         assert!(!m.views[0].keep_alive);
@@ -1334,6 +1374,7 @@ mod tests {
         m.intents = vec![
             i(serde_json::json!({"intent": "share.url", "title": "Save to Notes", "action": "notes.create.v1", "map": {"text": "$.url"}})),
             i(serde_json::json!({"intent": "create.note", "title": "New note", "view": "main"})),
+            i(serde_json::json!({"intent": "open.file", "title": "Open file", "action": "notes.create.v1", "types": ["application/pdf", "image/*"], "extensions": ["pdf", ".png"]})),
         ];
         m.validate().unwrap();
         let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
@@ -1346,6 +1387,8 @@ mod tests {
         assert!(bad(1, &|x| x.map = Some(Default::default())), "map needs an action");
         assert!(bad(0, &|x| x.intent = "Share URL".into()));
         assert!(bad(0, &|x| x.intent = "share".into()));
+        assert!(bad(2, &|x| x.types = vec!["image/".into()]));
+        assert!(bad(2, &|x| x.extensions = vec!["../pdf".into()]));
         let mut dup = m.clone();
         dup.intents.push(dup.intents[0].clone());
         assert!(dup.validate().is_err());

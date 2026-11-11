@@ -220,6 +220,7 @@ async fn read_supports_bounded_ranges_on_large_files() {
     assert_eq!(result["offset"], file_size - 3);
     assert_eq!(result["length"], 3);
     assert_eq!(result["eof"], true);
+    assert_eq!(result["content"], "AH//");
     assert_eq!(result["data"], "AH//");
     assert_eq!(result["encoding"], "base64");
 
@@ -242,6 +243,33 @@ async fn read_supports_bounded_ranges_on_large_files() {
         .await
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidInput);
+}
+
+#[tokio::test]
+async fn read_refuses_credential_paths_and_symlink_aliases() {
+    let f = fx();
+    let ssh = f.ws.join(".ssh");
+    std::fs::create_dir_all(&ssh).unwrap();
+    std::fs::write(ssh.join("key"), "private key").unwrap();
+    assert_eq!(
+        f.call("read", json!({"path": ".ssh/key"}))
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::Forbidden
+    );
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(ssh.join("key"), f.ws.join("key-alias")).unwrap();
+        assert_eq!(
+            f.call("read", json!({"path": "key-alias"}))
+                .await
+                .unwrap_err()
+                .code,
+            ErrorCode::Forbidden
+        );
+    }
 }
 
 #[tokio::test]

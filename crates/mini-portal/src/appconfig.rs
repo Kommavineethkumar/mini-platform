@@ -570,6 +570,20 @@ fn guard(tx: &mut dyn Tx, scope: &ScopeIds, app_id: &str, level: Level, next: &M
             return Err(boardcfg::orphan_error(bad));
         }
     }
+    if app_id == DASHBOARD_ID {
+        if let Some(items) = next.get(DASHBOARD_LAYOUT_KEY).and_then(|v| v.get("items")).and_then(Value::as_array) {
+            for item in items {
+                let Some(widget) = item.get("widget").and_then(Value::as_str) else { continue };
+                let app_id = widget.strip_prefix("app:").or_else(|| widget.strip_prefix("action:")).and_then(|rest| rest.split_once(':').map(|(id, _)| id));
+                let Some(app_id) = app_id else { continue };
+                let person_only = tx.versions(app_id)?.into_iter().max_by_key(|v| semver::Version::parse(&v.version).ok())
+                    .is_some_and(|v| v.manifest["audience"].as_str() == Some("person"));
+                if person_only {
+                    return Err(MiniError::invalid(format!("Person-only app {app_id} cannot be placed on a team dashboard.")));
+                }
+            }
+        }
+    }
     Ok(())
 }
 

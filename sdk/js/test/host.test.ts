@@ -45,6 +45,18 @@ describe("capabilities: request shapes", () => {
     expect(calls[5]!.body).toEqual({ path: "/w/d", recursive: true });
   });
 
+  it("reads bounded fs ranges and fetches authenticated blob ranges", async () => {
+    const { mini, calls } = await readyMini((c) => {
+      if (c.url.endsWith("/host.fs/read")) return { json: { size: 100, offset: 20, length: 4, eof: false, content: "YWJjZA==", encoding: "base64" } };
+      return new Response("data", { status: 206, headers: { "content-range": "bytes 20-23/100" } });
+    });
+    expect(await mini.fs.read("report.pdf", { offset: 20, length: 4, encoding: "base64" })).toEqual({ size: 100, offset: 20, length: 4, eof: false, content: "YWJjZA==", data: "YWJjZA==", encoding: "base64" });
+    const response = await mini.fs.fetchBlobRange("report.pdf", { start: 20, end: 23 });
+    expect(response.status).toBe(206);
+    expect(calls[0]!.body).toEqual({ path: "report.pdf", encoding: "base64", offset: 20, length: 4 });
+    expect(calls[1]).toMatchObject({ method: "GET", url: "http://127.0.0.1:7410/api/v1/fs/blob?path=report.pdf", headers: { Authorization: "Bearer tok_0123456789abcdef", Range: "bytes=20-23" } });
+  });
+
   it("maps host errors to MiniApiError with the contract code", async () => {
     const { mini } = await readyMini(() => ({ status: 403, json: { error: { code: "capability_not_granted", message: "host.fs is not granted", detail: { capability: "host.fs" } } } }));
     const e = await mini.cap("host.fs", "read", { path: "/x" }).catch((x) => x);

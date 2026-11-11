@@ -245,6 +245,11 @@ fn the_dashboards_team_layout_works_without_uploading_the_app_and_is_checked_on_
     let (st, e) = p.put(&url, &w.op, json!({"values": {"layoutMode": "locked"}}));
     assert_eq!(st, 400, "{e}");
 
+    p.ok(p.upload(&w.op, &audience_package("dev.test.personal", "person"), &[("scopeKind", "org"), ("scopeId", &w.org)]));
+    let (st, e) = p.put(&url, &w.op, json!({"values": {"layout": {"items": ["app:dev.test.personal:home"]}}}));
+    assert_eq!(st, 400, "{e}");
+    assert!(e["error"]["message"].as_str().unwrap().contains("Person-only app"), "{e}");
+
     let r = p.ok(p.put(&url, &w.op, json!({"values": {"layout": layout, "layoutMode": "fixed"}})));
     assert_eq!(r["values"]["layoutMode"], "fixed");
     assert_eq!(r["sources"]["layout"], "org");

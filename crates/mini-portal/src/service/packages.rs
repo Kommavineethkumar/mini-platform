@@ -79,6 +79,9 @@ pub fn check_publish(tx: &mut dyn Tx, user: &User, scan: &ScanResult, input: &Pu
         if !matches!(input.scope_kind, ScopeKind::Org | ScopeKind::Workspace) {
             return Err(MiniError::invalid("Only org and workspace listings can be required."));
         }
+        if m.audience.as_deref() == Some("person") {
+            return Err(MiniError::invalid("A person-only app cannot be required in an organization or workspace."));
+        }
         perm::require(tx, user, Perm::RequireListing, &Target::Scope(input.scope_kind, scope_id))?;
     }
     if let Some(p) = tx.package_by_id(&m.id)? {
@@ -176,12 +179,15 @@ pub fn request_listing(tx: &mut dyn Tx, user: &User, package_id: &str, version: 
     if !may_publish_version(tx, user, &p, None)? {
         return Err(MiniError::forbidden("Only the publisher can list this package."));
     }
-    tx.version(package_id, version)?.ok_or_else(|| MiniError::not_found("Version not found."))?;
+    let package_version = tx.version(package_id, version)?.ok_or_else(|| MiniError::not_found("Version not found."))?;
     let scope_id = normalized_scope_id(user, &input)?;
     perm::require(tx, user, Perm::Publish, &Target::Scope(input.scope_kind, scope_id.clone()))?;
     if input.availability == Availability::Required {
         if !matches!(input.scope_kind, ScopeKind::Org | ScopeKind::Workspace) {
             return Err(MiniError::invalid("Only org and workspace listings can be required."));
+        }
+        if package_version.manifest["audience"].as_str() == Some("person") {
+            return Err(MiniError::invalid("A person-only app cannot be required in an organization or workspace."));
         }
         perm::require(tx, user, Perm::RequireListing, &Target::Scope(input.scope_kind, scope_id.clone()))?;
     }
@@ -551,6 +557,9 @@ pub fn decide(tx: &mut dyn Tx, user: &User, id: &str, input: DecideIn) -> MiniRe
             if l.availability == Availability::Required && input.decision == "approve" {
                 if !matches!(l.scope_kind, ScopeKind::Org | ScopeKind::Workspace) {
                     return Err(MiniError::invalid("Only org and workspace listings can be required."));
+                }
+                if tx.version(&l.package_id, &l.version)?.is_some_and(|v| v.manifest["audience"].as_str() == Some("person")) {
+                    return Err(MiniError::invalid("A person-only app cannot be required in an organization or workspace."));
                 }
                 perm::require(tx, user, Perm::RequireListing, &target)?;
             }

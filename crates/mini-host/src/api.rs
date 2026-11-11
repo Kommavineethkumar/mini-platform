@@ -100,6 +100,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/skills/read", get(read_skill))
         .route("/intents", get(list_intents))
         .route("/intents/deliver", post(deliver_intent).layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)))
+        .route("/fs/blob", get(crate::blob::get).head(crate::blob::get))
         .route("/actions", get(list_actions))
         .route("/actions/invoke", post(invoke))
         .route("/actions/ui-result", post(ui_result))
@@ -973,7 +974,14 @@ async fn list_intents(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
     let ctx = ctx_from_query(&s, &q)?;
     let intent = q.get("intent").map(String::as_str).filter(|i| !i.is_empty());
     let from = q.get("from").map(String::as_str).filter(|i| !i.is_empty());
-    ok(crate::intents::list_json(&s, &ctx, intent, from)?)
+    let file_data = if matches!(intent, Some("open.file" | "share.file")) {
+        let mut data = serde_json::Map::new();
+        if let Some(path) = q.get("path") { data.insert("path".into(), json!(path)); }
+        if let Some(name) = q.get("name") { data.insert("name".into(), json!(name)); }
+        if let Some(mime) = q.get("mime") { data.insert("mime".into(), json!(mime)); }
+        (!data.is_empty()).then_some(Value::Object(data))
+    } else { None };
+    ok(crate::intents::list_json(&s, &ctx, intent, from, file_data.as_ref())?)
 }
 
 /// Deliver an intent to the handler the person picked: `{from, intent, data, handler}` (S). See intents.rs.
