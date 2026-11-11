@@ -2,6 +2,7 @@ import "./tokens.css";
 import "./tactile.css";
 import "./keyboard.css";
 export * from "./icons";
+export * from "./contrast";
 export * from "./components";
 export * from "./presence";
 export * from "./toasts";
