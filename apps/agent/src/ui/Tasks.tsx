@@ -63,11 +63,8 @@ function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat
 
 export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void }) {
   const s = useCtl(c);
-  useEffect(() => {
-    void c.loadTasks();
-    const t = setInterval(() => void c.loadTasks(), 2000);
-    return () => clearInterval(t);
-  }, [c]);
+  // Loaded when it opens, then kept in step by events (no timer of its own while nothing changes).
+  useEffect(() => c.watchTasks(), [c]);
   const t = s.tasks;
   const going = t.runs.filter(live);
   const recent = t.runs.filter((r) => !live(r)).slice(0, 20);

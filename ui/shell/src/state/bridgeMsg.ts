@@ -1,6 +1,6 @@
 // Validation of messages that arrive from app iframes (CONTRACT § 5). Pure: callers pass in the expected source.
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
-import { SUGGESTION_OPS, type Context, type Slot, type SuggestionOp } from "@mini/types";
+import { SUGGESTION_OPS, type ApprovalRequest, type Context, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
 import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
 import { parseModeRequest, type TakeoverMode } from "./island";
 import { parseMicMessage, type MicMessage } from "./mic";
@@ -30,12 +30,22 @@ export type AppMessage =
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
   | { type: "suggestion.act"; card: string; op: SuggestionOp }
   | { type: "suggestions.watch"; visible: boolean }
+  // An app's own thread (the Agent's question and request cards): `request.review` only opens the shell's review dialog;
+  // `question.answer` answers or cancels a `question` that app asked (checked by `questionDecision`), answered with
+  // `question.answer.result {re}` when it has an id. Nothing else (permissions, actions, installs, credentials) is decided.
+  | { type: "request.review"; requestId: string }
+  | QuestionAnswerMsg
   | MicMessage;
+
+export interface QuestionAnswerMsg { type: "question.answer"; id?: string; requestId: string; decision: "answer" | "deny"; choiceId?: string; text?: string; done?: true }
 
 export interface MenuSpec { id: string; label: string; icon?: string; danger?: boolean; separator?: boolean; disabled?: boolean }
 
 export const SLOTS: readonly string[] = ["full-page", "pane", "dock", "sidebar-panel", "topbar-island", "window"];
 const LIMITS = { title: 200, text: 500, id: 200, items: 30 };
+/** An inline answer: the host takes at most 2000 characters of text (it checks again). */
+export const ANSWER_LIMITS = { text: 2000, choiceId: 200 };
+const REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
 /** Largest intent `data` the shell passes on (serialised JSON); the host checks the shape (CONTRACT § 3.8). */
 export const INTENT_DATA_MAX = 3 * 1024 * 1024;
 /** The most the Island app may ask for in the band (px). */
@@ -157,6 +167,21 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "suggestions.watch":
       return typeof d.visible === "boolean" ? { type: "suggestions.watch", visible: d.visible } : null;
+    case "request.review": {
+      const requestId = str(d.requestId, LIMITS.id);
+      return requestId && REQUEST_ID.test(requestId) ? { type: "request.review", requestId } : null;
+    }
+    case "question.answer": {
+      const requestId = str(d.requestId, LIMITS.id);
+      if (!requestId || !REQUEST_ID.test(requestId) || (d.decision !== "answer" && d.decision !== "deny")) return null;
+      if (d.decision === "deny") return { type: "question.answer", id, requestId, decision: "deny" }; // a cancel carries nothing else
+      const choiceId = optStr(d.choiceId, ANSWER_LIMITS.choiceId);
+      const text = optStr(d.text, ANSWER_LIMITS.text);
+      if (choiceId === null || text === null || (d.done !== undefined && typeof d.done !== "boolean")) return null;
+      const t = text?.trim() ? text : undefined;
+      if (!choiceId && !t && d.done !== true) return null;
+      return { type: "question.answer", id, requestId, decision: "answer", ...(choiceId ? { choiceId } : {}), ...(t ? { text: t } : {}), ...(d.done === true ? { done: true as const } : {}) };
+    }
     case "mic.start": case "mic.stop": case "mic.cancel": case "mic.devices":
       return parseMicMessage(d); // needs an id (every answer is addressed to it)
     case "island.mode": {
@@ -180,4 +205,45 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     default:
       return null; // includes messages meant for the app (init, theme …) bounced back at us
   }
+}
+
+/** The request was made by `appId` itself (as the app, or as its agent run). */
+export const requestFromApp = (r: Pick<ApprovalRequest, "actor">, appId: string): boolean =>
+  (r.actor?.kind === "agent" || r.actor?.kind === "app") && r.actor.appId === appId;
+
+export type QuestionDecision = { ok: true; decision: "answer" | "deny"; answer?: QuestionAnswer } | { ok: false; reason: string };
+
+/**
+ * May the app `appId` answer request `r` the way `msg` says, and with what? Only a pending `question` that this very app
+ * asked, routed to the person; the answer must fit the question (one of its choices, text only when it takes text, Done
+ * only when it waits for a tab). Everything else is refused: an app can never approve permissions, actions, installs or
+ * credentials through this, nor answer another app's question.
+ */
+export function questionDecision(r: ApprovalRequest | undefined, msg: Pick<QuestionAnswerMsg, "requestId" | "decision" | "choiceId" | "text" | "done">, appId: string): QuestionDecision {
+  const gone = "This question has already been answered or has expired.";
+  if (!r || r.id !== msg.requestId) return { ok: false, reason: gone };
+  if (r.kind !== "question") return { ok: false, reason: "Only a question can be answered from here. Review this request in Mini." };
+  if (!requestFromApp(r, appId)) return { ok: false, reason: "This question was asked by another app." };
+  if (r.status !== "pending") return { ok: false, reason: gone };
+  if (r.routedTo && r.routedTo !== "user") return { ok: false, reason: "An admin of your organization answers this question." };
+  if (msg.decision === "deny") return { ok: true, decision: "deny" };
+  const d = (r.detail ?? {}) as { choices?: unknown; allowText?: unknown; waitFor?: unknown };
+  const choices = Array.isArray(d.choices) ? d.choices.filter((c): c is { id: string } => !!c && typeof (c as { id?: unknown }).id === "string").map((c) => c.id) : [];
+  const answer: QuestionAnswer = {};
+  if (msg.choiceId) {
+    if (!choices.includes(msg.choiceId)) return { ok: false, reason: "That is not one of the choices." };
+    answer.choiceId = msg.choiceId;
+  }
+  const text = msg.text?.trim();
+  if (text) {
+    if (d.allowText !== true) return { ok: false, reason: "This question does not take a typed answer." };
+    if (text.length > ANSWER_LIMITS.text) return { ok: false, reason: `Keep the answer under ${ANSWER_LIMITS.text} characters.` };
+    answer.text = text;
+  }
+  if (msg.done) {
+    if (!d.waitFor) return { ok: false, reason: "This question is not waiting for a tab." };
+    answer.done = true;
+  }
+  if (!answer.choiceId && !answer.text && !answer.done) return { ok: false, reason: "Choose an option or write an answer." };
+  return { ok: true, decision: "answer", answer };
 }

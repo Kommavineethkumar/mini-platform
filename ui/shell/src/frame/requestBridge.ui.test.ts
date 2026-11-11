@@ -1,0 +1,184 @@
+// @vitest-environment happy-dom
+// An app's own thread asks the shell to review a request over the pane, or to answer a question it asked. The host lets
+// only the shell decide requests; the shell decides only questions, and only the asking app's own: never permissions,
+// actions, installs or credentials. The review dialog answers a question with its choices or text (never "Allow").
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { ApprovalRequest } from "@mini/types";
+import { api } from "../api/client";
+import { layout, pendingRequests, reviewRequestId, route } from "../state/store";
+import { registerFrame } from "./bridge";
+import "./commands";
+import { RequestReview, Toasts } from "./Overlays";
+
+vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
+
+const HOST = "http://127.0.0.1:7410";
+const AGENT = "dev.mini.agent";
+const fakeWin = () => ({ postMessage: vi.fn() }) as unknown as Window & { postMessage: ReturnType<typeof vi.fn> };
+const say = (source: Window, data: unknown) => { window.dispatchEvent(new MessageEvent("message", { data, source: source as unknown as MessageEventSource, origin: "null" })); };
+const flush = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+const question = (o: Partial<ApprovalRequest> = {}, detail: Record<string, unknown> = {}): ApprovalRequest => ({
+  id: "req_q", kind: "question", actor: { kind: "agent", runId: "run_1", appId: AGENT }, summary: "Which day works?", risk: "low", status: "pending",
+  limits: {}, createdAt: Date.now(), expiresAt: Date.now() + 600_000, routedTo: "user",
+  detail: { prompt: "Which day works?", choices: [{ id: "tue", label: "Tuesday" }, { id: "wed", label: "Wednesday" }], allowText: true, ...detail }, ...o,
+});
+const action = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => ({ ...question(), id: "req_a", kind: "action", action: "notes.delete.v1", summary: "Delete a note", detail: { input: { id: "n1" } }, ...o });
+
+const regs: { unregister(): void }[] = [];
+let decide: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  decide = vi.fn(async () => ({}) as never);
+  vi.spyOn(api, "decide").mockImplementation(decide as never);
+  vi.spyOn(api, "requests").mockImplementation(async () => pendingRequests.value);
+  reviewRequestId.value = null;
+  route.value = "";
+});
+afterEach(() => {
+  regs.splice(0).forEach((r) => r.unregister());
+  pendingRequests.value = [];
+  reviewRequestId.value = null;
+  vi.restoreAllMocks();
+});
+const frame = (appId = AGENT) => {
+  const win = fakeWin();
+  regs.push(registerFrame({ itemId: `item-${appId}`, appId, win, hostOrigin: HOST, handler: vi.fn() }));
+  return win;
+};
+const replies = (win: { postMessage: ReturnType<typeof vi.fn> }) => win.postMessage.mock.calls.map((c) => c[0]).filter((m) => m?.type === "question.answer.result");
+
+describe("question.answer from an app's thread", () => {
+  it("answers the app's own question with a choice, a typed answer or a cancel, and says how it went", async () => {
+    pendingRequests.value = [question()];
+    const win = frame();
+    say(win, { mini: 1, type: "question.answer", id: "q1", requestId: "req_q", decision: "answer", choiceId: "tue" });
+    await flush();
+    expect(decide).toHaveBeenCalledWith("req_q", "answer", undefined, undefined, { choiceId: "tue" });
+    expect(replies(win)).toEqual([{ mini: 1, type: "question.answer.result", re: "q1", ok: true }]);
+    say(win, { mini: 1, type: "question.answer", id: "q2", requestId: "req_q", decision: "answer", text: "Thursday after 3" });
+    await flush();
+    expect(decide).toHaveBeenLastCalledWith("req_q", "answer", undefined, undefined, { text: "Thursday after 3" });
+    say(win, { mini: 1, type: "question.answer", id: "q3", requestId: "req_q", decision: "deny" });
+    await flush();
+    expect(decide).toHaveBeenLastCalledWith("req_q", "deny", undefined, undefined, undefined);
+    expect(decide.mock.calls.every((c) => c[1] === "answer" || c[1] === "deny")).toBe(true);
+  });
+
+  it("never decides anything that is not a question, nor another app's question", async () => {
+    pendingRequests.value = [action(), question({ id: "req_notes", actor: { kind: "agent", runId: "r", appId: "dev.mini.notes" } })];
+    const win = frame();
+    say(win, { mini: 1, type: "question.answer", id: "a1", requestId: "req_a", decision: "answer", choiceId: "tue" });
+    say(win, { mini: 1, type: "question.answer", id: "a2", requestId: "req_a", decision: "deny" });
+    say(win, { mini: 1, type: "question.answer", id: "a3", requestId: "req_notes", decision: "answer", choiceId: "tue" });
+    // A permission decision is not even a valid message.
+    say(win, { mini: 1, type: "question.answer", id: "a4", requestId: "req_a", decision: "allow_always" });
+    await flush();
+    expect(decide).not.toHaveBeenCalled();
+    const r = replies(win);
+    expect(r.map((x) => [x.re, x.ok])).toEqual([["a1", false], ["a2", false], ["a3", false]]);
+    expect(r[0].error).toContain("Only a question");
+    expect(r[2].error).toContain("another app");
+  });
+
+  it("checks the answer against the question, and a request it does not know yet is looked up once", async () => {
+    pendingRequests.value = [];
+    const later = question({ id: "req_late" }, { allowText: false });
+    vi.spyOn(api, "requests").mockImplementation(async () => [later]);
+    const win = frame();
+    say(win, { mini: 1, type: "question.answer", id: "t1", requestId: "req_late", decision: "answer", text: "typed" });
+    await flush();
+    expect(decide).not.toHaveBeenCalled();
+    expect(replies(win)[0]).toMatchObject({ re: "t1", ok: false, error: expect.stringContaining("typed answer") });
+    say(win, { mini: 1, type: "question.answer", id: "t2", requestId: "req_late", decision: "answer", choiceId: "wed" });
+    await flush();
+    expect(decide).toHaveBeenCalledWith("req_late", "answer", undefined, undefined, { choiceId: "wed" });
+  });
+
+  it("passes the host's refusal back to the app", async () => {
+    pendingRequests.value = [question()];
+    decide.mockRejectedValueOnce(Object.assign(new Error("This request is already allowed."), { code: "conflict" }));
+    const win = frame();
+    say(win, { mini: 1, type: "question.answer", id: "e1", requestId: "req_q", decision: "answer", choiceId: "tue" });
+    await flush();
+    expect(replies(win)[0]).toMatchObject({ re: "e1", ok: false, error: expect.stringMatching(/already/i) });
+  });
+});
+
+describe("request.review from an app's thread", () => {
+  it("opens the review dialog over the pane for the app's own request, and the Requests page otherwise", async () => {
+    pendingRequests.value = [action(), action({ id: "req_x", actor: { kind: "app", appId: "dev.mini.notes" } })];
+    const win = frame();
+    say(win, { mini: 1, type: "request.review", requestId: "req_a" });
+    await flush();
+    expect(reviewRequestId.value).toBe("req_a");
+    expect(decide).not.toHaveBeenCalled(); // reviewing decides nothing
+    reviewRequestId.value = null;
+    say(win, { mini: 1, type: "request.review", requestId: "req_x" });
+    await flush();
+    expect(reviewRequestId.value).toBeNull();
+    expect(route.value).toBe("requests/req_x");
+    say(win, { mini: 1, type: "request.review", requestId: "req_gone" });
+    await flush();
+    expect(route.value).toBe("requests/req_gone");
+  });
+});
+
+describe("RequestReview for a question", () => {
+  let root: HTMLElement;
+  beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+  afterEach(() => { act(() => { render(null, root); }); root.remove(); });
+  const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("button")];
+  const button = (t: string) => buttons().find((b) => b.textContent?.trim() === t);
+
+  it("answers with a choice or text, or cancels; it offers no Allow buttons", async () => {
+    pendingRequests.value = [question()];
+    reviewRequestId.value = "req_q";
+    act(() => { render(h(RequestReview, { id: "req_q" }), root); });
+    expect(document.body.textContent).toContain("Which day works?");
+    expect(button("Allow once")).toBeUndefined();
+    expect(button("Always allow")).toBeUndefined();
+    const radios = [...document.querySelectorAll<HTMLButtonElement>('[role="radiogroup"] [role="radio"]')];
+    expect(radios.map((r) => r.textContent)).toEqual(["Tuesday", "Wednesday"]);
+    act(() => { button("Send answer")!.click(); });
+    expect(document.body.textContent).toContain("Pick a choice or write an answer.");
+    act(() => { radios[1]!.click(); });
+    await act(async () => { button("Send answer")!.click(); await flush(); });
+    expect(decide).toHaveBeenCalledWith("req_q", "answer", undefined, undefined, { choiceId: "wed" });
+    expect(reviewRequestId.value).toBeNull();
+  });
+
+  it("a typed answer, and Cancel the question", async () => {
+    pendingRequests.value = [question()];
+    act(() => { render(h(RequestReview, { id: "req_q" }), root); });
+    const input = document.querySelector<HTMLInputElement>("input.inp")!;
+    act(() => { input.value = "Friday"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { button("Send answer")!.click(); await flush(); });
+    expect(decide).toHaveBeenLastCalledWith("req_q", "answer", undefined, undefined, { text: "Friday" });
+    act(() => { render(null, root); });
+    act(() => { render(h(RequestReview, { id: "req_q" }), root); });
+    await act(async () => { button("Cancel the question")!.click(); await flush(); });
+    expect(decide).toHaveBeenLastCalledWith("req_q", "deny", undefined, undefined, undefined);
+  });
+
+  it("a hand-off question is answered with Done", async () => {
+    pendingRequests.value = [question({}, { choices: [], allowText: false, waitFor: { kind: "sign-in" } })];
+    act(() => { render(h(RequestReview, { id: "req_q" }), root); });
+    expect(document.body.textContent).toContain("Sign in in the tab");
+    await act(async () => { button("Done")!.click(); await flush(); });
+    expect(decide).toHaveBeenCalledWith("req_q", "answer", undefined, undefined, { done: true });
+  });
+
+  it("other requests keep their Allow buttons, and a question's toast says Answer, not Approve", () => {
+    pendingRequests.value = [action()];
+    act(() => { render(h(RequestReview, { id: "req_a" }), root); });
+    expect(button("Allow once")).toBeTruthy();
+    act(() => { render(null, root); });
+    layout.value = { ...layout.value, items: [] };
+    pendingRequests.value = [question()];
+    act(() => { render(h(Toasts, {}), root); });
+    expect(button("Answer")).toBeTruthy();
+    expect(button("Approve")).toBeUndefined();
+  });
+});

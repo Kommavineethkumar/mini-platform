@@ -1,0 +1,808 @@
+// @vitest-environment happy-dom
+// Wave 2 of the Agent UI in a real DOM: the Tasks view without a timer, one-click schedules, Save as recipe through
+// Recipes, images in the composer and the thread, questions answered inline through the shell, Continue / Retry /
+// Edit & resend, the check-in model with app scopes and the bot's working state, and the side panel's switcher.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { runSummary } from "../src/core/store";
+import type { Conversation, ConvItem, ModelMessage, Run } from "../src/core/types";
+import { ANSWER_TIMEOUT_MS } from "../src/ui/askBridge";
+import { BLUEPRINTS, DEFAULT_CHECKIN_PROMPT, availableBotScopes, scheduleArgsFromHint, scheduleSuggestion } from "../src/ui/bot";
+import { TRIAGE_HINT } from "../src/ui/BotStudio";
+import { Chat } from "../src/ui/Chat";
+import { Controller, recipeIdFor } from "../src/ui/controller";
+import { COMPACT_IMAGE_BYTES, IMAGE_ERRORS, MAX_IMAGES, base64Bytes, imageFromOutput, parseDataUrl, readImage, toBase64 } from "../src/ui/images";
+import { Panel } from "../src/ui/Panel";
+import { RunBody } from "../src/ui/parts";
+import { contextsOf, rewindTo } from "../src/ui/rewind";
+import { RunView } from "../src/ui/RunView";
+import { Tasks } from "../src/ui/Tasks";
+import { action } from "./fake";
+
+type Invoke = (action: string, input: any) => any;
+
+function stub(o: { invoke?: Invoke; actions?: unknown[]; settings?: Record<string, unknown> } = {}) {
+  const data = new Map<string, unknown>();
+  const listeners = new Map<string, Set<(v: any) => void>>();
+  const views: any[] = [];
+  const toasts: string[] = [];
+  const invoked: { action: string; input: any }[] = [];
+  const mini = {
+    context: { workspace: "test" }, settings: o.settings ?? {},
+    on(ev: string, cb: (v: any) => void) {
+      if (!listeners.has(ev)) listeners.set(ev, new Set());
+      listeners.get(ev)!.add(cb);
+      return () => listeners.get(ev)!.delete(cb);
+    },
+    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
+    model: { models: async () => [{ id: "fake", provider: "test", default: true }, { id: "deep", name: "Deep", provider: "test" }] },
+    cap: async (cap: string, op: string, arg: any) => {
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
+        return { swapped: true };
+      }
+      return { actions: o.actions ?? [] };
+    },
+    capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
+    actions: { list: async () => o.actions ?? [] },
+    activity: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, toast(t: string) { toasts.push(t); }, openView(v: unknown) { views.push(v); } },
+    invoke: async (action: string, input: any) => { invoked.push({ action, input }); return o.invoke ? o.invoke(action, input) : { status: "ok", output: {} }; },
+  };
+  return { mini, data, views, toasts, invoked };
+}
+
+const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
+
+let root: HTMLElement;
+let parentDesc: PropertyDescriptor | undefined;
+const controllers: Controller[] = [];
+beforeAll(() => { parentDesc = Object.getOwnPropertyDescriptor(window, "parent"); });
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  controllers.splice(0).forEach((c) => c.dispose());
+  if (parentDesc) Object.defineProperty(window, "parent", parentDesc);
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function setup(o: Parameters<typeof stub>[0] = {}) {
+  const s = stub(o);
+  const c = new Controller(s.mini as never, init);
+  controllers.push(c);
+  await c.load();
+  return { c, ...s };
+}
+const show = async (c: Controller) => { await act(() => render(<Chat c={c} />, root)); };
+const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const btnStarting = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text));
+const byLabel = <T extends Element = HTMLElement>(label: string) => document.querySelector<T>(`[aria-label="${label}"]`);
+const type = async (el: HTMLInputElement | HTMLTextAreaElement, v: string) => { await act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+const settle = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const idle = async (c: Controller) => { await act(async () => { for (let i = 0; i < 6; i++) { await new Promise((r) => setTimeout(r, 5)); await c.session.idle(); } }); };
+
+// ---- fixtures
+const user = (id: string, text: string, attachments?: { kind: string; label: string; mediaType?: string; data?: string }[]): ConvItem => ({ kind: "user", id, text, at: 1, ...(attachments ? { attachments } : {}) });
+const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: 1 });
+const run = (id: string, o: Partial<Run> = {}): Run => ({
+  id, conversationId: "conv_1", title: "Tidy my notes", prompt: "Tidy my notes and tag them", status: "done", startedAt: 1, endedAt: 2, mode: "ask", research: false, maxSteps: 25,
+  steps: [], segments: [{ type: "text", text: `Reply of ${id}.` }], tokens: { inputTokens: 1, outputTokens: 1 }, grantsUsed: [], sources: [], origin: "ui", ...o,
+});
+const chat = (items: ConvItem[], history: ModelMessage[], o: Partial<Conversation> = {}): Conversation => ({ id: "conv_1", title: "Notes", createdAt: 1, updatedAt: 5, items, history, ...o });
+const assistant = (text: string): ModelMessage => ({ role: "assistant", content: [{ type: "text", text }] });
+
+/** Put a chat and its runs in storage, as the loop would have left them. */
+async function seed(c: Controller, conv: Conversation, runs: Run[] = []) {
+  for (const r of runs) {
+    await c.store.saveRun(r);
+  }
+  await c.store.saveConversation(conv, { raw: true });
+  c.set({ convs: await c.store.listConversations() });
+  await act(async () => { await c.open(conv.id); });
+}
+
+const B64 = toBase64(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]));
+const png = (bytes = 64, name = "image.png", typ = "image/png") => new File([new Uint8Array(bytes).fill(7)], name, { type: typ });
+
+// ===========================================================================================================================
+
+describe("1 · Tasks: loaded when it opens, refreshed by events, no timer while idle", () => {
+  it("refreshes once per burst of run events and leaves no timer behind; closed, it does nothing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    const interval = vi.spyOn(globalThis, "setInterval");
+    const { c } = await setup();
+    const load = vi.spyOn(c, "loadTasks");
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(root.textContent).toContain("Last 7 days");
+    expect(vi.getTimerCount()).toBe(0);
+    const ev = (c as unknown as { onEvent(e: unknown): void });
+    for (let i = 0; i < 5; i++) ev.onEvent({ type: "run", run: run("run_live", { status: "running" }) });
+    expect(vi.getTimerCount()).toBe(1); // one coalesced refresh, not five
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+    ev.onEvent({ type: "conversation", conversation: chat([], []) });
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(load).toHaveBeenCalledTimes(3);
+    await act(() => render(null, root));
+    ev.onEvent({ type: "run", run: run("run_live", { status: "done" }) });
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(interval).not.toHaveBeenCalled();
+  });
+
+  it("a run started here shows up in the open Tasks view without any polling interval", async () => {
+    const interval = vi.spyOn(globalThis, "setInterval");
+    const { c } = await setup();
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    await settle(5);
+    expect(root.textContent).toContain("Nothing is running");
+    await act(async () => { await c.send("Write the weekly summary"); });
+    await idle(c);
+    await settle(400);
+    expect(root.querySelector(".trow .t")?.textContent).toBe("Write the weekly summary");
+    expect(interval).not.toHaveBeenCalled();
+  });
+});
+
+// ===========================================================================================================================
+
+describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {
+  it("scheduleArgsFromHint reads the plain schedules blueprints and bots suggest", () => {
+    expect(scheduleArgsFromHint("Weekdays 09:00")).toEqual({ daily: "09:00", weekdays: true });
+    expect(scheduleArgsFromHint("Weekdays at 08:30")).toEqual({ daily: "08:30", weekdays: true });
+    expect(scheduleArgsFromHint("Daily 08:30")).toEqual({ daily: "08:30" });
+    expect(scheduleArgsFromHint("Daily at 18:00")).toEqual({ daily: "18:00" });
+    expect(scheduleArgsFromHint("Every 30m")).toEqual({ every: "30m" });
+    expect(scheduleArgsFromHint("Every 2 hours")).toEqual({ every: "2h" });
+    expect(scheduleArgsFromHint("Every 15 minutes")).toEqual({ every: 15 });
+    expect(scheduleArgsFromHint("Mon 09:00")).toEqual({ daily: "09:00", days: [1] });
+    expect(scheduleArgsFromHint("Every hour")).toEqual({ every: "1h" });
+    expect(scheduleArgsFromHint("hourly")).toEqual({ every: "1h" });
+    expect(scheduleArgsFromHint("Mon, Wed and Fri at 9")).toEqual({ daily: "09:00", days: [1, 3, 5] });
+    expect(scheduleArgsFromHint("Tue Thu 7:05pm")).toEqual({ daily: "19:05", days: [2, 4] });
+    expect(scheduleArgsFromHint("Every day at 6:30 am")).toEqual({ daily: "06:30" });
+    expect(scheduleArgsFromHint("Mon-Fri 07:15")).toEqual({ daily: "07:15", weekdays: true });
+    expect(scheduleArgsFromHint("Mon, Tue, Wed, Thu, Fri 10:00")).toEqual({ daily: "10:00", weekdays: true });
+    expect(scheduleArgsFromHint("Weekends 10:00")).toEqual({ daily: "10:00", days: [0, 6] });
+    for (const bad of ["Mon 9", "Daily 25:00", "Every 0 minutes", "When the build breaks", "Daily", "", undefined]) expect(scheduleArgsFromHint(bad)).toBeUndefined();
+    // Every blueprint's check-in can be turned on in one click.
+    for (const b of BLUEPRINTS) if (b.checkIn) expect(scheduleArgsFromHint(b.checkIn.when)).toBeDefined();
+  });
+
+  it("scheduleSuggestion: the blueprint's at creation, then the bot's own hint, then its unchanged blueprint", () => {
+    const bp = BLUEPRINTS.find((b) => b.id === "research")!;
+    expect(scheduleSuggestion({ id: "c1", botRole: bp.role, botInstructions: bp.instructions })).toEqual({ when: "Daily at 17:00", prompt: bp.checkIn!.prompt, args: { daily: "17:00" } });
+    expect(scheduleSuggestion({ id: "c1", botRole: "Assistant", botInstructions: "", botScheduleHint: "Every 30m" })).toEqual({ when: "Every 30m", prompt: DEFAULT_CHECKIN_PROMPT, args: { every: "30m" } });
+    expect(scheduleSuggestion({ id: "c1", botRole: "Assistant", botInstructions: "" }, { convId: "c1", when: "Weekdays 09:00", prompt: "Hi" })).toMatchObject({ args: { daily: "09:00", weekdays: true } });
+    expect(scheduleSuggestion({ id: "c1", botRole: "Assistant", botInstructions: "" })).toBeUndefined();
+    expect(scheduleSuggestion({ id: "c1", botScheduleHint: "When it rains" })).toEqual({ when: "When it rains", prompt: DEFAULT_CHECKIN_PROMPT });
+  });
+
+  it("a blueprint bot gets Turn on schedule: one click makes the Recipes routine, reloads the list and says so", async () => {
+    let routines: unknown[] = [];
+    const { c, invoked, toasts } = await setup({
+      invoke: (a, input) => {
+        if (a === "recipes.routine.list.v1") return { status: "ok", output: { routines } };
+        if (a === "recipes.routine.create.v1") {
+          routines = [{ id: "rt_new", label: input.label, enabled: true, heartbeat: { conversationId: input.conversationId, prompt: input.prompt }, schedule: { kind: "weekdays", at: "08:30" } }];
+          return { status: "ok", output: { routine: routines[0] } };
+        }
+        return { status: "ok", output: {} };
+      },
+    });
+    const bp = BLUEPRINTS.find((b) => b.id === "morning")!;
+    await act(async () => { await c.createBot("Daybreak", bp.role, bp.instructions, { mode: "read", scopes: bp.scopes, suggest: bp.checkIn }); });
+    await show(c);
+    await settle(10);
+    const strip = root.querySelector<HTMLElement>(".bot-duties")!;
+    expect(strip.textContent).toContain("Weekdays at 08:30");
+    expect(strip.querySelector('[aria-label="Suggested schedule"]')).not.toBeNull();
+    const lists = invoked.filter((x) => x.action === "recipes.routine.list.v1").length;
+    await act(async () => { btn("Turn on schedule")!.click(); await new Promise((r) => setTimeout(r, 20)); });
+    const create = invoked.find((x) => x.action === "recipes.routine.create.v1")!;
+    expect(create.input).toEqual({ label: "Daybreak", conversationId: c.state.conv!.id, prompt: "Write this morning's briefing.", mode: "read", tzOffsetMinutes: -new Date().getTimezoneOffset(), daily: "08:30", weekdays: true });
+    expect(invoked.filter((x) => x.action === "recipes.routine.list.v1").length).toBeGreaterThan(lists);
+    expect(root.querySelector(".bd-row .bd-t")!.textContent).toBe("Daybreak");
+    expect(btn("Turn on schedule")).toBeUndefined();
+    expect(toasts.join(" ")).toContain("Schedule on: Weekdays at 08:30");
+    expect(root.querySelector(".bd-note")!.textContent).toContain("checks in on its own");
+  });
+
+  it("the bot's own botScheduleHint is offered too; Customize… hands everything to Recipes; Not now puts it off", async () => {
+    const { c, data, invoked, views } = await setup({ invoke: (a) => (a === "recipes.routine.list.v1" ? { status: "ok", output: { routines: [] } } : { status: "ok", output: { routine: {} } }) });
+    await act(async () => { await c.createBot("Watcher"); });
+    const id = c.state.conv!.id;
+    data.set(`conv:${id}`, { ...(data.get(`conv:${id}`) as object), botScheduleHint: "Every 30m" });
+    await act(async () => { await c.open(id); });
+    await show(c);
+    await settle(10);
+    expect(root.querySelector(".bot-duties")!.textContent).toContain("Every 30m");
+    await act(() => { btn("Customize…")!.click(); });
+    expect(views).toContainEqual(expect.objectContaining({ app: "dev.mini.recipes", view: "main", params: expect.objectContaining({ conversationId: id, label: "Watcher", prompt: DEFAULT_CHECKIN_PROMPT, schedule: "Every 30m" }) }));
+    await act(async () => { btn("Turn on schedule")!.click(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(invoked.find((x) => x.action === "recipes.routine.create.v1")!.input).toMatchObject({ conversationId: id, label: "Watcher", every: "30m", mode: "ask", prompt: DEFAULT_CHECKIN_PROMPT });
+    // This Recipes stub never lists the new routine, so the suggestion stays until "Not now" puts it off for the session.
+    expect(root.querySelector('[aria-label="Suggested schedule"]')).not.toBeNull();
+    await act(() => { btn("Not now")!.click(); });
+    expect(root.querySelector('[aria-label="Suggested schedule"]')).toBeNull();
+    expect(c.scheduleSuggestion(c.state.conv!)).toBeUndefined();
+  });
+
+  it("a schedule in words Mini cannot set up alone offers only Customize…; a refusal is said in plain words", async () => {
+    const { c, data } = await setup({ invoke: (a) => (a === "recipes.routine.list.v1" ? { status: "ok", output: { routines: [] } } : { status: "denied", error: { code: "forbidden", message: "Recipes may not do that here." } }) });
+    await act(async () => { await c.createBot("Rain"); });
+    const id = c.state.conv!.id;
+    data.set(`conv:${id}`, { ...(data.get(`conv:${id}`) as object), botScheduleHint: "Whenever the build breaks" });
+    await act(async () => { await c.open(id); });
+    await show(c);
+    await settle(10);
+    expect(btn("Turn on schedule")).toBeUndefined();
+    expect(btn("Customize…")).toBeTruthy();
+    expect(await c.turnOnSchedule(id)).toBe(false);
+    data.set(`conv:${id}`, { ...(data.get(`conv:${id}`) as object), botScheduleHint: "Daily at 07:00" });
+    await act(async () => { await c.open(id); });
+    await act(async () => { btn("Turn on schedule")!.click(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(root.querySelector('.bot-duties [role="alert"]')!.textContent).toBe("Recipes may not do that here.");
+  });
+});
+
+// ===========================================================================================================================
+
+describe("3 · Save as recipe goes to Recipes", () => {
+  const steps = [
+    { id: "s1", kind: "tool" as const, action: "notes.list.v1", title: "List notes", status: "ok" as const, startedAt: 1, endedAt: 2 },
+    { id: "s2", kind: "tool" as const, action: "agent.ask_user.v1", virtual: "ask" as const, title: "Asked you", status: "ok" as const, startedAt: 2, endedAt: 3 },
+  ];
+  const open = async (c: Controller) => {
+    await c.store.saveRun(run("run_1", { steps }));
+    await act(() => render(<RunView c={c} runId="run_1" />, root));
+    await settle(10);
+  };
+
+  it("saves with recipes.save.v1 (title, prompt, apps, mode) and offers Open in Recipes", async () => {
+    const { c, data, invoked, views } = await setup({ actions: [action("notes.list.v1")], invoke: (a, input) => (a === "recipes.save.v1" ? { status: "ok", output: { recipe: input.recipe } } : { status: "ok", output: {} }) });
+    await open(c);
+    await act(async () => { btn("Save as recipe")!.click(); await new Promise((r) => setTimeout(r, 10)); });
+    const save = invoked.find((x) => x.action === "recipes.save.v1")!;
+    expect(save.input.recipe).toEqual({ id: recipeIdFor("run_1", "Tidy my notes"), title: "Tidy my notes", description: "Saved from Agent task", category: "mine", prompt: "Tidy my notes and tag them", apps: ["dev.mini.notes"], mode: "ask", steps: [] });
+    expect(root.querySelector(".saved-recipe")!.textContent).toContain("Saved to Recipes");
+    await act(() => { btn("Open in Recipes")!.click(); });
+    expect(views).toContainEqual({ app: "dev.mini.recipes", view: "main", params: { recipeId: save.input.recipe.id } });
+    expect(data.has("recipes")).toBe(false); // the Agent keeps no copy of its own
+    expect(recipeIdFor("run_1", "Tidy my notes")).toMatch(/^tidy-my-notes-[a-z0-9]+$/);
+    expect(recipeIdFor("run_2", "Tidy my notes")).not.toBe(recipeIdFor("run_1", "Tidy my notes"));
+    expect(recipeIdFor("r", "Ünïcode & — !!")).toMatch(/^unicode-[a-z0-9]+$/);
+  });
+
+  it("keeps it in the Agent's own list only when Recipes is not installed", async () => {
+    const { c, data } = await setup({ invoke: (a) => { if (a === "recipes.save.v1") throw Object.assign(new Error("No such action"), { code: "not_found" }); return { status: "ok", output: {} }; } });
+    await open(c);
+    await act(async () => { btn("Save as recipe")!.click(); await new Promise((r) => setTimeout(r, 10)); });
+    expect((data.get("recipes") as { title: string }[])[0]).toMatchObject({ prompt: "Tidy my notes and tag them", fromRun: "run_1" });
+    expect(root.textContent).toContain("as a recipe.");
+    expect(btn("Open in Recipes")).toBeUndefined();
+  });
+
+  it("does not fall back when Recipes refuses, and waits for an OK when Recipes asks", async () => {
+    let answer: unknown = { status: "denied", error: { code: "forbidden", message: "Not allowed." } };
+    const { c, data } = await setup({ invoke: () => answer });
+    await open(c);
+    await act(async () => { btn("Save as recipe")!.click(); await new Promise((r) => setTimeout(r, 10)); });
+    expect(root.querySelector('[role="alert"]')!.textContent).toBe("Could not save the recipe: Not allowed.");
+    expect(data.has("recipes")).toBe(false);
+    answer = { status: "pending", request: "req_1", expiresAt: 1, invocation: "i" };
+    await act(async () => { btn("Save as recipe")!.click(); await new Promise((r) => setTimeout(r, 10)); });
+    expect(root.querySelector(".saved-recipe")!.textContent).toContain("Waiting for your OK in Requests.");
+  });
+});
+
+// ===========================================================================================================================
+
+describe("4 · Images in the composer and in the thread", () => {
+  const paste = (el: Element, files: File[], text = "") => {
+    const ev = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, "clipboardData", { value: { files, items: [], getData: () => text } });
+    el.dispatchEvent(ev);
+    return ev;
+  };
+  const drag = (el: Element, name: "dragenter" | "dragover" | "drop" | "dragleave", files: File[]) => {
+    const ev = new Event(name, { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, "dataTransfer", { value: { types: ["Files"], files, items: [], dropEffect: "none" } });
+    el.dispatchEvent(ev);
+    return ev;
+  };
+
+  it("a pasted picture becomes a thumbnail chip with ×; two get different names; text pastes still paste", async () => {
+    const { c } = await setup();
+    await show(c);
+    const ta = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    let ev!: Event;
+    await act(async () => { ev = paste(ta, [png()]); await new Promise((r) => setTimeout(r, 10)); });
+    expect(ev.defaultPrevented).toBe(true);
+    const a = c.state.attachments[0]!;
+    expect(a).toMatchObject({ kind: "image", label: "Pasted image", mediaType: "image/png", text: "" });
+    expect(a.data).toBe(toBase64(new Uint8Array(64).fill(7)));
+    expect(root.querySelector(".img-chip img")!.getAttribute("src")).toBe(`data:image/png;base64,${a.data}`);
+    await act(async () => { ev = paste(ta, [png(10)], "copied words"); await new Promise((r) => setTimeout(r, 10)); });
+    expect(ev.defaultPrevented).toBe(false); // the words still land in the box
+    expect(c.state.attachments.map((x) => x.label)).toEqual(["Pasted image", "Pasted image 2"]);
+    await act(() => { byLabel<HTMLButtonElement>("Remove Pasted image")!.click(); });
+    expect(c.state.attachments.map((x) => x.label)).toEqual(["Pasted image 2"]);
+  });
+
+  it("dropping images on the composer shows the drop target and attaches them; other files are refused in words", async () => {
+    const { c } = await setup();
+    await show(c);
+    const box = root.querySelector<HTMLElement>(".composer")!;
+    await act(() => { drag(box, "dragenter", [png(16, "shot.png")]); });
+    expect(box.classList.contains("drag")).toBe(true);
+    expect(root.querySelector(".drop-hint")!.textContent).toContain("Drop images");
+    let ev!: Event;
+    await act(async () => { ev = drag(box, "drop", [png(16, "shot.png")]); await new Promise((r) => setTimeout(r, 10)); });
+    expect(ev.defaultPrevented).toBe(true);
+    expect(box.classList.contains("drag")).toBe(false);
+    expect(c.state.attachments.map((x) => x.label)).toEqual(["shot.png"]);
+    await act(async () => { drag(box, "drop", [new File(["hello"], "notes.txt", { type: "text/plain" })]); await new Promise((r) => setTimeout(r, 10)); });
+    expect(root.querySelector(".composer-inner")!.textContent).toContain(IMAGE_ERRORS.type);
+  });
+
+  it("an image over 4 MB that cannot be made smaller is refused with a clear error; the limit on images holds", async () => {
+    vi.stubGlobal("createImageBitmap", undefined);
+    const { c } = await setup();
+    await show(c);
+    const ta = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    await act(async () => { paste(ta, [png(4 * 1024 * 1024 + 1, "huge.png")]); await new Promise((r) => setTimeout(r, 20)); });
+    expect(c.state.attachments).toEqual([]);
+    expect(root.querySelector(".composer-inner")!.textContent).toContain("huge.png: This image is larger than 4 MB");
+    await act(async () => { await c.attachImageFiles(Array.from({ length: MAX_IMAGES + 2 }, (_, i) => png(8, `p${i}.png`))); });
+    expect(c.state.attachments.length).toBe(MAX_IMAGES);
+    expect(c.state.error).toContain(IMAGE_ERRORS.tooMany);
+  });
+
+  it("the + menu picks images from disk and takes a Browser screenshot", async () => {
+    const shot = toBase64(new Uint8Array(300).fill(9));
+    const { c, invoked } = await setup({ actions: [action("browser.screenshot.v1", "none", "browser")], invoke: (a) => (a === "browser.screenshot.v1" ? { status: "ok", output: { ok: true, mime: "image/png", data: shot } } : { status: "ok", output: {} }) });
+    await show(c);
+    const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+    await act(() => { btn("Add")!.click(); });
+    await act(() => { btnStarting("Image or screenshot…")!.click(); });
+    expect(click).toHaveBeenCalled();
+    const input = root.querySelector<HTMLInputElement>("input[data-image-picker]")!;
+    expect(input.accept).toBe("image/png,image/jpeg,image/webp,image/gif");
+    expect(input.multiple).toBe(true);
+    Object.defineProperty(input, "files", { value: [png(12, "diagram.png")], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((r) => setTimeout(r, 10)); });
+    expect(c.state.attachments.map((x) => x.label)).toEqual(["diagram.png"]);
+    await act(() => { btn("Add")!.click(); });
+    await act(async () => { btnStarting("Browser screenshot")!.click(); await new Promise((r) => setTimeout(r, 10)); });
+    expect(invoked.map((x) => x.action)).toContain("browser.screenshot.v1");
+    expect(c.state.attachments[1]).toMatchObject({ kind: "image", label: "Browser screenshot", mediaType: "image/png", data: shot });
+  });
+
+  it("images on your messages show as thumbnails, other attachments as chips", async () => {
+    const { c } = await setup();
+    await seed(c, chat([user("m1", "What is in this chart?", [{ kind: "image", label: "chart.png", mediaType: "image/png", data: B64 }, { kind: "page", label: "Docs" }]), runItem("i1", "r1")], [{ role: "user", content: "What is in this chart?" }, assistant("A")], { lastRunId: "r1", lastStatus: "done" }), [run("r1")]);
+    await show(c);
+    const img = root.querySelector<HTMLImageElement>(".msg-user img.att-img")!;
+    expect(img.getAttribute("src")).toBe(`data:image/png;base64,${B64}`);
+    expect(img.alt).toBe("chart.png");
+    expect(root.querySelector(".msg-user .att .chip")!.textContent).toBe("Docs");
+  });
+
+  it("readImage keeps small images as they are, and scales big ones down until they are light", async () => {
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 800, height: 600, close: vi.fn() }));
+    const encoded: unknown[][] = [];
+    class FakeCanvas {
+      constructor(public width: number, public height: number) {}
+      getContext() { return { fillStyle: "", fillRect() {}, drawImage() {} }; }
+      async convertToBlob(o: { type: string; quality?: number }) { encoded.push([this.width, this.height, o.type, o.quality]); return new Blob([new Uint8Array(o.type === "image/png" ? 900_000 : 120_000)], { type: o.type }); }
+    }
+    vi.stubGlobal("OffscreenCanvas", FakeCanvas);
+    const small = await readImage(png(2000));
+    expect(small.mediaType).toBe("image/png");
+    expect(base64Bytes(small.data)).toBe(2000);
+    expect(encoded).toEqual([]); // nothing re-encoded
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 3136, height: 1960, close: vi.fn() }));
+    const big = await readImage(png(2_000_000));
+    expect(encoded[0]).toEqual([1568, 980, "image/png", undefined]);
+    expect(encoded[1]).toEqual([1568, 980, "image/jpeg", 0.85]);
+    expect(big.mediaType).toBe("image/jpeg");
+    expect(base64Bytes(big.data)).toBe(120_000);
+    expect(base64Bytes(big.data)).toBeLessThanOrEqual(COMPACT_IMAGE_BYTES);
+    // GIFs keep their animation: sent as they are, and refused over 4 MB.
+    expect((await readImage(png(100, "a.gif", "image/gif"))).mediaType).toBe("image/gif");
+    await expect(readImage(png(4 * 1024 * 1024 + 1, "a.gif", "image/gif"))).rejects.toThrow(IMAGE_ERRORS.gifTooBig);
+    await expect(readImage(new File(["x"], "a.svg", { type: "image/svg+xml" }))).rejects.toThrow(IMAGE_ERRORS.type);
+  });
+
+  it("reads images out of data URLs and action outputs, and nothing else", () => {
+    expect(parseDataUrl(`data:image/png;base64,${B64}`)).toEqual({ mediaType: "image/png", data: B64 });
+    expect(parseDataUrl(`data:image/jpg;base64,${B64}`)).toEqual({ mediaType: "image/jpeg", data: B64 });
+    expect(parseDataUrl(`data:image/svg+xml;base64,${B64}`)).toBeUndefined();
+    expect(parseDataUrl("data:image/png;base64,not base64!")).toBeUndefined();
+    expect(imageFromOutput({ mime: "image/png", data: B64 })).toEqual({ mediaType: "image/png", data: B64 });
+    expect(imageFromOutput({ screenshot: `data:image/webp;base64,${B64}` })).toEqual({ mediaType: "image/webp", data: B64 });
+    expect(imageFromOutput({ mime: "text/plain", data: B64 })).toBeUndefined();
+    expect(imageFromOutput("hello")).toBeUndefined();
+  });
+});
+
+// ===========================================================================================================================
+
+describe("5 · Questions answered inline; requests reviewed over the pane", () => {
+  const shellWindow = () => {
+    const shell = { postMessage: vi.fn() };
+    Object.defineProperty(window, "parent", { value: shell, configurable: true });
+    return shell;
+  };
+  const reply = (shell: object, re: string, ok: boolean, error?: string) => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, type: "question.answer.result", re, ok, ...(error ? { error } : {}) }, source: shell as never }));
+  const asking = (ask: NonNullable<Run["steps"][number]["ask"]>, extra: Partial<Run["steps"][number]> = {}) => run("run_ask", {
+    status: "waiting",
+    steps: [{ id: "st1", kind: "tool", action: "agent.ask_user.v1", virtual: "ask", title: "Which day?", status: "waiting", request: "req_1", requestExpiresAt: Date.now() + 9 * 60_000, ask, startedAt: 1, ...extra }],
+    segments: [{ type: "step", stepId: "st1" }],
+  });
+  const choices = [{ id: "tue", label: "Tuesday" }, { id: "wed", label: "Wednesday" }];
+  const sent = (shell: { postMessage: ReturnType<typeof vi.fn> }) => shell.postMessage.mock.calls.map((x) => x[0]);
+
+  it("choices are chips: one click answers through the shell, and the card says it was answered", async () => {
+    const shell = shellWindow();
+    const { c } = await setup();
+    await act(() => render(<RunBody run={asking({ prompt: "Which day works?", choices, allowText: true })} c={c} />, root));
+    const chips = [...root.querySelectorAll<HTMLButtonElement>(".ask-choice")];
+    expect(chips.map((b) => b.textContent)).toEqual(["Tuesday", "Wednesday"]);
+    expect(root.textContent).toContain("Which day works?");
+    await act(() => { chips[1]!.click(); });
+    const msg = sent(shell)[0];
+    expect(msg).toMatchObject({ mini: 1, type: "question.answer", requestId: "req_1", decision: "answer", choiceId: "wed" });
+    expect(msg.text).toBeUndefined();
+    expect(shell.postMessage.mock.calls[0][1]).toBe("*");
+    expect(chips.every((b) => b.disabled)).toBe(true);
+    await act(async () => { reply({ other: true }, msg.id, true); reply(shell, "someone-else", true); await Promise.resolve(); });
+    expect(root.textContent).not.toContain("Answered."); // only the shell's answer to this very message counts
+    await act(async () => { reply(shell, msg.id, true); await Promise.resolve(); });
+    expect(root.textContent).toContain("Answered. The agent carries on");
+    expect(root.querySelector(".ask-choice")).toBeNull();
+  });
+
+  it("a typed answer goes with Send, a choice can carry it; Cancel sends deny; a refusal shows in the card", async () => {
+    const shell = shellWindow();
+    const { c } = await setup();
+    await act(() => render(<RunBody run={asking({ prompt: "Which day works?", choices, allowText: true })} c={c} />, root));
+    const input = byLabel<HTMLInputElement>("Or write an answer")!;
+    await type(input, "Thursday after 3");
+    await act(() => { btn("Send")!.click(); });
+    expect(sent(shell)[0]).toMatchObject({ type: "question.answer", decision: "answer", text: "Thursday after 3" });
+    await act(async () => { reply(shell, sent(shell)[0].id, false, "This request is already allowed."); await Promise.resolve(); });
+    expect(root.querySelector(".ask-error")!.textContent).toBe("This request is already allowed.");
+    await act(() => { root.querySelectorAll<HTMLButtonElement>(".ask-choice")[0]!.click(); });
+    expect(sent(shell)[1]).toMatchObject({ decision: "answer", choiceId: "tue", text: "Thursday after 3" });
+    await act(async () => { reply(shell, sent(shell)[1].id, false, "Try again."); await Promise.resolve(); });
+    await act(() => { btn("Cancel")!.click(); });
+    expect(sent(shell)[2]).toEqual({ mini: 1, type: "question.answer", id: sent(shell)[2].id, requestId: "req_1", decision: "deny" });
+  });
+
+  it("a question without choices takes text; a hand-off (sign in) is answered with Done", async () => {
+    const shell = shellWindow();
+    const { c } = await setup();
+    await act(() => render(<RunBody run={asking({ prompt: "What should the title be?" })} c={c} />, root));
+    expect(byLabel("Your answer")).not.toBeNull();
+    await act(() => render(null, root));
+    await act(() => render(<RunBody run={asking({ prompt: "Sign in to your bank", allowText: false, waitFor: { kind: "sign-in" } })} c={c} />, root));
+    expect(byLabel("Your answer")).toBeNull();
+    expect(root.textContent).toContain("Sign in, then press Done.");
+    await act(() => { btn("Done")!.click(); });
+    expect(sent(shell)[0]).toMatchObject({ type: "question.answer", decision: "answer", done: true });
+  });
+
+  it("outside the shell the card offers Requests; with no word from an older shell it points there too", async () => {
+    const { c, views } = await setup();
+    await act(() => render(<RunBody run={asking({ prompt: "Which day works?", choices, allowText: true })} c={c} />, root));
+    expect(root.querySelector(".ask-choice")).toBeNull();
+    await act(() => { btn("Answer")!.click(); });
+    expect(views).toContainEqual({ app: "core", view: "requests", params: { id: "req_1" } });
+    await act(() => render(null, root));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    shellWindow();
+    await act(() => render(<RunBody run={asking({ prompt: "Which day works?", choices, allowText: true })} c={c} />, root));
+    await act(() => { root.querySelectorAll<HTMLButtonElement>(".ask-choice")[0]!.click(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(ANSWER_TIMEOUT_MS + 10); });
+    expect(root.querySelector(".ask-error")!.textContent).toContain("Answer it in Requests");
+    expect(views.filter((v) => v.view === "requests").length).toBe(2);
+  });
+
+  it("Review on a request card opens the shell's review dialog over the pane (Requests outside the shell)", async () => {
+    const { c, views } = await setup();
+    const req = run("run_req", { status: "waiting", steps: [{ id: "st", kind: "tool", action: "notes.delete.v1", title: "Delete a note", status: "waiting", request: "req_9", startedAt: 1, input: { id: "n1" } }], segments: [{ type: "step", stepId: "st" }] });
+    await act(() => render(<RunBody run={req} c={c} />, root));
+    await act(() => { btn("Review")!.click(); });
+    expect(views).toContainEqual({ app: "core", view: "requests", params: { id: "req_9" } });
+    const shell = shellWindow();
+    await act(() => { btn("Review")!.click(); });
+    expect(sent(shell)).toEqual([{ mini: 1, type: "request.review", requestId: "req_9" }]);
+    expect(views.filter((v) => v.view === "requests").length).toBe(1); // no navigation away
+  });
+});
+
+// ===========================================================================================================================
+
+describe("6 · Continue, Retry and Edit & resend", () => {
+  describe("rewindTo", () => {
+    const r = (id: string, o: Partial<Run> = {}) => run(id, o);
+    it("cuts the items and the model's history back to just before a message", () => {
+      const c1 = chat([user("m1", "first"), runItem("i1", "r1"), user("m2", "second"), runItem("i2", "r2")], [{ role: "user", content: "first" }, assistant("A1"), { role: "user", content: "second" }, assistant("A2")], { lastRunId: "r2", lastStatus: "done" });
+      const runs = { r1: r("r1"), r2: r("r2", { status: "error" }) };
+      const at2 = rewindTo(c1, "m2", runs);
+      expect(at2.ok && at2.rewind.patch).toMatchObject({ items: c1.items.slice(0, 2), history: c1.history.slice(0, 2), lastRunId: "r1", lastStatus: "done" });
+      const at1 = rewindTo(c1, "m1", runs);
+      expect(at1.ok && at1.rewind.patch).toMatchObject({ items: [], history: [], lastRunId: undefined, lastStatus: undefined });
+      expect(rewindTo(c1, "i1", runs)).toMatchObject({ ok: false });
+      expect(rewindTo(c1, "nope", runs)).toMatchObject({ ok: false });
+    });
+
+    it("counts steering, skips a bot's quiet checks, and keeps tool results a message was merged into", () => {
+      const history: ModelMessage[] = [
+        { role: "user", content: "first" },
+        { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "notes_list", input: {} }] },
+        { role: "user", content: [{ type: "tool_result", toolUseId: "t1", content: "[]" }, { type: "text", text: "also check the board" }, { type: "text", text: "and be brief" }] },
+        assistant("A1"),
+        { role: "user", content: "third" },
+        assistant("A3"),
+      ];
+      const items = [user("m1", "first"), runItem("i1", "r1"), user("m2", "Check in"), runItem("i2", "r2"), user("m3", "third"), runItem("i3", "r3")];
+      const runs = { r1: r("r1", { segments: [{ type: "steer", text: "also check the board" }, { type: "steer", text: "and be brief" }] }), r2: r("r2", { reason: "quiet_check" }), r3: r("r3") };
+      const c1 = chat(items, history);
+      const at3 = rewindTo(c1, "m3", runs);
+      expect(at3.ok && at3.rewind.patch.history).toEqual(history.slice(0, 4));
+      const quiet = rewindTo(c1, "m2", runs);
+      expect(quiet.ok && quiet.rewind.patch.history).toEqual(history.slice(0, 4));
+      expect(quiet.ok && quiet.rewind.patch.items.map((i) => i.id)).toEqual(["m1", "i1"]);
+      const at1 = rewindTo(c1, "m1", runs);
+      expect(at1.ok && at1.rewind.patch.history).toEqual([]);
+      // A stopped run's tool results stay; the message merged after them goes.
+      const merged = chat([user("m1", "first"), runItem("i1", "r1"), user("m2", "second", [{ kind: "image", label: "shot", mediaType: "image/png" }, { kind: "page", label: "Docs" }]), runItem("i2", "r2")], [
+        { role: "user", content: "first" },
+        { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "x", input: {} }] },
+        { role: "user", content: [{ type: "tool_result", toolUseId: "t1", content: "ok" }, { type: "image", mediaType: "image/png", data: B64 }, { type: "text", text: `<context kind="page" label="Docs">\nPage <\\/context> body\n</context>\n\nsecond` }] },
+      ]);
+      const m = rewindTo(merged, "m2", { r1: r("r1", { status: "stopped" }), r2: r("r2") });
+      expect(m.ok && m.rewind.patch.history).toEqual([merged.history[0], merged.history[1], { role: "user", content: [{ type: "tool_result", toolUseId: "t1", content: "ok" }] }]);
+      expect(m.ok && m.rewind.attachments).toEqual([{ kind: "image", label: "shot", text: "", mediaType: "image/png", data: B64 }, { kind: "page", label: "Docs", text: "Page </context> body" }]);
+      expect(m.ok && m.rewind.literal).toBe(false);
+    });
+
+    it("refuses when the history no longer ends the way the chat shows (summarized away, or changed)", () => {
+      const items = [user("m1", "first"), runItem("i1", "r1"), user("m2", "second"), runItem("i2", "r2")];
+      const runs = { r1: run("r1"), r2: run("r2") };
+      expect(rewindTo(chat(items, [{ role: "user", content: "second" }, assistant("A2")]), "m1", runs)).toMatchObject({ ok: false, reason: expect.stringContaining("summarized") });
+      expect(rewindTo(chat(items, [{ role: "user", content: "first" }, assistant("A1"), { role: "user", content: "something else" }]), "m1", runs)).toMatchObject({ ok: false });
+      // The summary merged in front of the message stays when the message is taken back.
+      const summarized = chat(items.slice(2), [{ role: "user", content: [{ type: "text", text: "[Summary]" }, { type: "text", text: "second" }] }, assistant("A2")]);
+      const s = rewindTo(summarized, "m2", runs);
+      expect(s.ok && s.rewind.patch.history).toEqual([{ role: "user", content: [{ type: "text", text: "[Summary]" }] }]);
+    });
+
+    it("a skill message goes again through its /name; other '/' text stays plain; context comes back from what the model saw", () => {
+      expect(contextsOf(`Follow the instructions…\n\n<context kind="skill" label="triage">\nSteps\n</context>\n\n/triage now`, "/triage now")).toEqual({ attachments: [], skill: true });
+      const skill = rewindTo(chat([user("m1", "/triage now"), runItem("i1", "r1")], [{ role: "user", content: `<context kind="skill" label="triage">\nSteps\n</context>\n\n/triage now` }]), "m1", { r1: run("r1") });
+      expect(skill.ok && skill.rewind.literal).toBe(false);
+      const plain = rewindTo(chat([user("m1", "/etc/hosts?"), runItem("i1", "r1")], [{ role: "user", content: "/etc/hosts?" }]), "m1", { r1: run("r1") });
+      expect(plain.ok && plain.rewind.literal).toBe(true);
+      expect(contextsOf(`<context kind="terminal" label="output">\nerror: x\n</context>\n\nWhy?`, "Why?").attachments).toEqual([{ kind: "terminal", label: "output", text: "error: x" }]);
+    });
+  });
+
+  it("Retry on a failed last turn takes it out and asks again: the thread stays clean", async () => {
+    const { c, data } = await setup();
+    const failed = run("r1", { conversationId: "conv_1", status: "error", error: "Model unavailable", prompt: "Summarize my week", title: "Summarize my week", segments: [] });
+    await seed(c, chat([user("m1", "Summarize my week"), runItem("i1", "r1")], [{ role: "user", content: "Summarize my week" }], { lastRunId: "r1", lastStatus: "error" }), [failed]);
+    await show(c);
+    expect(root.textContent).toContain("The run failed: Model unavailable");
+    await act(async () => { btn("Retry")!.click(); });
+    await idle(c);
+    const saved = data.get("conv:conv_1") as Conversation;
+    expect(saved.items.filter((i) => i.kind === "user").map((i) => (i as { text: string }).text)).toEqual(["Summarize my week"]);
+    expect(saved.items.some((i) => i.kind === "run" && i.runId === "r1")).toBe(false);
+    expect(saved.history.filter((m) => m.role === "user")).toEqual([{ role: "user", content: "Summarize my week" }]);
+    expect(root.textContent).toContain("On it.");
+    expect(root.textContent).not.toContain("Model unavailable");
+  });
+
+  it("Retry on an earlier stopped turn asks it again at the end; the last finished reply has a Retry action", async () => {
+    const { c, data } = await setup();
+    await seed(c, chat([user("m1", "Plan the trip"), runItem("i1", "r1"), user("m2", "Thanks"), runItem("i2", "r2")], [{ role: "user", content: "Plan the trip" }, assistant("…"), { role: "user", content: "Thanks" }, assistant("You're welcome.")], { lastRunId: "r2", lastStatus: "done" }), [run("r1", { status: "stopped", prompt: "Plan the trip", segments: [] }), run("r2", { prompt: "Thanks", segments: [{ type: "text", text: "You're welcome." }] })]);
+    await show(c);
+    expect(root.querySelectorAll('button[aria-label="Retry: send this message again"]').length).toBe(1); // on the last reply only
+    await act(async () => { root.querySelector<HTMLElement>(".run-stopped button")!.click(); });
+    await idle(c);
+    const saved = data.get("conv:conv_1") as Conversation;
+    expect(saved.items.filter((i) => i.kind === "user").map((i) => (i as { text: string }).text)).toEqual(["Plan the trip", "Thanks", "Plan the trip"]);
+  });
+
+  it("Edit & resend replaces the message and everything after it, then sends the new words", async () => {
+    const { c, data } = await setup();
+    await seed(c, chat([user("m1", "first"), runItem("i1", "r1"), user("m2", "second"), runItem("i2", "r2")], [{ role: "user", content: "first" }, assistant("Reply of r1."), { role: "user", content: "second" }, assistant("Reply of r2.")], { lastRunId: "r2", lastStatus: "done" }), [run("r1", { prompt: "first" }), run("r2", { prompt: "second" })]);
+    await show(c);
+    const edits = root.querySelectorAll<HTMLButtonElement>('button[aria-label="Edit and resend this message"]');
+    expect(edits.length).toBe(2);
+    await act(() => { edits[0]!.click(); });
+    const box = byLabel<HTMLTextAreaElement>("Edit your message")!.querySelector?.("textarea") ?? root.querySelector<HTMLTextAreaElement>(".msg-user-edit textarea")!;
+    expect(box.value).toBe("first");
+    await act(() => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(root.querySelector(".msg-user-edit")).toBeNull();
+    await act(() => { root.querySelectorAll<HTMLButtonElement>('button[aria-label="Edit and resend this message"]')[0]!.click(); });
+    await type(root.querySelector<HTMLTextAreaElement>(".msg-user-edit textarea")!, "first, but shorter");
+    await act(async () => { btn("Save & resend")!.click(); });
+    await idle(c);
+    const saved = data.get("conv:conv_1") as Conversation;
+    expect(saved.items.filter((i) => i.kind === "user").map((i) => (i as { text: string }).text)).toEqual(["first, but shorter"]);
+    expect(saved.items.filter((i) => i.kind === "run").length).toBe(1);
+    expect(saved.history[0]).toEqual({ role: "user", content: "first, but shorter" });
+    expect(saved.history.length).toBe(2);
+    expect(root.textContent).not.toContain("Reply of r2.");
+    expect(root.textContent).toContain("On it.");
+  });
+
+  it("Edit is offered only while the chat is idle, and a bad command is refused before anything is taken out", async () => {
+    const { c, data } = await setup();
+    await seed(c, chat([user("m1", "first"), runItem("i1", "r1")], [{ role: "user", content: "first" }, assistant("A")], { lastRunId: "r1", lastStatus: "done" }), [run("r1", { prompt: "first" })]);
+    await show(c);
+    // A lone "/word" is a command or skill that does not exist (as in the composer); "/word more" is plain text.
+    expect(await c.editAndResend("m1", "/nonsense")).toBe(false);
+    expect(c.state.error).toContain("/nonsense");
+    expect(await c.editAndResend("m1", "/compact")).toBe(false);
+    expect(c.state.error).toContain("can't be sent as an edit");
+    expect((data.get("conv:conv_1") as Conversation).items.length).toBe(2);
+    await act(() => { c.set({ sessions: { conv_1: { conversationId: "conv_1", running: true, queue: [] } } }); });
+    expect(root.querySelector('button[aria-label="Edit and resend this message"]')).toBeNull();
+    expect(await c.editAndResend("m1", "again")).toBe(false);
+    expect(c.state.error).toContain("Wait for the agent");
+  });
+
+  it("a run that reached its step limit offers Continue, which carries on in the same chat", async () => {
+    const { c, data } = await setup();
+    const limited = run("r1", { status: "stopped", reason: "max_steps", maxSteps: 3, prompt: "Clean up the board", segments: [{ type: "text", text: "Stopped after 3 steps. Ask me to continue if you want me to keep going." }] });
+    await seed(c, chat([user("m1", "Clean up the board"), runItem("i1", "r1")], [{ role: "user", content: "Clean up the board" }, assistant("…")], { lastRunId: "r1", lastStatus: "stopped" }), [limited]);
+    await show(c);
+    expect(root.querySelector(".run-limit")!.textContent).toContain("Reached the step limit (3 steps).");
+    await act(async () => { btn("Continue")!.click(); });
+    await idle(c);
+    const saved = data.get("conv:conv_1") as Conversation;
+    expect(saved.items.filter((i) => i.kind === "user").map((i) => (i as { text: string }).text)).toEqual(["Clean up the board", "Continue from where you left off."]);
+    // An older step-limit run says so, without Continue.
+    expect(root.querySelector(".run-limit")!.textContent).toContain("Reached the step limit");
+    expect(btn("Continue")).toBeUndefined();
+  });
+});
+
+// ===========================================================================================================================
+
+describe("7 · Check-in model, app scopes and the bot's working state", () => {
+  it("availableBotScopes names known apps kindly, lists the other installed apps, keeps old picks, never offers the Agent's own", () => {
+    const acts = [
+      action("notes.create.v1"), action("terminal.read.v1", "none", "terminal"), action("editor.open.v1", "none", "editor"), action("vault.get.v1", "none", "vault"),
+      { ...action("agent.ask.v1"), appId: "dev.mini.agent", appName: "Agent" }, { ...action("mcp.github.search.v1", "none", "mcp"), appName: "GitHub (MCP)" },
+    ];
+    const scopes = availableBotScopes(acts, ["legacy.*", "notes.*"]);
+    expect(scopes.map((s) => s.id)).toEqual(["notes.*", "teamboard.*", "files.*", "browser.*", "editor.*", "mcp.*", "terminal.*", "vault.*", "legacy.*"]);
+    expect(scopes.find((s) => s.id === "editor.*")!.label).toBe("Editor");
+    expect(scopes.find((s) => s.id === "mcp.*")!.label).toBe("GitHub (MCP)");
+    expect(scopes.find((s) => s.id === "terminal.*")!.label).toBe("Terminal");
+    expect(scopes.find((s) => s.id === "legacy.*")!.sub).toBe("Not installed right now");
+    expect(availableBotScopes([]).map((s) => s.id)).toEqual(["notes.*", "teamboard.*", "files.*", "browser.*"]);
+  });
+
+  it("New bot and Bot settings save a check-in model; installed apps are scopes; the working state shows and clears", async () => {
+    const { c, data } = await setup({ actions: [action("terminal.read.v1", "none", "terminal")] });
+    await show(c);
+    await act(() => { btn("New bot")!.click(); });
+    expect(document.querySelector(".mini-sheet")!.textContent).toContain(TRIAGE_HINT);
+    await type(byLabel<HTMLInputElement>("Bot name")!, "Scout");
+    const pick = (label: string) => {
+      const l = [...document.querySelectorAll<HTMLLabelElement>(".mini-sheet label.lbl")].find((x) => x.textContent === label)!;
+      return document.getElementById(l.htmlFor) as HTMLSelectElement;
+    };
+    await act(() => { const s = pick("Check-in model (optional)"); s.value = "test::fake"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { btn("Create bot")!.click(); await new Promise((r) => setTimeout(r, 20)); });
+    const id = c.state.conv!.id;
+    expect(data.get(`conv:${id}`)).toMatchObject({ bot: true, title: "Scout", botTriageModel: "test::fake" });
+    data.set(`bot-state:${id}`, { cursor: "2026-11-10", seen: ["card_1"] });
+    await act(() => { byLabel<HTMLButtonElement>("Bot settings")!.click(); });
+    const sheet = document.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot settings"]')!;
+    await settle(5);
+    expect(pick("Check-in model (optional)").value).toBe("test::fake");
+    const term = [...sheet.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent!.includes("terminal.*"))!;
+    expect(term.closest("label")!.textContent).toContain("Terminal");
+    await act(() => { term.click(); });
+    await act(() => { const s = pick("Check-in model (optional)"); s.value = "test::deep"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { btn("Save bot settings")!.click(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(data.get(`conv:${id}`)).toMatchObject({ botTriageModel: "test::deep", botAllowedActions: ["terminal.*"] });
+    // <bot_state>: what it keeps between check-ins, shown and cleared in one click.
+    expect(sheet.querySelector(".bs-state")!.textContent).toContain("Working state (<bot_state>)");
+    expect(sheet.querySelector(".bs-state-json")!.textContent).toContain('"cursor": "2026-11-10"');
+    await act(async () => { btn("Clear state")!.click(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(data.has(`bot-state:${id}`)).toBe(false);
+    expect(sheet.querySelector(".bs-state")!.textContent).toContain("No saved check-in state yet");
+    expect(sheet.querySelector(".bs-state")!.textContent).toContain("starts fresh");
+    // Clearing the check-in model goes back to the bot's own model.
+    await act(() => { const s = pick("Check-in model (optional)"); s.value = ""; s.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { btn("Save bot settings")!.click(); await new Promise((r) => setTimeout(r, 20)); });
+    expect((data.get(`conv:${id}`) as Conversation).botTriageModel).toBeUndefined();
+  });
+
+  it("the working state cannot be cleared while the bot runs", async () => {
+    const { c, data } = await setup();
+    await act(async () => { await c.createBot("Scout"); });
+    const id = c.state.conv!.id;
+    data.set(`bot-state:${id}`, { cursor: 1 });
+    expect(await c.getBotState(id)).toEqual({ cursor: 1 });
+    c.set({ sessions: { [id]: { conversationId: id, running: true, queue: [] } } });
+    await expect(c.clearBotState(id)).rejects.toThrow(/finish/);
+    expect(data.has(`bot-state:${id}`)).toBe(true);
+    data.set(`bot-state:${id}`, {});
+    expect(await c.getBotState(id)).toBeUndefined();
+  });
+});
+
+// ===========================================================================================================================
+
+describe("8 · Side panel: switch between bots and chats", () => {
+  it("lists bots (pinned first) and recent chats, opens one, and shows the bot it talks to", async () => {
+    const { c } = await setup();
+    await act(async () => { await c.createBot("Orion"); });
+    await act(async () => { await c.createBot("Atlas"); });
+    await act(async () => { await c.pin(c.state.convs.find((x) => x.title === "Orion")!.id, true); });
+    await c.store.saveConversation(chat([user("m1", "Plan the launch"), runItem("i1", "r1")], [{ role: "user", content: "Plan the launch" }], { id: "conv_plain", title: "Plan the launch", updatedAt: Date.now() }));
+    c.set({ convs: await c.store.listConversations() });
+    const opened = vi.spyOn(c, "openConversation");
+    await act(() => render(<Panel c={c} />, root));
+    const trigger = root.querySelector<HTMLButtonElement>(".ag-switch-btn")!;
+    expect(trigger.querySelector(".bot-avatar")!.textContent).toBe("A"); // talking to Atlas
+    expect(trigger.getAttribute("aria-label")).toContain("bot Atlas");
+    await act(() => { trigger.click(); });
+    const menu = root.querySelector<HTMLElement>('[role="menu"][aria-label="Chats and bots"]')!;
+    expect([...menu.querySelectorAll(".menu-head")].map((h) => h.textContent)).toEqual(["Bots", "Recent chats"]);
+    const rows = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
+    expect(rows.map((r) => r.querySelector(".t")!.textContent)).toEqual(["Orion", "Atlas", "Plan the launch"]);
+    expect(rows[0]!.querySelector(".bot-avatar")!.textContent).toBe("O");
+    expect(rows[1]!.getAttribute("aria-checked")).toBe("true");
+    await act(async () => { rows[2]!.click(); await new Promise((r) => setTimeout(r, 10)); });
+    expect(opened).toHaveBeenCalledWith("conv_plain");
+    expect(c.state.conv?.id).toBe("conv_plain");
+    expect(root.querySelector(".ag-switch-btn .bot-avatar")).toBeNull();
+    expect(root.querySelector(".ag-switch-btn")!.textContent).toContain("Plan the launch");
+    await act(() => { root.querySelector<HTMLButtonElement>(".ag-switch-btn")!.click(); });
+    expect(root.querySelector('[role="menu"][aria-label="Chats and bots"]')).not.toBeNull();
+    await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(root.querySelector('[role="menu"][aria-label="Chats and bots"]')).toBeNull();
+    // Every button in the panel is named.
+    const unnamed = [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !(b.getAttribute("aria-label") || b.textContent?.trim()));
+    expect(unnamed).toEqual([]);
+  });
+});
+
+// ===========================================================================================================================
+
+describe("accessibility of the new pieces", () => {
+  it("every button in a chat with images, an inline question and edit actions is named", async () => {
+    Object.defineProperty(window, "parent", { value: { postMessage: vi.fn() }, configurable: true });
+    const { c } = await setup();
+    const ask = run("r2", { status: "waiting", prompt: "second", steps: [{ id: "st1", kind: "tool", action: "agent.ask_user.v1", virtual: "ask", title: "Q", status: "waiting", request: "req_1", ask: { prompt: "Pick", choices: [{ id: "a", label: "A" }], allowText: true }, startedAt: 1 }], segments: [{ type: "step", stepId: "st1" }] });
+    await seed(c, chat([user("m1", "first", [{ kind: "image", label: "chart.png", mediaType: "image/png", data: B64 }]), runItem("i1", "r1"), user("m2", "second"), runItem("i2", "r2")], [{ role: "user", content: "first" }, assistant("A"), { role: "user", content: "second" }], { lastRunId: "r2", lastStatus: "done" }), [run("r1", { prompt: "first" }), ask]);
+    await act(async () => { await c.attachImageFiles([png(8, "x.png")]); });
+    await show(c);
+    expect(root.querySelector(".ask-choice")).not.toBeNull();
+    const unnamed = [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !(b.getAttribute("aria-label") || b.textContent?.trim()));
+    expect(unnamed.map((b) => b.outerHTML.slice(0, 80))).toEqual([]);
+    expect([...root.querySelectorAll("img")].every((i) => i.getAttribute("alt"))).toBe(true);
+  });
+});

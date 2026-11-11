@@ -427,6 +427,11 @@ export type BridgeMessage =
   | { mini: 1; type: "island.start" }
   // Developer mode (Browser Inspect Element): the app asks, the shell answers with whether it is on now.
   | { mini: 1; type: "developerMode.ask"; id: string }
+  // An app's own thread (the Agent's cards): `request.review` opens the shell's review dialog over the pane; `question.answer`
+  // answers or cancels a `question` request that same app asked (never anything else), answered with `question.answer.result`.
+  | { mini: 1; type: "request.review"; requestId: string }
+  | { mini: 1; type: "question.answer"; id?: string; requestId: string; decision: "answer" | "deny"; choiceId?: string; text?: string; done?: boolean }
+  | { mini: 1; type: "question.answer.result"; re: string; ok: boolean; error?: string }
   // shell → Island app: the answer to `island.mode` (`phase` start | end | refused), the ordered activities to draw, and an app → shell press on an entry.
   | { mini: 1; type: "island.mode"; re?: string; mode: "rest" | "bar" | "stage"; from?: string; phase: "start" | "end" | "refused"; reason?: string; durationMs?: number; reduceMotion?: boolean; bar?: BridgeRect; stage?: BridgeRect; safeLeft?: number; chip?: { right: number; width: number } }
   | { mini: 1; type: "island.state"; v: number; now: number; items: Record<string, unknown>[]; reduceMotion: boolean }
