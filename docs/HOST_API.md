@@ -8,13 +8,15 @@ Who may call: **S** shell token, **A** app token (own app only), **X** external 
 
 | Method | Path | Who | Purpose |
 | --- | --- | --- | --- |
-| GET | `/api/v1/status` | any | `{version, role, profile, uptimeMs, portals:[{id,url,status}]}` |
+| GET | `/api/v1/status` | any | `{version, api, role, profile, uptimeMs, capabilities:[id], capabilityAvailability:{[id]:{available, reason?}}, portals:[{id,url,status}]}` |
 | GET | `/api/v1/contexts` | S C | Tree: `{ local: [{id,name,folder?}], accounts: [{id, portalUrl, user:{id,email,name}, orgs:[{id,name,role, workspaces:[{id,name,role, projects:[{id,name,role}]}]}]}], active: Context }` |
 | PUT | `/api/v1/contexts/active` | S | Body `Context` `{ account?: string, org?: string, workspace: string, project?: string }`; emits `context.changed` |
 | POST | `/api/v1/local/workspaces` | S | `{name, folder?}` → workspace |
 | PATCH/DELETE | `/api/v1/local/workspaces/{id}` | S | rename / set folder / delete |
 
 Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
+
+`capabilityAvailability` reports support in the current host runtime, independently of the calling app's grant. For example, a headless `server` reports `host.webview` as `{available:false, reason:"headless"}`, while a desktop host reports it available. A `mobile` host reports `host.pty`, `host.process` and `engine.chromium` as unavailable with `reason:"desktop_only"`. Apps can inspect this map with `mini.capabilities()` or call `mini.hasCapability(id)`; a positive result does not grant the app permission to use that capability.
 
 ## Accounts (portal connections)
 

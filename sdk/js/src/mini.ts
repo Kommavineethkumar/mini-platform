@@ -1,4 +1,4 @@
-import type { Actor, AudienceContext, Context, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, Slot, WidgetSurface } from "@mini/types";
+import type { Actor, AudienceContext, CapabilityAvailability, Context, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, Slot, WidgetSurface } from "@mini/types";
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
 import { Bridge, BridgeEnv, windowEnv } from "./bridge";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, CapCaller } from "./caps";
@@ -332,6 +332,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     redactWidget: (data: unknown, privacy: string | undefined, surface: WidgetSurface = "dashboard"): RedactedWidget => redactWidgetOutput(data, privacy, { ...audience, surface }),
     get settings(): Record<string, unknown> { return need().settings; },
     get hostUrl() { return need().hostUrl; },
+    /** Whether the host event WebSocket is currently open. */
+    get eventsConnected() { return events?.connected ?? false; },
 
     cap, capStream, invoke, invokeOrWait, call, typed, on,
 
@@ -340,6 +342,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
      * `Blob` or bytes body is sent as it is (multipart uploads). Non-2xx answers throw `MiniApiError`. `path` starts with "/".
      */
     request: <T = unknown>(method: string, path: string, body?: unknown, init?: RequestInit) => http().request<T>(method, path, body, init),
+    /** Capability support on this host runtime (independent of this app's grants). */
+    capabilities: async (): Promise<Record<string, CapabilityAvailability>> => {
+      const status = await http().request<HostStatus>("GET", "/api/v1/status");
+      return status.capabilityAvailability ?? {};
+    },
+    /** Whether a capability can run on this host runtime. App permission grants are checked separately when it is called. */
+    hasCapability: async (id: string): Promise<boolean> => (await mini.capabilities())[id]?.available === true,
     /** Like `fetch`, against the host, with the app token added. For answers that are not JSON (downloads, streams). `path` starts with "/". */
     hostFetch: (path: string, init?: RequestInit): Promise<Response> => http().fetch(path, init),
     /**

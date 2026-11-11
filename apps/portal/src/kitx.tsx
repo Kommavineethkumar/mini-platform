@@ -78,7 +78,12 @@ export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = fal
       if (mine === seq.current) setState((s) => ({ data: s.data, error: toPortalError(e), loading: false }));
     }
   }, []);
-  useEffect(() => { if (!skip) void load(); else setState((s) => ({ ...s, loading: false })); return () => { seq.current++; }; }, [...deps, skip]);
+  useEffect(() => {
+    if (!skip) void load(); else setState((s) => ({ ...s, loading: false }));
+    const onPortalChange = () => { if (!skip) void load(); };
+    window.addEventListener("mini:portal.invalidate", onPortalChange);
+    return () => { window.removeEventListener("mini:portal.invalidate", onPortalChange); seq.current++; };
+  }, [...deps, skip]);
   return { data: state.data, error: state.error, loading: state.loading, reload: load, set: (v: T) => setState({ data: v, error: null, loading: false }) };
 }
 

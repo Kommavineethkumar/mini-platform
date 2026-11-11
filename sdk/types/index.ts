@@ -315,6 +315,15 @@ export interface ActivityEvent {
 
 export interface MiniEvent { type: string; at: number; appId?: string; [k: string]: unknown }
 
+/** Runtime support for a host capability, independent of an app's permission grant. */
+export interface CapabilityAvailability { available: boolean; reason?: string }
+
+export interface HostStatus {
+  version: string; role: string; profile: string; uptimeMs: number;
+  capabilityAvailability: Record<string, CapabilityAvailability>;
+  [k: string]: unknown;
+}
+
 /** Payloads of host events an app can subscribe to with `mini.on(type, cb)` (CONTRACT § 7; the shell and CLI see more). */
 export interface HostEventMap {
   "apps.changed": { appId: string; change: "installed" | "uninstalled" | "enabled" | "disabled" | "stopped" };

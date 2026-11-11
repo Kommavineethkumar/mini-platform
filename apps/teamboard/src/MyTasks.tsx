@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton } from "@mini/kit";
-import { dayString, dueInfo, explain } from "./core";
+import { bare, dayString, dueInfo, explain } from "./core";
 import type { Ctx, MyTask } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { AssigneeMark, BotRun } from "./parts";
 import { onSidebarActivate, publishSidebar } from "./sidebar";
-
-const POLL_MS = 15_000;
+import { createPortalRefresh } from "./live-refresh";
 
 /** The sidebar panel: what is assigned to me, across every board in the organisation that I can read. */
 export function MyTasks({ ctx }: { ctx: Ctx }) {
@@ -28,12 +27,9 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     void load();
     whoAmI(ctx.account ?? "").then((u) => setMeId(u.id)).catch(() => {});
     api.board({ assignee: "me" }).then((b) => setCanWrite(b.can.write)).catch(() => {});
-    const poll = window.setInterval(() => { if (document.visibilityState === "visible") void load(true); }, POLL_MS);
-    const onFocus = () => void load(true);
-    window.addEventListener("focus", onFocus);
-    const offVis = mini.on("visibility", (v) => { if (v) void load(true); });
-    return () => { window.clearInterval(poll); window.removeEventListener("focus", onFocus); offVis(); };
-  }, [load]);
+    const live = createPortalRefresh(() => { void load(true); }, ctx.account, bare(ctx.org), ["tasks", "members", "tree"]);
+    return live.subscribe(mini);
+  }, [load, ctx.account, ctx.org]);
 
   const today = dayString(new Date());
   const open = (tasks ?? []).filter((t) => !t.done);

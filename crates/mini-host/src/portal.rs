@@ -15,6 +15,7 @@ use mini_contract::{
 use mini_store::AccountRow;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::io::Read;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -95,6 +96,10 @@ fn agent() -> ureq::Agent {
         .timeout_global(Some(Duration::from_secs(30)))
         .build()
         .into()
+}
+
+fn sse_agent() -> ureq::Agent {
+    ureq::Agent::config_builder().http_status_as_error(false).timeout_connect(Some(Duration::from_secs(30))).build().into()
 }
 
 pub fn normalize_url(u: &str) -> MiniResult<String> {
@@ -786,7 +791,7 @@ pub fn parse_page(v: &Value, since: u64) -> EventPage {
     let mut events: Vec<OrgEvent> = raw.iter().filter_map(OrgEvent::parse).collect();
     events.sort_by_key(|e| e.seq);
     let last = events.last().map(|e| e.seq).unwrap_or(since);
-    let next_seq = v["nextSeq"].as_u64().or_else(|| v["cursor"].as_u64()).unwrap_or(last);
+    let next_seq = v["nextSeq"].as_u64().or_else(|| v["cursor"].as_u64()).or_else(|| v["head"].as_u64()).unwrap_or(last);
     EventPage { next_seq, resync: v["resync"].as_bool().unwrap_or(false), raw_len: raw.len(), events }
 }
 
@@ -868,9 +873,23 @@ pub fn event_cursor(state: &S, account: &str, org: &str) -> Option<u64> {
     state.store.kv_get(CURSOR_NS, &cursor_key(account, org)).ok().flatten().and_then(|v| v["since"].as_u64())
 }
 
+fn event_epoch(state: &S, account: &str, org: &str) -> Option<i64> {
+    state.store.kv_get(CURSOR_NS, &cursor_key(account, org)).ok().flatten().and_then(|v| v["epoch"].as_i64())
+}
+
 fn set_event_cursor(state: &S, account: &str, org: &str, since: u64) {
-    if let Err(e) = state.store.kv_set(CURSOR_NS, &cursor_key(account, org), &json!({ "since": since, "at": now_ms() })) {
+    let mut value = json!({ "since": since, "at": now_ms() });
+    if let Some(epoch) = event_epoch(state, account, org) {
+        value["epoch"] = json!(epoch);
+    }
+    if let Err(e) = state.store.kv_set(CURSOR_NS, &cursor_key(account, org), &value) {
         tracing::warn!(account, org, error = %e.message, "could not save the portal event cursor");
+    }
+}
+
+fn set_event_epoch(state: &S, account: &str, org: &str, epoch: i64, cursor: u64) {
+    if let Err(e) = state.store.kv_set(CURSOR_NS, &cursor_key(account, org), &json!({ "since": cursor, "epoch": epoch, "at": now_ms() })) {
+        tracing::warn!(account, org, error = %e.message, "could not save the portal event epoch");
     }
 }
 
@@ -904,6 +923,202 @@ fn rt() -> &'static Mutex<HashMap<Key, Timing>> {
 
 fn with_timing<R>(key: &Key, f: impl FnOnce(&mut Timing) -> R) -> R {
     f(rt().lock().unwrap().entry(key.clone()).or_default())
+}
+
+struct SseFrame { event: String, id: Option<String>, data: String }
+
+fn take_sse_frames(buffer: &mut Vec<u8>) -> Vec<SseFrame> {
+    let mut frames = Vec::new();
+    loop {
+        let lf = buffer.windows(2).position(|w| w == b"\n\n").map(|at| (at, 2));
+        let crlf = buffer.windows(4).position(|w| w == b"\r\n\r\n").map(|at| (at, 4));
+        let Some((end, delimiter)) = [lf, crlf].into_iter().flatten().min_by_key(|(at, _)| *at) else { break };
+        let mut frame = SseFrame { event: "message".into(), id: None, data: String::new() };
+        for mut line in buffer[..end].split(|b| *b == b'\n') {
+            if line.last() == Some(&b'\r') { line = &line[..line.len() - 1]; }
+            if line.first() == Some(&b':') { continue; }
+            let text = String::from_utf8_lossy(line);
+            let (field, value) = text.split_once(':').unwrap_or((&text, ""));
+            let value = value.strip_prefix(' ').unwrap_or(value);
+            match field {
+                "event" => frame.event = value.to_string(),
+                "id" if !value.contains('\0') => frame.id = Some(value.to_string()),
+                "data" => { frame.data.push_str(value); frame.data.push('\n'); },
+                _ => {}
+            }
+        }
+        if frame.data.ends_with('\n') { frame.data.pop(); }
+        if !frame.data.is_empty() { frames.push(frame); }
+        buffer.drain(..end + delimiter);
+    }
+    frames
+}
+
+async fn open_event_stream(state: &S, acct: &AccountRow, org: &str, cursor: Option<u64>) -> MiniResult<Option<tokio::sync::mpsc::Receiver<Vec<u8>>>> {
+    let auth = format!("Bearer {}", token(state, acct)?);
+    let mut path = format!("orgs/{}/events", enc(org));
+    if let Some(cursor) = cursor { path.push_str(&format!("?since={cursor}")); }
+    let url = api(&acct.portal_url, &path);
+    let (chunks_tx, chunks_rx) = tokio::sync::mpsc::channel(8);
+    let (headers_tx, headers_rx) = tokio::sync::oneshot::channel();
+    tokio::task::spawn_blocking(move || {
+        let response = sse_agent().get(&url).header("Authorization", &auth).header("Accept", "text/event-stream")
+            .header("Last-Event-ID", &cursor.map(|n| n.to_string()).unwrap_or_default()).call();
+        let mut response = match response {
+            Ok(response) => response,
+            Err(e) => { let _ = headers_tx.send(Err(MiniError::new(ErrorCode::UpstreamError, format!("Could not reach the portal: {e}")))); return; }
+        };
+        let status = response.status().as_u16();
+        let content_type = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+        let is_sse = (200..300).contains(&status) && content_type.starts_with("text/event-stream");
+        let _ = headers_tx.send(Ok((status, is_sse)));
+        if !is_sse { return; }
+        let mut reader = response.body_mut().as_reader();
+        let mut chunk = [0u8; 8192];
+        loop {
+            match reader.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) if chunks_tx.blocking_send(chunk[..n].to_vec()).is_err() => break,
+                Ok(_) => {}
+            }
+        }
+    });
+    let (status, is_sse) = match headers_rx.await.map_err(|e| MiniError::internal(e.to_string()))? {
+        Ok(headers) => headers,
+        Err(e) => { set_status(state, acct, "offline"); return Err(e); }
+    };
+    set_status(state, acct, if status == 401 { "signed_out" } else { "online" });
+    Ok(is_sse.then_some(chunks_rx))
+}
+
+async fn resync_org(state: &S, live: &[String], account: &str, org: &str, cursor: u64, epoch: Option<i64>) -> MiniResult<()> {
+    refresh_me(state, account).await?;
+    if let Some(epoch) = epoch { set_event_epoch(state, account, org, epoch, cursor); } else { set_event_cursor(state, account, org, cursor); }
+    emit_live(state, live, "portal.resync", json!({ "account": account, "orgId": org, "seq": cursor }));
+    emit_invalidate(state, live, account, org, &Effects::all(), cursor);
+    Ok(())
+}
+
+async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFrame) -> MiniResult<()> {
+    let live = live_apps(state);
+    let cursor = event_cursor(state, &acct.id, org).unwrap_or(0);
+    let me_id = acct.user["id"].as_str();
+    match frame.event.as_str() {
+        "ready" => {
+            let ready: Value = serde_json::from_str(&frame.data).unwrap_or(Value::Null);
+            if ready["resync"].as_bool() == Some(true) { return Ok(()) }
+            let epoch = ready["epoch"].as_i64();
+            let head = ready["head"].as_u64().unwrap_or(cursor);
+            if let (Some(old), Some(current)) = (event_epoch(state, &acct.id, org), epoch) {
+                if old != current { resync_org(state, &live, &acct.id, org, head, Some(current)).await?; return Ok(()); }
+            }
+            if let Some(epoch) = epoch { set_event_epoch(state, &acct.id, org, epoch, cursor); }
+        }
+        "resync" => {
+            let v: Value = serde_json::from_str(&frame.data).unwrap_or(Value::Null);
+            let head = frame.id.as_deref().and_then(|s| s.parse::<u64>().ok()).or_else(|| v["head"].as_u64()).or_else(|| v["nextSeq"].as_u64()).unwrap_or(cursor);
+            let epoch = v["epoch"].as_i64().or_else(|| event_epoch(state, &acct.id, org));
+            resync_org(state, &live, &acct.id, org, head, epoch).await?;
+        }
+        event_type => {
+            let Ok(mut payload) = serde_json::from_str::<Value>(&frame.data) else { return Ok(()) };
+            let Some(object) = payload.as_object_mut() else { return Ok(()) };
+            if !object.contains_key("type") && !object.contains_key("action") {
+                object.insert("type".into(), json!(event_type));
+            }
+            let Some(mut event) = OrgEvent::parse(&payload) else { return Ok(()) };
+            if let Some(id) = frame.id.as_deref().and_then(|s| s.parse::<u64>().ok()) { event.seq = id; }
+            if event.seq <= cursor { return Ok(()); }
+            emit_live(state, &live, "portal.event", event.host_payload(&acct.id, org, me_id));
+            let fx = effects_of(std::slice::from_ref(&event));
+            if !fx.none() {
+                if fx.tree || fx.org_data {
+                    match refresh_me(state, &acct.id).await {
+                        Ok(_) => state.emit(Event::new("contexts.changed", json!({ "account": acct.id, "orgId": org }))),
+                        Err(e) => tracing::info!(account = %acct.id, error = %e.message, "account tree not refreshed after portal events"),
+                    }
+                }
+                emit_invalidate(state, &live, &acct.id, org, &fx, event.seq);
+            }
+            set_event_cursor(state, &acct.id, org, event.seq);
+        }
+    }
+    Ok(())
+}
+
+fn active_account(state: &S, account: &str, org: &str) -> Option<AccountRow> {
+    let acct = state.store.account_get(account).ok().flatten()?;
+    if matches!(acct.status.as_str(), "signed_out" | STATUS_PENDING) || acct.token_item.is_none() { return None; }
+    acct.me["orgs"].as_array()?.iter().any(|o| o["id"].as_str() == Some(org)).then_some(acct)
+}
+
+async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
+    let mut failures = 0u32;
+    loop {
+        let Some(state) = weak.upgrade() else { return };
+        let Some(acct) = active_account(&state, &key.0, &key.1) else { return };
+        if event_cursor(&state, &key.0, &key.1).is_none() {
+            if let Err(e) = poll_org_events(&state, &acct, &key.1).await { tracing::debug!(account=%key.0, org=%key.1, error=%e.message, "portal event baseline failed"); }
+        }
+        let cursor = event_cursor(&state, &key.0, &key.1);
+        let opened = open_event_stream(&state, &acct, &key.1, cursor).await;
+        drop(state);
+        match opened {
+            Ok(Some(mut chunks)) => {
+                failures = 0;
+                let mut buffer = Vec::new();
+                'stream: loop {
+                    tokio::select! {
+                        chunk = chunks.recv() => match chunk {
+                            Some(chunk) => {
+                                buffer.extend_from_slice(&chunk);
+                                if buffer.len() > 128 * 1024 { buffer.clear(); break 'stream; }
+                                for frame in take_sse_frames(&mut buffer) {
+                                    let Some(state) = weak.upgrade() else { return };
+                                    if let Err(e) = handle_sse_frame(&state, &acct, &key.1, frame).await {
+                                        tracing::info!(account=%key.0, org=%key.1, error=%e.message, "portal SSE frame could not be applied");
+                                        drop(state);
+                                        break 'stream;
+                                    }
+                                    drop(state);
+                                }
+                            }
+                            None => break,
+                        },
+                        _ = tokio::time::sleep(Duration::from_secs(1)) => {
+                            let Some(state) = weak.upgrade() else { return };
+                            let active = active_account(&state, &key.0, &key.1).is_some();
+                            drop(state);
+                            if !active { return; }
+                        }
+                    }
+                }
+                failures = failures.saturating_add(1);
+            }
+            Ok(None) => {
+                // Older portals and intermediaries that reject SSE continue to work through the established JSON feed.
+                let until_retry = tokio::time::Instant::now() + Duration::from_millis(UNSUPPORTED_RECHECK_MS as u64);
+                let poll_key = (key.0.clone(), key.1.clone());
+                while tokio::time::Instant::now() < until_retry {
+                    tokio::time::sleep(Duration::from_millis(poll_interval_ms() as u64)).await;
+                    let Some(state) = weak.upgrade() else { return };
+                    let Some(acct) = active_account(&state, &key.0, &key.1) else { return };
+                    if with_timing(&poll_key, |t| t.next_at) > now_ms() { continue; }
+                    let result = poll_org_events(&state, &acct, &key.1).await;
+                    if let Err(e) = &result { tracing::debug!(account=%key.0, org=%key.1, error=%e.message, "portal event poll failed"); }
+                    schedule_next(&poll_key, &result, now_ms());
+                }
+                failures = 0;
+            }
+            Err(e) => {
+                tracing::debug!(account=%key.0, org=%key.1, error=%e.message, "portal SSE connection failed");
+                failures = failures.saturating_add(1);
+            }
+        }
+        let base = (poll_interval_ms() << failures.saturating_sub(1).min(10)).min(FAILURE_BACKOFF_MAX_MS).max(100);
+        let jitter = rand::random::<u64>() % (base as u64 / 4 + 1);
+        tokio::time::sleep(Duration::from_millis(base as u64 + jitter)).await;
+    }
 }
 
 /// One poll at a time per org: a second caller (the loop and a manual refresh) steps aside rather than doubling every event.
@@ -1002,6 +1217,7 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
             }
         };
         let page = parse_page(&body, out.cursor);
+        let epoch = body["epoch"].as_i64();
 
         if page.resync {
             // The portal cannot give the events between our cursor and its head: re-read everything, then jump to its head.
@@ -1012,7 +1228,7 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
             out.cursor = page.next_seq;
             out.since = Some(out.cursor);
             out.resynced = true;
-            set_event_cursor(state, &acct.id, org_id, out.cursor);
+            if let Some(epoch) = epoch { set_event_epoch(state, &acct.id, org_id, epoch, out.cursor); } else { set_event_cursor(state, &acct.id, org_id, out.cursor); }
             emit_live(state, &live, "portal.resync", json!({ "account": acct.id, "orgId": org_id, "seq": out.cursor }));
             emit_invalidate(state, &live, &acct.id, org_id, &Effects::all(), out.cursor);
             break;
@@ -1040,7 +1256,7 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
         }
         out.cursor = top;
         out.since = Some(top);
-        set_event_cursor(state, &acct.id, org_id, top);
+        if let Some(epoch) = epoch { set_event_epoch(state, &acct.id, org_id, epoch, top); } else { set_event_cursor(state, &acct.id, org_id, top); }
         // A short page is the end of the feed; so is a page that moved nothing.
         if page.raw_len < EVENTS_PAGE || top == before && !baseline {
             break;
@@ -1120,6 +1336,7 @@ pub async fn sync_due(state: &S, now: i64) -> Vec<(String, String, MiniResult<Po
 /// that are due, and stops when the host is dropped. Called by [`refresh_all`], which the host runs at start-up.
 pub fn spawn_event_sync(state: &S) -> bool {
     static STARTED: OnceLock<Mutex<HashSet<usize>>> = OnceLock::new();
+    static WATCHING: OnceLock<Mutex<HashSet<(usize, Key)>>> = OnceLock::new();
     let id = Arc::as_ptr(state) as usize;
     let started = STARTED.get_or_init(Default::default);
     if !started.lock().unwrap().insert(id) {
@@ -1131,7 +1348,20 @@ pub fn spawn_event_sync(state: &S) -> bool {
             let tick = poll_interval_ms().clamp(50, 1_000) as u64;
             tokio::time::sleep(Duration::from_millis(tick)).await;
             let Some(s) = weak.upgrade() else { break };
-            sync_due(&s, now_ms()).await;
+            let Ok(accounts) = s.store.account_list() else { continue };
+            for acct in accounts {
+                if matches!(acct.status.as_str(), "signed_out" | STATUS_PENDING) || acct.token_item.is_none() { continue; }
+                for org in acct.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str()) {
+                    let key = (acct.id.clone(), org.to_string());
+                    let watch_key = (id, key.clone());
+                    if !WATCHING.get_or_init(Default::default).lock().unwrap().insert(watch_key.clone()) { continue; }
+                    let watch_weak = weak.clone();
+                    tokio::spawn(async move {
+                        watch_org(watch_weak, key).await;
+                        WATCHING.get().unwrap().lock().unwrap().remove(&watch_key);
+                    });
+                }
+            }
         }
         started.lock().unwrap().remove(&id);
     });
@@ -1199,6 +1429,19 @@ mod tests {
         assert_eq!(parse_page(&json!({"events": [{"seq": 9, "action": "task.create"}]}), 4).next_seq, 9);
         assert_eq!(parse_page(&json!({}), 4), EventPage { events: vec![], next_seq: 4, resync: false, raw_len: 0 });
         assert!(parse_page(&json!({"events": [], "nextSeq": 80, "resync": true}), 4).resync);
+    }
+
+    #[test]
+    fn sse_parser_keeps_partial_frames_and_ignores_comments() {
+        let mut bytes = b"event: org\r\nid: 3\r\ndata: {\"seq\":3,\r\n".to_vec();
+        assert!(take_sse_frames(&mut bytes).is_empty());
+        bytes.extend_from_slice(b"data: \"action\":\"task.create\"}\r\n\r\n:keep-alive\n\nevent: resync\ndata: {\"head\":4}\n\n");
+        let frames = take_sse_frames(&mut bytes);
+        assert_eq!(frames.len(), 2);
+        assert_eq!((frames[0].event.as_str(), frames[0].id.as_deref()), ("org", Some("3")));
+        assert_eq!(serde_json::from_str::<Value>(&frames[0].data).unwrap(), json!({"seq":3,"action":"task.create"}));
+        assert_eq!((frames[1].event.as_str(), frames[1].data.as_str()), ("resync", "{\"head\":4}"));
+        assert!(bytes.is_empty());
     }
 
     #[test]

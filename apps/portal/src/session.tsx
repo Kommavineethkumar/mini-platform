@@ -6,6 +6,7 @@ import { hostStatus, mini, toPortalError } from "./host";
 import { seesAdminGroup, isAdminRole, type SectionId } from "./perms";
 import type { Me, MeOrg, Member, Org } from "./types";
 import { bare, hostOf } from "./util";
+import { createPortalRefresh } from "./live-refresh";
 
 export interface Badges { approvals: number; catalog: number; devices: number; members: number; invited: number }
 export interface Nav { section: SectionId; params: Record<string, string> }
@@ -100,21 +101,21 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
 
   useEffect(() => { setOrgInfo(undefined); setPeople([]); if (org) { void reloadOrg(); void reloadPeople(); } }, [org?.id]);
 
-  // Badges and the island: every 60 s while visible, and when the window regains focus.
+  // Portal state and the island follow host events, with a slow disconnected fallback.
   useEffect(() => {
     if (!org) return;
-    let visible = document.visibilityState !== "hidden";
+    const id = bare(org.id);
+    const live = createPortalRefresh((event) => {
+      const scopes = event?.type === "portal.invalidate" && Array.isArray(event.scopes) ? event.scopes.map(String) : ["tasks", "snapshots", "members", "catalog", "tree", "policy"];
+      window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { account, orgId: id, scopes } }));
+      if (scopes.includes("tree")) void reloadMe().catch(() => {});
+      if (scopes.includes("tree") || scopes.includes("policy")) void reloadOrg();
+      if (scopes.includes("members") || scopes.includes("tree")) void reloadPeople();
+      void refreshBadges();
+    }, account, id);
     void refreshBadges();
-    const tick = () => { if (visible) void refreshBadges(); };
-    const t = setInterval(tick, 60_000);
-    const onFocus = () => { visible = true; void refreshBadges(); };
-    const onVis = () => { visible = document.visibilityState !== "hidden"; if (visible) void refreshBadges(); };
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onVis);
-    let off: (() => void) | undefined;
-    try { off = mini.on("visibility", (v) => { visible = v; if (v) void refreshBadges(); }); } catch { /* not ready */ }
-    return () => { clearInterval(t); window.removeEventListener("focus", onFocus); document.removeEventListener("visibilitychange", onVis); off?.(); };
-  }, [org?.id, role]);
+    return live.subscribe(mini);
+  }, [org?.id, role, account, reloadMe, reloadOrg, reloadPeople, refreshBadges]);
 
   const go = useCallback((section: SectionId, params: Record<string, string> = {}) => { const n = { section, params }; setNav(n); onNav(n); }, [onNav]);
 
