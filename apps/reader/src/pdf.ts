@@ -8,6 +8,7 @@
 // script runs on the main thread (pdf.js's "fake worker"), slower on huge files but the PDF still opens.
 import * as pdfjsModule from "../vendor/pdfjs/pdf.min.mjs";
 import workerSource from "../vendor/pdfjs/pdf.worker.min.mjs?raw";
+import { MIB, type RangeSource } from "./ranged";
 
 export interface PdfViewport { width: number; height: number; scale: number }
 export interface PdfTextContent { items: ({ str?: string; transform?: number[]; width?: number; dir?: string; fontName?: string })[]; styles: Record<string, { fontFamily?: string }> }
@@ -34,7 +35,11 @@ export interface PdfDocument {
   destroy(): Promise<void>;
 }
 export interface TextLayerCtor { new (o: { textContentSource: ReadableStream | PdfTextContent; container: HTMLElement; viewport: PdfViewport }): { render(): Promise<void>; cancel(): void } }
+/** pdf.js's `PDFDataRangeTransport`: it asks `requestDataRange` for bytes and is answered with `onDataRange`. */
+export interface RangeTransportBase { onDataRange(begin: number, chunk: Uint8Array): void; requestDataRange(begin: number, end: number): void; abort(): void }
+export type RangeTransportCtor = new (length: number, initialData: Uint8Array | null, progressiveDone?: boolean, filename?: string | null) => RangeTransportBase;
 export interface PdfJs {
+  PDFDataRangeTransport: RangeTransportCtor;
   getDocument(o: Record<string, unknown>): { promise: Promise<PdfDocument>; destroy(): Promise<void> };
   GlobalWorkerOptions: { workerPort: Worker | null; workerSrc: string };
   TextLayer: TextLayerCtor;
@@ -92,29 +97,48 @@ export function startPdf(): Promise<void> {
 
 class WorkerFailed extends Error { constructor() { super("The PDF worker could not start."); } }
 
-export function decodeBase64(base64: string): Uint8Array {
-  const bin = atob(base64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
+export { decodeBase64 } from "./ranged";
 
 export class PdfPasswordError extends Error { constructor(readonly retry: boolean) { super(retry ? "That password is not right." : "This PDF is password protected."); } }
 
 /** Whether the parser runs in a worker (`worker`) or had to fall back to this thread (`main`). For diagnostics and tests. */
 export const engineMode = (): "worker" | "main" => (mainThread ? "main" : "worker");
 
-/** Open a PDF from bytes. `password` is asked for by throwing `PdfPasswordError` (the caller prompts and calls again). */
-export async function openPdf(bytes: Uint8Array, password?: string): Promise<PdfDocument> {
+/** A range transport answering pdf.js's byte-range requests from a `RangeSource` (chunked `host.fs` reads). */
+export class SourceTransport extends (pdfjs.PDFDataRangeTransport as RangeTransportCtor) {
+  constructor(private readonly source: RangeSource, private readonly fail: (e: unknown) => void) { super(source.length, source.initial.slice(), false, null); }
+  override requestDataRange(begin: number, end: number) {
+    // `.slice()`: a structured clone of a view would copy its whole 2 MiB buffer, not just the requested bytes.
+    this.source.read(begin, end).then((chunk) => this.onDataRange(begin, chunk.slice()), (e) => this.fail(e));
+  }
+  override abort() {}
+}
+
+/** pdf.js asks for ranges in chunks of this size; each is served from a 2 MiB `host.fs` slice, so most requests are cache hits. */
+const RANGE_CHUNK = 1 * MIB;
+
+/**
+ * Open a PDF from bytes, or (a `RangeSource`) from a workspace file read on demand: only the parts pdf.js needs are fetched,
+ * so a 30 MB book shows its first page after a few slices. `password` is asked for by throwing `PdfPasswordError`.
+ * `onReadError` hears about a slice that could not be read after the document opened (pdf.js would wait for it for ever).
+ */
+export async function openPdf(input: Uint8Array | RangeSource, password?: string, onReadError?: (e: unknown) => void): Promise<PdfDocument> {
   await startPdf();
   const attempt = async (): Promise<PdfDocument> => {
-    // pdf.js transfers `data` to the worker, so a retry needs its own copy.
-    const task = pdfjs.getDocument({
-      data: bytes.slice(), password, isEvalSupported: false, enableXfa: false, useSystemFonts: true, verbosity: 0,
+    let failRead: (e: unknown) => void = () => {};
+    const readFailed = new Promise<never>((_, reject) => { failRead = reject; });
+    readFailed.catch(() => {});
+    const base = {
+      password, isEvalSupported: false, enableXfa: false, useSystemFonts: true, verbosity: 0,
       // Nothing is fetched by URL: the frame has no network of its own and the app declares none.
       disableAutoFetch: true, disableStream: true, cMapUrl: undefined, standardFontDataUrl: undefined,
-    });
-    try { return await (portFailed ? Promise.race([task.promise, portFailed]) : task.promise); }
+    };
+    const params = input instanceof Uint8Array
+      // pdf.js transfers `data` to the worker, so a retry needs its own copy.
+      ? { ...base, data: input.slice() }
+      : { ...base, rangeChunkSize: RANGE_CHUNK, range: new SourceTransport(input, (e) => { failRead(e); onReadError?.(e); }) };
+    const task = pdfjs.getDocument(params);
+    try { return await Promise.race([task.promise, readFailed, ...(portFailed ? [portFailed] : [])]); }
     catch (e) { void task.destroy().catch(() => {}); throw e; }
   };
   try { return await attempt(); }

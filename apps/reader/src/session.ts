@@ -2,8 +2,8 @@
 // view subscribes to it and the agent's action handlers (handlers.ts) read the same state without going through the UI tree.
 import { mini } from "@mini/sdk";
 import { api, explain } from "./api";
-import { MAX_PDF_BYTES } from "./core";
-import { decodeBase64, openPdf, PdfPasswordError, type PdfDocument } from "./pdf";
+import { openPdf, PdfPasswordError, type PdfDocument } from "./pdf";
+import { openWorkspaceBytes, type RangeSource } from "./ranged";
 import { extractModel, loadInfo, loadOutline } from "./reading/extract";
 import type { ReadingModel } from "./reading/model";
 import { buildOutline, guessTitle, usableTitle, type OutlineItem, type PdfOutlineNode } from "./reading/queries";
@@ -21,6 +21,10 @@ export interface DocState {
   page: number;
   /** Reading model: null while it is being built, or when there is no selectable text (`textless`). */
   model: ReadingModel | null;
+  /** While a long book is still being read: the pages near the reader, for the reading view only (`model.partial`). */
+  preview: ReadingModel | null;
+  /** How the bytes arrive: the whole file at once, or in `host.fs` slices as pdf.js asks (big workspace files). */
+  transfer: "whole" | "ranged";
   extracted: number;
   textless: boolean;
   outline: OutlineItem[];
@@ -30,12 +34,13 @@ export interface DocState {
   generation: number;
 }
 
-const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, model: null, extracted: 0, textless: false, outline: [], error: "", passwordRetry: false, generation: 0 };
+const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, outline: [], error: "", passwordRetry: false, generation: 0 };
 
 export class ReaderSession {
   state: DocState = EMPTY;
   doc: PdfDocument | null = null;
   private bytes: Uint8Array | null = null;
+  private source: RangeSource | null = null;
   private listeners = new Set<() => void>();
   private modelWaiters: ((m: ReadingModel | null) => void)[] = [];
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -49,10 +54,12 @@ export class ReaderSession {
     const path = requirePdfPath(input);
     if (this.state.path === path && (this.state.status === "ready" || this.state.status === "loading")) { if (page) this.goto(page); return this.state; }
     this.begin(path, basename(path));
+    const generation = this.state.generation;
     try {
       const size = (await mini.fs.stat(hostPath(path))).size;
-      if (size > MAX_PDF_BYTES) throw Object.assign(new Error("larger than 10 MB"), { code: "invalid_input" });
-      this.bytes = decodeBase64(await mini.fs.read(hostPath(path), { encoding: "base64" }));
+      const opened = await openWorkspaceBytes(hostPath(path), size);
+      if (this.state.generation !== generation) return this.state; // another document was opened while this one was being read
+      if (opened.kind === "whole") this.bytes = opened.bytes; else { this.source = opened.source; this.set({ transfer: "ranged" }); }
     } catch (e) { return this.fail(e); }
     return this.load(page);
   }
@@ -65,14 +72,14 @@ export class ReaderSession {
   }
 
   async submitPassword(password: string): Promise<DocState> {
-    if (!this.bytes) return this.state;
+    if (!this.bytes && !this.source) return this.state;
     this.set({ status: "loading", error: "" });
     return this.load(this.state.page, password);
   }
 
   private begin(path: string, name: string) {
     void this.doc?.destroy();
-    this.doc = null; this.bytes = null; this.pdfOutline = [];
+    this.doc = null; this.bytes = null; this.source = null; this.pdfOutline = [];
     this.flushModelWaiters(null);
     this.set({ ...EMPTY, status: "loading", path, name, title: name.replace(/\.pdf$/i, ""), generation: this.state.generation + 1 });
   }
@@ -87,7 +94,7 @@ export class ReaderSession {
     const generation = this.state.generation;
     const stale = () => this.state.generation !== generation;
     let doc: PdfDocument;
-    try { doc = await openPdf(this.bytes!, password); }
+    try { doc = await openPdf(this.source ?? this.bytes!, password, (e) => { if (!stale()) { void this.doc?.destroy(); this.fail(e); } }); }
     catch (e) {
       if (stale()) return this.state;
       if (e instanceof PdfPasswordError) { this.set({ status: "password", passwordRetry: e.retry }); return this.state; }
@@ -104,21 +111,21 @@ export class ReaderSession {
     }
     this.set({ status: "ready", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), title: usableTitle(info.title) || this.state.title, author: info.author, passwordRetry: false });
     if (this.state.path) this.scheduleSave(0);
-    void this.extract(doc, generation);
+    void this.extract(doc, generation, this.state.page);
     return this.state;
   }
 
   /** Text, outline and structure: built in the background so the first page is on screen at once. */
-  private async extract(doc: PdfDocument, generation: number) {
+  private async extract(doc: PdfDocument, generation: number, startPage: number) {
     const stale = () => this.state.generation !== generation;
     try {
       this.pdfOutline = await loadOutline(doc);
-      const model = await extractModel(doc, { isCancelled: stale, onProgress: (done) => { if (!stale()) this.set({ extracted: done }); } });
+      const model = await extractModel(doc, { isCancelled: stale, startPage, onPreview: (preview) => { if (!stale()) this.set({ preview }); }, onProgress: (done) => { if (!stale()) this.set({ extracted: done }); } });
       if (stale() || !model) return;
       const textless = model.textLength < 20;
       // Metadata gave no usable title (it is still the file name): use the first heading.
       const title = this.state.title === this.state.name.replace(/\.pdf$/i, "") ? guessTitle(model, this.state.title) : this.state.title;
-      this.set({ model: textless ? null : model, textless, extracted: doc.numPages, outline: buildOutline(textless ? null : model, this.pdfOutline), title });
+      this.set({ model: textless ? null : model, preview: null, textless, extracted: doc.numPages, outline: buildOutline(textless ? null : model, this.pdfOutline), title });
       this.flushModelWaiters(textless ? null : model);
     } catch (e) {
       if (!stale()) { this.set({ textless: true, extracted: doc.numPages }); this.flushModelWaiters(null); }

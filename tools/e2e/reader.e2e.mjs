@@ -2,12 +2,25 @@
 // handshake, the real worker.js, a sandboxed iframe under the host's CSP (so pdf.js's blob worker is proven to start there), and
 // the agent's actions through POST /api/v1/actions/invoke (the ui-handled ones round-trip through the open view).
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, done, setup, snap } from "./lib.mjs";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../apps/reader/test/fixtures");
+/** A one-page text PDF whose content stream is padded to about `pad` bytes (valid xref), to exercise big-file reads. */
+function paddedPdf(pad) {
+  const text = "BT /F1 18 Tf 72 700 Td (Padded big book, page one) Tj ET\n";
+  const content = text + " ".repeat(pad);
+  const objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+  let out = "%PDF-1.4\n"; const offs = [];
+  objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const x = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+  return Buffer.from(out, "latin1");
+}
 const t = await setup();
 const invoke = async (action, input = {}) => {
   const r = await fetch(`${t.host.url}/api/v1/actions/invoke`, { method: "POST", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ action, input, context: { workspace: "local:dev" } }) });
@@ -63,6 +76,29 @@ try {
     const widget = await invoke("reader.widget.continue.v1");
     assert.equal(widget.output.kind, "list");
     assert.deepEqual(widget.output.items[0].open.params.path, "docs/structured.pdf");
+  });
+
+  await check("the Continue-reading widget is private: titles are marked, the glance and subtitle say only 'Reading · N%'", async () => {
+    const w = (await invoke("reader.widget.continue.v1")).output;
+    assert.match(w.glance.text, /^Reading · \d+%$/);
+    assert.equal(w.subtitle, w.glance.text);
+    assert.ok(w.glance.text.length <= 24);
+    assert.ok(w.items.length > 0 && w.items.every((i) => i.private === true));
+    assert.doesNotMatch(JSON.stringify({ title: w.title, subtitle: w.subtitle, glance: w.glance }), /structured|columns|\.pdf/i);
+  });
+
+  await check("a workspace PDF bigger than a single small read (5 MB) opens: ranged reads on a new host, one whole read on an older one", async () => {
+    writeFileSync(join(t.host.workspace, "docs/big.pdf"), paddedPdf(5 * 1024 * 1024));
+    const big = await t.open("dev.mini.reader", { slot: "full-page", w: 900, h: 560, params: { path: "docs/big.pdf" } });
+    await big.frame.waitForSelector(".page.drawn", { timeout: 30000 });
+    await big.frame.waitForFunction(() => /Padded big book/.test(document.querySelector(".textLayer")?.textContent ?? ""), null, { timeout: 30000 });
+    await big.page.close();
+  });
+
+  await check("the open.file hand-off opens the PDF", async () => {
+    const viaIntent = await t.open("dev.mini.reader", { slot: "full-page", w: 900, h: 560, params: { intent: "open.file", data: { path: "${workspace}/docs/structured.pdf", mime: "application/pdf" } } });
+    await viaIntent.frame.waitForSelector(".page.drawn", { timeout: 20000 });
+    await viaIntent.page.close();
   });
 
   await check("reading view: real article, Mini dark theme is followed, A+ works", async () => {

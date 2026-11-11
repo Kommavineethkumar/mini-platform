@@ -28,9 +28,16 @@ describe("manifest and code agree", () => {
     expect(Object.values(se)).not.toContain("destructive");
     expect(Object.values(se)).not.toContain("external");
   });
-  it("declares the open.pdf intent for the Files hand-off and an icon-bearing widget that opens its own view", () => {
-    expect(manifest.intents).toEqual([{ intent: "open.pdf", title: "Open in Reader", view: "main" }]);
+  it("declares open.file (the standard hand-off) and open.pdf (its alias) for the same view, and a widget that opens its own view", () => {
+    expect(manifest.intents).toEqual([
+      { intent: "open.file", title: "Open in Reader", view: "main" },
+      { intent: "open.pdf", title: "Open in Reader", view: "main" },
+    ]);
     expect(manifest.widgets[0]!.action).toBe("reader.widget.continue.v1");
+  });
+  it("keeps what you read private: a private widget whose preview marks the file name", () => {
+    expect((manifest.widgets[0] as { privacy?: string }).privacy).toBe("private");
+    expect(manifest.widgets[0]!.preview.items[0]).toMatchObject({ private: true });
   });
 });
 
@@ -74,7 +81,21 @@ describe("library and progress", () => {
   });
   it("an empty library renders an empty widget", async () => {
     const { ctx } = fakeCtx();
-    expect((await worker["reader.widget.continue.v1"](undefined, ctx)).kind).toBe("empty");
+    const w = await worker["reader.widget.continue.v1"](undefined, ctx);
+    expect(w.kind).toBe("empty");
+    expect(w.glance?.text).toBe("Reader");
+  });
+  it("the continue widget shows only 'Reading · 42%' once redacted: titles are marked private, glance and subtitle carry progress only", async () => {
+    const { ctx } = fakeCtx();
+    await worker["reader.progress.save.v1"]({ path: "secret/Divorce Papers.pdf", title: "Divorce Papers", page: 6, pages: 15 }, ctx); // 5/14 = 36%
+    await worker["reader.progress.save.v1"]({ path: "books/novel.pdf", title: "Novel", page: 43, pages: 100 }, ctx); // 42/99 = 42%
+    const w = await worker["reader.widget.continue.v1"](undefined, ctx);
+    expect(w.glance).toEqual({ text: "Reading · 42%", icon: "reader" });
+    expect(w.subtitle).toBe("Reading · 42%");
+    expect(w.glance!.text.length).toBeLessThanOrEqual(24);
+    expect(w.items!.every((i) => (i as { private?: boolean }).private === true)).toBe(true);
+    // Nothing a redacted audience can see (widget-level fields) names a file.
+    expect(JSON.stringify({ title: w.title, subtitle: w.subtitle, glance: w.glance })).not.toMatch(/Divorce|Novel|\.pdf/);
   });
 });
 

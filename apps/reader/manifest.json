@@ -412,6 +412,7 @@
       ],
       "defaultSize": "s",
       "refreshSec": 120,
+      "privacy": "private",
       "placements": [
         "sidebar",
         "dashboard"
@@ -434,9 +435,16 @@
                 "path": "papers/attention.pdf",
                 "page": 6
               }
-            }
+            },
+            "private": true
           }
-        ]
+        ],
+        "subtitle": "Reading \u00b7 36%",
+        "private": false,
+        "glance": {
+          "text": "Reading \u00b7 36%",
+          "icon": "reader"
+        }
       }
     }
   ],
@@ -463,6 +471,11 @@
     ]
   },
   "intents": [
+    {
+      "intent": "open.file",
+      "title": "Open in Reader",
+      "view": "main"
+    },
     {
       "intent": "open.pdf",
       "title": "Open in Reader",

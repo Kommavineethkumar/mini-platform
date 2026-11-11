@@ -2,8 +2,8 @@
 
 `pdf.min.mjs` (core API) and `pdf.worker.min.mjs` (parser worker) are Mozilla **pdf.js 4.5.136**
 (build `3a21f03b0`), licensed **Apache-2.0**, Copyright 2024 Mozilla Foundation
-(<https://github.com/mozilla/pdf.js>, licence text: the Apache-2.0 `LICENSE` at the repository root applies
-verbatim to these two files; the notice banner is kept as the first line of each).
+(<https://github.com/mozilla/pdf.js>; the licence text is the `LICENSE` file in this folder, and the notice banner is kept as the first line of each file).
+`tools/third-party-notices.mjs` audits this folder: it checks the banners (version, licence) against its `VENDORED_JS` list, applies the licence policy, and includes pdf.js in `THIRD_PARTY_NOTICES.md` and `third-party-licenses.json`. When you update pdf.js, update that list too.
 
 They are the two `build/*.mjs` files of the PDF.js "generic" build, minified with esbuild
 (`minify: true, format: "esm", target: "es2022", legalComments: "none"`) and nothing else. Why vendored and not an

@@ -6,7 +6,7 @@ import { Appearance, Bar, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
 import { PageList, pageAt } from "./PageList";
-import { isPdfPath } from "./policy";
+import { isPdfPath, openTarget } from "./policy";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ReaderSession } from "./session";
@@ -52,6 +52,8 @@ export function App() {
   const view = effectiveView(prefs.view, width);
   const reading = effectiveMode(prefs.mode, miniTheme);
   const model = s.model;
+  /** The reading view may show a preview while a long book is still being read; search and the agent wait for the full model. */
+  const reflowModel = model ?? s.preview;
   const ready = s.status === "ready";
 
   // ---- preferences ------------------------------------------------------------------------------------------
@@ -85,15 +87,13 @@ export function App() {
     const ro = new ResizeObserver(([e]) => setWidth(Math.round(e?.contentRect.width ?? 0)));
     if (rootRef.current) ro.observe(rootRef.current);
     const openParams = (p: unknown) => {
-      const o = (p ?? {}) as { path?: unknown; page?: unknown; intent?: string; data?: { path?: unknown } };
-      const path = typeof o.path === "string" ? o.path : typeof o.data?.path === "string" ? o.data.path : "";
-      const page = typeof o.page === "number" ? o.page : undefined;
-      if (path) void session.openPath(path, page).catch((e) => setNotice(explain(e)));
+      const target = openTarget(p);
+      if (target.path) void session.openPath(target.path, target.page).catch((e) => setNotice(explain(e)));
     };
     openParams(mini.view.params);
     const initial = mini.intents.initial();
-    if (initial) openParams({ data: initial.data });
-    const offIntent = mini.on("intent", (d) => openParams({ data: d.data }));
+    if (initial) openParams({ intent: initial.intent, data: initial.data });
+    const offIntent = mini.on("intent", (d) => openParams({ intent: d.intent, data: d.data }));
     const offCmd = mini.on("command", ({ name, args }) => { if (name === "view.params") openParams(args); });
     return () => { offTheme(); ro.disconnect(); offIntent(); offCmd(); };
   }, []);
@@ -132,7 +132,7 @@ export function App() {
     const el = scroller.current?.querySelector<HTMLElement>(`.page[data-page="${s.page}"]`);
     if (el && scroller.current) scroller.current.scrollTop = el.offsetTop - 12;
   }, [ready, view, seq, s.page, s.generation, model]);
-  useReflowScroll(scroller, ready && view === "reflow" && !!model, seq, s.page, blockTarget);
+  useReflowScroll(scroller, ready && view === "reflow" && !!reflowModel, seq, s.page, blockTarget);
 
   // After a layout switch, land on the same page in the new view.
   useEffect(() => { if (ready) session.goto(session.state.page); }, [view]);
@@ -253,7 +253,7 @@ export function App() {
     if (s.status === "error") return <div class="center err" role="alert"><Icon name="warn" size={22} /><p>{s.error}</p><Button onClick={() => session.close()}>Back</Button></div>;
     if (s.status === "password") return <PasswordForm name={s.name} retry={s.passwordRetry} onSubmit={(pw) => void session.submitPassword(pw)} onCancel={() => session.close()} />;
     if (view === "reflow") {
-      if (model) return <Reflow model={model} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} />;
+      if (reflowModel) return <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} />;
       if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No selectable text.</b> This PDF looks like a scan, and the Reader does not run OCR, so there is nothing to reflow.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
       return <div class="center" role="status"><Spinner size={18} /><p>{progress || "Preparing readable text…"}</p></div>;
     }

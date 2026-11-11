@@ -80,3 +80,20 @@ export function unifiedDiff(before: string, after: string, maxLines = 600): stri
 
 export const formatBytes = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 export const fileIcon = (entry: Pick<FileEntry, "kind" | "name">) => entry.kind === "dir" ? "folder" : imageExt.has(ext(entry.name)) ? "image" : "file";
+
+/** The outcome of `mini.intents.send` that matters here (the SDK's `IntentResult`, narrowed). */
+export interface SendResult { ok: boolean; status?: string }
+
+/**
+ * Hand a PDF to whichever app opens it. The standard `open.file` intent (`{ path, mime }`) comes first; if the host has no
+ * handler for it (or does not know the intent yet) the older `open.pdf` is tried, which the Reader also answers. A person who
+ * cancelled the chooser is not asked again. Files never names or requires the Reader.
+ */
+export async function handOffPdf(send: (req: { intent: string; data: Record<string, unknown> }) => Promise<SendResult | null>, hostPath: string): Promise<"opened" | "cancelled" | "unavailable"> {
+  const first = await send({ intent: "open.file", data: { path: hostPath, mime: "application/pdf" } });
+  if (first?.ok) return "opened";
+  if (first?.status === "cancelled") return "cancelled";
+  const second = await send({ intent: "open.pdf", data: { path: hostPath } });
+  if (second?.ok) return "opened";
+  return second?.status === "cancelled" ? "cancelled" : "unavailable";
+}

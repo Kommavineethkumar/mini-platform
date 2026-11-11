@@ -13,13 +13,13 @@ and phones. The Agent can read, search and cite the open PDF.
 
 pdf.js would multiply Files' package size by ten and put a document engine in an app people open for `README.md`. The Reader is
 optional, installs and updates on its own (INTEGRATION.md rule: apps are installed, updated and disabled independently), and Files
-only knows a *named intent*, not the Reader: a PDF in Files shows **Open in Reader**, which sends `open.pdf` through the shell. With
+only knows a *named intent*, not the Reader: a PDF in Files shows **Open in Reader**, which sends the standard `open.file` intent (`{ path, mime: "application/pdf" }`) through the shell, falling back to `open.pdf` when the host has no handler for it. The Reader answers both. (`open.file` carries any file type and the manifest cannot filter by type yet, so the Reader checks for `.pdf` itself and says so when it is handed something else.) With
 no Reader installed Files says so and loses nothing else.
 
 ## How it is put together
 
 ```
-manifest.json        17 actions, widget, topbar, intent open.pdf, capabilities host.fs (read only) + storage.kv
+manifest.json        17 actions, widget, topbar, intents open.file + open.pdf, capabilities host.fs (read only) + storage.kv
 src/pdf.ts           the ONLY file that touches vendored pdf.js (blob worker, password errors, typed surface)
 src/session.ts       one open document: bytes -> pdf.js -> reading model, position, resume
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
@@ -75,8 +75,13 @@ view" link for screen-reader users; `prefers-reduced-motion`, `prefers-reduced-t
 
 ## Known limits (deliberate for this version)
 
-* **Workspace files over 10 MB** cannot be read through `host.fs` (one read, 10 MB cap). Use *Open file…* (no limit but memory);
-  such a file has no workspace path, so no saved position and the Agent reaches it only while it is open.
+* **Big workspace files** are read in 2 MiB slices through `host.fs` `read { path, offset, length }` (a pdf.js range transport,
+  `src/ranged.ts`; over the capability channel, so no token in a URL and the same on desktop and a future mobile IPC). Files up to 4 MiB
+  are read whole. A host that ignores `offset`/`length` answers with the whole file, which is used as is; a host that also refuses
+  files over 10 MB still shows the old "larger than 10 MB" message, and *Open file…* (no limit but memory) is the way around it. Such
+  a file has no workspace path, so no saved position and the Agent reaches it only while it is open.
+* **Long books show text early.** The pages around the one you are on are read first and the reading view appears after the first 10
+  (`extractionOrder`, `previewModel`); search and the Agent's text actions wait for the whole book, as before.
 * **No OCR.** A scanned PDF opens in page view; reflow, search and the agent actions say plainly that there is no text.
 * No cMaps or standard-font data are shipped, so a few CJK or non-embedded-font PDFs draw with fallback fonts.
 * Figures are not extracted into the reading view (the prototype's second pass); tables are detected only for simple aligned rows.

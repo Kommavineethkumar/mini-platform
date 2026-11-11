@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { Badge, Button, Dialog, Icon, IconButton, IconSwapButton, Pill, RewindScrubber, Sheet, Spinner } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
-import { fileIcon, formatBytes, type Checkpoint, type FileEntry, type Preview } from "./core";
+import { fileIcon, formatBytes, handOffPdf, type Checkpoint, type FileEntry, type Preview } from "./core";
 import { normalizePath, WORKSPACE } from "./policy";
 
 // Keep path labels and actions in one small local helper set.
@@ -197,10 +197,10 @@ export function App() {
     return () => window.removeEventListener("keydown", key);
   });
 
-  /** Hand a PDF to whichever app handles `open.pdf` (the Reader). Files never names or requires it. */
+  /** Hand a PDF to whichever app opens PDFs (`open.file`, then `open.pdf`): the Reader. Files never names or requires it. */
   const openInReader = async (file: string) => {
-    const result = await mini.intents.send({ intent: "open.pdf", data: { path: `${WORKSPACE}/${file}` } }).catch(() => null);
-    if (result && !result.ok && result.status !== "cancelled") mini.ui.toast("Install Reader to read PDFs in Mini");
+    const outcome = await handOffPdf((req) => mini.intents.send(req).catch(() => null), `${WORKSPACE}/${file}`);
+    if (outcome === "unavailable") mini.ui.toast("Install Reader to read PDFs in Mini");
   };
 
   const renderPreview = () => {

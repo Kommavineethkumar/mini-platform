@@ -80,7 +80,7 @@ export function Reflow({ model, title, query, fontPx, lineHeight }: ReflowProps)
       {model.pages.map((page) => (
         <section class="rpage" data-page={page.pageNumber} aria-label={`Page ${page.label}`} key={page.pageNumber}>
           <div class="pagemark" aria-hidden="true">Page {page.label}</div>
-          {page.blocks.map((b) => <BlockView key={b.id} block={b} query={query} />)}
+          {page.pending ? <p class="small pending">Reading this page…</p> : page.blocks.map((b) => <BlockView key={b.id} block={b} query={query} />)}
         </section>
       ))}
     </article>

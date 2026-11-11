@@ -119,7 +119,7 @@ describe("Checkpoints rewind", () => {
     expect(writeText).toHaveBeenCalledWith("README.md");
     expect(host.querySelector('[aria-label="Copied path"]')).toBeTruthy();
   });
-  it("offers Open in Reader for a PDF and hands it over as the open.pdf intent", async () => {
+  it("offers Open in Reader for a PDF and hands it over as the standard open.file intent", async () => {
     sdkMocks.toast.mockClear(); sdkMocks.send.mockClear();
     apiMocks.list.mockResolvedValueOnce({ path: "", entries: [{ path: "papers/a.pdf", name: "a.pdf", kind: "file", size: 90000, mtime: 1, hidden: false, blocked: false }] });
     apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "PDF document · 87.9 KB", size: 90000 } } as any);
@@ -128,16 +128,19 @@ describe("Checkpoints rewind", () => {
     expect(button).toBeTruthy();
     expect(host.querySelector('[aria-label="PDF document"]')?.textContent).toContain("PDF document · 87.9 KB");
     await act(async () => { button.click(); await Promise.resolve(); });
-    expect(sdkMocks.send).toHaveBeenCalledWith({ intent: "open.pdf", data: { path: "${workspace}/papers/a.pdf" } });
+    expect(sdkMocks.send).toHaveBeenCalledTimes(1);
+    expect(sdkMocks.send).toHaveBeenCalledWith({ intent: "open.file", data: { path: "${workspace}/papers/a.pdf", mime: "application/pdf" } });
     expect(sdkMocks.toast).not.toHaveBeenCalled();
   });
-  it("tells the person to install Reader when nothing handles open.pdf", async () => {
+  it("tells the person to install Reader when nothing handles open.file or open.pdf", async () => {
     sdkMocks.toast.mockClear();
-    sdkMocks.send.mockResolvedValueOnce({ ok: false, handler: null, status: "none" });
+    sdkMocks.send.mockClear();
+    sdkMocks.send.mockResolvedValueOnce({ ok: false, handler: null, status: "none" }).mockResolvedValueOnce({ ok: false, handler: null, status: "none" });
     apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "PDF document · 1.0 KB", size: 1000 } } as any);
     await mount();
     const button = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Reader")) as HTMLButtonElement;
-    await act(async () => { button.click(); await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => { button.click(); for (let i = 0; i < 6; i++) await Promise.resolve(); });
+    expect((sdkMocks.send.mock.calls as unknown as { intent: string }[][]).map((c) => c[0]!.intent)).toEqual(["open.file", "open.pdf"]); // the older intent is the fallback
     expect(sdkMocks.toast).toHaveBeenCalledWith("Install Reader to read PDFs in Mini");
   });
 });

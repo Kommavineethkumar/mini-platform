@@ -45,3 +45,19 @@ export function requirePdfPath(input: unknown, workspace = WORKSPACE): string {
 
 export const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1) || path;
 export const hostPath = (path: string) => `${WORKSPACE}/${path}`;
+
+export const PDF_MIME = "application/pdf";
+
+/**
+ * What a hand-off asks the Reader to open. Accepts the three shapes that reach the view: view params (`{ path, page }`),
+ * the standard `open.file` intent (`{ path, mime? }`) and its `open.pdf` alias (`{ path }`), each possibly wrapped as `{ intent, data }`.
+ * It only reads the fields; `session.openPath` applies `requirePdfPath`, so a non-PDF that arrives through `open.file` (the host does not
+ * filter by type yet) ends in a plain "is not a PDF" notice instead of a blank pane.
+ */
+export function openTarget(raw: unknown): { path: string; page?: number } {
+  const o = (raw && typeof raw === "object" ? raw : {}) as { path?: unknown; page?: unknown; data?: unknown };
+  const d = (o.data && typeof o.data === "object" ? o.data : {}) as { path?: unknown; page?: unknown };
+  const path = typeof o.path === "string" ? o.path : typeof d.path === "string" ? d.path : "";
+  const page = typeof o.page === "number" ? o.page : typeof d.page === "number" ? d.page : undefined;
+  return { path, ...(page !== undefined ? { page } : {}) };
+}

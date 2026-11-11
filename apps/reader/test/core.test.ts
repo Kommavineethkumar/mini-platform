@@ -43,3 +43,14 @@ describe("paths", () => {
     expect(() => requirePdfPath(".ssh/x.pdf")).toThrow(/Credential/);
   });
 });
+
+import { openTarget } from "../src/policy";
+describe("openTarget (view params, open.file, open.pdf)", () => {
+  it("reads the path and page from every shape that reaches the view", () => {
+    expect(openTarget({ path: "a.pdf", page: 4 })).toEqual({ path: "a.pdf", page: 4 });
+    expect(openTarget({ intent: "open.file", data: { path: "${workspace}/a.pdf", mime: "application/pdf" } })).toEqual({ path: "${workspace}/a.pdf" });
+    expect(openTarget({ intent: "open.pdf", data: { path: "b.pdf", page: 2 } })).toEqual({ path: "b.pdf", page: 2 });
+    expect(openTarget(null)).toEqual({ path: "" });
+    expect(openTarget({ data: { path: 5 } })).toEqual({ path: "" });
+  });
+});

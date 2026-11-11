@@ -8,9 +8,11 @@ const h = vi.hoisted(() => ({
   saved: [] as unknown[],
   library: [] as { path: string; page: number; pages: number }[],
   openPdf: vi.fn(),
+  cap: vi.fn(),
+  stat: undefined as number | undefined,
 }));
-vi.mock("@mini/sdk", () => ({ mini: { fs: {
-  stat: async (p: string) => ({ kind: "file", size: Math.floor((h.files.get(p)?.length ?? 0) * 0.75), mtime: 1 }),
+vi.mock("@mini/sdk", () => ({ mini: { cap: (...a: unknown[]) => h.cap(...a), fs: {
+  stat: async (p: string) => ({ kind: "file", size: h.stat ?? Math.floor((h.files.get(p)?.length ?? 0) * 0.75), mtime: 1 }),
   read: async (p: string) => { if (!h.files.has(p)) throw Object.assign(new Error("file not found"), { code: "not_found" }); return h.files.get(p)!; },
 }, typed: () => ({ call: async (name: string, a: unknown) => {
   if (name === "reader.library.list.v1") return { documents: h.library };
@@ -27,7 +29,7 @@ import { PdfPasswordError } from "../src/pdf";
 const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, "fixtures", name)).toString("base64");
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-beforeEach(() => { h.files.clear(); h.saved.length = 0; h.library.length = 0; h.openPdf.mockReset(); });
+beforeEach(() => { h.cap.mockReset(); h.stat = undefined; h.files.clear(); h.saved.length = 0; h.library.length = 0; h.openPdf.mockReset(); });
 
 describe("ReaderSession", () => {
   it("opens a workspace PDF, builds the reading model in the background and saves the position", async () => {
@@ -72,6 +74,35 @@ describe("ReaderSession", () => {
     expect(s.state.error).toMatch(/not in the workspace any more/);
   });
 
+  it("opens a big workspace PDF through host.fs range reads: pdf.js is handed a range source, never the whole file", async () => {
+    const MIB = 1024 * 1024;
+    h.files.set("${workspace}/books/grokking.pdf", "x"); // exists, but the whole-file read must not be used
+    h.stat = 28 * MIB;
+    h.cap.mockImplementation(async (_c: string, _op: string, a: { offset: number; length: number }) => ({ content: Buffer.alloc(a.length, 1).toString("base64") }));
+    h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
+    const s = new ReaderSession();
+    const st = await s.openPath("books/grokking.pdf");
+    expect(st).toMatchObject({ status: "ready", transfer: "ranged" });
+    const given = h.openPdf.mock.calls[0]![0] as { length: number; initial: Uint8Array; read: unknown };
+    expect(given).not.toBeInstanceOf(Uint8Array);
+    expect(given.length).toBe(28 * MIB);
+    expect(given.initial.length).toBe(2 * MIB);
+    expect(h.cap).toHaveBeenCalledTimes(1);
+  });
+
+  it("a read error after the document opened turns into a plain error, not an endless spinner", async () => {
+    const MIB = 1024 * 1024;
+    h.stat = 28 * MIB;
+    h.cap.mockImplementation(async (_c: string, _op: string, a: { length: number }) => ({ content: Buffer.alloc(a.length, 1).toString("base64") }));
+    let report: ((e: unknown) => void) | undefined;
+    h.openPdf.mockImplementation((_src: unknown, _pw: unknown, onErr: (e: unknown) => void) => { report = onErr; return openFixture("structured-fixture.pdf"); });
+    const s = new ReaderSession();
+    await s.openPath("books/grokking.pdf");
+    report!(Object.assign(new Error("no such file"), { code: "not_found" }));
+    expect(s.state).toMatchObject({ status: "error" });
+    expect(s.state.error).toMatch(/not in the workspace any more/);
+  });
+
   it("asks for a password, accepts a retry, and reports a wrong one as a retry", async () => {
     h.files.set("${workspace}/locked.pdf", fixture("structured-fixture.pdf"));
     h.openPdf.mockRejectedValueOnce(new PdfPasswordError(false));
@@ -81,7 +112,7 @@ describe("ReaderSession", () => {
     expect(await s.submitPassword("nope")).toMatchObject({ status: "password", passwordRetry: true });
     h.openPdf.mockImplementationOnce(() => openFixture("structured-fixture.pdf"));
     expect((await s.submitPassword("right")).status).toBe("ready");
-    expect(h.openPdf).toHaveBeenLastCalledWith(expect.any(Uint8Array), "right");
+    expect(h.openPdf).toHaveBeenLastCalledWith(expect.any(Uint8Array), "right", expect.any(Function));
   });
 
   it("a damaged file is an error in plain words", async () => {

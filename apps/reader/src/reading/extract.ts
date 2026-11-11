@@ -1,6 +1,6 @@
 // pdf.js document -> PageInput[] for the reading model, plus the PDF's own outline resolved to page numbers.
 import type { PdfDocument, PdfPage, PdfTextContent } from "../pdf";
-import { buildModel, type PageInput, type ReadingModel, type TextRun } from "./model";
+import { buildModel, type ModelPage, type PageInput, type ReadingModel, type TextRun } from "./model";
 import type { PdfOutlineNode } from "./queries";
 
 /** Real font names, which are what bold/italic/mono detection reads (the item's own `fontName` is an opaque id like "g_d0_f1"). */
@@ -30,21 +30,51 @@ export async function extractPage(doc: PdfDocument, n: number, labels: string[] 
   } finally { page.cleanup(); }
 }
 
-export interface ExtractOptions { onProgress?: (done: number, total: number) => void; isCancelled?: () => boolean }
+export interface ExtractOptions {
+  onProgress?: (done: number, total: number) => void;
+  isCancelled?: () => boolean;
+  /** 1-based page the person is on: its neighbourhood is read first. */
+  startPage?: number;
+  /** Called once with a preview model after the first `PREVIEW_PAGES` pages, so the reading view can show text while the rest of a long book is still being read. */
+  onPreview?: (model: ReadingModel) => void;
+}
 
-/** Read every page's text and build the reading model. Yields to the event loop so the UI stays responsive on long books. */
+/** Books shorter than this are read so fast that a preview would only flash. */
+export const PREVIEW_MIN_PAGES = 24;
+/** Pages read before the preview is offered: the page the person is on and the ones just after it. */
+export const PREVIEW_PAGES = 10;
+
+/** Page numbers in the order they are read: from `start` forward (that is where reading goes), with the few before it interleaved, then the rest outward. */
+export function extractionOrder(total: number, start: number): number[] {
+  const s = Math.min(Math.max(1, Math.floor(start) || 1), Math.max(1, total));
+  const key = (p: number) => (p >= s ? p - s : (s - p) * 2 - 1);
+  return Array.from({ length: total }, (_, i) => i + 1).sort((a, b) => key(a) - key(b));
+}
+
+/** A reading model of the pages read so far, padded with empty `pending` pages so `pages[n - 1]` is still page n. */
+export function previewModel(have: Map<number, PageInput>, total: number, labels: string[] | null): ReadingModel {
+  const built = buildModel([...have.values()].sort((a, b) => a.pageNumber - b.pageNumber));
+  const real = new Map(built.pages.map((p) => [p.pageNumber, p]));
+  const pages = Array.from({ length: total }, (_, i): ModelPage => real.get(i + 1) ?? { pageNumber: i + 1, label: labels?.[i] || String(i + 1), hasImages: false, blocks: [], text: "", pending: true });
+  return { ...built, pages, partial: true };
+}
+
+/** Read the pages' text and build the reading model. Nearest pages first, and the event loop is yielded to so the UI stays responsive on long books. */
 export async function extractModel(doc: PdfDocument, opts: ExtractOptions = {}): Promise<ReadingModel | null> {
   let labels: string[] | null = null;
   try { labels = await doc.getPageLabels(); } catch { /* no labels */ }
-  const pages: PageInput[] = [];
-  for (let n = 1; n <= doc.numPages; n++) {
+  const have = new Map<number, PageInput>();
+  const order = extractionOrder(doc.numPages, opts.startPage ?? 1);
+  const preview = !!opts.onPreview && doc.numPages >= PREVIEW_MIN_PAGES;
+  for (let i = 0; i < order.length; i++) {
     if (opts.isCancelled?.()) return null;
-    pages.push(await extractPage(doc, n, labels));
-    opts.onProgress?.(n, doc.numPages);
-    if (n % 4 === 0) await new Promise((r) => setTimeout(r, 0));
+    have.set(order[i]!, await extractPage(doc, order[i]!, labels));
+    opts.onProgress?.(i + 1, doc.numPages);
+    if (preview && i + 1 === PREVIEW_PAGES) opts.onPreview!(previewModel(have, doc.numPages, labels));
+    if ((i + 1) % 4 === 0) await new Promise((r) => setTimeout(r, 0));
   }
   if (opts.isCancelled?.()) return null;
-  return buildModel(pages);
+  return buildModel(Array.from({ length: doc.numPages }, (_, i) => have.get(i + 1)!));
 }
 
 /** The PDF's bookmarks with destinations resolved to 1-based pages (null when a destination cannot be resolved). */

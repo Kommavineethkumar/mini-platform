@@ -43,7 +43,9 @@ export type Block =
   | (BlockBase & { type: "table"; rows: { header: boolean; spans: Span[] }[][] });
 export type BlockType = Block["type"];
 
-export interface ModelPage { pageNumber: number; label: string; hasImages: boolean; blocks: Block[]; text: string }
+export interface ModelPage { pageNumber: number; label: string; hasImages: boolean; blocks: Block[]; text: string;
+  /** Preview models only: this page's text has not been read yet. */
+  pending?: true }
 export interface Heading { id: string; page: number; level: 1 | 2 | 3; text: string }
 export interface ReadingModel {
   version: number;
@@ -53,6 +55,8 @@ export interface ReadingModel {
   headings: Heading[];
   text: string;
   textLength: number;
+  /** A viewport-first preview: the pages near the reader are real, the rest are `pending` placeholders. Never the agent's model. */
+  partial?: true;
 }
 
 // ------------------------------------------------------------------------------------------------ small helpers
