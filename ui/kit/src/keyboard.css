@@ -1,0 +1,7 @@
+/* Keyboard behaviour that needs a style (keys.ts and the components that use it). Kit tokens only. */
+
+/* Table rows that open something (Table with onRowClick) are one keyboard list. The focused row draws its ring inside
+   its own edges, so a clipping pane never cuts it, and takes the selection tint, as the focused row of a native list
+   view does; the tint also marks the row on engines that do not paint outlines on table rows. */
+.tbl tbody tr[tabindex]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tbl tbody tr[tabindex]:focus-visible td { background: var(--sel); }

@@ -99,7 +99,7 @@ function Card() {
   const now = activityNow.value;
   return (
     <>
-      <div class="isl-scrim" onClick={() => { islandOpen.value = false; }} />
+      <div class="isl-scrim" aria-hidden="true" onClick={() => { islandOpen.value = false; }} />
       <div ref={ref} tabIndex={-1} class="island-card" role="dialog" aria-label="Activity">
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
           <div style={{ flex: 1, minWidth: 0 }}>

@@ -1,0 +1,150 @@
+// @vitest-environment happy-dom
+// Keyboard behaviour of kit parts in a real DOM: menu typeahead, table rows as a keyboard list, the toast live region
+// and the scrim that screen readers skip.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, type ComponentChildren } from "preact";
+import { act } from "preact/test-utils";
+import { Dialog, MenuItem, Popover, Table, ToastStack, setOverlayHold, setOverlayReady } from "./index";
+
+let root: HTMLElement;
+let tick = 0;
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(1_800_000_000_000 + ++tick * 5000); root = document.createElement("div"); document.body.appendChild(root); });
+afterEach(() => { vi.useRealTimers(); act(() => { render(null, root); }); root.remove(); document.getElementById("mini-overlay-root")?.remove(); setOverlayHold(null); setOverlayReady(null); });
+
+const key = (k: string, target: EventTarget = document.activeElement ?? document.body) => {
+  const ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
+  act(() => { target.dispatchEvent(ev); });
+  return ev;
+};
+const focused = () => (document.activeElement as HTMLElement | null)?.textContent?.trim();
+const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+describe("menu typeahead", () => {
+  const menu = (extra?: ComponentChildren) => act(() => {
+    render(
+      <Popover x={10} y={10} onClose={() => {}} label="Actions">
+        {extra}
+        <MenuItem>Open</MenuItem>
+        <MenuItem disabled>Save</MenuItem>
+        <MenuItem shortcut="⌘,">Settings</MenuItem>
+        <MenuItem>Share</MenuItem>
+        <MenuItem>Sign out</MenuItem>
+      </Popover>, root);
+  });
+
+  it("moves to the next item whose title starts with the typed letter, and cycles on the same letter", () => {
+    menu();
+    expect(focused()).toBe("Open");
+    expect(key("s").defaultPrevented).toBe(true);
+    expect(focused()).toBe("Settings⌘,");
+    key("s");
+    expect(focused()).toBe("Share");
+    key("s");
+    expect(focused()).toBe("Sign out");
+  });
+
+  it("joins letters typed together, starts over after a pause and skips disabled items", () => {
+    menu();
+    key("s"); key("h");
+    expect(focused()).toBe("Share");
+    later(600);
+    key("o");
+    expect(focused()).toBe("Open");
+    later(600);
+    key("s"); key("a");
+    expect(focused()).toBe("Settings⌘,"); // "Save" is disabled, so "sa" finds nothing and focus stays where "s" put it
+  });
+
+  it("starts a new search after an arrow key and leaves a field inside the menu alone", () => {
+    menu(<input aria-label="Filter" />);
+    key("s");
+    expect(focused()).toBe("Settings⌘,");
+    key("ArrowDown");
+    key("o");
+    expect(focused()).toBe("Open");
+    const field = document.querySelector<HTMLInputElement>('input[aria-label="Filter"]')!;
+    field.focus();
+    expect(key("s", field).defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("does not take shortcuts or Space", () => {
+    menu();
+    const ev = new KeyboardEvent("keydown", { key: "s", metaKey: true, bubbles: true, cancelable: true });
+    act(() => { document.activeElement!.dispatchEvent(ev); });
+    expect(focused()).toBe("Open");
+    key(" ");
+    expect(focused()).toBe("Open");
+  });
+});
+
+describe("Table rows from the keyboard", () => {
+  type P = { id: string; name: string };
+  const people: P[] = [{ id: "a", name: "Ada" }, { id: "b", name: "Bo" }, { id: "c", name: "Cy" }];
+  const columns = [
+    { key: "name", title: "Name", render: (p: P) => p.name },
+    { key: "act", title: "", render: (p: P) => <button type="button" aria-label={`Star ${p.name}`}>★</button> },
+  ];
+  const rows = () => [...root.querySelectorAll<HTMLTableRowElement>("tbody tr")];
+
+  it("is one Tab stop on the selected row; arrows, Home and End move between rows", () => {
+    act(() => { render(<Table rows={people} columns={columns} onRowClick={() => {}} selected={(p) => p.id === "b"} label="People" />, root); });
+    expect(root.querySelector("table")!.getAttribute("aria-label")).toBe("People");
+    expect(rows().map((r) => r.tabIndex)).toEqual([-1, 0, -1]);
+    act(() => { rows()[1]!.focus(); });
+    key("ArrowDown", rows()[1]!);
+    expect(document.activeElement).toBe(rows()[2]);
+    expect(rows().map((r) => r.tabIndex)).toEqual([-1, -1, 0]);
+    key("ArrowDown", rows()[2]!);
+    expect(document.activeElement).toBe(rows()[2]);
+    key("Home", rows()[2]!);
+    expect(document.activeElement).toBe(rows()[0]);
+    key("End", rows()[0]!);
+    expect(document.activeElement).toBe(rows()[2]);
+    key("ArrowUp", rows()[2]!);
+    expect(document.activeElement).toBe(rows()[1]);
+  });
+
+  it("opens the focused row with Enter or Space; keys on a control inside a cell stay with it", () => {
+    const open = vi.fn();
+    act(() => { render(<Table rows={people} columns={columns} onRowClick={open} />, root); });
+    expect(rows().map((r) => r.tabIndex)).toEqual([0, -1, -1]);
+    expect(key("Enter", rows()[0]!).defaultPrevented).toBe(true);
+    expect(key(" ", rows()[1]!).defaultPrevented).toBe(true);
+    expect(open.mock.calls.map(([p]) => p.id)).toEqual(["a", "b"]);
+    const star = root.querySelector<HTMLButtonElement>('button[aria-label="Star Cy"]')!;
+    act(() => { star.focus(); });
+    expect(key("Enter", star).defaultPrevented).toBe(false);
+    expect(key("ArrowDown", star).defaultPrevented).toBe(false);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(star);
+  });
+
+  it("leaves rows out of the Tab order when they open nothing", () => {
+    act(() => { render(<Table rows={people} columns={columns} />, root); });
+    expect(rows().every((r) => !r.hasAttribute("tabindex"))).toBe(true);
+  });
+});
+
+describe("toast live region", () => {
+  it("stays mounted while empty, so the first toast is announced, and is named only when it holds toasts", () => {
+    act(() => { render(<ToastStack items={[]} onDismiss={() => {}} />, root); });
+    const region = root.querySelector<HTMLElement>("section.mini-toasts")!;
+    expect(region.getAttribute("aria-live")).toBe("polite");
+    expect(region.hasAttribute("aria-label")).toBe(false);
+    act(() => { render(<ToastStack items={[{ id: 1, text: "Installed Notes" }]} onDismiss={() => {}} />, root); });
+    expect(root.querySelector("section.mini-toasts")).toBe(region);
+    expect(region.getAttribute("aria-label")).toBe("Notifications");
+    expect(region.textContent).toContain("Installed Notes");
+  });
+});
+
+describe("Scrim", () => {
+  it("is hidden from screen readers; Escape closes the dialog instead", () => {
+    const close = vi.fn();
+    act(() => { render(<Dialog title="Rename" onClose={close}><input aria-label="Name" /></Dialog>, root); });
+    expect(root.querySelector(".mini-scrim")!.getAttribute("aria-hidden")).toBe("true");
+    key("Escape");
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+});

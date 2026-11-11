@@ -45,7 +45,8 @@ async function audit(file) {
         const content = !/\/\s*>$/.test(tag) && end !== -1 ? source.slice(i + 1, end) : '';
         const text = content.replace(/<[^>]*>/g, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '').trim();
         if (!named && !text) add(file, source, match.index, 'button-label', 'Button has no apparent accessible name');
-      } else if (/\bonClick\s*=/.test(tag) && !/\b(?:role|tabIndex)\s*=/.test(tag)) {
+      } else if (/\bonClick\s*=/.test(tag) && !/\b(?:role|tabIndex)\s*=/.test(tag) && !/\baria-hidden\s*=\s*(?:"true"|'true'|\{\s*true\s*\})/.test(tag)) {
+        // aria-hidden="true" marks a pointer-only surface (a scrim, a decorative tick) whose keyboard path lives elsewhere.
         add(file, source, match.index, 'clickable-semantics', 'Clickable element has no role or tabIndex');
       }
     }
