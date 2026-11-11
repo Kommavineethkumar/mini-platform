@@ -70,6 +70,35 @@ export function titleOf(text: string): string {
   return "Untitled";
 }
 
+/** Unchecked task-list items outside fenced code blocks, in document order. */
+export function extractActionItems(markdown: string): string[] {
+  const items: string[] = [];
+  let fence: string | null = null;
+  for (const line of markdown.split(/\r?\n/)) {
+    const marker = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
+    if (fence) {
+      if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = null;
+      continue;
+    }
+    if (marker) { fence = marker[1]!; continue; }
+    const item = line.match(/^\s*(?:[-*]|\d+\.)\s+\[ \](?:\s+(.*))?\s*$/);
+    const text = item?.[1]?.trim();
+    if (text) items.push(text);
+  }
+  return items;
+}
+
+/** Prepare a reviewable Agent prompt without creating tasks automatically. */
+export function buildAgentActionPrompt(noteTitle: string, items: string[], context?: { org?: string; workspace?: string; project?: string }): string {
+  const location = [context?.org && `Organisation: ${context.org}`, context?.workspace && `Workspace: ${context.workspace}`, context?.project && `Project: ${context.project}`].filter(Boolean);
+  return [
+    `Please review or create Team board tasks for these unchecked action items from the note "${noteTitle}" in the current workspace and project.`,
+    ...(location.length ? ["", ...location] : []),
+    "",
+    ...items.map((item) => `- ${item}`),
+  ].join("\n");
+}
+
 /** Text after the title line, flattened, for list previews. */
 export function previewOf(text: string, max = 110): string {
   const lines = text.split("\n");

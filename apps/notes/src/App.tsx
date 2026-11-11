@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { mini } from "@mini/sdk";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago } from "@mini/kit";
 import { api, explain } from "./api";
-import { CURRENT_REVISION, NoteView, RevisionView, SearchHit, previewOf, revisionTimeline, sortNotes, titleOf, words } from "./core";
+import { CURRENT_REVISION, NoteView, RevisionView, SearchHit, buildAgentActionPrompt, extractActionItems, previewOf, revisionTimeline, sortNotes, titleOf, words } from "./core";
 
 type Sel = { kind: "none" } | { kind: "new" } | { kind: "note"; id: string };
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -29,6 +29,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
 
 export function App() {
   const [notes, setNotes] = useState<NoteView[] | null>(null);
+  const [ctx, setCtx] = useState(mini.context);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<Sel>({ kind: "none" });
   const [draft, setDraft] = useState("");
@@ -116,7 +117,8 @@ export function App() {
     void load();
     const id = (mini.view.params as { noteId?: string } | undefined)?.noteId;
     if (id) void openNote(id);
-    const offCtx = mini.on("context", () => {
+    const offCtx = mini.on("context", (context) => {
+      setCtx(context);
       if (workspace.current === mini.context?.workspace) return;
       navigation.current++;
       window.clearTimeout(timer.current);
@@ -311,6 +313,12 @@ export function App() {
     return [{ label: pinned.length && rest.length ? "Pinned" : "", items: pinned }, { label: pinned.length ? "Notes" : "", items: rest }].filter((s) => s.items.length);
   }, [shown, query]);
 
+  const actionItems = useMemo(() => extractActionItems(draft), [draft]);
+  const handOff = () => {
+    mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: buildAgentActionPrompt(titleOf(draft), actionItems, ctx), send: false, source: "notes" } });
+    mini.ui.toast("Sent action items to the Agent. Review the prompt, then send it.");
+  };
+
   const editing = sel.kind !== "none";
   const showList = !compact || !editing;
   const showEditor = !compact || editing;
@@ -371,6 +379,12 @@ export function App() {
                 <IconSwapButton icon="copy" activeIcon="check" label="Copy note Markdown" activeLabel="Copied note Markdown" onClick={copy} disabled={!draft} />
                 <IconButton icon="trash" label="Delete note" onClick={() => setConfirmDelete(true)} disabled={!current || deleting !== null} />
               </div>
+              {(actionItems.length > 0 || ctx?.account) && (
+                <div class="collaboration">
+                  {actionItems.length > 0 && <><span class="num">{actionItems.length} open {actionItems.length === 1 ? "item" : "items"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace}>Hand off items</Button></>}
+                  <Button size="sm" onClick={() => mini.ui.openView({ app: "dev.mini.teamboard", view: "main" })}>Open board</Button>
+                </div>
+              )}
               {historyOpen && (
                 <div class="history" id="note-history" aria-label="Note history">
                   {revisions === null ? <div class="history-load"><Spinner /> Loading earlier versions…</div>

@@ -36,3 +36,9 @@ body { overflow: hidden; }
 .notes .rev-preview { flex: 1; min-height: 0; overflow: auto; padding: 18px 26px 24px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); font: 14px/1.65 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Helvetica Neue", Arial, sans-serif; }
 .notes.compact .rev-preview { padding: 14px 16px 20px; }
 .notes .rev-preview:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+.notes .collaboration { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--hair); color: var(--muted); font-size: 12px; }
+.notes .bar { height: auto; min-height: 36px; flex-wrap: wrap; }
+@media (pointer: coarse) {
+  .notes button { min-height: 44px; min-width: 44px; }
+}
