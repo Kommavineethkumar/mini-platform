@@ -2756,8 +2756,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "4294e638cba08e73f203461d956f551c538119621e515940b100fd26a669c5e0",
-    "size": 47755,
+    "sha256": "07399f0f1b4ab4d7091eb13e57a86870d2e6b78f3928f06d79a033737aacbf15",
+    "size": 47763,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -4645,8 +4645,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "08745fea485d7aef2e962334dbda4d8bf0ce2946f3ed6217c389210b8c1f4113",
-    "size": 122466,
+    "sha256": "2a35e03a9ac615a3bf3a81fd742df334bda0bfc7aeee14c6cefb35a5361f6bcf",
+    "size": 122484,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",

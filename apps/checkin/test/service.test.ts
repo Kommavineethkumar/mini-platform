@@ -13,7 +13,7 @@ describe("portal requests", () => {
     const request = vi.fn(async () => ({ update: { id: "u" } }));
     const client = { request } as unknown as Client;
     await post(client, context, { done: "Shipped", next: "Review", blockers: "", health: "at_risk" });
-    expect(request).toHaveBeenCalledWith("POST", "projects/p_1/updates", { health: "at_risk", body: "## Completed\nShipped\n\n## Up next\nReview\n\n## Blockers\nNone" });
+    expect(request).toHaveBeenCalledWith("POST", "projects/p_1/updates", { health: "at_risk", body: "## Completed\nShipped\n\n## Up next\nReview\n\n## Blockers\nNone", syncProjectHealth: false });
     await snapshot(client, context, "board", "Release · v1", { ready: true });
     expect(request).toHaveBeenCalledWith("POST", "orgs/org_1/snapshots", { kind: "board", title: "Release · v1", body: { ready: true }, share: { workspaceId: "ws_1", projectId: "p_1" } });
   });

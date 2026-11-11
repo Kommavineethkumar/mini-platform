@@ -136,8 +136,8 @@ export function normUpdate(r: any): ProjectUpdate {
   return { ...r, id: String(r?.id ?? ""), health: String(r?.health ?? "on_track"), body: String(r?.body ?? ""), title: r?.title ?? null, author: r?.author && typeof r.author === "object" ? r.author : null, createdAt: num(r?.createdAt) };
 }
 export const projectUpdates = async (p: string, limit = 50) => asList<any>(await req("GET", `/projects/${enc(p)}/updates${qs({ limit })}`), "updates").map(normUpdate);
-/** Credentials in the text are refused with `400` and `detail.code: "secret_detected"` (see `isSecretDetected`). */
-export const postProjectUpdate = (p: string, body: { health: string; title?: string; body: string }) => req<any>("POST", `/projects/${enc(p)}/updates`, body).then((r) => normUpdate(r?.update ?? r));
+/** Credentials in the text are refused with `400` and `detail.code: "secret_detected"` (see `isSecretDetected`). `syncProjectHealth: false` keeps `project.health` reserved for explicit manager overrides (owner decision 3). */
+export const postProjectUpdate = (p: string, body: { health: string; title?: string; body: string }) => req<any>("POST", `/projects/${enc(p)}/updates`, { syncProjectHealth: false, ...body }).then((r) => normUpdate(r?.update ?? r));
 export const deleteProjectUpdate = (id: string) => req("DELETE", `/project-updates/${enc(id)}`);
 export const isSecretDetected = (e: unknown) => { const d = (toPortalError(e) as PortalError).detail as any; return d?.code === "secret_detected" || d?.reason === "secret_detected"; };
 export const deleteProject = (p: string) => req("DELETE", `/projects/${enc(p)}`);

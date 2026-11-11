@@ -19,7 +19,7 @@ export async function updates(client: Client, c: Context): Promise<Update[]> {
 export async function post(client: Client, c: Context, d: { done: string; next: string; blockers: string; health: Health }): Promise<Update> {
   if (!["on_track", "at_risk", "off_track"].includes(d.health)) throw new Error("Choose a health status.");
   const body = markdown(d);
-  if (!personal(c) && c.project) return (await client.request<{ update: Update }>("POST", `${base(c)}/updates`, { health: d.health, body })).update;
+  if (!personal(c) && c.project) return (await client.request<{ update: Update }>("POST", `${base(c)}/updates`, { health: d.health, body, syncProjectHealth: false })).update;
   const u: Update = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, health: d.health, body, createdAt: Date.now(), author: { name: "You" } };
   await client.set(key(c, "updates"), [u, ...await updates(client, c)].slice(0, 200)); return u;
 }
