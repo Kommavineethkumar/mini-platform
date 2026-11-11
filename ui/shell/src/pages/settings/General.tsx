@@ -1,7 +1,7 @@
 // General: theme, motion, start page, sidebar.
 import { useEffect, useState } from "preact/hooks";
-import { Button, ErrorNote, getMotion, Locked, reducedMotion, Segmented, Select, SettingRow, setMotion } from "@mini/kit";
-import { apps as installedApps, launchable, setTheme, themePref, type ThemePref } from "../../state";
+import { Button, ErrorNote, Locked, formatShortcut, onMotion, reducedMotion, Segmented, Select, SettingRow, setMotion } from "@mini/kit";
+import { apps as installedApps, launchable, motionPref, setTheme, themePref, type ThemePref } from "../../state";
 import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
 import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, setSidebarTint, sidebarTransparency, setSidebarTransparency } from "../../state/store";
@@ -30,7 +30,18 @@ export function General(props: PageProps) {
   const startLocked = cs.get<boolean>("general.startPageLocked", false) === true;
   const startLabel = rawStart === "home" ? "New tab" : startChoices.find((o) => o.value === rawStart)?.label ?? "Where I left off";
   const collapsed = sidebarCollapsed.value;
-  const [motion, setMotionState] = useState<"full" | "reduced">(() => (getMotion() === "system" ? (reducedMotion() ? "reduced" : "full") : (getMotion() as "full" | "reduced")));
+  // The applied preference, live: a choice saved on another device or profile arrives through `settings.changed` (PL-20), and
+  // "system" shows what the OS asks for (and follows it when that changes).
+  const [osReduced, setOsReduced] = useState(() => reducedMotion());
+  useEffect(() => {
+    const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const change = () => setOsReduced(reducedMotion());
+    media?.addEventListener?.("change", change);
+    const off = onMotion(change);
+    return () => { media?.removeEventListener?.("change", change); off(); };
+  }, []);
+  const pref = motionPref.value;
+  const motion: "full" | "reduced" = pref === "system" ? (osReduced ? "reduced" : "full") : pref;
   const [reduceTransparency, setReduceTransparency] = useState(() => !!window.matchMedia?.("(prefers-reduced-transparency: reduce)").matches);
   useEffect(() => {
     const media = window.matchMedia?.("(prefers-reduced-transparency: reduce)");
@@ -40,7 +51,6 @@ export function General(props: PageProps) {
   }, []);
   const transparency = sidebarTransparency.value ?? (reduceTransparency ? 0 : 100);
   const pickMotion = (v: "full" | "reduced") => {
-    setMotionState(v);
     setMotion(v);
     void cs.save("general.motion", v).catch(() => {});
   };
@@ -68,7 +78,7 @@ export function General(props: PageProps) {
             control={<div style={{ display: "flex", alignItems: "center", gap: 8 }}><input type="range" min="0" max="100" step="1" aria-label="Sidebar transparency" value={transparency} onInput={(e) => setSidebarTransparency(Number(e.currentTarget.value))} /><span>{transparency}%</span></div>} />}
           <SettingRow title="Sidebar layout" sub="Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."
             control={<Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />
-          <SettingRow title="Layout mode" sub={layoutMode.value === "shell" ? "Workspace shows the sidebar, panes and every app. The others give one app the whole window; ⌘K and ⌘\\ still reach everything." : `${LAYOUT_MODES.find((m) => m.id === layoutMode.value)?.hint}. ⌘K and ⌘\\ still reach everything.`}
+          <SettingRow title="Layout mode" sub={layoutMode.value === "shell" ? `Workspace shows the sidebar, panes and every app. The others give one app the whole window; ${formatShortcut("Mod+K")} and ${formatShortcut("Mod+\\")} still reach everything.` : `${LAYOUT_MODES.find((m) => m.id === layoutMode.value)?.hint}. ${formatShortcut("Mod+K")} and ${formatShortcut("Mod+\\")} still reach everything.`}
             control={<Select<LayoutMode> label="Layout mode" width={180} value={layoutMode.value} onChange={setLayoutMode}
               options={LAYOUT_MODES.filter((m) => m.id === "shell" || m.id === layoutMode.value || surfaceAppFor(m.id, installedApps.value)).map((m) => ({ value: m.id, label: m.label }))} />} />
           <SettingRow title="Top-bar island" sub={chooseIsland(installedApps.value, presenter.value === "app").text}
@@ -80,7 +90,7 @@ export function General(props: PageProps) {
         <div class="card" style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
           <div>
             <div style={{ fontSize: 13, fontWeight: 500 }}>Quicklinks</div>
-            <div class="muted" style={{ fontSize: 12, marginTop: 2 }}>Open a site from ⌘K by name. Put {"{query}"} in the address to search it: "docs sdk" opens your docs search for "sdk".</div>
+            <div class="muted" style={{ fontSize: 12, marginTop: 2 }}>Open a site from {formatShortcut("Mod+K")} by name. Put {"{query}"} in the address to search it: "docs sdk" opens your docs search for "sdk".</div>
           </div>
           <QuicklinksEditor value={cs.get<unknown>("palette.quicklinks", [])} save={cs.save} />
         </div>

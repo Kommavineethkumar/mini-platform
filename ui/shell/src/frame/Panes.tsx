@@ -3,7 +3,7 @@
 // iframe lives in the frame layer (frame/layer/), placed over the slot, so no pane change can reload an app.
 import { signal } from "@preact/signals";
 import { useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { AppIcon, Button, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { api } from "../api/client";
 import {
   CORE, DEFAULT_DOCK, MIN_PANE, applyWidths, clampDock, columns, dockOf, resetWidths, resizePair, setDockHeight, weights, type ItemSlot, type ViewItem,
@@ -45,7 +45,7 @@ function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y: numbe
       <MenuSep />
       <MenuItem icon="move" onClick={run(() => { moveDialogFor.value = item.id; })}>Move to workspace…</MenuItem>
       <MenuSep />
-      <MenuItem icon="x" shortcut="⌘W" onClick={run(() => closeView(item.id))}>Close view</MenuItem>
+      <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={run(() => closeView(item.id))}>Close view</MenuItem>
       {isApp && <MenuItem icon="trash" danger onClick={run(() => closeApp(item.appId))}>Close and stop the app</MenuItem>}
     </Popover>
   );

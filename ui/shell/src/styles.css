@@ -15,7 +15,8 @@ button { -webkit-tap-highlight-color: transparent; }
 /* ---------------------------------------------------------------- top band */
 .topband { position: absolute; left: var(--sbw); right: 0; top: 0; height: 48px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 6px; z-index: 5; -webkit-app-region: drag; }
 .topband button, .topband .nodrag { -webkit-app-region: no-drag; }
-.shell.desktop.rail .topband, .shell.desktop.nosb .topband { padding-left: 80px; }
+/* Only macOS draws traffic lights over the window (Windows and Linux keep their native title bar). */
+.shell.traffic.rail .topband, .shell.traffic.nosb .topband { padding-left: 80px; }
 .tb-title { min-width: 0; max-width: 300px; margin-left: 4px; }
 .tb-title .a { font-size: 13px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tb-title .b { font-size: 11.5px; color: var(--muted); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -234,3 +235,27 @@ button { -webkit-tap-highlight-color: transparent; }
 .pkg-drop.over .pkg-zone { border-color: var(--sys-accent); background: var(--sel); color: var(--ink); }
 :root[data-motion="reduced"] .pkg-zone { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pkg-zone { transition: none; } }
+
+/* ---------------------------------------------------------------- phones, tablets and narrow windows
+   Safe areas (notch, home indicator, rounded corners; 0 on a desktop) keep the band and the panes clear. A finger gets
+   the kit's bigger targets (--hit tokens). Under 720 px the band drops the pane-count switch, the panes take the edges,
+   and the palette (and the launcher, launcher.css) fit the visible height instead of clipping. */
+body { overscroll-behavior: none; }
+.topband { top: var(--safe-top); right: var(--safe-right); }
+.shell.nosb .topband { left: var(--safe-left); }
+.main { top: calc(48px + var(--safe-top)); right: calc(10px + var(--safe-right)); bottom: calc(10px + var(--safe-bottom)); }
+.shell.nosb .main { left: calc(10px + var(--safe-left)); }
+.palette { top: max(14vh, calc(var(--safe-top) + 12px)); max-height: min(520px, 76vh, calc(100dvh - 24px - var(--safe-top) - var(--safe-bottom))); }
+@media (max-width: 720px) {
+  .tb-layouts { display: none; }
+  .topband { gap: 2px; padding-right: 6px; }
+  .island { max-width: min(520px, calc(100vw - 210px)); }
+  .main { right: calc(6px + var(--safe-right)); bottom: calc(6px + var(--safe-bottom)); }
+  .shell.nosb .main { left: calc(6px + var(--safe-left)); }
+  .pane { border-radius: 10px; }
+  .palette { top: calc(var(--safe-top) + 8px); width: calc(100vw - 16px - var(--safe-left) - var(--safe-right)); max-height: calc(100dvh - 16px - var(--safe-top) - var(--safe-bottom)); border-radius: 14px; }
+  .pal-detail { display: none; }
+}
+@media (pointer: coarse) {
+  .tb-mode, .tb-dnd-chip, .tb-pres-chip { min-height: 36px; }
+}

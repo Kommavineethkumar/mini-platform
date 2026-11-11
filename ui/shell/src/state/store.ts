@@ -1,7 +1,7 @@
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal } from "@preact/signals";
 import type { ApprovalRequest, Context, ContextsTree, InstalledApp, MiniEvent, Slot } from "@mini/types";
-import { getMotion, onMotion, setMotion } from "@mini/kit";
+import { getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { api, bootstrap, explain, hostUrl, shellToken, type SessionInfo } from "../api/client";
 import { broadcast, frameById, post } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
@@ -53,6 +53,12 @@ export const mcpTick = signal(0);
 export const vaultTick = signal(0);
 /** The vault's lock state from the last `vault.status` event (null until one arrives). */
 export const vaultLocked = signal<boolean | null>(null);
+/** Bumped by `schedule.fired` and `schedule.paused`: views that show schedules and their next runs reload. */
+export const scheduleTick = signal(0);
+/** Bumped by `running.changed` and `service.exited`: what runs in the background changed (Settings › Running). */
+export const runningTick = signal(0);
+/** The motion preference applied in this window ("system" follows the OS). Settings › General shows it live (PL-20). */
+export const motionPref = signal<MotionPref>(getMotion());
 /** Install reviews that came from outside this window (`mini app install` in a terminal) and are waiting for an answer. */
 export const incomingReviews = signal<PendingReview[]>([]);
 /** The incoming review whose dialog is open. */
@@ -549,8 +555,8 @@ export async function signOut(accountId: string) {
 // ------------------------------------------------------------------ motion
 /** Settings › General › Motion: the core setting `general.motion` is read back so a new profile or device follows it (PL-20). */
 const motionSync = createMotionSync({ get: getMotion, set: setMotion, onChange: onMotion });
-// Apps follow the shell's choice (the kit in each app frame listens for this message).
-motionSync.listen((p) => broadcast({ type: "motion", motion: p }));
+// Apps follow the shell's choice (the kit in each app frame listens for this message); the Settings page follows it too.
+motionSync.listen((p) => { motionPref.value = p; broadcast({ type: "motion", motion: p }); });
 
 // ------------------------------------------------------------------ install reviews from elsewhere
 const reviews = new ReviewTracker();
@@ -656,22 +662,17 @@ export function handleEvent(ev: MiniEvent) {
       break;
     }
     case "app.settings": hooks.pushSettings(s(ev.appId), ev.settings); break;
-    case "settings.changed": later("settings", async () => {
-      const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot();
-      const cs = await api.coreSettings();
-      const t = themeFromSettings(cs);
-      if (t && t !== themePref.value) { themePref.value = t; ls.set("mini.theme", t); }
-      syncSidebarTint(cs, generation, read);
-      syncSidebarTransparency(cs, transparency);
-      motionSync.sync(cs);
-    }); break;
+    case "settings.changed": later("settings", syncCoreSettings); break;
     case "models.changed": modelsTick.value++; break;
     case "rules.changed": rulesTick.value++; break;
     case "mcp.changed": mcpTick.value++; break;
     case "vault.status": if (typeof ev.locked === "boolean") vaultLocked.value = ev.locked; vaultTick.value++; break;
     case "install.review": if (reviews.add(ev, Date.now())) setTimeout(offerReviews, CLAIM_GRACE_MS + 60); break;
+    case "schedule.fired": case "schedule.paused": scheduleTick.value++; break;
+    case "running.changed": case "service.exited": runningTick.value++; break;
     case "contexts.changed": later("contexts", refreshContexts); break;
-    case "events.lagged": later("resync", async () => { await Promise.all([refreshApps(), refreshRequests(), refreshContexts(), refreshSessions()]); }, 0); break;
+    // Events were dropped, or a backup replaced the data: refresh what the window shows, and tell live pages to reload.
+    case "events.lagged": case "data.restored": later("resync", resyncAll, 0); break;
     case "action.ui_invoke":
       // Every window's shell hears this; the action must run once (in the pop-out that shows the app, else the main window).
       if (shouldAnswerUi(s(ev.appId) ?? s(ev.app), desktopWindowId(), !!popMode)) hooks.uiInvoke(ev);
@@ -681,6 +682,30 @@ export function handleEvent(ev: MiniEvent) {
     case "sessions.changed": later("sessions", refreshSessions, 150); break;
     case "portal.status": later("portal", async () => { await refreshContexts(); status.value = await api.status(); }); break;
   }
+}
+
+/** Read the core settings back (theme, sidebar tint and transparency, motion) after they changed elsewhere. */
+async function syncCoreSettings() {
+  const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot();
+  const cs = await api.coreSettings();
+  const t = themeFromSettings(cs);
+  if (t && t !== themePref.value) { themePref.value = t; ls.set("mini.theme", t); }
+  syncSidebarTint(cs, generation, read);
+  syncSidebarTransparency(cs, transparency);
+  motionSync.sync(cs);
+}
+
+/** Every tick a live page reloads on (Settings pages, Activity, the Library): bumped when events may have been missed. */
+export function bumpLiveTicks() {
+  batch(() => {
+    for (const t of [modelsTick, rulesTick, mcpTick, vaultTick, activityTick, catalogVersion, scheduleTick, runningTick]) t.value++;
+  });
+}
+
+/** After missed events (a lagging socket, a reconnect) or a restored backup: refresh the window's data and the live pages. */
+async function resyncAll() {
+  await Promise.all([refreshApps(), refreshRequests(), refreshContexts(), refreshSessions(), syncCoreSettings().catch(() => {})]);
+  bumpLiveTicks();
 }
 
 // ------------------------------------------------------------------ startup
@@ -720,7 +745,7 @@ export async function init() {
     onStatus: (online, again) => {
       connection.value = online ? "online" : "reconnecting";
       // Events may have been missed while offline: refresh what is cheap to refresh (not the layout).
-      if (online && again) { refreshApps().catch(() => {}); refreshRequests().catch(() => {}); refreshContexts().catch(() => {}); void refreshSessions(); }
+      if (online && again) { refreshApps().catch(() => {}); refreshRequests().catch(() => {}); refreshContexts().catch(() => {}); void refreshSessions(); syncCoreSettings().catch(() => {}); bumpLiveTicks(); }
     },
   });
 

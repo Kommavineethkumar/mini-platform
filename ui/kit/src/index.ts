@@ -6,5 +6,6 @@ export * from "./presence";
 export * from "./toasts";
 export * from "./overlay";
 export * from "./motion";
+export * from "./platform";
 export * from "./popup";
 export * from "./tactile";

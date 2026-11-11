@@ -5,8 +5,8 @@ import { useEffect, useState } from "preact/hooks";
 import { Button, ErrorNote, Pill, Section } from "@mini/kit";
 import type { RunningRow } from "@mini/types";
 import { api } from "../../api/client";
-import { eventTaps } from "../../state/store";
-import { useAction, useLoad } from "../common/hooks";
+import { eventTaps, runningTick, scheduleTick } from "../../state/store";
+import { useAction, useLoad, useWatch } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { SectionHead } from "./SettingsUi";
 import { agoText, nextText, offNote, pauseBanner, resultText, rowButtons, sortRows, STATE_LABEL, stateKind, summaryLine, usageText } from "./runningModel";
@@ -17,10 +17,12 @@ export function Running(props: { toast: PageProps["toast"] }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => { setNow(Date.now()); void load.reload(); }, 5000);
-    const tap = (ev: { type: string }) => { if (ev.type === "running.changed" || ev.type === "settings.changed") void load.reload(); };
+    const tap = (ev: { type: string }) => { if (ev.type === "settings.changed") void load.reload(); };
     eventTaps.add(tap as never);
     return () => { clearInterval(t); eventTaps.delete(tap as never); };
   }, []);
+  // running.changed, service.exited, schedule.fired and schedule.paused (and a resync after missed events) bump these.
+  useWatch(() => [runningTick.value, scheduleTick.value], () => { void load.reload(); });
   const list = load.data;
   const banner = pauseBanner(list, now);
   const paused = !!banner;

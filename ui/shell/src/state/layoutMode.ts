@@ -1,6 +1,7 @@
 // Wiring for `layout.mode` (X8): read it from core settings at start and on `settings.changed`, save it from
 // Settings › General and the palette, and bring the mode's surface forward when it changes.
 import { effect } from "@preact/signals";
+import { formatShortcut } from "@mini/kit";
 import type { MiniEvent } from "@mini/types";
 import { api } from "../api/client";
 import { apps, boot, eventTaps, focusView, layout, openView, readSetting, toast } from "./store";
@@ -12,7 +13,7 @@ export { layoutMode, LAYOUT_MODES, modeInfo, type LayoutMode } from "./layoutMod
 export function focusSurface(mode: LayoutMode = layoutMode.value): boolean {
   if (mode === "shell") return false;
   const app = surfaceAppFor(mode, apps.value);
-  if (!app) { toast(`Install the ${modeInfo(mode).surface} app to use this mode. ⌘K still opens everything.`, { icon: "warn" }); return false; }
+  if (!app) { toast(`Install the ${modeInfo(mode).surface} app to use this mode. ${formatShortcut("Mod+K")} still opens everything.`, { icon: "warn" }); return false; }
   const open = layout.value.items.find((i) => i.appId === app.id && i.slot === "pane");
   if (open) focusView(open.id);
   else openView({ appId: app.id });
@@ -28,7 +29,7 @@ function apply(next: LayoutMode) {
 /** Switch modes now and keep the choice in core settings (other windows follow on `settings.changed`). */
 export function setLayoutMode(mode: LayoutMode) {
   apply(mode);
-  if (mode !== "shell") toast(`${modeInfo(mode).label} mode. Press ⌘K for anything else.`, { icon: modeInfo(mode).icon, action: "Show workspace", onAction: () => setLayoutMode("shell") });
+  if (mode !== "shell") toast(`${modeInfo(mode).label} mode. Press ${formatShortcut("Mod+K")} for anything else.`, { icon: modeInfo(mode).icon, action: "Show workspace", onAction: () => setLayoutMode("shell") });
   void api.saveCoreSettings({ [LAYOUT_MODE_KEY]: mode }).catch((e) => console.warn("[mini] could not save layout.mode", e));
 }
 

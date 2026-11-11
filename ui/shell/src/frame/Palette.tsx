@@ -2,7 +2,7 @@
 // On top: the calculator and unit converter (P3) and quicklinks (P5, `palette.quicklinks`); below: open tabs,
 // bookmarks, history and agent chats from installed apps (P6). WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, Kbd, Pill, Segmented, Tile, useFocusScope } from "@mini/kit";
+import { Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, useFocusScope } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { recordAction } from "../state/usage";
 import { api, explain } from "../api/client";
@@ -318,7 +318,7 @@ export function Palette() {
         </div>
         <div class="pal-foot" id="pal-hints">
           <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {cur?.kind === "calc" ? "copy" : cur?.kind === "quicklink" || cur?.kind === "tab" || cur?.kind === "bookmark" || cur?.kind === "history" || cur?.kind === "chat" ? "open" : "run"}</span><span><Kbd>⇥</Kbd> edit fields</span>
-          {agent && <span><Kbd>⌘↵</Kbd> ask the agent instead</span>}
+          {agent && <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent instead</span>}
           <span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> close</span>
         </div>
       </div>
