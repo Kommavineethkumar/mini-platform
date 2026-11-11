@@ -1,0 +1,512 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.capital",
+  "name": "Capital",
+  "version": "0.1.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "Plan and review your hours privately.",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Capital",
+      "slots": [
+        "full-page",
+        "pane",
+        "sidebar-panel"
+      ],
+      "default": "full-page"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep your hours, backlog and queue on this device"
+    },
+    {
+      "id": "notify",
+      "reason": "Offer a gentle hour close-out reminder"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Promote a follow-up when you choose"
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open the Agent when you choose"
+    }
+  ],
+  "actions": [
+    {
+      "id": "capital.hour.plan.v1",
+      "title": "Hour Plan",
+      "description": "Capital hour plan.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "intention": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "workMode": {
+            "type": "string"
+          },
+          "expectedOutput": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "intention",
+          "category",
+          "workMode",
+          "date",
+          "startTime"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.hour.close.v1",
+      "title": "Hour Close",
+      "description": "Capital hour close.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "actualActivity": {
+            "type": "string"
+          },
+          "output": {
+            "type": "string"
+          },
+          "score": {
+            "type": "integer"
+          },
+          "focus": {
+            "type": "integer"
+          },
+          "energy": {
+            "type": "string"
+          },
+          "interruptions": {
+            "type": "integer"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "followUp": {
+            "type": "string"
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "actualActivity",
+          "score",
+          "focus",
+          "energy",
+          "interruptions"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.hour.list.v1",
+      "title": "Hour List",
+      "description": "Capital hour list.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backlog.add.v1",
+      "title": "Backlog Add",
+      "description": "Capital backlog add.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "energy": {
+            "type": "string"
+          },
+          "minutes": {
+            "type": "integer"
+          },
+          "expectedOutput": {
+            "type": "string"
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "category",
+          "energy",
+          "minutes"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backlog.list.v1",
+      "title": "Backlog List",
+      "description": "Capital backlog list.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backlog.complete.v1",
+      "title": "Backlog Complete",
+      "description": "Capital backlog complete.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.task.queue.v1",
+      "title": "Task Queue",
+      "description": "Capital task queue.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.task.list.v1",
+      "title": "Task List",
+      "description": "Capital task list.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.task.update.v1",
+      "title": "Task Update",
+      "description": "Capital task update.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusMessage": {
+            "type": "string"
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.analytics.weekly.v1",
+      "title": "Analytics Weekly",
+      "description": "Capital analytics weekly.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.widget.next.v1",
+      "title": "Widget Next",
+      "description": "Capital widget next.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.widget.weekly.v1",
+      "title": "Widget Weekly",
+      "description": "Capital widget weekly.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backup.export.v1",
+      "title": "Backup Export",
+      "description": "Capital backup export.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backup.import.v1",
+      "title": "Backup Import",
+      "description": "Capital backup import.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "backup": {
+            "type": "object"
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "backup"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "next-hour",
+      "title": "Next hour",
+      "description": "Next hour",
+      "action": "capital.widget.next.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Next hour",
+        "items": [
+          {
+            "title": "Your patterns appear here"
+          }
+        ]
+      }
+    },
+    {
+      "id": "weekly-leverage",
+      "title": "Weekly leverage",
+      "description": "Weekly leverage",
+      "action": "capital.widget.weekly.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Weekly leverage",
+        "items": [
+          {
+            "title": "Your patterns appear here"
+          }
+        ]
+      }
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0"
+}

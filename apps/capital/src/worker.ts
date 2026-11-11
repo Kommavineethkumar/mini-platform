@@ -1,0 +1,79 @@
+import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { categories, parseBackup, weeklyAnalytics, type Row } from "./core";
+
+type Input = Record<string, unknown>;
+type Action = { input: Input; output: unknown };
+type Actions = Record<"capital.hour.plan.v1" | "capital.hour.close.v1" | "capital.hour.list.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1", Action>;
+type Collection = "hours" | "backlog" | "tasks";
+const key = (collection: Collection, id: string) => `capital.${collection}.${id}`;
+function guard(input: Input, ctx: WorkerCtx) {
+  if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+}
+function required(input: Input, field: string): string {
+  const value = input[field];
+  if (typeof value !== "string" || !value.trim()) throw new Error(`${field} is required`);
+  return value.trim();
+}
+function oneOf(input: Input, field: string, values: readonly string[]): string {
+  const value = required(input, field);
+  if (!values.includes(value)) throw new Error(`Invalid ${field}`);
+  return value;
+}
+const modes = ["human", "agent", "oversight"];
+const energies = ["Low", "Medium", "High"];
+async function get(ctx: WorkerCtx, c: Collection, id: string, workspace?: unknown): Promise<Row | null> {
+  const result = await ctx.cap<{value?: Row}>("storage.kv", workspace === undefined ? "get" : "getGuarded", {key: key(c, id), expectedWorkspace: workspace});
+  return result?.value ?? null;
+}
+async function set(ctx: WorkerCtx, c: Collection, row: Row, workspace?: unknown) {
+  await ctx.cap("storage.kv", workspace === undefined ? "set" : "setGuarded", {key: key(c, row.id), value: row, expectedWorkspace: workspace});
+}
+async function all(ctx: WorkerCtx, c: Collection): Promise<Row[]> {
+  const prefix = key(c, "");
+  const result = await ctx.cap<{keys?: string[]}>("storage.kv", "list", {prefix});
+  const rows = await Promise.all((result?.keys ?? []).map(k => get(ctx, c, k.slice(prefix.length))));
+  return rows.filter((row): row is Row => row !== null);
+}
+function newId(): string { return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; }
+function now() { return new Date().toISOString(); }
+async function insert(ctx: WorkerCtx, c: Collection, input: Input, values: Input) {
+  guard(input, ctx);
+  const row = { ...values, id: newId(), createdAt: now(), updatedAt: now() };
+  await set(ctx, c, row, input.expectedWorkspace);
+  return row;
+}
+async function update(ctx: WorkerCtx, c: Collection, input: Input, patch: Input) {
+  guard(input, ctx);
+  const id = required(input, "id");
+  const row = await get(ctx, c, id, input.expectedWorkspace);
+  if (!row) throw new Error("Record not found");
+  const next = { ...row, ...patch, id, updatedAt: now() };
+  await set(ctx, c, next, input.expectedWorkspace);
+  return next;
+}
+function day(input: Input): string { return typeof input.date === "string" ? input.date : now().slice(0, 10); }
+async function stats(ctx: WorkerCtx, input: Input) { return weeklyAnalytics(await all(ctx, "hours"), day(input)); }
+export default defineWorker<Actions>({
+  async "capital.hour.plan.v1"(i, c) {
+    const date = required(i, "date"), startTime = required(i, "startTime");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) throw new Error("Invalid date or time");
+    return {hour: await insert(c, "hours", i, {date, startTime, intention: required(i, "intention"), category: oneOf(i, "category", categories), workMode: oneOf(i, "workMode", modes), expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status: "planned"})};
+  },
+  async "capital.hour.close.v1"(i, c) {
+    for (const field of ["score", "focus"]) if (!Number.isInteger(i[field]) || Number(i[field]) < 1 || Number(i[field]) > 5) throw new Error(`Invalid ${field}`);
+    if (!Number.isInteger(i.interruptions) || Number(i.interruptions) < 0) throw new Error("Invalid interruptions");
+    return {hour: await update(c, "hours", i, {actualActivity: required(i, "actualActivity"), output: typeof i.output === "string" ? i.output : "", score: i.score, focus: i.focus, energy: oneOf(i, "energy", energies), interruptions: i.interruptions, notes: typeof i.notes === "string" ? i.notes : "", followUp: typeof i.followUp === "string" ? i.followUp : "", status: "completed"})};
+  },
+  async "capital.hour.list.v1"(i, c) { let hours = await all(c, "hours"); if (typeof i.date === "string") hours = hours.filter(h => h.date === i.date); hours.sort((a,b) => `${b.date ?? ""} ${b.startTime ?? ""}`.localeCompare(`${a.date ?? ""} ${a.startTime ?? ""}`)); return {hours: hours.slice(0, typeof i.limit === "number" ? Math.max(1, Math.min(1000, i.limit)) : 200)}; },
+  async "capital.backlog.add.v1"(i,c) { const minutes = Number(i.minutes); if (!Number.isInteger(minutes) || minutes < 1) throw new Error("Invalid minutes"); return {item: await insert(c,"backlog",i,{title: required(i,"title"), category: oneOf(i,"category",categories), energy: oneOf(i,"energy",energies), minutes, expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status:"open"})}; },
+  async "capital.backlog.list.v1"(_i,c) { return {backlog: await all(c,"backlog")}; },
+  async "capital.backlog.complete.v1"(i,c) { return {item: await update(c,"backlog",i,{status:"completed"})}; },
+  async "capital.task.queue.v1"(i,c) { return {task: await insert(c,"tasks",i,{title: required(i,"title"), instructions: typeof i.instructions === "string" ? i.instructions : "", status:"inbox"})}; },
+  async "capital.task.list.v1"(_i,c) { return {tasks: await all(c,"tasks")}; },
+  async "capital.task.update.v1"(i,c) { const status = oneOf(i,"status",["inbox","queued","running","completed","failed","cancelled"]); return {task: await update(c,"tasks",i,{status, ...(typeof i.statusMessage === "string" ? {statusMessage:i.statusMessage} : {})})}; },
+  async "capital.analytics.weekly.v1"(i,c) { return stats(c,i); },
+  async "capital.widget.next.v1"(i,c) { const s = await stats(c,i); return {kind:"markdown", title:"Next hour", markdown:s.recommendation, private:true}; },
+  async "capital.widget.weekly.v1"(i,c) { const s = await stats(c,i); return {kind:"metric", title:"Weekly leverage", value:s.count, caption:`${s.modes.agent} agent · ${s.modes.oversight} oversight`, private:true}; },
+  async "capital.backup.export.v1"(_i,c) { return {version:1, exportedAt:now(), hours:await all(c,"hours"), backlog:await all(c,"backlog"), tasks:await all(c,"tasks")}; },
+  async "capital.backup.import.v1"(i,c) { guard(i,c); const backup = parseBackup(i.backup); const imported = {hours:0, backlog:0, tasks:0}; for (const collection of ["hours","backlog","tasks"] as const) for (const row of backup[collection]) { if (!await get(c,collection,row.id,i.expectedWorkspace)) { await set(c,collection,row,i.expectedWorkspace); imported[collection]++; } } return {imported}; },
+});
