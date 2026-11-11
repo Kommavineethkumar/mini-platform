@@ -98,5 +98,12 @@ it("shows Bot reports and triages the selected item with the keyboard", async ()
   await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", bubbles: true })); });
   await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true })); });
   expect(h.openView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { request: "r1", decision: "deny" } }));
+  (h.openView as ReturnType<typeof vi.fn>).mockClear();
+  const btn = root.querySelector("button")!;
+  await act(() => { btn.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(h.openView).not.toHaveBeenCalled();
+  await act(() => render(<StoreCtx.Provider value={s}><BuiltinView inst={{ id: "n", ref: { t: "builtin", id: "needs-you" }, size: "l" }} id="needs-you" preview state={{ status: "ok", data }} /></StoreCtx.Provider>, root));
+  await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "o", bubbles: true })); });
+  expect(h.openView).not.toHaveBeenCalled();
   s.dispose();
 });

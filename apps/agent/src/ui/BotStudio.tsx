@@ -2,9 +2,9 @@
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
 import { Button, Checkbox, Icon, IconButton, Radio, Select, Sheet, Spinner, Tile, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Conversation } from "../core/types";
+import type { Conversation, Mode } from "../core/types";
 import { modelKey } from "../platform/common";
-import { BLUEPRINTS, BOT_SCOPES, MODE_CHOICES, accessLine, blueprintById, botFields, configOf, quietLine, recoveryView, whenText, type BotConfig, type BotMode } from "./bot";
+import { BLUEPRINTS, BOT_SCOPES, MODE_CHOICES, accessLine, blueprintById, configOf, quietLine, recoveryView, whenText, type BotConfig } from "./bot";
 import type { Controller, UiState } from "./controller";
 import { openView } from "./parts";
 
@@ -30,7 +30,7 @@ function BotFields({ s, cfg, onChange, idPrefix, editing }: { s: UiState; cfg: B
   const roleId = useFieldId(`${idPrefix}-role`);
   const instId = useFieldId(`${idPrefix}-inst`);
   const toggleScope = (id: string, on: boolean) => onChange({ scopes: on ? [...cfg.scopes.filter((x) => x !== id), id] : cfg.scopes.filter((x) => x !== id) });
-  const modes = cfg.mode === "full" ? [...MODE_CHOICES, { value: "full" as BotMode, label: "Full access", sub: "Set outside the Studio. Pick another to make it stricter." }] : MODE_CHOICES;
+  const modes = cfg.mode === "full" ? [...MODE_CHOICES, { value: "full" as Mode, label: "Full access", sub: "Set outside the Studio. Pick another to make it stricter." }] : MODE_CHOICES;
   const models = modelOptions(s);
   return (
     <>
@@ -294,7 +294,7 @@ export function Responsibilities({ c, s, conv }: { c: Controller; s: UiState; co
 /** Routine checks that found nothing: one calm line, so silence reads as "checked", not "broken". */
 export function QuietChecks({ conv }: { conv: Conversation }) {
   const [now, setNow] = useState(() => Date.now());
-  const q = botFields(conv).quietChecks;
+  const q = conv.quietChecks;
   // Refresh "5 min ago" when the person comes back, not on a timer.
   useEffect(() => {
     const on = () => setNow(Date.now());

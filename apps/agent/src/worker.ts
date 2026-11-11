@@ -8,7 +8,7 @@ import { MODES, readSettings } from "./core/settings";
 import type { Conversation, Mode, Run } from "./core/types";
 import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
 import { AgentStore, K } from "./core/store";
-import { asModels, windowFor } from "./platform/common";
+import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { createWorkerPlatform } from "./platform/worker";
 import { needsYouWidget, runsWidget } from "./core/widgets";
 
@@ -152,7 +152,7 @@ export default {
     const model = typeof input.model === "string" && input.model
       ? input.model
       : botConversation?.botTriageModel ?? botConversation?.botModel ?? cfg.model ?? undefined;
-    const [provider, modelId] = model && model.includes("::") ? model.split("::", 2) : [undefined, model];
+    const { provider, model: modelId } = parseModelKey(model);
     // The model's window decides when to compact; a host that cannot say leaves it unknown (no auto-compaction).
     const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
     // A headless run can be paused, resumed and stopped from outside: it looks for the request at each step (see HeadlessControl).
@@ -220,7 +220,7 @@ export default {
     if (task.length > 100_000) throw invalid("task is too long (100,000 characters at most)");
     const cfg = readSettings(ctx.settings);
     const model = typeof input.model === "string" && input.model ? input.model : cfg.model || undefined;
-    const [provider, modelId] = model && model.includes("::") ? model.split("::", 2) : [undefined, model];
+    const { provider, model: modelId } = parseModelKey(model);
     const platform = createWorkerPlatform(ctx);
     const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
     const mode = stricterMode(cfg.mode, input.mode);

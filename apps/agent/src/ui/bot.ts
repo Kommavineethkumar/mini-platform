@@ -1,42 +1,32 @@
-// Bot Studio, the UI side: the bot fields a conversation may carry, the blueprints a new bot can start from, the routines
-// ("responsibilities") that keep it busy, and when its recovery banner shows. Pure, so it is tested without a DOM.
-//
-// The bot fields (`botMode`, `botModel`, `botAllowedActions`, `quietChecks`) are persisted by the agent core. They are
-// typed here as optional extras so this UI compiles on its own and picks the core's fields up unchanged once they exist.
-import type { Conversation, ConversationSummary } from "../core/types";
-
-export type BotMode = "read" | "ask" | "full";
-export interface QuietChecks {
-  /** Routine checks that found nothing worth a message. */
-  count: number;
-  /** When the last one ran (ms). */
-  lastAt: number;
-  /** Its one-line result ("Nothing new"). */
-  lastSummary?: string;
-}
-export interface BotExtras {
-  /** The most a run of this bot may do; the person's agent mode and rules still decide (never looser). */
-  botMode?: BotMode;
-  /** The model key (`provider::model`, as the composer stores it) the bot runs with instead of the composer's model. */
-  botModel?: string;
-  /** Action patterns (`notes.*`) the bot may use; empty or absent: any action the Agent may use. */
-  botAllowedActions?: string[];
-  quietChecks?: QuietChecks;
-}
-export type BotConversation = Conversation & BotExtras;
-export type BotSummary = ConversationSummary & BotExtras;
-
-/** The bot fields of a conversation, read without widening the core types. */
-export const botFields = (c: Conversation | ConversationSummary | undefined): BotExtras => (c ?? {}) as BotExtras;
+// Bot Studio, the UI side: the blueprints a new bot can start from, the routines ("responsibilities") that keep it busy,
+// and when its recovery banner shows. Pure, so it is tested without a DOM.
+import type { Conversation, Mode } from "../core/types";
 
 /** What a person sets when making or editing a bot. */
 export interface BotConfig {
   role: string;
   instructions: string;
-  mode: BotMode;
+  mode: Mode;
   /** Empty: the composer's model. */
   model: string;
   scopes: string[];
+}
+
+const SCOPE_RE = /^[a-z0-9_-]+(\.[a-z0-9_*-]+)*$/i;
+
+/** The persisted bot fields of a Studio config. `clear` also writes empty values (an edit that removes the model or every scope). */
+export function botExtras(x: Partial<Pick<BotConfig, "mode" | "model" | "scopes">>, clear = false): Pick<Conversation, "botMode" | "botModel" | "botAllowedActions"> {
+  const out: Pick<Conversation, "botMode" | "botModel" | "botAllowedActions"> = {};
+  if (x.mode === "read" || x.mode === "ask" || x.mode === "full") out.botMode = x.mode;
+  if (typeof x.model === "string") {
+    const m = x.model.trim().slice(0, 200);
+    if (m || clear) out.botModel = m || undefined;
+  }
+  if (Array.isArray(x.scopes)) {
+    const scopes = [...new Set(x.scopes.filter((v) => typeof v === "string" && v.length <= 80 && SCOPE_RE.test(v)))].slice(0, 20);
+    if (scopes.length || clear) out.botAllowedActions = scopes;
+  }
+  return out;
 }
 
 /** The scopes the Studio offers. Each is a family of actions; a bot with none ticked may use any action the Agent may. */
@@ -47,7 +37,7 @@ export const BOT_SCOPES: readonly { id: string; label: string; sub: string; icon
   { id: "browser.*", label: "Browser", sub: "Pages and tabs", icon: "globe" },
 ];
 
-export const MODE_CHOICES: readonly { value: BotMode; label: string; sub: string }[] = [
+export const MODE_CHOICES: readonly { value: Mode; label: string; sub: string }[] = [
   { value: "read", label: "Read only", sub: "Looks and reports; never changes anything." },
   { value: "ask", label: "Ask before acting", sub: "Asks you in Requests before it changes anything." },
 ];
@@ -61,7 +51,7 @@ export interface BotBlueprint {
   icon: string;
   role: string;
   instructions: string;
-  mode: BotMode;
+  mode: Mode;
   scopes: string[];
   /** A first responsibility to suggest once the bot exists. */
   checkIn?: { when: string; prompt: string };
@@ -108,13 +98,12 @@ export const blueprintById = (id: string): BotBlueprint => BLUEPRINTS.find((b) =
 
 /** A bot's saved settings as the Studio edits them. */
 export function configOf(c: Conversation | undefined): BotConfig {
-  const x = botFields(c);
   return {
     role: c?.botRole ?? "Assistant",
     instructions: c?.botInstructions ?? "",
-    mode: x.botMode === "read" || x.botMode === "full" ? x.botMode : "ask",
-    model: typeof x.botModel === "string" ? x.botModel : "",
-    scopes: Array.isArray(x.botAllowedActions) ? x.botAllowedActions.filter((s): s is string => typeof s === "string") : [],
+    mode: c?.botMode === "read" || c?.botMode === "full" ? c.botMode : "ask",
+    model: typeof c?.botModel === "string" ? c.botModel : "",
+    scopes: Array.isArray(c?.botAllowedActions) ? c.botAllowedActions.filter((s): s is string => typeof s === "string") : [],
   };
 }
 
@@ -199,7 +188,7 @@ export function whenText(at: number | undefined, now = Date.now()): string {
 }
 
 /** "12 quiet checks · last checked 5 min ago — Nothing new". */
-export function quietLine(q: QuietChecks | undefined, now = Date.now()): string {
+export function quietLine(q: Conversation["quietChecks"], now = Date.now()): string {
   if (!q || !(q.count > 0)) return "";
   const s = Math.max(0, Math.round((now - q.lastAt) / 1000));
   const when = s < 45 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86_400 ? `${Math.round(s / 3600)} h ago` : s < 172_800 ? "yesterday" : new Date(q.lastAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });

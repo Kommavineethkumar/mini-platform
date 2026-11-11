@@ -14,7 +14,7 @@ import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../plat
 import { createUiPlatform } from "../platform/ui";
 import type { EffortLevel } from "@mini/kit";
 import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "./effort";
-import { LOCK_QUIET_MS, lockAt, routinesFor, type BotConfig, type BotExtras, type BotRoutine, type BotStatus } from "./bot";
+import { LOCK_QUIET_MS, botExtras, lockAt, routinesFor, type BotConfig, type BotRoutine, type BotStatus } from "./bot";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 
 export interface AttachSource {
@@ -209,23 +209,6 @@ export function usageLast7Days(runs: readonly RunSummary[], now: number): { days
     totals.output += r.tokens.outputTokens;
   }
   return { days, totals };
-}
-
-const SCOPE_RE = /^[a-z0-9_-]+(\.[a-z0-9_*-]+)*$/i;
-
-/** The persisted bot fields of a Studio config. `clear` also writes empty values (an edit that removes the model or every scope). */
-function botExtras(x: Partial<Pick<BotConfig, "mode" | "model" | "scopes">>, clear = false): BotExtras {
-  const out: BotExtras = {};
-  if (x.mode === "read" || x.mode === "ask" || x.mode === "full") out.botMode = x.mode;
-  if (typeof x.model === "string") {
-    const m = x.model.trim().slice(0, 200);
-    if (m || clear) out.botModel = m || undefined;
-  }
-  if (Array.isArray(x.scopes)) {
-    const scopes = [...new Set(x.scopes.filter((v) => typeof v === "string" && v.length <= 80 && SCOPE_RE.test(v)))].slice(0, 20);
-    if (scopes.length || clear) out.botAllowedActions = scopes;
-  }
-  return out;
 }
 
 /**
@@ -647,7 +630,7 @@ export class Controller {
 
   async configureBot(id: string, role: string, instructions: string, extras?: Partial<Pick<BotConfig, "mode" | "model" | "scopes">>) {
     if (role.length > 500 || instructions.length > 20_000) throw new Error("Role or instructions are too long.");
-    await this.patchConv(id, { botRole: role.trim(), botInstructions: instructions.trim(), ...(extras ? botExtras(extras, true) : {}) } as Parameters<AgentStore["updateConversation"]>[1]);
+    await this.patchConv(id, { botRole: role.trim(), botInstructions: instructions.trim(), ...(extras ? botExtras(extras, true) : {}) });
     this.announce();
   }
 

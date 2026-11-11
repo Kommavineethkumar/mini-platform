@@ -6,7 +6,7 @@ import { Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } f
 import { assigneeFromValue, assigneeValue, explain, fieldsPatch, labelKind, parseLabels, visibleFields } from "./core";
 import type { BoardData, Comment, FieldValues, Task } from "./core";
 import type { BoardApi, TaskPatch } from "./portal";
-import { AssigneeMark, focusOnMount } from "./parts";
+import { AssigneeMark, focusOnMount, notifyBotRun } from "./parts";
 import { FieldControl, FieldReadout } from "./fields";
 
 const NEW_AGENT = "agent:+new";
@@ -41,23 +41,28 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
 
   useEffect(() => {
     let live = true;
-    void mini.call("agent.conversations.list.v1", { limit: 100 }).then((result) => {
-      const list = (result as { conversations?: { id: string; title: string; bot?: boolean }[] }).conversations ?? [];
+    Promise.resolve().then(() => mini.call("agent.conversations.list.v1", { limit: 100 })).then((result) => {
+      const list = (result as { conversations?: { id: string; title: string; bot?: boolean }[] })?.conversations ?? [];
       if (live) setBots(list.filter((c) => c.bot));
     }).catch(() => {});
     return () => { live = false; };
   }, []);
+
+  const fireAssignedEvent = async (t: Task) => {
+    if (t.assignee?.kind !== "agent") return;
+    try { await mini.call("recipes.trigger.event.v1", { event: "teamboard.task.assigned", payload: { taskId: t.id, title: t.title, assignee: `agent:${t.assignee.name}` } }); }
+    catch (e) { if ((e as { code?: string })?.code !== "not_found") throw e; }
+  };
 
   const dispatch = async (t: Task) => {
     if (t.assignee?.kind !== "agent") throw new Error("Assign this task to a Bot first.");
     const matches = bots.filter((b) => b.title === t.assignee?.name);
     if (matches.length !== 1) throw new Error(matches.length ? "Multiple Bots have this name. Give them unique names before dispatching." : "This Bot is unavailable.");
     const bot = matches[0]!;
-    try { await mini.call("recipes.trigger.event.v1", { event: "teamboard.task.assigned", payload: { taskId: t.id, title: t.title, assignee: `agent:${t.assignee.name}` } }); }
-    catch (e) { if ((e as { code?: string }).code !== "not_found") throw e; }
+    await fireAssignedEvent(t);
     const result = await mini.call("agent.ask.v1", { conversationId: bot.id, prompt: buildTaskPrompt(t, data.board), mustExist: true, mode: "ask" });
-    const runId = (result as { runId?: string }).runId;
-    if (runId) await mini.kv.set(`bot-run:${t.id}`, { runId, conversationId: bot.id });
+    const runId = (result as { runId?: string })?.runId;
+    if (runId) { await mini.kv.set(`bot-run:${t.id}`, { runId, conversationId: bot.id }); notifyBotRun(t.id); }
     mini.ui.toast("Bot dispatched.");
   };
 
@@ -99,7 +104,12 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
       const t = await api.updateTask(task.id, patch);
       onSaved(t);
       if (patch.assignee?.kind === "agent") {
-        try { await dispatch(t); } catch (e) { setError(`Task saved, but dispatch failed: ${explain(e)}`); setSaving(false); return; }
+        const matches = bots.filter((b) => b.title === t.assignee?.name);
+        if (matches.length > 0) {
+          try { await dispatch(t); } catch (e) { setError(`Task saved, but dispatch failed: ${explain(e)}`); setSaving(false); return; }
+        } else {
+          await fireAssignedEvent(t).catch(() => {});
+        }
       }
       onClose();
     } catch (e) { setError(explain(e)); setSaving(false); }
@@ -133,6 +143,7 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
     ...(canEdit ? [{ value: NEW_AGENT, label: "Another agent…" }] : []),
   ];
   const colName = data.board.columns.find((c) => c.id === task.column)?.name ?? task.column;
+  const isLocalBot = task.assignee?.kind === "agent" && bots.some((b) => b.title === task.assignee?.name);
   const run = onRunWithAgent ? <Button icon="agent" onClick={() => onRunWithAgent(task)} title={dirty ? "Uses the task as last saved" : undefined}>Run with Agent</Button> : null;
 
   return (
@@ -148,7 +159,7 @@ export function TaskSheet({ task, data, meId, api, today, agents, onClose, onSav
               {canDelete && <Button kind="danger" icon="trash" onClick={() => setConfirmDelete(true)}>Delete</Button>}
               <span class="grow" />
               {run}
-              {task.assignee?.kind === "agent" && <Button disabled={saving || dirty} onClick={() => { setSaving(true); void dispatch(task).catch((e) => setError(explain(e))).finally(() => setSaving(false)); }}>Dispatch to Bot</Button>}
+              {isLocalBot && <Button disabled={saving || dirty} onClick={() => { setSaving(true); void dispatch(task).catch((e) => setError(explain(e))).finally(() => setSaving(false)); }}>Dispatch to Bot</Button>}
               <Button onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
               <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving}>{saving ? "Saving…" : "Save"}</Button>
             </>

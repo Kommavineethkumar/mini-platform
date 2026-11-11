@@ -45,13 +45,7 @@ export function asModels(v: unknown): ModelInfo[] {
     }));
 }
 
-/** "provider::model" so the same model id from two providers stays distinct. */
-export const modelKey = (m: { provider?: string; id: string }) => (m.provider ? `${m.provider}::${m.id}` : m.id);
-export function parseModelKey(k: string | undefined): { provider?: string; model?: string } {
-  if (!k) return {};
-  const i = k.indexOf("::");
-  return i < 0 ? { model: k } : { provider: k.slice(0, i), model: k.slice(i + 2) };
-}
+export { modelKey, parseModelKey } from "../core/tools";
 
 /** The context window of the model a run will use: the chosen one, else the host's default model. */
 export function windowFor(models: ModelInfo[], provider?: string, model?: string): number | undefined {

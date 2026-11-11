@@ -10,9 +10,8 @@ import { skillsBlock } from "./skills";
 import { AgentStore, K, titleFrom } from "./store";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, type ToolUse } from "./stream";
-import { PROGRESSIVE_TOOL_THRESHOLD, OWN_TOOLS, actionNamespace, buildTools, filterActions, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
+import { PROGRESSIVE_TOOL_THRESHOLD, activateToolNamespaces, buildTools, filterActions, initialActiveTools, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
 import { ACTIVATE_TOOLS, ASK_TOOL, BOT_STATE_SET, DELEGATE_TOOL, ESCALATE_MODEL, FINISH_QUIET_CHECK, TODO_TOOL, WAIT_LABEL, answerText, parseAsk, parseTodo, todoBlock, todoLine, virtualSpecs, type ParsedAsk } from "./virtual";
-import { AGENT_APP_ID } from "./types";
 import type {
   ActionInfo,
   AgentPlatform,
@@ -80,10 +79,29 @@ function schemaHint(action: ActionInfo): string {
   return ` Expected input: required keys [${required.slice(0, 12).join(", ")}]; properties [${properties.slice(0, 20).join(", ")}].`;
 }
 
-/** `provider::model` (as the model menu writes it) or a bare model id. */
-function parseModelSpec(s: string): { provider?: string; model?: string } {
-  const i = s.indexOf("::");
-  return i < 0 ? { model: s } : { provider: s.slice(0, i), model: s.slice(i + 2) };
+function partitionToolWaves(uses: readonly ToolUse[], tools: ToolMap, guardMode: Mode): { parallel: boolean; entries: { use: ToolUse; index: number }[] }[] {
+  const browserUses = uses.filter((u) => {
+    const action = resolveTool(tools, u.name);
+    return !!action && (action.appId === BROWSER_APP || action.id.startsWith("browser."));
+  }).length;
+  const isParallelSafe = (u: ToolUse): boolean => {
+    if (u.name === DELEGATE_TOOL) return stricterMode(guardMode, isPlain(u.input) ? u.input.mode : undefined) === "read";
+    if (SEQUENTIAL_TOOLS.has(u.name)) return false;
+    if (u.name === "memory_search" || u.name === "bot_state_get") return true;
+    const action = resolveTool(tools, u.name);
+    if (!action || action.sideEffect !== "none") return false;
+    if (action.id === "agent.memory.remember.v1" || action.id === "agent.memory.forget.v1") return false;
+    const isBrowser = action.appId === BROWSER_APP || action.id.startsWith("browser.");
+    return !(isBrowser && browserUses > 1);
+  };
+  const waves: { parallel: boolean; entries: { use: ToolUse; index: number }[] }[] = [];
+  for (let i = 0; i < uses.length; i++) {
+    const parallel = isParallelSafe(uses[i]);
+    const last = waves[waves.length - 1];
+    if (!last || last.parallel !== parallel) waves.push({ parallel, entries: [] });
+    waves[waves.length - 1].entries.push({ use: uses[i], index: i });
+  }
+  return waves;
 }
 
 export function defaultId(prefix: string): string {
@@ -346,27 +364,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const allTools = buildTools(offered, toolFilter);
   const progressive = offered.length > PROGRESSIVE_TOOL_THRESHOLD;
   const activatedNamespaces = new Set<string>();
-  const usedActionIds = new Set<string>();
-  if (progressive) {
-    for (const message of conv.history) {
-      if (typeof message.content === "string") continue;
-      for (const block of message.content) {
-        if (block.type === "tool_use") {
-          const used = allTools.byName.get(block.name);
-          if (used) usedActionIds.add(used.id);
-        }
-      }
-    }
-  }
-  const initiallyActive = progressive
-    ? offered.filter((a) => usedActionIds.has(a.id) || (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id)))
-    : offered;
-  const activeActionIds = new Set(initiallyActive.map((a) => a.id));
-  let tools: ToolMap = progressive ? {
-    specs: allTools.specs.filter((s) => { const a = allTools.byName.get(s.name); return !!a && activeActionIds.has(a.id); }),
-    byName: new Map([...allTools.byName].filter(([, a]) => activeActionIds.has(a.id))),
-    nameOf: new Map([...allTools.nameOf].filter(([id]) => activeActionIds.has(id))),
-  } : allTools;
+  const { tools, activeActionIds } = initialActiveTools(offered, allTools, conv.history, progressive);
   let botState: Record<string, unknown> = {};
   const botStateKey = K.botState(conv.id);
   if (conv.bot) botState = boundedState(await p.store.get<unknown>(botStateKey).catch(() => undefined)) ?? {};
@@ -402,7 +400,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   let activeModel = opts.model;
   let activeProvider = opts.provider;
   const primaryModel = opts.primaryModel ?? conv.botModel;
-  const primary = primaryModel ? parseModelSpec(primaryModel) : undefined;
+  const primary = primaryModel ? parseModelKey(primaryModel) : undefined;
   const canEscalate = !!conv.bot && !!primary?.model && (primary.model !== activeModel || (primary.provider ?? "") !== (activeProvider ?? ""));
   const virtualBase = { ask: !!p.ask, delegate: !isSub, activate: progressive, bot: !!conv.bot };
   let escalationAvailable = canEscalate;
@@ -538,23 +536,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       const raw = isPlain(tu.input) ? tu.input.namespaces : undefined;
       if (!progressive || !Array.isArray(raw) || raw.some((x) => typeof x !== "string")) return res("namespaces must be a list from the tool catalog.", true);
       const requested = new Set((raw as string[]).map((x) => x.trim()).filter(Boolean).slice(0, 32));
-      const loaded: string[] = [];
-      for (const a of offered) {
-        const namespace = actionNamespace(a);
-        if (!requested.has(namespace)) continue;
-        const name = allTools.nameOf.get(a.id);
-        if (!name || tools.byName.has(name)) continue;
-        const spec = allTools.specs.find((s) => s.name === name);
-        tools.byName.set(name, a);
-        tools.nameOf.set(a.id, name);
-        if (spec) {
-          tools.specs.push(spec);
-          activeActionIds.add(a.id);
-        }
-        activatedNamespaces.add(namespace);
-        loaded.push(name);
-      }
-      tools.specs.sort((a, b) => a.name.localeCompare(b.name));
+      const loaded = activateToolNamespaces(offered, allTools, tools, activeActionIds, activatedNamespaces, requested);
       specs = makeSpecs();
       overhead = estimateTokens([], system, specs);
       return res(loaded.length ? `Loaded ${loaded.length} tool schema${loaded.length === 1 ? "" : "s"}: ${loaded.join(", ")}.` : "No new tools matched those namespaces.");
@@ -638,7 +620,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     thinkSeg = undefined;
     await saveRun();
     island("working", `${run.title} · sub-agent`);
-    const pm = typeof inp.model === "string" && inp.model ? parseModelSpec(inp.model) : { provider: activeProvider, model: activeModel };
+    const pm = typeof inp.model === "string" && inp.model ? parseModelKey(inp.model) : { provider: activeProvider, model: activeModel };
     let childRunId = "";
     const childPlatform: AgentPlatform = Object.assign(Object.create(p), { emit: (event: Parameters<AgentPlatform["emit"]>[0]) => {
       if (event.type === "run" && childRunId && event.run.id === childRunId) {
@@ -1058,27 +1040,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
 
       const results: ContentBlock[] = new Array(uses.length);
       let limitHit = false;
-      const browserUses = uses.filter((u) => {
-        const action = resolveTool(tools, u.name);
-        return !!action && (action.appId === BROWSER_APP || action.id.startsWith("browser."));
-      }).length;
-      const isParallelSafe = (u: ToolUse): boolean => {
-        if (u.name === DELEGATE_TOOL) return stricterMode(guard.mode, isPlain(u.input) ? u.input.mode : undefined) === "read";
-        if (SEQUENTIAL_TOOLS.has(u.name)) return false;
-        if (u.name === "memory_search" || u.name === "bot_state_get") return true;
-        const action = resolveTool(tools, u.name);
-        if (!action || action.sideEffect !== "none") return false;
-        if (action.id === "agent.memory.remember.v1" || action.id === "agent.memory.forget.v1") return false;
-        const isBrowser = action.appId === BROWSER_APP || action.id.startsWith("browser.");
-        return !(isBrowser && browserUses > 1);
-      };
-      const waves: { parallel: boolean; entries: { use: ToolUse; index: number }[] }[] = [];
-      for (let i = 0; i < uses.length; i++) {
-        const parallel = isParallelSafe(uses[i]);
-        const last = waves[waves.length - 1];
-        if (!last || last.parallel !== parallel) waves.push({ parallel, entries: [] });
-        waves[waves.length - 1].entries.push({ use: uses[i], index: i });
-      }
+      const waves = partitionToolWaves(uses, tools, guard.mode);
       const notRun = (u: ToolUse, message: string): ContentBlock => ({ type: "tool_result", toolUseId: u.id, content: message, isError: true });
       for (const wave of waves) {
         if (quietCheckFinished) {

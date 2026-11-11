@@ -12,7 +12,7 @@ import { useStore } from "./ctx";
 export function BuiltinView({ inst, state, id, preview }: { inst: Instance; state: WState; id: string; preview?: boolean }) {
   switch (id) {
     case "greeting": return <Greeting inst={inst} preview={preview} />;
-    case "needs-you": return <NeedsYou state={state} />;
+    case "needs-you": return <NeedsYou state={state} preview={preview} />;
     case "activity": return <Activity state={state} />;
     case "links": return <Links inst={inst} />;
     case "clock": return <ClockView />;
@@ -68,7 +68,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
 interface InboxRun { id: string; conversationId: string; title: string; status: string; startedAt: number }
 interface InboxData { runs?: InboxRun[]; conversations?: { id: string; title: string; bot?: boolean }[] }
 
-function NeedsYou({ state }: { state: WState }) {
+function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
   const store = useStore();
   const data = state.data as (RequestsResult & InboxData) | undefined;
   const inline = store.inline.value;
@@ -79,9 +79,12 @@ function NeedsYou({ state }: { state: WState }) {
   const openRequests = (id?: string, decision?: string) => { store.open({ app: "core", view: "requests", params: id ? { request: id, decision } : undefined }); if (id) store.say("Opening Requests so you can confirm."); };
   const openRun = (r: InboxRun) => store.open({ app: "dev.mini.agent", view: "run", params: { runId: r.id } });
   useEffect(() => {
+    if (preview || !count) return;
     const key = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? "") || e.altKey || e.ctrlKey || e.metaKey || !count) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? "") || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+      if (e.key === "Enter" && target?.closest('button, a, summary, [role="button"], [role="tab"], [role="menuitem"]')) return;
       const index = Math.min(selected, count - 1);
       if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); setSelected(Math.min(index + 1, count - 1)); }
       else if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); setSelected(Math.max(index - 1, 0)); }
@@ -89,7 +92,7 @@ function NeedsYou({ state }: { state: WState }) {
       else if ((e.key === "a" || e.key === "d") && index < requests.length) { e.preventDefault(); openRequests(requests[index]?.id, inline.on ? (e.key === "a" ? "approve" : "deny") : undefined); }
     };
     window.addEventListener("keydown", key); return () => window.removeEventListener("keydown", key);
-  }, [selected, count, requests, runs, inline.on]);
+  }, [preview, selected, count, requests, runs, inline.on]);
   if (!data) return null;
   return <div class="wv" aria-label="Smart Inbox">
     {!data.ok && <div class="empty"><div class="e-tx">{data.reason === "forbidden" ? "Dashboard can't list your waiting requests yet. Open Requests to see them." : data.message}</div><Button size="sm" onClick={() => openRequests()}>Open Requests</Button></div>}

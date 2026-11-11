@@ -306,6 +306,8 @@ export class AgentStore {
         delete next.projectWorkspace;
       }
       if (patch.memoryOff === false) delete next.memoryOff;
+      if ("botModel" in patch && !patch.botModel) delete next.botModel;
+      if ("botAllowedActions" in patch && !patch.botAllowedActions?.length) delete next.botAllowedActions;
       await this.writeConversation(next, { raw: true });
       return next;
     });
