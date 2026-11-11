@@ -8,8 +8,8 @@ describe("manifest and worker agree", () => {
     const declared = manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort();
     expect(Object.keys(worker).sort()).toEqual(declared);
   });
-  it("declares only storage.kv (and shell.sidebar for pinned notes) and the right side effects", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "shell.sidebar"]);
+  it("declares its capabilities and the right side effects", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["shell.views", "storage.kv", "shell.sidebar"]);
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
     expect(se).toEqual({ "notes.create.v1": "local", "notes.list.v1": "none", "notes.search.v1": "none", "notes.update.v1": "local", "notes.delete.v1": "destructive", "notes.widget.pinned.v1": "none", "notes.widget.recent.v1": "none", "notes.revisions.list.v1": "none", "notes.revisions.restore.v1": "local", "notes.new.v1": "local", "notes.search.open.v1": "none" });
   });

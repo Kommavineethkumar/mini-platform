@@ -520,6 +520,7 @@
     }
   ],
   "capabilities": [
+    { "id": "shell.views", "reason": "Hand action items to the Agent and open Team board" },
     {
       "id": "storage.kv",
       "reason": "Keep your notes on this device"

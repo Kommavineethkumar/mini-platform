@@ -1,0 +1,34 @@
+import { bare, draft, markdown, personal, scopeKey, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+export interface Client { get<T>(key: string): Promise<T | null>; set(key: string, value: unknown): Promise<void>; request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T>; invoke<T>(action: string, input: unknown): Promise<T> }
+const enc = encodeURIComponent;
+export const key = (c: Context, name: string) => `checkin:${scopeKey(c)}:${name}`;
+const base = (c: Context) => c.project ? `projects/${enc(bare(c.project))}` : `workspaces/${enc(bare(c.workspace))}`;
+export async function board(client: Client, c: Context, mine = false): Promise<{ tasks: Task[]; doneColumn: string }> {
+  if (personal(c)) {
+    const r = await client.invoke<{ board: { columns: { id: string }[] }; tasks: Task[] }>("teamboard.tasks.list.v1", mine ? { assignee: "me" } : {});
+    return { tasks: r.tasks, doneColumn: r.board.columns.at(-1)?.id ?? "done" };
+  }
+  const r = await client.request<{ board: { columns: { id: string }[] }; tasks: Task[] }>("GET", `${base(c)}/board${mine ? "?assignee=me" : ""}`);
+  return { tasks: r.tasks, doneColumn: r.board.columns.at(-1)?.id ?? "done" };
+}
+export async function makeDraft(client: Client, c: Context): Promise<Draft> { const b = await board(client, c, true); return draft(b.tasks, b.doneColumn); }
+export async function updates(client: Client, c: Context): Promise<Update[]> {
+  if (!personal(c) && c.project) return (await client.request<{ updates: Update[] }>("GET", `${base(c)}/updates`)).updates;
+  return (await client.get<Update[]>(key(c, "updates"))) ?? [];
+}
+export async function post(client: Client, c: Context, d: { done: string; next: string; blockers: string; health: Health }): Promise<Update> {
+  if (!["on_track", "at_risk", "off_track"].includes(d.health)) throw new Error("Choose a health status.");
+  const body = markdown(d);
+  if (!personal(c) && c.project) return (await client.request<{ update: Update }>("POST", `${base(c)}/updates`, { health: d.health, body })).update;
+  const u: Update = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, health: d.health, body, createdAt: Date.now(), author: { name: "You" } };
+  await client.set(key(c, "updates"), [u, ...await updates(client, c)].slice(0, 200)); return u;
+}
+export async function milestones(client: Client, c: Context): Promise<Milestone[]> {
+  if (personal(c)) return (await client.get<Milestone[]>(key(c, "milestones"))) ?? [];
+  return (await client.request<{ milestones: Milestone[] }>("GET", `${base(c)}/milestones`)).milestones.filter(m => m.status !== "closed");
+}
+export async function signs(client: Client, c: Context, id: string): Promise<Signoff[]> { return (await client.get<Signoff[]>(key(c, `signoffs:${id}`))) ?? []; }
+export async function snapshot(client: Client, c: Context, kind: "note" | "board", title: string, body: unknown) {
+  if (personal(c) || !c.org) throw new Error("Snapshots need an organisation workspace.");
+  return client.request("POST", `orgs/${enc(bare(c.org))}/snapshots`, { kind, title: title.slice(0, 120), body, share: { workspaceId: bare(c.workspace), ...(c.project ? { projectId: bare(c.project) } : {}) } });
+}
