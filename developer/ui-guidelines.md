@@ -1,6 +1,6 @@
 # UI guidelines
 
-People should not be able to tell where Mini ends and your app begins. That does not take a designer; it takes using the same parts, the same colours, the same words and the same manners. This page covers the kit, the tokens, what "native feel" means in practice, motion and accessibility.
+People should not be able to tell where Mini ends and your app begins. That does not take a designer; it takes using the same parts, the same colours, the same words and the same manners. This page covers the kit, the tokens, what "native feel" means in practice, motion, materials, windows and title bars, and accessibility.
 
 ## Use the kit
 
@@ -56,6 +56,8 @@ Never write a colour or a font. Use the CSS variables from `tokens.css`, which c
 | Type | `--font`, `--mono`; sizes `--fs-meta` 11, `--fs-sm` 12, `--fs-body` 13, `--fs-title` 14, `--fs-lead` 15, `--fs-head` 20 |
 | Shape | `--r-xs` 4, `--r-sm` 6, `--r-md` 8, `--r-lg` 10, `--r-xl` 12 |
 | Motion | `--dur-fast` 120 ms, `--dur-base` 150 ms, `--dur-layout` 280 ms, `--ease` |
+| Focus | `--focus-ring`: the accent, solid. Draw it as `outline: 2px solid var(--focus-ring)` ([Accessibility](#accessibility)) |
+| Materials | `--mat-thin`, `--mat-regular`, `--mat-chrome` (tints), each with a `-filter` (backdrop blur and saturate), and `--mat-rim` (the glass edge) ([Materials](#materials)) |
 
 Helper classes: `.muted`, `.faint`, `.num` (tabular figures: use for any number that changes), `.mono`, `.cap` (small caps label), `.ell` (single-line ellipsis).
 
@@ -127,11 +129,47 @@ export function slideIn(el: HTMLElement) {
 
 In CSS, wrap movement in `@media (prefers-reduced-motion: no-preference)`, or read `html[data-motion="reduced"]`.
 
+## Materials
+
+Glass is for things that float over content and only for them: menus, toasts, the palette, a card that drops from the top bar, a toolbar over a page. Pages, panes, lists and dialogs stay solid. There are three levels, all tokens, so they follow the theme:
+
+| Level | For | Recipe |
+| --- | --- | --- |
+| Thin | Menus, toasts | `--mat-thin` with `--mat-thin-filter` |
+| Regular | Palette, cards and sheets over the workspace | `--mat-regular` with `--mat-regular-filter` |
+| Chrome | Toolbars over content (a reader's toolbar) | `--mat-chrome` with `--mat-chrome-filter` |
+
+```css
+.my-toolbar {
+  background: var(--mat-chrome);
+  -webkit-backdrop-filter: var(--mat-chrome-filter); backdrop-filter: var(--mat-chrome-filter);
+  box-shadow: var(--mat-rim), var(--pop-shadow);
+}
+```
+
+* Each tint is opaque enough that text keeps its contrast over any page: `--ink` on thin, `--muted` on regular and chrome reach 4.5:1 over a black or a white page (`ui/kit/src/tokens.test.ts` measures it). Do not lower the tint to show more of what is behind.
+* You write no fallback. When the person reduces transparency (the system setting, or Mini's own `html[data-transparency="reduced"]`), asks for more contrast, uses forced colours, or the engine cannot blur, every material becomes its solid surface (`--pop`, `--sheet`, `--raised`) with no blur and no rim. `--float-bg` and `--blur`, the older names, follow too.
+* Blur and saturate only. No SVG displacement filters (`filter: url(#…)`): they are costly to render, and WebKit, WebView2 and WebKitGTK draw them differently, for an effect few people notice.
+
+## Windows and title bars
+
+Mini keeps each platform's own window frame. You never draw window controls or a drag region in a view.
+
+| Platform | Title bar | What the shell does |
+| --- | --- | --- |
+| macOS | Transparent, the content running under it. The traffic lights sit on the sidebar's first row (on a pop-out, in its slim bar) | Keeps that top-left corner free (`html.mini-macos`, `.shell.traffic`), draws the rest of the bar and makes it a drag region |
+| Windows | The operating system's own, with its caption buttons | Nothing in the corner. The native frame keeps Windows 11's Snap Layouts on the Maximize button, Aero Snap, the system menu and caption buttons that screen readers know |
+| Linux | The window manager's, or the client-side one GTK draws | Nothing in the corner |
+
+* **In your view:** do not set `-webkit-app-region`, draw close, minimise or maximise buttons, or leave room for them. Your frame starts below the shell's chrome on every platform, so the same layout works everywhere.
+* **In the shell:** any inset the width of the traffic lights is gated on macOS (`.shell.traffic`, set from `window.__MINI__.platform`, or `html.mini-macos`, set by the desktop before the first paint). `ui/shell/src/frame/titlebar.ui.test.ts` fails on an ungated one.
+* **In the desktop:** every shell window, main or pop-out, takes its title bar from `crates/mini-desktop/src/titlebar.rs`. Native decorations stay on everywhere (on macOS they are the traffic lights), and nothing turns them or their buttons off; the crate's tests check both. A custom title bar on Windows would have to rebuild the Snap Layouts flyout, snapping and the system menu itself, so Mini does not ship one.
+
 ## Accessibility
 
 1. **Label everything.** Every control has a visible label or an `aria-label`; icon buttons always. Inputs have a `<label>`.
-2. **Focus is visible.** The kit's focus ring comes from `:focus-visible`. Never write `outline: none` without a replacement.
-3. **Contrast.** The tokens are chosen for readable contrast in both themes, so do not override them. Do not put `--faint` text on a `--ground` that matters; it is for hints.
+2. **Focus is visible.** The kit draws a 2 px ring in the accent itself (`--focus-ring`, never a tint) from `:focus-visible`. With the default accent it reaches 3:1 or more against `--ground`, `--side` and `--raised` in both themes (WCAG 1.4.11), and an accent too light or too dark for that is clamped to a lightness that does. For your own controls, use `outline: 2px solid var(--focus-ring)`; inside a list or a clipping box, `outline-offset: -2px`. Never write `outline: none` without a replacement, and never `box-shadow: var(--focus-ring)`: the token is a colour, not a shadow, so that line draws nothing. Forced colours (Windows contrast themes) remove shadows, which is why the kit turns every ring into a `Highlight` outline there.
+3. **Contrast.** The tokens are chosen for readable contrast in both themes, so do not override them. Do not put `--faint` text on a `--ground` that matters; it is for hints. To check a colour of your own, `contrastRatio(fg, bg)` from `@mini/kit` gives the WCAG 2.x ratio (a translucent `fg` is painted over `bg` first): 4.5:1 for text, 3:1 for icons, rings and control edges.
 4. **Not by colour alone.** Pair colour with text or an icon: a red dot also says "Failed".
 5. **Roles and live regions.** Lists are lists, tables are tables. Announce changes that happen without focus (a saved confirmation) with `aria-live="polite"`.
 6. **Targets.** Controls are at least 24 px tall (the kit's row is 28 px). Do not make small targets closer than 4 px.
@@ -142,7 +180,8 @@ In CSS, wrap movement in `@media (prefers-reduced-motion: no-preference)`, or re
 
 * Uses `@mini/kit` and tokens only, no hard-coded colours or fonts.
 * Works at 300 px and at full page, in light and dark.
-* Everything reachable and operable by keyboard.
+* Everything reachable and operable by keyboard, with the kit's solid focus ring (or `outline: 2px solid var(--focus-ring)`) on every control.
+* Glass only on floating layers, from the material tokens; no window controls or drag regions in the view.
 * Loading, empty and error states exist.
 * Plain, short, sentence-case words; verbs on buttons.
 * No timers or animation while hidden.

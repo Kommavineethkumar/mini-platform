@@ -425,16 +425,18 @@ Motion stays as the guidelines define it (fast 120 ms, base 150 ms, layout 280 m
 
 ## 8. Open questions for the owner
 
-1. **Reader's name.** "Reader" next to Browser's "reader mode", or another name?
-2. **Reader distribution before the CDN.** Embed it like the other first-party apps (recommended, if it measures within the package budget), or offer it only from the catalogue?
-3. **RD2.** Accept ranged `host.fs` reads and a Range-capable app-token file URL? It is the only way to open large books.
-4. **Provenance.** Confirm Reader is rebuilt on upstream PDF.js and only the owner's own code is ported from the clone.
-5. **Capital's name and stance.** Keep "Capital" and the no-streaks, no-score principles as product rules?
-6. **Codex bridge.** Should Mini ever start an external agent itself (CP9), or only accept agents that connect over MCP?
-7. **Focus ring.** Move to a solid (or two-tone) ring that passes 3:1 by default? It is a visible change to every control.
-8. **`audience: "person"`.** Accept the manifest field and its portal guards?
-9. **Text size.** Add a Text size setting and the `--text-scale` migration?
-10. **Windows title bar.** Confirm native title bars on Windows and Linux (Snap Layouts) rather than a custom bar like macOS's.
+The owner answered all but Q9 on 2026-11-11 (`docs/DECISIONS.md` D36-D38).
+
+1. **Reader's name.** "Reader" next to Browser's "reader mode", or another name? **Resolved (D36):** Reader, `dev.mini.reader`.
+2. **Reader distribution before the CDN.** Embed it like the other first-party apps (recommended, if it measures within the package budget), or offer it only from the catalogue? **Resolved (D36):** embedded like the other first-party apps, if it measures within the package budget.
+3. **RD2.** Accept ranged `host.fs` reads and a Range-capable app-token file URL? It is the only way to open large books. **Resolved (D36):** yes, ranged reads and `206` streaming, together with RD1's standard `open.file` intent.
+4. **Provenance.** Confirm Reader is rebuilt on upstream PDF.js and only the owner's own code is ported from the clone. **Resolved (D36):** upstream Apache-2.0 PDF.js; Reflow ported, Liquid Glass rebuilt on the kit materials.
+5. **Capital's name and stance.** Keep "Capital" and the no-streaks, no-score principles as product rules? **Resolved (D37):** both kept.
+6. **Codex bridge.** Should Mini ever start an external agent itself (CP9), or only accept agents that connect over MCP? **Resolved (D37):** the built-in Agent and MCP only for now; CP9 is not planned.
+7. **Focus ring.** Move to a solid (or two-tone) ring that passes 3:1 by default? It is a visible change to every control. **Resolved (D38):** solid; shipped as NU1 (§ 9.1).
+8. **`audience: "person"`.** Accept the manifest field and its portal guards? **Resolved (D37):** accepted for Capital (CP6).
+9. **Text size.** Add a Text size setting and the `--text-scale` migration? *Open.*
+10. **Windows title bar.** Confirm native title bars on Windows and Linux (Snap Layouts) rather than a custom bar like macOS's. **Resolved (D38):** native on Windows and Linux, the transparent traffic-light bar on macOS; shipped as NU11 (§ 9.1).
 
 ## 9. What this change implements
 
@@ -452,6 +454,19 @@ Scoped to keyboard behaviour so it does not overlap Lane 2, which is doing densi
 | `ui/kit/src/keys.test.ts`, `ui/kit/src/keyboard.test.tsx` (new) | 21 tests: typeahead and stepping as pure functions; menus, table rows, the toast region and the scrim in a DOM |
 
 Results: `pnpm -r test` passes in all 20 packages (296 files, 3,470 tests, kit 94 of them); `pnpm --filter @mini/kit typecheck` and `pnpm --filter @mini/shell typecheck` pass; the static audit goes from 43 to 35 findings. Remaining kit and shell findings: `Card` with `onClick` (NU7), the menu item's accent background that the audit does not count as a focus replacement (a false positive), the Library's click-catching span around a toggle, and `.onb-step:focus` (a programmatically focused step container).
+
+### 9.1 NU1, NU9 and NU11 (after D38, 2026-11-11)
+
+| Change | Where | Result |
+| --- | --- | --- |
+| NU1 focus ring | `ui/kit/src/tokens.css` | `--focus-ring` is the accent itself (also for `AccentColor` and `-apple-system-control-accent`), drawn 2 px; fields use a 2 px ring instead of a 50 % tint. Against `--ground`, `--side` and `--raised`: light 4.02, 3.59, 4.02 (was 1.98, 1.90, 1.98); dark 5.26, 5.43, 5.01 (was 2.58, 2.59, 2.54); WebKit's system blue in dark 4.78, 4.93, 4.55. Where relative colours work with the accent the engine uses (checked in a macOS 27 WKWebView), the ring's OKLab lightness is capped at .59 in light and floored at .6 in dark, which lifts pink, orange, yellow, green and graphite from 1.4-2.9:1 to 3.45-4.13:1 on `--side` and holds every sRGB accent at 3:1 or more |
+| NU3 foundation | `tokens.css` | Forced colours: the ring is `Highlight`, and `:focus-visible` and fields get a real outline, since forced colours remove shadows |
+| NU9 materials | `tokens.css`; `ui/shell/src/frame/native.css` (palette), `ui/shell/src/styles.css` (island card) | `--mat-thin` (menus, toasts), `--mat-regular` (palette, island card), `--mat-chrome` (toolbars), each with a `-filter` and a shared `--mat-rim`; `--float-bg` and `--menu-bg` follow `--mat-thin`. One token-level fallback replaces the per-component ones: `html[data-transparency="reduced"]`, `prefers-reduced-transparency`, `prefers-contrast: more`, `forced-colors` and missing `backdrop-filter` all give solid surfaces with no blur or rim |
+| NU11 title bars | `crates/mini-desktop/src/titlebar.rs` (main and pop-out windows), `ui/shell/src/frame/Frame.tsx`, `styles.css`, `voice/IslandHost.tsx` | Decorations stay on everywhere; macOS keeps its transparent, full-size, untitled bar. The top band's 80 px rail inset and the island's safe left apply on macOS only (the same change as Lane 2's, so the two merge) |
+| Focus fixes in the shell | `ui/shell/src/frame/intents.css`, `sidebar.css`, `styles.css` | The intent chooser's rows and the top bar's status items had `box-shadow: var(--focus-ring)`, a colour where a shadow belongs, so they showed no focus at all; now 2 px outlines. The sidebar's 70 % ring and the mode chip's 3 px tint use the solid ring |
+| Tests | `ui/kit/src/tokens.test.ts`, `contrast.test.ts`, `ui/shell/src/frame/titlebar.ui.test.ts`, `titlebar.rs` tests | The ring and the material tints measured from `tokens.css` (WCAG 2.x, through `contrast.ts`, now exported); the shell rendered as macOS, Windows, Linux and a browser; no window in the desktop crate hides its native controls |
+
+Not covered here: the developer docs site (`tools/build-dev-docs.mjs`) still draws its own 50 % ring; nothing sets `data-transparency` yet (a Settings switch, or the desktop on a WebKit without `prefers-reduced-transparency`, would); and the Windows and Linux builds were not compiled on this machine.
 
 ## 10. Sources
 
