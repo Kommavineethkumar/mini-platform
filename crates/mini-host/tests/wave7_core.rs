@@ -465,10 +465,20 @@ fn alive(pid: i64) -> bool {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn alive(pid: i64) -> bool {
     let Ok(output) = std::process::Command::new("ps").args(["-o", "state=", "-p", &pid.to_string()]).output() else { return false };
     output.status.success() && String::from_utf8_lossy(&output.stdout).trim().chars().next().is_some_and(|state| state != 'Z' && state != 'X')
+}
+
+#[cfg(windows)]
+fn alive(pid: i64) -> bool {
+    let Ok(output) = std::process::Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+        .output() else { return false };
+    if !output.status.success() { return false; }
+    let s = String::from_utf8_lossy(&output.stdout);
+    s.contains(&pid.to_string())
 }
 
 async fn wait_dead(pid: i64) -> bool {

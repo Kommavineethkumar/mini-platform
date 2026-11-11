@@ -291,7 +291,16 @@ fn kill_group(pid: Option<u32>, hard: bool) {
             libc::kill(-(pid as i32), if hard { libc::SIGKILL } else { libc::SIGTERM });
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    if let Some(pid) = pid {
+        let mut cmd = std::process::Command::new("taskkill");
+        cmd.args(["/PID", &pid.to_string(), "/T"]);
+        if hard {
+            cmd.arg("/F");
+        }
+        let _ = cmd.output();
+    }
+    #[cfg(not(any(unix, windows)))]
     let _ = (pid, hard);
 }
 
@@ -402,15 +411,46 @@ pub fn resolve_command(entry: &str, data_dir: &Path) -> Option<PathBuf> {
         #[cfg(not(unix))]
         true
     };
+    let check_path = |p: &Path| -> Option<PathBuf> {
+        if is_exec(p) {
+            return Some(p.to_path_buf());
+        }
+        #[cfg(windows)]
+        {
+            for ext in ["exe", "cmd", "bat"] {
+                let with_ext = p.with_extension(ext);
+                if is_exec(&with_ext) {
+                    return Some(with_ext);
+                }
+            }
+        }
+        None
+    };
+
     let p = Path::new(&e);
     if p.is_absolute() {
-        return is_exec(p).then(|| p.to_path_buf());
+        return check_path(p);
     }
     if e.contains('/') || e.contains('\\') || e.is_empty() {
         return None;
     }
     let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).map(|d| d.join(&e)).find(|c| is_exec(c))
+    #[allow(unused_mut)]
+    let mut names = vec![e.as_str()];
+    #[cfg(windows)]
+    {
+        if e == "python3" {
+            names.push("python");
+        } else if e == "python" {
+            names.push("python3");
+        }
+    }
+    for name in names {
+        if let Some(found) = std::env::split_paths(&path).filter_map(|d| check_path(&d.join(name))).next() {
+            return Some(found);
+        }
+    }
+    None
 }
 
 fn free_port() -> MiniResult<u16> {

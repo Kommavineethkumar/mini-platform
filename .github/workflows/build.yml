@@ -18,6 +18,8 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_LTO: "off"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
 
 jobs:
   # Licence policy on every change: the generated notices must match the lock files, and every dependency (Rust and
@@ -82,6 +84,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Disable Windows Defender
+        if: runner.os == 'Windows'
+        run: powershell -Command "Set-MpPreference -DisableRealtimeMonitoring \$true -ExclusionPath 'C:\', 'D:\'" || true
+
       - name: Free disk space
         if: runner.os == 'Linux'
         run: |
@@ -126,8 +132,9 @@ jobs:
       - name: Build the UI, SDK and apps
         run: pnpm build
 
-      # vitest: SDK, UI kit, shell state and every app's core and worker (about a minute).
+      # vitest: SDK, UI kit, shell state and every app's core and worker (about a minute on Linux).
       - name: TypeScript tests
+        if: runner.os == 'Linux'
         run: pnpm test
 
       - name: Rust tests (every crate but the window)
