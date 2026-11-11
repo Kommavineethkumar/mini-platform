@@ -2,7 +2,7 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { HeadlessControl } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
-import { runTurn } from "./core/loop";
+import { botStateKey, clearBotState, readBotState, runTurn } from "./core/loop";
 import { MemoryEngine, forget, recall, remember, type Caller, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { MODES, readSettings } from "./core/settings";
 import type { Conversation, Mode, Run } from "./core/types";
@@ -106,11 +106,21 @@ export default {
     return { name: skill.name, source: sourceLabel(skill.source), note: "Guidance from the skill's author. It cannot widen what you are allowed to do.", instructions: skill.body };
   },
 
-  async "agent.bot.create.v1"(input: { title?: string; botRole?: string; botInstructions?: string; botMode?: Mode; botModel?: string; botAllowedActions?: string[] }, ctx: WorkerCtx) {
+  async "agent.bot.create.v1"(input: {
+    title?: string; role?: string; instructions?: string; mode?: Mode; model?: string; allowedActions?: string[]; triageModel?: string; scheduleHint?: string;
+    botRole?: string; botInstructions?: string; botMode?: Mode; botModel?: string; botAllowedActions?: string[];
+  }, ctx: WorkerCtx) {
     const title = typeof input?.title === "string" ? input.title.trim().slice(0, 120) : "";
     if (!title) throw invalid("title is required");
-    if (input.botMode !== undefined && !MODES.includes(input.botMode)) throw invalid("botMode must be read, ask, or full");
-    if (input.botAllowedActions !== undefined && (!Array.isArray(input.botAllowedActions) || input.botAllowedActions.length > 128 || input.botAllowedActions.some((x) => typeof x !== "string" || !x.trim() || x.length > 200))) throw invalid("botAllowedActions must contain at most 128 nonempty action patterns of at most 200 characters");
+    const mode = input.mode ?? input.botMode;
+    const role = input.role ?? input.botRole;
+    const instructions = input.instructions ?? input.botInstructions;
+    const model = input.model ?? input.botModel;
+    const allowedActions = input.allowedActions ?? input.botAllowedActions;
+    if (mode !== undefined && !MODES.includes(mode)) throw invalid("mode must be read, ask, or full");
+    if (allowedActions !== undefined && (!Array.isArray(allowedActions) || allowedActions.length > 128 || allowedActions.some((x) => typeof x !== "string" || !x.trim() || x.length > 200))) throw invalid("allowedActions must contain at most 128 nonempty action patterns of at most 200 characters");
+    if (input.triageModel !== undefined && (typeof input.triageModel !== "string" || input.triageModel.length > 200)) throw invalid("triageModel must be at most 200 characters");
+    if (input.scheduleHint !== undefined && (typeof input.scheduleHint !== "string" || input.scheduleHint.length > 2000)) throw invalid("scheduleHint must be at most 2000 characters");
     const platform = createWorkerPlatform(ctx);
     const now = Date.now();
     const conversation: Conversation = {
@@ -121,14 +131,34 @@ export default {
       items: [],
       history: [],
       bot: true,
-      ...(typeof input.botRole === "string" && input.botRole.trim() ? { botRole: input.botRole.trim().slice(0, 120) } : {}),
-      ...(typeof input.botInstructions === "string" && input.botInstructions.trim() ? { botInstructions: input.botInstructions.trim().slice(0, 20_000) } : {}),
-      ...(input.botMode ? { botMode: input.botMode } : {}),
-      ...(typeof input.botModel === "string" && input.botModel.trim() ? { botModel: input.botModel.trim().slice(0, 200) } : {}),
-      ...(input.botAllowedActions?.length ? { botAllowedActions: [...new Set(input.botAllowedActions.map((x) => x.trim()))] } : {}),
+      titleSet: true,
+      ...(typeof role === "string" && role.trim() ? { botRole: role.trim().slice(0, 120) } : {}),
+      ...(typeof instructions === "string" && instructions.trim() ? { botInstructions: instructions.trim().slice(0, 20_000) } : {}),
+      ...(mode ? { botMode: mode } : {}),
+      ...(typeof model === "string" && model.trim() ? { botModel: model.trim().slice(0, 200) } : {}),
+      ...(typeof input.triageModel === "string" && input.triageModel.trim() ? { botTriageModel: input.triageModel.trim() } : {}),
+      ...(typeof input.scheduleHint === "string" && input.scheduleHint.trim() ? { botScheduleHint: input.scheduleHint.trim() } : {}),
+      ...(allowedActions?.length ? { botAllowedActions: [...new Set(allowedActions.map((x) => x.trim()))] } : {}),
     };
     await new AgentStore(platform.store).saveConversation(conversation);
-    return { conversationId: conversation.id, title, bot: true };
+    return { conversationId: conversation.id, title, bot: true, conversation: { id: conversation.id, title, bot: true } };
+  },
+
+  async "agent.bot.state.v1"(input: { conversationId?: string; clear?: boolean; value?: string }, ctx: WorkerCtx) {
+    const conversationId = typeof input?.conversationId === "string" ? input.conversationId.trim() : "";
+    if (!conversationId) throw invalid("conversationId is required");
+    const platform = createWorkerPlatform(ctx);
+    const store = new AgentStore(platform.store);
+    if (!(await store.getConversation(conversationId))?.bot) throw Object.assign(new Error("That bot does not exist."), { code: "not_found" });
+    if (input.clear) {
+      await store.withBotLock(conversationId, () => clearBotState(platform.store, conversationId), true);
+    } else if (input.value !== undefined) {
+      let value: unknown;
+      try { value = JSON.parse(input.value); } catch { throw invalid("value must be a JSON object"); }
+      if (!value || typeof value !== "object" || Array.isArray(value) || new TextEncoder().encode(input.value).byteLength > 4096) throw invalid("value must be a JSON object no larger than 4 KB");
+      await store.withBotLock(conversationId, () => platform.store.set(botStateKey(conversationId), value), true);
+    }
+    return { conversationId, state: await readBotState(platform.store, conversationId) ?? "{}" };
   },
 
   async "agent.ask.v1"(input: AskInput, ctx: WorkerCtx) {

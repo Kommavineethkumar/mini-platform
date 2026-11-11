@@ -85,6 +85,39 @@ describe("worker", () => {
     expect(out.status).toBe("stopped");
     expect(calls.filter((c) => c.op === "invoke")).toHaveLength(2);
   });
+
+  it("creates a named Bot with triage and schedule metadata and both result paths", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    const result = await worker["agent.bot.create.v1"]({
+      title: "Morning scout", role: "Researcher", instructions: "Check updates", mode: "ask",
+      model: "main-model", triageModel: "fast-model", scheduleHint: "Every weekday morning",
+      allowedActions: ["notes.list.v1"],
+    }, ctx as never);
+    expect(result).toMatchObject({
+      conversationId: result.conversationId,
+      title: "Morning scout",
+      bot: true,
+      conversation: { id: result.conversationId, title: "Morning scout", bot: true },
+    });
+    expect(kv.get(`conv:${result.conversationId}`)).toMatchObject({
+      title: "Morning scout", titleSet: true, bot: true, botRole: "Researcher", botInstructions: "Check updates",
+      botMode: "ask", botModel: "main-model", botTriageModel: "fast-model",
+      botScheduleHint: "Every weekday morning", botAllowedActions: ["notes.list.v1"],
+    });
+  });
+
+  it("reads, updates and clears persistent Bot state", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    kv.set("conv:bot-state", { id: "bot-state", title: "Scout", bot: true, createdAt: 1, updatedAt: 1, items: [], history: [] });
+    const set = await worker["agent.bot.state.v1"]({ conversationId: "bot-state", value: '{"lastSeen":"2026-11-11","count":2}' }, ctx as never);
+    expect(set).toEqual({ conversationId: "bot-state", state: '{"lastSeen":"2026-11-11","count":2}' });
+    expect(await worker["agent.bot.state.v1"]({ conversationId: "bot-state" }, ctx as never)).toEqual(set);
+    expect(kv.get("bot-state:bot-state")).toEqual({ lastSeen: "2026-11-11", count: 2 });
+
+    expect(await worker["agent.bot.state.v1"]({ conversationId: "bot-state", clear: true }, ctx as never)).toEqual({ conversationId: "bot-state", state: "{}" });
+    expect(kv.has("bot-state:bot-state")).toBe(false);
+    expect(kv.has("conv-lock:bot-state")).toBe(false);
+  });
 });
 
 describe("agent.run.cancel.v1", () => {
@@ -228,6 +261,8 @@ describe("sub-tasks, modes and questions in the worker", () => {
     const out = await worker["agent.ask.v1"]({ prompt: "paint it" }, base.ctx as never);
     expect(out.text).toBe("Blue it is.");
     expect(seen[0]).toMatchObject({ task: out.runId, prompt: "Which colour?", choices: [{ id: "c1", label: "Red" }, { id: "c2", label: "Blue" }] });
+    const run = base.kv.get(`run:${out.runId}`) as { steps: { virtual?: string; ask?: unknown }[] };
+    expect(run.steps.find((step) => step.virtual === "ask")?.ask).toEqual({ prompt: "Which colour?", choices: [{ id: "c1", label: "Red" }, { id: "c2", label: "Blue" }], allowText: false });
     const second = base.calls.filter((c) => c.cap === "model" && c.op === "complete")[1].args;
     expect(JSON.stringify(second.messages)).toContain('The person chose \\"Blue\\".');
   });

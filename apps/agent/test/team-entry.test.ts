@@ -45,10 +45,7 @@ describe("team-sum product entry", () => {
     expect(p.offeredReadTools.length).toBeGreaterThanOrEqual(4);
     expect(p.offeredReadTools.every(Boolean)).toBe(true);
     for (const seen of p.seen) expect(seen).not.toContain(`\\"${seen[0] === "0" ? "1" : "0"}:`);
-    expect(r.text).toContain("Checked 4 completed responses");
-    expect(r.text).toContain("shortest passing response");
-    expect(r.text).toContain("does not verify truth, safety, or task correctness");
-    expect(r.text).toMatch(/\n\nOK$/);
+    expect(r.text).toBe("OK");
     expect(r.text).not.toContain("OK forbidden");
     expect(r.text).not.toContain("OK long answer");
     expect(p.invocations).toEqual([]);
@@ -64,10 +61,7 @@ describe("team-sum product entry", () => {
     const p = new Teams();
     p.fail = "1:1";
     const r = await runTurn(p, { text: 'team: verify: {"task":"Answer","mustInclude":["Answer"]}', options: opts() });
-    expect(r.text).toContain("winner among completed responses");
-    expect(r.text).toContain("Checked 3 completed responses");
-    expect(r.text).toContain("Member or verifier errors:");
-    expect(r.text).toContain("member failed");
+    expect(r.text).toBe("Answer 0:0");
   });
   it("cancels verified execution without selecting a partial winner", async () => {
     const p = new FakePlatform();

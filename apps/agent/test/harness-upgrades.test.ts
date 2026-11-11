@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import worker from "../src/worker";
 import { runTurn } from "../src/core/loop";
 import { AgentStore } from "../src/core/store";
-import type { ContentBlock, ModelMessage } from "../src/core/types";
+import type { ContentBlock, Conversation, ModelMessage } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
 const blocks = (message: ModelMessage): ContentBlock[] => typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content;
@@ -246,5 +246,46 @@ describe("agent harness upgrades", () => {
       ] },
     ] };
     expect(JSON.stringify(message)).toContain("image/webp");
+  });
+
+  it("preserves bot schedule hints and prunes oldest saved image payloads before the KV size cap", async () => {
+    const store = new AgentStore(new FakePlatform().store);
+    const oldData = "A".repeat(220_000);
+    const latestData = "B".repeat(220_000);
+    const conversation: Conversation = {
+      id: "image-size", title: "Images", bot: true, botScheduleHint: "Check every morning", createdAt: 1, updatedAt: 1,
+      items: [
+        { kind: "user", id: "old", text: "old", at: 1, attachments: [{ kind: "image", label: "Old", mediaType: "image/png", data: oldData }] },
+        { kind: "user", id: "latest", text: "latest", at: 2, attachments: [{ kind: "image", label: "Latest", mediaType: "image/jpeg", data: latestData }] },
+      ],
+      history: [
+        { role: "user", content: [{ type: "image", mediaType: "image/png", data: oldData }, { type: "text", text: "old" }] },
+        { role: "assistant", content: "Seen." },
+        { role: "user", content: [{ type: "image", mediaType: "image/jpeg", data: latestData }, { type: "text", text: "latest" }] },
+      ],
+    };
+    await store.saveConversation(conversation);
+    const saved = await store.getConversation(conversation.id);
+    expect(saved?.items[0]).toMatchObject({ attachments: [{ kind: "image", label: "Old" }] });
+    expect(saved?.items[1]).toMatchObject({ attachments: [{ kind: "image", label: "Latest", data: latestData }] });
+    expect(saved?.botScheduleHint).toBe("Check every morning");
+    const summary = (await store.listConversations()).find((item) => item.id === conversation.id);
+    expect(summary?.botScheduleHint).toBe("Check every morning");
+    expect(JSON.stringify(saved).length).toBeLessThanOrEqual(750_000);
+
+    const historyStore = new AgentStore(new FakePlatform().store);
+    const historyConversation: Conversation = {
+      id: "history-images", title: "Old images", createdAt: 1, updatedAt: 1, items: [],
+      history: [
+        { role: "user", content: [{ type: "image", mediaType: "image/png", data: "C".repeat(400_000) }] },
+        { role: "assistant", content: "Seen." },
+        { role: "user", content: [{ type: "image", mediaType: "image/png", data: "D".repeat(400_000) }] },
+      ],
+    };
+    await historyStore.saveConversation(historyConversation);
+    const historySaved = await historyStore.getConversation(historyConversation.id);
+    expect(historySaved?.history[0].content).toEqual([{ type: "text", text: "[earlier image]" }]);
+    expect(JSON.stringify(historySaved?.history)).toContain("D".repeat(400_000));
+    expect(JSON.stringify(historySaved).length).toBeLessThanOrEqual(750_000);
   });
 });

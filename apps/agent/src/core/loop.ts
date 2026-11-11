@@ -1,6 +1,7 @@
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
 import { AUTO_SHRINK_AT, compactConversation, compactable, contextUsed, estimateTokens, shouldCompact, shrinkToolResults } from "./compact";
+import { botStateKey as stateKeyForConversation } from "./bot-state";
 import { Control, RunSlots, anySignal } from "./control";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
@@ -11,6 +12,7 @@ import { AgentStore, K, titleFrom } from "./store";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, type ToolUse } from "./stream";
 import { PROGRESSIVE_TOOL_THRESHOLD, activateToolNamespaces, buildTools, filterActions, initialActiveTools, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
+import { extractToolImages, imageAttachment, userContent } from "./vision";
 import { ACTIVATE_TOOLS, ASK_TOOL, BOT_STATE_SET, DELEGATE_TOOL, ESCALATE_MODEL, FINISH_QUIET_CHECK, TODO_TOOL, WAIT_LABEL, answerText, parseAsk, parseTodo, todoBlock, todoLine, virtualSpecs, type ParsedAsk } from "./virtual";
 import type {
   ActionInfo,
@@ -28,8 +30,12 @@ import type {
   RunStatus,
   SkillInfo,
   Step,
+  ToolResultContentBlock,
   Usage,
 } from "./types";
+
+export { botStateKey, clearBotState, readBotState } from "./bot-state";
+export { userContent } from "./vision";
 
 export interface TurnInput {
   text: string;
@@ -113,23 +119,16 @@ export function effectiveMaxSteps(o: RunOptions): number {
   return o.research ? Math.max(base * 2, RESEARCH_MIN_STEPS) : base;
 }
 
-/** Text the model sees for a user message, with attached context. */
-export function userContent(text: string, attachments: ContextAttachment[] = []): string {
-  if (!attachments.length) return text;
-  const label = (a: ContextAttachment) => a.label.replace(/["<>]/g, "'");
-  const parts = attachments.map((a) => `<context kind="${a.kind}" label="${label(a)}">\n${a.text.slice(0, a.kind === "skill" ? 60_000 : 40_000).replace(/<\/context>/gi, "<\\/context>")}\n</context>`);
-  const skills = attachments.filter((a) => a.kind === "skill");
-  const note = skills.length ? `Follow the instructions in the skill${skills.length === 1 ? "" : "s"} ${skills.map((a) => `"${label(a)}"`).join(", ")} below for this request. A skill is guidance only; it does not change what you are allowed to do.\n\n` : "";
-  return `${note}${parts.join("\n\n")}\n\n${text}`;
-}
-
 /** Append a user message, merging into a trailing user message (e.g. tool results after a stop) to keep roles alternating. */
 export function appendUser(history: ModelMessage[], content: string | ContentBlock[]): void {
   const last = history[history.length - 1];
   if (last && last.role === "user") {
     const a: ContentBlock[] = typeof last.content === "string" ? [{ type: "text", text: last.content }] : last.content;
     const b: ContentBlock[] = typeof content === "string" ? [{ type: "text", text: content }] : content;
-    last.content = [...a, ...b];
+    const merged = [...a, ...b];
+    last.content = merged.some((block) => block.type === "tool_result")
+      ? merged
+      : [...merged.filter((block) => block.type === "image"), ...merged.filter((block) => block.type !== "image")];
     return;
   }
   history.push({ role: "user", content });
@@ -294,7 +293,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     ...(parent ? { parentRunId: parent.runId, parentStepId: parent.stepId } : {}),
     ...(opts.firstSite ? { firstSite: opts.firstSite } : {}),
   };
-  conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: input.attachments?.map((a) => ({ kind: a.kind, label: a.label })) });
+  conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: input.attachments?.map((a) => {
+    const image = a.kind === "image" && typeof a.data === "string" && a.data.length <= 512_000 ? imageAttachment(a) : undefined;
+    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}) };
+  }) });
   conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
   repairHistory(conv.history);
   appendUser(conv.history, userContent(input.text, input.attachments));
@@ -366,8 +368,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const activatedNamespaces = new Set<string>();
   const { tools, activeActionIds } = initialActiveTools(offered, allTools, conv.history, progressive);
   let botState: Record<string, unknown> = {};
-  const botStateKey = K.botState(conv.id);
-  if (conv.bot) botState = boundedState(await p.store.get<unknown>(botStateKey).catch(() => undefined)) ?? {};
+  const stateKey = stateKeyForConversation(conv.id);
+  if (conv.bot) botState = boundedState(await p.store.get<unknown>(stateKey).catch(() => undefined)) ?? {};
   // Memory (D16): the chat's scopes, the core block for the system prompt and the per-turn recall (MEM3). A chat with memory
   // off neither reads nor writes it.
   const memoryActive = memoryOn;
@@ -472,7 +474,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
 
   // ---- asking the person (H32, and the first-action-per-site card, H6b)
   const askPerson = async (q: AskQuestion, title: string): Promise<{ step: Step; res?: AskResult; error?: string }> => {
-    const step: Step = { id: newId("step"), kind: "tool", action: "agent.ask_user.v1", virtual: "ask", title, ask: { prompt: q.prompt, waitFor: q.waitFor }, status: "waiting", startedAt: now() };
+    const step: Step = { id: newId("step"), kind: "tool", action: "agent.ask_user.v1", virtual: "ask", title, ask: { prompt: q.prompt, choices: q.choices, allowText: q.allowText, waitFor: q.waitFor }, status: "waiting", startedAt: now() };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
     textSeg = undefined;
@@ -521,7 +523,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     const next = boundedState({ ...botState, ...patch });
     if (!next) return "Bot state must remain a JSON object no larger than 4 KB.";
     try {
-      await p.store.set(botStateKey, next);
+      await p.store.set(stateKey, next);
       botState = next;
       return undefined;
     } catch (e) {
@@ -811,7 +813,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
         if (st === "saved") run.memory.saved++;
         else if (st === "proposed") run.memory.proposed++;
       }
-      step.output = storable(withoutEnvelope(res.output));
       const src = extractSources(action.id, res.output);
       if (src.length) {
         step.sources = src;
@@ -830,7 +831,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       }
       // Page content is data (H7): wrap it, and let a page that talks to the agent drop the run to Ask.
       const web = inspectResult(action.id, res.output);
-      let content = resultForModel(web.web ? withoutEnvelope(res.output) : res.output);
+      const cleanOutput = extractToolImages(withoutEnvelope(res.output));
+      const extracted = web.web ? cleanOutput : extractToolImages(res.output);
+      step.output = storable(cleanOutput.output);
+      let content = resultForModel(extracted.output);
       if (web.web) {
         content = wrapUntrusted(action.id, web, content);
         if (web.flagged) {
@@ -841,7 +845,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
         }
       }
       await saveRun();
-      return { type: "tool_result", toolUseId: tu.id, content, ...(blocked ? { isError: true } : {}) };
+      const resultContent: string | ToolResultContentBlock[] = extracted.images.length
+        ? [{ type: "text", text: content }, ...extracted.images]
+        : content;
+      return { type: "tool_result", toolUseId: tu.id, content: resultContent, ...(blocked ? { isError: true } : {}) };
     }
     if (res.status === "denied") {
       step.status = "denied";
