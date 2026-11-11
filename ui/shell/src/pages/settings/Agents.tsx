@@ -1,6 +1,6 @@
 // Connected agents: external agents (MCP, CLI) with revoke, and how to connect one.
 import { useState } from "preact/hooks";
-import { Button, Empty, Pill, Section, Table, ago } from "@mini/kit";
+import { Button, Empty, Pill, Section, Table, ago, textPx } from "@mini/kit";
 import { api, hostUrl, type ExternalAgent } from "../../api/client";
 import { useAction, useLoad } from "../common/hooks";
 import { Code, ConfirmDialog, ErrorState, Loading } from "../common/ui";
@@ -35,28 +35,28 @@ export function Agents(props: PageProps) {
       <Section title="Connect an agent" sub="Runs on this Mac. Nothing leaves it.">
         <div class="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 13 }}>Claude Code</div>
-            <div class="muted" style={{ fontSize: 12.5, margin: "2px 0 8px" }}>Run this once in a terminal.</div>
+            <div style={{ fontWeight: 600, fontSize: "var(--fs-body)" }}>Claude Code</div>
+            <div class="muted" style={{ fontSize: textPx(12.5), margin: "2px 0 8px" }}>Run this once in a terminal.</div>
             <Code copy>{help.claudeCode}</Code>
           </div>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 13 }}>Any MCP client (stdio)</div>
-            <div class="muted" style={{ fontSize: 12.5, margin: "2px 0 8px" }}>Command <span class="mono">{help.stdio}</span>. In a client that uses a JSON config:</div>
+            <div style={{ fontWeight: 600, fontSize: "var(--fs-body)" }}>Any MCP client (stdio)</div>
+            <div class="muted" style={{ fontSize: textPx(12.5), margin: "2px 0 8px" }}>Command <span class="mono">{help.stdio}</span>. In a client that uses a JSON config:</div>
             <Code copy>{help.json}</Code>
           </div>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 13 }}>Streamable HTTP</div>
-            <div class="muted" style={{ fontSize: 12.5, margin: "2px 0 8px" }}>For clients that connect over HTTP. Mini lists the endpoint while it is running.</div>
+            <div style={{ fontWeight: 600, fontSize: "var(--fs-body)" }}>Streamable HTTP</div>
+            <div class="muted" style={{ fontSize: textPx(12.5), margin: "2px 0 8px" }}>For clients that connect over HTTP. Mini lists the endpoint while it is running.</div>
             <Code copy>{help.http}</Code>
           </div>
-          <div class="muted" style={{ fontSize: 12.5 }}>The first call from a new agent creates a request here. Allow it once and it gets its own token. Revoke it any time.</div>
+          <div class="muted" style={{ fontSize: textPx(12.5) }}>The first call from a new agent creates a request here. Allow it once and it gets its own token. Revoke it any time.</div>
         </div>
       </Section>
 
       {revoking && (
         <ConfirmDialog title={`Revoke ${revoking.name}?`} sub="Its token stops working at once." confirm="Revoke" danger busy={act.busy} error={act.error} onClose={() => setRevoking(undefined)}
           onConfirm={async () => { const ok = await act.run(() => api.revokeAgent(revoking.id)); if (ok !== undefined) { setRevoking(undefined); props.toast(`${revoking.name} was revoked`); void agents.reload(); } }}>
-          <div style={{ fontSize: 13 }}>It can connect again, but it has to ask you first.</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>It can connect again, but it has to ask you first.</div>
         </ConfirmDialog>
       )}
     </>

@@ -58,7 +58,7 @@ function ContextMenu({ x, y, onClose }: { x: number; y: number; onClose: () => v
           <div class="sb-mh"><span class="grow" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.user.email}</span>{a.status && a.status !== "ok" && a.status !== "connected" && <span style={{ color: "var(--warn-ink)", fontWeight: 500 }}>{a.status}</span>}</div>
           {a.orgs.map((o) => (
             <div key={o.id}>
-              <div style={{ padding: "6px 8px 2px", fontSize: 12, display: "flex", alignItems: "center", gap: 6 }}><Icon name="org" size={13} /><b style={{ fontWeight: 600 }}>{o.name}</b><span class="muted">{o.role}</span></div>
+              <div style={{ padding: "6px 8px 2px", fontSize: "var(--fs-sm)", display: "flex", alignItems: "center", gap: 6 }}><Icon name="org" size={13} /><b style={{ fontWeight: 600 }}>{o.name}</b><span class="muted">{o.role}</span></div>
               {o.workspaces.map((w) => (
                 <div key={w.id}>
                   <MenuItem icon="layers" indent={10} check={act?.workspace === w.id && !act?.project} onClick={go({ account: a.id, org: o.id, workspace: w.id })}>{w.name}</MenuItem>

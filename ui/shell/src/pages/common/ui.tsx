@@ -1,7 +1,7 @@
 // Shared page chrome: states from X1 (loading, error, empty), icons, copy, confirm.
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Icon, Skeleton, Tile } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 
@@ -34,8 +34,8 @@ export function ErrorState({ error, onRetry, title = "Mini cannot load this" }: 
   return (
     <div role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 10, padding: 36 }}>
       <Tile icon="warn" size={40} color="var(--muted)" bg="var(--wash)" radius={12} />
-      <div style={{ fontSize: 14, fontWeight: 600 }}>{title}</div>
-      <div class="muted" style={{ fontSize: 12.5, maxWidth: 380 }}>{error}</div>
+      <div style={{ fontSize: "var(--fs-title)", fontWeight: 600 }}>{title}</div>
+      <div class="muted" style={{ fontSize: textPx(12.5), maxWidth: 380 }}>{error}</div>
       {onRetry && <Button icon="refresh" onClick={onRetry}>Try again</Button>}
     </div>
   );
@@ -92,7 +92,7 @@ export function CopyButton({ text, label = "Copy", onCopied }: { text: string; l
 export function Code({ children, copy }: { children: string; copy?: boolean }) {
   return (
     <div style={{ display: "flex", gap: 8, alignItems: "flex-start", background: "var(--field)", borderRadius: 8, boxShadow: "var(--pill-shadow)", padding: "8px 10px" }}>
-      <pre class="mono" style={{ margin: 0, flex: 1, minWidth: 0, fontSize: 12, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{children}</pre>
+      <pre class="mono" style={{ margin: 0, flex: 1, minWidth: 0, fontSize: "var(--fs-sm)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{children}</pre>
       {copy && <CopyButton text={children} />}
     </div>
   );
@@ -130,8 +130,8 @@ export function ListRow({ lead, title, sub, right, onClick, selected }: { lead?:
     <>
       {lead}
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 13, fontWeight: 550, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</div>
-        {sub && <div class="muted" style={{ fontSize: 12, marginTop: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sub}</div>}
+        <div style={{ fontSize: "var(--fs-body)", fontWeight: 550, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</div>
+        {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sub}</div>}
       </div>
       {right}
     </>
@@ -140,5 +140,5 @@ export function ListRow({ lead, title, sub, right, onClick, selected }: { lead?:
 }
 
 export function BackLink({ label, onClick }: { label: string; onClick: () => void }) {
-  return <button type="button" onClick={onClick} style={{ border: 0, background: "transparent", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 4, padding: 0, fontSize: 12.5, alignSelf: "flex-start" }}><Icon name="left" size={13} />{label}</button>;
+  return <button type="button" onClick={onClick} style={{ border: 0, background: "transparent", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 4, padding: 0, fontSize: textPx(12.5), alignSelf: "flex-start" }}><Icon name="left" size={13} />{label}</button>;
 }

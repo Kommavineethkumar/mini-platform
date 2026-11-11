@@ -1,7 +1,7 @@
 // Map (S3, first version): every workspace as a frame with its open views; click to switch context.
 import { useMemo } from "preact/hooks";
 import type { Layout } from "@mini/types";
-import { Button, Empty, Icon, PageHead, Pill, Stat } from "@mini/kit";
+import { Button, Empty, Icon, PageHead, Pill, Stat, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { switchContext } from "../../state";
 import { useApps, useContexts } from "../common/data";
@@ -62,8 +62,8 @@ export function MapPage(props: PageProps) {
           <aside aria-label="Selected workspace" style={{ width: 290, flex: "none", borderLeft: "1px solid var(--hair)", padding: "20px 18px", display: "flex", flexDirection: "column", gap: 16, overflow: "auto", background: "var(--ground)" }}>
             <div>
               <div class="cap">Selected workspace</div>
-              <div style={{ fontSize: 20, fontWeight: 650, marginTop: 4 }}>{current.name}</div>
-              <div class="muted" style={{ fontSize: 12.5 }}>{current.group}</div>
+              <div style={{ fontSize: "var(--fs-head)", fontWeight: 650, marginTop: 4 }}>{current.name}</div>
+              <div class="muted" style={{ fontSize: textPx(12.5) }}>{current.group}</div>
             </div>
             <div style={{ display: "flex", gap: 22 }}>
               <Stat size={26} n={curTiles.length} label={curTiles.length === 1 ? "view" : "views"} />
@@ -72,7 +72,7 @@ export function MapPage(props: PageProps) {
             </div>
             <div>
               <div class="cap" style={{ marginBottom: 6 }}>Layout</div>
-              <div style={{ fontSize: 12.5 }}>{layouts.loading && !layouts.data ? "Loading..." : layoutSummary(layouts.data?.[current.id], curTiles)}</div>
+              <div style={{ fontSize: textPx(12.5) }}>{layouts.loading && !layouts.data ? "Loading..." : layoutSummary(layouts.data?.[current.id], curTiles)}</div>
             </div>
             {current.projects.length > 0 && (
               <div>
@@ -95,25 +95,25 @@ function WorkspaceFrame({ frame, tiles, selected, loading, onOpen }: { frame: Fr
       onClick={() => onOpen()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
       style={{ width: 360, maxWidth: "100%", borderRadius: 14, background: "var(--ground)", padding: 12, display: "flex", flexDirection: "column", gap: 10, boxShadow: frame.active ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : selected ? "0 0 0 1.5px var(--hair3), var(--card-shadow)" : "var(--card-shadow)", transition: "box-shadow var(--dur-fast) var(--ease)" }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-        <b style={{ fontWeight: 650, fontSize: 13.5 }}>{frame.name}</b>
-        <span class="muted" style={{ fontSize: 12 }}>{plural(tiles.length, "view")}</span>
+        <b style={{ fontWeight: 650, fontSize: textPx(13.5) }}>{frame.name}</b>
+        <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{plural(tiles.length, "view")}</span>
         <span style={{ flex: 1 }} />
         {frame.active && <Pill kind="ok" dot>Open</Pill>}
       </div>
-      {loading ? <div class="muted" style={{ fontSize: 12 }}>Loading...</div>
-        : tiles.length === 0 ? <div class="muted" style={{ fontSize: 12, padding: "14px 4px" }}>Empty workspace</div>
+      {loading ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Loading...</div>
+        : tiles.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "14px 4px" }}>Empty workspace</div>
         : (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
             {tiles.map((t) => (
               <div style={{ borderRadius: 9, background: "var(--raised)", boxShadow: "var(--pill-shadow)", padding: "8px 10px", minHeight: 52, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--muted)" }}><Icon name={t.appId.endsWith("agent") ? "agent" : t.appId.endsWith("terminal") ? "term" : t.appId.endsWith("browser") ? "globe" : "box"} size={12} /><span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.app}</span></div>
-                <div style={{ fontSize: 12, fontWeight: 600, marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.title || t.slot}</div>
-                {t.title && <div class="muted" style={{ fontSize: 11 }}>{t.slot}</div>}
+                <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: textPx(11.5), color: "var(--muted)" }}><Icon name={t.appId.endsWith("agent") ? "agent" : t.appId.endsWith("terminal") ? "term" : t.appId.endsWith("browser") ? "globe" : "box"} size={12} /><span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.app}</span></div>
+                <div style={{ fontSize: "var(--fs-sm)", fontWeight: 600, marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.title || t.slot}</div>
+                {t.title && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{t.slot}</div>}
               </div>
             ))}
           </div>
         )}
-      {frame.projects.length > 0 && <div class="muted" style={{ fontSize: 11.5 }}>{frame.projects.map((p) => p.name).join(" · ")}</div>}
+      {frame.projects.length > 0 && <div class="muted" style={{ fontSize: textPx(11.5) }}>{frame.projects.map((p) => p.name).join(" · ")}</div>}
     </div>
   );
 }

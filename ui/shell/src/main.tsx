@@ -7,6 +7,7 @@ import { runCommand } from "./frame/commands";
 import { openView } from "./state/store";
 import { parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
 import { desktopLogPost, installConsoleLog } from "./state/consoleLog";
+import { installViewport } from "./frame/viewport";
 
 // Commands the native window (menu bar, shortcuts) can run in the shell: mini-desktop evaluates
 // `window.__MINI_SHELL__.command(name)`. The list is frame/commands.ts (the palette uses it too).
@@ -26,5 +27,8 @@ import { desktopLogPost, installConsoleLog } from "./state/consoleLog";
 // The shell's own console warnings and errors reach the desktop's log file (docs/dev/LOGS.md).
 const logPost = desktopLogPost();
 if (logPost) installConsoleLog(logPost);
+
+// The on-screen keyboard's inset and the visible height (--kb, --vvh) for the kit's overlays, before the first paint.
+installViewport();
 
 render(<App />, document.getElementById("root")!);

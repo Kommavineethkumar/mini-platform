@@ -1,7 +1,7 @@
 // Settings, Privacy and data: encrypted backup and restore (DP8). The file is sealed with a passphrase chosen here or
 // with the recovery key; Mini never stores either. Restore adds to what is on this computer and never overwrites.
 import { useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented, textPx } from "@mini/kit";
 import { api, type BackupInfo, type RestoreReport } from "../../api/client";
 import { useAction } from "../common/hooks";
 import { backupFileName, backupNeeds, backupSecretProblem, base64ToBytes, bytesToBase64, restoreSummary, sizeLabel, BACKUP_EXT } from "./privacyModel";
@@ -26,8 +26,8 @@ export function BackupSection({ Card }: { Card: (p: { title: string; sub?: strin
         <Button onClick={() => { setDone(undefined); setOpen(true); }}>Make a backup</Button>
         <Button onClick={() => { setDone(undefined); setRestoring(true); }}>Restore from a backup</Button>
       </div>
-      {done && <div role="status" style={{ fontSize: 12.5 }}>{done}</div>}
-      <div class="muted" style={{ fontSize: 12 }}>You can also run <code>mini backup</code> and <code>mini restore</code> in a terminal. Mini asks you to approve them here.</div>
+      {done && <div role="status" style={{ fontSize: textPx(12.5) }}>{done}</div>}
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>You can also run <code>mini backup</code> and <code>mini restore</code> in a terminal. Mini asks you to approve them here.</div>
       {open && <MakeBackup onClose={() => setOpen(false)} onDone={(m) => { setOpen(false); setDone(m); }} />}
       {restoring && <RestoreBackup onClose={() => setRestoring(false)} onDone={(m) => { setRestoring(false); setDone(m); }} />}
     </Card>
@@ -98,13 +98,13 @@ function RestoreBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg:
         </div>
         {info && file && (
           <>
-            <div class="muted" style={{ fontSize: 12.5 }}>{file.name}: made {new Date(info.createdAt).toLocaleString()} by {info.producer}. {backupNeeds(info)}</div>
+            <div class="muted" style={{ fontSize: textPx(12.5) }}>{file.name}: made {new Date(info.createdAt).toLocaleString()} by {info.producer}. {backupNeeds(info)}</div>
             {info.wrap === "recovery"
               ? <Field label="Recovery key" value={secret} onInput={setSecret} mono placeholder="XXXX-XXXX-XXXX-..." onEnter={() => void go()} autoFocus />
               : <Field label="Backup passphrase" type="password" value={secret} onInput={setSecret} onEnter={() => void go()} autoFocus />}
           </>
         )}
-        {report && <div role="status" style={{ fontSize: 12.5 }}>{restoreSummary(report)}</div>}
+        {report && <div role="status" style={{ fontSize: textPx(12.5) }}>{restoreSummary(report)}</div>}
         <ErrorNote error={act.error} />
       </div>
     </Dialog>

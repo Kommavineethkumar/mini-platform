@@ -1,7 +1,7 @@
 // Publish (L4, UF8): pick a connected portal account and a scope; says who must approve; shows the result.
 import { useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
-import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, Select } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, Select, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { useAction } from "../common/hooks";
 import { approverFor, canSelfApprove, publishScopes } from "../common/scopes";
@@ -45,8 +45,8 @@ export function PublishDialog(props: { tree: ContextsTree | undefined; initialPa
       <Dialog title="Publish" width={480} onClose={props.onClose} footer={<Button kind="primary" onClick={props.onClose}>Done</Button>}>
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div><Pill kind={kind} dot>{outcome.status === "unknown" ? "Published" : outcome.status[0]!.toUpperCase() + outcome.status.slice(1)}</Pill></div>
-          <div style={{ fontSize: 13 }}>{outcome.text}</div>
-          <div class="muted" style={{ fontSize: 12 }}>Scope: {scope.label}. {outcome.status === "pending" && `Who decides: ${approver.who}`}</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>{outcome.text}</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Scope: {scope.label}. {outcome.status === "pending" && `Who decides: ${approver.who}`}</div>
         </div>
       </Dialog>
     );
@@ -60,7 +60,7 @@ export function PublishDialog(props: { tree: ContextsTree | undefined; initialPa
       <Select label="Portal account" value={account} onChange={(v) => { setAccount(v); setScopeKey("user"); }}
         options={accounts.map((a) => ({ value: a.id, label: `${a.user.email} · ${a.portalUrl.replace(/^https?:\/\//, "")}` }))} />
       <Select label="Who can install it" value={scope.value} onChange={setScopeKey} options={scopes.map((s) => ({ value: s.value, label: s.label }))} hint={scope.hint} />
-      <div style={{ display: "flex", gap: 8, padding: "10px 12px", borderRadius: 10, background: "var(--fill)", fontSize: 12.5 }}>
+      <div style={{ display: "flex", gap: 8, padding: "10px 12px", borderRadius: 10, background: "var(--fill)", fontSize: textPx(12.5) }}>
         <span style={{ color: "var(--muted)", paddingTop: 1 }}><Icon name={approver.needsApproval && !self ? "clock" : "check"} size={14} /></span>
         <div>
           <b style={{ fontWeight: 600 }}>{!approver.needsApproval ? "No approval needed." : self ? "You can approve this yourself." : "Needs approval."}</b>{" "}

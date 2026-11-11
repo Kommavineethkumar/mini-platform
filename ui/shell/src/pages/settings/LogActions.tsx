@@ -25,8 +25,8 @@ export function LogActions() {
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 13, fontWeight: 600 }}>Log files</div>
-          <div class="muted" style={{ fontSize: 12 }}>Mini keeps the last 7 days of logs on this computer. Passwords, keys and private text are removed before they are written.{dir ? ` Folder: ${dir}` : ""}</div>
+          <div style={{ fontSize: "var(--fs-body)", fontWeight: 600 }}>Log files</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Mini keeps the last 7 days of logs on this computer. Passwords, keys and private text are removed before they are written.{dir ? ` Folder: ${dir}` : ""}</div>
         </div>
         <Button icon="folder" disabled={act.busy} onClick={async () => {
           setNote("");
@@ -42,7 +42,7 @@ export function LogActions() {
           setNote(copiedMessage(r));
         }}>Copy last 200 lines</Button>
       </div>
-      {note ? <div role="status" class="muted" style={{ fontSize: 12 }}>{note}</div> : null}
+      {note ? <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{note}</div> : null}
       <ErrorNote error={act.error} />
     </div>
   );

@@ -4,7 +4,7 @@
 // installed, install it from here. The numbers live in the app, so there is one place to look and one place that asks for
 // permission to read them. The logs below are Mini's own and stay here either way.
 import { useState } from "preact/hooks";
-import { Button, Section } from "@mini/kit";
+import { Button, Section, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { apps as appsSignal, catalogVersion } from "../../state";
 import { InstallFlow, type InstallTarget } from "../library/InstallFlow";
@@ -45,25 +45,25 @@ export function Diagnostics(props: PageProps) {
         {offer.kind === "open" && (
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <Button kind="primary" icon="cpu" onClick={() => props.openApp(SYSMON_ID, SYSMON_VIEW)}>Open Diagnostics</Button>
-            <span class="muted" style={{ fontSize: 12.5 }}>The same app can show a small status in the sidebar and a widget on the Dashboard.</span>
+            <span class="muted" style={{ fontSize: textPx(12.5) }}>The same app can show a small status in the sidebar and a widget on the Dashboard.</span>
           </div>
         )}
         {offer.kind === "disabled" && (
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <Button onClick={() => props.navigate("library", { appId: SYSMON_ID })}>Turn on System Monitor</Button>
-            <span class="muted" style={{ fontSize: 12.5 }}>It is installed but switched off.</span>
+            <span class="muted" style={{ fontSize: textPx(12.5) }}>It is installed but switched off.</span>
           </div>
         )}
         {offer.kind === "install" && (
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <Button kind="primary" icon="download" onClick={install}>Install System Monitor</Button>
-            <span class="muted" style={{ fontSize: 12.5 }}>You will be asked before it can read Mini's resource use.</span>
+            <span class="muted" style={{ fontSize: textPx(12.5) }}>You will be asked before it can read Mini's resource use.</span>
           </div>
         )}
         {offer.kind === "missing" && (
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <Button onClick={() => props.navigate("library", { tab: "apps" })}>Open the Library</Button>
-            <span class="muted" style={{ fontSize: 12.5 }}>System Monitor is not in the library this Mini can see.</span>
+            <span class="muted" style={{ fontSize: textPx(12.5) }}>System Monitor is not in the library this Mini can see.</span>
           </div>
         )}
       </Section>}

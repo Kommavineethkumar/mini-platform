@@ -2,7 +2,7 @@
 // On top: the calculator and unit converter (P3) and quicklinks (P5, `palette.quicklinks`); below: open tabs,
 // bookmarks, history and agent chats from installed apps (P6). WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, useFocusScope } from "@mini/kit";
+import { Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, useFocusScope, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { recordAction } from "../state/usage";
 import { api, explain } from "../api/client";
@@ -119,7 +119,7 @@ function FieldInput({ f, value, error, onChange, onEnter, inputRef }: { f: Field
     <div>
       <label class="lbl" for={id}>{f.label}{f.required && <span aria-hidden="true" style={{ color: "var(--danger-ink)" }}> *</span>}</label>
       {f.type === "boolean" ? (
-        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--fs-body)" }}>
           <input id={id} ref={inputRef as any} type="checkbox" checked={value === true} onChange={(e) => onChange((e.target as HTMLInputElement).checked)} />
           <span class="muted">{f.description ?? "Yes"}</span>
         </label>
@@ -130,7 +130,7 @@ function FieldInput({ f, value, error, onChange, onEnter, inputRef }: { f: Field
         </select>
       ) : f.multiline || f.type === "json" ? (
         <textarea id={id} ref={inputRef as any} class="inp" rows={3} value={String(value)} aria-invalid={!!error} onInput={(e) => onChange((e.target as HTMLTextAreaElement).value)}
-          style={{ height: "auto", padding: "8px 10px", resize: "vertical", fontFamily: f.type === "json" ? "ui-monospace,Menlo,monospace" : undefined, fontSize: f.type === "json" ? 12 : undefined }} />
+          style={{ height: "auto", padding: "8px 10px", resize: "vertical", fontFamily: f.type === "json" ? "ui-monospace,Menlo,monospace" : undefined, fontSize: f.type === "json" ? "var(--fs-sm)" : undefined }} />
       ) : (
         <input id={id} ref={inputRef as any} class="inp" type={f.type === "number" || f.type === "integer" ? "number" : "text"} step={f.type === "integer" ? 1 : "any"} min={f.min} max={f.max}
           value={String(value)} aria-invalid={!!error} onInput={(e) => onChange((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } }} />
@@ -241,8 +241,8 @@ export function Palette() {
       <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
         <Tile icon={cur.icon ?? (cur.kind === "app" ? "box" : "doc")} size={34} radius={10} />
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 600, fontSize: 13.5 }}>{cur.title}</div>
-          <div class="mono muted" style={{ fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur.sub}</div>
+          <div style={{ fontWeight: 600, fontSize: textPx(13.5) }}>{cur.title}</div>
+          <div class="mono muted" style={{ fontSize: textPx(11.5), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur.sub}</div>
         </div>
       </div>
       {cur.kind === "action" && (() => {
@@ -250,16 +250,16 @@ export function Palette() {
         return (
           <>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><Pill kind={SIDE_KIND[a.sideEffect] ?? "neutral"}>{SIDE_LABEL[a.sideEffect] ?? a.sideEffect}</Pill>{a.appName && <Pill>{a.appName}</Pill>}</div>
-            {a.description && <div class="muted" style={{ fontSize: 12.5 }}>{a.description}</div>}
+            {a.description && <div class="muted" style={{ fontSize: textPx(12.5) }}>{a.description}</div>}
             <form onSubmit={(e) => { e.preventDefault(); run(cur); }} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {fields.map((f, i) => (
                 <FieldInput key={`${cur.id}:${f.key}`} f={f} value={values[f.key] ?? ""} error={errors[f.key]} inputRef={i === 0 ? (el) => { firstField.current = el; } : undefined}
                   onChange={(v) => { setValues((p) => ({ ...p, [f.key]: v })); if (errors[f.key]) setErrors((p) => { const { [f.key]: _x, ...r } = p; return r; }); }} onEnter={() => run(cur)} />
               ))}
-              {!fields.length && <div class="muted" style={{ fontSize: 12.5 }}>This action takes no input.</div>}
+              {!fields.length && <div class="muted" style={{ fontSize: textPx(12.5) }}>This action takes no input.</div>}
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <Button type="submit" kind="primary" size="sm">Run</Button>
-                <span class="muted" style={{ fontSize: 12 }}>{a.sideEffect === "none" ? "Runs as you." : "Runs as you; the agent sees this action with the same limits."}</span>
+                <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{a.sideEffect === "none" ? "Runs as you." : "Runs as you; the agent sees this action with the same limits."}</span>
               </div>
             </form>
           </>
@@ -270,16 +270,16 @@ export function Palette() {
         const pinned = app ? isPinned(app.id) : false;
         return (
           <>
-            <div class="muted" style={{ fontSize: 12.5 }}>{cur.sub}</div>
+            <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.sub}</div>
             {app && <div><Button size="sm" icon="pin" onClick={() => togglePin(app)}>{pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</Button></div>}
           </>
         );
       })()}
-      {cur.kind === "agent" && <div class="muted" style={{ fontSize: 12.5 }}>Opens the agent beside your current view and hands it this text.</div>}
-      {cur.kind === "calc" && <div class="pal-calc"><div class="num" aria-hidden="true">{(cur.data as CalcResult).display}</div><div class="muted" style={{ fontSize: 12.5 }}>Press Return to copy {(cur.data as CalcResult).copy}.</div></div>}
-      {cur.kind === "quicklink" && <div class="muted" style={{ fontSize: 12.5 }}>{(cur.data as QuicklinkMatch).needsQuery && !(cur.data as QuicklinkMatch).query ? "Type a search after the name, then press Return." : "Opens this link in the Browser. Edit quicklinks in Settings › General."}</div>}
-      {(cur.kind === "tab" || cur.kind === "bookmark" || cur.kind === "history") && <div class="muted mono" style={{ fontSize: 11.5, wordBreak: "break-all" }}>{(cur.data as CrossHit).url}</div>}
-      {cur.kind === "chat" && <div class="muted" style={{ fontSize: 12.5 }}>Opens this conversation in the agent.</div>}
+      {cur.kind === "agent" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens the agent beside your current view and hands it this text.</div>}
+      {cur.kind === "calc" && <div class="pal-calc"><div class="num" aria-hidden="true">{(cur.data as CalcResult).display}</div><div class="muted" style={{ fontSize: textPx(12.5) }}>Press Return to copy {(cur.data as CalcResult).copy}.</div></div>}
+      {cur.kind === "quicklink" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{(cur.data as QuicklinkMatch).needsQuery && !(cur.data as QuicklinkMatch).query ? "Type a search after the name, then press Return." : "Opens this link in the Browser. Edit quicklinks in Settings › General."}</div>}
+      {(cur.kind === "tab" || cur.kind === "bookmark" || cur.kind === "history") && <div class="muted mono" style={{ fontSize: textPx(11.5), wordBreak: "break-all" }}>{(cur.data as CrossHit).url}</div>}
+      {cur.kind === "chat" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens this conversation in the agent.</div>}
     </div>
   );
 

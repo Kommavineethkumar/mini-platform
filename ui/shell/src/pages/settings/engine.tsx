@@ -1,6 +1,6 @@
 // Settings › Browser engine: which engine the Browser uses, downloads, and a seamless switch (CONTRACT § 3.6).
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Icon, Pill, Section, SettingRow, Tile, Toggle } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Icon, Pill, Section, SettingRow, Tile, Toggle, textPx } from "@mini/kit";
 import { api, type EngineInfo, type EngineProgress } from "../../api/client";
 import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
@@ -89,14 +89,14 @@ export function Engine(props: PageProps) {
             <div class="card" data-testid="engine-current" style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 12 }}>
               <Tile icon="globe" size={34} radius={10} />
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div class="muted" style={{ fontSize: 12 }}>In use now</div>
-                <div style={{ fontSize: 14, fontWeight: 600 }}>{now ? engineTitle(now, platform()) : "Built-in"}</div>
+                <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>In use now</div>
+                <div style={{ fontSize: "var(--fs-title)", fontWeight: 600 }}>{now ? engineTitle(now, platform()) : "Built-in"}</div>
               </div>
               {now && startProblem(now) ? <Pill kind="warn">Cannot start</Pill> : <Pill kind="ok" dot>Active</Pill>}
             </div>
             {now && startProblem(now) && (
               <div class="card" role="alert" data-testid="engine-current-problem" style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 8, borderColor: "var(--warn-ink)" }}>
-                <div style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13 }}><Icon name="warn" size={14} /><span>{shortName(now)} is selected, but it cannot start. {startProblem(now)}</span></div>
+                <div style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: "var(--fs-body)" }}><Icon name="warn" size={14} /><span>{shortName(now)} is selected, but it cannot start. {startProblem(now)}</span></div>
                 <div style={{ display: "flex", gap: 8 }}>
                   <Button size="sm" onClick={() => void check(now)} disabled={act.busy || sw.busy}>Try again</Button>
                   <Button size="sm" kind="primary" onClick={() => void useBuiltIn()} disabled={act.busy || sw.busy}>Use Built-in</Button>
@@ -115,7 +115,7 @@ export function Engine(props: PageProps) {
                     onCheck={() => void check(e)} onBuiltIn={() => void useBuiltIn()} inUse={e.id === current} />
                   );
                 })}
-                {ordered.length === 0 && <div class="muted" style={{ fontSize: 13 }}>This version of Mini did not list any engines.</div>}
+                {ordered.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-body)" }}>This version of Mini did not list any engines.</div>}
               </div>
             </Section>
 
@@ -124,7 +124,7 @@ export function Engine(props: PageProps) {
                 sub={browser.data?.ok === false ? "Install the Browser app to use this." : "When a site you set to always open in another engine is visited, the Browser asks first."}
                 control={<Toggle on={ask} label="Ask before opening a tab in another engine" disabled={browser.data?.ok === false || act.busy} onChange={(v) => void saveAsk(v)} />} />
             </div>
-            <div class="muted" style={{ fontSize: 12 }}>One profile is shared by every engine: tabs, history, bookmarks and passwords stay in Mini, and cookies are carried across when you switch.</div>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>One profile is shared by every engine: tabs, history, bookmarks and passwords stay in Mini, and cookies are carried across when you switch.</div>
           </>
         )}
       <ErrorNote error={act.error} />
@@ -133,7 +133,7 @@ export function Engine(props: PageProps) {
       {remove && (
         <ConfirmDialog title={`Remove ${shortName(remove)}?`} sub={`Frees ${bytes(remove.diskBytes ?? remove.downloadBytes)} on this computer.`} confirm="Remove download" danger busy={act.busy} error={act.error} onClose={() => setRemove(undefined)}
           onConfirm={async () => { const ok = await act.run(() => api.dropEngineDownload(remove.id)); if (ok !== undefined) { setRemove(undefined); props.toast(`${shortName(remove)} removed`); void list.reload(); } }}>
-          <div style={{ fontSize: 13 }}>The engine stays in your Library, so you can download it again any time. Your tabs, history, bookmarks and passwords are not touched.</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>The engine stays in your Library, so you can download it again any time. Your tabs, history, bookmarks and passwords are not touched.</div>
         </ConfirmDialog>
       )}
     </>
@@ -163,37 +163,37 @@ export function EngineRow(p: {
         <Tile icon={e.builtIn ? "globe" : e.family === "chromium" ? "puzzle" : "cpu"} size={34} radius={10} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 13.5, fontWeight: 600 }}>{engineTitle(e, platform())}</span>
+            <span style={{ fontSize: textPx(13.5), fontWeight: 600 }}>{engineTitle(e, platform())}</span>
             {pill && <Pill kind={pill.kind} dot={status === "current"}>{pill.text}</Pill>}
           </div>
-          <div class="muted" style={{ fontSize: 12, marginTop: 2 }}>{facts}</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: 2 }}>{facts}</div>
         </div>
         <RowActions {...p} />
       </div>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 18px", fontSize: 12 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 18px", fontSize: "var(--fs-sm)" }}>
         {featureRows(e).map((f) => (
           <span key={f.label} style={{ display: "inline-flex", gap: 5, alignItems: "center", color: f.on ? "var(--ink)" : "var(--muted)" }}>
             <Icon name={f.on ? "check" : "minus"} size={12} />{f.label}: {f.value}
           </span>
         ))}
       </div>
-      {previewNote(e) && <div style={{ fontSize: 12 }}>{previewNote(e)}</div>}
-      <div class="muted" style={{ fontSize: 12 }}>{ramNote(e)}</div>
+      {previewNote(e) && <div style={{ fontSize: "var(--fs-sm)" }}>{previewNote(e)}</div>}
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{ramNote(e)}</div>
 
-      {grey && p.e.reason && <div role="note" style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12.5 }}><Icon name="info" size={13} />{p.e.reason}</div>}
+      {grey && p.e.reason && <div role="note" style={{ display: "flex", gap: 8, alignItems: "center", fontSize: textPx(12.5) }}><Icon name="info" size={13} />{p.e.reason}</div>}
       {status === "downloading" && (
         <div>
           <div role="progressbar" aria-label={`Downloading ${shortName(e)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={frac === undefined ? undefined : Math.round(frac * 100)}
             style={{ height: 6, borderRadius: 3, background: "var(--hair2)", overflow: "hidden" }}>
             <div style={{ height: "100%", width: frac === undefined ? "35%" : `${Math.round(frac * 100)}%`, background: "var(--accent)", borderRadius: 3, transition: "width var(--t-quick) linear" }} />
           </div>
-          <div class="muted num" style={{ fontSize: 12, marginTop: 5 }} aria-live="polite">{progressText(p.progress)}</div>
+          <div class="muted num" style={{ fontSize: "var(--fs-sm)", marginTop: 5 }} aria-live="polite">{progressText(p.progress)}</div>
         </div>
       )}
-      {status === "error" && <div class="muted" style={{ fontSize: 12.5 }}>{progressText(p.progress)}</div>}
+      {status === "error" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{progressText(p.progress)}</div>}
       {startProblem(e) && (
-        <div role="alert" data-testid="engine-start-problem" style={{ display: "flex", flexDirection: "column", gap: 8, padding: "10px 12px", borderRadius: 10, background: "var(--warn-wash)", color: "var(--warn-ink)", fontSize: 12.5 }}>
+        <div role="alert" data-testid="engine-start-problem" style={{ display: "flex", flexDirection: "column", gap: 8, padding: "10px 12px", borderRadius: 10, background: "var(--warn-wash)", color: "var(--warn-ink)", fontSize: textPx(12.5) }}>
           <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><Icon name="warn" size={14} /><span>{shortName(e)} could not start. {startProblem(e)}</span></div>
           <div style={{ display: "flex", gap: 8 }}>
             {p.onCheck && <Button size="sm" onClick={p.onCheck} disabled={p.busy}>Try again</Button>}
@@ -237,17 +237,17 @@ export function SwitchDialog({ from, to, busy, error, onClose, onConfirm }: { fr
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button kind="primary" onClick={onConfirm} disabled={busy}>{busy ? "Switching..." : c.confirm}</Button></>}>
       <div>
         <div class="cap" style={{ marginBottom: 6 }}>Comes with you</div>
-        <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px 12px", fontSize: 13 }}>
+        <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px 12px", fontSize: "var(--fs-body)" }}>
           {c.carries.map((t) => <li key={t} style={{ display: "flex", gap: 7, alignItems: "center" }}><span style={{ color: "var(--ok-ink)", display: "flex" }}><Icon name="check" size={13} /></span>{t}</li>)}
         </ul>
       </div>
       <div>
         <div class="cap" style={{ marginBottom: 6 }}>May not come with you</div>
-        <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+        <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6, fontSize: "var(--fs-body)" }}>
           {c.mayNot.map((t) => <li key={t} style={{ display: "flex", gap: 7, alignItems: "flex-start" }}><span style={{ color: "var(--warn-ink)", display: "flex", paddingTop: 2 }}><Icon name="warn" size={13} /></span>{t}</li>)}
         </ul>
       </div>
-      <div role="note" style={{ display: "flex", gap: 9, padding: "10px 12px", borderRadius: 10, background: "var(--warn-wash)", color: "var(--warn-ink)", fontSize: 12.5 }}>
+      <div role="note" style={{ display: "flex", gap: 9, padding: "10px 12px", borderRadius: 10, background: "var(--warn-wash)", color: "var(--warn-ink)", fontSize: textPx(12.5) }}>
         <Icon name="info" size={14} /><span>{c.warning}</span>
       </div>
       <ErrorNote error={error} />
