@@ -272,6 +272,8 @@ async fn catch_up_true_and_false_override_the_default_and_survive_an_update() {
     assert_eq!(s["catchUp"], true);
     assert_eq!(t.host.run_schedules(next + 2 * HOUR).await, 1);
     assert_eq!((t.runs_of("on").await, t.missed_of("on").await), (1, 0));
+    let (st, r) = t.sched(&tok, "remove", json!({ "id": "on" })).await;
+    assert_eq!(st, 200, "{r}");
     // A daily routine that opts out is skipped.
     let (next, s) = t.set(&tok, json!({ "id": "off", "daily": "08:30", "tzOffsetMinutes": 0, "catchUp": false, "action": TICK })).await;
     assert_eq!(s["catchUp"], false);

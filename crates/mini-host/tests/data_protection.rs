@@ -64,10 +64,12 @@ impl T {
     fn profile(&self) -> PathBuf {
         self.dir.path().join("profile")
     }
-    async fn start() -> T {
+    fn new_with_keys(keys: MemoryKeyStore) -> T {
         let dir = tempfile::tempdir().unwrap();
-        let keys = MemoryKeyStore::new();
-        let mut t = T { dir, host: None, keys, shell: String::new() };
+        T { dir, host: None, keys, shell: String::new() }
+    }
+    async fn start() -> T {
+        let mut t = Self::new_with_keys(MemoryKeyStore::new());
         t.boot().await;
         t
     }
@@ -289,11 +291,9 @@ async fn recovery_key_unlocks_and_repairs_the_keychain_slot() {
 
 #[tokio::test]
 async fn without_a_keystore_the_shell_must_choose_a_passphrase() {
-    let mut t = T::start().await;
-    t.stop().await;
-    std::fs::remove_dir_all(t.profile()).unwrap();
-    t.keys = MemoryKeyStore::new();
-    t.keys.set_unavailable(Some("no Secret Service is running"));
+    let keys = MemoryKeyStore::new();
+    keys.set_unavailable(Some("no Secret Service is running"));
+    let mut t = T::new_with_keys(keys);
     t.boot().await;
     let st = t.status().await;
     assert_eq!(st["state"], "needs_setup", "{st}");
