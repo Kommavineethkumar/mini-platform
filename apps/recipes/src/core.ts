@@ -81,6 +81,8 @@ export interface Routine {
   label: string;
   inputs: Record<string, string>;
   schedule: ScheduleForm;
+  triggerOnEvent?: string;
+  cooldownSec?: number;
   tzOffsetMinutes: number;
   notify: "toast" | "island" | "none";
   /** Actions it may run without asking (a subset of the recipe's). Empty: all of the recipe's. */
@@ -647,6 +649,8 @@ export interface RoutineCreateInput {
   mode?: Mode;
   tzOffsetMinutes?: number;
   enabled?: boolean;
+  triggerOnEvent?: string;
+  cooldownSec?: number;
 }
 
 export type RecipesActions = {
@@ -654,6 +658,7 @@ export type RecipesActions = {
   "recipes.save.v1": { input: { recipe: Recipe }; output: { recipe: Recipe } };
   "recipes.delete.v1": { input: { id: string }; output: { deleted: boolean; reset?: boolean } };
   "recipes.run.v1": { input: RunInput; output: RunOutput };
+  "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[] } };
   "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean }; output: RunRecord };
   "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
