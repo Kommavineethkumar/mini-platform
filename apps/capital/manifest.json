@@ -705,5 +705,6 @@
     "desktop",
     "server"
   ],
-  "minHost": "0.1.0"
+  "minHost": "0.1.0",
+  "audience": "person"
 }
