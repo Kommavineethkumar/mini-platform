@@ -58,11 +58,18 @@
     {
       "id": "agent.bot.create.v1",
       "title": "Create an agent bot",
-      "description": "Creates a persistent bot conversation with optional role instructions, mode, model, and allowed action patterns.",
+      "description": "Creates a persistent bot conversation with optional role instructions, mode, models, allowed action patterns, and a schedule hint.",
       "input": {
         "type": "object",
         "properties": {
           "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "role": { "type": "string", "maxLength": 120 },
+          "instructions": { "type": "string", "maxLength": 20000 },
+          "mode": { "type": "string", "enum": ["read", "ask", "full"] },
+          "model": { "type": "string", "maxLength": 200 },
+          "allowedActions": { "type": "array", "maxItems": 128, "items": { "type": "string", "maxLength": 200 } },
+          "triageModel": { "type": "string", "maxLength": 200 },
+          "scheduleHint": { "type": "string", "maxLength": 2000 },
           "botRole": { "type": "string", "maxLength": 120 },
           "botInstructions": { "type": "string", "maxLength": 20000 },
           "botMode": { "type": "string", "enum": ["read", "ask", "full"] },
@@ -76,9 +83,42 @@
         "properties": {
           "conversationId": { "type": "string" },
           "title": { "type": "string" },
-          "bot": { "type": "boolean" }
+          "bot": { "type": "boolean" },
+          "conversation": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "bot": { "type": "boolean" }
+            },
+            "required": ["id", "title", "bot"]
+          }
         },
-        "required": ["conversationId", "title", "bot"]
+        "required": ["conversationId", "title", "bot", "conversation"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.bot.state.v1",
+      "title": "Read or update bot state",
+      "description": "Inspect, replace, or clear a bot's persistent JSON state.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "conversationId": { "type": "string", "minLength": 1 },
+          "clear": { "type": "boolean" },
+          "value": { "type": "string", "description": "A JSON object to replace the bot state with (at most 4 KB)." }
+        },
+        "required": ["conversationId"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "conversationId": { "type": "string" },
+          "state": { "type": "string" }
+        },
+        "required": ["conversationId", "state"]
       },
       "sideEffect": "local",
       "handler": "worker"

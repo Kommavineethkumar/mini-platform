@@ -15,6 +15,8 @@ const TRANSCRIPT_TOOL_CHARS = 800;
 const SHRUNK_RESULT_CHARS = 600;
 const SUMMARY_MAX_TOKENS = 2_000;
 const KEEP_RECENT_MESSAGES = 4;
+const IMAGE_TOKENS = 1_200;
+const IMAGE_CHARS = IMAGE_TOKENS * CHARS_PER_TOKEN;
 
 const SUMMARY_SYSTEM =
   "You write the memory of a conversation between a person and an AI agent so the agent can carry on after older messages are dropped. " +
@@ -27,11 +29,11 @@ function blockChars(b: ContentBlock): number {
     case "text":
       return b.text.length;
     case "image":
-      return b.mediaType.length + b.data.length;
+      return IMAGE_CHARS;
     case "tool_use":
       return b.name.length + JSON.stringify(b.input ?? {}).length;
     case "tool_result":
-      return toolContentText(b.content).length;
+      return toolContentChars(b.content);
     case "thinking":
       return b.thinking.length + b.signature.length;
     case "redacted_thinking":
@@ -39,8 +41,12 @@ function blockChars(b: ContentBlock): number {
   }
 }
 
+function toolContentChars(content: string | Extract<ContentBlock, { type: "text" | "image" }>[]): number {
+  return typeof content === "string" ? content.length : content.reduce((n, b) => n + (b.type === "image" ? IMAGE_CHARS : b.text.length), 0);
+}
+
 function toolContentText(content: string | Extract<ContentBlock, { type: "text" | "image" }>[]): string {
-  return typeof content === "string" ? content : content.map((b) => b.type === "text" ? b.text : `[${b.mediaType} image, ${b.data.length} base64 characters]`).join("\n");
+  return typeof content === "string" ? content : content.map((b) => b.type === "text" ? b.text : "[earlier image]").join("\n");
 }
 
 /** Rough size of a request in tokens: system prompt, tool specs and messages. */
@@ -76,7 +82,7 @@ export function cutIndex(history: ModelMessage[]): number | undefined {
 export function compactable(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES): boolean {
   if (cutIndex(history) !== undefined) return true;
   const end = Math.max(0, history.length - keepRecent);
-  return history.slice(0, end).some((m) => typeof m.content !== "string" && m.content.some((b) => b.type === "tool_result" && toolContentText(b.content).length > SHRUNK_RESULT_CHARS * 2));
+  return history.slice(0, end).some((m) => typeof m.content !== "string" && m.content.some((b) => b.type === "image" || (b.type === "tool_result" && (toolContentText(b.content).length > SHRUNK_RESULT_CHARS * 2 || (Array.isArray(b.content) && b.content.some((part) => part.type === "image"))))));
 }
 
 /** Plain-text rendering of messages for the summariser. Tool output is clipped; reasoning is left out. */
@@ -85,6 +91,7 @@ export function transcript(messages: ModelMessage[], maxChars: number): string {
   for (const m of messages) {
     for (const b of blocksOf(m)) {
       if (b.type === "text") lines.push(`${m.role === "user" ? "Person" : "Agent"}: ${b.text}`);
+      else if (b.type === "image") lines.push(`${m.role === "user" ? "Person" : "Agent"}: [earlier image]`);
       else if (b.type === "tool_use") lines.push(`[Agent called ${b.name} with ${clip(JSON.stringify(b.input ?? {}), 300)}]`);
       else if (b.type === "tool_result") lines.push(`[${b.isError ? "Error" : "Result"}: ${clip(toolContentText(b.content), TRANSCRIPT_TOOL_CHARS)}]`);
     }
@@ -97,7 +104,7 @@ export function transcript(messages: ModelMessage[], maxChars: number): string {
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
 
 /**
- * Replace large tool results older than the last few messages by a short stub. Returns how many were shrunk.
+ * Replace old images and large tool results older than the last few messages by short stubs. Returns how many changed.
  * (Used when the current turn alone is large, so there is nothing older to summarise.)
  */
 export function shrinkToolResults(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES): number {
@@ -106,7 +113,21 @@ export function shrinkToolResults(history: ModelMessage[], keepRecent = KEEP_REC
   for (let i = 0; i < end; i++) {
     const m = history[i];
     if (typeof m.content === "string") continue;
-    for (const b of m.content) {
+    for (let j = 0; j < m.content.length; j++) {
+      const b = m.content[j];
+      if (b.type === "image") {
+        m.content[j] = { type: "text", text: "[earlier image]" };
+        n++;
+        continue;
+      }
+      if (b.type !== "tool_result") continue;
+      if (Array.isArray(b.content)) {
+        for (let k = 0; k < b.content.length; k++) {
+          if (b.content[k].type !== "image") continue;
+          b.content[k] = { type: "text", text: "[earlier image]" };
+          n++;
+        }
+      }
       if (b.type === "tool_result" && toolContentText(b.content).length > SHRUNK_RESULT_CHARS * 2) {
         const content = toolContentText(b.content);
         b.content = `${content.slice(0, SHRUNK_RESULT_CHARS)}\n…[${content.length - SHRUNK_RESULT_CHARS} characters of older tool output removed to save context]`;

@@ -1,5 +1,6 @@
 // Conversations, runs and recipes in storage.kv. Indexes hold summaries; full objects live under their own keys.
 import { KEY as MEM_KEY } from "./memory/engine";
+import { botStateKey } from "./bot-state";
 import type { Conversation, ConversationSummary, FileRecord, KvStore, Recipe, Run, RunSummary } from "./types";
 
 const MEM_CHAT_KEY = MEM_KEY.chat;
@@ -7,7 +8,7 @@ const MEM_CHAT_KEY = MEM_KEY.chat;
 export const K = {
   convIndex: "conversations",
   conv: (id: string) => `conv:${id}`,
-  botState: (id: string) => `bot-state:${id}`,
+  botState: botStateKey,
   lock: (id: string) => `conv-lock:${id}`,
   runIndex: "runs",
   run: (id: string) => `run:${id}`,
@@ -28,6 +29,42 @@ export const K = {
 export const convKeys = (convId: string) => [K.conv(convId), K.draft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), MEM_CHAT_KEY(convId)];
 
 const MAX_INDEX = 500;
+const MAX_CONVERSATION_CHARS = 750_000;
+
+function conversationFits(c: Conversation): boolean {
+  const json = JSON.stringify(c);
+  return json.length <= MAX_CONVERSATION_CHARS && new TextEncoder().encode(json).byteLength <= MAX_CONVERSATION_CHARS;
+}
+
+/** Keep recent image payloads while bounding each saved chat well below the host's KV value limit. */
+function trimConversationImages(c: Conversation): void {
+  if (conversationFits(c)) return;
+  for (const item of c.items) {
+    if (item.kind !== "user" || !item.attachments) continue;
+    for (const attachment of item.attachments) {
+      if (attachment.kind !== "image" || attachment.data === undefined) continue;
+      delete attachment.data;
+      delete attachment.mediaType;
+      if (conversationFits(c)) return;
+    }
+  }
+  for (const message of c.history) {
+    if (typeof message.content === "string") continue;
+    for (let i = 0; i < message.content.length; i++) {
+      const block = message.content[i];
+      if (block.type === "image") {
+        message.content[i] = { type: "text", text: "[earlier image]" };
+        if (conversationFits(c)) return;
+      } else if (block.type === "tool_result" && Array.isArray(block.content)) {
+        for (let j = 0; j < block.content.length; j++) {
+          if (block.content[j].type !== "image") continue;
+          block.content[j] = { type: "text", text: "[earlier image]" };
+          if (conversationFits(c)) return;
+        }
+      }
+    }
+  }
+}
 
 export function runSummary(r: Run): RunSummary {
   return {
@@ -54,6 +91,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.botMode ? { botMode: c.botMode } : {}),
     ...(c.botModel ? { botModel: c.botModel } : {}),
     ...(c.botTriageModel ? { botTriageModel: c.botTriageModel } : {}),
+    ...(c.botScheduleHint !== undefined ? { botScheduleHint: c.botScheduleHint } : {}),
     ...(c.botAllowedActions ? { botAllowedActions: [...c.botAllowedActions] } : {}),
     ...(c.quietChecks ? { quietChecks: { ...c.quietChecks } } : {}),
     title: c.title,
@@ -211,8 +249,10 @@ export class AgentStore {
           c.title = cur.title;
           c.titleSet = true;
         }
+        if (c.botScheduleHint === undefined) c.botScheduleHint = cur.botScheduleHint;
       }
     }
+    trimConversationImages(c);
     await this.kv.set(K.conv(c.id), c);
     await this.updateIndex<ConversationSummary>(K.convIndex, (list) => upsert(list, convSummary(c), (x) => x.updatedAt));
   }
@@ -293,7 +333,7 @@ export class AgentStore {
   }
 
   /** Keep a chat's list fields (pin, archive, name, project, seen) in step with its stored object. */
-  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "botRole" | "botInstructions" | "botMode" | "botModel" | "botTriageModel" | "botAllowedActions" | "quietChecks">>): Promise<Conversation | undefined> {
+  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "botRole" | "botInstructions" | "botMode" | "botModel" | "botTriageModel" | "botScheduleHint" | "botAllowedActions" | "quietChecks">>): Promise<Conversation | undefined> {
     return this.serial(K.conv(id), async () => {
       const c = await this.getConversation(id);
       if (!c) return undefined;

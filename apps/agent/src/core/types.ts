@@ -123,7 +123,7 @@ export interface Step {
   /** The Browser did nothing because a page dialog is open (`blocked_by_dialog`); it does not count against the step limit. */
   blocked?: boolean;
   /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. */
-  ask?: { prompt: string; waitFor?: WaitFor };
+  ask?: { prompt: string; choices?: { id: string; label: string }[]; allowText?: boolean; waitFor?: WaitFor };
 }
 
 export type Segment =
@@ -220,15 +220,19 @@ export interface FileRecord {
 export type WaitFor = { kind: "sign-in" | "mfa" | "captcha" | "other"; appId?: string; tabId?: string };
 
 export interface ContextAttachment {
-  /** `skill` is a `/name` the person invoked: its instructions go to the model with the message. */
-  kind: "page" | "terminal" | "file" | "text" | "skill";
+  /** `skill` is a `/name` the person invoked; `image` is a base64 image block sent directly to `model/complete`. */
+  kind: "page" | "terminal" | "file" | "text" | "skill" | "image";
   label: string;
-  /** Text included in the prompt. */
+  /** Text included in the prompt (optional caption or empty string for `image`). */
   text: string;
+  /** MIME type (`image/png`, `image/jpeg`, `image/webp`, `image/gif`) when `kind === "image"`. */
+  mediaType?: string;
+  /** Raw base64 payload (without `data:...;base64,` prefix) when `kind === "image"`. */
+  data?: string;
 }
 
 export type ConvItem =
-  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string }[] }
+  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string }[] }
   | { kind: "run"; id: string; runId: string; at: number }
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };
@@ -250,6 +254,7 @@ export interface Conversation {
   botMode?: Mode;
   botModel?: string;
   botTriageModel?: string;
+  botScheduleHint?: string;
   botAllowedActions?: string[];
   quietChecks?: { count: number; lastAt: number; lastSummary?: string };
   id: string;
@@ -289,6 +294,7 @@ export interface ConversationSummary {
   botMode?: Mode;
   botModel?: string;
   botTriageModel?: string;
+  botScheduleHint?: string;
   botAllowedActions?: string[];
   quietChecks?: { count: number; lastAt: number; lastSummary?: string };
   id: string;

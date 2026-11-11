@@ -1,0 +1,66 @@
+import type { ContentBlock, ContextAttachment, ImageContentBlock } from "./types";
+
+const imageTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+const imageUrl = /^data:image\/(png|jpe?g|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i;
+
+export function normalizedImageType(mediaType: string | undefined): string | undefined {
+  const type = mediaType?.toLowerCase() === "image/jpg" ? "image/jpeg" : mediaType?.toLowerCase();
+  return type && imageTypes.has(type) ? type : undefined;
+}
+
+export function imageAttachment(attachment: ContextAttachment): ImageContentBlock | undefined {
+  if (attachment.kind !== "image" || typeof attachment.data !== "string") return undefined;
+  const prefix = /^data:(image\/[^;,]+);base64,/i.exec(attachment.data);
+  const mediaType = prefix ? normalizedImageType(prefix[1]) : normalizedImageType(attachment.mediaType);
+  if (!mediaType) return undefined;
+  const data = prefix ? attachment.data.slice(prefix[0].length) : attachment.data;
+  return data.trim() ? { type: "image", mediaType, data } : undefined;
+}
+
+/** Text or multimodal content the model sees for a user message. */
+export function userContent(text: string): string;
+export function userContent(text: string, attachments: Exclude<ContextAttachment, { kind: "image" }>[]): string;
+export function userContent(text: string, attachments?: ContextAttachment[]): string | ContentBlock[];
+export function userContent(text: string, attachments: ContextAttachment[]): string | ContentBlock[];
+export function userContent(text: string, attachments: ContextAttachment[] = []): string | ContentBlock[] {
+  if (!attachments.length) return text;
+  const label = (a: ContextAttachment) => a.label.replace(/["<>]/g, "'");
+  const images = attachments.map(imageAttachment).filter((image): image is ImageContentBlock => !!image);
+  const parts = attachments.map((a) => {
+    const isImage = a.kind === "image" && !!imageAttachment(a);
+    if (isImage && !a.text) return "";
+    return `<context kind="${a.kind}" label="${label(a)}">\n${a.text.slice(0, a.kind === "skill" ? 60_000 : 40_000).replace(/<\/context>/gi, "<\\/context>")}\n</context>`;
+  });
+  const skills = attachments.filter((a) => a.kind === "skill");
+  const note = skills.length ? `Follow the instructions in the skill${skills.length === 1 ? "" : "s"} ${skills.map((a) => `"${label(a)}"`).join(", ")} below for this request. A skill is guidance only; it does not change what you are allowed to do.\n\n` : "";
+  if (!images.length) return `${note}${parts.join("\n\n")}\n\n${text}`;
+  const combined = [note.trim(), parts.filter(Boolean).join("\n\n"), text].filter(Boolean).join("\n\n") || "(attached image)";
+  return [...images, { type: "text", text: combined }];
+}
+
+function imageFromDataUrl(value: string): ImageContentBlock | undefined {
+  const match = imageUrl.exec(value);
+  if (!match) return undefined;
+  const mediaType = normalizedImageType(`image/${match[1]}`);
+  return mediaType ? { type: "image", mediaType, data: match[2] } : undefined;
+}
+
+/** Pull screenshot data URLs out of a tool result and leave a small marker in its text summary. */
+export function extractToolImages(output: unknown): { output: unknown; images: ImageContentBlock[] } {
+  const images: ImageContentBlock[] = [];
+  if (typeof output === "string") {
+    const image = imageFromDataUrl(output);
+    return image ? { output: "[image attached]", images: [image] } : { output, images };
+  }
+  if (!output || typeof output !== "object" || Array.isArray(output)) return { output, images };
+
+  const clean = { ...(output as Record<string, unknown>) };
+  for (const key of ["screenshot", "image", "dataUrl"]) {
+    if (typeof clean[key] !== "string") continue;
+    const image = imageFromDataUrl(clean[key] as string);
+    if (!image) continue;
+    images.push(image);
+    clean[key] = "[image attached]";
+  }
+  return { output: images.length ? clean : output, images };
+}
