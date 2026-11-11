@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, IconButton, PageHead, Pill, Select, SettingRow, Tabs, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
-import { Async, ErrorState, Note, Page, run, toast, useBusy, useResource } from "../kitx";
-import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, defaultValues, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type Values } from "../policy";
+import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type Values } from "../policy";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtTime, plural } from "../util";
@@ -50,6 +50,19 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
   const changes = diffPolicy(area, published?.json, current);
   const set = (key: string, v: Values[string]) => setValues((x) => ({ ...x, [key]: v }));
   const nextVersion = (published?.version ?? 0) + 1;
+  // A saved draft that differs from what is in force can be rolled back to the published version in one step (PO6).
+  const draftDiffers = !!published && !!draft && diffPolicy(area, published.json, draft.json).length > 0;
+
+  const restorePublished = async () => {
+    if (!published) return;
+    const n = diffPolicy(area, published.json, draft?.json ?? current).length;
+    if (!(await confirmDialog({
+      title: `Restore published v${published.version} to the draft?`,
+      body: `The draft goes back to the rules in force now${n ? `, dropping ${plural(n, "change")}` : ""}${dirty ? " and your unsaved edits" : ""}. Nothing changes for members until someone publishes again.`,
+      confirmLabel: "Restore published version",
+    }))) return;
+    await wrap(() => run({ done: `Draft reset to published v${published.version}` }, () => api.saveDraftPolicy(org, area, published.json), async () => { setValues(jsonToForm(area, published.json).values); setShowErrors(false); await onChanged(); }));
+  };
 
   const saveDraft = async (): Promise<boolean> => {
     setShowErrors(true);
@@ -65,11 +78,13 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
         {dirty && <Pill kind="agent">Unsaved</Pill>}
         <span style={{ flex: 1 }} />
         {editable && <>
-          <Button disabled={busy || (!dirty && !draft)} onClick={() => { setValues(published ? jsonToForm(area, published.json).values : defaultValues(area)); setShowErrors(false); }}>Discard changes</Button>
+          <Button disabled={busy || !dirty} onClick={() => { setValues(initial.values); setShowErrors(false); }} title="Undo edits you have not saved">Discard changes</Button>
+          {(draftDiffers || (dirty && !!published)) && <Button icon="history" disabled={busy} onClick={restorePublished}>Restore published to draft</Button>}
           <Button disabled={busy || !dirty} onClick={() => wrap(saveDraft)}>Save draft</Button>
           <Button kind="primary" disabled={busy || (!!published && changes.length === 0)} onClick={() => { setShowErrors(true); if (Object.keys(errors).length) { toast("Fix the highlighted fields first.", "error"); return; } setPublishing(true); }}>Publish…</Button>
         </>}
       </div>
+      {draftDiffers && !dirty && <Note icon="info">A saved draft differs from published v{published!.version}. Publish it, or restore the published version to start again.</Note>}
       {initial.warnings.length > 0 && <Note icon="warn">{initial.warnings.join(" ")} Saving writes clean values.</Note>}
 
       <div style={{ display: "flex", flexDirection: "column" }}>

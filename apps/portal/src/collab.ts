@@ -1,0 +1,133 @@
+// Shared snapshots and team skills: rules mirrored from docs/PORTAL_API.md so the UI can explain them before the
+// server refuses. The server stays the authority. Pure, unit-tested in collab.test.ts.
+import type { EffectivePolicy, MeOrg, Skill, SnapshotKind, SnapshotMeta } from "./types";
+import { isAdminRole } from "./perms";
+import { bare } from "./util";
+
+// ---------------------------------------------------------------- snapshots
+
+export const SNAPSHOT_KINDS: SnapshotKind[] = ["board", "run", "note", "dashboard"];
+export const SNAPSHOT_LABEL: Record<SnapshotKind, string> = { board: "Board", run: "Agent run", note: "Note", dashboard: "Dashboard" };
+export const SNAPSHOT_ICON: Record<SnapshotKind, string> = { board: "kanban", run: "agent", note: "note", dashboard: "chart" };
+export const snapshotLabel = (k: string) => SNAPSHOT_LABEL[k as SnapshotKind] ?? k.charAt(0).toUpperCase() + k.slice(1);
+export const snapshotIcon = (k: string) => SNAPSHOT_ICON[k as SnapshotKind] ?? "file";
+
+/** Who may delete: the author, an org owner/admin, or an admin of the workspace (manager of the project) it is shared to. */
+export function canDeleteSnapshot(s: Pick<SnapshotMeta, "authorId" | "workspaceId" | "projectId">, meId: string, org: Pick<MeOrg, "role" | "workspaces">): boolean {
+  if (bare(s.authorId) === bare(meId) || isAdminRole(String(org.role))) return true;
+  for (const w of org.workspaces) {
+    if (s.workspaceId && bare(w.id) === bare(s.workspaceId) && w.role === "admin") return true;
+    if (s.projectId && w.projects.some((p) => bare(p.id) === bare(s.projectId) && p.role === "manager")) return true;
+  }
+  return false;
+}
+
+/** Where a snapshot is shared, in words. */
+export function snapshotWhere(s: Pick<SnapshotMeta, "workspaceId" | "projectId">, org: Pick<MeOrg, "workspaces">): string {
+  for (const w of org.workspaces) {
+    if (s.projectId) { const p = w.projects.find((x) => bare(x.id) === bare(s.projectId)); if (p) return `${w.name} › ${p.name}`; }
+    else if (s.workspaceId && bare(w.id) === bare(s.workspaceId)) return w.name;
+  }
+  return s.projectId ? "A project" : s.workspaceId ? "A workspace" : "Whole organisation";
+}
+
+export type SnapshotView =
+  | { kind: "text"; text: string }
+  | { kind: "columns"; columns: { name: string; items: string[] }[] }
+  | { kind: "list"; items: string[] }
+  | { kind: "pairs"; rows: [string, string][] }
+  | { kind: "json"; text: string };
+
+const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
+const titleOf = (v: any): string => str(v?.title) ?? str(v?.name) ?? str(v?.label) ?? str(v?.text) ?? (typeof v === "string" ? v : JSON.stringify(v));
+
+/**
+ * A readable picture of a snapshot body. Bodies are free-form JSON written by the sharing app, so this recognises the
+ * common shapes (text, a board's columns and tasks, a list of items, flat key-value data) and falls back to JSON.
+ */
+export function viewOfSnapshot(body: unknown): SnapshotView {
+  if (typeof body === "string") return { kind: "text", text: body };
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    const b = body as Record<string, any>;
+    const text = str(b.markdown) ?? str(b.text) ?? str(b.summary) ?? str(b.output) ?? str(b.result) ?? str(b.content);
+    if (text) return { kind: "text", text };
+    if (Array.isArray(b.columns) && Array.isArray(b.tasks)) {
+      const cols = b.columns.map((c: any) => ({ id: String(c?.id ?? c?.name ?? ""), name: String(c?.name ?? c?.id ?? "") }));
+      return {
+        kind: "columns",
+        columns: cols.map((c: { id: string; name: string }) => ({ name: c.name, items: b.tasks.filter((t: any) => String(t?.column ?? t?.columnId ?? "") === c.id).map(titleOf) })),
+      };
+    }
+    for (const k of ["tasks", "items", "widgets", "steps", "lines"]) if (Array.isArray(b[k]) && b[k].length) return { kind: "list", items: b[k].map(titleOf) };
+    const flat = Object.entries(b).filter(([, v]) => v === null || ["string", "number", "boolean"].includes(typeof v));
+    if (flat.length && flat.length === Object.keys(b).length) return { kind: "pairs", rows: flat.map(([k, v]) => [k, String(v)]) };
+  }
+  if (Array.isArray(body) && body.length && body.every((x) => typeof x === "string" || (x && typeof x === "object"))) return { kind: "list", items: body.map(titleOf) };
+  return { kind: "json", text: JSON.stringify(body, null, 2) };
+}
+
+// ---------------------------------------------------------------- skills
+
+/** Owner, admin and developer may publish; owner and admin may retract; the same three read version history. */
+export const canPublishSkill = (role?: string) => role === "owner" || role === "admin" || role === "developer";
+export const canRetractSkill = (role?: string) => isAdminRole(role);
+export const canSeeSkillVersions = canPublishSkill;
+
+export const SKILL_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+export const SKILL_MAX_BYTES = 64 * 1024;
+export const SKILL_MAX_DESCRIPTION = 300;
+export const SKILL_MAX_PER_ORG = 100;
+
+export const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
+
+export interface SkillDraft { name: string; description: string; body: string }
+/** Field errors in plain words, empty when the server would accept it. */
+export function skillErrors(d: SkillDraft): Partial<Record<keyof SkillDraft, string>> {
+  const e: Partial<Record<keyof SkillDraft, string>> = {};
+  const name = d.name.trim();
+  if (!name) e.name = "Give the skill a name.";
+  else if (!SKILL_NAME.test(name)) e.name = "Use lowercase letters, numbers, dashes and underscores, starting with a letter or number, up to 64 characters.";
+  if (/[\r\n]/.test(d.description)) e.description = "Keep the description to one line.";
+  else if (d.description.trim().length > SKILL_MAX_DESCRIPTION) e.description = `Keep the description under ${SKILL_MAX_DESCRIPTION} characters.`;
+  const bytes = utf8Bytes(d.body);
+  if (!d.body.trim()) e.body = "Write the instructions agents should follow.";
+  else if (bytes > SKILL_MAX_BYTES) e.body = `The instructions are ${fmtBytes(bytes)}. Keep them under 64 KB.`;
+  else if (d.body.includes("\u0000")) e.body = "The instructions contain a NUL character.";
+  return e;
+}
+
+/** True when publishing would change nothing (the server then returns the current version and writes no row). */
+export const skillUnchanged = (d: SkillDraft, current?: { description: string; body: string } | null) =>
+  !!current && current.body === d.body && (current.description ?? "") === d.description.trim();
+
+/** A name from a title: "Release notes" -> "release-notes". */
+export function skillSlug(s: string): string {
+  return s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9_]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+}
+
+export function fmtBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// ---------------------------------------------------------------- news for every member
+
+export const NEWS_DAYS = 14;
+export interface NewsItem { id: string; at: number; who?: string; title: string; body: string; kind: "Policy" | "Team skill" }
+
+/** Policy and skill news any member can read (no audit access needed): what was published in the last two weeks. */
+export function memberNews(policy: EffectivePolicy | undefined, skills: Skill[] | undefined, now = Date.now()): NewsItem[] {
+  const since = now - NEWS_DAYS * 86_400_000;
+  const out: NewsItem[] = [];
+  for (const [area, p] of Object.entries(policy?.policies ?? {})) {
+    if (!p?.publishedAt || p.publishedAt < since) continue;
+    const who = typeof p.publishedBy === "object" && p.publishedBy ? p.publishedBy.name : undefined;
+    out.push({ id: `policy:${area}:${p.version}`, at: p.publishedAt, who, kind: "Policy", title: `${area.charAt(0).toUpperCase()}${area.slice(1)} policy v${p.version} published`, body: "New rules apply to organisation workspaces on members' devices." });
+  }
+  for (const k of skills ?? []) {
+    if (!k.publishedAt || k.publishedAt < since) continue;
+    out.push({ id: `skill:${k.name}:${k.version}`, at: k.publishedAt, who: k.publishedBy?.name, kind: "Team skill", title: `${k.name} v${k.version} ${k.version === 1 ? "added" : "updated"}`, body: k.description || "Agents in your organisation use it from their next sync." });
+  }
+  return out.sort((a, b) => b.at - a.at);
+}

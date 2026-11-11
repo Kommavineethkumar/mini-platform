@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Empty, Icon, MenuItem, Popover, SubNav, Tile } from "@mini/kit";
 import type { Context } from "@mini/sdk";
 import { mini } from "./host";
-import { ConfirmHost, ErrorState, LoadingRows, ToastHost } from "./kitx";
+import { ConfirmHost, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
 import { SessionProvider, useBoot, type Nav, type Session } from "./session";
 import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } from "./perms";
 import { bare, isLocalContext } from "./util";
 import { Home } from "./sections/Home";
+import { Projects } from "./sections/Projects";
+import { Shared } from "./sections/Shared";
 import { People } from "./sections/People";
 import { Workspaces } from "./sections/Workspaces";
 import { MyRequests } from "./sections/MyRequests";
@@ -113,20 +115,52 @@ function Shell({ session: s, pendingSection, clearPending }: { session: Session;
     ...(allowed.some((x) => x.group === "operator") ? [{ group: "Operator" }, ...allowed.filter((x) => x.group === "operator").map((x) => ({ value: x.id, label: x.label, icon: x.icon }))] : []),
   ];
 
+  // Under 640 px (a narrow pane, a phone, iPad split view) the side nav would take most of the width: a native section
+  // picker on top replaces it. Native <select> gives the platform's own picker on touch.
+  const [rootRef, width] = useWidth<HTMLDivElement>();
+  const narrow = width > 0 && width < NARROW_PX;
+  const groups = [
+    { label: s.org.name, items: allowed.filter((x) => x.group === "org") },
+    { label: "Admin", items: allowed.filter((x) => x.group === "admin") },
+    { label: "Operator", items: allowed.filter((x) => x.group === "operator") },
+  ].filter((g) => g.items.length);
+
   return (
-    <div style={{ height: "100%", display: "flex", minWidth: 0 }}>
-      <SubNav<SectionId> items={items as any} value={section} onChange={(v) => s.go(v)} header={<OrgHeader s={s} />}
-        footer={<div class="muted" style={{ padding: "8px 14px 4px", fontSize: 11.5, display: "flex", alignItems: "center", gap: 6 }}><Icon name="server" size={12} />{s.portalHost || "Portal"}</div>} />
-      <main style={{ flex: 1, minWidth: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={def?.label}>
+    <div ref={rootRef} style={{ height: "100%", display: "flex", flexDirection: narrow ? "column" : "row", minWidth: 0 }}>
+      {narrow ? (
+        <header class="portal-topbar">
+          <OrgMark s={s} size={26} />
+          <label class="portal-navselect">
+            <span class="sr-only" style={SR_ONLY}>Section</span>
+            <select class="inp" value={section} onChange={(e) => s.go((e.target as HTMLSelectElement).value as SectionId)} aria-label={`${s.org.name} portal section`}>
+              {groups.map((g) => (
+                <optgroup key={g.label} label={g.label}>
+                  {g.items.map((x) => { const b = badge(x.id); return <option key={x.id} value={x.id}>{b ? `${x.label} (${b})` : x.label}</option>; })}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          {s.me.orgs.length > 1 && <OrgHeader s={s} compact />}
+        </header>
+      ) : (
+        <SubNav<SectionId> items={items as any} value={section} onChange={(v) => s.go(v)} header={<OrgHeader s={s} />}
+          footer={<div class="muted" style={{ padding: "8px 14px 4px", fontSize: 11.5, display: "flex", alignItems: "center", gap: 6 }}><Icon name="server" size={12} /><span class="ell" style={{ flex: 1, minWidth: 0 }}>{s.portalHost || "Portal"}</span>{s.liveOn && <span title="Changes from your team appear as they happen" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><span key={s.liveAt} class="portal-live-dot" aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 3, background: "var(--ok)" }} />Live</span>}</div>} />
+      )}
+      <main style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={def?.label}>
         <SectionView id={section} />
       </main>
     </div>
   );
 }
 
+const NARROW_PX = 640;
+const SR_ONLY = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" } as const;
+
 function SectionView({ id }: { id: SectionId }) {
   switch (id) {
     case "home": return <Home />;
+    case "projects": return <Projects />;
+    case "shared": return <Shared />;
     case "people": return <People />;
     case "workspaces": return <Workspaces manage={false} />;
     case "requests": return <MyRequests />;
@@ -155,9 +189,16 @@ export function OrgMark({ s, size = 34 }: { s: Session; size?: number }) {
   return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: 9, background: color, color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 650, fontSize: Math.round(size * 0.44), flex: "none" }}>{(s.org.name[0] ?? "?").toUpperCase()}</span>;
 }
 
-function OrgHeader({ s }: { s: Session }) {
+function OrgHeader({ s, compact = false }: { s: Session; compact?: boolean }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const many = s.me.orgs.length > 1;
+  const open = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(6, r.right - 220), y: r.bottom + 4 }); };
+  const list = menu && (
+    <Popover x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)} label="Organisations">
+      {s.me.orgs.map((o) => <MenuItem key={o.id} icon="org" selected={bare(o.id) === bare(s.org.id)} sub={ROLE_LABEL[o.role as keyof typeof ROLE_LABEL] ?? o.role} onClick={() => { setMenu(null); s.switchOrg(o.id); }}>{o.name}</MenuItem>)}
+    </Popover>
+  );
+  if (compact) return <><Button size="sm" icon="org" onClick={open}>Switch</Button>{list}</>;
   return (
     <>
       <button type="button" disabled={!many} aria-haspopup={many ? "menu" : undefined} aria-label={many ? `Organisation ${s.org.name}. Switch organisation` : `Organisation ${s.org.name}`}

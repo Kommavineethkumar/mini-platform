@@ -4,6 +4,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "p
 import * as api from "./portal";
 import { hostStatus, mini, toPortalError } from "./host";
 import { seesAdminGroup, isAdminRole, type SectionId } from "./perms";
+import { createCoalescer, publishLive, scopesOf, subscribeLive, touches, type HostPortalEvent, type LiveScope } from "./live";
 import type { Me, MeOrg, Member, Org } from "./types";
 import { bare, hostOf } from "./util";
 
@@ -30,6 +31,20 @@ export interface Session {
   reloadOrg: () => Promise<void>;
   reloadPeople: () => Promise<void>;
   refreshBadges: () => Promise<void>;
+  /** True when the host's live org event stream is subscribed; false means only timers and focus refresh. */
+  liveOn: boolean;
+  /** When the last live change arrived (unix ms), or 0. */
+  liveAt: number;
+}
+
+const BADGE_POLL_MS = 60_000;
+
+/** Re-run `fn` when a live org change touches any of `scopes` (coalesced, and held while the view is hidden). */
+export function useLive(scopes: readonly LiveScope[], fn: () => unknown) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  const key = scopes.join(",");
+  useEffect(() => subscribeLive((got) => { if (touches(got, scopes)) void ref.current(); }), [key]);
 }
 
 const Ctx = createContext<Session | null>(null);
@@ -66,6 +81,8 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
   const [portalUrl, setPortalUrl] = useState("");
   const [badges, setBadges] = useState<Badges>({ approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 });
   const [attempt, setAttempt] = useState(0);
+  const [liveOn, setLiveOn] = useState(false);
+  const [liveAt, setLiveAt] = useState(0);
   const navRef = useRef(nav);
   navRef.current = nav;
 
@@ -100,21 +117,46 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
 
   useEffect(() => { setOrgInfo(undefined); setPeople([]); if (org) { void reloadOrg(); void reloadPeople(); } }, [org?.id]);
 
-  // Badges and the island: every 60 s while visible, and when the window regains focus.
+  // Badges and the island: on live org events (coalesced), every 60 s while visible for what the feed does not carry
+  // (agent requests), and on focus. Hidden views keep no timer and hold live events until they are shown again.
   useEffect(() => {
     if (!org) return;
+    const orgKey = bare(org.id);
     let visible = document.visibilityState !== "hidden";
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const startTimer = () => { if (!timer && visible && seesAdminGroup(role)) timer = setInterval(() => void refreshBadges(), BADGE_POLL_MS); };
+    const stopTimer = () => { if (timer) clearInterval(timer); timer = null; };
+    const co = createCoalescer((scopes) => {
+      if (scopes.has("tree")) void reloadMe().catch(() => { /* the tree stays as it was */ });
+      if (scopes.has("tree")) void reloadOrg();
+      if (scopes.has("members") || scopes.has("tree")) void reloadPeople();
+      if (scopes.has("catalog") || scopes.has("members") || scopes.has("tree")) void refreshBadges();
+      setLiveAt(Date.now());
+      publishLive(scopes);
+    });
+    const setVisible = (v: boolean) => {
+      const was = visible;
+      visible = v;
+      co.setVisible(v);
+      if (v) { startTimer(); if (!was) void refreshBadges(); } else stopTimer();
+    };
     void refreshBadges();
-    const tick = () => { if (visible) void refreshBadges(); };
-    const t = setInterval(tick, 60_000);
-    const onFocus = () => { visible = true; void refreshBadges(); };
-    const onVis = () => { visible = document.visibilityState !== "hidden"; if (visible) void refreshBadges(); };
+    co.setVisible(visible);
+    startTimer();
+    const onFocus = () => { setVisible(true); void refreshBadges(); };
+    const onVis = () => setVisible(document.visibilityState !== "hidden");
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVis);
-    let off: (() => void) | undefined;
-    try { off = mini.on("visibility", (v) => { visible = v; if (v) void refreshBadges(); }); } catch { /* not ready */ }
-    return () => { clearInterval(t); window.removeEventListener("focus", onFocus); document.removeEventListener("visibilitychange", onVis); off?.(); };
-  }, [org?.id, role]);
+    const offs: (() => void)[] = [];
+    try { offs.push(mini.on("visibility", (v) => setVisible(!!v))); } catch { /* not ready */ }
+    const onEvent = (e: unknown) => { const sc = scopesOf(e as HostPortalEvent, account, orgKey); if (sc) co.add(sc); };
+    let live = false;
+    for (const t of ["portal.invalidate", "portal.resync"]) {
+      try { offs.push(mini.on(t, (e) => onEvent({ ...(e as object), type: t }))); live = true; } catch { /* no host event stream: the timer still runs */ }
+    }
+    setLiveOn(live);
+    return () => { stopTimer(); co.dispose(); window.removeEventListener("focus", onFocus); document.removeEventListener("visibilitychange", onVis); offs.forEach((f) => f()); };
+  }, [org?.id, role, account]);
 
   const go = useCallback((section: SectionId, params: Record<string, string> = {}) => { const n = { section, params }; setNav(n); onNav(n); }, [onNav]);
 
@@ -134,10 +176,10 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
         account, me, org, orgInfo, role, isAdmin: isAdminRole(role), seesAdmin: seesAdminGroup(role), isOperator: !!me.user.isOperator,
         portalHost: hostOf(portalUrl), people, nameOf, badges, nav, go,
         switchOrg: (id) => { setOrgId(bare(id)); go("home"); },
-        reloadMe, reloadOrg, reloadPeople, refreshBadges,
+        reloadMe, reloadOrg, reloadPeople, refreshBadges, liveOn, liveAt,
       },
     });
-  }, [me, org, orgInfo, role, portalUrl, people, nameOf, badges, nav, go, account]);
+  }, [me, org, orgInfo, role, portalUrl, people, nameOf, badges, nav, go, account, liveOn, liveAt]);
 
   return { boot, reload: () => setAttempt((n) => n + 1) };
 }

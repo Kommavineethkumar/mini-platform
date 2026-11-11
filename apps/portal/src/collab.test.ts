@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import { canDeleteSnapshot, canPublishSkill, canRetractSkill, canSeeSkillVersions, fmtBytes, memberNews, skillErrors, skillSlug, skillUnchanged, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot } from "./collab";
+import { ORG_ROLES } from "./perms";
+import type { MeOrg, Skill } from "./types";
+
+const org = (role: string): MeOrg => ({
+  id: "o1", name: "Acme", role,
+  workspaces: [
+    { id: "acct/ws_eng", name: "Engineering", role: "admin", projects: [{ id: "acct/p_14", name: "Mini 1.4", role: "member" }] },
+    { id: "acct/ws_sup", name: "Support", role: "member", projects: [{ id: "acct/p_desk", name: "Help desk", role: "manager" }] },
+  ],
+});
+
+describe("snapshots", () => {
+  it("the author and org owners/admins may delete", () => {
+    expect(canDeleteSnapshot({ authorId: "acct/u1" }, "u1", org("guest"))).toBe(true);
+    expect(canDeleteSnapshot({ authorId: "u2" }, "u1", org("admin"))).toBe(true);
+    expect(canDeleteSnapshot({ authorId: "u2" }, "u1", org("owner"))).toBe(true);
+    expect(canDeleteSnapshot({ authorId: "u2" }, "u1", org("member"))).toBe(false);
+  });
+  it("so may the admin of the workspace or the manager of the project it is shared to", () => {
+    expect(canDeleteSnapshot({ authorId: "u2", workspaceId: "ws_eng" }, "u1", org("member"))).toBe(true);
+    expect(canDeleteSnapshot({ authorId: "u2", workspaceId: "ws_sup" }, "u1", org("member"))).toBe(false);
+    expect(canDeleteSnapshot({ authorId: "u2", projectId: "p_desk" }, "u1", org("member"))).toBe(true);
+    expect(canDeleteSnapshot({ authorId: "u2", projectId: "p_14" }, "u1", org("member"))).toBe(false);
+  });
+  it("says where it is shared", () => {
+    expect(snapshotWhere({ projectId: "p_14" }, org("member"))).toBe("Engineering › Mini 1.4");
+    expect(snapshotWhere({ workspaceId: "ws_sup" }, org("member"))).toBe("Support");
+    expect(snapshotWhere({}, org("member"))).toBe("Whole organisation");
+    expect(snapshotWhere({ projectId: "p_gone" }, org("member"))).toBe("A project");
+  });
+  it("labels kinds, including unknown ones", () => {
+    expect(snapshotLabel("run")).toBe("Agent run");
+    expect(snapshotLabel("timeline")).toBe("Timeline");
+  });
+});
+
+describe("viewOfSnapshot", () => {
+  it("shows text bodies as text", () => {
+    expect(viewOfSnapshot("hello")).toEqual({ kind: "text", text: "hello" });
+    expect(viewOfSnapshot({ markdown: "# Brief" })).toEqual({ kind: "text", text: "# Brief" });
+    expect(viewOfSnapshot({ summary: "Fixed 3 bugs", steps: [] })).toEqual({ kind: "text", text: "Fixed 3 bugs" });
+  });
+  it("lays a board out by column", () => {
+    const v = viewOfSnapshot({ columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }], tasks: [{ title: "A", column: "todo" }, { title: "B", column: "done" }, { title: "C", column: "todo" }] });
+    expect(v).toEqual({ kind: "columns", columns: [{ name: "To do", items: ["A", "C"] }, { name: "Done", items: ["B"] }] });
+  });
+  it("lists items and flat records", () => {
+    expect(viewOfSnapshot({ widgets: [{ name: "Spend" }, { title: "Runs" }] })).toEqual({ kind: "list", items: ["Spend", "Runs"] });
+    expect(viewOfSnapshot({ runs: 4, ok: true })).toEqual({ kind: "pairs", rows: [["runs", "4"], ["ok", "true"]] });
+  });
+  it("falls back to JSON for anything else", () => {
+    expect(viewOfSnapshot({ a: { b: 1 } }).kind).toBe("json");
+    expect(viewOfSnapshot(null).kind).toBe("json");
+  });
+});
+
+describe("skills", () => {
+  it("publish, retract and history follow PORTAL_API.md", () => {
+    expect(ORG_ROLES.filter(canPublishSkill)).toEqual(["owner", "admin", "developer"]);
+    expect(ORG_ROLES.filter(canRetractSkill)).toEqual(["owner", "admin"]);
+    expect(ORG_ROLES.filter(canSeeSkillVersions)).toEqual(["owner", "admin", "developer"]);
+  });
+  it("validates like the server", () => {
+    expect(skillErrors({ name: "release-notes", description: "How we write them", body: "# Hi" })).toEqual({});
+    expect(skillErrors({ name: "", description: "", body: "" })).toMatchObject({ name: expect.any(String), body: expect.any(String) });
+    expect(skillErrors({ name: "Release Notes", description: "", body: "x" }).name).toBeTruthy();
+    expect(skillErrors({ name: "-lead", description: "", body: "x" }).name).toBeTruthy();
+    expect(skillErrors({ name: "a".repeat(65), description: "", body: "x" }).name).toBeTruthy();
+    expect(skillErrors({ name: "a".repeat(64), description: "", body: "x" }).name).toBeUndefined();
+    expect(skillErrors({ name: "a", description: "two\nlines", body: "x" }).description).toBeTruthy();
+    expect(skillErrors({ name: "a", description: "d".repeat(301), body: "x" }).description).toBeTruthy();
+    expect(skillErrors({ name: "a", description: "", body: "é".repeat(32 * 1024 + 1) }).body).toMatch(/64 KB/);
+  });
+  it("counts UTF-8 bytes, not characters", () => {
+    expect(utf8Bytes("abc")).toBe(3);
+    expect(utf8Bytes("é")).toBe(2);
+    expect(fmtBytes(900)).toBe("900 B");
+    expect(fmtBytes(2048)).toBe("2.0 KB");
+    expect(fmtBytes(64 * 1024)).toBe("64 KB");
+  });
+  it("knows when publishing would change nothing", () => {
+    const cur = { description: "d", body: "b" };
+    expect(skillUnchanged({ name: "x", description: "d ", body: "b" }, cur)).toBe(true);
+    expect(skillUnchanged({ name: "x", description: "d", body: "b2" }, cur)).toBe(false);
+    expect(skillUnchanged({ name: "x", description: "d", body: "b" }, null)).toBe(false);
+  });
+  it("slugs a typed title into a valid name", () => {
+    expect(skillSlug("Release Notes!")).toBe("release-notes");
+    expect(skillSlug("on_call handover")).toBe("on_call-handover");
+  });
+});
+
+describe("memberNews", () => {
+  const now = Date.UTC(2026, 10, 11);
+  const day = 86_400_000;
+  const skill = (name: string, version: number, at: number): Skill => ({ name, version, description: "", bytes: 1, body: "x", publishedAt: at, publishedBy: { id: "u", name: "Lena" } });
+  it("lists recent policy and skill publishes, newest first, for any member", () => {
+    const news = memberNews({ policies: { agent: { version: 3, publishedAt: now - day, publishedBy: { id: "u", name: "Priya" } }, browser: { version: 1, publishedAt: now - 30 * day } } }, [skill("release-notes", 1, now - 2 * day), skill("triage", 4, now - 3 * 3600_000)], now);
+    expect(news.map((n) => n.title)).toEqual(["triage v4 updated", "Agent policy v3 published", "release-notes v1 added"]);
+    expect(news[1]!.who).toBe("Priya");
+  });
+  it("is empty when nothing is recent or nothing loaded", () => {
+    expect(memberNews(undefined, undefined, now)).toEqual([]);
+    expect(memberNews({ policies: {} }, [skill("old", 2, now - 20 * day)], now)).toEqual([]);
+  });
+});

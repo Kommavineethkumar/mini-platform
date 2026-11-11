@@ -1,7 +1,9 @@
 import { useMemo, useState } from "preact/hooks";
-import { Bars, Button, Card, Icon, PageHead, Pill, Select, Sheet, Table, Who } from "@mini/kit";
+import { Bars, Button, Card, Icon, IconButton, PageHead, Pill, Select, Sheet, Table, Who } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Page, SearchBox, useDebounced, useResource } from "../kitx";
+import { Async, CopyButton, EmptyState, Note, Page, SearchBox, copyText, downloadText, toast, useDebounced, useResource } from "../kitx";
+import { AUDIT_LIMIT } from "../portal";
+import { auditCsv, auditMatchesTarget, auditTargetLabel, csvFileName } from "../csv";
 import { useSession } from "../session";
 import { bare, fmtTime, hourlyBuckets } from "../util";
 import type { AuditRow } from "../types";
@@ -9,8 +11,7 @@ import type { AuditRow } from "../types";
 const RANGES = [{ value: "1h", label: "Last hour", ms: 3_600_000 }, { value: "24h", label: "Last 24 hours", ms: 86_400_000 }, { value: "7d", label: "Last 7 days", ms: 7 * 86_400_000 }, { value: "30d", label: "Last 30 days", ms: 30 * 86_400_000 }, { value: "all", label: "All time", ms: 0 }];
 
 function targetText(r: AuditRow): string {
-  const d = r.detail ?? {};
-  const label = d.name ?? d.email ?? d.title ?? d.summary ?? d.area ?? "";
+  const label = auditTargetLabel(r);
   return `${r.targetKind}${label ? ` ${label}` : ""}${r.targetId ? ` · ${String(r.targetId).slice(0, 14)}` : ""}`;
 }
 
@@ -20,12 +21,24 @@ export function Audit() {
   const [actor, setActor] = useState("");
   const [action, setAction] = useState("");
   const [range, setRange] = useState("24h");
+  const [target, setTarget] = useState("");
   const [open, setOpen] = useState<AuditRow | null>(null);
   const dAction = useDebounced(action, 300);
+  const dTarget = useDebounced(target, 200);
   const ms = RANGES.find((r) => r.value === range)!.ms;
-  const res = useResource(() => api.audit(org, { actor: actor || undefined, action: dAction.trim() || undefined, since: ms ? Date.now() - ms : undefined, limit: 300 }), [org, actor, dAction, range]);
+  const res = useResource(() => api.audit(org, { actor: actor || undefined, action: dAction.trim() || undefined, since: ms ? Date.now() - ms : undefined, limit: AUDIT_LIMIT }), [org, actor, dAction, range]);
+  // The server filters by actor, action and time; the target filter runs here over the rows already loaded (PO5).
+  const rows = useMemo(() => (res.data ?? []).filter((r) => auditMatchesTarget(r, dTarget)), [res.data, dTarget]);
+  const cutOff = (res.data?.length ?? 0) >= AUDIT_LIMIT;
 
-  const hourly = useMemo(() => hourlyBuckets((res.data ?? []).map((r) => r.at)), [res.data]);
+  const exportCsv = async () => {
+    const csv = auditCsv(rows, s.nameOf);
+    const name = csvFileName("audit", s.org.name);
+    if (downloadText(name, csv)) { toast(`Exported ${rows.length} event${rows.length === 1 ? "" : "s"} to ${name}`); return; }
+    toast(await copyText(csv) ? "Downloads are blocked here. Copied the CSV instead." : "Could not export. Try again from a full-page Portal view.", "error");
+  };
+
+  const hourly = useMemo(() => hourlyBuckets(rows.map((r) => r.at)), [rows]);
   const peak = Math.max(0, ...hourly);
   const peakAt = hourly.indexOf(peak);
   const peakHour = new Date(Date.now() - (23 - peakAt) * 3_600_000);
@@ -35,25 +48,32 @@ export function Audit() {
   return (
     <Page>
       <PageHead title="Audit log" sub="Every admin, member, agent and system action in this organisation. No secret values are ever logged." />
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      <div class="portal-toolbar" role="search" aria-label="Filter the audit log">
         <Select label="" width={190} value={actor} options={actorOptions} onChange={setActor} />
         <SearchBox value={action} onInput={setAction} placeholder="Action, for example member. or policy.publish" />
+        <SearchBox value={target} onInput={setTarget} placeholder="Target, for example an email or app id" />
         <Select label="" width={160} value={range} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={setRange} />
         <Button icon="refresh" onClick={() => res.reload()}>Refresh</Button>
+        <Button icon="download" disabled={!rows.length} onClick={exportCsv} title="Saves the rows shown, with the same filters">Export CSV</Button>
       </div>
-      <Card style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: 18 }}>
+      <Card style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: "8px 18px", flexWrap: "wrap" }}>
         <div class="cap" style={{ width: 90 }}>Events per hour</div>
-        <Bars values={hourly} width={360} height={44} highlight={peak > 0 ? peakAt : undefined} />
+        <div style={{ flex: "1 1 200px", minWidth: 0, maxWidth: 360, overflow: "hidden" }}><Bars values={hourly} width={360} height={44} highlight={peak > 0 ? peakAt : undefined} /></div>
         <div class="muted" style={{ fontSize: 12 }}>{peak > 0 ? `Peak ${peak} at ${peakHour.getHours().toString().padStart(2, "0")}:00` : "No events in the last 24 hours"}</div>
       </Card>
+      {cutOff && <Note icon="info">Showing the latest <span class="num">{AUDIT_LIMIT}</span> events. Older ones match too: narrow the time range or the filters to reach them.</Note>}
       <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="history" title="No events match" sub="Widen the time range or clear the filters." />}>
-        {(rows) => (
+        {() => rows.length === 0 ? <EmptyState icon="filter" title="No events about that target" sub={`None of the ${res.data?.length ?? 0} events loaded mention “${dTarget}”.`} action={<Button onClick={() => setTarget("")}>Clear target filter</Button>} /> : (
+          <div class="portal-table portal-audit">
+          <div class="muted" aria-live="polite" style={{ fontSize: 11.5, marginBottom: 6 }}><span class="num">{rows.length}</span> event{rows.length === 1 ? "" : "s"}{dTarget.trim() ? ` about “${dTarget.trim()}”` : ""}. Select a row for its details.</div>
           <Table rows={rows} onRowClick={setOpen} selected={(r) => r.id === open?.id} columns={[
             { key: "t", title: "Time", width: 130, render: (r) => <span class="num muted">{fmtTime(r.at)}</span> },
             { key: "a", title: "Actor", width: 200, render: (r) => r.actorKind === "user" && r.actorUserId ? <Who name={r.actor?.name ?? s.nameOf(r.actorUserId)} size={22} /> : <Pill kind={r.actorKind === "agent" ? "agent" : "neutral"}>{r.actorKind === "agent" ? "Agent" : "System"}</Pill> },
             { key: "d", title: "Did", render: (r) => <span class="mono" style={{ fontSize: 12 }}>{r.action}</span> },
             { key: "w", title: "What", render: (r) => <span class="muted">{targetText(r)}</span> },
+            { key: "o", title: <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Details</span>, width: 44, render: (r) => <IconButton icon="right" label={`Details of ${r.action} at ${fmtTime(r.at)}`} onClick={(e) => { e.stopPropagation(); setOpen(r); }} /> },
           ]} />
+          </div>
         )}
       </Async>
       {open && (

@@ -1,9 +1,174 @@
+/* Portal layout helpers. Tokens only (developer/ui-guidelines.md): no raw colours or fonts. `main` is an inline-size
+   container, so these respond to the pane's width, not the window's. */
+
+.portal-page {
+  padding: 22px 26px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 1180px;
+  min-width: 0;
+}
+
 .portal-home-columns {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
   gap: 28px;
 }
 
+/* List on the left, detail on the right; stacks in narrow panes. */
+.portal-split {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+/* Cards that reflow from one column (phone, narrow pane) to as many as fit. */
+.portal-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+  gap: 10px;
+}
+
+.portal-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+  gap: 10px;
+}
+
+.portal-toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.portal-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.portal-list.gap { gap: 6px; }
+
+/* A card that is a button: one real <button>, no nested controls. */
+.portal-cardbtn {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+  border: 0;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-xl);
+  background: var(--raised);
+  box-shadow: var(--card-shadow);
+  color: var(--ink);
+  font: inherit;
+}
+.portal-cardbtn:hover { background: var(--raised2); }
+.portal-cardbtn[aria-current="true"], .portal-cardbtn[aria-pressed="true"] { box-shadow: 0 0 0 1.5px var(--accent), var(--card-shadow); }
+
+/* A list row that opens something; actions sit beside it, never inside it. */
+.portal-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--hair);
+  min-width: 0;
+}
+.portal-row:first-child { border-top: 0; }
+.portal-rowbtn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  margin: 0;
+  padding: 4px 6px;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  min-height: 32px;
+}
+.portal-rowbtn:hover { background: var(--hover); }
+
+.portal-cardbtn:focus-visible, .portal-rowbtn:focus-visible, .portal-navselect:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.portal-pre {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--r-lg);
+  background: var(--wash);
+  font-size: var(--fs-sm);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 60vh;
+}
+.portal-prose {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-body);
+  line-height: 1.55;
+  margin: 0;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Tables scroll inside their own box rather than widening the page. */
+.portal-table { overflow-x: auto; min-width: 0; }
+
+/* Narrow-pane shell: section picker on top instead of the 224 px side nav. */
+.portal-topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--hair);
+  min-width: 0;
+}
+.portal-navselect { flex: 1; min-width: 0; }
+
+.portal-meter { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+
+@container (max-width: 640px) {
+  .portal-split { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}
+
 @container (max-width: 600px) {
   .portal-home-columns { grid-template-columns: minmax(0, 1fr); }
+  .portal-audit .tbl th:nth-child(4), .portal-audit .tbl td:nth-child(4) { display: none; }
 }
+
+@container (max-width: 520px) {
+  .portal-page { padding: 16px 16px 32px; gap: 14px; }
+  .portal-hide-narrow { display: none; }
+}
+
+/* Touch (iPad, phones, touch laptops): 44 px targets, hover-only affordances shown. */
+@media (pointer: coarse) {
+  .portal-page .btn, .portal-page .inp, .portal-topbar .inp, .portal-page .ib, .portal-cardbtn, .portal-rowbtn, nav .row, .mini-sheet .btn, .mini-sheet .ib, .mini-dialog .btn {
+    min-height: 44px;
+  }
+  .portal-page .ib, .mini-sheet .ib { min-width: 44px; }
+  .portal-page .mini-seg > button, .portal-page [role="tab"] { min-height: 40px; }
+  .portal-row { padding: 4px 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .portal-live-dot { animation: portal-pulse 2.4s var(--ease) 1; }
+}
+:root[data-motion="reduced"] .portal-live-dot { animation: none; }
+@keyframes portal-pulse { 0% { opacity: .25; transform: scale(.8); } 100% { opacity: 1; transform: none; } }

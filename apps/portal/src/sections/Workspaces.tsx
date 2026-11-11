@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, Card, IconButton, PageHead, Pill, Section, Sheet, Tile } from "@mini/kit";
+import { Button, IconButton, PageHead, Section, Sheet, Tile } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Page, confirmDialog, run, useResource } from "../kitx";
 import { can } from "../perms";
@@ -7,6 +7,7 @@ import { useSession } from "../session";
 import { bare, plural } from "../util";
 import { NameDialog } from "./dialogs";
 import { MembershipEditor } from "./Memberships";
+import { openBoard } from "./Projects";
 import type { Project, Workspace } from "../types";
 
 type Dlg = { kind: "newWs" } | { kind: "renameWs"; ws: Workspace } | { kind: "newProject"; ws: Workspace } | { kind: "renameProject"; ws: Workspace; p: Project } | null;
@@ -38,22 +39,24 @@ export function Workspaces({ manage }: { manage: boolean }) {
         right={canCreateWs ? <Button kind="primary" icon="plus" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />
       <Async res={list} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No workspaces yet" sub={canCreateWs ? "Create the first workspace for your team." : "An admin has not created a workspace you can see."} action={canCreateWs ? <Button kind="primary" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />}>
         {(items) => (
-          <div style={{ display: "grid", gridTemplateColumns: "250px minmax(0,1fr)", gap: 24, alignItems: "start" }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }} role="list" aria-label="Workspaces">
+          <div class="portal-split">
+            {/* One real button per workspace inside a list item: no clickable wrapper around it. */}
+            <ul class="portal-list gap" aria-label="Workspaces">
               {items.map((w) => (
-                <Card key={w.id} selected={bare(w.id) === sel} onClick={() => setSel(bare(w.id))} style={{ cursor: "pointer", padding: 10 }}>
-                  <button type="button" role="listitem" aria-current={bare(w.id) === sel ? "true" : undefined} onClick={() => setSel(bare(w.id))} style={{ all: "unset", display: "flex", alignItems: "center", gap: 10, width: "100%", cursor: "pointer" }}>
+                <li key={w.id}>
+                  <button type="button" class="portal-cardbtn" aria-current={bare(w.id) === sel ? "true" : undefined} onClick={() => setSel(bare(w.id))}
+                    style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <Tile icon="layers" size={28} />
-                    <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontWeight: 600, fontSize: 13 }}>{w.name}</span><span class="muted mono" style={{ fontSize: 11 }}>{w.slug}</span></span>
+                    <span style={{ flex: 1, minWidth: 0 }}><span class="ell" style={{ display: "block", fontWeight: 600, fontSize: 13 }}>{w.name}</span><span class="muted mono ell" style={{ display: "block", fontSize: 11 }}>{w.slug}</span></span>
                   </button>
-                </Card>
+                </li>
               ))}
-            </div>
+            </ul>
 
             {ws && (
               <div style={{ display: "flex", flexDirection: "column", gap: 22, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <div style={{ flex: 1 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <div style={{ flex: "1 1 180px", minWidth: 0 }}>
                     <div style={{ fontSize: 17, fontWeight: 650 }}>{ws.name}</div>
                     <div class="muted" style={{ fontSize: 12 }}>{myRole(ws.id) ? <>You are {myRole(ws.id) === "admin" ? "a workspace admin" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
                   </div>
@@ -98,15 +101,17 @@ export function Workspaces({ manage }: { manage: boolean }) {
 }
 
 function ProjectsList({ ws, manage, editable, onOpen, onRename, onChanged }: { ws: Workspace; manage: boolean; editable: boolean; onOpen: (p: Project) => void; onRename: (p: Project) => void; onChanged: () => Promise<void> | void }) {
+  const s = useSession();
   const res = useResource(() => api.projects(bare(ws.id)), [ws.id]);
   return (
     <Async res={res} rows={2} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: 12.5 }}>No projects in this workspace yet.</div>}>
       {(items) => (
         <div style={{ display: "flex", flexDirection: "column" }}>
           {items.map((p) => (
-            <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 0", borderTop: "1px solid var(--hair)" }}>
+            <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 0", borderTop: "1px solid var(--hair)", flexWrap: "wrap" }}>
               <Tile icon="folder" size={26} />
-              <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, fontWeight: 600 }}>{p.name}</div><div class="muted mono" style={{ fontSize: 11 }}>{p.slug}</div></div>
+              <div style={{ flex: "1 1 120px", minWidth: 0 }}><div class="ell" style={{ fontSize: 13, fontWeight: 600 }}>{p.name}</div><div class="muted mono ell" style={{ fontSize: 11 }}>{p.slug}</div></div>
+              <Button size="sm" kind="ghost" icon="kanban" onClick={() => openBoard(s, { workspaceId: bare(ws.id), projectId: bare(p.id) })}>Board</Button>
               <Button size="sm" onClick={() => onOpen(p)}>Members</Button>
               {editable && <>
                 <IconButton icon="edit" label={`Rename ${p.name}`} onClick={() => onRename(p)} />

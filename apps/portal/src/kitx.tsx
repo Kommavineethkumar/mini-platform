@@ -181,8 +181,40 @@ export function Note({ children, icon = "info" }: { children?: ComponentChildren
   return <div style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "9px 12px", borderRadius: 10, background: "var(--wash)", color: "var(--muted)", fontSize: 12.5 }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
 }
 
+/** A section's page: padding shrinks in narrow panes (portal.css). */
 export function Page({ children }: { children?: ComponentChildren }) {
-  return <div style={{ padding: "22px 26px 40px", display: "flex", flexDirection: "column", gap: 18, maxWidth: 1180 }}>{children}</div>;
+  return <div class="portal-page">{children}</div>;
+}
+
+/** Width of an element, kept current with a ResizeObserver (0 until measured). */
+export function useWidth<T extends HTMLElement>(): [(el: T | null) => void, number] {
+  const [w, setW] = useState(0);
+  const obs = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: T | null) => {
+    obs.current?.disconnect();
+    obs.current = null;
+    if (!el) return;
+    setW(el.getBoundingClientRect().width);
+    if (typeof ResizeObserver === "undefined") return;
+    obs.current = new ResizeObserver((entries) => { const e = entries[0]; if (e) setW(Math.round(e.contentRect.width)); });
+    obs.current.observe(el);
+  }, []);
+  useEffect(() => () => obs.current?.disconnect(), []);
+  return [ref, w];
+}
+
+/** Save text as a file through a download link; false when the frame refuses (the caller can copy instead). */
+export function downloadText(name: string, text: string, type = "text/csv;charset=utf-8"): boolean {
+  try {
+    const url = URL.createObjectURL(new Blob(["\ufeff", text], { type }));
+    const a = document.createElement("a");
+    a.href = url; a.download = name; a.rel = "noopener"; a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return true;
+  } catch { return false; }
 }
 
 /** Search box styled like the kit's inputs. */

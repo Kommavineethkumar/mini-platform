@@ -1,0 +1,61 @@
+// Live sync: the host turns the org's change feed into `portal.invalidate` / `portal.resync` events (PORTAL_API.md
+// § Org events). This module decides which of them concern the open org, coalesces bursts, holds them while the view
+// is hidden, and fans them out to the sections. Pure apart from timers (unit-tested in live.test.ts).
+import { bare } from "./util";
+
+export type LiveScope = "tasks" | "snapshots" | "members" | "catalog" | "tree" | "policy";
+export const LIVE_SCOPES: LiveScope[] = ["tasks", "snapshots", "members", "catalog", "tree", "policy"];
+const isScope = (x: unknown): x is LiveScope => typeof x === "string" && (LIVE_SCOPES as string[]).includes(x);
+
+export interface HostPortalEvent { type?: string; account?: string; orgId?: string; scopes?: unknown; seq?: number }
+
+/** The scopes an event asks this org to refresh, or null when it is about another account or org. A resync refreshes everything. */
+export function scopesOf(e: HostPortalEvent, account: string, orgId: string): LiveScope[] | null {
+  if (!e || typeof e !== "object") return null;
+  if (e.account && account && e.account !== account) return null;
+  if (!e.orgId || bare(e.orgId) !== bare(orgId)) return null;
+  if (e.type === "portal.resync") return [...LIVE_SCOPES];
+  const list = Array.isArray(e.scopes) ? e.scopes.filter(isScope) : [];
+  return list.length ? [...new Set(list)] : null;
+}
+
+// ---------------------------------------------------------------- bus (session -> sections)
+
+type Sub = (scopes: ReadonlySet<LiveScope>) => void;
+const subs = new Set<Sub>();
+export function subscribeLive(fn: Sub): () => void { subs.add(fn); return () => { subs.delete(fn); }; }
+export function publishLive(scopes: ReadonlySet<LiveScope>) { for (const f of [...subs]) { try { f(scopes); } catch { /* one section failing does not stop the others */ } } }
+export const touches = (got: ReadonlySet<LiveScope>, wanted: readonly LiveScope[]) => wanted.some((s) => got.has(s));
+
+// ---------------------------------------------------------------- coalescer
+
+export interface Coalescer { add(scopes: Iterable<LiveScope>): void; setVisible(v: boolean): void; dispose(): void; readonly pending: ReadonlySet<LiveScope> }
+
+/**
+ * Merges scopes that arrive within `delay` ms into one flush, so a burst of task moves is one refetch. While hidden
+ * nothing flushes and no timer runs; becoming visible flushes what piled up.
+ */
+export function createCoalescer(flush: (scopes: ReadonlySet<LiveScope>) => void, delay = 400, timers: { set: typeof setTimeout; clear: typeof clearTimeout } = { set: setTimeout, clear: clearTimeout }): Coalescer {
+  let pending = new Set<LiveScope>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let visible = true;
+  let dead = false;
+  const fire = () => {
+    timer = null;
+    if (dead || !visible || pending.size === 0) return;
+    const out = pending;
+    pending = new Set();
+    flush(out);
+  };
+  const arm = () => { if (!timer && visible && !dead && pending.size) timer = timers.set(fire, delay); };
+  return {
+    add(scopes) { for (const s of scopes) pending.add(s); arm(); },
+    setVisible(v) {
+      visible = v;
+      if (!v && timer) { timers.clear(timer); timer = null; }
+      if (v) arm();
+    },
+    dispose() { dead = true; if (timer) timers.clear(timer); timer = null; pending.clear(); },
+    get pending() { return pending; },
+  };
+}

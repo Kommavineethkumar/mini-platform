@@ -5,7 +5,7 @@ const ids = (role: string, op = false) => sectionsFor(role, op).map((s) => s.id)
 
 describe("sections by role", () => {
   it("members and guests only see the org group", () => {
-    for (const r of ["member", "developer", "guest"]) expect(ids(r)).toEqual(["home", "people", "workspaces", "requests"]);
+    for (const r of ["member", "developer", "guest"]) expect(ids(r)).toEqual(["home", "projects", "shared", "people", "workspaces", "requests"]);
   });
   it("owner and admin see every admin section but not Server", () => {
     for (const r of ["owner", "admin"]) {
@@ -14,7 +14,7 @@ describe("sections by role", () => {
     }
   });
   it("approvers see only what they can act on", () => {
-    expect(ids("approver")).toEqual(["home", "people", "workspaces", "requests", "overview", "catalog", "approvals", "audit"]);
+    expect(ids("approver")).toEqual(["home", "projects", "shared", "people", "workspaces", "requests", "overview", "catalog", "approvals", "audit"]);
   });
   it("Server is for the operator, whatever the org role", () => {
     expect(ids("member", true)).toContain("server");
@@ -28,12 +28,31 @@ describe("sections by role", () => {
     expect(canOpenSection("appsettings", "approver")).toBe(false);
   });
   it("unknown role gets the member view", () => {
-    expect(ids("")).toEqual(["home", "people", "workspaces", "requests"]);
+    expect(ids("")).toEqual(["home", "projects", "shared", "people", "workspaces", "requests"]);
     expect(canOpenSection("members", undefined)).toBe(false);
     expect(canOpenSection("members", "admin")).toBe(true);
   });
   it("section ids are unique", () => {
     expect(new Set(SECTIONS.map((s) => s.id)).size).toBe(SECTIONS.length);
+  });
+});
+
+describe("collaboration sections and permissions", () => {
+  it("Projects and Shared are open to every org role, guests included", () => {
+    for (const r of ORG_ROLES) {
+      expect(canOpenSection("projects", r)).toBe(true);
+      expect(canOpenSection("shared", r)).toBe(true);
+      expect(sectionsFor(r).find((s) => s.id === "projects")?.group).toBe("org");
+    }
+  });
+  it("skills follow PORTAL_API.md § Team skills", () => {
+    for (const r of ORG_ROLES) expect(can(r, "skills.read")).toBe(true);
+    expect(ORG_ROLES.filter((r) => can(r, "skills.publish"))).toEqual(["owner", "admin", "developer"]);
+    expect(ORG_ROLES.filter((r) => can(r, "skills.retract"))).toEqual(["owner", "admin"]);
+  });
+  it("snapshot delete is unconditional only for owners and admins", () => {
+    expect(ORG_ROLES.filter((r) => can(r, "snapshots.delete"))).toEqual(["owner", "admin"]);
+    for (const r of ["approver", "developer", "member", "guest"]) expect(cellFor(r, "snapshots.delete")).toBe("scoped");
   });
 });
 
@@ -69,7 +88,7 @@ describe("permission matrix", () => {
   });
   it("groups keep order", () => {
     const g = permissionGroups();
-    expect(g.map((x) => x.group)).toEqual(["People", "Workspaces", "Catalog", "Agent and policy", "Audit"]);
+    expect(g.map((x) => x.group)).toEqual(["People", "Workspaces", "Catalog", "Agent and policy", "Audit", "Collaboration"]);
     expect(g.reduce((n, x) => n + x.items.length, 0)).toBe(PERMISSIONS.length);
   });
 });

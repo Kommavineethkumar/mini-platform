@@ -25,7 +25,7 @@ export const seesAdminGroup = (r?: string) => r === "owner" || r === "admin" || 
 // ---------------------------------------------------------------- sections
 
 export type SectionId =
-  | "home" | "people" | "workspaces" | "requests"
+  | "home" | "projects" | "shared" | "people" | "workspaces" | "requests"
   | "overview" | "members" | "offboarding" | "groups" | "adminws" | "policies" | "appsettings" | "catalog" | "approvals" | "devices" | "audit" | "organisation"
   | "server";
 
@@ -33,6 +33,8 @@ export interface SectionDef { id: SectionId; label: string; icon: string; group:
 
 export const SECTIONS: SectionDef[] = [
   { id: "home", label: "Home", icon: "org", group: "org" },
+  { id: "projects", label: "Projects", icon: "kanban", group: "org" },
+  { id: "shared", label: "Shared and skills", icon: "book", group: "org" },
   { id: "people", label: "People", icon: "users", group: "org" },
   { id: "workspaces", label: "Workspaces", icon: "layers", group: "org" },
   { id: "requests", label: "My requests", icon: "flag", group: "org" },
@@ -102,6 +104,10 @@ export const PERMISSIONS: Permission[] = [
   { id: "policies.edit", group: "Agent and policy", label: "Edit and publish policies", who: row("yes", "yes", "no", "no", "no", "no") },
   { id: "agent.decide", group: "Agent and policy", label: "Decide high-risk agent requests", who: row("yes", "yes", "yes", "no", "no", "no"), note: "Requests routed to approvers; admin-routed ones need an admin." },
   { id: "audit.read", group: "Audit", label: "Read the audit log", who: row("yes", "yes", "yes", "no", "no", "no") },
+  { id: "skills.read", group: "Collaboration", label: "Read team skills and shared snapshots", who: row("yes", "yes", "yes", "yes", "yes", "yes"), note: "Snapshots shared to a workspace or project are for its members." },
+  { id: "skills.publish", group: "Collaboration", label: "Publish a team skill", who: row("yes", "yes", "no", "yes", "no", "no"), note: "Each publish adds a version; members' agents get the latest." },
+  { id: "skills.retract", group: "Collaboration", label: "Retract a team skill", who: row("yes", "yes", "no", "no", "no", "no") },
+  { id: "snapshots.delete", group: "Collaboration", label: "Delete a shared snapshot", who: row("yes", "yes", "scoped", "scoped", "scoped", "scoped"), note: "Authors delete their own; workspace admins and project managers where it is shared." },
 ];
 
 export function cellFor(role: string | undefined, permissionId: string): Cell {

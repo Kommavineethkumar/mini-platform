@@ -15,7 +15,12 @@ export interface Member { userId: string; email: string; name: string; role: Org
 export interface Invite { id: string; email: string; role: string; workspaceIds: string[]; message?: string; createdAt?: number; expiresAt?: number; acceptedAt?: number | null; revokedAt?: number | null; state?: string }
 
 export interface Workspace { id: string; orgId?: string; slug: string; name: string; createdAt?: number; role?: string }
-export interface Project { id: string; workspaceId?: string; slug: string; name: string; createdAt?: number; role?: string }
+/** `description`, `status`, `health`, `targetDate` and `lead` are optional: newer portals may send them, older ones do not. */
+export interface Project {
+  id: string; workspaceId?: string; slug: string; name: string; createdAt?: number; role?: string;
+  description?: string | null; status?: string | null; health?: ProjectHealth | string | null; targetDate?: string | null; lead?: Brief | string | null;
+}
+export type ProjectHealth = "on_track" | "at_risk" | "off_track";
 export interface ScopeMember { userId: string; email: string; name: string; role: string }
 
 export type ListingStatus = "pending" | "approved" | "rejected" | "blocked" | "withdrawn";
@@ -82,3 +87,30 @@ export interface BoardTemplate {
   id: string; name: string; description?: string; builtin: boolean;
   columns: BoardTemplateColumn[]; fields: BoardTemplateField[]; cardFields: string[];
 }
+
+// ---------------------------------------------------------------- collaboration (docs/PORTAL_API.md "Team board", "Shared snapshots", "Team skills")
+
+export type TaskAssignee = { kind: "user"; id: string; name?: string; email?: string } | { kind: "agent"; name: string } | null;
+/** A task from `GET /orgs/{o}/tasks`: a board task plus where it lives and whether it is done. */
+export interface OrgTask {
+  id: string; boardId?: string; orgId?: string; workspaceId: string; projectId: string | null;
+  title: string; column?: string; columnName?: string; done?: boolean;
+  assignee?: TaskAssignee; due?: string | null; labels?: string[];
+  createdBy?: Brief | null; createdAt?: number; updatedAt?: number; commentCount?: number;
+  scope?: { workspace: { id: string; name: string }; project: { id: string; name: string } | null };
+  /** `blockedBy` is not served yet; kept so a later portal can send it without a client change. */
+  blockedBy?: string[];
+}
+
+export type SnapshotKind = "board" | "run" | "note" | "dashboard";
+export interface SnapshotMeta {
+  id: string; kind: SnapshotKind | string; title: string; authorId: string; authorName?: string;
+  workspaceId?: string | null; projectId?: string | null; size?: number; createdAt: number; expiresAt?: number | null;
+}
+export interface Snapshot extends SnapshotMeta { body: unknown }
+
+export interface Skill { name: string; description: string; version: number; bytes: number; body: string; publishedBy?: Brief | null; publishedAt: number }
+export interface SkillVersion { version: number; description: string; bytes: number; publishedBy?: Brief | null; publishedAt: number }
+
+/** `GET /orgs/{o}/policy`: what is in force, by area. */
+export interface EffectivePolicy { orgId?: string; policies: Record<string, { version: number; publishedAt?: number; publishedBy?: string | Brief | null; json?: unknown }> }

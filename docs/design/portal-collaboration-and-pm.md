@@ -1,0 +1,230 @@
+# Portal collaboration and project management (design)
+
+Date: 2026-11-11. Status: authoritative for the Portal app's collaboration surface; server items marked **Next** or **Future** are proposals and need an owner decision before they are built. API facts are from `docs/PORTAL_API.md`; event delivery from `docs/design/portal-realtime-and-gateway.md`; touch and breakpoints from `docs/design/mobile-and-cross-platform.md`; gaps PO1–PO11 from `docs/research/apps/portal.md`, T1–T13 from `docs/research/apps/teamboard.md`.
+
+## 0. Summary
+
+Mini's portal already stores everything a small team needs to run projects: workspaces, projects, scoped roles, a shared task board per scope, an org-wide task query, shared read-only snapshots, versioned team skills, published policy and a live change feed. Until this lane, the Portal app showed only the admin half of that. This design makes the Portal app the **team's front door**: members land on their own work, everyone sees project health across the org, shared snapshots and team skills are first-class, and the admin console stays where it was.
+
+Three rules shape every decision below:
+
+1. **The portal owns data and permissions; apps own interaction.** Portal (directory, governance, portfolio), Team board (execution), Notes (writing), Dashboard (pulse and inline approvals) and Agent (automation) each keep their own job. They meet through portal records (tasks, snapshots, skills, policy) and the org event feed, never through each other's internals.
+2. **No new core for collaboration.** Everything in **Now** runs on existing `/portal/v1` routes. Later features add portal tables and routes behind the existing `Tx` repository trait, not host code.
+3. **Idle is free.** No timers while hidden, no polling where the feed already says what changed, one pass over data per view.
+
+## 1. Actors, roles and scope
+
+### 1.1 The containment tree
+
+```
+Portal (server)            operator
+└─ Organisation            owner · admin · approver · developer · member · guest
+   └─ Workspace            admin · member          (an initiative or a team)
+      └─ Project           manager · member        (a bounded piece of work with a board)
+         └─ Tasks, snapshots shared to it, project app settings
+```
+
+An org admin is implicitly admin of every workspace; a workspace admin is implicitly manager of every project in it. Guests see only the workspaces and projects they were added to.
+
+### 1.2 Personas
+
+| Persona | Portal role(s) | Comes to the Portal app to | Lands on |
+| --- | --- | --- | --- |
+| Operator | portal `operator` | Run the server, approve public listings, block versions | Home, then Server |
+| Owner | org `owner` | Everything an admin does, plus owners, org identity, last-owner safety | Home (admin badges in nav) |
+| Admin | org `admin` | Members, invites, workspaces, policies, catalog, devices, audit | Home, Overview |
+| Approver | org `approver` | Decide high-risk agent requests and listings inside the SLA, read audit | Approvals (island links straight there) |
+| Workspace admin | workspace `admin` | Create projects, manage workspace members, approve workspace listings | Projects (filtered to their workspace) |
+| Project manager | project `manager` | Watch progress and overdue work, manage project members, approve project listings | Projects |
+| Developer | org `developer` | Ship apps and recipes, publish team skills, follow their tasks | Home |
+| Member | org `member` | See their tasks, find shared work, know the rules in force | Home |
+| Guest | org `guest` | Work on the one or two projects they were invited to | Home (only their scopes appear) |
+| Agent | acts *for* a person (`via`) | Create and move tasks, write comments, share run snapshots, read skills and policy | No UI; appears as `via` on tasks and as `actorKind: agent` in audit |
+
+Agents are never principals. An agent acts through a person's connection; the actor stays the person and `via` names the agent (PORTAL_API § Team board). Approval routing of high-risk agent actions follows the `agent` policy area (`routeTo: approvers | admins`, SLA minutes).
+
+### 1.3 Collaboration permission matrix
+
+Rows the Portal app shows under Groups and roles (`apps/portal/src/perms.ts`, group *Collaboration*); the server enforces the same rules. `←` means the same scoped rule as the cell to its left.
+
+| Action | owner | admin | approver | developer | member | guest |
+| --- | --- | --- | --- | --- | --- | --- |
+| Read tasks on boards they can see | yes | yes | yes | yes | yes | yes (own scopes) |
+| Create, edit, move and comment on tasks | yes | yes | yes | yes | yes | no |
+| Delete a task | yes | yes | creator, or workspace admin of that board | ← | ← | no |
+| Read team skills and snapshots shared with them | yes | yes | yes | yes | yes | yes |
+| Publish a team skill (new version) | yes | yes | no | yes | no | no |
+| See skill version history | yes | yes | no | yes | no | no |
+| Retract a team skill | yes | yes | no | no | no | no |
+| Delete a shared snapshot | yes | yes | author, or admin/manager of where it is shared | ← | ← | ← |
+| Manage project members | yes | yes | workspace admin or project manager of that scope | ← | ← | no |
+| Read audit | yes | yes | yes | no | no | no |
+
+The client mirrors these to hide controls a person cannot use; it never relies on them. A `403` from the server is shown in plain words (`host.ts` `explain`).
+
+## 2. Project management model
+
+### 2.1 Objects
+
+| Object | Today (served) | Next (proposed fields or tables) |
+| --- | --- | --- |
+| **Initiative** | A workspace. Workspaces already group projects, members and apps. | Optional `workspaces.description`, `lead_user_id`. No separate initiative table: one level of grouping is enough for teams of up to a few hundred. |
+| **Project** | `projects(id, workspace_id, slug, name, …)` with `manager`/`member` roles and its own board. | `description`, `status` (`planned \| active \| paused \| done`), `health` (`on_track \| at_risk \| off_track`, set by a check-in), `target_date` (`YYYY-MM-DD`), `lead_user_id`. All nullable; the Portal app already reads them when present (`types.ts` `Project`). |
+| **Milestone / cycle** | Not modelled. Teams use a `Sprint` select field (Software team template) or labels. | `milestones(id, project_id, name, starts_on, due_on, closed_at)`; tasks get an optional `milestone_id`. Cycles are milestones with a cadence, generated by a recipe, not a new concept. |
+| **Task** | `tasks` with column, assignee (user or agent), due, labels, custom fields, comments. `GET /orgs/{o}/tasks` returns every readable task with `scope`, `columnName` and `done`. | `task_links(task_id, blocked_by_task_id)`; the API adds `blockedBy: [taskId]` and refuses a move into a "started" column while a blocker is open (`409 conflict`, `detail.reason: "blocked"`) — this is T4. The Portal app already counts `blockedBy` when sent. |
+| **Check-in** | Not modelled. | `project_updates(id, project_id, author_id, via NULL, health, body_md ≤ 8 KB, created_at)`; posting one sets `projects.health`. Feed action `project.update`. Weekly reminder via `notify`. |
+| **Shared snapshot** | `POST/GET/DELETE …/snapshots`, kinds `board \| run \| note \| dashboard`, share narrowed to workspace/project/people, secrets refused. | A check-in can attach snapshot ids. Optional `expiresAt` defaults per policy (`snapshots.defaultTtlDays`). |
+| **Team skill** | Versioned Markdown instructions per org; latest non-retracted is live. | Optional `scope` (workspace) once an org asks for team-specific skills; "required" flag so the agent loads it for every run in that scope. |
+
+### 2.2 Health
+
+Until projects carry a `health` from a check-in, the Portal app **derives** it from the tasks (`projects.ts` `deriveHealth`) and says so ("Worked out from overdue work and the target date"):
+
+* nothing open → on track;
+* target date passed with open work, or ≥ 25 % of open work overdue, or ≥ 5 overdue → off track;
+* any overdue, or the target date within 7 days → at risk;
+* otherwise on track.
+
+A portal-supplied `health` (or a `status` with one of the three values) always wins and is labelled "Set by the project". Health is never shown by colour alone: every pill carries its words.
+
+### 2.3 Rollups
+
+One `GET /orgs/{o}/tasks` per Projects view; one pass over the array (`rollupProjects`) produces per project: total, open, done, overdue, due this week, assigned to me, unassigned, with agents, blocked, next due, percentage done. Workspace-level boards get their own row only when they hold tasks. Boards the person's `/me` tree did not list (an org admin sees every board) are named from the task's `scope`. Cost is O(tasks) memory and time on the client and one indexed query on the server; at the 10 000-task scale of a mid-size org this is about 3 MB of JSON, which is the point where the server should add `GET /orgs/{o}/projects/rollup` (one `GROUP BY project_id` over `tasks`, see § 4.3).
+
+## 3. How the apps collaborate
+
+```
+            ┌──────────── portal (records + permissions + feed) ────────────┐
+            │ tasks · snapshots · skills · policy · audit · events (seq)    │
+            └───▲──────────▲──────────────▲────────────▲───────────▲────────┘
+                │          │              │            │           │
+   Portal app ──┘   Team board       Notes        Dashboard      Agent + recipes
+   directory,       execution:       RFCs,        team pulse,    team skills,
+   portfolio,       columns, fields, meeting      inline         persistent bots,
+   governance       comments, moves  briefs       approvals      run snapshots
+```
+
+| Flow | What happens | Records touched |
+| --- | --- | --- |
+| Portal → Team board | "Open board" on a project card or task row calls `mini.ui.openView({app: "dev.mini.teamboard", view: "main", params: {account, org, workspace, project, task?}})`. Team board opens the task sheet when `params.task` is set. | none (navigation) |
+| Notes → tasks | A meeting brief or RFC section becomes tasks through `teamboard.task.create.v1` with `via: "notes"`; the brief itself is shared as a `note` snapshot to the project. | `tasks`, `snapshots` |
+| Team board → snapshot | "Share board view" posts a `board` snapshot (`{columns, tasks}` with titles only) so a stakeholder without board access sees the state. The Portal renders it by column. | `snapshots` |
+| Agent → Review | A run tied to a task posts its result as a `run` snapshot and moves the task to Review (T5). High-risk steps go through `agent-requests` and the approver's SLA. | `tasks`, `snapshots`, `agent_requests` |
+| Skills → Agent | Members' hosts sync `GET /orgs/{o}/skills` on `portal.invalidate {scopes: ["policy"]}` and give the latest version of each to the agent as org instructions. | `skills` |
+| Dashboard ↔ Portal | Dashboard shows pulse (my open tasks, overdue, approvals waiting) from the same endpoints and can decide approvals inline when the `dashboard.inlineApprovals` policy allows; the Portal remains the full approval view. | read-only, `agent_requests` decide |
+| Files / Editor | Large artefacts stay in Files; snapshots link to them by path, never embed them (256 KB cap). | none |
+
+Each app stays independently installable. The Portal app degrades gracefully: if Team board is not installed, "Open board" shows a plain error toast; if `GET /orgs/{o}/tasks` is missing (an older portal), Projects still lists projects with a note that counts are unavailable.
+
+### 3.1 Live sync in the Portal app
+
+The host polls (or streams) each org's feed and emits `portal.invalidate {account, orgId, scopes, workspaceIds, projectIds, seq}` and `portal.resync` to the first-party apps. The Portal app (`session.tsx`, `live.ts`):
+
+1. subscribes with `mini.on("portal.invalidate" | "portal.resync")`; events for another account or org are dropped (`scopesOf`);
+2. coalesces bursts for 400 ms into one refresh (`createCoalescer`), so twenty task moves are one refetch;
+3. holds events while the view is hidden and clears its timers; showing the view flushes what piled up;
+4. `tree` re-reads `/me` and the org, `members` the people list, `catalog`/`members`/`tree` the admin badges and the island; then sections that registered `useLive([...scopes], reload)` refetch only what they show;
+5. keeps one 60 s timer, only while visible and only for admins/approvers, for agent requests (`agent_request.*` is deliberately not in the member feed).
+
+The side nav shows "Live" with a dot that fades in once per change when the subscription is active (reduced motion: no animation).
+
+## 4. UI craft, native feel and accessibility
+
+### 4.1 Platform feel
+
+| Platform | Webview | What the Portal does |
+| --- | --- | --- |
+| macOS | WKWebView, shell vibrancy behind `--side` | Uses kit surfaces (`--ground`, `--raised`) only; no opaque full-bleed backgrounds over the sidebar; system font via tokens (San Francisco). |
+| Windows | WebView2 | Segoe UI via tokens; focus rings from `:focus-visible` so keyboard users on Windows get visible focus; no reliance on hover. |
+| Linux | WebKitGTK | Same tokens; avoids `backdrop-filter` (inconsistent on older WebKitGTK). |
+| iPadOS / iOS / Android | the shell's single webview | Width breakpoints below; `pointer: coarse` 44 px targets; native `<select>` for the section picker so the platform picker appears. |
+
+### 4.2 Breakpoints (pane width, not device)
+
+The Portal's `main` is a CSS inline-size container, so layouts respond to the pane, which is what matters in Mini's split panes.
+
+| Width | Layout |
+| --- | --- |
+| < 640 px (phone stack, narrow pane, iPad split) | The 224 px side nav is replaced by a top bar with the org mark and a native section picker (badges in the option text). Split layouts stack (`.portal-split`). Card grids become one column. Page padding drops to 16 px under 520 px; low-value columns and sizes hide (`.portal-hide-narrow`). |
+| 640–1024 px (tablet split) | Side nav plus one content column; card grids reflow at 270 px minimum. |
+| > 1024 px (desktop panes) | Side nav, multi-column cards, home in two columns. |
+
+Nothing has a fixed width wider than the narrowest slot; tables scroll inside their own box (`.portal-table`) and never widen the page.
+
+### 4.3 Accessibility (WCAG 2.2 AA)
+
+* **Real elements.** Every clickable card is a single `<button>` (`.portal-cardbtn`) or a list row button (`.portal-rowbtn`) with actions beside it, never nested. This removes the earlier nested-button-in-clickable-card in Workspaces and the click-only workspace cards on Home. Audit rows have a keyboard-reachable "Details" button as well as the row click.
+* **Landmarks.** `nav` (sections), `main` (labelled with the section), `header` in the narrow shell, `role="search"` on filter bars, lists as `ul`/`li` with `aria-label`.
+* **Live regions.** Toasts are `aria-live="polite"`; stat rows on Home and Projects and the audit result count are polite live regions so refreshed numbers are announced without stealing focus.
+* **Focus.** Kit dialogs and sheets trap and restore focus and close on Escape; custom buttons get a 2 px `--accent` outline on `:focus-visible`.
+* **Not by colour alone.** Health pills, overdue counts and the progress bar all carry text; the progress bar has an `aria-label` with the same numbers.
+* **Targets.** Under `pointer: coarse`, buttons, inputs, icon buttons, nav rows and row buttons are at least 44 px.
+* **Motion.** Only opacity and transform animate; the live dot animates once and not at all under reduced motion.
+* **Words.** Sentence case, verbs on buttons ("Open board", "Publish v4", "Restore published version", "Export CSV"), no exclamation marks or emoji, errors in the host's plain words.
+
+## 5. Efficiency and performance guardrails
+
+| Budget | Target | How collaboration stays inside it |
+| --- | --- | --- |
+| Binary | ≤ 25 MB | No new Rust crates for Now. Next items are tables and routes in `mini-portal` (no new dependencies; OIDC uses the existing HTTP client and a small JWT verifier). |
+| Host idle RSS | ≤ 40 MB (excluding webviews) | The host keeps one cursor per `(account, org)` and no task caches; the Portal app holds data only for the open section. |
+| Idle CPU | ≈ 0 | Hidden views run no timers (coalescer and badge timer both stop). Visible views refresh on events, not intervals, except the 60 s admin timer for agent requests. |
+| Network | Event-driven | `portal.invalidate` scopes decide what to refetch; bursts coalesce to one request per scope per 400 ms. Feed visibility is filtered per member server-side. |
+| Queries | Single pass | One `GET /orgs/{o}/tasks` per Projects view, rolled up in one client pass; a server rollup route replaces it at about 10 000 tasks. Home asks for `assignee=me` only. |
+| Payloads | Bounded | Audit export uses the rows already loaded (≤ 1000 by server clamp); snapshots ≤ 256 KB; skills ≤ 64 KB; snapshot list paged at 50 with `before`. |
+| Storage portability | SQLite now, Postgres later | New tables (`milestones`, `task_links`, `project_updates`, `access_reviews`, `webhook_outbox`) use TEXT ids, INTEGER unix-ms, TEXT JSON and explicit indexes, and live behind narrow capability traits on the backend (as `GatewayTx` does) rather than growing `Tx`. The events outbox pattern in `portal-realtime-and-gateway.md` § 6 covers several nodes. |
+
+## 6. Roadmap
+
+### Now (this lane and the parallel lanes)
+
+| Item | Where | Notes |
+| --- | --- | --- |
+| Live event sync with coalescing, hidden-view pause | `apps/portal/src/session.tsx`, `live.ts`, `Island.tsx` | Badges, island, and every collaboration section refresh within about a second of a teammate's change. |
+| Projects hub | `sections/Projects.tsx`, `projects.ts` | Per-project progress bar, overdue, yours, blocked, derived or portal health, role pill, details sheet with open tasks and members, "Open board". Filters: all, yours, needs attention; workspace; sort. |
+| Member-first Home | `sections/Home.tsx` | Your work (open, overdue, due this week, next five with "open on board"), shared with you, project quick jump, policy and skill news from member-readable endpoints (no `/audit` call for members). |
+| Shared and skills | `sections/Shared.tsx`, `collab.ts` | Snapshot list with kind, place and "only mine" filters, paging, read-only sheet with a structured view of the body, delete for author and admins. Skills list, body, version history, publish dialog with live validation and the next version number, retract. |
+| Audit quick wins (PO3, PO5, quick win 2–4) | `sections/Audit.tsx`, `csv.ts` | Export CSV of the filtered rows (RFC 4180, formula-safe, ISO times), target text filter, visible cut-off at the limit, shared `AUDIT_LIMIT`. |
+| Policy rollback (PO6 partial) | `sections/Policies.tsx` | "Restore published to draft" when a saved draft or unsaved edits differ from what is in force. |
+| Narrow-pane and touch polish | `app.tsx`, `portal.css`, `kitx.tsx` | Section picker under 640 px, stacking splits, 44 px coarse targets, focus-visible rings. |
+
+### Next (needs server work; each is a portal route plus Portal UI)
+
+| Item | Gap | Shape |
+| --- | --- | --- |
+| OIDC sign-in, then SCIM 2.0 | PO1 (P0), PO2 | Authorization code + PKCE against the org's IdP; `users.external_id`; SCIM `/scim/v2/Users` and `/Groups` mapped to org role and workspace membership. Join settings stay read-only until then. |
+| Signed SIEM webhooks | PO4 | `webhook_outbox(org_id, seq, payload, attempts, next_at)` written in the audit transaction; HMAC-SHA256 header; 5 retries with back-off; the audit CSV columns are the payload fields. |
+| Server-side audit export and target filter | PO3, PO5 | `GET /orgs/{o}/audit.csv?…` streaming up to 100 000 rows with a cursor; `target=` filter in `query_audit`. The client export switches to it when present. |
+| Scheduled access reviews and access report | PO7, PO8 | Monthly review per workspace; each member keep/remove with reviewer and note; removals queue as approvals; "who has access to this app" report reusing the export. |
+| Role model budgets | PO9 | Gateway budgets (`portal-realtime-and-gateway.md` § 5) per role and workspace, shown on Groups and roles. |
+| Project fields, check-ins and a roadmap view | new | Fields in § 2.1; `POST /projects/{p}/updates`; a timeline view in Projects that lays projects (and milestones) on a calendar by target date, read-only for members, draggable for managers. |
+| Dependencies | T4 | `task_links`; Projects already shows a Blocked count when `blockedBy` arrives. |
+| Approval SLA escalation | PO11 | One `notify` reminder at SLA and an overdue count in the island. |
+
+### Future (new mini-apps and add-ons; each optional, each built on the records above)
+
+| Idea | What it is | Built on |
+| --- | --- | --- |
+| **Check-in** mini-app (async standup) | A daily or weekly prompt in the island: what moved, what is blocked, health. Posts a `project_updates` row and a `note` snapshot; a persistent bot can draft it from yesterday's task moves for the person to edit. | `project_updates`, tasks, Agent persistent bots |
+| **Release gatekeeper** add-on | A recipe and a small view: a release checklist per project milestone, required approvals (`agent-requests` with `risk: high`), and a signed snapshot of the board at release time. | milestones, approvals, snapshots |
+| **Team memory and knowledge base sync** | Promote snapshots, RFC notes and skills into a searchable team memory the agent reads (respecting share scope); sync out to an existing wiki by recipe. | snapshots, skills, agent memory (`docs/research/agent-memory.md`) |
+| **Paired mobile approvals** | Approve or deny agent requests and listings from a phone paired to the desktop host (mobile design § 5.2), with the same SLA and note, and biometric confirmation for high risk. | `agent-requests`, mobile host pairing |
+| **Portfolio digest** | A weekly `notify` and email-free in-app digest per manager: projects that changed health, overdue deltas, snapshots shared. | rollups, feed |
+
+## 7. Decisions taken in this lane
+
+1. **Health is derived until a check-in sets it**, and the UI always says which. Derived health uses only overdue share and target date, so it is explainable in one sentence.
+2. **One org-wide task read per view**, rolled up on the client. Cheaper and simpler than N board reads; replaced by a server rollup at scale.
+3. **Snapshots render by shape, not by kind.** Bodies are app-defined JSON; the Portal recognises text, board columns, lists and flat records and falls back to JSON. A new snapshot kind needs no Portal release.
+4. **Skill validation mirrors the server** (name pattern, one-line description ≤ 300, body ≤ 64 KB UTF-8 bytes) so the publish button explains problems before the `400`; the server stays the authority. Publishing an unchanged skill is shown as "vN is current" rather than an error.
+5. **Audit CSV escapes formulas** (`=`, `+`, `-`, `@` get a leading `'`) because audit details carry user-typed text that a reviewer opens in a spreadsheet.
+6. **Policy "restore" writes the published JSON as the draft** using the existing draft route, so it is audited like any draft save and needs no server change.
+7. **Narrow panes get a native `<select>` section picker** instead of a custom drawer: it is accessible by default, shows the platform picker on touch, and costs no code in the kit.
+
+## 8. Open questions for the owner
+
+1. Should project `health` be settable directly by a manager, or only through a check-in (which leaves a record)?
+2. Do guests get Projects at all, or only Home? They see only their scopes either way; the question is noise.
+3. Should "Open board" switch the shell's active context to that workspace and project (needs a shell API), or keep today's behaviour of passing params to Team board?
+4. Default snapshot expiry: none (today) or a policy-set number of days?
+5. Are workspace-scoped team skills wanted, or is one org-wide set enough for v1?

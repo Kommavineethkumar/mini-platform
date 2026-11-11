@@ -1,7 +1,7 @@
 // One place that knows the portal API. Every endpoint the app uses is a function here;
 // every failure is a PortalError with words for people (see host.ts).
 import { mini, toPortalError } from "./host";
-import type { AgentRequest, AppConfig, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Workspace } from "./types";
+import type { AgentRequest, AppConfig, EffectivePolicy, OrgTask, Skill, SkillVersion, Snapshot, SnapshotMeta, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Workspace } from "./types";
 import { activityDays, bare } from "./util";
 
 let account = "";
@@ -185,8 +185,12 @@ export async function agentRequests(o: string, status?: string): Promise<AgentRe
 }
 export const decideAgentRequest = (id: string, body: { decision: "allow" | "deny"; note?: string }) => req("POST", `/agent-requests/${enc(id)}/decide`, body);
 
+/** The server clamps `limit` to 1–1000 (default 100); the Audit section asks for AUDIT_LIMIT. */
+export const AUDIT_LIMIT = 300;
+export const AUDIT_MAX = 1000;
 export async function audit(o: string, f: { actor?: string; action?: string; since?: number; limit?: number } = {}): Promise<AuditRow[]> {
-  return asList<AuditRow>(await req("GET", `/orgs/${enc(o)}/audit${qs({ actor: f.actor, action: f.action, since: f.since, limit: f.limit ?? 200 })}`), "events", "audit");
+  const limit = Math.min(AUDIT_MAX, Math.max(1, f.limit ?? 200));
+  return asList<AuditRow>(await req("GET", `/orgs/${enc(o)}/audit${qs({ actor: f.actor, action: f.action, since: f.since, limit })}`), "events", "audit");
 }
 
 export async function devices(o: string): Promise<Device[]> {
@@ -231,3 +235,43 @@ export const putAppConfig = (level: ConfigLevel, id: string, appId: string, valu
 export const boardTemplates = async (o: string) => asList<BoardTemplate>(await req("GET", `/orgs/${enc(o)}/board-templates`), "templates");
 export const applyBoardTemplate = (o: string, templateId: string, body: { level: ConfigLevel; workspaceId?: string; projectId?: string; moveTasks?: boolean; resetBelow?: boolean; dryRun?: boolean }) =>
   req<any>("POST", `/orgs/${enc(o)}/board-templates/${enc(templateId)}/apply`, body);
+
+// ---------------------------------------------------------------- collaboration: tasks, snapshots, skills, published policy
+
+/** Tasks across every board the caller can read (`GET /orgs/{o}/tasks`). */
+export async function orgTasks(o: string, f: { assignee?: string; column?: string; label?: string; q?: string } = {}): Promise<OrgTask[]> {
+  return asList<any>(await req("GET", `/orgs/${enc(o)}/tasks${qs(f)}`), "tasks").map(normTask);
+}
+export function normTask(r: any): OrgTask {
+  const ws = r?.scope?.workspace, pr = r?.scope?.project;
+  return {
+    ...r,
+    id: String(r?.id ?? ""),
+    title: String(r?.title ?? ""),
+    workspaceId: String(r?.workspaceId ?? ws?.id ?? ""),
+    projectId: r?.projectId ?? pr?.id ?? null,
+    done: !!r?.done,
+    labels: Array.isArray(r?.labels) ? r.labels : [],
+    due: typeof r?.due === "string" && r.due ? r.due : null,
+    assignee: r?.assignee ?? null,
+  };
+}
+
+export async function snapshots(o: string, f: { kind?: string; workspace?: string; project?: string; mine?: boolean; limit?: number; before?: number } = {}): Promise<SnapshotMeta[]> {
+  return asList<SnapshotMeta>(await req("GET", `/orgs/${enc(o)}/snapshots${qs({ kind: f.kind, workspace: f.workspace, project: f.project, mine: f.mine ? 1 : undefined, limit: f.limit, before: f.before })}`), "snapshots");
+}
+export const snapshot = async (id: string) => { const r: any = await req("GET", `/snapshots/${enc(id)}`); return (r?.snapshot ?? r) as Snapshot; };
+export const deleteSnapshot = (id: string) => req("DELETE", `/snapshots/${enc(id)}`);
+
+export const skills = async (o: string) => asList<Skill>(await req("GET", `/orgs/${enc(o)}/skills`), "skills");
+export const skill = async (o: string, name: string, version?: number) => { const r: any = await req("GET", `/orgs/${enc(o)}/skills/${enc(name)}${qs({ version })}`); return (r?.skill ?? r) as Skill; };
+export const skillVersions = async (o: string, name: string) => asList<SkillVersion>(await req("GET", `/orgs/${enc(o)}/skills/${enc(name)}/versions`), "versions");
+/** Publishing an unchanged skill returns the current version and writes nothing. */
+export const publishSkill = async (o: string, body: { name: string; description?: string; body: string }) => { const r: any = await req("POST", `/orgs/${enc(o)}/skills`, body); return (r?.skill ?? r) as Skill; };
+export const retractSkill = (o: string, name: string) => req("DELETE", `/orgs/${enc(o)}/skills/${enc(name)}`);
+
+/** Published policy, any member (`GET /orgs/{o}/policy`). */
+export async function effectivePolicy(o: string): Promise<EffectivePolicy> {
+  const r: any = await req("GET", `/orgs/${enc(o)}/policy`);
+  return { orgId: r?.orgId, policies: r?.policies && typeof r.policies === "object" ? r.policies : {} };
+}
