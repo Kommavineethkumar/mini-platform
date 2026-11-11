@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hoursCsv, parseBackup, weeklyAnalytics } from "../src/core";
+import { filterBacklog, hoursCsv, parseBackup, weeklyAnalytics } from "../src/core";
 
 describe("Capital backup", () => {
   it("preserves original fields, including unknown fields and task metadata", () => {
@@ -38,4 +38,16 @@ describe("weekly patterns", () => {
   it("escapes CSV values and preserves extra columns", () => {
     expect(hoursCsv([{ id: "a", notes: 'a, "b"\nline', future: 4 }])).toBe('"id","notes","future"\r\n"a","a, ""b""\nline","4"');
   });
+});
+
+describe("backlog filters", () => {
+  const rows = [15, 30, 60, 61].flatMap(minutes => ["Low", "Medium", "High"].map(energy => ({id: `${minutes}-${energy}`, status: "open", minutes, energy})));
+  rows.push({id:"closed", status:"completed", minutes:1, energy:"Low"});
+  for (const duration of ["15", "30", "60", "All"]) for (const energy of ["Low", "Medium", "High", "All"]) {
+    it(`filters duration ${duration} and energy ${energy}`, () => {
+      const expectedMinutes = duration === "All" ? [15,30,60,61] : [15,30,60,61].filter(n => n <= Number(duration));
+      const expectedEnergy = energy === "All" ? ["Low", "Medium", "High"] : [energy];
+      expect(filterBacklog(rows, duration, energy).map(row => row.id)).toEqual(expectedMinutes.flatMap(n => expectedEnergy.map(e => `${n}-${e}`)));
+    });
+  }
 });

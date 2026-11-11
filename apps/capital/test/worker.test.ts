@@ -25,6 +25,41 @@ function fake() {
 }
 
 describe("Capital worker", () => {
+  it("uses guarded operations, falling back only for unsupported operations", async () => {
+    const {ctx} = fake();
+    const original = ctx.cap.bind(ctx);
+    const ops: string[] = [];
+    let unsupported = false;
+    ctx.cap = async (capability, op, args) => {
+      ops.push(op);
+      if (unsupported && op.endsWith("Guarded")) throw new Error(`Unknown capability op storage.kv/${op}`);
+      return original(capability, op, args);
+    };
+    const input = {title:"Task", category:"Learning", energy:"Low", minutes:15, expectedWorkspace:"local:one"};
+    const first = await worker["capital.backlog.add.v1"](input, ctx) as {item:{id:string}};
+    expect(ops).toEqual(["setGuarded"]);
+    ops.length = 0;
+    unsupported = true;
+    await worker["capital.backlog.update.v1"]({id:first.item.id, title:"Updated", expectedWorkspace:"local:one"}, ctx);
+    await worker["capital.backlog.delete.v1"]({id:first.item.id, expectedWorkspace:"local:one"}, ctx);
+    expect(ops).toEqual(["getGuarded", "get", "setGuarded", "set", "getGuarded", "get", "deleteGuarded", "delete"]);
+    ops.length = 0;
+    await expect(worker["capital.backlog.add.v1"]({...input, expectedWorkspace:"other"}, ctx)).rejects.toThrow(/Workspace changed/);
+    expect(ops).toEqual([]);
+    ctx.cap = async () => { throw new Error("storage unavailable"); };
+    await expect(worker["capital.backlog.add.v1"](input, ctx)).rejects.toThrow("storage unavailable");
+  });
+  it("rechecks the workspace before falling back", async () => {
+    const {ctx} = fake();
+    const ops: string[] = [];
+    ctx.cap = async (_capability, op) => {
+      ops.push(op);
+      ctx.context.workspace = "other";
+      throw new Error(`Unknown capability op storage.kv/${op}`);
+    };
+    await expect(worker["capital.backlog.add.v1"]({title:"Task", category:"Learning", energy:"Low", minutes:15, expectedWorkspace:"local:one"},ctx)).rejects.toThrow(/Workspace changed/);
+    expect(ops).toEqual(["setGuarded"]);
+  });
   it("preserves unknown backup fields and skips existing IDs", async () => {
     const {ctx} = fake();
     const backup = {version: 1, exportedAt: "original", extra: {nested: true}, hours: [{id:"a", unknown:{x:1}}], backlog: [], tasks: []};

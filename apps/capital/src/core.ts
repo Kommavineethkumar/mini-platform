@@ -2,6 +2,9 @@
 export const categories = ["Learning", "Artifact Creation", "Opportunity Development", "Automation & Leverage", "Work & Domain Depth", "Reflection & Optimization"] as const;
 export type Category = typeof categories[number];
 export type Row = Record<string, unknown> & { id: string };
+export function filterBacklog(rows: Row[], duration: string, energy: string): Row[] {
+  return rows.filter(row => row.status === "open" && (duration === "All" || Number(row.minutes) <= Number(duration)) && (energy === "All" || row.energy === energy));
+}
 export interface Backup {
   version: 1;
   hours: Row[];

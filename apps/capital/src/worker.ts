@@ -21,12 +21,22 @@ function oneOf(input: Input, field: string, values: readonly string[]): string {
 }
 const modes = ["human", "agent", "oversight"];
 const energies = ["Low", "Medium", "High"];
+async function kv<T>(ctx: WorkerCtx, op: "get" | "set" | "delete", args: Input, workspace?: unknown): Promise<T> {
+  if (workspace === undefined) return ctx.cap<T>("storage.kv", op, args);
+  try {
+    return await ctx.cap<T>("storage.kv", `${op}Guarded`, {...args, expectedWorkspace: workspace});
+  } catch (error) {
+    if (!(error instanceof Error) || !new RegExp(`Unknown capability op storage\\.kv/${op}Guarded`, "i").test(error.message)) throw error;
+    guard({expectedWorkspace: workspace}, ctx);
+    return ctx.cap<T>("storage.kv", op, args);
+  }
+}
 async function get(ctx: WorkerCtx, c: Collection, id: string, workspace?: unknown): Promise<Row | null> {
-  const result = await ctx.cap<{value?: Row}>("storage.kv", workspace === undefined ? "get" : "getGuarded", {key: key(c, id), expectedWorkspace: workspace});
+  const result = await kv<{value?: Row}>(ctx, "get", {key: key(c, id)}, workspace);
   return result?.value ?? null;
 }
 async function set(ctx: WorkerCtx, c: Collection, row: Row, workspace?: unknown) {
-  await ctx.cap("storage.kv", workspace === undefined ? "set" : "setGuarded", {key: key(c, row.id), value: row, expectedWorkspace: workspace});
+  await kv(ctx, "set", {key: key(c, row.id), value: row}, workspace);
 }
 async function all(ctx: WorkerCtx, c: Collection): Promise<Row[]> {
   const prefix = key(c, "");
@@ -55,7 +65,7 @@ async function remove(ctx: WorkerCtx, collection: Collection, input: Input) {
   guard(input, ctx);
   const id = required(input, "id");
   if (!await get(ctx, collection, id, input.expectedWorkspace)) throw new Error("Record not found");
-  await ctx.cap("storage.kv", input.expectedWorkspace === undefined ? "delete" : "deleteGuarded", {key: key(collection, id), expectedWorkspace: input.expectedWorkspace});
+  await kv(ctx, "delete", {key: key(collection, id)}, input.expectedWorkspace);
   return { deleted: true };
 }
 function day(input: Input): string { return typeof input.date === "string" ? input.date : now().slice(0, 10); }
@@ -94,7 +104,7 @@ export default defineWorker<Actions>({
   async "capital.widget.next.v1"(i,c) { const s = await stats(c,i); return {kind:"markdown", title:"Next hour", markdown:s.recommendation, private:true}; },
   async "capital.widget.weekly.v1"(i,c) { const s = await stats(c,i); return {kind:"metric", title:"Weekly leverage", value:s.count, caption:`${s.modes.agent} agent · ${s.modes.oversight} oversight`, private:true}; },
   async "capital.backup.export.v1"(_i,c) { const meta = await c.cap<{value?: Input}>("storage.kv", "get", {key:"capital.backup.metadata"}); return {...(meta?.value ?? {}), version:1, exportedAt:now(), hours:await all(c,"hours"), backlog:await all(c,"backlog"), tasks:await all(c,"tasks")}; },
-  async "capital.backup.import.v1"(i,c) { guard(i,c); const backup = parseBackup(i.backup); const {hours: _hours, backlog: _backlog, tasks: _tasks, ...metadata} = backup; await c.cap("storage.kv", i.expectedWorkspace === undefined ? "set" : "setGuarded", {key:"capital.backup.metadata", value:metadata, expectedWorkspace:i.expectedWorkspace}); const imported = {hours:0, backlog:0, tasks:0}; const skipped = {hours:0, backlog:0, tasks:0}; for (const collection of ["hours","backlog","tasks"] as const) for (const row of backup[collection]) { if (!await get(c,collection,row.id,i.expectedWorkspace)) { await set(c,collection,row,i.expectedWorkspace); imported[collection]++; } else { skipped[collection]++; } } return {imported, skipped}; },
+  async "capital.backup.import.v1"(i,c) { guard(i,c); const backup = parseBackup(i.backup); const {hours: _hours, backlog: _backlog, tasks: _tasks, ...metadata} = backup; await kv(c, "set", {key:"capital.backup.metadata", value:metadata}, i.expectedWorkspace); const imported = {hours:0, backlog:0, tasks:0}; const skipped = {hours:0, backlog:0, tasks:0}; for (const collection of ["hours","backlog","tasks"] as const) for (const row of backup[collection]) { if (!await get(c,collection,row.id,i.expectedWorkspace)) { await set(c,collection,row,i.expectedWorkspace); imported[collection]++; } else { skipped[collection]++; } } return {imported, skipped}; },
   async "capital.promote.teamboard.v1"(i,c) {
     guard(i,c);
     const title = required(i,"title");
