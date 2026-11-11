@@ -417,6 +417,130 @@ pub fn meter(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniRe
     }))
 }
 
+// ---------------------------------------------------------------- upstream proxy (pre-flight and settlement)
+
+/// Which wire format a proxied call speaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wire {
+    /// `POST …/gateway/v1/messages`.
+    Anthropic,
+    /// `POST …/gateway/v1/chat/completions`.
+    OpenAi,
+}
+
+/// Everything the proxy needs after the pre-flight: who is calling, which provider to use and with which key.
+/// `secret` is only ever put in an upstream request header: it is not `Debug`-printed and never leaves the process.
+#[derive(Clone)]
+pub struct ProxyRoute {
+    pub org_id: String,
+    pub workspace_id: String,
+    pub user_id: String,
+    pub provider_kind: String,
+    pub base_url: Option<String>,
+    pub secret: String,
+    /// The model name to send upstream (a `providerId/` prefix removed).
+    pub model: String,
+    /// Remaining org budget for the month in micro-USD (`None` = unlimited).
+    pub remaining_micros: Option<i64>,
+}
+
+impl std::fmt::Debug for ProxyRoute {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProxyRoute").field("org_id", &self.org_id).field("provider_kind", &self.provider_kind).field("model", &self.model).finish_non_exhaustive()
+    }
+}
+
+/// The provider a request is for: an explicit `providerId/model` prefix names it, otherwise the first provider with a key
+/// whose kind speaks this wire format.
+fn pick_provider<'a>(cfg: &'a Config, wire: Wire, model: &str) -> MiniResult<(&'a Provider, String)> {
+    let speaks = |p: &Provider| match wire {
+        Wire::Anthropic => p.kind == "anthropic",
+        Wire::OpenAi => p.kind == "openai" || p.kind == "openai_compatible",
+    };
+    if let Some((prefix, rest)) = model.split_once('/') {
+        if let Some(p) = cfg.providers.iter().find(|p| p.id == prefix) {
+            if !speaks(p) {
+                return Err(MiniError::invalid("That provider does not speak this API. Use the other gateway endpoint."));
+            }
+            return Ok((p, rest.to_string()));
+        }
+    }
+    cfg.providers
+        .iter()
+        .find(|p| speaks(p) && p.secret.is_some())
+        .map(|p| (p, model.to_string()))
+        .ok_or_else(|| MiniError::invalid("The organization has no upstream provider with a key for this API."))
+}
+
+/// Checks before a request is forwarded: the caller may use the gateway (and see the `X-Mini-Workspace` workspace), the gateway is
+/// on, the model is allowed and no budget is already used up. Same refusals as [`meter`] (`gateway_disabled`, `model_not_allowed`,
+/// `budget_exceeded`); nothing is recorded. The reply names the provider whose stored key the portal will use.
+pub fn proxy_preflight(tx: &mut dyn Tx, user: &User, org_key: &str, workspace: Option<&str>, wire: Wire, body: &Value) -> MiniResult<ProxyRoute> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::UseGateway, &Target::Org(org.id.clone()))?;
+    let sent = model_name(body.get("model").and_then(Value::as_str).unwrap_or_default(), "model")?;
+    let ws_id = match workspace.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(w) => {
+            let ws = tx.workspace_by_id(w)?.filter(|ws| ws.org_id == org.id).ok_or_else(|| MiniError::not_found("Workspace not found."))?;
+            perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(ws.id.clone()))?;
+            ws.id
+        }
+        None => String::new(),
+    };
+    let cfg = Config::load(tx.gateway_config(&org.id)?.as_ref());
+    if !cfg.enabled {
+        return Err(denied("gateway_disabled", "The organization model gateway is turned off.".into(), json!({})));
+    }
+    let (provider, model) = pick_provider(&cfg, wire, &sent)?;
+    if !cfg.allowed_models.is_empty() && !cfg.allowed_models.contains(&sent) && !cfg.allowed_models.contains(&model) {
+        return Err(denied("model_not_allowed", format!("The model '{model}' is not allowed by your organization."), json!({"model": model, "allowedModels": cfg.allowed_models})));
+    }
+    let secret = provider.secret.clone().ok_or_else(|| MiniError::invalid("The organization's provider has no key set."))?;
+    let (month, day) = month_and_day(now_ms());
+    let month_filter = UsageFilter { month_ym: month.clone(), ..Default::default() };
+    let org_spent = tx.gateway_usage_sum(&org.id, &month_filter)?.cost_micros;
+    let over = |scope: &str, limit: i64, spent: i64| {
+        denied("budget_exceeded", format!("The {scope} budget is used up."), json!({"scope": scope, "period": month, "limitMicros": limit, "spentMicros": spent}))
+    };
+    if cfg.monthly_budget_micros > 0 && org_spent >= cfg.monthly_budget_micros {
+        return Err(over("org", cfg.monthly_budget_micros, org_spent));
+    }
+    let ws_budget = cfg.workspace_budgets.get(&ws_id).and_then(Value::as_i64).unwrap_or(0);
+    if ws_budget > 0 && !ws_id.is_empty() {
+        let spent = tx.gateway_usage_sum(&org.id, &UsageFilter { workspace_id: Some(ws_id.clone()), ..month_filter.clone() })?.cost_micros;
+        if spent >= ws_budget {
+            return Err(over("workspace", ws_budget, spent));
+        }
+    }
+    let mine_today = tx.gateway_usage_sum(&org.id, &UsageFilter { day_ymd: Some(day), user_id: Some(user.id.clone()), ..month_filter })?.cost_micros;
+    if cfg.per_member_daily_micros > 0 && mine_today >= cfg.per_member_daily_micros {
+        return Err(over("member", cfg.per_member_daily_micros, mine_today));
+    }
+    Ok(ProxyRoute {
+        org_id: org.id,
+        workspace_id: ws_id,
+        user_id: user.id.clone(),
+        provider_kind: provider.kind.clone(),
+        base_url: provider.base_url.clone(),
+        secret,
+        model,
+        remaining_micros: remaining(cfg.monthly_budget_micros, org_spent).as_i64(),
+    })
+}
+
+/// Books a finished (or cut-off) proxied request in the usage ledger. Never refuses: a request that went over its budget
+/// is booked at what it cost, and the next pre-flight stops the spending.
+pub fn proxy_settle(tx: &mut dyn Tx, route: &ProxyRoute, input_tokens: i64, output_tokens: i64, cost_micros: i64) -> MiniResult<()> {
+    let (month, day) = month_and_day(now_ms());
+    let add = UsageTotals {
+        input_tokens: input_tokens.clamp(0, MAX_TOKENS),
+        output_tokens: output_tokens.clamp(0, MAX_TOKENS),
+        cost_micros: cost_micros.clamp(0, MAX_MICROS),
+        requests: 1,
+    };
+    tx.gateway_usage_record(&route.org_id, &route.workspace_id, &route.user_id, &month, &day, &add)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

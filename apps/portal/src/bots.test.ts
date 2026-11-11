@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { addToMyAgent, agentBotInput, blankBot, botInput, filterBots, formFromBot, validateBot } from "./bots";
+import { addToMyAgent, agentBotInput, agentChatView, blankBot, botInput, conversationIdOf, filterBots, formFromBot, openInAgent, validateBot } from "./bots";
 import { normBot } from "./portal";
 import type { TeamBot } from "./types";
 
@@ -11,12 +11,43 @@ const bot: TeamBot = {
 
 describe("agent hand-off", () => {
   it("maps a blueprint onto agent.bot.create.v1", () => {
-    expect(agentBotInput(bot)).toEqual({ title: "Release bot", botRole: "Release manager", botInstructions: "Check the board every morning.", botMode: "read", botModel: "claude-sonnet-5-5", botAllowedActions: ["notes.*", "teamboard.*"] });
+    expect(agentBotInput(bot)).toEqual({ title: "Release bot", botRole: "Release manager", botInstructions: "Check the board every morning.", botMode: "read", botModel: "claude-sonnet-5-5", botAllowedActions: ["notes.*", "teamboard.*"], scheduleHint: "Every weekday at 9:00" });
   });
   it("leaves out what the blueprint does not set", () => {
-    const i = agentBotInput({ ...bot, recommendedModel: null, allowedActions: [] });
+    const i = agentBotInput({ ...bot, recommendedModel: null, allowedActions: [], scheduleHint: null });
     expect("botModel" in i).toBe(false);
     expect("botAllowedActions" in i).toBe(false);
+    expect("scheduleHint" in i).toBe(false);
+    expect("scheduleHint" in agentBotInput({ ...bot, scheduleHint: "" })).toBe(false);
+  });
+  it("passes the schedule hint to the agent", async () => {
+    const invoke = vi.fn(async () => ({ status: "ok" }));
+    await addToMyAgent(bot, invoke);
+    expect(invoke).toHaveBeenCalledWith("agent.bot.create.v1", expect.objectContaining({ scheduleHint: "Every weekday at 9:00" }));
+  });
+  it("hands back the new bot's conversation so it can be opened", async () => {
+    const out = await addToMyAgent(bot, async () => ({ status: "ok", output: { conversationId: "bot_123", title: "Release bot", bot: true } }));
+    expect(out).toEqual({ ok: true, message: "“Release bot” was added to your agent.", conversationId: "bot_123" });
+    expect(conversationIdOf({ status: "ok", conversationId: "c1" })).toBe("c1");
+    expect(conversationIdOf({ status: "ok", output: { conversation: { id: "c2" } } })).toBe("c2");
+    expect(conversationIdOf({ status: "ok", conversation: { id: "c3" } })).toBe("c3");
+    expect(conversationIdOf({ status: "ok", output: {} })).toBeUndefined();
+    expect(conversationIdOf(null)).toBeUndefined();
+    // an older agent that does not say which chat it made still counts as added
+    const plain = await addToMyAgent(bot, async () => ({ status: "ok" }));
+    expect(plain).toEqual({ ok: true, message: "“Release bot” was added to your agent." });
+  });
+});
+
+describe("Open in Agent", () => {
+  it("opens the agent's main view on the bot's conversation", () => {
+    const open = vi.fn();
+    expect(openInAgent("bot_123", open)).toBe(true);
+    expect(open).toHaveBeenCalledWith({ app: "dev.mini.agent", view: "main", slot: "full-page", params: { conversationId: "bot_123" } });
+    expect(agentChatView("x").params).toEqual({ conversationId: "x" });
+  });
+  it("does not throw when the shell cannot be asked", () => {
+    expect(openInAgent("bot_123", () => { throw new Error("no shell"); })).toBe(false);
   });
   it("adds the bot and says so", async () => {
     const invoke = vi.fn(async () => ({ status: "ok" }));

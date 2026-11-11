@@ -410,6 +410,11 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/skills/{name}/versions", get(skill_versions))
         .route("/orgs/{org}/gateway", get(get_gateway).put(put_gateway))
         .route("/orgs/{org}/gateway/meter", post(meter_gateway))
+        .route("/orgs/{org}/gateway/v1/messages", post(gateway_messages).layer(gateway_body_limit()).route_layer(middleware::from_fn(x_api_key_as_bearer)))
+        .route(
+            "/orgs/{org}/gateway/v1/chat/completions",
+            post(gateway_chat_completions).layer(gateway_body_limit()).route_layer(middleware::from_fn(x_api_key_as_bearer)),
+        )
         .route("/orgs/{org}/bots", get(list_bots).post(create_bot))
         .route("/orgs/{org}/bots/{bot}", axum::routing::patch(patch_bot).delete(delete_bot))
         .route("/orgs/{org}/access", get(get_access).put(put_access))
@@ -1611,6 +1616,32 @@ async fn put_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): Pat
 
 async fn meter_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
     write!(s, c, |tx, u| service::gateway::meter(tx, u, &org, b))
+}
+
+/// Prompts with files and long histories are larger than the default 2 MB body limit.
+fn gateway_body_limit() -> DefaultBodyLimit {
+    DefaultBodyLimit::max(32 * 1024 * 1024)
+}
+
+/// Anthropic's own SDKs send the key as `x-api-key`: accept the portal token there too (the gateway routes only).
+async fn x_api_key_as_bearer(mut req: Request, next: Next) -> Response {
+    if !req.headers().contains_key(header::AUTHORIZATION) {
+        let key = req.headers().get("x-api-key").and_then(|v| v.to_str().ok()).map(|k| format!("Bearer {}", k.trim()));
+        if let Some(v) = key.and_then(|k| HeaderValue::from_str(&k).ok()) {
+            req.headers_mut().insert(header::AUTHORIZATION, v);
+        }
+    }
+    next.run(req).await
+}
+
+/// `POST /orgs/{org}/gateway/v1/messages`: the org's Anthropic provider, same wire format, metered.
+async fn gateway_messages(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, headers: HeaderMap, JsonIn(b): JsonIn<Value>) -> Result<Response, ApiError> {
+    Ok(crate::gateway_proxy::handle(s.store.clone(), c.user, org, service::gateway::Wire::Anthropic, headers, b).await?)
+}
+
+/// `POST /orgs/{org}/gateway/v1/chat/completions`: the org's OpenAI or OpenAI-compatible provider, metered.
+async fn gateway_chat_completions(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, headers: HeaderMap, JsonIn(b): JsonIn<Value>) -> Result<Response, ApiError> {
+    Ok(crate::gateway_proxy::handle(s.store.clone(), c.user, org, service::gateway::Wire::OpenAi, headers, b).await?)
 }
 
 async fn list_bots(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {

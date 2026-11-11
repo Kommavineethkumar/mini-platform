@@ -90,7 +90,8 @@ impl HostEnv for HostEnvImpl {
     }
 
     fn org_policy(&self, context: &Context) -> Value {
-        crate::policy::areas_value(&crate::policy::effective(&self.state, context))
+        // The published areas, plus the gateway providers of the org's portal gateway when it is on (`ModelCap` merges them).
+        crate::portal_gateway::augment(&self.state, context, crate::policy::areas_value(&crate::policy::effective(&self.state, context)))
     }
 
     fn widget_push(&self, app_id: &str, context: &Context, widget: &str, input: &Value, data: Value) -> MiniResult<Value> {

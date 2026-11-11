@@ -315,6 +315,8 @@ pub async fn refresh_me(state: &S, id: &str) -> MiniResult<Value> {
     state.store.account_set_me(id, &me)?;
     // The published policy and team skills of each org (cached; a failed fetch keeps the old copy).
     crate::orgdata::sync(state, &acct, &me).await;
+    // The org model gateways (public summary only), for `ModelCap`.
+    crate::portal_gateway::sync(state, &acct, &me).await;
     Ok(me)
 }
 
@@ -410,6 +412,7 @@ pub async fn disconnect(state: &S, id: &str) -> MiniResult<()> {
     }
     state.store.account_delete(id)?;
     crate::orgdata::forget_account(state, id);
+    crate::portal_gateway::forget_account(state, id);
     forget_event_sync(state, id);
     let ctx = state.current_context()?;
     if ctx.account.as_deref() == Some(id) {
@@ -811,6 +814,8 @@ pub struct Effects {
     pub tree: bool,
     /// The published policy or team skills changed: `orgdata` is re-read with the tree.
     pub org_data: bool,
+    /// The org model gateway changed (`gateway.updated`): the host re-reads its summary. Not a screen scope (`scopes()` leaves it out).
+    pub gateway: bool,
     pub workspaces: BTreeSet<String>,
     pub projects: BTreeSet<String>,
 }
@@ -827,7 +832,7 @@ impl Effects {
             .collect()
     }
     fn all() -> Effects {
-        Effects { tasks: true, snapshots: true, members: true, catalog: true, tree: true, org_data: true, ..Default::default() }
+        Effects { tasks: true, snapshots: true, members: true, catalog: true, tree: true, org_data: true, gateway: true, ..Default::default() }
     }
 }
 
@@ -855,6 +860,7 @@ pub fn effects_of(events: &[OrgEvent]) -> Effects {
             "org" => fx.tree = true,
             "package" | "listing" | "template" | "appconfig" => fx.catalog = true,
             "skill" | "policy" => fx.org_data = true,
+            "gateway" => fx.gateway = true,
             _ => continue,
         }
         if let Some(w) = &e.workspace_id {
@@ -1251,12 +1257,19 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
             if !fx.none() {
                 if fx.tree || fx.org_data {
                     // Soft: the events are delivered either way, and the periodic refresh heals a failure here.
+                    // (This re-reads the org gateway summary too.)
                     match refresh_me(state, &acct.id).await {
                         Ok(_) => state.emit(Event::new("contexts.changed", json!({ "account": acct.id, "orgId": org_id }))),
                         Err(e) => tracing::info!(account = %acct.id, error = %e.message, "account tree not refreshed after portal events"),
                     }
                 }
                 emit_invalidate(state, &live, &acct.id, org_id, &fx, top);
+            }
+            // `gateway.updated`: `ModelCap` offers the org's gateway from this cached summary, so keep it current (a tree or policy
+            // refresh above has already re-read it).
+            if fx.gateway && !(fx.tree || fx.org_data) {
+                let me = state.store.account_get(&acct.id).ok().flatten().map(|a| a.me).unwrap_or(Value::Null);
+                crate::portal_gateway::sync_org(state, acct, &me, org_id).await;
             }
         }
         out.cursor = top;
@@ -1476,6 +1489,11 @@ mod tests {
         assert_eq!(effects_of(&[ev("invite.create", None, None)]).scopes(), vec!["members"]);
         assert_eq!(effects_of(&[ev("package.upload", None, None), ev("template.create", None, None)]).scopes(), vec!["catalog"]);
         assert_eq!(effects_of(&[ev("policy.publish", None, None)]).scopes(), vec!["policy"]);
+        // the org gateway changing refreshes the host's cached summary, not a screen
+        for action in ["gateway.updated", "gateway.update"] {
+            let fx = effects_of(&[ev(action, None, None)]);
+            assert!(fx.gateway && fx.none(), "{action}");
+        }
         // unknown actions arrive as portal.event only
         assert!(effects_of(&[ev("device.approve", None, None), ev("plain", None, None)]).none());
         assert_eq!(Effects::all().scopes(), vec!["tasks", "snapshots", "members", "catalog", "tree", "policy"]);

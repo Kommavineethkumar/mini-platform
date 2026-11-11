@@ -34,6 +34,27 @@ pub fn check_provider(policy: &Value, kind: &str, has_key: bool) -> MiniResult<(
     Ok(())
 }
 
+/// [`check_provider`] for a configured provider. A **gateway** provider is the organization's own: it is not "your own API key",
+/// so `models.allowOwnKeys: false` lets it through (and still refuses a personal key). The provider-kind list applies to both.
+pub fn check_provider_for(policy: &Value, p: &Provider) -> MiniResult<()> {
+    check_provider(policy, p.kind.as_str(), p.api_key_item.is_some() && !p.gateway)
+}
+
+/// May `model` be used through `p`? [`check_provider_for`], plus the models the org's gateway offers (`gatewayAllowedModels`,
+/// supplied by the host from the gateway settings; empty or absent = every model the gateway has).
+pub fn check_use(policy: &Value, p: &Provider, model: &str) -> MiniResult<()> {
+    check_provider_for(policy, p)?;
+    if p.gateway {
+        if let Some(list) = policy["gatewayAllowedModels"].as_array().filter(|l| !l.is_empty()) {
+            let bare = model.split_once('/').map(|(_, m)| m).unwrap_or(model);
+            if !list.iter().any(|m| m.as_str().is_some_and(|m| m == model || m == bare)) {
+                return Err(denied(format!("Your organization's gateway doesn't offer {model}. Pick one of its models in Settings > Models."), "models.gatewayAllowedModels"));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `models.maxTokensPerRun`, 0 when absent.
 pub fn run_limit(policy: &Value) -> u64 {
     policy["models"]["maxTokensPerRun"].as_u64().unwrap_or(0)
@@ -43,13 +64,13 @@ pub fn run_limit(policy: &Value) -> u64 {
 /// allows counts, so the default can never route a call somewhere `check_provider` would refuse.
 pub fn default_route(policy: &Value, providers: &[Provider]) -> Option<(String, String)> {
     let want = policy["models"]["defaultModel"].as_str().map(str::trim).filter(|s| !s.is_empty())?;
-    let allowed = |p: &Provider| check_provider(policy, p.kind.as_str(), p.api_key_item.is_some()).is_ok();
+    let allowed = |p: &Provider| check_provider_for(policy, p).is_ok();
     if let Some((pid, model)) = want.split_once('/') {
-        if let Some(p) = providers.iter().find(|p| p.id == pid && allowed(p)) {
+        if let Some(p) = providers.iter().find(|p| p.id == pid && allowed(p) && check_use(policy, p, model).is_ok()) {
             return Some((p.id.clone(), model.to_string()));
         }
     }
-    providers.iter().find(|p| allowed(p) && p.models.iter().any(|m| m == want)).map(|p| (p.id.clone(), want.to_string()))
+    providers.iter().find(|p| allowed(p) && check_use(policy, p, want).is_ok() && p.models.iter().any(|m| m == want)).map(|p| (p.id.clone(), want.to_string()))
 }
 
 /// `data.blockSecretsInPrompts` is on only for an explicit `true`.
@@ -261,6 +282,31 @@ mod tests {
         assert_eq!(default_route(&by("  "), &providers), None);
         let no_keys = json!({"models": {"defaultModel": "claude-sonnet-4-5", "allowOwnKeys": false}});
         assert_eq!(default_route(&no_keys, &providers), None, "never routes to a provider the org refuses");
+    }
+
+    #[test]
+    fn a_gateway_provider_is_not_a_personal_key_and_has_its_own_model_list() {
+        let providers = super::super::active_providers(
+            Some(json!([{"id": "mine", "kind": "anthropic", "apiKeyItem": "it_1", "models": ["claude-own"]}])),
+            &json!({"gatewayProviders": [{"id": "gw", "kind": "anthropic", "apiKeyItem": "it_p", "apiKeyField": "token", "models": ["claude-a", "claude-b"]}]}),
+        )
+        .unwrap();
+        assert_eq!(providers.len(), 2);
+        let (mine, gw) = (&providers[0], &providers[1]);
+        assert!(gw.gateway && gw.api_key_field.as_deref() == Some("token") && !mine.gateway);
+        let off = json!({"models": {"allowOwnKeys": false}, "gatewayAllowedModels": ["claude-a"]});
+        assert!(check_provider_for(&off, mine).is_err());
+        assert!(check_provider_for(&off, gw).is_ok());
+        assert!(check_use(&off, gw, "claude-a").is_ok());
+        assert!(check_use(&off, gw, "gw/claude-a").is_ok(), "a provider prefix is ignored");
+        assert_eq!(check_use(&off, gw, "claude-b").unwrap_err().detail.unwrap()["policy"], "models.gatewayAllowedModels");
+        let kinds = json!({"models": {"allowedProviders": ["ollama"]}});
+        assert!(check_use(&kinds, gw, "claude-a").is_err(), "the kind list still applies");
+        // the org default resolves to the gateway and only to an allowed model of it
+        let d = |m: &str| json!({"models": {"allowOwnKeys": false, "defaultModel": m}, "gatewayAllowedModels": ["claude-a"]});
+        assert_eq!(default_route(&d("gw/claude-a"), &providers), Some(("gw".into(), "claude-a".into())));
+        assert_eq!(default_route(&d("claude-b"), &providers), None);
+        assert_eq!(default_route(&d("claude-own"), &providers), None, "never the personal key");
     }
 
     #[test]

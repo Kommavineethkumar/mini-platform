@@ -21,6 +21,7 @@ pub mod boardcfg;
 pub mod boardtpl;
 pub mod crypto;
 pub mod events;
+pub mod gateway_proxy;
 pub mod http;
 pub mod model;
 pub mod perm;

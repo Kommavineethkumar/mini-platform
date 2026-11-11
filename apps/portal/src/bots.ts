@@ -51,11 +51,33 @@ export function agentBotInput(bot: TeamBot): Record<string, unknown> {
   const out: Record<string, unknown> = { title: bot.name, botRole: bot.role, botInstructions: bot.instructions, botMode: bot.defaultMode };
   if (bot.recommendedModel) out.botModel = bot.recommendedModel;
   if (bot.allowedActions.length) out.botAllowedActions = bot.allowedActions;
+  // The schedule hint travels with the bot so the agent can offer the routine; the agent ignores it if it has no use for it.
+  if (bot.scheduleHint) out.scheduleHint = bot.scheduleHint;
   return out;
 }
 
+/** The new bot's conversation id in whatever shape the agent (or an older agent) answers: `{output: {conversationId}}`, `{conversation: {id}}`… */
+export function conversationIdOf(res: unknown): string | undefined {
+  const r = res as any;
+  for (const o of [r?.output, r]) {
+    const id = o?.conversationId ?? o?.conversation?.id;
+    if (typeof id === "string" && id) return id;
+  }
+  return undefined;
+}
+
+/** Where "Open in Agent" goes: the Agent's main view on the bot's conversation. */
+export const AGENT_APP = "dev.mini.agent";
+export const agentChatView = (conversationId: string) => ({ app: AGENT_APP, view: "main", slot: "full-page" as const, params: { conversationId } });
+
+/** Opens the new bot in the member's agent. Never throws; `false` when the shell could not be asked. */
+export function openInAgent(conversationId: string, open: (o: ReturnType<typeof agentChatView>) => void): boolean {
+  try { open(agentChatView(conversationId)); return true; } catch { return false; }
+}
+
 export type AddResult =
-  | { ok: true; message: string }
+  /** `conversationId` is the bot's chat in the agent, when the agent said which (older agents do not). */
+  | { ok: true; message: string; conversationId?: string }
   /** The agent could not take it: `fallback` is the blueprint to hand over by hand. */
   | { ok: false; reason: "unavailable" | "denied" | "pending"; message: string; fallback: string };
 
@@ -70,7 +92,10 @@ export async function addToMyAgent(bot: TeamBot, invoke: Invoke): Promise<AddRes
   const fallback = JSON.stringify({ action: "agent.bot.create.v1", input }, null, 2);
   try {
     const r = await invoke("agent.bot.create.v1", input);
-    if (r.status === "ok") return { ok: true, message: `“${bot.name}” was added to your agent.` };
+    if (r.status === "ok") {
+      const conversationId = conversationIdOf(r);
+      return { ok: true, message: `“${bot.name}” was added to your agent.`, ...(conversationId ? { conversationId } : {}) };
+    }
     if (r.status === "pending") return { ok: false, reason: "pending", message: "Your agent is waiting for you to approve adding this bot.", fallback };
     return { ok: false, reason: "denied", message: r.error?.message || "Your agent did not accept this bot.", fallback };
   } catch (e) {

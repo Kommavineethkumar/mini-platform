@@ -5,7 +5,7 @@ import { mini } from "../host";
 import { Async, EmptyState, Note, Page, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
-import { LIMITS, MODES, addToMyAgent, blankBot, botInput, filterBots, formFromBot, modeLabel, validateBot, type BotForm } from "../bots";
+import { LIMITS, MODES, addToMyAgent, blankBot, botInput, filterBots, formFromBot, modeLabel, openInAgent, validateBot, type BotForm } from "../bots";
 import type { TeamBot, Workspace } from "../types";
 
 const MAX_CHIPS = 5;
@@ -20,12 +20,14 @@ export function TeamBots() {
   const workspaces = wsRes.data ?? [];
   const wsName = (id: string | null) => (id ? workspaces.find((w) => w.id === id)?.name ?? "A workspace" : "Whole organisation");
 
-  const add = async (bot: TeamBot) => {
+  /** Resolves with the bot's chat in the agent when it was added (the card then offers "Open in Agent"). */
+  const add = async (bot: TeamBot): Promise<{ conversationId?: string } | undefined> => {
     const r = await addToMyAgent(bot, (action, input) => mini.invoke(action, input) as any);
-    if (r.ok) { toast(r.message); return; }
+    if (r.ok) { toast(r.message); return { conversationId: r.conversationId }; }
     // The agent could not take it: hand the blueprint over as text so the member is never stuck.
     const copied = r.reason === "unavailable" ? await copyText(r.fallback) : false;
     toast(r.reason === "unavailable" && !copied ? "Your agent is not available here, and the blueprint could not be copied." : r.message, "error");
+    return undefined;
   };
   const remove = async (bot: TeamBot) => {
     if (!(await confirmDialog({ title: `Delete “${bot.name}”?`, body: "It disappears for everyone. Agents that already added it keep their own copy.", confirmLabel: "Delete bot" }))) return;
@@ -62,8 +64,10 @@ export function TeamBots() {
   );
 }
 
-function BotCard({ bot, scope, onAdd, onEdit, onDelete }: { bot: TeamBot; scope: string; onAdd: () => Promise<void>; onEdit: () => void; onDelete: () => void }) {
+function BotCard({ bot, scope, onAdd, onEdit, onDelete }: { bot: TeamBot; scope: string; onAdd: () => Promise<{ conversationId?: string } | undefined>; onEdit: () => void; onDelete: () => void }) {
   const [busy, wrap] = useBusy();
+  // Set once this card's bot was added to the member's agent: the chat to open (`''` when the agent did not say which).
+  const [added, setAdded] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const extra = bot.allowedActions.length - MAX_CHIPS;
   return (
@@ -96,8 +100,14 @@ function BotCard({ bot, scope, onAdd, onEdit, onDelete }: { bot: TeamBot; scope:
       <div style={{ flex: 1 }} />
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <span class="muted" style={{ fontSize: 11.5, flex: 1, minWidth: 0 }}>{bot.createdByUser?.name ? `By ${bot.createdByUser.name} · ` : ""}{fmtTime(bot.updatedAt)}</span>
-        <Button kind="primary" icon="plus" disabled={busy} label={`Add ${bot.name} to my agent`} onClick={() => wrap(onAdd)}>Add to My Agent</Button>
+        <Button kind="primary" icon="plus" disabled={busy} label={`Add ${bot.name} to my agent`} onClick={() => wrap(async () => { const r = await onAdd(); if (r) setAdded(r.conversationId ?? ""); })}>Add to My Agent</Button>
       </div>
+      {added !== null && (
+        <div role="status" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <span class="muted" style={{ fontSize: 12.5, flex: 1, minWidth: 0 }}>Added to your agent.</span>
+          {added && <Button icon="agent" label={`Open ${bot.name} in Agent`} onClick={() => { if (!openInAgent(added, (o) => mini.ui.openView(o))) toast("Open the Agent app to find your new bot.", "error"); }}>Open in Agent</Button>}
+        </div>
+      )}
     </Card>
   );
 }
