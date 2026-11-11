@@ -19,6 +19,8 @@ import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installRevi
 import { startTarget } from "./startPage";
 import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
+import { resolveContext, sameContext } from "./contextSwitch";
+import { parseOpenContext } from "./bridgeMsg";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -306,12 +308,44 @@ export function focusView(id: string) { if (focusedId.value !== id && findItem(l
 
 const SLOT_PREF: Slot[] = ["pane", "dock", "sidebar-panel", "full-page", "window"];
 
-export interface OpenRequest { appId: string; viewId?: string; slot?: Slot; params?: unknown; placement?: "replace" | "beside"; newInstance?: boolean }
+export interface OpenRequest {
+  appId: string; viewId?: string; slot?: Slot; params?: unknown; placement?: "replace" | "beside"; newInstance?: boolean;
+  /** Open in this workspace (CONTRACT § 5 `openView`): the shell switches to it first when it is not the active one. */
+  context?: Context;
+}
+
+let switchSeq = 0;
+/**
+ * A cross-context open: check the context is one of the person's (local workspace or portal account/org/workspace/
+ * project from the contexts tree, refreshed once if unknown), switch to it, reload its apps, then open the view.
+ * An app can never move the person into a context they do not have.
+ */
+async function openInContext(req: OpenRequest & { context: Context }): Promise<string | null> {
+  const my = ++switchSeq;
+  let target = resolveContext(contexts.value, req.context);
+  if (!target) {
+    await refreshContexts().catch(() => {});
+    target = resolveContext(contexts.value, req.context);
+  }
+  if (my !== switchSeq) return null; // a later open won
+  if (!target) { toast("That workspace is not one of yours.", { icon: "warn" }); return null; }
+  const { context: _drop, ...rest } = req;
+  if (!sameContext(target, contexts.value?.active)) {
+    await switchContext(target);
+    if (my !== switchSeq || contexts.value?.active?.workspace !== target.workspace) return null; // the switch failed (switchContext toasted)
+    await refreshApps().catch(() => {});
+  }
+  return openView(rest);
+}
 
 /** Open a view of an installed app or a core page (appId "core"). Returns the item id, or null. */
 export function openView(req: OpenRequest): string | null {
   // A pop-out has no layout: whatever it opens is opened by the main window (the host sends it `view.open`).
   if (popMode) { forwardOpen(req); return null; }
+  if (req.context) {
+    if (!sameContext(resolveContext(contexts.value, req.context), contexts.value?.active)) { void openInContext({ ...req, context: req.context }); return null; }
+    req = { ...req, context: undefined };
+  }
   let viewId = req.viewId;
   let slot = req.slot;
   if (req.appId !== CORE) {
@@ -451,7 +485,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown }, o
 function forwardOpen(req: OpenRequest) {
   const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views[0]?.id);
   if (!viewId) return;
-  api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, params: req.params }).catch((e) => toast(explain(e), { icon: "warn" }));
+  api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => toast(explain(e), { icon: "warn" }));
 }
 
 export async function moveToWorkspace(id: string, targetWorkspace: string, name: string) {
@@ -643,10 +677,13 @@ export function handleEvent(ev: MiniEvent) {
       if (popMode) break; // the main window opens views; a pop-out would open a second copy
       const appId = s(ev.appId);
       if (!appId) break;
-      const req = { appId, viewId: s(ev.viewId) ?? s(ev.view), slot: s(ev.slot) as Slot | undefined, params: ev.params ?? undefined };
+      const context = parseOpenContext(ev.context ?? undefined) ?? undefined;
+      const req: OpenRequest = { appId, viewId: s(ev.viewId) ?? s(ev.view), slot: s(ev.slot) as Slot | undefined, params: ev.params ?? undefined, ...(context ? { context } : {}) };
+      // A view in another workspace: openView switches there (and reloads its apps) first.
+      if (context) openView(req);
       // An app installed a moment ago may not be in the list yet (its apps.changed can arrive after
       // this event): refresh once before deciding it is unavailable.
-      if (appId !== CORE && !appById.value.get(appId)) void refreshApps().then(() => openView(req));
+      else if (appId !== CORE && !appById.value.get(appId)) void refreshApps().then(() => openView(req));
       else openView(req);
       break;
     }

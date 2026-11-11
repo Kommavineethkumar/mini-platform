@@ -1,9 +1,9 @@
 import { useMemo, useState } from "preact/hooks";
 import { Bars, Button, Card, Icon, IconButton, PageHead, Pill, Select, Sheet, Table, Who } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, SearchBox, copyText, downloadText, toast, useDebounced, useResource } from "../kitx";
-import { AUDIT_LIMIT } from "../portal";
-import { auditCsv, auditMatchesTarget, auditTargetLabel, csvFileName } from "../csv";
+import { Async, CopyButton, EmptyState, Note, Page, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource } from "../kitx";
+import { AUDIT_EXPORT_MAX, AUDIT_LIMIT } from "../portal";
+import { auditCsv, auditMatchesTarget, auditTargetLabel, csvFileName, csvRecords } from "../csv";
 import { useSession } from "../session";
 import { bare, fmtTime, hourlyBuckets } from "../util";
 import type { AuditRow } from "../types";
@@ -26,17 +26,24 @@ export function Audit() {
   const dAction = useDebounced(action, 300);
   const dTarget = useDebounced(target, 200);
   const ms = RANGES.find((r) => r.value === range)!.ms;
-  const res = useResource(() => api.audit(org, { actor: actor || undefined, action: dAction.trim() || undefined, since: ms ? Date.now() - ms : undefined, limit: AUDIT_LIMIT }), [org, actor, dAction, range]);
-  // The server filters by actor, action and time; the target filter runs here over the rows already loaded (PO5).
+  const [exporting, wrapExport] = useBusy();
+  const filter = () => ({ actor: actor || undefined, action: dAction.trim() || undefined, target: dTarget.trim() || undefined, since: ms ? Date.now() - ms : undefined });
+  // Newer portals filter by target too (PO5); older ones ignore it, so the loaded rows are filtered here as well.
+  const res = useResource(() => api.audit(org, { ...filter(), limit: AUDIT_LIMIT }), [org, actor, dAction, dTarget, range]);
   const rows = useMemo(() => (res.data ?? []).filter((r) => auditMatchesTarget(r, dTarget)), [res.data, dTarget]);
   const cutOff = (res.data?.length ?? 0) >= AUDIT_LIMIT;
 
-  const exportCsv = async () => {
-    const csv = auditCsv(rows, s.nameOf);
+  /** The portal's own export (up to AUDIT_EXPORT_MAX rows) when it has one, otherwise the rows shown. */
+  const exportCsv = () => wrapExport(async () => {
     const name = csvFileName("audit", s.org.name);
-    if (downloadText(name, csv)) { toast(`Exported ${rows.length} event${rows.length === 1 ? "" : "s"} to ${name}`); return; }
+    let csv: string | null = null, server = false;
+    try { csv = await api.auditCsvExport(org, { ...filter(), limit: AUDIT_EXPORT_MAX }); server = csv !== null; } catch { /* fall back to the rows on screen */ }
+    if (csv === null) csv = auditCsv(rows, s.nameOf);
+    const count = server ? Math.max(0, csvRecords(csv) - 1) : rows.length;
+    const what = `${count} event${count === 1 ? "" : "s"}`;
+    if (downloadText(name, csv)) { toast(server ? `Exported ${what} to ${name}` : `Exported the ${what} shown to ${name}`); return; }
     toast(await copyText(csv) ? "Downloads are blocked here. Copied the CSV instead." : "Could not export. Try again from a full-page Portal view.", "error");
-  };
+  });
 
   const hourly = useMemo(() => hourlyBuckets(rows.map((r) => r.at)), [rows]);
   const peak = Math.max(0, ...hourly);
@@ -54,7 +61,7 @@ export function Audit() {
         <SearchBox value={target} onInput={setTarget} placeholder="Target, for example an email or app id" />
         <Select label="" width={160} value={range} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={setRange} />
         <Button icon="refresh" onClick={() => res.reload()}>Refresh</Button>
-        <Button icon="download" disabled={!rows.length} onClick={exportCsv} title="Saves the rows shown, with the same filters">Export CSV</Button>
+        <Button icon="download" disabled={!rows.length || exporting} onClick={exportCsv} title={`Saves up to ${AUDIT_EXPORT_MAX.toLocaleString()} events with the same filters`}>{exporting ? "Exporting…" : "Export CSV"}</Button>
       </div>
       <Card style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: "8px 18px", flexWrap: "wrap" }}>
         <div class="cap" style={{ width: 90 }}>Events per hour</div>

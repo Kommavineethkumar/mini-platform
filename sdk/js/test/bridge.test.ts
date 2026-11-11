@@ -222,6 +222,18 @@ describe("mini.ready and the shell messages", () => {
     expect(s.fromApp[4]).toMatchObject({ app: "dev.mini.agent", view: "main", params: { text: "x" } });
   });
 
+  it("ui.openView carries a cross-context target only when it names a workspace", async () => {
+    const { mini, s } = await ready();
+    await mini.ready();
+    const context = { account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "prj_1" };
+    mini.ui.openView({ app: "dev.mini.teamboard", view: "main", params: { project: "prj_1" }, context });
+    mini.ui.openView({ view: "main", context: { workspace: "" } });
+    await tick();
+    const opens = s.fromApp.filter((m) => m.type === "openView");
+    expect(opens[0]).toMatchObject({ app: "dev.mini.teamboard", view: "main", context });
+    expect(opens[1]).not.toHaveProperty("context");
+  });
+
   it("ui.rect() and ui.contextMenu() round-trip", async () => {
     const { mini, s } = await ready();
     await mini.ready();

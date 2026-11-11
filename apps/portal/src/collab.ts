@@ -1,6 +1,6 @@
 // Shared snapshots and team skills: rules mirrored from docs/PORTAL_API.md so the UI can explain them before the
 // server refuses. The server stays the authority. Pure, unit-tested in collab.test.ts.
-import type { EffectivePolicy, MeOrg, Skill, SnapshotKind, SnapshotMeta } from "./types";
+import type { EffectivePolicy, MeOrg, Skill, SkillScope, SnapshotKind, SnapshotMeta } from "./types";
 import { isAdminRole } from "./perms";
 import { bare } from "./util";
 
@@ -72,6 +72,38 @@ export function viewOfSnapshot(body: unknown): SnapshotView {
 export const canPublishSkill = (role?: string) => role === "owner" || role === "admin" || role === "developer";
 export const canRetractSkill = (role?: string) => isAdminRole(role);
 export const canSeeSkillVersions = canPublishSkill;
+
+// Scoped skills (owner decision 4): a workspace admin publishes for their workspace, a project manager for their project.
+export type SkillScopeKind = SkillScope["kind"];
+function scopeRoles(scope: SkillScope, org: Pick<MeOrg, "workspaces">): { ws?: string; project?: string } {
+  if (scope.kind === "org") return {};
+  for (const w of org.workspaces) {
+    if (scope.kind === "workspace" && bare(w.id) === bare(scope.id)) return { ws: w.role };
+    const p = scope.kind === "project" ? w.projects.find((x) => bare(x.id) === bare(scope.id)) : undefined;
+    if (p) return { ws: w.role, project: p.role };
+  }
+  return {};
+}
+/** Org skills: owner, admin, developer. Workspace skills: org admins and that workspace's admins. Project skills: also its managers. */
+export function canPublishScoped(scope: SkillScope, role: string | undefined, org: Pick<MeOrg, "workspaces">): boolean {
+  if (scope.kind === "org") return canPublishSkill(role);
+  if (isAdminRole(role)) return true;
+  const r = scopeRoles(scope, org);
+  return r.ws === "admin" || (scope.kind === "project" && r.project === "manager");
+}
+/** Org skills: owner and admin retract. Workspace and project skills: whoever may publish there. */
+export const canRetractScoped = (scope: SkillScope, role: string | undefined, org: Pick<MeOrg, "workspaces">) => (scope.kind === "org" ? canRetractSkill(role) : canPublishScoped(scope, role, org));
+
+/** The pill on a skill: "Org", "Workspace · Design", "Project · Launch". */
+export function skillScopeLabel(scope: SkillScope | undefined, org: Pick<MeOrg, "workspaces">): string {
+  if (!scope || scope.kind === "org") return "Org";
+  for (const w of org.workspaces) {
+    if (scope.kind === "workspace" && bare(w.id) === bare(scope.id)) return `Workspace · ${w.name}`;
+    const p = scope.kind === "project" ? w.projects.find((x) => bare(x.id) === bare(scope.id)) : undefined;
+    if (p) return `Project · ${p.name}`;
+  }
+  return scope.kind === "workspace" ? "Workspace" : "Project";
+}
 
 export const SKILL_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const SKILL_MAX_BYTES = 64 * 1024;

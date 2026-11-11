@@ -1,10 +1,18 @@
-import type { Slot } from "@mini/types";
+import type { Context, Slot } from "@mini/types";
 import type { Bridge } from "./bridge";
 import type { Bounds } from "./webview";
 import { makeOcclude, type OccludeUi } from "./occlude";
 
 export interface ContextMenuItem { id: string; label: string; icon?: string; shortcut?: string; danger?: boolean; disabled?: boolean }
-export interface OpenViewOptions { /** App id; defaults to this app. */ app?: string; view: string; slot?: Slot; params?: unknown }
+export interface OpenViewOptions {
+  /** App id; defaults to this app. */
+  app?: string; view: string; slot?: Slot; params?: unknown;
+  /**
+   * Open the view in another workspace the person has (for example a project board in an org workspace while they
+   * are in Personal). The shell checks it is one of theirs, switches to it, then opens the view. Omit to stay here.
+   */
+  context?: Context;
+}
 
 /** Shell-mediated UI: title, island, toasts, opening views, focus, context menus, the iframe rectangle. */
 export interface MiniUi extends OccludeUi {
@@ -33,7 +41,10 @@ export function makeUi(bridge: Bridge): MiniUi {
     setTitle: (title, subtitle) => bridge.post("setTitle", { title, ...(subtitle !== undefined ? { subtitle } : {}) }),
     island: (state, text, progress) => bridge.post("island", { state, text, ...(progress !== undefined ? { progress } : {}) }),
     toast: (text, action) => bridge.post("toast", { text, ...(action ? { action } : {}) }),
-    openView: (o) => bridge.post("openView", { ...o }),
+    openView: (o) => {
+      const { context, ...rest } = o;
+      bridge.post("openView", { ...rest, ...(context && typeof context.workspace === "string" && context.workspace ? { context: { ...context } } : {}) });
+    },
     focus: () => bridge.post("focus"),
     async contextMenu(items, at) {
       // The shell answers `commandResult {re, output: {selected: <item id> | null}}` (CONTRACT § 5).

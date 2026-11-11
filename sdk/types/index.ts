@@ -360,7 +360,8 @@ export type BridgeMessage =
   | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown }; context: Context; theme: "light" | "dark"; settings: Record<string, unknown>; re?: string }
   | { mini: 1; type: "setTitle"; title: string; subtitle?: string }
   | { mini: 1; type: "island"; state: string; text: string; progress?: number }
-  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown }
+  // `context` opens the view in another workspace the person has (the shell switches to it first; CONTRACT § 5).
+  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context }
   | { mini: 1; type: "toast"; text: string; action?: string }
   | { mini: 1; type: "focus" }
   | { mini: 1; type: "requestRect"; id?: string }

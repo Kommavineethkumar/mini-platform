@@ -37,6 +37,14 @@ export const ENFORCEMENT: Record<string, Enforcer> = {
   "notifications.details": "host",
   "publishing.publishRequires": "portal", "publishing.approverCanApproveOrg": "portal",
 };
+/**
+ * Keys the portal server applies itself that the host's table does not list yet (it has nothing to do on devices).
+ * Snapshot retention (owner decision 4): the portal sets a new snapshot's `expiresAt` from these. Kept apart so
+ * ENFORCEMENT still mirrors crates/mini-host/src/policy.rs exactly; move them there when the host gains them.
+ */
+export const PORTAL_ENFORCEMENT: Record<string, Enforcer> = {
+  "data.defaultSnapshotRetentionDays": "portal", "data.maxSnapshotRetentionDays": "portal",
+};
 const ENFORCER_NOTE: Record<Enforcer, string> = {
   host: "Enforced by Mini on members' devices.",
   app: "Enforced by the app on members' devices.",
@@ -44,7 +52,7 @@ const ENFORCER_NOTE: Record<Enforcer, string> = {
   warn: "Members are warned; nothing is blocked.",
   none: "Not enforced yet.",
 };
-export const enforcerOf = (area: PolicyArea, key: string): Enforcer => ENFORCEMENT[`${area}.${key}`] ?? "none";
+export const enforcerOf = (area: PolicyArea, key: string): Enforcer => ENFORCEMENT[`${area}.${key}`] ?? PORTAL_ENFORCEMENT[`${area}.${key}`] ?? "none";
 export const enforcementNote = (area: PolicyArea, key: string): string => ENFORCER_NOTE[enforcerOf(area, key)];
 
 export interface RiskRule {
@@ -111,6 +119,8 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
     { kind: "number", key: "retention.audit.minDays", title: "Activity log on devices: keep at least", sub: "A hold: nothing is deleted sooner, and it wins over the cap. 0 means no hold.", min: 0, max: 3650, unit: "days", default: 0 },
     { kind: "number", key: "retention.history.maxDays", title: "Browsing history: keep at most", sub: "Caps how long a member may choose to keep them. 0 means no cap.", min: 0, max: 3650, unit: "days", default: 0 },
     { kind: "number", key: "retention.history.minDays", title: "Browsing history: keep at least", sub: "A hold: nothing is deleted sooner, and it wins over the cap. 0 means no hold.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "defaultSnapshotRetentionDays", title: "Shared snapshots: keep for", sub: "How long a new shared snapshot lasts unless its author picks another time. 0 keeps it until someone deletes it.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "maxSnapshotRetentionDays", title: "Shared snapshots: keep at most", sub: "The longest an author may keep a snapshot. 0 means no maximum.", min: 0, max: 3650, unit: "days", default: 0 },
   ],
   models: [
     { kind: "multi", key: "allowedProviders", title: "Providers members may use", options: [{ value: "anthropic", label: "Anthropic" }, { value: "openai", label: "OpenAI" }, { value: "ollama", label: "Ollama (local)" }, { value: "openai_compatible", label: "OpenAI-compatible" }], default: ["anthropic", "openai", "ollama", "openai_compatible"] },
@@ -252,6 +262,11 @@ export function validate(area: PolicyArea, values: Values): Record<string, strin
         if (r.decision === "admin" && !(r.slaMinutes >= 1 && r.slaMinutes <= 10_080)) { errors[f.key] = "The SLA must be between 1 minute and 7 days."; break; }
       }
     }
+  }
+  // Data: the default snapshot lifetime cannot be longer than the maximum (0 is "until deleted", which is longer than any maximum).
+  if (area === "data" && !errors.defaultSnapshotRetentionDays && !errors.maxSnapshotRetentionDays) {
+    const d = values.defaultSnapshotRetentionDays as number, m = values.maxSnapshotRetentionDays as number;
+    if (m > 0 && (d === 0 || d > m)) errors.defaultSnapshotRetentionDays = `Keep new snapshots for ${m} days or fewer, the maximum below.`;
   }
   // Agent: at least one mode must stay on.
   if (area === "agent" && !values.allowAsk && !values.allowFull && !values.allowRead) errors.allowAsk = "Keep at least one agent mode on.";

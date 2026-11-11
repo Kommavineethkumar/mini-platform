@@ -1,0 +1,351 @@
+// One project in a sheet: overview (progress, open tasks, members), check-ins and milestones, plus the header editor
+// for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
+import { useEffect, useState } from "preact/hooks";
+import { Button, Dialog, Field, IconButton, KV, Pill, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
+import * as api from "../portal";
+import { Async, EmptyState, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { useLive, useSession } from "../session";
+import {
+  HEALTH, HEALTH_FROM_LABEL, HEALTH_KIND, HEALTH_LABEL, PROJECT_STATUSES, STATUS_KIND, STATUS_LABEL, canDeleteUpdate, canEditProject, canPostUpdate, dueText,
+  isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
+} from "../projects";
+import { fmtDate, fmtTime, plural } from "../util";
+import { MembershipEditor } from "./Memberships";
+import { Progress, openBoard } from "./Projects";
+import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
+
+type Tab = "overview" | "updates" | "milestones";
+const day = (d: string) => fmtDate(Date.parse(`${d}T00:00:00`));
+
+function assigneeName(t: OrgTask): string {
+  const a = t.assignee;
+  if (!a) return "Unassigned";
+  return a.kind === "agent" ? `${a.name} (agent)` : a.name || a.email || "Someone";
+}
+
+export function ProjectSheet({ row, tasks, today, initialTab, onClose, onChanged }: { row: ProjectRow; tasks: OrgTask[]; today: string; initialTab?: string; onClose: () => void; onChanged: () => Promise<void> }) {
+  const s = useSession();
+  const isProject = row.kind === "project" && !!row.projectId;
+  const [tab, setTab] = useState<Tab>(isProject && (initialTab === "updates" || initialTab === "milestones") ? initialTab : "overview");
+  const [editing, setEditing] = useState(false);
+  useEffect(() => { if (initialTab === "updates" || initialTab === "milestones") setTab(initialTab); }, [initialTab, row.key]);
+
+  return (
+    <Sheet title={row.name} sub={`${row.kind === "workspace" ? "Workspace board" : row.workspaceName} · ${row.roleLabel}`} width={520} onClose={onClose}
+      footer={<>
+        {canEditProject(row) && <Button icon="edit" onClick={() => setEditing(true)}>Edit project</Button>}
+        <span style={{ flex: 1 }} />
+        <Button onClick={onClose}>Close</Button>
+        <Button kind="primary" icon="kanban" onClick={() => openBoard(s, row)}>Open board</Button>
+      </>}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>
+        {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
+        <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{HEALTH_FROM_LABEL[row.healthFrom]}</span>
+      </div>
+      {isProject && <Tabs<Tab> label="Project" value={tab} onChange={setTab} items={[{ value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }]} />}
+      {tab === "overview" || !isProject ? <Overview row={row} tasks={tasks} today={today} />
+        : tab === "updates" ? <CheckIns row={row} onChanged={onChanged} />
+        : <Milestones row={row} today={today} onChanged={onChanged} />}
+      {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
+    </Sheet>
+  );
+}
+
+function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[]; today: string }) {
+  const s = useSession();
+  const open = [...tasks].filter((t) => !t.done).sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.title.localeCompare(b.title));
+  return (
+    <>
+      {row.description && <p class="portal-prose">{row.description}</p>}
+      <Progress row={row} />
+      <KV keyWidth={130} rows={[
+        ["Open", <span class="num">{row.open}</span>],
+        ["Overdue", <span class="num" style={{ color: row.overdue ? "var(--danger-ink)" : undefined }}>{row.overdue}</span>],
+        ...(row.countsFrom === "tasks" ? [["Due this week", <span class="num">{row.dueSoon}</span>] as [string, any]] : []),
+        ["Assigned to you", <span class="num">{row.mineOpen}</span>],
+        ...(row.blocked ? [["Blocked", <span class="num">{row.blocked}</span>] as [string, any]] : []),
+        ...(row.targetDate ? [["Target date", <span class="num" style={{ color: row.targetDate < today && row.open ? "var(--danger-ink)" : undefined }}>{day(row.targetDate)}</span>] as [string, any]] : []),
+        ...(row.leadName ? [["Lead", <Who name={row.leadName} size={18} />] as [string, any]] : []),
+        ...(row.memberCount !== null ? [["Members", <span class="num">{row.memberCount}</span>] as [string, any]] : []),
+      ]} />
+      {row.latestUpdate && (
+        <Section title="Latest check-in" sub={ago(row.latestUpdate.createdAt)}>
+          <UpdateBody u={row.latestUpdate} />
+        </Section>
+      )}
+
+      <Section title="Open tasks" sub={open.length ? `${open.length}` : undefined}>
+        {open.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing open here.</div> : (
+          <ul class="portal-list" aria-label={`Open tasks in ${row.name}`}>
+            {open.slice(0, 10).map((t) => (
+              <li key={t.id} class="portal-row">
+                <button type="button" class="portal-rowbtn" onClick={() => openBoard(s, { ...row, task: t.id })} aria-label={`${t.title}. ${assigneeName(t)}${t.due ? `. ${dueText(t.due, today)}` : ""}. Open on the board`}>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span class="ell" style={{ display: "block" }}>{t.title}</span>
+                    <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{t.columnName ?? t.column ?? ""}{t.blockedBy?.length ? " · Blocked" : ""}</span>
+                  </span>
+                  <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, flex: "none", fontSize: "var(--fs-meta)" }}>
+                    {t.assignee ? <Who name={assigneeName(t)} size={18} /> : <span class="muted">Unassigned</span>}
+                    {t.due && <span class="num" style={{ color: isOverdue(t, today) ? "var(--danger-ink)" : "var(--muted)" }}>{dueText(t.due, today)}</span>}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {open.length > 10 && <div class="hint">{open.length - 10} more on the board.</div>}
+      </Section>
+
+      <Section title="Members" sub={row.manages ? "You can change who is here." : undefined}>
+        {row.kind === "project" && row.projectId
+          ? <MembershipEditor kind="project" id={row.projectId} editable={row.manages} />
+          : <MembershipEditor kind="workspace" id={row.workspaceId} editable={row.manages} />}
+      </Section>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- header editor (owner decision 3)
+
+const AUTO = "";
+function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () => void; onSaved: () => Promise<void> }) {
+  const s = useSession();
+  const directHealth = row.healthFrom === "portal" ? row.health : null;
+  const before = { description: row.description, status: row.status, health: directHealth, targetDate: row.targetDate, leadUserId: row.leadUserId };
+  const [description, setDescription] = useState(row.description ?? "");
+  const [status, setStatus] = useState<ProjectStatus | "">(row.status ?? "");
+  const [health, setHealth] = useState<ProjectHealth | "">(directHealth ?? AUTO);
+  const [targetDate, setTargetDate] = useState(row.targetDate ?? "");
+  const [lead, setLead] = useState(row.leadUserId ?? "");
+  const [busy, wrap] = useBusy();
+  const patch = projectPatch(before, { description, status, health, targetDate, leadUserId: lead });
+  const changed = Object.keys(patch).length > 0;
+  const people = s.people.filter((p) => p.status === "active");
+
+  const save = () => wrap(async () => {
+    const ok = await run({ done: `Saved ${row.name}` }, () => api.patchProject(row.projectId!, patch), onSaved);
+    if (ok) onClose();
+  });
+
+  return (
+    <Dialog title={`Edit ${row.name}`} sub="Everyone who can see the project sees these." width={500} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || !changed} onClick={save}>Save project</Button></>}>
+      <TextArea label="Description" rows={3} value={description} onInput={setDescription} placeholder="What this project delivers and for whom" />
+      <div class="portal-formgrid">
+        <Select<ProjectStatus | ""> label="Status" value={status} onChange={setStatus}
+          options={[...(row.status ? [] : [{ value: "" as const, label: "Not set" }]), ...PROJECT_STATUSES.map((v) => ({ value: v, label: STATUS_LABEL[v] }))]} />
+        <Select<ProjectHealth | ""> label="Health" value={health} onChange={setHealth}
+          hint={health ? "Shown instead of the check-ins and tasks until you set it back to automatic." : "From the latest check-in, or worked out from the tasks."}
+          options={[{ value: AUTO, label: "Automatic" }, ...HEALTH.map((h) => ({ value: h, label: HEALTH_LABEL[h] }))]} />
+        <Field label="Target date" type="date" value={targetDate} onInput={setTargetDate} />
+        <Select label="Lead" value={lead} onChange={setLead} options={[{ value: "", label: "No lead" }, ...people.map((p) => ({ value: p.userId, label: p.name || p.email }))]} />
+      </div>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- check-ins
+
+function UpdateBody({ u }: { u: ProjectUpdate }) {
+  const h = isHealth(u.health) ? u.health : "on_track";
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <Pill kind={HEALTH_KIND[h]} dot>{HEALTH_LABEL[h]}</Pill>
+        {u.title && <b style={{ fontWeight: 600 }} class="ell">{u.title}</b>}
+      </div>
+      <p class="portal-prose">{u.body}</p>
+    </div>
+  );
+}
+
+function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promise<void> }) {
+  const s = useSession();
+  const res = useResource(() => api.projectUpdates(row.projectId!), [row.projectId]);
+  useLive(["tasks", "tree"], () => res.reload());
+  const [writing, setWriting] = useState(false);
+  const may = canPostUpdate(row, s.role);
+  const missing = res.error && api.isMissingRoute(res.error);
+
+  const remove = async (u: ProjectUpdate) => {
+    if (!(await confirmDialog({ title: "Delete this check-in?", body: `${u.title || "The update"} from ${fmtTime(u.createdAt)} is removed for everyone. This cannot be undone.`, confirmLabel: "Delete check-in" }))) return;
+    await run({ done: "Check-in deleted" }, () => api.deleteProjectUpdate(u.id), async () => { await res.reload(); await onChanged(); });
+  };
+
+  if (missing) return <Note icon="info">This portal does not keep project check-ins yet. Ask your operator to update it.</Note>;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>A short status from the team: what moved, what is next, what is in the way.</span>
+        {may && <Button kind="primary" icon="plus" size="sm" onClick={() => setWriting(true)}>Post check-in</Button>}
+      </div>
+      <Async res={res} rows={3} isEmpty={(d) => d.length === 0}
+        empty={<EmptyState icon="flag" title="No check-ins yet" sub="The latest check-in sets the project's health unless a manager set it directly." action={may ? <Button kind="primary" onClick={() => setWriting(true)}>Post the first check-in</Button> : undefined} />}>
+        {(list) => (
+          <ul class="portal-list" aria-label={`Check-ins for ${row.name}`}>
+            {list.map((u) => (
+              <li key={u.id} class="portal-row" style={{ alignItems: "flex-start", padding: "10px 0" }}>
+                <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+                  <UpdateBody u={u} />
+                  <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{u.author?.name ?? s.nameOf(u.authorId)} · <time dateTime={new Date(u.createdAt).toISOString()}>{fmtTime(u.createdAt)}</time></span>
+                </div>
+                {canDeleteUpdate(u, s.me.user.id, row) && <IconButton icon="trash" label={`Delete check-in from ${fmtTime(u.createdAt)}`} onClick={() => void remove(u)} />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Async>
+      {writing && <CheckInDialog row={row} onClose={() => setWriting(false)} onPosted={async () => { setWriting(false); await res.reload(); await onChanged(); }} />}
+    </div>
+  );
+}
+
+function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: () => void; onPosted: () => Promise<void> }) {
+  const [health, setHealth] = useState<ProjectHealth>(row.health);
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [show, setShow] = useState(false);
+  const [secret, setSecret] = useState(false);
+  const [busy, wrap] = useBusy();
+  const errors = updateErrors({ health, title, body });
+
+  const post = () => wrap(async () => {
+    setShow(true);
+    setSecret(false);
+    if (Object.keys(errors).length) return;
+    try {
+      await api.postProjectUpdate(row.projectId!, { health, body: body.trim(), ...(title.trim() ? { title: title.trim() } : {}) });
+      toast(`Posted a check-in for ${row.name}`);
+      await onPosted();
+    } catch (e) {
+      if (api.isSecretDetected(e)) setSecret(true);
+      else toast((e as Error).message, "error");
+    }
+  });
+
+  return (
+    <Dialog title={`Check in on ${row.name}`} sub="Everyone in the project sees it. It sets the project's health unless a manager set it directly." width={540} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={post}>Post check-in</Button></>}>
+      <fieldset class="portal-fieldset">
+        <legend class="lbl">Health</legend>
+        <div class="portal-toolbar" role="radiogroup" aria-label="Health">
+          {HEALTH.map((h) => (
+            <button key={h} type="button" role="radio" aria-checked={health === h} class="portal-choice" onClick={() => setHealth(h)}>
+              <Pill kind={HEALTH_KIND[h]} dot>{HEALTH_LABEL[h]}</Pill>
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <Field label="Title" value={title} onInput={setTitle} placeholder="Optional, for example Beta shipped" error={show ? errors.title : undefined} />
+      <div>
+        <TextArea label="Update" rows={7} value={body} onInput={(v) => { setBody(v); setSecret(false); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
+        <div class="hint" style={{ display: "flex", gap: 8 }}>
+          {secret ? <span role="alert" style={{ color: "var(--danger-ink)" }}>This looks like it contains a password, token or key. Remove it, then post again.</span>
+            : show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span>
+            : <span>Never put passwords, tokens or keys in a check-in.</span>}
+          <span class="num" style={{ marginLeft: "auto", color: body.length > UPDATE_MAX_BODY ? "var(--danger-ink)" : undefined }}>{body.length} of {UPDATE_MAX_BODY}</span>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- milestones
+
+function MilestoneBar({ m }: { m: Milestone }) {
+  const words = m.totalTasks ? `${m.doneTasks} of ${m.totalTasks} tasks done` : "No tasks linked yet";
+  return (
+    <div class="portal-meter">
+      <div role="img" aria-label={words}>
+        {m.totalTasks ? <SegBar height={5} parts={[[m.doneTasks, "var(--ok)"], [Math.max(0, m.totalTasks - m.doneTasks), "var(--fill2)"]]} /> : <div style={{ height: 5, borderRadius: 3, background: "var(--fill2)" }} />}
+      </div>
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: 8 }} aria-hidden="true">
+        <span class="num">{words}</span>{m.totalTasks > 0 && <span class="num" style={{ marginLeft: "auto" }}>{milestonePct(m)}%</span>}
+      </div>
+    </div>
+  );
+}
+
+function Milestones({ row, today, onChanged }: { row: ProjectRow; today: string; onChanged: () => Promise<void> }) {
+  const res = useResource(() => api.milestones(row.projectId!), [row.projectId]);
+  useLive(["tasks", "tree"], () => res.reload());
+  const [editing, setEditing] = useState<{ m?: Milestone } | null>(null);
+  const [busy, wrap] = useBusy();
+  const may = row.manages;
+  const missing = res.error && api.isMissingRoute(res.error);
+  const after = async () => { await res.reload(); await onChanged(); };
+
+  const toggle = (m: Milestone) => wrap(() => run({ done: m.status === "closed" ? `Reopened ${m.title}` : `Closed ${m.title}` }, () => api.patchMilestone(m.id, { status: m.status === "closed" ? "open" : "closed" }), after));
+  const remove = async (m: Milestone) => {
+    if (!(await confirmDialog({ title: `Delete ${m.title}?`, body: `${m.totalTasks ? `Its ${plural(m.totalTasks, "task")} stay on the board without a milestone. ` : ""}This cannot be undone.`, confirmLabel: "Delete milestone" }))) return;
+    await run({ done: `Deleted ${m.title}` }, () => api.deleteMilestone(m.id), after);
+  };
+
+  if (missing) return <Note icon="info">This portal does not keep milestones yet. Ask your operator to update it.</Note>;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>Checkpoints with a due date. Tasks are linked to a milestone on the board.</span>
+        {may && <Button kind="primary" icon="plus" size="sm" onClick={() => setEditing({})}>New milestone</Button>}
+      </div>
+      <Async res={res} rows={3} isEmpty={(d) => d.length === 0}
+        empty={<EmptyState icon="flag" title="No milestones yet" sub={may ? "Add the checkpoints this project is working towards." : "A project manager adds milestones."} action={may ? <Button kind="primary" onClick={() => setEditing({})}>Add a milestone</Button> : undefined} />}>
+        {(list) => (
+          <ul class="portal-list" aria-label={`Milestones for ${row.name}`}>
+            {sortMilestones(list).map((m) => {
+              const late = milestoneOverdue(m, today);
+              return (
+                <li key={m.id} class="portal-row" style={{ alignItems: "flex-start", padding: "10px 0" }}>
+                  <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexWrap: "wrap" }}>
+                      <b class="ell" style={{ fontWeight: 600, textDecoration: m.status === "closed" ? "line-through" : undefined }}>{m.title}</b>
+                      {m.status === "closed" ? <Pill kind="ok" icon="check">Closed</Pill> : late ? <Pill kind="danger">Overdue</Pill> : null}
+                      {m.dueDate && <span class="num muted" style={{ fontSize: "var(--fs-meta)", color: late ? "var(--danger-ink)" : undefined }}>{m.status === "closed" ? `Due ${day(m.dueDate)}` : dueText(m.dueDate, today)}</span>}
+                    </div>
+                    {m.description && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{m.description}</span>}
+                    <MilestoneBar m={m} />
+                  </div>
+                  {may && (
+                    <span style={{ display: "inline-flex", gap: 4, flex: "none" }}>
+                      <Button size="sm" disabled={busy} onClick={() => toggle(m)}>{m.status === "closed" ? "Reopen" : "Close"}</Button>
+                      <IconButton icon="edit" label={`Edit ${m.title}`} onClick={() => setEditing({ m })} />
+                      <IconButton icon="trash" label={`Delete ${m.title}`} onClick={() => void remove(m)} />
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Async>
+      {editing && <MilestoneDialog row={row} m={editing.m} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await after(); }} />}
+    </div>
+  );
+}
+
+function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Milestone; onClose: () => void; onSaved: () => Promise<void> }) {
+  const [title, setTitle] = useState(m?.title ?? "");
+  const [description, setDescription] = useState(m?.description ?? "");
+  const [dueDate, setDueDate] = useState(m?.dueDate ?? "");
+  const [show, setShow] = useState(false);
+  const [busy, wrap] = useBusy();
+  const errors = milestoneErrors({ title, dueDate });
+  const save = () => wrap(async () => {
+    setShow(true);
+    if (Object.keys(errors).length) return;
+    const t = title.trim(), d = description.trim();
+    await run({ done: m ? `Saved ${t}` : `Added ${t}` },
+      () => m ? api.patchMilestone(m.id, { title: t, description: d || null, dueDate: dueDate || null }) : api.createMilestone(row.projectId!, { title: t, ...(d ? { description: d } : {}), ...(dueDate ? { dueDate } : {}) }),
+      onSaved);
+  });
+  return (
+    <Dialog title={m ? `Edit ${m.title}` : `New milestone in ${row.name}`} width={460} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={save}>{m ? "Save milestone" : "Add milestone"}</Button></>}>
+      <Field label="Name" value={title} autoFocus onInput={setTitle} onEnter={save} placeholder="Beta" error={show ? errors.title : undefined} />
+      <Field label="Due date" type="date" value={dueDate} onInput={setDueDate} error={show ? errors.dueDate : undefined} hint="Optional. Shown on the roadmap." />
+      <TextArea label="Description" rows={3} value={description} onInput={setDescription} placeholder="Optional: what is done when this is done" />
+    </Dialog>
+  );
+}
+

@@ -18,9 +18,28 @@ export interface Workspace { id: string; orgId?: string; slug: string; name: str
 /** `description`, `status`, `health`, `targetDate` and `lead` are optional: newer portals may send them, older ones do not. */
 export interface Project {
   id: string; workspaceId?: string; slug: string; name: string; createdAt?: number; role?: string;
-  description?: string | null; status?: string | null; health?: ProjectHealth | string | null; targetDate?: string | null; lead?: Brief | string | null;
+  description?: string | null; status?: ProjectStatus | string | null; health?: ProjectHealth | string | null; targetDate?: string | null; lead?: Brief | string | null;
+  leadUserId?: string | null; updatedAt?: number;
 }
 export type ProjectHealth = "on_track" | "at_risk" | "off_track";
+export type ProjectStatus = "planned" | "active" | "at_risk" | "paused" | "completed" | "archived";
+/** `PATCH /projects/{p}`: `health: null` returns the project to automatic health (owner decision 3). */
+export interface ProjectPatch { name?: string; slug?: string; description?: string | null; status?: ProjectStatus; health?: ProjectHealth | null; targetDate?: string | null; leadUserId?: string | null }
+
+/** A project check-in (`GET /projects/{p}/updates`). */
+export interface ProjectUpdate { id: string; projectId?: string; health: ProjectHealth | string; title?: string | null; body: string; author?: Brief | null; authorId?: string; createdAt: number }
+/** `GET /projects/{p}/milestones`: `doneTasks` counts tasks in the last column of their board. */
+export interface Milestone {
+  id: string; workspaceId?: string; projectId?: string | null; title: string; description?: string | null; dueDate?: string | null;
+  status: "open" | "closed" | string; createdBy?: string | Brief | null; createdAt?: number; updatedAt?: number; totalTasks: number; doneTasks: number;
+}
+/** `GET /workspaces/{ws}/projects/summary`: the server's rollup of one project. */
+export interface ProjectSummary {
+  project: Project; lead: Brief | null; memberCount: number;
+  tasks: { total: number; open: number; done: number; overdue: number; blocked: number; byColumn: { id: string; name: string; count: number }[] };
+  milestones: { open: number; closed: number; nextDue: string | null };
+  latestUpdate: ProjectUpdate | null;
+}
 export interface ScopeMember { userId: string; email: string; name: string; role: string }
 
 export type ListingStatus = "pending" | "approved" | "rejected" | "blocked" | "withdrawn";
@@ -109,8 +128,33 @@ export interface SnapshotMeta {
 }
 export interface Snapshot extends SnapshotMeta { body: unknown }
 
-export interface Skill { name: string; description: string; version: number; bytes: number; body: string; publishedBy?: Brief | null; publishedAt: number }
+export interface Skill { name: string; description: string; version: number; bytes: number; body: string; publishedBy?: Brief | null; publishedAt: number; scope?: SkillScope }
+/** Where a team skill applies (owner decision 4): the whole organisation, one workspace, or one project. */
+export type SkillScope = { kind: "org" } | { kind: "workspace"; id: string } | { kind: "project"; id: string };
 export interface SkillVersion { version: number; description: string; bytes: number; publishedBy?: Brief | null; publishedAt: number }
 
 /** `GET /orgs/{o}/policy`: what is in force, by area. */
 export interface EffectivePolicy { orgId?: string; policies: Record<string, { version: number; publishedAt?: number; publishedBy?: string | Brief | null; json?: unknown }> }
+
+// ---------------------------------------------------------------- governance (single sign-on, SIEM webhooks, access reviews)
+
+/** `GET/PUT /orgs/{o}/sso`. The client secret is write-only: the portal says whether one is saved, never what it is. */
+export interface SsoConfig {
+  enabled: boolean; issuer: string; authorizationEndpoint: string; tokenEndpoint: string; clientId: string;
+  clientSecretSet: boolean; defaultRole: string; jitProvisioning: boolean; updatedAt?: number | null;
+  /** The sign-in callback to register with the identity provider, when the portal says. */
+  redirectUri?: string | null;
+}
+export interface Webhook {
+  id: string; url: string; description?: string | null; createdAt?: number; createdBy?: Brief | null;
+  lastDeliveryAt?: number | null; lastStatus?: number | string | null; failing?: boolean;
+}
+/** `POST /orgs/{o}/webhooks` returns the signing secret once. */
+export interface WebhookCreated { webhook: Webhook; secret?: string }
+export type ReviewDecision = "keep" | "remove";
+export interface AccessReviewItem { userId: string; name: string; email: string; role: string; decision: ReviewDecision | null; note?: string | null; decidedBy?: Brief | null; decidedAt?: number | null }
+export interface AccessReview {
+  id: string; orgId?: string; scopeKind: "org" | "workspace" | string; scopeId?: string | null; title?: string | null;
+  status: "open" | "closed" | string; createdBy?: Brief | null; createdAt: number; dueAt?: number | null; closedAt?: number | null;
+  total?: number; decided?: number; items?: AccessReviewItem[];
+}

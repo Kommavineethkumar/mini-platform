@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addDays, deriveHealth, dueText, filterRows, isoDay, myWork, rollupProjects, sortRows, tasksOf, totals } from "./projects";
-import type { MeWorkspace, OrgTask, Project } from "./types";
+import { HEALTH_FROM_LABEL, addDays, boardContext, canDeleteUpdate, canEditProject, canPostUpdate, deriveHealth, dueText, filterRows, isDay, isoDay, milestoneErrors, milestonePct, myWork, projectPatch, rollupProjects, sortMilestones, sortRows, summaryMap, tasksOf, totals, updateErrors } from "./projects";
+import type { MeWorkspace, OrgTask, Project, ProjectSummary } from "./types";
 
 const TODAY = "2026-11-11";
 const ME = "u_me";
@@ -120,5 +120,58 @@ describe("myWork and tasksOf", () => {
   it("tasksOf splits project boards from the workspace board", () => {
     expect(tasksOf({ projectId: null, workspaceId: "ws_eng" }, tasks).length).toBe(1);
     expect(tasksOf({ projectId: "p_14", workspaceId: "ws_eng" }, tasks).length).toBe(6);
+  });
+});
+
+describe("migration 9: server summaries, check-ins and direct health", () => {
+  const sum = (id: string, o: Partial<ProjectSummary> = {}): ProjectSummary => ({
+    project: { id, slug: id, name: id, status: "active", targetDate: "2026-12-20", leadUserId: "u_lead" }, lead: { id: "acct/u_lead", name: "Lee" }, memberCount: 4,
+    tasks: { total: 10, open: 6, done: 4, overdue: 0, blocked: 1, byColumn: [] }, milestones: { open: 2, closed: 1, nextDue: "2026-11-20" }, latestUpdate: null, ...o,
+  });
+  it("takes counts, lead and milestones from the server summary", () => {
+    const r = rollupProjects({ workspaces: tree, tasks: [], meId: ME, today: TODAY, summaries: summaryMap([sum("p_14")]) }).find((x) => x.key === "p_14")!;
+    expect([r.total, r.open, r.done, r.blocked, r.pct, r.countsFrom]).toEqual([10, 6, 4, 1, 40, "server"]);
+    expect([r.leadUserId, r.leadName, r.memberCount, r.milestonesOpen, r.nextMilestone, r.status, r.targetDate]).toEqual(["u_lead", "Lee", 4, 2, "2026-11-20", "active", "2026-12-20"]);
+  });
+  it("prefers a manager's direct health, then the latest check-in, then the tasks", () => {
+    const update = { id: "pu1", health: "off_track", body: "Slipping", createdAt: 1 };
+    const fromCheckin = rollupProjects({ workspaces: tree, tasks: [], meId: ME, today: TODAY, summaries: summaryMap([sum("p_14", { latestUpdate: update })]) }).find((x) => x.key === "p_14")!;
+    expect([fromCheckin.health, fromCheckin.healthFrom]).toEqual(["off_track", "checkin"]);
+    const direct = sum("p_14", { latestUpdate: update, project: { id: "p_14", slug: "x", name: "x", health: "on_track" } });
+    const r = rollupProjects({ workspaces: tree, tasks: [], meId: ME, today: TODAY, summaries: summaryMap([direct]) }).find((x) => x.key === "p_14")!;
+    expect([r.health, r.healthFrom, HEALTH_FROM_LABEL[r.healthFrom]]).toEqual(["on_track", "portal", "Set by a project manager"]);
+  });
+  it("builds a PATCH body of only what changed", () => {
+    const before = { description: "Old", status: "active" as const, health: null, targetDate: "2026-12-01", leadUserId: "u1" };
+    expect(projectPatch(before, { description: "Old", status: "active", health: "", targetDate: "2026-12-01", leadUserId: "u1" })).toEqual({});
+    expect(projectPatch(before, { description: " ", status: "paused", health: "at_risk", targetDate: "", leadUserId: "" })).toEqual({ description: null, status: "paused", health: "at_risk", targetDate: null, leadUserId: null });
+    expect(projectPatch({ ...before, health: "off_track" }, { description: "Old", status: "active", health: "", targetDate: "2026-12-01", leadUserId: "u1" })).toEqual({ health: null });
+  });
+  it("checks check-ins, milestones and dates before the server does", () => {
+    expect(updateErrors({ health: "on_track", title: "", body: "Shipped the beta" })).toEqual({});
+    expect(Object.keys(updateErrors({ health: "great", title: "x".repeat(201), body: " " })).sort()).toEqual(["body", "health", "title"]);
+    expect(milestoneErrors({ title: "Beta", dueDate: "2026-02-30" }).dueDate).toBeTruthy();
+    expect(milestoneErrors({ title: "", dueDate: "" }).title).toBeTruthy();
+    expect(isDay("2028-02-29")).toBe(true);
+    expect(isDay("2026-13-01")).toBe(false);
+  });
+  it("orders milestones and measures their progress", () => {
+    const m = (title: string, dueDate: string | null, status = "open") => ({ title, dueDate, status });
+    expect(sortMilestones([m("c", "2026-01-01", "closed"), m("u", null), m("b", "2026-12-01"), m("a", "2026-11-20"), m("d", "2026-06-01", "closed")]).map((x) => x.title)).toEqual(["a", "b", "u", "d", "c"]);
+    expect(milestonePct({ doneTasks: 3, totalTasks: 4 })).toBe(75);
+    expect(milestonePct({ doneTasks: 0, totalTasks: 0 })).toBe(0);
+  });
+  it("lets managers edit, members post and authors delete", () => {
+    const row = { kind: "project" as const, member: true, manages: false };
+    expect(canEditProject(row)).toBe(false);
+    expect(canEditProject({ ...row, manages: true })).toBe(true);
+    expect(canPostUpdate(row, "member")).toBe(true);
+    expect(canPostUpdate(row, "guest")).toBe(false);
+    expect(canDeleteUpdate({ author: { id: "acct/u_me", name: "Me" } }, ME, row)).toBe(true);
+    expect(canDeleteUpdate({ author: { id: "u_x", name: "X" } }, ME, row)).toBe(false);
+  });
+  it("opens the board in the project's own workspace (owner decision 2)", () => {
+    expect(boardContext("acct_1", "acct_1/org_b", "acct_1/ws_b", "p_1")).toEqual({ account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "p_1" });
+    expect(boardContext("acct_1", "org_b", "ws_b")).toEqual({ account: "acct_1", org: "org_b", workspace: "acct_1/ws_b" });
   });
 });

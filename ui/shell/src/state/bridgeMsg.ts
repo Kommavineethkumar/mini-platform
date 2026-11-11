@@ -1,6 +1,6 @@
 // Validation of messages that arrive from app iframes (CONTRACT § 5). Pure: callers pass in the expected source.
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
-import { SUGGESTION_OPS, type Slot, type SuggestionOp } from "@mini/types";
+import { SUGGESTION_OPS, type Context, type Slot, type SuggestionOp } from "@mini/types";
 import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
 import { parseModeRequest, type TakeoverMode } from "./island";
 import { parseMicMessage, type MicMessage } from "./mic";
@@ -9,7 +9,7 @@ export type AppMessage =
   | { type: "hello"; id?: string }
   | { type: "setTitle"; title: string; subtitle?: string }
   | { type: "island"; state: string; text: string; progress?: unknown }
-  | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown }
+  | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context }
   | { type: "toast"; text: string; action?: string }
   | { type: "focus" }
   | { type: "requestRect"; id?: string }
@@ -50,6 +50,25 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : u
 export interface RawEvent { data: unknown; source: unknown; origin: string }
 
 /**
+ * The `context` of an `openView` (CONTRACT § 5): an object with a non-empty string `workspace` and optional non-empty
+ * `account`, `org` and `project` strings. `undefined` when absent, `null` when malformed (the message is dropped).
+ */
+export function parseOpenContext(v: unknown): Context | undefined | null {
+  if (v === undefined) return undefined;
+  if (!isObj(v)) return null;
+  const workspace = str(v.workspace, LIMITS.id * 2)?.trim();
+  if (!workspace) return null;
+  const out: Context = { workspace };
+  for (const k of ["account", "org", "project"] as const) {
+    if (v[k] === undefined || v[k] === null || v[k] === "") continue;
+    const s = str(v[k], LIMITS.id)?.trim();
+    if (!s) return null;
+    out[k] = s;
+  }
+  return out;
+}
+
+/**
  * @param expectedSource the iframe's contentWindow
  * @param hostOrigin allowed in addition to the opaque "null" origin of the sandbox
  */
@@ -87,7 +106,9 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const app = optStr(d.app, LIMITS.id);
       if (!view || app === null) return null;
       if (d.slot !== undefined && (typeof d.slot !== "string" || !SLOTS.includes(d.slot))) return null;
-      return { type: "openView", app, view, slot: d.slot as Slot | undefined, params: d.params };
+      const context = parseOpenContext(d.context);
+      if (context === null) return null;
+      return { type: "openView", app, view, slot: d.slot as Slot | undefined, params: d.params, ...(context ? { context } : {}) };
     }
     case "toast": {
       const text = str(d.text, LIMITS.text);

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, Field, KV, PageHead, Pill, Section, SettingRow, TextArea } from "@mini/kit";
+import { Button, Field, KV, PageHead, Section, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Note, Page, run, useBusy } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtDate, logoProblem } from "../util";
+import { SsoSection, WebhooksSection } from "./Governance";
 
 const SWATCHES = ["#1f4fd1", "#2c9f6b", "#d9822b", "#c2477d", "#8a5cd6", "#2b8fbd", "#141416", "#6d7a86"];
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -28,7 +29,7 @@ export function Organisation() {
     <Page>
       <PageHead title="Organisation" sub="Name, colour and logo appear on invitations and in the Portal header." right={editable ? <Button kind="primary" disabled={busy || !dirty || !name.trim() || colorBad || !!logoBad} onClick={save}>Save changes</Button> : undefined} />
       {!editable && <Note icon="lock">Only owners and admins can change the organisation.</Note>}
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 300px", gap: 30, alignItems: "start" }}>
+      <div class="portal-orggrid">
         <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 560 }}>
           <Field label="Name" value={name} disabled={!editable} onInput={setName} error={!name.trim() ? "An organisation needs a name." : undefined} />
           <div>
@@ -55,10 +56,11 @@ export function Organisation() {
             <div style={{ fontSize: 12.5 }} class="muted">People join by invitation. Create invitations under Members; each one has its own code and expiry, and can be revoked until it is used.</div>
             <Button onClick={() => s.go("members", { invite: "1" })}>Invite people</Button>
           </Section>
-          <Section title="Single sign-on" right={<Pill>Not configured</Pill>}>
-            <div style={{ fontSize: 12.5 }} class="muted">This portal signs people in with an email address and password. SAML, OIDC and SCIM provisioning are not part of this portal version, so there is nothing to set up here yet.</div>
-          </Section>
         </div>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 26, maxWidth: 760, borderTop: "1px solid var(--hair)", paddingTop: 20 }}>
+        <SsoSection editable={editable} />
+        <WebhooksSection editable={editable} />
       </div>
     </Page>
   );
