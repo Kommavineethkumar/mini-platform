@@ -291,6 +291,8 @@ async fn push_is_rate_limited_dropped_when_hidden_and_checked() {
     let (st, r) = t.post_as(&tok, "/api/v1/widgets/update", json!({ "widget": "fast", "data": data(1) })).await;
     assert_eq!(st, 200, "{r}");
     assert_eq!(r, json!({ "accepted": false, "reason": "hidden" }));
+    // Prime the widget so it already has initial data and no concurrent initial-refresh task is kicked off when watched.
+    let _ = t.read("fast", true).await;
     // On screen: accepted, then a second one inside 5 s is dropped.
     t.watch(&["fast"]).await;
     let (_, r) = t.post_as(&tok, "/api/v1/widgets/update", json!({ "widget": "fast", "data": data(41) })).await;

@@ -118,6 +118,9 @@ impl T {
             if wr.write_all(head.as_bytes()).await.is_err() {
                 return;
             }
+            // If the server rejects early based on Content-Length, pause before sending body chunks so the response is read without TCP reset on Windows.
+            tokio::task::yield_now().await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
             let chunk = vec![b'a'; 64 * 1024];
             let mut left = declared;
             while left > 0 {
@@ -126,6 +129,7 @@ impl T {
                     return; // the host already answered and closed
                 }
                 left -= n;
+                tokio::task::yield_now().await;
             }
         });
         let mut raw = Vec::new();
